@@ -9,6 +9,7 @@ import {
 import { useAnnouncer } from '../a11y/announcerContext';
 import { localDateKey } from '../intl/dateKey';
 import { useDateFormat } from '../intl/dateFormat';
+import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useFileImport } from '../state/useFileImport';
@@ -213,7 +214,12 @@ export function Toolbar() {
         </button>
         <button
           type="button"
-          onClick={() => openQuickAddTask()}
+          // Planned on the day the calendar has selected; where nothing names
+          // a day (tasks, contacts, year view), in the backlog (Toni,
+          // 2026-12-16; `selectedCalendarDay`).
+          onClick={() =>
+            openQuickAddTask({ defaultDate: selectedCalendarDay(view, anchor) })
+          }
           title={t('toolbar.newTask') + ' (Alt+N)'}
         >
           {t('toolbar.newTask')}

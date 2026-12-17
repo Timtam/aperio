@@ -76,6 +76,7 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
+import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTasks } from '../../state/useTasks';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
@@ -538,6 +539,7 @@ export function MonthView() {
     },
     [calendarById, announce, t],
   );
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const requestDelete = useCallback((ev: CalendarEvent) => {
     // A calendar Aperio cannot write to: said, and nothing asked (the Delete
     // key; editor and menu offer no Delete there).
@@ -758,9 +760,10 @@ export function MonthView() {
         }
         if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
-          // Only events are deletable from the grid; a task is managed via
-          // its dialog / context menu.
+          // A task asks and is deleted, as in the tasks view (Toni,
+          // 2026-12-16).
           if (item?.kind === 'event') requestDelete(item.event);
+          else if (item?.kind === 'task') requestTaskDelete(item.task);
           return;
         }
         if (
@@ -857,6 +860,7 @@ export function MonthView() {
       handleTab,
       clearEventIndex,
       requestDelete,
+      requestTaskDelete,
       openEventMenu,
       openAnyTaskMenu,
       eventOptionId,
@@ -1537,6 +1541,7 @@ export function MonthView() {
         onClose={() => setConfirmTarget(null)}
         onDelete={(ev, send) => void performDelete(ev, 'series', send)}
       />
+      {taskDeleteDialog}
 
       <DeleteEventScopeDialog
         isOpen={scopeTarget !== null}

@@ -12,6 +12,12 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 2. Lege eine Aufgabe an: **Aufgabe schnell anlegen** (`Alt+N`) öffnet den
    Schnell-Dialog — auch dort werden dir frühere Einträge angeboten, und
    nimmst du einen an, öffnet sich der bereits ausgefüllte Editor, **Neue Aufgabe** (`Alt+Umschalt+N`) das vollständige Formular.
+   Drückst du eine der beiden Tasten oder den Knopf **Neue Aufgabe** in der
+   Symbolleiste (er öffnet den Schnell-Dialog) in der Tages-, Wochen- oder
+   Monatsansicht, ist der dort gewählte Tag schon als **geplanter Tag**
+   eingetragen; in der Agenda der Tag des gewählten Eintrags. In der
+   Aufgaben-, Kontakt- und Jahresansicht und in der Backlog-Liste bleibt der
+   Tag leer, und die Aufgabe landet im Backlog.
 3. Gib einen **Titel** ein. Beim Tippen bietet Aperio **frühere Einträge mit
    diesem Namen** an (Pfeiltasten, `Eingabe` übernimmt; am Telefon als Liste
    unter dem Feld). Übernimmst du einen, füllt sich der Rest des Editors aus
@@ -49,7 +55,16 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 - **Bearbeiten:** mit `Eingabe` oder per **Doppelklick** öffnen. Ein einfacher
   Mausklick **markiert/fokussiert** die Aufgabe nur, sodass du sie auswählen
   kannst, ohne dass der Editor aufspringt.
-- **Löschen:** **Löschen** wählen (Standard: `Entf`).
+- **Löschen:** **Löschen** wählen (Standard: `Entf`). Die Taste wirkt auch in
+  der Tages-, Wochen- und Monatsansicht und in der Backlog-Liste; Aperio fragt
+  vorher nach. Liegt die Aufgabe in einer Liste, die Aperio nicht bearbeiten
+  kann, sagt Aperio das und löscht nichts; löschen lässt sie sich dann nur
+  beim Anbieter. Ist sie nur ein künftiges Vorkommen einer wiederkehrenden
+  Aufgabe, löscht Aperio ebenfalls nichts: Die Aufgabe selbst löschst du in
+  ihrem Editor, oder du springst mit **Zur aktuellen Aufgabe** im Kontextmenü
+  auf den Tag der echten Aufgabe und drückst dort auf ihr `Entf`. In der
+  Tagesansicht steht die Auswahl nach dem Sprung schon auf ihr, in der
+  Wochen- und Monatsansicht drückst du `Tab`, bis du auf ihr stehst.
 
 > **Status & Priorität schnell ändern:** Rechtsklick auf eine Aufgabe – oder
 > die Menü-Taste (`Umschalt+F10`) – öffnet ein Kontextmenü mit den

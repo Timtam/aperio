@@ -5216,6 +5216,22 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Neue Aufgabe aus dem Kalender auf dem gewählten Tag; `Entf` auf
+      Aufgaben in den Kalenderansichten.** Toni-Wunsch: `Alt+N`,
+      `Alt+Umschalt+N` und der Knopf „Neue Aufgabe“ sollen aus der
+      Kalenderansicht den dort gewählten Tag als geplantes Datum eintragen,
+      und `Entf` soll dort auch Aufgaben löschen.
+      ↳ Gebaut 2026-12-16 (Toni-Wunsch): `selectedCalendarDay` (Tages-,
+      Wochen-, Monats-, Agendaansicht; Agenda nach dem gewählten Eintrag;
+      Jahresansicht und Backlog-Leiste ohne Tag, Prüfrunde 1),
+      `useTaskDeleteRequest` für Aufgaben-, Tages-, Wochen-, Monatsansicht
+      und Backlog-Liste (Rückfrage; schreibgeschützte Liste und künftiges
+      Vorkommen werden angesagt; geht die letzte Aufgabe der Leiste, bleibt
+      der Fokus in ihr, Prüfrunde 2, und kommt eine dazu oder geht die Liste
+      mit offener Löschfrage, ebenso, Prüfrunde 3; ist der Auslöser eines
+      Dialogs weg, nimmt der Fokus, was sein F6-Bereich markiert,
+      Schlussprüfung). DESIGN §15.7, Hilfe Kapitel Aufgaben und
+      Tastaturkürzel.
 - [x] **Ein späterer Schritt, der aus anderem Grund scheitert, sagt nicht,
       dass ein Teil steht.** Scheitert ein späterer Schritt eines Speicherns
       an etwas anderem als Auslastung (Netz, Rechte, eine Ablehnung),

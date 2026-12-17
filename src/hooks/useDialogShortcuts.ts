@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { localDateKey } from '../intl/dateKey';
+import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
 import { useFileImport } from '../state/useFileImport';
 import { useViewState } from '../state/viewStateContext';
@@ -19,6 +20,11 @@ import { useViewState } from '../state/viewStateContext';
  *  - `Ctrl/Cmd+O` → import a calendar file (DESIGN-file-import.md), as
  *    "Open" in most desktop apps
  *
+ *  A new task is planned on the day the calendar has selected
+ *  (`selectedCalendarDay`, Toni 2026-12-16); where nothing names a day — the
+ *  tasks, contacts and year views, the backlog rail — it starts in the
+ *  backlog.
+ *
  * All ignore keystrokes inside form controls so a stray `N` while
  * typing in a description field doesn't pop another dialog. The
  * shortcut to *edit* the focused item lives in each view, because only
@@ -35,12 +41,14 @@ export function useDialogShortcuts(): void {
     openSettings,
     mode,
   } = useDialogState();
-  const { anchor } = useViewState();
+  const { view, anchor } = useViewState();
   const { importFromDisk } = useFileImport();
   // Read the view's focused day at keypress time via a ref, so the
   // global listener doesn't re-subscribe on every day-navigation.
   const anchorRef = useRef(anchor);
   anchorRef.current = anchor;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -80,12 +88,16 @@ export function useDialogShortcuts(): void {
       }
       if (e.altKey && !cmd && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        openTaskDialog(null);
+        openTaskDialog(null, {
+          defaultDate: selectedCalendarDay(viewRef.current, anchorRef.current),
+        });
         return;
       }
       if (e.altKey && !cmd && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        openQuickAddTask();
+        openQuickAddTask({
+          defaultDate: selectedCalendarDay(viewRef.current, anchorRef.current),
+        });
         return;
       }
       // `,` is a stable e.key across layouts; we don't compare e.code

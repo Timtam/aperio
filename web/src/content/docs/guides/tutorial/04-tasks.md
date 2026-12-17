@@ -11,6 +11,11 @@ your day or week, and work through them.
 2. Create a task: **Quick add task** (`Alt+N`) opens the quick dialog — it offers earlier
    entries too, and accepting one opens the already-filled editor, **New
    task** (`Alt+Shift+N`) the full form.
+   Press either key, or the **New task** button in the toolbar (it opens the
+   quick dialog), in the day, week or month view, and the day selected there
+   is already filled in as the **planned day**; in the agenda, the day of the
+   selected entry. In the task, contacts and year views and in the backlog
+   list the day stays empty, and the task lands in the backlog.
 3. Enter a **title**. As you type, Aperio offers **earlier entries with that
    name** (arrow keys, `Enter` accepts; on the phone as a list under the
    field). Accept one and the rest of the editor fills from it — the length or
@@ -46,7 +51,15 @@ your day or week, and work through them.
 - **Edit:** Open it with `Enter` or a **double-click**. A single mouse click
   only **selects/focuses** the task, so you can pick one without the editor
   popping open.
-- **Delete:** Choose **Delete** (default: `Delete`).
+- **Delete:** Choose **Delete** (default: `Delete`). The key also works in
+  the day, week and month views and in the backlog list; Aperio asks first.
+  If the task is in a list Aperio cannot edit, Aperio says so and deletes
+  nothing; it can then only be deleted at the provider. If it is only a
+  future occurrence of a repeating task, Aperio deletes nothing either:
+  delete the task itself in its editor, or use **Go to the current task** in
+  the context menu to jump to the real task's day and press `Delete` on it
+  there. In the day view the jump already selects it; in the week and month
+  views, press `Tab` until you reach it.
 
 > **Quick status & priority:** Right-click a task — or press the Menu key
 > (`Shift+F10`) — for a context menu with **Status** and **Priority**

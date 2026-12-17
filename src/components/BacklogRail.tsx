@@ -2,9 +2,11 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -47,6 +49,7 @@ import {
 } from '../state/useBacklogWidth';
 import { useChipContextMenu } from '../state/useChipContextMenu';
 import { useViewState } from '../state/viewStateContext';
+import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { isTaskDeferred } from './views/taskGrouping';
@@ -56,6 +59,82 @@ import { backlogSectionNames } from '../intl/backlogSections';
 function parseDayKey(key: string): Date {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(y, m - 1, d);
+}
+
+/**
+ * The rail's body is either the list or its "empty" line, and one takes the
+ * other's place as tasks come and go: the Delete key's included, and a task
+ * that arrives (by sync, say) while the empty line has the focus. The
+ * part that leaves with the focus in it hands the focus to the part that
+ * takes its place, so the focus never falls onto the page outside the app,
+ * where a screen reader says nothing (review rounds 2 and 3 of #310).
+ */
+interface FocusHandoff {
+  /** The leaving part had the focus. */
+  leave(): void;
+  /** Whether the arriving part takes the focus: the leaving part had it, and
+   *  nothing else has taken it since. Answers once per leave. */
+  take(): boolean;
+}
+
+function useFocusHandoff(): FocusHandoff {
+  const left = useRef(false);
+  return useMemo(
+    () => ({
+      leave: () => {
+        left.current = true;
+      },
+      take: () => {
+        if (!left.current) return false;
+        left.current = false;
+        const active = document.activeElement;
+        return active == null || active === document.body;
+      },
+    }),
+    [],
+  );
+}
+
+/**
+ * One part of the rail's body on the handoff: it says when it leaves with the
+ * focus in it, or in a question of its own (`holdsFocus`: the question is a
+ * portal and leaves with it), and takes the focus when it arrives in the
+ * other's place. A layout cleanup runs while the part is still in the page,
+ * so it can still tell where the focus is.
+ */
+function useFocusHandoffPart(
+  handoff: FocusHandoff | undefined,
+  ref: RefObject<HTMLElement | null>,
+  holdsFocus?: () => boolean,
+) {
+  const holdsFocusRef = useRef(holdsFocus);
+  useLayoutEffect(() => {
+    holdsFocusRef.current = holdsFocus;
+  });
+  useLayoutEffect(() => {
+    const node = ref.current;
+    return () => {
+      if (node?.contains(document.activeElement) || holdsFocusRef.current?.()) {
+        handoff?.leave();
+      }
+    };
+  }, [handoff, ref]);
+  useEffect(() => {
+    if (handoff?.take()) ref.current?.focus();
+  }, [handoff, ref]);
+}
+
+/** The rail's body when no task is in it. Not a tab stop: it holds the focus
+ *  only when the list hands it over. */
+function BacklogEmpty({ focusHandoff }: { focusHandoff: FocusHandoff }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLParagraphElement>(null);
+  useFocusHandoffPart(focusHandoff, ref);
+  return (
+    <p ref={ref} tabIndex={-1} className="backlog-rail__empty">
+      {t('views.backlog.empty')}
+    </p>
+  );
 }
 
 /**
@@ -121,6 +200,7 @@ export function BacklogRail() {
   // the month grid lays its columns out by.
   const { weekStartsOn, weekNumbers } = useViewState();
   const rootRef = useRef<HTMLElement>(null);
+  const focusHandoff = useFocusHandoff();
 
   // Drag the column's right edge to resize; the width persists and the grid
   // beside it flexes to fill the rest.
@@ -330,7 +410,7 @@ export function BacklogRail() {
       />
       <div className="backlog-rail__body">
         {total === 0 ? (
-          <p className="backlog-rail__empty">{t('views.backlog.empty')}</p>
+          <BacklogEmpty focusHandoff={focusHandoff} />
         ) : (
           <BacklogList
             labelledBy={headingId}
@@ -355,6 +435,7 @@ export function BacklogRail() {
             ]}
             labelById={labelById}
             todayKey={todayKey}
+            focusHandoff={focusHandoff}
           />
         )}
       </div>
@@ -393,6 +474,9 @@ interface BacklogListProps {
   sections: BacklogSection[];
   labelById: ReturnType<typeof labelsLookup>;
   todayKey: string;
+  /** Hands the focus to the rail's "empty" line when the list leaves with
+   *  it, and takes it back when the list returns (`FocusHandoff`). */
+  focusHandoff?: FocusHandoff;
 }
 
 /**
@@ -407,6 +491,7 @@ export function BacklogList({
   sections,
   labelById,
   todayKey,
+  focusHandoff,
 }: BacklogListProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
@@ -415,9 +500,14 @@ export function BacklogList({
   const { openTaskDialog, openPlanTask, invalidateData } = useDialogState();
   const { sectionColorById } = useCalendarStore();
   const { openForTask } = useChipContextMenu();
+  const { requestTaskDelete, taskDeleteDialog, taskDeleteOpen } = useTaskDeleteRequest();
   const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
   const [activeIndex, setActiveIndex] = useState(0);
   const groupId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  // The Delete question is the list's own: a list that leaves while it is
+  // open takes it along, and with it the focus (review round 3 of #310).
+  useFocusHandoffPart(focusHandoff, listRef, () => taskDeleteOpen);
 
   const shown = sections.filter((section) => section.items.length > 0);
   const items = shown.flatMap((section) => section.items);
@@ -488,6 +578,12 @@ export function BacklogList({
           e.preventDefault();
           void duplicateTaskAndSay(task, { announce, invalidateData, t });
         }
+        return;
+      case 'Delete':
+      case 'Backspace':
+        // Asks and deletes, as in the tasks view (Toni, 2026-12-16).
+        e.preventDefault();
+        requestTaskDelete(task);
         return;
       case 'ContextMenu':
       case 'F10': {
@@ -622,33 +718,37 @@ export function BacklogList({
   };
 
   return (
-    <div
-      className="backlog-rail__list"
-      role="listbox"
-      aria-labelledby={labelledBy}
-      tabIndex={0}
-      aria-activedescendant={activeIdx < 0 ? undefined : optionId(activeIdx)}
-      data-region-target
-      onKeyDown={onListKeyDown}
-    >
-      {shown.map((section, s) => (
-        <ul
-          key={section.key}
-          role="group"
-          aria-label={section.spoken}
-          aria-labelledby={section.spoken ? undefined : `${groupId}-${section.key}`}
-          className="backlog-rail__section"
-        >
-          <li
-            role="presentation"
-            id={`${groupId}-${section.key}`}
-            className="backlog-rail__subheading"
+    <>
+      <div
+        ref={listRef}
+        className="backlog-rail__list"
+        role="listbox"
+        aria-labelledby={labelledBy}
+        tabIndex={0}
+        aria-activedescendant={activeIdx < 0 ? undefined : optionId(activeIdx)}
+        data-region-target
+        onKeyDown={onListKeyDown}
+      >
+        {shown.map((section, s) => (
+          <ul
+            key={section.key}
+            role="group"
+            aria-label={section.spoken}
+            aria-labelledby={section.spoken ? undefined : `${groupId}-${section.key}`}
+            className="backlog-rail__section"
           >
-            {section.heading}
-          </li>
-          {section.items.map((task, j) => chip(task, starts[s] + j))}
-        </ul>
-      ))}
-    </div>
+            <li
+              role="presentation"
+              id={`${groupId}-${section.key}`}
+              className="backlog-rail__subheading"
+            >
+              {section.heading}
+            </li>
+            {section.items.map((task, j) => chip(task, starts[s] + j))}
+          </ul>
+        ))}
+      </div>
+      {taskDeleteDialog}
+    </>
   );
 }

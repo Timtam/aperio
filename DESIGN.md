@@ -3368,12 +3368,69 @@ Alle Kürzel sind individuell umbelegbar (siehe Abschnitt 15.10), um Konflikte m
 
 | Kürzel | Aktion |
 |---|---|
-| `Alt+N` | Aufgabe schnell anlegen (Quick-Add-Dialog) |
-| `Alt+Shift+N` | Neue Aufgabe (vollständiges Formular) |
+| `Alt+N` | Aufgabe schnell anlegen (Quick-Add-Dialog); aus Tages-, Wochen-, Monats- oder Agendaansicht auf dem dort gewählten Tag |
+| `Alt+Shift+N` | Neue Aufgabe (vollständiges Formular); aus Tages-, Wochen-, Monats- oder Agendaansicht auf dem dort gewählten Tag |
 | `Space` | Fokussierte Aufgabe als erledigt markieren / rückgängig |
+| `Delete` / `Backspace` | Fokussierte Aufgabe löschen (mit Rückfrage), in der Aufgaben-, Tages-, Wochen- und Monatsansicht und in der Backlog-Liste |
 | `Shift+D` | Datum für fokussierte Aufgabe setzen |
 | `Shift+M` | Aufgabe in andere Aufgabenliste verschieben/kopieren |
 | `Ctrl+D` | Aufgabe in dieselbe Liste duplizieren |
+
+**Neue Aufgabe aus dem Kalender, `Entf` auf Aufgaben (Toni, 2026-12-16).**
+`Alt+N`, `Alt+Shift+N` und der Knopf „Neue Aufgabe“ in der Symbolleiste
+tragen in der Tages-, Wochen-, Monats- und Agendaansicht den dort
+gewählten Tag als geplanten Tag ein (`selectedCalendarDay`), wie es
+`Eingabe` auf einem leeren Tag (die Anlege-Auswahl) schon tat. Vorher begann die Aufgabe immer ohne Tag
+im Backlog. `Entf` löscht in der Tages-, Wochen- und Monatsansicht und in der
+Backlog-Liste jetzt auch eine Aufgabe, mit derselben Rückfrage wie in der
+Aufgabenansicht (`useTaskDeleteRequest`, ein Baustein für alle Stellen).
+Vorher reagierte die Taste dort nur auf Termine.
+
+Ohne Rückfrage festgelegt:
+
+- In der Aufgaben- und der Kontaktansicht bleibt der Tag leer; die Aufgabe
+  landet wie bisher im Backlog.
+- Ebenso in der Jahresansicht: Sie wählt nur Monate, und der Tag des Ankers
+  in diesem Monat ist keiner, den man gewählt oder gehört hat (er wandert
+  beim Blättern sogar, 31. → 28.; Prüfrunde 1 von #310). Und ebenso mit dem
+  Fokus in der Backlog-Leiste neben Wochen- und Monatsansicht: ein eigener
+  Bereich, der auf keinem Tag steht (wie für `K`); eine dort erfasste
+  Aufgabe gehört in diese Liste (Prüfrunde 1). Aus der Seitenleiste zählt
+  der Tag der Ansicht, wie für `Strg+N`.
+- In der Agenda zählt der Tag ihres gewählten Eintrags (`data-active-day`),
+  auch wenn der Fokus in der Symbolleiste steht; nur eine leere Agenda steht
+  auf ihrem Ankertag. Tages-, Wochen- und Monatsansicht ziehen den Ankertag
+  mit dem Fokus mit.
+- `Entf` fragt vorher, wie in der Aufgabenansicht. Eine Aufgabe in einer
+  Liste, die Aperio nicht bearbeiten kann, und ein künftiges Vorkommen einer
+  wiederkehrenden Aufgabe (Vorschau) werden angesagt; es wird nichts gefragt
+  und nichts gelöscht. Die schreibgeschützte Liste zuerst, weil auch kein
+  anderer Weg die Aufgabe löscht; das Vorkommen nennt den Editor und „Zur
+  aktuellen Aufgabe“ (Prüfrunde 1).
+  Das gilt jetzt auch in der Aufgabenansicht, die bei einer
+  schreibgeschützten Liste bisher erst fragte und dann am Anbieter scheiterte.
+- Die Backlog-Liste neben Wochen- und Monatsansicht bekommt `Entf` ebenfalls.
+  Geht so ihre letzte Aufgabe, verschwindet die Liste; stand der Fokus in
+  ihr, landet er auf der Zeile „Keine Aufgaben im Backlog.“ der Leiste,
+  nie außerhalb der App, wo NVDA nichts sagt (Prüfrunde 2). Das gilt in
+  beide Richtungen (`FocusHandoff`, Prüfrunde 3): Kommt eine Aufgabe dazu,
+  während die leere Zeile den Fokus hat (etwa durch Synchronisation), nimmt
+  die Liste ihn. Verschwindet die Liste, während ihre Löschfrage offen ist,
+  gilt der Fokus als ihrer; die Frage geht mit, der Fokus landet auf der
+  leeren Zeile. Stand der Fokus anderswo, bleibt er dort.
+- `Alt+N` von der leeren Zeile: Der Schnell-Dialog gibt den Fokus beim
+  Schließen selbst zurück, über zwei Bildschirm-Takte, und die neue Aufgabe
+  kann davor, dazwischen oder danach ankommen. Ist sein Auslöser (die leere
+  Zeile) dann weg, ging der Fokus bisher immer in die Ansicht, und kam die
+  Aufgabe zwischen den Takten, sprang er erst in die Liste und dann weiter
+  (Schlussprüfung). Jetzt merkt sich `DialogState` zu jedem Auslöser seinen
+  F6-Bereich: Ist der Auslöser weg, nimmt der Fokus, was dieser Bereich mit
+  `data-region-target` markiert (hier die Liste), sonst wie bisher die
+  Ansicht. Nur Markiertes: Ein Bereich ohne Markierung (die leere Leiste,
+  die Seitenleiste) gibt an die Ansicht ab wie bisher, statt auf seinem
+  ersten Knopf zu landen.
+- Das Handy übergibt den Tag aus dem Kalender schon (`useNewTaskOnDay`);
+  nur der Desktop zieht nach.
 
 #### Plattform-Anpassungen
 

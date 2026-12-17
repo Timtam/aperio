@@ -47,6 +47,7 @@ import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
+import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
@@ -1152,6 +1153,7 @@ export function DayView() {
     },
     [calendarById, announce, t],
   );
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const requestDelete = useCallback((ev: CalendarEvent) => {
     // A calendar Aperio cannot write to: said, and nothing asked (the Delete
     // key; editor and menu offer no Delete there).
@@ -1281,11 +1283,12 @@ export function DayView() {
         case 'Delete':
         case 'Backspace': {
           e.preventDefault();
-          // Tasks go through their own delete flow via TaskDialog;
-          // the listbox Delete shortcut only nukes events, matching
-          // WeekView semantics.
+          // An event takes its own flow (a series asks which part); a task
+          // asks and is deleted, as in the tasks view (Toni, 2026-12-16).
           if (focusedItem?.kind === 'event') {
             requestDelete(focusedItem.event);
+          } else if (focusedItem?.kind === 'task') {
+            requestTaskDelete(focusedItem.task);
           }
           return;
         }
@@ -1326,6 +1329,7 @@ export function DayView() {
       announce,
       t,
       requestDelete,
+      requestTaskDelete,
       toggleTaskStatus,
       seriesTaskOf,
       openEventMenu,
@@ -1883,6 +1887,7 @@ export function DayView() {
         onClose={() => setConfirmTarget(null)}
         onDelete={(ev, send) => void performDelete(ev, 'series', send)}
       />
+      {taskDeleteDialog}
 
       {/* Dropping a recurring event on a new time asks the same §7.5 question
           the week planner asks — a drag cannot say whether the user meant this

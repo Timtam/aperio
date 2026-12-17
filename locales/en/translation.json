@@ -3153,6 +3153,12 @@
       "deleteRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was deleted.",
       "duplicateRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was duplicated.",
       "dropRefused": "“{{title}}” was not moved: Aperio cannot edit “{{calendar}}”."
+    },
+    "readOnlyTaskList": {
+      "deleteRefused": "“{{title}}” is in a list Aperio cannot edit. Nothing was deleted."
+    },
+    "taskProjection": {
+      "deleteRefused": "“{{title}}” is only a future occurrence here. Delete the task itself in its editor (Enter), or after “Go to the current task” in the context menu. Nothing was deleted."
     }
   },
   "widgets": {

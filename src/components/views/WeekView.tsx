@@ -57,6 +57,7 @@ import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
+import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
@@ -701,7 +702,7 @@ export function WeekView() {
   // Two-level focus: `null` means the day cell itself is focused (arrow
   // keys move the day). A number means the user has tabbed into the
   // day and is focused on the n-th item of that day — Enter opens it,
-  // Delete removes events, Escape returns to the day cell.
+  // Delete removes it (a task asks first), Escape returns to the day cell.
   //
   // Tab is handled by the shared hook below: it crosses day boundaries
   // and moves the anchor for us, so the visual day selection follows
@@ -1201,6 +1202,7 @@ export function WeekView() {
     [announce, t, i18n.language, invalidateData],
   );
 
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const requestDelete = useCallback((ev: CalendarEvent) => {
     // A calendar Aperio cannot write to: said, and nothing asked (the Delete
     // key; editor and menu offer no Delete there).
@@ -1301,9 +1303,8 @@ export function WeekView() {
       //                        long-standing Space-to-check
       //                        convention; the chip's ☐/☑ marker is
       //                        now a real checkbox);
-      //         Delete is intentionally NOT bound — task deletion
-      //         lives in the dialog so the user confirms it in the
-      //         same surface they edit from.
+      //         Delete       → confirm delete, as in the tasks
+      //                        view (Toni, 2026-12-16).
       // Shift+F10 / ContextMenu key opens the chip context menu —
       // matches the platform convention every desktop has used
       // since the 90s.
@@ -1349,7 +1350,10 @@ export function WeekView() {
         }
         if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
+          // A task asks and is deleted, as in the tasks view (Toni,
+          // 2026-12-16).
           if (item?.kind === 'event') requestDelete(item.event);
+          else if (item?.kind === 'task') requestTaskDelete(item.task);
           return;
         }
         // Arrow keys fall through to day navigation below, which will
@@ -1422,6 +1426,7 @@ export function WeekView() {
       handleTab,
       clearEventIndex,
       requestDelete,
+      requestTaskDelete,
       toggleTaskStatus,
       seriesTaskOf,
       eventOptionId,
@@ -2377,6 +2382,7 @@ export function WeekView() {
         onClose={() => setConfirmTarget(null)}
         onDelete={(ev, send) => void performDelete(ev, 'series', send)}
       />
+      {taskDeleteDialog}
 
       <DeleteEventScopeDialog
         isOpen={scopeTarget !== null}

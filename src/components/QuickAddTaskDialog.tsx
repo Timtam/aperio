@@ -37,10 +37,13 @@ import {
 /**
  * Quick-add *task* dialog — the task counterpart of {@link QuickAddDialog}.
  *
- * Minimal form for one-tap task capture: title, an optional scheduled day
- * (empty by default → the task lands in the backlog), and the list. "More
- * details" swaps to the full TaskDialog, carrying the in-progress values
- * along. Opened via `Alt+N` and the toolbar.
+ * Minimal form for one-tap task capture: title, an optional scheduled day,
+ * and the list. Opened via `Alt+N` and the toolbar: the day is the one the
+ * calendar has selected (`selectedCalendarDay`); where nothing names a day
+ * (the tasks, contacts and year views, the backlog rail) it is empty and the
+ * task lands in the backlog.
+ * "More details" swaps to the full TaskDialog, carrying the in-progress
+ * values along.
  */
 export function QuickAddTaskDialog({
   isOpen,

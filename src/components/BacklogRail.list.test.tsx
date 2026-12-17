@@ -41,7 +41,7 @@ const D = task('t-d', 'Keller');
 const hooks = vi.hoisted(() => ({
   openTaskDialog: vi.fn(),
   tasks: { tasks: [] as Task[], taskListById: new Map() },
-  store: { sectionColorById: new Map() },
+  store: { sectionColorById: new Map(), taskLists: [] as TaskList[] },
   cascade: { visualEffortSizing: false, priorityScale: 'three' },
   menu: { openForTask: () => Promise.resolve() },
   dialogs: {} as Record<string, unknown>,
@@ -52,6 +52,7 @@ hooks.dialogs = {
   invalidateData: () => {},
 };
 hooks.tasks = { tasks: [A, B, C, D], taskListById: new Map([[LIST.id, LIST]]) };
+hooks.store.taskLists = [LIST];
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 vi.mock('../state/useTasks', () => ({ useTasks: () => hooks.tasks }));
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => hooks.store }));
@@ -91,6 +92,13 @@ async function open() {
 }
 
 describe('the backlog list', () => {
+  it('asks to delete the active task on Delete (Toni, 2026-12-16)', async () => {
+    const { press } = await open();
+    press('Delete');
+    const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
+    expect(question.textContent).toMatch(/Steuer/);
+  });
+
   it('names a section for the ear when it has a spoken name', async () => {
     const { BacklogList } = await import('./BacklogRail');
     render(
