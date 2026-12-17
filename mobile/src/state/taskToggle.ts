@@ -66,7 +66,9 @@ async function tryStatusWrites(
   // nothing the user could see. Every write is attempted; the first error is
   // kept and thrown at the end, so each caller's existing `catch` still
   // announces exactly as before — but where another write landed, it never
-  // says "nothing was changed" (decision 277). Mirrors the desktop.
+  // says "nothing was changed" (decision 277); the checked task's refusal
+  // beside a relative whose answer was lost names both
+  // (`refusedBesideMayStand`). Mirrors the desktop.
   for (const w of writes) {
     const target = since.get(w.taskId) ?? byId.get(w.taskId);
     if (target == null) continue;

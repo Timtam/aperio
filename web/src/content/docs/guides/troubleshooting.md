@@ -552,6 +552,11 @@ still take the new status, as when you check it off; if one does not, the
 message says so after its own sentence. If the status itself did not get
 through, the editor leaves them as they were; a check-off still writes each of
 them, so some may have taken the new status while the task kept its old one.
+If the provider turns the check-off itself away, say because you lack a right
+there, and the answer for a task above or below it was lost, the message says
+both: why it was turned away, and that it is unclear whether that task took the
+new status. The same goes for the day-start review's buttons that change all
+tasks at once, and for their undo.
 
 What you can do: open the item again, check what got through and add what is
 missing; if the provider was busy, wait a moment first. If the provider turned

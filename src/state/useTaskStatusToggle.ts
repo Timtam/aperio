@@ -133,7 +133,8 @@ export function useTaskStatusActions(): TaskStatusActions {
       if (rootFailure) {
         // Every write is attempted: where others of the family landed or
         // may have, its failure never says "nothing was changed" (decision
-        // 277).
+        // 277). The task's own refusal beside a relative whose answer was
+        // lost names both (`refusedBesideMayStand`).
         const rest = outcome.failed.filter((f) => f !== rootFailure);
         const err = failureOfWrites(
           'cascade',

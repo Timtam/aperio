@@ -8,6 +8,7 @@ import {
   exceptionsLossOf,
   isProviderBusy,
   refusalVars,
+  refusedBesideMayStand,
   saysBusy,
 } from './eventWriteError';
 
@@ -98,6 +99,9 @@ export function writeErrorMessage(err: unknown, t: Translate): string {
   // A save that would drop occurrences of a series says what and how many, as
   // the event editors do (decisions 243-253).
   if (exceptionsLossOf(err)) return eventWriteErrorMessage(err, t);
+  // A refusal beside a write that may have landed names both (a check-off
+  // whose task was turned down while a relative's answer was lost).
+  if (refusedBesideMayStand(err)) return eventWriteErrorMessage(err, t);
   // A new series that could be neither completed nor removed again, and one
   // that was removed again, say so as the editors do (decisions 203, 210).
   if (eventWriteLeftover(err)) return eventWriteErrorMessage(err, t);

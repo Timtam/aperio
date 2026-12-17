@@ -855,14 +855,15 @@ Vorschläge sind nicht aufgenommen.
       später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
       einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
       sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
-- [ ] **Abhaken: abgelehnte Aufgabe neben verlorener Antwort verliert den
-      Ablehnungsgrund.** Lehnt der Anbieter das Abhaken einer Aufgabe ab
-      (etwa fehlende Rechte) und geht bei einer mitgeschriebenen Aufgabe der
-      Familie die Antwort verloren, sagt `failureOfWrites` den verlorenen
-      Fehler („die Verbindung zum Anbieter ist gescheitert“), nicht die
-      Ablehnung: „nichts geändert“ darf es nicht heißen, weil die andere
-      Aufgabe angekommen sein kann. Ein Satz, der beides nennt, fehlt.
-      Gefunden in Prüfrunde 2 von #309.
+- [ ] **Abgelehnte Aufgabe neben einer, die zum Teil steht.** Lehnt der
+      Anbieter das Abhaken der Aufgabe selbst ab (oder beim Tagesstart eine
+      der Aufgaben) und steht daneben eine andere nur zum Teil (ein früherer
+      Teil ihres Speicherns kam an), sagt der Satz „nur zum Teil gespeichert“
+      unter `cascade`, `batch` oder `undo` und nennt die Ablehnung nicht; war
+      die andere ausgelastet, kommt „versuche den Rest später“ dazu, was der
+      abgelehnten nicht hilft. Ehrlich ist es, weil sicher etwas steht; ein
+      Satz, der beides nennt, fehlt. Aus der Kartierung der Folgeaufgaben von
+      #307 bis #310 (2026-12-17).
 - [ ] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
       Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
       ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
@@ -5216,6 +5217,27 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Abhaken: abgelehnte Aufgabe neben verlorener Antwort verliert den
+      Ablehnungsgrund.** Lehnt der Anbieter das Abhaken einer Aufgabe ab
+      (etwa fehlende Rechte) und geht bei einer mitgeschriebenen Aufgabe der
+      Familie die Antwort verloren, sagt `failureOfWrites` den verlorenen
+      Fehler („die Verbindung zum Anbieter ist gescheitert“), nicht die
+      Ablehnung: „nichts geändert“ darf es nicht heißen, weil die andere
+      Aufgabe angekommen sein kann. Ein Satz, der beides nennt, fehlt.
+      Gefunden in Prüfrunde 2 von #309.
+      ↳ Gebaut 2026-12-17: `failureOfWrites` gibt für eine Ablehnung neben
+      einem Schreiben, das angekommen sein kann, beides zurück
+      (`refusedBesideMayStand`); Code und Text sind die des verlorenen, so
+      liest jeder Leser „kann angekommen sein“, und die Sätze nennen beides
+      („Diese Änderung ist nicht angekommen, denn … Ob eine andere Aufgabe
+      darüber oder darunter den neuen Status übernommen hat, ist unklar,
+      denn … Prüfe, was angekommen ist.“). Beim Abhaken nur die Ablehnung
+      der Aufgabe selbst, beim Tagesstart (`batch`, `undo`) jede. Desktop
+      und Handy über shared/. Tests `eventWriteError.test.ts`,
+      `errors.test.ts`, `useTaskStatusToggle.sentence.test.tsx`,
+      `taskToggle.phone.test.ts`, `DayStartReviewDialog.writeError.test.tsx`,
+      `DayStartReviewChecker.test.tsx`; DESIGN „Jeder spätere Fehler zählt
+      als zum Teil gespeichert“, Hilfe Fehlerbehebung.
 - [x] **Neue Aufgabe aus dem Kalender auf dem gewählten Tag; `Entf` auf
       Aufgaben in den Kalenderansichten.** Toni-Wunsch: `Alt+N`,
       `Alt+Umschalt+N` und der Knopf „Neue Aufgabe“ sollen aus der

@@ -2166,6 +2166,11 @@
         "partlySavedWithout": "The change was only partly saved: it stopped {{part}}, because the provider is busy right now. Check what got through and try the rest again later.",
         "partlySavedBecause": "The change was only partly saved. Reason: {{reason}}. Check what got through.",
         "partlySavedWithoutBecause": "The change was only partly saved: it stopped {{part}}. Reason: {{reason}}. Check what got through.",
+        "refusedBesideMayStand": {
+          "family": "This change did not get through, because {{reason}}. Whether another task above or below it took the new status is unclear, because {{lost}}. Check what got through.",
+          "tasks": "For one of the tasks, the change did not get through, because {{reason}}. Whether it got through for another task is unclear, because {{lost}}. Check what got through.",
+          "other": "Part of the change did not get through, because {{reason}}. Whether another part got through is unclear, because {{lost}}. Check what got through."
+        },
         "part": {
           "assignees": "when saving the people",
           "section": "while updating the task's section",
@@ -2195,6 +2200,7 @@
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",
           "partlySaved": "the change was only partly saved because the provider is busy right now",
           "partlySavedBecause": "the change was only partly saved, because {{reason}}",
+          "refusedBesideMayStand": "{{reason}}; whether another part got through is unclear, because {{lost}}",
           "code": {
             "auth": "the provider refused access",
             "notFound": "the provider could not find it",

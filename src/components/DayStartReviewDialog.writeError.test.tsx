@@ -162,6 +162,26 @@ describe('DayStartReviewDialog → a write that failed', () => {
     expect(invokeMock).toHaveBeenCalledTimes(2);
   });
 
+  it('names a refused row beside one whose answer was lost (TODO B14)', async () => {
+    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
+      Promise.reject(
+        args.task.id === 't1'
+          ? { code: 'forbidden', message: 'no access' }
+          : { code: 'network', message: 'connection reset' },
+      ),
+    );
+    await open([slipped('t1', 'Einkaufen'), slipped('t2', 'Putzen')]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle auf heute' }));
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(
+        'Bei einer der Aufgaben ist die Änderung nicht angekommen, denn der Anbieter erlaubt es ' +
+          'nicht (no access). Ob die Änderung bei einer anderen angekommen ist, ist unklar, denn ' +
+          'die Verbindung zum Anbieter ist gescheitert (connection reset). Prüfe, was angekommen ist.',
+      ),
+    );
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a failure on screen when the action that cleared the last row stood in part', async () => {
     // Done on the last row: the status landed, a later step of the save did
     // not. "All handled" would speak over the sentence and close with it

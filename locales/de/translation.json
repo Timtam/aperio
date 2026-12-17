@@ -2166,6 +2166,11 @@
         "partlySavedWithout": "Die Änderung ist nur zum Teil gespeichert: Sie brach {{part}} ab, weil der Anbieter gerade ausgelastet ist. Prüfe, was angekommen ist, und versuche den Rest später noch einmal.",
         "partlySavedBecause": "Die Änderung ist nur zum Teil gespeichert. Grund: {{reason}}. Prüfe, was angekommen ist.",
         "partlySavedWithoutBecause": "Die Änderung ist nur zum Teil gespeichert: Sie brach {{part}} ab. Grund: {{reason}}. Prüfe, was angekommen ist.",
+        "refusedBesideMayStand": {
+          "family": "Diese Änderung ist nicht angekommen, denn {{reason}}. Ob eine andere Aufgabe darüber oder darunter den neuen Status übernommen hat, ist unklar, denn {{lost}}. Prüfe, was angekommen ist.",
+          "tasks": "Bei einer der Aufgaben ist die Änderung nicht angekommen, denn {{reason}}. Ob die Änderung bei einer anderen angekommen ist, ist unklar, denn {{lost}}. Prüfe, was angekommen ist.",
+          "other": "Ein Teil der Änderung ist nicht angekommen, denn {{reason}}. Ob ein anderer Teil angekommen ist, ist unklar, denn {{lost}}. Prüfe, was angekommen ist."
+        },
         "part": {
           "assignees": "beim Speichern der Personen",
           "section": "bei der Zuordnung zum Abschnitt",
@@ -2195,6 +2200,7 @@
           "deletionsNotKeptBusy": "der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen",
           "partlySaved": "die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist",
           "partlySavedBecause": "die Änderung ist nur zum Teil gespeichert, denn {{reason}}",
+          "refusedBesideMayStand": "{{reason}}; ob ein anderer Teil angekommen ist, ist unklar, denn {{lost}}",
           "code": {
             "auth": "der Anbieter hat den Zugang abgelehnt",
             "notFound": "der Anbieter fand es nicht",

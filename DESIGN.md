@@ -2323,6 +2323,18 @@ Ohne Rückfrage festgelegt:
   dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
   ausgelasteter erster Fehler neben einem, der angekommen sein kann, heißt
   wie seit 277 „zum Teil gespeichert … später“, nie „nichts geändert“.
+  Wurde dabei ein Schreiben sicher abgelehnt (nicht wegen Auslastung) und
+  kann ein anderes angekommen sein, nennt der Satz beides
+  (`refusedBesideMayStand`, Folgeaufgabe aus Prüfrunde 2 von #309,
+  2026-12-17): den Grund der Ablehnung und dass offen ist, ob das andere
+  ankam, nie „nichts geändert“. Beim Abhaken zählt nur die Ablehnung der
+  Aufgabe selbst (die Kaskade schreibt sie zuerst); ist ihre eigene Antwort
+  die verlorene, bleibt es bei Prüfrunde 1. Beim Tagesstart (`batch`,
+  `undo`), wo keine Aufgabe vorn steht, zählt jede Ablehnung. Wickelt ein
+  Speichern, dessen erster Teil ankam, das Ergebnis ein (`afterLanded`), ist
+  die Ablehnung der Grund. Am iPhone geht der Code verloren: Eine Ablehnung
+  ohne Wort im Text (etwa ein nacktes „forbidden“) liest sich dort als
+  „kann angekommen sein“, und der Satz nennt sie nicht mit.
 - Der Schritt ist das erste Wort (`partly_saved_step`); daran liest
   `status_landed` (Rust) bzw. `writeStatusLanded` (TS), ob der Status mit
   den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund

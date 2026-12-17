@@ -600,7 +600,11 @@ Aufgaben darüber und darunter ihn trotzdem, wie beim Abhaken; nimmt eine ihn
 nicht an, sagt die Meldung das danach. Kam der Status selbst nicht an, lässt
 der Editor sie, wie sie waren; beim Abhaken schreibt Aperio sie trotzdem, und
 manche können den neuen Status haben, während die Aufgabe ihren alten
-behielt.
+behielt. Lehnt der Anbieter das Abhaken selbst ab, etwa weil dir dort ein
+Recht fehlt, und ging bei einer Aufgabe darüber oder darunter die Antwort
+verloren, nennt die Meldung beides: warum er ablehnte, und dass offen ist, ob
+jene Aufgabe den neuen Status bekam. Dasselbe gilt für die Knöpfe des
+Tagesstarts, die alle Aufgaben auf einmal ändern, und für ihr Rückgängig.
 
 Was du tun kannst: Öffne das Element noch einmal, prüfe, was angekommen ist,
 und ergänze, was fehlt; war der Anbieter ausgelastet, warte damit einen
