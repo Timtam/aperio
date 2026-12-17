@@ -14,6 +14,7 @@ import {
   joinNames,
   movedSentence,
   moveStoppedSentence,
+  stoppedFamily,
   readErrorMessage,
   withLaterForBusy,
   writeAfterLanded,
@@ -1032,7 +1033,10 @@ export default function TaskEditorModal({
     // subtasks still to go, named when it stops before every one went.
     // Mirrors the desktop.
     const movedSoFar: Task[] = [];
-    let subtasksLeft: string[] = [];
+    let subtasksLeft: Task[] = [];
+    // Whether the save changed the status the family takes after the move:
+    // a stop before that says so. Mirrors the desktop.
+    let statusLeft = false;
     // The staged subtasks, made under `parent` once it stands (they default
     // to open/medium and inherit its section, matching the edit-mode add),
     // then the parent's derived status recomputed. A parent in a terminal
@@ -1219,6 +1223,7 @@ export default function TaskEditorModal({
           parentId == null &&
           form.listId !== loaded.list_id;
         const statusChanged = form.status !== loaded.status;
+        statusLeft = statusChanged;
         const familyTasks =
           listChanged || statusChanged ? await getTasks(loaded.list_id) : [];
         // Editor self-assign (shared lists): a status change here applies the
@@ -1328,7 +1333,7 @@ export default function TaskEditorModal({
           // parents come before their subtasks here.
           const newIds = new Map([[loaded.id, saved.id]]);
           const descendants = collectDescendants(loaded.id, familyTasks);
-          subtasksLeft = descendants.map((child) => child.title);
+          subtasksLeft = descendants;
           for (const child of descendants) {
             // The task itself was saved: a later write's failure never reads
             // as "nothing was changed" (decision 277). Mirrors the desktop.
@@ -1418,7 +1423,7 @@ export default function TaskEditorModal({
         writeErrorMessage(err, t),
         (id) => taskLists.find((l) => l.id === id)?.name,
         t,
-        { missing: subtasksLeft },
+        stoppedFamily(subtasksLeft, loaded?.id ?? '', statusLeft),
       );
       if (eventWriteLeftover(err)) {
         const sentence = `${failure}${familyFailed}`;

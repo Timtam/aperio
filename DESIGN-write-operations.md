@@ -218,7 +218,7 @@ Jedes Gerät schreibt sofort und direkt zum Anbieter, ohne Journal (Desktop `src
   - Zielzustand, Falten, Ketten und die Liste „Wartende Änderungen“ (§3.5)
   - 28 Korrekturen (§4), den Bogen O1-O13 (§5) und 15 offene Fragen (§8)
   - Was Toni am 2026-12-17 dazu wünscht, ist dort zum größten Teil schon angelegt. Neu sind der Takt vor einer Ablehnung, die Liste als feste Pflicht und die ausdrücklichen Regeln zum Abgleich.
-- **TODO 287-297** ist der Bogen selbst. **A6 (192-197)** ist doppelt und veraltet: Der Einstieg ist nur der Desktop, und „Die ETag-Hälfte existiert überall“ stimmt nicht.
+- **TODO 287-297** ist der Bogen selbst. **A6 (192-197)** ist doppelt und veraltet: Es nennt als Einstieg nur den Desktop, und „Die ETag-Hälfte existiert überall“ stimmt nicht.
 - **Entscheidungen 270-278** (`DESIGN.md:1555-1625`):
   - das Kennzeichen `provider-busy:` und `Error::never_landed` / `Error::after_landed` (`crates/cal-core/src/error.rs:77-97`, `198-231`)
   - Sätze ohne Dauer (272/278)
@@ -484,7 +484,7 @@ Die 15 Fragen aus `DESIGN-write-operations.md` §8 gelten weiter. Hier die neuen
 **Ändern sich:**
 - 264-266 eigene Kennung für einfache Google-Anlagen (Voraussetzung für Stufe 7)
 - 611-677 B13 mit 640 „220 · Nur Geändertes senden“ (geänderte Felder im Target)
-- 858-865 Ablehnungsgrund neben verlorener Antwort (`WriteError`)
+- 858-865 Ablehnungsgrund neben verlorener Antwort (`WriteError`; seit 2026-12-17 gebaut, `refusedBesideMayStand`)
 - 866-874 Vikunja Abschnitt und Eltern still (seit 2026-12-17 als „zum Teil gespeichert“ gemeldet; werden Schritte)
 - 914-923 Lesen vor dem Ersetzen (Lesen über Kennung, Vorbedingungen)
 - 924-929 Zusagen bei Auslastung (eigene Art, Spät-Post-Regel)

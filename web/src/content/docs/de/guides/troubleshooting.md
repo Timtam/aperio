@@ -594,23 +594,29 @@ deine Änderungen an der Aufgabe und legt die noch fehlenden Unteraufgaben an.
 Eine Unteraufgabe, deren Antwort verloren ging, wurde vielleicht angelegt:
 Aperio sagt das und bietet sie nicht noch einmal an; prüfe sie.
 
-Wurde eine Aufgabe nur zum Teil gespeichert, kam ihr neuer Status aber an
-(ein späterer Schritt wie ihre Zuständigen wurde abgewiesen), übernehmen die
+Wurde eine Aufgabe nur zum Teil gespeichert, kam ihr neuer Status aber an (ein
+späterer Schritt wie ihre Zuständigen wurde abgewiesen), übernehmen die
 Aufgaben darüber und darunter ihn trotzdem, wie beim Abhaken; nimmt eine ihn
 nicht an, sagt die Meldung das danach. Kam der Status selbst nicht an, lässt
 der Editor sie, wie sie waren; beim Abhaken schreibt Aperio sie trotzdem, und
-manche können den neuen Status haben, während die Aufgabe ihren alten
-behielt. Lehnt der Anbieter das Abhaken selbst ab, etwa weil dir dort ein
-Recht fehlt, und ging bei einer Aufgabe darüber oder darunter die Antwort
-verloren, nennt die Meldung beides: warum er ablehnte, und dass offen ist, ob
-jene Aufgabe den neuen Status bekam. Dasselbe gilt für die Knöpfe des
-Tagesstarts, die alle Aufgaben auf einmal ändern, und für ihr Rückgängig.
+manche können den neuen Status haben, während die Aufgabe ihren alten behielt.
+Lehnt der Anbieter das Abhaken selbst ab, etwa weil dir dort ein Recht fehlt,
+und ging bei einer Aufgabe darüber oder darunter die Antwort verloren, nennt
+die Meldung beides: warum er ablehnte, und dass offen ist, ob jene Aufgabe den
+neuen Status bekam. Dasselbe gilt für die Knöpfe des Tagesstarts, die alle
+Aufgaben auf einmal ändern, und am Desktop für das Rückgängigmachen des
+automatischen Übertrags. Am iPhone gelingt das noch nicht immer: Dort geht
+unterwegs verloren, welcher Art ein Fehler ist, und die Meldung nennt dann nur
+eines von beiden.
 
 In Vikunja kann eine Spalte eine Höchstzahl an Aufgaben haben. Ist der
 Abschnitt voll, steht beim Bearbeiten der Rest, und Aperio sagt, dass das
 Speichern bei der Zuordnung zum Abschnitt abbrach, weil er voll ist; die
-Aufgabe bleibt in ihrem alten Abschnitt. Legst du eine Aufgabe in einem
-vollen Abschnitt an, ändert sich nichts, und Aperio sagt das.
+Aufgabe bleibt in ihrem alten Abschnitt. Eine neue Aufgabe legt Vikunja
+immer zuerst in die Standardspalte des Projekts. Ist die voll, entsteht
+nichts, und Aperio sagt das. Ist nur der Abschnitt voll, den du gewählt hast,
+landet die neue Aufgabe in der Standardspalte, und Aperio sagt das noch
+nicht; ordne sie dann im Editor neu zu, sobald dort Platz ist.
 
 Was du tun kannst: Öffne das Element noch einmal, prüfe, was angekommen ist,
 und ergänze, was fehlt; war der Anbieter ausgelastet, warte damit einen
@@ -638,7 +644,12 @@ Lösche es dann noch nicht und verschiebe es nicht noch einmal. Öffne
 stattdessen später die verschobene Aufgabe in der Zielliste, lege unter
 **Unteraufgaben** die fehlenden neu an und lösche danach das Original und was
 darunter steht. Eine Unteraufgabe einzeln zu verschieben bringt sie nicht
-unter die verschobene Aufgabe.
+unter die verschobene Aufgabe. Hast du beim Speichern auch den Status
+geändert, sagt Aperio, dass die Aufgaben darüber und darunter ihn noch nicht
+haben. Gehörte eine der übrigen Unteraufgaben unter eine, die schon
+verschoben ist, nennt Aperio keine solchen Schritte und sagt nur, dass die
+Änderung nur zum Teil gespeichert ist: Prüfe dann in beiden Listen, was
+angekommen ist.
 
 ## Einen Fehler melden
 

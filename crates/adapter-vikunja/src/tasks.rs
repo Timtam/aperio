@@ -4477,7 +4477,9 @@ mod tests {
     #[tokio::test]
     async fn a_failed_bucket_move_after_an_update_is_partly_saved() {
         let full = r#"{"code":10004,"message":"You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold."}"#;
-        for (status, body, starts) in [
+        // A busy move is the bare step, its busy meaning kept (review
+        // round 1); any other cause follows the step.
+        for (status, body, expected) in [
             (429, "{}", "section"),
             (500, r#"{"message":"boom"}"#, "section protocol: "),
             (412, full, "section forbidden: section-full: vikunja-10004"),
@@ -4516,7 +4518,11 @@ mod tests {
             .await
             .unwrap_err();
             let detail = partly_saved_at(err, cal_core::SECTION_STEP);
-            assert!(detail.starts_with(starts), "{status}: {detail}");
+            if status == 429 {
+                assert_eq!(detail, expected, "{status}: {detail}");
+            } else {
+                assert!(detail.starts_with(expected), "{status}: {detail}");
+            }
             parent.assert_async().await;
         }
     }

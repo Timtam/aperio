@@ -8,6 +8,7 @@ import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
 import { CalendarDayList } from '../components/CalendarDayList';
 import { CalendarPager } from '../components/CalendarPager';
+import { takePeriodAnnounceSkip } from '../components/periodAnnounce';
 import { useCalendarPagerOwnsHeading } from '../components/useCalendarPagerOwnsHeading';
 import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { JumpToDateButton } from '../components/JumpToDateButton';
@@ -123,6 +124,8 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
       return;
     }
     if (pagerOwnsHeading) return;
+    // A jump to the current task says the day itself (periodAnnounce).
+    if (takePeriodAnnounceSkip()) return;
     AccessibilityInfo.announceForAccessibility(daySpokenRef.current);
   }, [dayLabel, pagerOwnsHeading]);
 

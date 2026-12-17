@@ -243,12 +243,21 @@ async function jumpFromPreview(view: keyof typeof VIEWS, anchor: Date) {
 
 const deletes = () => h.invoke.mock.calls.filter(([command]) => command === 'delete_task');
 
+// `fromDay` lies in the period of 4 November (a daily task in the week view,
+// so its preview stands in the same week and the jump changes the day column;
+// review round 1), `otherPeriod` in the next but one.
 describe.each([
-  ['week', new Date(2026, 10, 11), new Date(2026, 10, 18)],
-  ['month', new Date(2026, 10, 25), new Date(2026, 11, 2)],
-] as const)('"Zur aktuellen Aufgabe" in the %s view', (view, sameRange, otherRange) => {
+  ['week', new Date(2026, 10, 6), new Date(2026, 10, 18), 'DAILY'],
+  ['month', new Date(2026, 10, 25), new Date(2026, 11, 2), 'WEEKLY'],
+] as const)('"Zur aktuellen Aufgabe" in the %s view', (view, fromDay, otherPeriod, freq) => {
+  beforeEach(() => {
+    h.tasks.tasks = [
+      { ...TASK, recurrence: toBackend({ ...TASK_RECURRENCE_DEFAULT, freq }) } as Task,
+    ];
+  });
+
   it('selects the real task, which Delete then asks about and deletes', async () => {
-    await jumpFromPreview(view, sameRange);
+    await jumpFromPreview(view, fromDay);
     expect(activeName()).toMatch(/Bericht/);
     press('Delete');
     const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
@@ -259,19 +268,19 @@ describe.each([
   });
 
   it('opens the real task on Enter', async () => {
-    await jumpFromPreview(view, sameRange);
+    await jumpFromPreview(view, fromDay);
     press('Enter');
     expect(h.openTaskDialog).toHaveBeenCalledWith(expect.objectContaining({ id: 't-1' }));
   });
 
   it('selects it after a jump into another period too', async () => {
-    await jumpFromPreview(view, otherRange);
+    await jumpFromPreview(view, otherPeriod);
     expect(activeName()).toMatch(/Bericht/);
   });
 
   it('stays on the task while the day’s events arrive after the jump', async () => {
     h.events.current = { events: [], calendarById: new Map(), loading: true };
-    const { View, rendered } = await jumpFromPreview(view, sameRange);
+    const { View, rendered } = await jumpFromPreview(view, fromDay);
     expect(activeName()).toMatch(/Bericht/);
     h.events.current = {
       events: [meeting('m8', 8), meeting('m9', 9)],
@@ -283,18 +292,20 @@ describe.each([
     expect(activeName()).not.toMatch(/Planung/);
   });
 
-  it('lets an arrow key move on, and late rows do not pull it back', async () => {
+  it('lets an arrow key move on, and the jump does not take it back later', async () => {
     h.events.current = { events: [], calendarById: new Map(), loading: true };
-    const { View, rendered } = await jumpFromPreview(view, sameRange);
+    const { View, rendered } = await jumpFromPreview(view, fromDay);
     press('ArrowRight');
-    const moved = activeName();
-    expect(moved).not.toMatch(/Bericht/);
+    expect(activeName()).not.toMatch(/Bericht/);
     h.events.current = {
       events: [meeting('m8', 8)],
       calendarById: new Map([[WORK.id, WORK]]),
       loading: false,
     };
     rendered.rerender(<View />);
+    // Back on the jump's day, now with its rows: the move ended the jump, so
+    // nothing picks the task again (review round 1).
+    press('ArrowLeft');
     expect(activeName()).not.toMatch(/Bericht/);
   });
 });

@@ -310,11 +310,14 @@ describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
 
   it('says a first request into a full section changed nothing, never a conflict', () => {
     expect(eventWriteRefusal(full)?.refusal).toBe('section-full');
+    // A first request is a create, a move's copy or a reopen: Vikunja files
+    // those into the default column first, which need not be the section
+    // the user picked (review round 1).
     expect(writeErrorMessage(full, t)).toBe(
-      'Der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Es wurde nichts geändert.',
+      'Der Abschnitt, in den der Anbieter die Aufgabe zuerst legt, ist voll; dort nimmt er keine weitere an. Es wurde nichts geändert.',
     );
     expect(writeErrorMessage(full, en)).toBe(
-      'The section is full, and the provider takes no more tasks there. Nothing was changed.',
+      'The section the provider files the task into first is full, and it takes no more tasks there. Nothing was changed.',
     );
     expect(writeNeverLanded(full)).toBe(true);
   });

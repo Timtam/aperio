@@ -747,8 +747,10 @@ export function DayView() {
   // the series task, park the cursor on its row, and keep it there while the
   // day's entries arrive — on a day not loaded yet the untimed task is listed
   // first and its events come after, and an index held alone would land on
-  // an event, which Delete then offered to delete. Held until the day has
-  // loaded; moving away from the day or the user's own move ends it. The
+  // an event, which Delete then offered to delete. Held, as in the week and
+  // month views (`selectOnDay`), until the user moves or the day changes:
+  // a day served from the cache counts as loaded at once, and the reload
+  // behind it may still add an event above the task (review round 1). The
   // jump said the day itself, so the entry does not say it again.
   useEffect(() => {
     const target = pendingFocusTask.current;
@@ -765,8 +767,7 @@ export function DayView() {
       setFocusIndex(idx);
       dropDayStep();
     }
-    if (!loading) pendingFocusTask.current = null;
-  }, [listItems, loading, dayKey, dropDayStep]);
+  }, [listItems, dayKey, dropDayStep]);
   usePageTurnAnnouncement(dayAnnouncement, listRef, { pending: loading });
   // A day change in the list onto a day whose entries were still loading:
   // the page turn left it to the list. Once they have settled, say the day if

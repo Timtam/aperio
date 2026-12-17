@@ -601,6 +601,41 @@ describe('TaskDialog → moving to another list', () => {
     expect(notice.textContent).not.toMatch(/Milch/);
   });
 
+  it('keeps the plain sentence when a subtask still to go lost its parent already', async () => {
+    // Review round 1: the family goes as Milch, Brot, Hafermilch; a stop at
+    // Brot leaves Hafermilch, whose parent Milch went already. It is not
+    // under the original of „Einkaufen“, and adding it under the moved task
+    // would put it at the wrong place.
+    saved.newId = { t1: 'n1', t2: 'n2' };
+    saved.keptIn = { t1: 'list-shared' };
+    saved.fails = { t3: { code: 'forbidden', message: 'provider-busy: http-429' } };
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const milch = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
+    const brot = { ...task, id: 't3', title: 'Brot', parent_id: 't1' } as Task;
+    const hafer = { ...task, id: 't4', title: 'Hafermilch', parent_id: 't2' } as Task;
+    TASKS.rows = [task, milch, brot, hafer];
+    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+
+    const notice = await screen.findByText(/Original in „Gemeinsam“|original in "Gemeinsam"|ließ sich nicht entfernen|could not be removed/);
+    expect(notice.textContent).not.toMatch(/stehen noch unter dem Original|still under the original/);
+    expect(notice.textContent).not.toMatch(/unter „Unteraufgaben“|under "Subtasks"/);
+  });
+
   it('closes when a subtask fails for another reason after the task moved, saying why', async () => {
     // Toni, 2026-12-16: the task moved, then a subtask was turned away for
     // another reason than a busy provider. The editor used to stay open,

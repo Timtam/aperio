@@ -2264,6 +2264,18 @@ Ohne Rückfrage festgelegt:
   „deshalb“ darauf, und eine Kopie ohne einen Teil sagt sie nicht noch
   einmal. Keine Rückfrage: Es ist ein Ergebnis, und der Hinweis lässt sich
   nur schließen.
+- Die Anleitung gilt nur, wenn jede fehlende Unteraufgabe noch unter der
+  Aufgabe oder unter einer ebenfalls fehlenden steht (`stoppedFamily`,
+  Prüfrunde 1 von #311). Die Editoren verschieben Kinder vor Enkeln: Bricht
+  es bei einem späteren Kind ab, ist ein Enkel unter einem schon
+  verschobenen Kind übrig, dessen Original vielleicht schon fort ist. Dann
+  bleibt es beim bisherigen Satz „nur zum Teil gespeichert“, statt den Enkel
+  falsch unter die Aufgabe zu schicken.
+- Hat das Speichern auch den Status geändert, sagt der Satz, dass die
+  Aufgaben darüber und darunter ihn noch nicht haben: Der Abgleich der
+  Familie läuft erst nach den Unteraufgaben, und der alte Satz „versuche den
+  Rest später“ deckte das ab. Eine Kopie ohne einen Teil heißt „die Kopie
+  außerdem“ nur, wenn ihr eigenes Original blieb, sonst steht ihr Titel da.
 
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
   allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
@@ -3507,10 +3519,17 @@ Ohne Rückfrage festgelegt:
 - Die Woche wird nur genannt, wenn der Sprung in einer anderen Woche landet
   und die Ansicht Kalenderwochen zeigt („Zeigt jetzt <Tag>,
   Kalenderwoche 52“); sonst nur der Tag, wie bisher.
-- Am Telefon sagt der Pager beim Sprung in einen anderen Zeitraum einmal
-  nichts (`skipNextPeriodAnnounce`): Seine Ansage käme unterbrechend und
-  schnitte das Vorlesen der Zeile ab, und der Satz zum Sprung nennt den Tag
-  schon. Der Satz kommt nach dem Vorlesen der Zeile.
+- Am Telefon sagt beim Sprung in einen anderen Zeitraum einmal nichts, wer
+  sonst den Zeitraum ansagt (`skipNextPeriodAnnounce`): unter VoiceOver der
+  Pager, sonst der Bildschirm selbst (Prüfrunde 1 von #311). Die Ansage käme
+  unterbrechend und schnitte das Vorlesen der Zeile ab, und der Satz zum
+  Sprung nennt den Tag schon. Der Satz kommt nach dem Vorlesen der Zeile.
+- Der Fokus geht erst auf die Zeile, wenn die Termine des neuen Zeitraums da
+  sind (`jumpStep`, Prüfrunde 1): Die Aufgabenzeile steht schon vorher, doch
+  die Termine darüber kämen erst danach und schöben sie aus dem Bild.
+- Die Auswahl hält in allen drei Ansichten, bis du dich bewegst oder der Tag
+  wechselt: Ein Tag aus dem Zwischenspeicher gilt sofort als geladen, und
+  das Nachladen dahinter kann noch einen Termin über der Aufgabe einfügen.
 - Kommt die Zeile nicht (die Aufgabe ist inzwischen woanders, der Tag ist
   geladen), sagt der Sprung nur den Tag; nach zehn Sekunden gibt er auf
   (`JUMP_GIVE_UP_MS`). Blättert man vorher weg, verfällt er still.

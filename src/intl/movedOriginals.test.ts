@@ -7,6 +7,7 @@ import {
   movedThenFailedSentence,
   moveStoppedSentence,
   originalKeptSentence,
+  stoppedFamily,
   withMovedRows,
 } from '@aperio/shared';
 import type { LeftOut } from '@aperio/shared';
@@ -147,7 +148,7 @@ describe('leftOutSentence', () => {
     };
     const said = leftOutSentence([{ title: 'Einkaufen', left_out: [full] }], de);
     expect(said).toBe(
-      '„Einkaufen“ wurde verschoben, aber ohne den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Setze das im Editor erneut.',
+      '„Einkaufen“ wurde verschoben, aber ohne den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Schaffe dort zuerst Platz, dann setze das im Editor erneut.',
     );
     expect(said).not.toContain('Stand auf dem Server');
   });
@@ -247,6 +248,32 @@ describe('movedThenFailedSentence', () => {
  * subtasks did not go, which originals stayed for the same reason, and what to
  * do about the missing ones (TODO B14, Toni 2026-12-17: "Anleitung im Satz").
  */
+describe('stoppedFamily: what an editor hands the stop sentence', () => {
+  const row = (id: string, parent_id: string | null) => ({ id, title: id, parent_id });
+
+  it('names the subtasks still to go, in their order', () => {
+    expect(stoppedFamily([row('Milch', 'T'), row('Brot', 'T')], 'T', false)).toEqual({
+      missing: ['Milch', 'Brot'],
+      detached: false,
+      statusLeft: false,
+    });
+  });
+
+  it('keeps one under a subtask also still to go where it was', () => {
+    expect(
+      stoppedFamily([row('Milch', 'T'), row('Hafermilch', 'Milch')], 'T', true),
+    ).toMatchObject({ detached: false, statusLeft: true });
+  });
+
+  it('marks one whose parent went already', () => {
+    // collectDescendants order: Milch went, Brot stopped, Milch's own
+    // subtask came after.
+    expect(stoppedFamily([row('Brot', 'T'), row('Hafermilch', 'Milch')], 'T', false)).toMatchObject(
+      { detached: true },
+    );
+  });
+});
+
 describe('moveStoppedSentence: a busy stop at the subtasks', () => {
   const busyStop = { code: 'network', message: 'partly-saved: subtasks' };
   const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
@@ -339,6 +366,57 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
       'Die fehlende Unteraufgabe steht noch unter dem Original von „Einkaufen“. Die Kopie steht außerdem ohne die Personen. Setze das später im Editor erneut. Öffne später „Einkaufen“ in „Arbeit“',
     );
     expect(said.match(/ausgelastet/g)).toHaveLength(1);
+  });
+
+  it('names the copy short of a part by its title when only a subtask original stayed', () => {
+    // Review round 1: "Die Kopie …" right after Milch's kept original read
+    // as Milch's copy.
+    const err = withMovedRows(
+      busyStop,
+      [
+        { title: 'Einkaufen', list_id: 'L2', left_out: [{ part: 'section', cause: busy }] },
+        { title: 'Milch', list_id: 'L2', original_left_in: 'L1' },
+      ],
+      ['Brot'],
+    );
+    const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
+    expect(said).toContain(
+      'Verschiebe es nicht noch einmal, sonst steht es zweimal in „Arbeit“. „Einkaufen“ wurde verschoben, aber ohne den Abschnitt. Setze das später im Editor erneut.',
+    );
+    expect(said).not.toContain('Die Kopie');
+    expect(said.match(/ausgelastet/g)).toHaveLength(1);
+  });
+
+  it('says the status the family did not take when the save changed it', () => {
+    const rows = [{ title: 'Einkaufen', list_id: 'L2' }];
+    const said = moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, {
+      missing: ['Milch'],
+      statusLeft: true,
+    });
+    expect(said).toContain(
+      'weil der Anbieter gerade ausgelastet ist. Die Aufgaben darüber und darunter haben den neuen Status noch nicht übernommen. Öffne später',
+    );
+    expect(
+      moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, en, {
+        missing: ['Milch'],
+        statusLeft: true,
+      }),
+    ).toContain('The tasks above and below it have not taken the new status yet.');
+    expect(
+      moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, { missing: ['Milch'] }),
+    ).not.toContain('Status');
+  });
+
+  it('keeps the plain sentence when a subtask still to go lost its parent already', () => {
+    // The instructions would put it under the moved task, and its parent's
+    // original may be gone (review round 1).
+    const rows = [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }];
+    expect(
+      moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, {
+        missing: ['Brot', 'Hafermilch'],
+        detached: true,
+      }),
+    ).toBe(`${movedSentence(rows, nameOf, de, { unfinished: true })} FAILED.`);
   });
 
   it('keeps the plain sentence and its reason for a stop that was not a busy provider', () => {

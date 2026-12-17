@@ -19,9 +19,13 @@ export type JumpStep = 'wait' | 'focus' | 'giveUp' | 'drop';
 
 /**
  * What a pending jump does on this render. `wait` while the list does not
- * show the target day yet, or its rows are still loading; `focus` once the
- * row is mounted; `giveUp` when the day has settled without it (the sentence
- * is said alone); `drop` when the host never got there.
+ * show the target day yet, or the window's rows are not in yet (the row may
+ * already be mounted: tasks stay across windows, but the events that arrive
+ * would push it down after it was scrolled into view, review round 1);
+ * `focus` once the day has settled with the row; `giveUp` when it settled
+ * without it (the sentence is said alone); `drop` when the host never got
+ * there. A day that does not settle within the give-up time is taken as it
+ * stands.
  */
 export function jumpStep({
   dayKeys,
@@ -37,6 +41,6 @@ export function jumpStep({
   ageMs: number;
 }): JumpStep {
   if (!dayKeys.includes(targetDay)) return ageMs > JUMP_GIVE_UP_MS ? 'drop' : 'wait';
-  if (rowMounted) return 'focus';
-  return settled ? 'giveUp' : 'wait';
+  if (!settled && ageMs <= JUMP_GIVE_UP_MS) return 'wait';
+  return rowMounted ? 'focus' : 'giveUp';
 }

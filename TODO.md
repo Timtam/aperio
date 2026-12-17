@@ -883,10 +883,14 @@ Vorschläge sind nicht aufgenommen.
       `moveStoppedSentence` (2026-12-17).
 - [ ] **Enkel beim Verschieben.** Die Editoren verschieben die ganze
       Familie, `moveTaskToList` (Ziehen, „Verschieben“) nur die direkten
-      Kinder: Enkel bleiben dort stumm zurück. Und bricht der Editor an einem
-      Kind ab, nennt der Satz auch dessen Enkel als fehlend „unter dem
-      Original von „…““, obwohl sie unter dem Original ihrer eigenen Mutter
-      stehen. Aus dem Bau von `moveStoppedSentence` (2026-12-17).
+      Kinder: Enkel bleiben dort stumm zurück. Die Editoren ziehen Kinder vor
+      Enkeln um und löschen das Original eines Kindes, bevor dessen Enkel
+      umgezogen sind; bricht es dazwischen ab, sagt der Satz seit #311 nur
+      „zum Teil gespeichert“ (`stoppedFamily`), und ob der Enkel mit dem
+      Original seiner Mutter ging, ist offen. Stehen fehlende Enkel unter
+      einem ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt
+      unter „Unteraufgaben“ der Aufgabe neu anzulegen. Aus dem Bau von
+      `moveStoppedSentence` (2026-12-17) und Prüfrunde 1 von #311.
 - [ ] **Löscht ein Anbieter Unteraufgaben mit ihrer Mutter?** Ging das
       Original der Aufgabe, aber nicht alle Unteraufgaben, sagt der Satz nur
       „Steht sie danach noch in der alten Liste, lösche sie dort“, weil es

@@ -728,6 +728,12 @@ export function CalendarDayList({
   // the old window is dropped (`reqToken`): its rows would land under the new
   // days.
   const windowKey = `${range.start.toISOString()}|${range.end.toISOString()}`;
+  // The window the events in state were seeded for. The re-seed below is a
+  // state update, so the commit that first shows the new days still holds
+  // the old window's events, and its passive effects run before the re-seed
+  // renders: "Go to the current task" waits for this, or it would scroll the
+  // row into view above events about to land (review round 1).
+  const [seededWindowKey, setSeededWindowKey] = useState(windowKey);
   useEffect(() => {
     setWriteError(null);
   }, [windowKey]);
@@ -735,6 +741,7 @@ export function CalendarDayList({
   useLayoutEffect(() => {
     if (seededWindowKeyRef.current === windowKey) return;
     seededWindowKeyRef.current = windowKey;
+    setSeededWindowKey(windowKey);
     reqToken.current += 1;
     const snap = windowSnapshotCache.get(windowKey);
     const covering = snap ? null : coveringSnapshot(windowKey);
@@ -1297,9 +1304,11 @@ export function CalendarDayList({
     },
     [announce, scrollRowIntoView],
   );
+  // The window's rows are all in: none still loading, none of another window.
+  const jumpSettled = !loading && !eventsPending && seededWindowKey === windowKey;
   useEffect(() => {
-    runPendingJump(dayKeys, !loading && !eventsPending);
-  }, [buckets, dayKeys, loading, eventsPending, runPendingJump]);
+    runPendingJump(dayKeys, jumpSettled);
+  }, [buckets, dayKeys, jumpSettled, runPendingJump]);
 
   const editEvent = useCallback(
     (ev: CalendarEvent) =>
@@ -1916,9 +1925,10 @@ export function CalendarDayList({
                   week: calendarWeekName(t, targetWeek),
                 })
               : t('views.tasks.jumpedToCurrent', { date });
-          // Into another period: the pager names it INTERRUPTINGLY on the
-          // next commit, which would cut off the row's read-out and this
-          // sentence. The sentence names the day, so the pager skips once.
+          // Into another period: the pager (iOS) or the screen (Android)
+          // names it INTERRUPTINGLY on the next commit, which would cut off
+          // the row's read-out and this sentence. The sentence names the
+          // day, so that announcement skips once.
           if (!dayKeys.includes(targetDay)) skipNextPeriodAnnounce();
           pendingJump.current = {
             rowKey: jumpRowKey(seriesTask.id, targetDay),
@@ -1928,7 +1938,7 @@ export function CalendarDayList({
           };
           onJumpToDay(seriesDay);
           // The row may be on screen already (the same week or month).
-          runPendingJump(dayKeys, !loading && !eventsPending);
+          runPendingJump(dayKeys, jumpSettled);
           return;
         }
         openTask(task);

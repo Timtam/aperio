@@ -6,7 +6,12 @@
 // original is still in. The person deletes it there; moving it again would
 // make a second copy at the target.
 
-import { eventWriteFailureReason, eventWriteLeftover, isProviderBusy } from './eventWriteError';
+import {
+  eventWriteFailureReason,
+  eventWriteLeftover,
+  eventWriteRefusal,
+  isProviderBusy,
+} from './eventWriteError';
 import type { LeftOut } from './generated/LeftOut';
 import type { TaskPart } from './generated/TaskPart';
 import { joinNames } from './listWords';
@@ -64,6 +69,7 @@ export function leftOutSentence(
   rows: readonly MovedRow[],
   t: Translate,
   kept: readonly MovedRow[] = [],
+  { busySaid = kept.length > 0 }: { busySaid?: boolean } = {},
 ): string | null {
   const short = rows.filter((row) => (row.left_out ?? []).length > 0);
   if (short.length === 0) return null;
@@ -91,15 +97,27 @@ export function leftOutSentence(
   }
   const reasoned = lefts.find((left) => left.cause);
   const reason = reasoned ? leftOutReason(reasoned, t) : null;
-  if (reason && !(kept.length > 0 && reasoned?.cause && isProviderBusy(reasoned.cause))) {
+  if (reason && !(busySaid && reasoned?.cause && isProviderBusy(reasoned.cause))) {
     said.push(t('actions.leftOutReason', { reason }));
   }
   // "Later" only for a part to be set again whose provider was busy: a busy
-  // parent link, which no editor sets, does not put off the section.
+  // parent link, which no editor sets, does not put off the section. A full
+  // section turns the same request away until there is room (review round 1).
   const settable = lefts.filter((left) => SETTABLE[left.part]);
   if (settable.length > 0) {
+    const full = settable.some(
+      (left) => left.cause && eventWriteRefusal(left.cause)?.refusal === 'section-full',
+    );
     const busy = settable.some((left) => left.cause && isProviderBusy(left.cause));
-    said.push(t(busy ? 'actions.leftOutSetAgainLater' : 'actions.leftOutSetAgain'));
+    said.push(
+      t(
+        full
+          ? 'actions.leftOutSetAgainAfterRoom'
+          : busy
+            ? 'actions.leftOutSetAgainLater'
+            : 'actions.leftOutSetAgain',
+      ),
+    );
   }
   const flat = short.filter((row) => leftOf(row).some((left) => left.part === 'parent'));
   if (flat.length > 0) {
@@ -184,6 +202,28 @@ export function movedThenFailedSentence(
   });
 }
 
+/** What an editor's move of a whole family hands {@link moveStoppedSentence}
+ *  when it stopped: the subtasks still to go (`left`), the moved task's id,
+ *  and whether the save changed the status the family was to take after the
+ *  move (it never ran). `detached`: one still to go whose parent went
+ *  already — it is no longer under the moved task's original, and that
+ *  parent's original may be gone (review round 1). One under a subtask also
+ *  still to go stays where it was. */
+export function stoppedFamily(
+  left: readonly { id: string; title: string; parent_id: string | null }[],
+  rootId: string,
+  statusLeft: boolean,
+): { missing: string[]; detached: boolean; statusLeft: boolean } {
+  const ids = new Set(left.map((row) => row.id));
+  return {
+    missing: left.map((row) => row.title),
+    detached: left.some(
+      (row) => row.parent_id !== rootId && !(row.parent_id != null && ids.has(row.parent_id)),
+    ),
+    statusLeft,
+  };
+}
+
 /** A move that stopped at its subtasks because the provider was busy: the
  *  step without a cause (`afterLanded`). */
 function busyAtSubtasks(err: unknown): boolean {
@@ -202,7 +242,11 @@ function busyAtSubtasks(err: unknown): boolean {
  * under it (Toni, 2026-12-17: "Anleitung im Satz"). No other way puts them
  * under the copy: a subtask moved on its own takes its old parent along, and
  * no surface hangs a task under another. Any other stop says the rows, then
- * `failure`, as before.
+ * `failure`, as before; so does a stop with a subtask still to go whose
+ * parent went already (`detached`, see {@link stoppedFamily}): the
+ * instructions would put it at the wrong place (review round 1).
+ * `statusLeft`: the save changed the status the family was to take
+ * afterwards, which never ran.
  */
 export function moveStoppedSentence(
   rows: readonly MovedRow[],
@@ -210,11 +254,21 @@ export function moveStoppedSentence(
   failure: string,
   containerName: (id: string) => string | undefined,
   t: Translate,
-  { missing = [], unfinished = missing.length > 0 }: { missing?: readonly string[]; unfinished?: boolean } = {},
+  {
+    missing = [],
+    unfinished = missing.length > 0,
+    detached = false,
+    statusLeft = false,
+  }: {
+    missing?: readonly string[];
+    unfinished?: boolean;
+    detached?: boolean;
+    statusLeft?: boolean;
+  } = {},
 ): string {
   const [task] = rows;
-  if (task && missing.length > 0 && busyAtSubtasks(err)) {
-    return subtasksStoppedSentence(rows, missing, containerName, t);
+  if (task && missing.length > 0 && !detached && busyAtSubtasks(err)) {
+    return subtasksStoppedSentence(rows, missing, containerName, t, statusLeft);
   }
   const said = movedSentence(rows, containerName, t, { unfinished });
   return said ? `${said} ${failure}` : failure;
@@ -225,6 +279,7 @@ function subtasksStoppedSentence(
   missing: readonly string[],
   containerName: (id: string) => string | undefined,
   t: Translate,
+  statusLeft: boolean,
 ): string {
   const [task] = rows;
   const quoted = (titles: readonly string[]) =>
@@ -250,10 +305,12 @@ function subtasksStoppedSentence(
   }
   const taskKept = Boolean(task.original_left_in);
   if (taskKept) said.push(t('actions.subtasksStoppedStillUnder', { title: task.title, count }));
-  // A copy short of a part reads "the copy also …", without the busy
-  // provider said again.
-  const short = leftOutSentence(rows, t, [task]);
+  // A copy short of a part reads "the copy also …" when its own original
+  // was the one kept, by its title otherwise (review round 1), and never
+  // says the busy provider again.
+  const short = leftOutSentence(rows, t, kept, { busySaid: true });
   if (short) said.push(short);
+  if (statusLeft) said.push(t('actions.subtasksStoppedStatusLeft'));
   said.push(
     t(taskKept ? 'actions.subtasksStoppedAddAgainThenDelete' : 'actions.subtasksStoppedAddAgain', {
       title: task.title,

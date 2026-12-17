@@ -249,6 +249,16 @@ describe('"Zur aktuellen Aufgabe" in the day view', () => {
     expect(question.textContent).toMatch(/Bericht/);
   });
 
+  it('stays on the task when the reload behind a cached day adds an event', async () => {
+    // A day served from the cache counts as loaded at once; the reload
+    // behind it lands later (review round 1).
+    const { view, DayView } = await jump(loaded(meeting('m9', 'Review', 9)));
+    expect(activeName()).toMatch(/Bericht/);
+    h.events.current = loaded(meeting('m8', 'Standup', 8), meeting('m9', 'Review', 9));
+    view.rerender(<DayView />);
+    expect(activeName()).toMatch(/Bericht/);
+  });
+
   it('keeps a move the user made while the day was loading', async () => {
     const { view, DayView } = await jump(stillLoading(meeting('m9', 'Review', 9)));
     expect(activeName()).toMatch(/Bericht/);

@@ -40,10 +40,22 @@ describe('the phone jump to the current task', () => {
     expect(step(['2026-11-11'], false, true)).toBe('wait');
     // The day is there, its rows are loading.
     expect(step(['2026-11-04'], false, false)).toBe('wait');
-    expect(step(['2026-11-04'], true, false)).toBe('focus');
+    // The task row stays across windows, but the events still coming would
+    // push it out of view after the scroll (review round 1): wait for them.
+    expect(step(['2026-11-04'], true, false)).toBe('wait');
     expect(step(['2026-11-04'], true, true)).toBe('focus');
     // Settled without the row (a filter hides it): the sentence alone.
     expect(step(['2026-11-04'], false, true)).toBe('giveUp');
+  });
+
+  it('takes a day that never settles as it stands after the give-up time', async () => {
+    const { jumpStep, JUMP_GIVE_UP_MS } = await load();
+    const late = JUMP_GIVE_UP_MS + 1;
+    const step = (rowMounted: boolean, ageMs: number) =>
+      jumpStep({ dayKeys: ['2026-11-04'], targetDay: '2026-11-04', rowMounted, settled: false, ageMs });
+    expect(step(true, JUMP_GIVE_UP_MS)).toBe('wait');
+    expect(step(true, late)).toBe('focus');
+    expect(step(false, late)).toBe('giveUp');
   });
 
   it('lets go without a word when the host never got there', async () => {

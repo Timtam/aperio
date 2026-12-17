@@ -45,6 +45,7 @@ import {
   offerUsable,
   movedSentence,
   moveStoppedSentence,
+  stoppedFamily,
   prefillTarget,
   readFailureSentence,
   selectableTaskLists,
@@ -1583,7 +1584,10 @@ export function TaskDialog({
       // they need said (an original kept, a copy short of a part); and the
       // subtasks still to go, named when it stops before every one went.
       const movedSoFar: Task[] = [];
-      let subtasksLeft: string[] = [];
+      let subtasksLeft: Task[] = [];
+      // Whether the save changed the status the family takes after the
+      // move: a stop before that says so (review round 1).
+      let statusLeft = false;
       setSubmitting(true);
       try {
         if (isEdit && task) {
@@ -1605,6 +1609,7 @@ export function TaskDialog({
           const statusChanged =
             statusTouched.current && form.status !== liveStatusNow;
           const statusToWrite = statusChanged ? form.status : liveStatusNow;
+          statusLeft = statusChanged;
           const completedAtToWrite =
             statusToWrite === 'completed'
               ? liveRow?.completed_at ??
@@ -1709,7 +1714,7 @@ export function TaskDialog({
             // subtask goes under its parent's new one, as `moveTaskToList`
             // does. Parents come before their subtasks here.
             const newIds = new Map([[task.id, saved.id]]);
-            subtasksLeft = descendants.map((child) => child.title);
+            subtasksLeft = descendants;
             for (const child of descendants) {
               // Each descendant's *previous* list is wherever it
               // already lives (task.list_id, captured before the
@@ -1812,7 +1817,7 @@ export function TaskDialog({
           writeErrorMessage(err, t),
           (id) => taskLists.find((l) => l.id === id)?.name,
           t,
-          { missing: subtasksLeft },
+          stoppedFamily(subtasksLeft, task?.id ?? '', statusLeft),
         );
         if (eventWriteLeftover(err)) {
           invalidateData();
