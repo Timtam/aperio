@@ -228,6 +228,24 @@
     "originalKept": "„{{title}}“ wurde verschoben, aber das Original in „{{source}}“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Lösche es dort selbst; verschiebe es nicht noch einmal.",
     "occurrenceKept": "„{{title}}“ ist als eigener Termin gespeichert, aber der Termin der Serie in „{{source}}“ ließ sich nicht auslassen, weil der Anbieter gerade ausgelastet ist. Lösche diesen Termin der Serie dort selbst; speichere nicht noch einmal.",
     "originalsKept": "Verschoben, aber diese Originale in „{{source}}“ ließen sich nicht entfernen, weil der Anbieter gerade ausgelastet ist: {{titles}}. Lösche sie dort selbst; verschiebe sie nicht noch einmal.",
+    "originalKeptUnfinished": "„{{title}}“ wurde verschoben, aber das Original in „{{source}}“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal.",
+    "originalsKeptUnfinished": "Verschoben, aber diese Originale in „{{source}}“ ließen sich nicht entfernen, weil der Anbieter gerade ausgelastet ist: {{titles}}. Verschiebe sie nicht noch einmal.",
+    "leftOut": "„{{title}}“ wurde verschoben, aber ohne {{parts}}.",
+    "leftOutAlso": "Die Kopie steht außerdem ohne {{parts}}.",
+    "leftOutMany": "Verschoben, aber nicht vollständig: {{rows}}.",
+    "leftOutManyAlso": "Außerdem nicht vollständig: {{rows}}.",
+    "leftOutRow": "„{{title}}“ ohne {{parts}}",
+    "leftOutReason": "Grund: {{reason}}.",
+    "leftOutSetAgain": "Setze das im Editor erneut.",
+    "leftOutSetAgainLater": "Setze das später im Editor erneut.",
+    "leftOutOnItsOwn_one": "{{titles}} steht jetzt als eigene Aufgabe in der Liste.",
+    "leftOutOnItsOwn_other": "{{titles}} stehen jetzt als eigene Aufgaben in der Liste.",
+    "leftOutPart": {
+      "assignees": "die Personen",
+      "section": "den Abschnitt",
+      "parent": "die übergeordnete Aufgabe",
+      "status": "den Status „erledigt“"
+    },
     "quotedTitle": "„{{title}}“",
     "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}."
   },
@@ -1619,8 +1637,8 @@
       "regroupFailed_other": "Die {{count}} Kopien wurden geändert, aber die neuen Einträge konnten nicht wieder als eine Verabredung verknüpft werden.",
       "newPartMayStand": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Ihr neuer Teil ließ sich weder fertigstellen noch wieder löschen, und der alte läuft weiter. Bitte dort prüfen.",
       "maybeShownTwice": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Die alte ließ sich nicht kürzen und ihr neuer Teil nicht wieder löschen. Bitte dort prüfen.",
-      "tailMayStand": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Ob ihr neuer Teil angelegt wurde, ist unklar ({{reason}}). Bitte dort prüfen.",
-      "standaloneMayStand": "In {{calendar}} steht der Termin am {{date}} möglicherweise doppelt: Ob seine Einzelkopie angelegt wurde, ist unklar ({{reason}}). Bitte dort prüfen.",
+      "tailMayStand": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Ob ihr neuer Teil angelegt wurde, ist unklar, denn {{reason}}. Bitte dort prüfen.",
+      "standaloneMayStand": "In {{calendar}} steht der Termin am {{date}} möglicherweise doppelt: Ob seine Einzelkopie angelegt wurde, ist unklar, denn {{reason}}. Bitte dort prüfen.",
       "shiftRefused": "In {{calendar}} kann die Wiederholung nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}.",
       "shiftRefusedStays": "Die Kopie in {{calendar}} bleibt, wie sie ist, denn ihre Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}.",
       "unsureCut": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Ihr neuer Teil ist angelegt, aber ob der alte jetzt davor endet, ist unklar. Bitte dort prüfen.",
@@ -1823,9 +1841,9 @@
       "thisAndFutureNotRepeating": "„{{title}}\" wiederholt sich nicht mehr; es wurde anderswo geändert. Hier wurde nichts geändert. Öffne den Termin neu, um ihn zu bearbeiten.",
       "thisAndFutureShiftRefused": "„{{title}}\" lässt sich ab hier nicht auf das neue Datum oder die neue Uhrzeit verschieben: {{reason}}. Wähle die Wiederholung selbst neu, oder bearbeite nur diesen Termin.",
       "seriesShiftRefused": "„{{title}}\" lässt sich als ganze Serie nicht auf das neue Datum oder die neue Uhrzeit verschieben: {{reason}}. Wähle die Wiederholung selbst neu.",
-      "thisAndFutureMaybeTwice": "„{{title}}\" steht ab {{date}} möglicherweise doppelt: Die alte Serie ließ sich nicht kürzen ({{detail}}) und die neue nicht wieder löschen. Bitte prüfe den Kalender.",
+      "thisAndFutureMaybeTwice": "„{{title}}\" steht ab {{date}} möglicherweise doppelt: Die alte Serie ließ sich nicht kürzen, denn {{detail}}, und die neue ließ sich nicht wieder löschen. Bitte prüfe den Kalender.",
       "thisAndFutureNewMayStand": "„{{title}}\" steht ab {{date}} möglicherweise doppelt: Die neue Serie ließ sich weder fertigstellen noch wieder löschen, und die alte läuft weiter. Bitte prüfe den Kalender.",
-      "thisAndFutureUpdatedMaybeTwice": "„{{title}}\" wurde ab diesem Termin geändert. Ob die alte Serie jetzt davor endet, ist aber unklar ({{detail}}): Ab {{date}} steht sie möglicherweise doppelt. Bitte prüfen.",
+      "thisAndFutureUpdatedMaybeTwice": "„{{title}}\" wurde ab diesem Termin geändert. Ob die alte Serie jetzt davor endet, ist aber unklar, denn {{detail}}. Ab {{date}} steht sie möglicherweise doppelt. Bitte prüfen.",
       "seriesLoadFailed": "Die Serie „{{title}}\" konnte nicht geladen werden; es wurde nichts geändert.",
       "seriesLoadFailedOpen": "Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.",
       "cancelChoice": {
@@ -2145,6 +2163,17 @@
         "providerBusy": "Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.",
         "deletionsNotKeptBusy": "Der Anbieter war ausgelastet, deshalb konnte Aperio die neue Serie nicht rechtzeitig fertigstellen und hat sie wieder entfernt. Es wurde nichts geändert. Versuche es später noch einmal.",
         "partlySaved": "Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.",
+        "partlySavedWithout": "Die Änderung ist nur zum Teil gespeichert: Sie brach {{part}} ab, weil der Anbieter gerade ausgelastet ist. Prüfe, was angekommen ist, und versuche den Rest später noch einmal.",
+        "partlySavedBecause": "Die Änderung ist nur zum Teil gespeichert. Grund: {{reason}}. Prüfe, was angekommen ist.",
+        "partlySavedWithoutBecause": "Die Änderung ist nur zum Teil gespeichert: Sie brach {{part}} ab. Grund: {{reason}}. Prüfe, was angekommen ist.",
+        "part": {
+          "assignees": "beim Speichern der Personen",
+          "section": "bei der Zuordnung zum Abschnitt",
+          "parent": "bei der Zuordnung zur übergeordneten Aufgabe",
+          "members": "beim Speichern der Mitglieder",
+          "subtasks": "bei den übrigen Unteraufgaben",
+          "sectionColor": "beim Speichern der Farbe"
+        },
         "reason": {
           "replyOnly": "nur der Organisator kann diese Besprechung ändern",
           "serverRefused": "der Kalenderserver hat es abgelehnt ({{detail}})",
@@ -2165,6 +2194,15 @@
           "providerBusy": "der Anbieter ist gerade ausgelastet",
           "deletionsNotKeptBusy": "der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen",
           "partlySaved": "die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist",
+          "partlySavedBecause": "die Änderung ist nur zum Teil gespeichert, denn {{reason}}",
+          "code": {
+            "auth": "der Anbieter hat den Zugang abgelehnt",
+            "notFound": "der Anbieter fand es nicht",
+            "network": "die Verbindung zum Anbieter ist gescheitert",
+            "protocol": "die Antwort des Anbieters war unerwartet",
+            "invalidInput": "der Anbieter hat einen Wert nicht angenommen",
+            "internal": "in Aperio ist ein Fehler aufgetreten"
+          },
           "unsupported": "der Anbieter unterstützt es nicht ({{detail}})"
         },
         "unsupported": "Der Anbieter unterstützt diese Änderung nicht ({{detail}}). Es wurde nichts geändert."
@@ -2312,10 +2350,12 @@
         "draftsLeftHeading": "Noch nicht angelegte Unteraufgaben",
         "draftPartlyThenRest_one": "„{{title}}“ wurde angelegt, die Unteraufgabe {{draft}} aber nur zum Teil, weil der Anbieter gerade ausgelastet ist; prüfe sie. Die Unteraufgabe {{titles}} wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an. Versuche es später noch einmal.",
         "draftPartlyThenRest_other": "„{{title}}“ wurde angelegt, die Unteraufgabe {{draft}} aber nur zum Teil, weil der Anbieter gerade ausgelastet ist; prüfe sie. Die Unteraufgaben {{titles}} wurden danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt diese Unteraufgaben mit an. Versuche es später noch einmal.",
+        "draftPartlyWhyThenRest_one": "„{{title}}“ wurde angelegt, die Unteraufgabe {{draft}} aber nur zum Teil, denn {{reason}}. Prüfe die Unteraufgabe. Die Unteraufgabe {{titles}} wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.",
+        "draftPartlyWhyThenRest_other": "„{{title}}“ wurde angelegt, die Unteraufgabe {{draft}} aber nur zum Teil, denn {{reason}}. Prüfe die Unteraufgabe. Die Unteraufgaben {{titles}} wurden danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt diese Unteraufgaben mit an.",
         "familyNotAll": "Nicht jede Aufgabe darüber oder darunter hat den neuen Status übernommen: {{reason}}.",
-        "draftMayStand": "„{{title}}“ wurde angelegt. Die Unteraufgabe {{draft}} wurde vielleicht auch angelegt; prüfe sie ({{reason}}).",
-        "draftMayStandThenRest_one": "„{{title}}“ wurde angelegt. Die Unteraufgabe {{draft}} wurde vielleicht auch angelegt; prüfe sie ({{reason}}). Die Unteraufgabe {{titles}} wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.",
-        "draftMayStandThenRest_other": "„{{title}}“ wurde angelegt. Die Unteraufgabe {{draft}} wurde vielleicht auch angelegt; prüfe sie ({{reason}}). Die Unteraufgaben {{titles}} wurden danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt diese Unteraufgaben mit an.",
+        "draftMayStand": "„{{title}}“ wurde angelegt. Ob auch die Unteraufgabe {{draft}} angelegt wurde, ist unklar, denn {{reason}}. Prüfe die Unteraufgabe.",
+        "draftMayStandThenRest_one": "„{{title}}“ wurde angelegt. Ob auch die Unteraufgabe {{draft}} angelegt wurde, ist unklar, denn {{reason}}. Prüfe die Unteraufgabe. Die Unteraufgabe {{titles}} wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.",
+        "draftMayStandThenRest_other": "„{{title}}“ wurde angelegt. Ob auch die Unteraufgabe {{draft}} angelegt wurde, ist unklar, denn {{reason}}. Prüfe die Unteraufgabe. Die Unteraufgaben {{titles}} wurden danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt diese Unteraufgaben mit an.",
         "draftsNotCreated_one": "Die Unteraufgabe {{titles}} wurde nicht angelegt.",
         "draftsNotCreated_other": "Diese {{count}} Unteraufgaben wurden nicht angelegt: {{titles}}."
       },
@@ -3326,7 +3366,7 @@
       "standing_one": "Vielleicht nicht ganz angekommen, prüfe ihn im Kalender: {{titles}}.",
       "standing_other": "Vielleicht nicht ganz angekommen, prüfe sie im Kalender: {{titles}}.",
       "importedInPart": "vielleicht nicht ganz importiert",
-      "failedTitle": "„{{title}}“ ({{reason}})",
+      "failedTitle": "„{{title}}“ – {{reason}}",
       "quoted": "„{{title}}“"
     },
     "held": {

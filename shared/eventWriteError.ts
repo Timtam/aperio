@@ -166,15 +166,24 @@ export function eventWriteRefusal(
  * that read it as "nothing landed" would undo the rest of a write whose new
  * part stands.
  */
-export function eventWriteLeftover(
-  err: unknown,
-): { leftover: WriteLeftover; key: string; detail: string; invited: boolean } | null {
+export function eventWriteLeftover(err: unknown): {
+  leftover: WriteLeftover;
+  key: string;
+  detail: string;
+  invited: boolean;
+  /** A save made in part: the step that failed (`cal_core::partly_saved_step`). */
+  step: string;
+  /** A save made in part for another cause than a busy provider: that cause,
+   *  as the hosts hand errors over (`Error::partly_saved_because`). */
+  cause: { code?: string; message: string } | null;
+} | null {
   const message = errorMessageText(err).trim();
   for (const leftover of LEFTOVER_TOKENS) {
     if (!message.startsWith(leftover)) continue;
     const rest = message.slice(leftover.length);
     if (rest !== '' && !rest.startsWith(':')) continue;
     const detail = rest.slice(1).trim();
+    const partly = leftover === 'partly-saved' ? partlySavedDetail(detail) : null;
     return {
       leftover,
       key: LEFTOVER_KEYS[leftover],
@@ -182,9 +191,45 @@ export function eventWriteLeftover(
       // Only a series that may stand can stand in the invitees' calendars
       // (228); a save made in part names its step, never "invited".
       invited: leftover === 'created-may-stand' && stepDetail(detail).invited,
+      step: partly?.step ?? '',
+      cause: partly?.cause ?? null,
     };
   }
   return null;
+}
+
+/** The codes the hosts hand errors over under (`cal_core::Error::code`). */
+const HOST_CODES = new Set([
+  'auth',
+  'forbidden',
+  'not_found',
+  'conflict',
+  'network',
+  'protocol',
+  'invalid_input',
+  'unsupported',
+  'internal',
+]);
+
+/**
+ * A partly saved write's detail read apart: the step, its first word, then
+ * the cause behind it — `code: text`, or a text alone for an error that came
+ * without a known code — or none for a busy provider.
+ */
+function partlySavedDetail(detail: string): {
+  step: string;
+  cause: { code?: string; message: string } | null;
+} {
+  const trimmed = detail.trim();
+  const space = trimmed.search(/\s/);
+  const step = space === -1 ? trimmed : trimmed.slice(0, space);
+  const behind = space === -1 ? '' : trimmed.slice(space).trim();
+  if (behind === '') return { step, cause: null };
+  const colon = behind.indexOf(':');
+  const code = colon === -1 ? '' : behind.slice(0, colon);
+  return HOST_CODES.has(code)
+    ? { step, cause: { code, message: behind.slice(colon + 1).trim() } }
+    : { step, cause: { message: behind } };
 }
 
 /** The step a task's status request goes under (`cal_core::STATUS_STEP`). */
@@ -199,7 +244,7 @@ const STATUS_STEP = 'status';
  */
 export function writeStatusLanded(err: unknown): boolean {
   const leftover = eventWriteLeftover(err);
-  return leftover?.leftover === 'partly-saved' && leftover.detail !== STATUS_STEP;
+  return leftover?.leftover === 'partly-saved' && leftover.step !== STATUS_STEP;
 }
 
 /**
@@ -271,48 +316,69 @@ export function writeNeverLanded(err: unknown): boolean {
   return code != null && REFUSED_CODES.has(code);
 }
 
-/** How the core writes each kind of error it hands over under a code
- *  (`cal_core::Error`'s display): `afterLanded` keeps it behind the step, as
- *  the core does. */
-const KIND_TEXT: Record<string, string> = {
-  auth: 'authentication failed',
-  forbidden: 'access denied',
-  not_found: 'resource not found',
-  conflict: 'conflict (ETag / precondition failed)',
-  network: 'network error',
-  protocol: 'protocol error',
-  invalid_input: 'invalid input',
-  unsupported: 'operation not supported by adapter',
-  internal: 'internal error',
-};
-
 /**
  * What a failed request of a save becomes when an earlier request of the same
  * save had landed (decision 277): never an error a surface reads as "nothing
- * was changed". A busy provider leaves the change partly saved; a network
- * error that may have landed stays as it is; anything else — a refusal above
- * all — becomes a network error that keeps its text behind `step`: a task's
- * status request is `status`, which `writeStatusLanded` reads, any other word
- * is for the log. The same rule as `cal_core::Error::after_landed`, for the saves a
- * surface sends as several calls (a move's subtasks after their parent, a
- * cascade); both read the `after_landed` rows of `writeOutcome.json`. An
- * error without a code (one a surface threw itself) keeps its text the same
- * way — a leftover without one stays the leftover, as the hosts carry it
- * under `network`: on iOS no host error reaches JavaScript with its code
- * (TODO "iPhone: verliert Expo den Fehlercode?"), and in front of `step` its
- * token would no longer be read.
+ * was changed", and never one that keeps an editor open whose save would
+ * write it twice. Whatever the cause, the change stands in part: a busy
+ * provider as `partly-saved: <step>`, any other cause behind the step with
+ * its code and text (`partly-saved: <step> <code>: <text>`, Toni 2026-12-16),
+ * so a surface says why in words. A task's status request is `status`, which
+ * `writeStatusLanded` reads; the surfaces name the part of the steps
+ * `PARTLY_SAVED_PART_KEYS` knows. What already says something stands (a
+ * leftover) stays as it is, under `network` — except a save made in part
+ * under a step that carries OTHER items' writes ({@link OTHER_ITEMS_STEPS}),
+ * which is said under that step, with its cause. The same rule as
+ * `cal_core::Error::after_landed` otherwise, for the saves a surface sends as
+ * several calls (a move's subtasks after their parent, a cascade); both read
+ * the `after_landed` rows of `writeOutcome.json`. The cause rides in the text,
+ * not the code: on iOS no host error reaches JavaScript with its code (TODO
+ * "iPhone: verliert Expo den Fehlercode?"); an error without one keeps its
+ * text alone.
  */
 export function afterLanded(err: unknown, step: string): CodedError {
-  if (isProviderBusy(err)) return { code: 'network', message: `partly-saved: ${step}` };
-  const code = codedError(err)?.code;
+  if (isProviderBusy(err)) return { code: 'network', message: partlySavedAt(step, null) };
   const message = errorMessageText(err);
-  if (code === 'network' && !writeNeverLanded(err)) return { code, message };
-  if (code == null && eventWriteLeftover(err)) return { code: 'network', message };
-  const kind = code == null ? null : (KIND_TEXT[code] ?? code);
-  return {
-    code: 'network',
-    message: kind == null ? `${step}: ${message}` : `${step}: ${kind}: ${message}`,
-  };
+  const leftover = eventWriteLeftover(err);
+  if (leftover) return otherItemsPartlySaved(leftover, step) ?? { code: 'network', message };
+  const code = codedError(err)?.code;
+  return { code: 'network', message: partlySavedAt(step, code == null ? { message } : { code, message }) };
+}
+
+/**
+ * The steps a surface sends OTHER items' writes under: the family's statuses
+ * (`cascade`), the subtasks after their parent (`subtasks`), and the
+ * day-start review's writes over several tasks (`batch`, and `undo` taking
+ * them back). A leftover one of those items' own save gave names ITS step —
+ * a subtask's people, say — which would read as where the whole action
+ * stopped (review rounds 2 and 3 of #309); {@link afterLanded} and
+ * {@link failureOfWrites} say it under this step instead, keeping its cause.
+ * A `cascade` carries the checked task's own failure too, first: wrapped, it
+ * names this step as well, so `writeStatusLanded` is read on an item's own
+ * error before it is wrapped, as both check-off paths do. The core never
+ * wraps another item's save, so `cal_core::Error::after_landed` keeps a
+ * leftover's step, and the shared rows use a step of its own.
+ */
+const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks', 'batch', 'undo']);
+
+/** Another item's save made in part, said under `step` with its cause when
+ *  `step` carries other items' writes; else `null`. */
+function otherItemsPartlySaved(
+  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
+  step: string,
+): CodedError | null {
+  return leftover.leftover === 'partly-saved' && OTHER_ITEMS_STEPS.has(step)
+    ? { code: 'network', message: partlySavedAt(step, leftover.cause) }
+    : null;
+}
+
+/** A save made in part at `step`: busy without a cause, else the cause behind
+ *  the step (`Error::partly_saved` / `Error::partly_saved_because`). */
+function partlySavedAt(step: string, cause: { code?: string; message: string } | null): string {
+  if (cause == null) return `partly-saved: ${step}`;
+  return cause.code == null
+    ? `partly-saved: ${step} ${cause.message}`
+    : `partly-saved: ${step} ${cause.code}: ${cause.message}`;
 }
 
 /**
@@ -351,10 +417,16 @@ export async function removeOriginalAfterCopy(
 /**
  * What one action of several writes says when some of them failed
  * (decision 277): the first failure, read as {@link afterLanded} says where
- * another write landed or may have — one whose failure is not a certain
- * "never landed", as a lost answer — and as itself where every write
- * certainly changed nothing. The Rust walks keep an answer that may have
- * landed over a later busy one for the same reason.
+ * another write landed — the change stands in part. Where none landed but
+ * one may have (a lost answer), never "nothing was changed": a busy first
+ * failure still reads as partly saved, as 277 decided — its sentence says to
+ * try the rest later —; any other reads as the failure that may have landed,
+ * itself, never as "partly saved" while nothing surely stands (review round 1
+ * of #309: one check-off whose answer was lost) — unless it is another item's
+ * save made in part, said under this step as {@link afterLanded} says it
+ * (review round 3). Where every write certainly changed nothing, the first
+ * failure as itself. The Rust walks keep an answer that may have landed over
+ * a later busy one for the same reason.
  */
 export function failureOfWrites(
   step: string,
@@ -362,8 +434,12 @@ export function failureOfWrites(
   landed: boolean,
 ): unknown {
   const [first] = failures;
-  const mayStand = landed || failures.some((err) => !writeNeverLanded(err));
-  return mayStand ? afterLanded(first, step) : first;
+  if (landed) return afterLanded(first, step);
+  const mayStand = failures.find((err) => !writeNeverLanded(err));
+  if (mayStand == null) return first;
+  if (isProviderBusy(first)) return afterLanded(first, step);
+  const leftover = eventWriteLeftover(mayStand);
+  return (leftover && otherItemsPartlySaved(leftover, step)) ?? mayStand;
 }
 
 /**
@@ -445,6 +521,11 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
  */
 export function eventWriteFailureReason(err: unknown, t: Translate): string {
   const leftover = eventWriteLeftover(err);
+  if (leftover?.cause) {
+    return t('dialogs.event.writeError.reason.partlySavedBecause', {
+      reason: causeReason(leftover.cause, t),
+    });
+  }
   if (leftover) return t(LEFTOVER_REASON_KEYS[leftover.leftover]);
   const refusal = eventWriteRefusal(err);
   if (refusal) {
@@ -467,8 +548,67 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   if (known?.code === 'unsupported') {
     return t('dialogs.event.writeError.reason.unsupported', { detail: errorMessageText(err) });
   }
+  // Any other kind in words, with the provider's own text behind it: never
+  // "auth: …" in the middle of a sentence (Toni, 2026-12-16).
+  const worded = known ? CODE_REASON_KEYS[known.code] : undefined;
+  if (worded) {
+    const detail = errorMessageText(err).trim();
+    return detail === '' ? t(worded) : `${t(worded)} (${detail})`;
+  }
   return eventWriteErrorMessage(err, t);
 }
+
+/** The kinds of error a reason says in words of their own, beyond the
+ *  refusals above (`cal_core::Error::code`). */
+const CODE_REASON_KEYS: Record<string, string> = {
+  auth: 'dialogs.event.writeError.reason.code.auth',
+  not_found: 'dialogs.event.writeError.reason.code.notFound',
+  network: 'dialogs.event.writeError.reason.code.network',
+  protocol: 'dialogs.event.writeError.reason.code.protocol',
+  invalid_input: 'dialogs.event.writeError.reason.code.invalidInput',
+  internal: 'dialogs.event.writeError.reason.code.internal',
+};
+
+/**
+ * Why a save stands only in part, in words, where another cause than a busy
+ * provider left it so (Toni, 2026-12-16); `null` for a busy provider, whose
+ * sentences say so themselves, and for anything else.
+ */
+export function partlySavedCauseReason(err: unknown, t: Translate): string | null {
+  const leftover = eventWriteLeftover(err);
+  return leftover?.leftover === 'partly-saved' && leftover.cause
+    ? causeReason(leftover.cause, t)
+    : null;
+}
+
+/** The reason a save made in part gives for its cause. A cause without a
+ *  known code reads as its text, as any error without one does. */
+function causeReason(cause: { code?: string; message: string }, t: Translate): string {
+  return eventWriteFailureReason(
+    cause.code ? { code: cause.code, message: cause.message } : cause.message,
+    t,
+  );
+}
+
+/**
+ * Where a save made in part stopped, by the step that failed
+ * (`cal_core::PARTLY_SAVED_PARTS`, and the surfaces' own `subtasks` after a
+ * moved parent and `section-color` after a new section): the sentence says
+ * it stopped there ("beim Speichern der Personen"), never that only that part
+ * is missing — the steps after it were not sent either (Vikunja syncs the
+ * people before the section). Any other step reads as "partly saved" alone:
+ * Exchange's steps have no word a reader knows, and a task's `status` stands
+ * for Todoist's section move too while the status is still due (review round
+ * 2 of #309).
+ */
+const PARTLY_SAVED_PART_KEYS: Record<string, string> = {
+  assignees: 'dialogs.event.writeError.part.assignees',
+  section: 'dialogs.event.writeError.part.section',
+  parent: 'dialogs.event.writeError.part.parent',
+  members: 'dialogs.event.writeError.part.members',
+  subtasks: 'dialogs.event.writeError.part.subtasks',
+  'section-color': 'dialogs.event.writeError.part.sectionColor',
+};
 
 /**
  * What a family's status writes failed with say behind the sentence of a
@@ -524,13 +664,36 @@ export function refusalVars(refusal: { refusal: WriteRefusal; detail: string }):
   return { detail: refusal.detail, city: zoneCityText(zone) };
 }
 
+/**
+ * A save made in part (decision 277): where it stopped, where the step names
+ * a part, and why — a busy provider, to try the rest later, or the cause in
+ * words, to check what got through (Toni, 2026-12-16).
+ */
+function partlySavedSentence(
+  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
+  t: Translate,
+): string {
+  const partKey = PARTLY_SAVED_PART_KEYS[leftover.step];
+  const part = partKey ? t(partKey) : null;
+  if (leftover.cause) {
+    const reason = causeReason(leftover.cause, t);
+    return part
+      ? t('dialogs.event.writeError.partlySavedWithoutBecause', { part, reason })
+      : t('dialogs.event.writeError.partlySavedBecause', { reason });
+  }
+  return part
+    ? t('dialogs.event.writeError.partlySavedWithout', { part })
+    : t(leftover.key);
+}
+
 /** A leftover's sentence, and where the invitees may have heard of the write,
  *  that they may hold an invitation (228). */
 function leftoverSentence(
-  leftover: { key: string; invited: boolean },
+  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
   t: Translate,
 ): string {
-  const sentence = t(leftover.key);
+  const sentence =
+    leftover.leftover === 'partly-saved' ? partlySavedSentence(leftover, t) : t(leftover.key);
   return leftover.invited
     ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
     : sentence;

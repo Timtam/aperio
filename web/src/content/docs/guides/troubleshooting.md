@@ -529,10 +529,13 @@ What you can do: wait a moment and try again.
 
 Some providers save a task, an appointment or a contact in several steps:
 first the item, then, for example, its assignees, its photo or a group's
-members. When the provider is busy after the first step, the item stands, but
-not everything about it. Aperio then says the change was only partly saved,
-and the message only closes: saving again would create the item a second
-time. The view reloads and shows what the provider holds.
+members. When a later step fails after the first — because the provider is
+busy, the connection drops or the provider turns it away — the item stands,
+but not everything about it. Aperio then says the change was only partly
+saved, at which step it stopped, such as when saving the people or while
+updating the task's section, and why. What came after that step is missing too. The
+message only closes: saving again would create the item a second time. The
+view reloads and shows what the provider holds.
 
 When the provider does not take a new contact's photo, the contact stands
 without it, and Aperio says so.
@@ -550,7 +553,10 @@ message says so after its own sentence. If the status itself did not get
 through, the editor leaves them as they were; a check-off still writes each of
 them, so some may have taken the new status while the task kept its old one.
 
-What you can do: open the item again later and add what is missing.
+What you can do: open the item again, check what got through and add what is
+missing; if the provider was busy, wait a moment first. If the provider turned
+the step away, say because you lack a right there, saving again will not help;
+sort that out with the provider first.
 
 ## After a move, the original is still there
 

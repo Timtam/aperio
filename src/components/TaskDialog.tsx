@@ -30,18 +30,20 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import {
   assigneeField,
+  assigneesAfterMove,
   type AssigneePool,
   assigneePoolErrorMessage,
   clampAssignees,
   type CodedError,
   eventWriteFailureReason,
+  partlySavedCauseReason,
   eventWriteLeftover,
   familyNotAllSentence,
   findOffer,
   joinNames,
   offerOptions,
   offerUsable,
-  originalKeptSentence,
+  movedSentence,
   prefillTarget,
   readFailureSentence,
   selectableTaskLists,
@@ -221,8 +223,15 @@ export function TaskDialog({
   // Toni, 2026-10-24). Creating it again would make two.
   const [createdTask, setCreatedTask] = useState<Task | null>(null);
   const task = taskProp ?? createdTask;
+  // The people the form held on each list it left, in this opening: arrow
+  // keys on the list select change the list at every step, and coming back
+  // to a list must not cost the people picked there, saved or not.
+  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   useEffect(() => {
-    if (!isOpen) setCreatedTask(null);
+    if (!isOpen) {
+      setCreatedTask(null);
+      assigneesLeftOn.current.clear();
+    }
   }, [isOpen]);
   // Shared status actions — they own the parent/subtask cascade
   // (taskCascade.ts) and the SR announce. Used both for the listbox
@@ -397,26 +406,33 @@ export function TaskDialog({
         taskLists,
         isSubtask || opts.keepList === true,
       );
-      setForm((prev) => ({
-        ...prev,
-        title: fill.title,
-        description: fill.description ?? '',
-        priority: fill.priority as FormState['priority'],
-        effort: fill.effort as FormState['effort'],
-        colorLabel: fill.color_label,
-        reminders: fill.reminders as Reminder[],
-        recurrence: recurrenceFromBackend(fill.recurrence),
-        deadlineReminderDays: fill.deadline_reminder_days,
-        // The DAYS stay exactly as they were: what makes this a new task is
-        // when it is due, and that came from wherever the user opened the
-        // editor. The list travels, though — a task called this belongs where
-        // the last one did — unless it is a subtask, which is glued to its
-        // parent's list.
-        // …unless it is a subtask, glued to its parent's list, or the caller
-        // pinned one: the quick-add does that when the user picked a list
-        // there instead of leaving its default.
-        listId: target.kind === 'offer' ? target.id : prev.listId,
-      }));
+      setForm((prev) => {
+        const listId = target.kind === 'offer' ? target.id : prev.listId;
+        // A suggestion that moves the form to another list leaves this one:
+        // a return through the list field gives back whom the form held
+        // here then, never an older set.
+        if (listId !== prev.listId) assigneesLeftOn.current.set(prev.listId, prev.assignees);
+        return {
+          ...prev,
+          title: fill.title,
+          description: fill.description ?? '',
+          priority: fill.priority as FormState['priority'],
+          effort: fill.effort as FormState['effort'],
+          colorLabel: fill.color_label,
+          reminders: fill.reminders as Reminder[],
+          recurrence: recurrenceFromBackend(fill.recurrence),
+          deadlineReminderDays: fill.deadline_reminder_days,
+          // The DAYS stay exactly as they were: what makes this a new task is
+          // when it is due, and that came from wherever the user opened the
+          // editor. The list travels, though — a task called this belongs where
+          // the last one did — unless it is a subtask, which is glued to its
+          // parent's list.
+          // …unless it is a subtask, glued to its parent's list, or the caller
+          // pinned one: the quick-add does that when the user picked a list
+          // there instead of leaving its default.
+          listId,
+        };
+      });
       const kept = taskLists.find((l) => l.id === formRef.current.listId)?.name;
       const note =
         target.kind === 'readOnly'
@@ -534,6 +550,12 @@ export function TaskDialog({
         draftSubtasksRef.current.length === 0 &&
         newSubtaskTitleRef.current === '');
     if (!pristine) return;
+    // A form back on its baseline may still have left other lists in this
+    // opening, so what it held there stays; a reset that moves it to
+    // another list leaves this one, like the list field.
+    if (!firstHydrate && formRef.current.listId !== initialState.listId) {
+      assigneesLeftOn.current.set(formRef.current.listId, formRef.current.assignees);
+    }
     appliedInitialRef.current = initialState;
     setForm(initialState);
       // Whatever the prefill put on top of the baseline is gone with it, so
@@ -658,8 +680,8 @@ export function TaskDialog({
   // — a source that keeps a single assignee must not be asked for two, or the
   // second is dropped on write with the save still reporting success.
   const assignmentMode = taskAssignmentMode(listForSections);
-  // Moving a task to a list that holds ONE assignee has to trim the form, not
-  // just the picker: the form would otherwise still carry both, the save would
+  // A list that holds ONE assignee has to trim the form, not just the
+  // picker: the form would otherwise still carry both, the save would
   // send both, and the adapter would drop one without saying so. Keyed on the
   // mode alone — the only thing that can make an existing selection too big.
   useEffect(() => {
@@ -1428,7 +1450,11 @@ export function TaskDialog({
         return family ? ` ${family}` : '';
       };
 
-      const makeDrafts = async (parent: Task): Promise<boolean> => {
+      // `said`: what a list change that came before says first — an
+      // original kept, a copy short of a part — so a draft that fails does
+      // not swallow it.
+      const makeDrafts = async (parent: Task, said: string | null = null): Promise<boolean> => {
+        const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
         const draftStatus =
           parent.status === 'completed' || parent.status === 'cancelled'
             ? parent.status
@@ -1469,15 +1495,18 @@ export function TaskDialog({
             const draft =
               partly != null ? t('actions.quotedTitle', { title: partly }) : '';
             const reason = eventWriteFailureReason(err, t);
+            const partlyWhy = partlySavedCauseReason(err, t);
             if (left.length === 0) {
               showNotice(
-                mayStand
-                  ? t('dialogs.task.subtasks.draftMayStand', {
-                      title: parent.title,
-                      draft,
-                      reason,
-                    })
-                  : writeErrorMessage(err, t),
+                first(
+                  mayStand
+                    ? t('dialogs.task.subtasks.draftMayStand', {
+                        title: parent.title,
+                        draft,
+                        reason,
+                      })
+                    : writeErrorMessage(err, t),
+                ),
               );
               return false;
             }
@@ -1502,7 +1531,7 @@ export function TaskDialog({
               left.map((title) => t('actions.quotedTitle', { title })),
               t,
             );
-            setError(
+            const message =
               mayStand
                 ? t('dialogs.task.subtasks.draftMayStandThenRest', {
                     title: parent.title,
@@ -1512,12 +1541,22 @@ export function TaskDialog({
                     titles,
                   })
                 : partly != null
-                  ? t('dialogs.task.subtasks.draftPartlyThenRest', {
-                      title: parent.title,
-                      draft,
-                      count: left.length,
-                      titles,
-                    })
+                  ? // A draft made in part says why: busy in its own
+                    // sentence, any other cause in words (#309).
+                    partlyWhy
+                    ? t('dialogs.task.subtasks.draftPartlyWhyThenRest', {
+                        title: parent.title,
+                        draft,
+                        reason: partlyWhy,
+                        count: left.length,
+                        titles,
+                      })
+                    : t('dialogs.task.subtasks.draftPartlyThenRest', {
+                        title: parent.title,
+                        draft,
+                        count: left.length,
+                        titles,
+                      })
                   : withLaterForBusy(
                       t('dialogs.task.subtasks.draftsFailed', {
                         title: parent.title,
@@ -1527,8 +1566,8 @@ export function TaskDialog({
                       }),
                       err,
                       t,
-                    ),
-            );
+                    );
+            setError(first(message));
             return false;
           }
           left.shift();
@@ -1539,6 +1578,11 @@ export function TaskDialog({
       // What the family's status writes did not take, after a root whose
       // save stood in part with its status: said after the root's sentence.
       let familyFailed = '';
+      // The rows a list change moved, for a failure after them to say what
+      // they need said (an original kept, a copy short of a part); and
+      // whether it stopped before every subtask went.
+      const movedSoFar: Task[] = [];
+      let subtasksLeft = false;
       setSubmitting(true);
       try {
         if (isEdit && task) {
@@ -1577,10 +1621,10 @@ export function TaskDialog({
             ...task,
             title: trimmedTitle,
             list_id: form.listId,
-            // A cross-list move can't keep the old list's section, so
-            // clear it; an in-place edit takes the picker's value.
-            section_id:
-              form.listId !== task.list_id ? null : form.sectionId || null,
+            // The picker's value: a list change empties it and offers the
+            // new list's sections, so on a move it is one of the target's
+            // or none (Toni, 2026-12-16).
+            section_id: form.sectionId || null,
             status: statusToWrite,
             priority: form.priority,
             effort: form.effort,
@@ -1644,7 +1688,8 @@ export function TaskDialog({
           }
           // The rows a list change moved: one whose original the provider
           // was too busy to delete says so (decision 277).
-          const moved = [saved];
+          const moved = movedSoFar;
+          moved.push(saved);
           // List-cohabitation: if a parent's list changed, every
           // descendant follows along so the family stays together.
           // Otherwise a subsequent reload would surface a parent in
@@ -1659,6 +1704,11 @@ export function TaskDialog({
             form.listId !== task.list_id
           ) {
             const descendants = collectDescendants(task.id, tasks);
+            // A move to or from a provider gives each copy a new id: every
+            // subtask goes under its parent's new one, as `moveTaskToList`
+            // does. Parents come before their subtasks here.
+            const newIds = new Map([[task.id, saved.id]]);
+            subtasksLeft = true;
             for (const child of descendants) {
               // Each descendant's *previous* list is wherever it
               // already lives (task.list_id, captured before the
@@ -1670,30 +1720,43 @@ export function TaskDialog({
                 invoke<Task>('update_task', {
                   // Without its time too, as the user answered for the
                   // family (`taskTimeLossQuestion` named it).
-                  task: { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                  task: {
+                    ...child,
+                    list_id: form.listId,
+                    parent_id:
+                      (child.parent_id && newIds.get(child.parent_id)) ?? child.parent_id,
+                    // Filed with its parent: a family in two sections is
+                    // the same surprise as one in two lists.
+                    section_id: form.sectionId || null,
+                    assignees: assigneesAfterMove(child, form.listId),
+                    ...(withoutTimes ? WITHOUT_TIMES : {}),
+                  },
                   previousListId: child.list_id,
                 }),
               );
               moved.push(row);
               movedRows.set(child.id, row);
+              newIds.set(child.id, row.id);
             }
+            subtasksLeft = false;
           }
           if (statusChanged) {
             await writeAfterLanded('cascade', () =>
               applyAncestorWrites(cascadeWrites, snapshot, movedRows),
             );
           }
-          // A task this editor created whose subtasks did not all follow:
-          // the drafts left are made under it now.
-          if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
           const kept =
             form.listId !== task.list_id
-              ? originalKeptSentence(
+              ? movedSentence(
                   moved,
                   (id) => taskLists.find((l) => l.id === id)?.name,
                   t,
                 )
               : null;
+          // A task this editor created whose subtasks did not all follow:
+          // the drafts left are made under it now, and a draft that fails
+          // says the move's sentence first.
+          if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept))) return;
           if (kept) {
             invalidateData();
             showNotice(kept);
@@ -1737,11 +1800,23 @@ export function TaskDialog({
         // without one of its follow-up steps (273). Said in place of the
         // form, which only closes, and the data reloads. A new task's staged
         // subtasks were never made, and are named so nothing goes unsaid.
+        // A list change that failed after its task moved says first what
+        // the rows that came back need said: an original kept, a copy short
+        // of a part.
+        const movedSaid = movedSentence(
+          movedSoFar,
+          (id) => taskLists.find((l) => l.id === id)?.name,
+          t,
+          { unfinished: subtasksLeft },
+        );
+        const failure = movedSaid
+          ? `${movedSaid} ${writeErrorMessage(err, t)}`
+          : writeErrorMessage(err, t);
         if (eventWriteLeftover(err)) {
           invalidateData();
           // Drafts exist only for a task this editor creates, or created.
           const unmade = draftSubtasks;
-          const sentence = `${writeErrorMessage(err, t)}${familyFailed}`;
+          const sentence = `${failure}${familyFailed}`;
           showNotice(
             unmade.length > 0
               ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {
@@ -1755,7 +1830,7 @@ export function TaskDialog({
           );
           return;
         }
-        setError(writeErrorMessage(err, t));
+        setError(failure);
       } finally {
         setSubmitting(false);
       }
@@ -1842,11 +1917,16 @@ export function TaskDialog({
             onChange={(e) => {
               // The user has answered the question the note asked.
               setPrefillListNote(null);
+              assigneesLeftOn.current.set(form.listId, form.assignees);
               update('listId', e.target.value);
               // A section belongs to its list: the one picked here never
               // follows to another, even while that list's sections are
               // still being read, or could not be.
               update('sectionId', '');
+              // Nor do its people: the picker offers the new list's members
+              // (Toni, 2026-12-16; the phone's `changeList` does the same).
+              // Back on a list it left, the form holds whom it held there.
+              update('assignees', assigneesLeftOn.current.get(e.target.value) ?? []);
             }}
             required
             // Subtasks must live in the same list as their parent

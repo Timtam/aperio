@@ -4,7 +4,7 @@
 // a task nobody owns, step back when reopening one I hold), how many people a
 // list can hold on one task, and what a list of assignees is trimmed to: that
 // decision lives in the core now, and both surfaces ask it when a task is
-// checked off or moved. What stays here is the shell — building the question
+// checked off or edited. What stays here is the shell — building the question
 // from what a caller holds (a user is its id; the rule compares ids alone) and
 // laying the answer (positions, or "take me") back over the caller's own user
 // rows. The ownership rule ("is this mine?") is the core's
@@ -117,9 +117,11 @@ export function taskAssignmentMode(
  * same one Todoist's adapter keeps when it clamps (`first_assignee_id`), so
  * the editor and the wire agree about who survives.
  *
- * Needed when a task MOVES: carry a two-assignee Vikunja task to a Todoist
- * list and the form still holds both while the picker can show only one, so
- * the save would send two and the adapter would quietly drop one.
+ * The guard for a list that keeps one: a form holding two while the picker
+ * can show only one would send both, and the adapter would quietly drop one.
+ * A move brings nobody along any more (`assigneesAfterMove`: the people of the
+ * list a task leaves are not the next list's), so this is a guard, not the
+ * path a move takes.
  *
  * `none` is deliberately NOT emptied. The editor simply does not show the
  * picker there; the task may still carry assignees written by another client,

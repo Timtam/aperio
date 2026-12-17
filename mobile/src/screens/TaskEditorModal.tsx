@@ -8,10 +8,11 @@ import {
 } from 'react';
 import {
   eventWriteFailureReason,
+  partlySavedCauseReason,
   eventWriteLeftover,
   familyNotAllSentence,
   joinNames,
-  originalKeptSentence,
+  movedSentence,
   readErrorMessage,
   withLaterForBusy,
   writeAfterLanded,
@@ -50,6 +51,7 @@ import {
   normalPriority,
   selectableTaskLists,
   assigneeField,
+  assigneesAfterMove,
   assigneePoolErrorMessage,
   clampAssignees,
   selfAssignOnStatusChange,
@@ -288,6 +290,11 @@ export default function TaskEditorModal({
     }),
   );
   const [loaded, setLoaded] = useState<Task | null>(null);
+  // The people the form held on each list it left, for the task this editor
+  // holds: coming back to a list gives back whom it held there, saved or
+  // not. Mirrors the desktop, whose list select changes the list at every
+  // arrow step.
+  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   // The task a save created whose staged subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
   // update, and the next Save makes the drafts still left under it (273;
@@ -401,6 +408,7 @@ export default function TaskEditorModal({
           return;
         }
         setLoaded(task);
+        assigneesLeftOn.current.clear();
         setForm(buildInitialState(task, listId));
       } catch (err) {
         if (cancelled) return;
@@ -535,12 +543,14 @@ export default function TaskEditorModal({
         const secs = sectionsByList[nextListId] ?? [];
         const keep = secs.some((s) => s.id === f.sectionId);
         // A different list means a different member pool, so drop the assignees
-        // (the new list's picker re-offers from its own pool).
+        // (the new list's picker re-offers from its own pool). The map write is
+        // the same on a repeated call of this updater, so it may run twice.
+        assigneesLeftOn.current.set(f.listId, f.assignees);
         return {
           ...f,
           listId: nextListId,
           sectionId: keep ? f.sectionId : '',
-          assignees: [],
+          assignees: assigneesLeftOn.current.get(nextListId) ?? [],
         };
       });
       if (!(nextListId in sectionsByList)) void loadSections(nextListId);
@@ -620,26 +630,33 @@ export default function TaskEditorModal({
         taskLists,
         parentId != null || opts.keepList === true,
       );
-      setForm((prev) => ({
-        ...prev,
-        title: fill.title,
-        description: fill.description ?? '',
-        priority: fill.priority as FormState['priority'],
-        effort: fill.effort as FormState['effort'],
-        colorLabel: fill.color_label ?? '',
-        reminders: fill.reminders as Reminder[],
-        recurrence: fromBackend(fill.recurrence),
-        deadlineReminderDays: fill.deadline_reminder_days,
-        // The DAYS stay exactly as they were: what makes this a new task is
-        // when it is due, and that came from wherever the editor was opened.
-        // The list travels, though — a task called this belongs where the last
-        // one did, unless it is a subtask glued to its parent's list.
-        // …unless it is a subtask, glued to its parent's list, or the caller
-        // pinned one: the quick-add does that when its picker was left on
-        // something other than the default it showed (decision 160). A list
-        // that takes no new tasks stays behind too, and that is said.
-        listId: target.kind === 'offer' ? target.id : prev.listId,
-      }));
+      setForm((prev) => {
+        const listId = target.kind === 'offer' ? target.id : prev.listId;
+        // A suggestion that moves the form to another list leaves this one:
+        // a return through the list field gives back whom the form held
+        // here then, never an older set.
+        if (listId !== prev.listId) assigneesLeftOn.current.set(prev.listId, prev.assignees);
+        return {
+          ...prev,
+          title: fill.title,
+          description: fill.description ?? '',
+          priority: fill.priority as FormState['priority'],
+          effort: fill.effort as FormState['effort'],
+          colorLabel: fill.color_label ?? '',
+          reminders: fill.reminders as Reminder[],
+          recurrence: fromBackend(fill.recurrence),
+          deadlineReminderDays: fill.deadline_reminder_days,
+          // The DAYS stay exactly as they were: what makes this a new task is
+          // when it is due, and that came from wherever the editor was opened.
+          // The list travels, though — a task called this belongs where the last
+          // one did, unless it is a subtask glued to its parent's list.
+          // …unless it is a subtask, glued to its parent's list, or the caller
+          // pinned one: the quick-add does that when its picker was left on
+          // something other than the default it showed (decision 160). A list
+          // that takes no new tasks stays behind too, and that is said.
+          listId,
+        };
+      });
       const kept = taskLists.find((l) => l.id === form.listId)?.name;
       const note =
         target.kind === 'readOnly'
@@ -744,8 +761,8 @@ export default function TaskEditorModal({
       });
     }
   }, [pool, t]);
-  // Moving a task to a list that holds ONE assignee has to trim the form, not
-  // just the picker: the form would otherwise still carry both, the save would
+  // A list that holds ONE assignee has to trim the form, not just the
+  // picker: the form would otherwise still carry both, the save would
   // send both, and the adapter would drop one without saying so.
   useEffect(() => {
     if (assignmentMode !== 'single') return;
@@ -1009,6 +1026,11 @@ export default function TaskEditorModal({
     // What the family's status writes did not take, after a root whose save
     // stood in part with its status: said after the root's sentence.
     let familyFailed = '';
+    // The rows a list change moved, for a failure after them to say what
+    // they need said (an original kept, a copy short of a part); and whether
+    // it stopped before every subtask went. Mirrors the desktop.
+    const movedSoFar: Task[] = [];
+    let subtasksLeft = false;
     // The staged subtasks, made under `parent` once it stands (they default
     // to open/medium and inherit its section, matching the edit-mode add),
     // then the parent's derived status recomputed. A parent in a terminal
@@ -1017,7 +1039,10 @@ export default function TaskEditorModal({
     // open children. One that fails leaves the editor on the parent, as its
     // edit, with the drafts not yet made (273); a subtask that stands without
     // a step of its own is made. `true` when all were made.
-    const makeDrafts = async (parent: Task): Promise<boolean> => {
+    // `said`: what a list change that came before says first, as on the
+    // desktop.
+    const makeDrafts = async (parent: Task, said: string | null = null): Promise<boolean> => {
+      const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
       const draftStatus =
         parent.status === 'completed' || parent.status === 'cancelled'
           ? parent.status
@@ -1056,15 +1081,18 @@ export default function TaskEditorModal({
           const draft =
             partly != null ? t('actions.quotedTitle', { title: partly }) : '';
           const reason = eventWriteFailureReason(err, t);
+          const partlyWhy = partlySavedCauseReason(err, t);
           if (left.length === 0) {
             showNotice(
-              mayStand
-                ? t('dialogs.task.subtasks.draftMayStand', {
-                    title: parent.title,
-                    draft,
-                    reason,
-                  })
-                : writeErrorMessage(err, t),
+              first(
+                mayStand
+                  ? t('dialogs.task.subtasks.draftMayStand', {
+                      title: parent.title,
+                      draft,
+                      reason,
+                    })
+                  : writeErrorMessage(err, t),
+              ),
             );
             return false;
           }
@@ -1088,12 +1116,21 @@ export default function TaskEditorModal({
                 titles,
               })
             : partly != null
-              ? t('dialogs.task.subtasks.draftPartlyThenRest', {
-                  title: parent.title,
-                  draft,
-                  count: left.length,
-                  titles,
-                })
+              ? // A draft made in part says why, as on the desktop.
+                partlyWhy
+                ? t('dialogs.task.subtasks.draftPartlyWhyThenRest', {
+                    title: parent.title,
+                    draft,
+                    reason: partlyWhy,
+                    count: left.length,
+                    titles,
+                  })
+                : t('dialogs.task.subtasks.draftPartlyThenRest', {
+                    title: parent.title,
+                    draft,
+                    count: left.length,
+                    titles,
+                  })
               : withLaterForBusy(
                   t('dialogs.task.subtasks.draftsFailed', {
                     title: parent.title,
@@ -1104,8 +1141,8 @@ export default function TaskEditorModal({
                   err,
                   t,
                 );
-          setError(message);
-          AccessibilityInfo.announceForAccessibility(message);
+          setError(first(message));
+          AccessibilityInfo.announceForAccessibility(first(message));
           return false;
         }
         left.shift();
@@ -1212,12 +1249,10 @@ export default function TaskEditorModal({
             ...loaded,
             title,
             list_id: form.listId,
-            // A cross-list move drops the section (it belonged to the old list);
-            // a list with no sections drops it too.
-            section_id:
-              !canSection || form.listId !== loaded.list_id
-                ? null
-                : form.sectionId || null,
+            // The picker's value: a list change offers the new list's
+            // sections, so on a move it is one of the target's or none (Toni,
+            // 2026-12-16); a list with no sections drops it.
+            section_id: canSection ? form.sectionId || null : null,
             status: form.status,
             priority: form.priority,
             effort: form.effort,
@@ -1280,25 +1315,41 @@ export default function TaskEditorModal({
         // the family (the root was just written above with its full field set).
         // The rows a list change moved: one whose original the provider was
         // too busy to delete says so (decision 277).
-        const movedRows = [saved];
+        const movedRows = movedSoFar;
+        movedRows.push(saved);
         // The same by the id the cascade below is planned under: it writes
         // each as the move returned it, a new id on an external list (review
         // round 20 of #128). Mirrors the desktop.
         const movedById = new Map<string, Task>();
         if (listChanged) {
+          // Each subtask goes under its parent's new id, as on the desktop;
+          // parents come before their subtasks here.
+          const newIds = new Map([[loaded.id, saved.id]]);
+          subtasksLeft = true;
           for (const child of collectDescendants(loaded.id, familyTasks)) {
             // The task itself was saved: a later write's failure never reads
             // as "nothing was changed" (decision 277). Mirrors the desktop.
             const row = await writeAfterLanded('subtasks', () =>
               // Without its time too, as the user answered for the family.
               updateTask(
-                { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                {
+                  ...child,
+                  list_id: form.listId,
+                  parent_id:
+                    (child.parent_id && newIds.get(child.parent_id)) ?? child.parent_id,
+                  // Filed with its parent, as on the desktop.
+                  section_id: canSection ? form.sectionId || null : null,
+                  assignees: assigneesAfterMove(child, form.listId),
+                  ...(withoutTimes ? WITHOUT_TIMES : {}),
+                },
                 child.list_id,
               ),
             );
             movedRows.push(row);
             movedById.set(child.id, row);
+            newIds.set(child.id, row.id);
           }
+          subtasksLeft = false;
         }
         if (statusChanged) {
           const moved = new Set(
@@ -1327,16 +1378,17 @@ export default function TaskEditorModal({
             ),
           );
         }
-        // A task this editor created whose subtasks did not all follow: the
-        // drafts left are made under it now.
-        if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
         const kept = listChanged
-          ? originalKeptSentence(
+          ? movedSentence(
               movedRows,
               (id) => taskLists.find((l) => l.id === id)?.name,
               t,
             )
           : null;
+        // A task this editor created whose subtasks did not all follow: the
+        // drafts left are made under it now, and a draft that fails says the
+        // move's sentence first.
+        if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept))) return;
         if (kept != null) {
           showNotice(kept);
           return;
@@ -1353,8 +1405,19 @@ export default function TaskEditorModal({
       // without one of its follow-up steps (273). Said in place of the form,
       // which only closes. A new task's staged subtasks were never made, and
       // are named so nothing goes unsaid.
+      // A list change that failed after its task moved says first what the
+      // rows that came back need said, as on the desktop.
+      const movedSaid = movedSentence(
+        movedSoFar,
+        (id) => taskLists.find((l) => l.id === id)?.name,
+        t,
+        { unfinished: subtasksLeft },
+      );
+      const failure = movedSaid
+        ? `${movedSaid} ${writeErrorMessage(err, t)}`
+        : writeErrorMessage(err, t);
       if (eventWriteLeftover(err)) {
-        const sentence = `${writeErrorMessage(err, t)}${familyFailed}`;
+        const sentence = `${failure}${familyFailed}`;
         showNotice(
           unmade.length > 0
             ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {
@@ -1368,16 +1431,18 @@ export default function TaskEditorModal({
         );
         return;
       }
-      // A step after the create failed — recomputing its parent, say: the
-      // task stands, and so do its drafts. Said in place of the form, which
-      // only closes, so the create is not offered again.
+      // A step after the create failed that came back as no leftover — the
+      // later steps all go through `writeAfterLanded`, so this is a safety
+      // net: the task stands, and so do its drafts. Said in place of the
+      // form, which only closes, so the create is not offered again, with
+      // what a list change before it needs said.
       if (made != null) {
         showNotice(
-          `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${writeErrorMessage(err, t)}`,
+          `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${failure}`,
         );
         return;
       }
-      const message = writeErrorMessage(err, t);
+      const message = failure;
       setError(message);
       AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
     }

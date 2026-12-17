@@ -146,6 +146,18 @@ your day or week, and work through them.
 > For keyboard and screen-reader use, the Move/Copy dialog (or the Section
 > field) remains the way.
 
+> **Moving to another list:** When you pick another list in the editor, the
+> **Section** field offers the new list's sections; the one you pick arrives
+> with the task and its subtasks. The same goes for the section in the
+> Move/Copy dialog and for dropping onto a section header. If the provider
+> creates the task but drops part of it — its people, its section, its parent
+> task or its done status — the move still finishes: the original goes, and
+> Aperio tells you what is missing and why. Set the people, section or status
+> again in the editor, a little later if the provider was busy. A subtask
+> without its parent task then stands on its own in the list. If a subtask
+> fails after the task itself has moved, Aperio first says what happened to
+> the task, then the error.
+
 ## Grouping the list
 
 The task-view header has a **Group by** selector:
@@ -344,10 +356,13 @@ offers only what will still be there afterwards. **Vikunja** holds any number �
 the chosen people appear as a list you add to. **Todoist** holds exactly one,
 so there you get a single choice with "Nobody" as its first option: picking
 someone replaces the previous person instead of putting a second one beside
-them, which would be dropped on save. Move a task with several people to a list
-that holds one and the **first** stays — visible in the editor before you save.
-Only Vikunja and Todoist lists carry assignees; everywhere else the field is
-not shown at all.
+them, which would be dropped on save. Change the list in the editor and Aperio
+clears the people: the new list has its own members, and the editor offers
+exactly those. Pick them there and save — they arrive with the task. Go back
+to a list you just left and the people you had there are back. Drag a
+task to another list or move it with Move/Copy and it arrives there
+unassigned, as do its subtasks. Only Vikunja and Todoist lists carry
+assignees; everywhere else the field is not shown at all.
 
 ### Letting Aperio assign you automatically
 

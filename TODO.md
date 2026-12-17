@@ -284,13 +284,6 @@ Siehe DESIGN §4.2.
         Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
         ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
         nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
-      - [ ] **Listenwechsel im Editor fädelt Unteraufgaben nicht neu ein**
-        (gefunden in PR 7): Wechselt eine Elternaufgabe im Editor in eine
-        Liste eines anderen Kontos, bekommt sie dort eine neue Kennung; ihre
-        Unteraufgaben ziehen mit, behalten aber die alte Eltern-Kennung
-        (Desktop `TaskDialog`, Handy `TaskEditorModal`). `moveTaskToList`
-        fädelt sie auf die neue Kennung ein; die Editoren sollten denselben
-        Weg nehmen, Enkel eingeschlossen.
     - [ ] 🚩 **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
       2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
       Schreiben hängen bleibt (Drosselung, Internetausfall, halb
@@ -855,14 +848,30 @@ Vorschläge sind nicht aufgenommen.
       steht die Aufgabe dann an erster Stelle ihrer Geschwister, der
       Kommentar in `update_task` sagt „ans Ende“. Gefunden beim Umbau der
       mehrstufigen Speicherungen in PR 7 (2026-10-19), älter.
-- [ ] **Ein späterer Schritt, der aus anderem Grund scheitert, sagt nicht,
-      dass ein Teil steht.** Scheitert ein späterer Schritt eines Speicherns
-      an etwas anderem als Auslastung (Netz, Rechte, eine Ablehnung),
-      nachdem ein früherer angekommen ist, macht `Error::after_landed` daraus
-      einen Netzwerkfehler mit dem Namen des Schritts davor; die Oberflächen
-      zeigen dessen Text. Zu entscheiden: ob `partly-saved:` für jede Ursache
-      gilt oder ein eigener Satz kommt. Aus der Planung von PR 7
-      (2026-10-23).
+- [ ] **Verschieben, das an einer Unteraufgabe wegen Auslastung abbricht,
+      sagt die Auslastung zweimal.** Hielt der Anbieter auch das Original
+      fest, sagt der Satz „weil der Anbieter gerade ausgelastet ist“ zweimal,
+      und „Verschiebe es nicht noch einmal“ steht neben „versuche den Rest
+      später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
+      einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
+      sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
+- [ ] **Abhaken: abgelehnte Aufgabe neben verlorener Antwort verliert den
+      Ablehnungsgrund.** Lehnt der Anbieter das Abhaken einer Aufgabe ab
+      (etwa fehlende Rechte) und geht bei einer mitgeschriebenen Aufgabe der
+      Familie die Antwort verloren, sagt `failureOfWrites` den verlorenen
+      Fehler („die Verbindung zum Anbieter ist gescheitert“), nicht die
+      Ablehnung: „nichts geändert“ darf es nicht heißen, weil die andere
+      Aufgabe angekommen sein kann. Ein Satz, der beides nennt, fehlt.
+      Gefunden in Prüfrunde 2 von #309.
+- [ ] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
+      Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
+      ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
+      das aus anderem Grund als Auslastung (eine volle Spalte, 412, oder ein
+      Fehler des Servers), wird es nur protokolliert, und die Zeile zeigt den
+      alten Stand ohne ein Wort. Zu entscheiden: ob auch das „nur zum Teil
+      gespeichert, ohne den Abschnitt“ sagt. Dabei: Eine volle Spalte (412)
+      liest sich heute als Konflikt („der Stand auf dem Server hat sich
+      inzwischen geändert“). Aus Prüfrunde 2 von #308 (2026-12-16).
 - [ ] **Exchange: eine schon geänderte Ausnahme über einen Nachbarn
       verschoben, Löschen ausgelastet.** Exchange lehnt das Verschieben
       eines Serientermins auf oder über einen Nachbarn ab
@@ -887,30 +896,6 @@ Vorschläge sind nicht aufgenommen.
       `carvedOccurrenceKeptSentence` und tragen die Farbe nach. Gefunden in
       der fünften Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier
       statt im PR.
-- [ ] **Aufgabe verschieben: das gebliebene Original geht verloren, wenn eine
-      Unteraufgabe danach scheitert.** `moveTaskToList` (beide Geräte,
-      src/state/moveActions.ts und mobile/src/state/moveActions.ts) sammelt
-      die Zeilen, die der Host zurückgibt. Die übergeordnete Aufgabe trägt
-      `original_left_in`, wenn ein ausgelasteter Anbieter das Original nicht
-      löschen ließ (277). Scheitert danach eine Unteraufgabe, wirft der
-      Fang `afterLanded(err, 'subtasks')`, und die gesammelten Zeilen sind
-      weg: Verschieben/Kopieren, das Ablegen in der Seitenleiste und auf
-      einem Abschnitt sagen nur „nur zum Teil gespeichert … versuche den Rest
-      später noch einmal“, nie, dass das Original in Liste A blieb. Wer
-      noch einmal verschiebt, bekommt eine zweite Kopie in B. Beide Editoren beim
-      Listenwechsel ebenso (TaskDialog und TaskEditorModal lesen
-      `originalKeptSentence` erst nach den Unteraufgaben und der Kaskade).
-      Unter Drosselung ist das der wahrscheinliche Fall: Die erste
-      Unteraufgabe geht direkt nach dem 429 des Löschens hinaus. Abhilfe: im
-      Fang die schon zurückgekommenen Zeilen behalten (ein eigener
-      Fehlertyp mit den Zeilen und der Ursache) und den Satz vom gebliebenen
-      Original zuerst sagen. Vorsicht beim Satz: Das Original in A trägt
-      noch die Unteraufgaben, die nicht umgezogen sind; „lösche es dort
-      selbst“ löschte sie mit. Er sagt nur, dass das Original blieb und
-      nicht noch einmal verschoben werden soll. Der Paritätstest
-      (moveTaskToList.parity.test.ts) deckt nur eine übergeordnete Aufgabe
-      ohne `original_left_in` ab. Gefunden in der fünften Prüfrunde von
-      #128 (2026-10-24); auf Tonis Wunsch hier statt im PR.
 - [ ] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
       den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
       (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
@@ -4086,6 +4071,15 @@ Vorteil.
       nachgebautes Google mit Fehlern je Anfrage und eine Fehlermatrix sichern
       ab, wie Aperio Googles Dokumentation liest.
 
+    - ✅ **Listenwechsel im Editor fädelt Unteraufgaben nicht neu ein**
+      (gefunden in PR 7): Wechselte eine Elternaufgabe im Editor in eine
+      Liste eines anderen Kontos, bekam sie dort eine neue Kennung; ihre
+      Unteraufgaben zogen mit, behielten aber die alte Eltern-Kennung.
+      ↳ Gebaut 2026-12-16 (#308, Prüfrunde 1): Beide Editoren hängen jede
+      Unteraufgabe unter die neue Kennung ihrer Eltern (`newIds`), Enkel
+      eingeschlossen, wie `moveTaskToList`. Test
+      `TaskDialog.assignees.test.tsx` („moving to another list“).
+
     - [ ] **Anlegen mit Folgeschritt, ehrlich abgeschlossen** (in PR 7,
       Toni 2026-10-23): Steht ein Anlegen, aber ein Folgeschritt scheitert,
       bietet kein Editor das Anlegen erneut an. Google-Gruppe ohne
@@ -5238,6 +5232,110 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Dialogs weg, nimmt der Fokus, was sein F6-Bereich markiert,
       Schlussprüfung). DESIGN §15.7, Hilfe Kapitel Aufgaben und
       Tastaturkürzel.
+- [x] **Ein späterer Schritt, der aus anderem Grund scheitert, sagt nicht,
+      dass ein Teil steht.** Scheitert ein späterer Schritt eines Speicherns
+      an etwas anderem als Auslastung (Netz, Rechte, eine Ablehnung),
+      nachdem ein früherer angekommen ist, macht `Error::after_landed` daraus
+      einen Netzwerkfehler mit dem Namen des Schritts davor; die Oberflächen
+      zeigen dessen Text. Zu entscheiden: ob `partly-saved:` für jede Ursache
+      gilt oder ein eigener Satz kommt. Aus der Planung von PR 7
+      (2026-10-23). Seit #308 hängt daran auch ein Verschieben (Prüfrunde 2
+      von #308): Scheitert es an einer Unteraufgabe aus anderem Grund, bleiben
+      Editor und Dialog offen, obwohl die Aufgabe schon umgezogen ist; der
+      Editor sagt dann „Setze das im Editor erneut“, und erneutes Speichern
+      legt eine zweite Kopie an. Scheitert es an Auslastung, sagt der Satz
+      die Auslastung zweimal, und „Verschiebe es nicht noch einmal“ steht
+      neben „versuche den Rest später noch einmal“. Der Grund im Satz zu
+      einer Kopie ohne einen Teil liest sich wie jeder Schreibfehler: eine
+      Ablehnung von Vikunja oder Todoist als „auth: …“, eine volle
+      Vikunja-Spalte (412) als „der Stand auf dem Server hat sich inzwischen
+      geändert“. Und bricht im Editor das Anlegen noch offener Entwürfe ab
+      (`makeDrafts`), fehlt der Satz zum Verschieben; am Handy auch, wenn ein
+      Entwurf schon angelegt war.
+      ↳ Gebaut 2026-12-16 (Toni: „Wie Auslastung“): Jeder Fehler nach dem
+      Anlegen zählt als „nur zum Teil gespeichert“, mit der Ursache hinter
+      dem Schritt (`partly-saved: assignees auth: …`). Der Satz nennt, bei
+      welchem Schritt das Speichern abbrach, wo der Schritt einen Namen hat
+      (Personen, Abschnitt, übergeordnete Aufgabe, Mitglieder, übrige
+      Unteraufgaben, Farbe), und den Grund in Worten; der Editor schließt,
+      nichts bietet ein zweites Speichern an. Jeder Code hat jetzt einen
+      Grund in Worten, auch in „Grund: …“ anderer Sätze. Ein fehlgeschlagener
+      Entwurf nach einem Verschieben sagt den Satz zum Verschieben zuerst,
+      und ein Entwurf, der aus anderem Grund nur zum Teil steht, nennt diesen
+      Grund. Prüfrunde 1: Sammel-Schreiben, von denen keines sicher ankam,
+      sagen den Fehler, der angekommen sein kann, selbst (nur ein
+      ausgelasteter erster Fehler daneben bleibt wie seit 277 „zum Teil
+      gespeichert“); Ziehen eines Termins sagt „vielleicht in beiden
+      Kalendern“ nur, wo das sein kann. Prüfrunde 2: Was ein anderes Element
+      (Familie, Unteraufgaben) nur zum Teil speicherte, steht unter dem
+      eigenen Schritt; `status` nennt keinen Teil mehr; Teilnamen als ganze
+      Wendungen; keine Klammern in Klammern; ein Lesefehler nach dem
+      Verschieben nennt seinen Text. Prüfrunde 3 (Schluss nach der
+      Abbruchregel): dasselbe auch, wenn sonst nichts sicher ankam, und für
+      die Sammel-Schritte des Tagesstarts (`batch`, `undo`); ein Lesefehler
+      nach dem Verschieben kommt mit Code an und sagt sich in Worten,
+      Auslastung wieder als Auslastung; „bei der Zuordnung zum Abschnitt“
+      statt „beim Einordnen“; die zwei Sätze zu „dieser und folgende“ ohne
+      Klammern in Klammern. Offen davon:
+      Auslastung doppelt beim Verschieben, Vikunjas stumme Schritte beim
+      Bearbeiten (eigene Punkte oben). Tests `eventWriteError.test.ts`,
+      `TaskDialog.assignees.test.tsx`, Rust `error.rs`, Vikunja; DESIGN
+      „Jeder spätere Fehler zählt als „zum Teil gespeichert““, Hilfe
+      „Eine Änderung wurde nur zum Teil gespeichert“.
+- [x] **Aufgabe verschieben: das gebliebene Original geht verloren, wenn eine
+      Unteraufgabe danach scheitert.** `moveTaskToList` und beide Editoren
+      verloren mit dem Fehler einer Unteraufgabe die Zeilen, die schon
+      zurückgekommen waren: Ein vom ausgelasteten Anbieter behaltenes
+      Original (277) und seit #308 eine Kopie ohne einen Teil blieben
+      ungesagt, und erneutes Verschieben legte eine zweite Kopie an. Gefunden
+      in der fünften Prüfrunde von #128 (2026-10-24), in Prüfrunde 1 von #308
+      wieder.
+      ↳ Gebaut 2026-12-16 (#308, Prüfrunde 1): Der Fehler trägt die Zeilen
+      (`withMovedRows`), die Oberflächen sagen sie zuerst
+      (`movedThenFailedSentence`, Editoren über `movedSoFar`), und das
+      behaltene Original heißt dann nur „Verschiebe es nicht noch einmal“,
+      weil es die übrigen Unteraufgaben noch hält. Tests
+      `moveActions.parity.test.ts` (beide Geräte), `movedOriginals.test.ts`,
+      `TaskDialog.assignees.test.tsx`.
+- [x] **Verschieben in einen Abschnitt einer anderen Liste landet ohne
+      Abschnitt.** Ziehen auf den Kopf eines Abschnitts einer anderen Liste
+      und „Verschieben“ mit gewähltem Abschnitt schickten ihn mit, aber wo
+      eine Seite bei einem Anbieter liegt, legte der Kern die Kopie immer
+      ohne Abschnitt an; die Editoren schickten nach einem Listenwechsel gar
+      keinen, auch zwischen zwei lokalen Listen. Aus den Prüfrunden 1 und 2
+      von #307 (2026-12-16).
+      ↳ Gebaut 2026-12-16: `moved_task` nimmt den Abschnitt mit, beide
+      Editoren schicken den gewählten Abschnitt des Ziels, mitgehende
+      Unteraufgaben kommen in denselben. Tests `TaskDialog.assignees.test.tsx`
+      („moving to another list“), Rust `moves.rs`; DESIGN „Verschieben
+      abschließen“, Hilfe Kapitel Aufgaben.
+- [x] **Verschieben mit Personen: scheitert der Personen-Schritt, bleibt das
+      Original stehen.** Die Kopie stand ohne Personen, Original und
+      Unteraufgaben blieben in der alten Liste, und erneutes Speichern legte
+      eine zweite Kopie an. Aus Prüfrunde 1 von #307 (2026-12-16).
+      ↳ Gebaut 2026-12-16 (Toni: „Verschieben abschließen“): Ein Verschieben
+      bittet mit `NewTask::keep_what_landed` um die Kopie, sobald sie steht;
+      Vikunja (Personen, Abschnitt, Unteraufgaben-Beziehung) und Todoist
+      (Status) geben sie mit `Task::left_out` zurück, das Original geht, und
+      `movedSentence` sagt, was fehlt. Tests Vikunja und Todoist
+      (`a_moves_copy_…`), `cal-ffi` (Verschieben ohne Personen),
+      `movedOriginals.test.ts`, `TaskDialog.assignees.test.tsx`; DESIGN
+      „Verschieben abschließen“, Hilfe Kapitel Aufgaben.
+- [x] **Verschoben mit Personen, angekommen ohne sie.** (Toni, 2026-12-16)
+      Eine Aufgabe aus der lokalen Liste im Editor in eine Vikunja-Liste
+      verschoben und im selben Speichern Personen der Vikunja-Liste
+      zugewiesen: Gespeichert wurde nur die Verschiebung. Beide Kerne legten
+      die Kopie am Ziel mit leerer Personenliste an; der Desktop behielt
+      zudem beim Listenwechsel die Personen der alten Liste im Formular.
+      ↳ Gebaut 2026-12-16: `host_core::moves::moved_task` baut die Kopie für
+      Desktop und Handy und nimmt die Personen mit; der Desktop leert sie
+      beim Listenwechsel wie das Handy (Toni: „Leeren wie am Handy“), zurück
+      auf einer verlassenen Liste hält das Formular wieder, wen es dort
+      hielt (`assigneesLeftOn`, beide Editoren); Unteraufgaben, Ziehen und „Verschieben“ schicken keine
+      (`assigneesAfterMove`). Tests `TaskDialog.assignees.test.tsx`,
+      `moveActions.parity.test.ts`, `assigneePool.test.ts`, Rust
+      `moves.rs` und `cal-ffi` (Verschieben aus der lokalen Liste); DESIGN „Verschieben in eine andere Liste“, Hilfe Kapitel
+      Aufgaben.
 - [x] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem

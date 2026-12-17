@@ -1586,10 +1586,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     langsam.
   - Speichert ein Adapter in mehreren Anfragen und scheitert eine spätere,
     nachdem eine frühere angekommen ist, liest der Kern den Fehler über
-    `Error::after_landed` (277): Ausgelastet wird zum Rest `partly-saved:`
-    (die Änderung steht zum Teil), ein Netzwerkfehler, der angekommen sein
-    kann, bleibt, alles andere wird ein Netzwerkfehler mit dem Schritt
-    davor — nie eine Ablehnung, die „Es wurde nichts geändert“ sagte. Die
+    `Error::after_landed` (277): Die Änderung steht zum Teil
+    (`partly-saved:`), bei Auslastung ohne, bei jeder anderen Ursache mit
+    dieser Ursache hinter dem Schritt (seit 2026-12-16, „Jeder spätere
+    Fehler zählt als zum Teil gespeichert“ unten) — nie eine Ablehnung, die
+    „Es wurde nichts geändert“ sagte. Die
     Oberflächen tun dasselbe für Speichern in mehreren Aufrufen
     (`afterLanded`, `writeAfterLanded`, `writeAll`), an denselben Zeilen von
     `writeOutcome.json` festgemacht. Mehrere Schreibvorgänge einer Aktion
@@ -2135,7 +2136,7 @@ Aperio hält zwei unabhängige Datums-Slots pro Aufgabe: `scheduled_date` (+ opt
 
 **Eigen-Identität („ich").** Um „mir / anderen / niemandem zugewiesen" zu unterscheiden, liefert jeder Adapter `current_user() -> Option<TaskUser>` (Vikunja `GET /user`); die Identität wird beim Verbinden einmal geholt und am Account abgelegt.
 
-**Capability.** ✅ Pro Adapter im Plugin-Manifest deklariert (`task_assignment: none | single | multiple`, `plugin-core/src/manifest.rs`); das UI blendet den Picker aus, wo nicht unterstützt (lokal, Google), und schaltet bei Todoist auf Einfach-Auswahl. Default ist `none` — ein Manifest, das schweigt, wird nicht mit einer Fähigkeit beliehen, deren Scheitern unsichtbar ist (dieselbe Regel wie `task_span`). `single` ist ein **eigenes** Control, kein kleineres: Desktop eine Auswahl mit „Niemand" als erster Möglichkeit, Mobile eine Radiogruppe; eine neue Wahl **ersetzt** die alte. Beim Listenwechsel kappen beide Editoren auf die **erste** Person — dieselbe, die auch der Adapter behält. Die Regel liegt einmal in `shared/taskAssignment.ts`. Bis dahin hing der Picker an `members.length > 0`, also an einer Netzwerkantwort statt an dem, was die Quelle halten kann: Todoist bot Mehrfachauswahl an, der Adapter verwarf die zweite Person beim Schreiben, und das Speichern meldete Erfolg (d5ab891e).
+**Capability.** ✅ Pro Adapter im Plugin-Manifest deklariert (`task_assignment: none | single | multiple`, `plugin-core/src/manifest.rs`); das UI blendet den Picker aus, wo nicht unterstützt (lokal, Google), und schaltet bei Todoist auf Einfach-Auswahl. Default ist `none` — ein Manifest, das schweigt, wird nicht mit einer Fähigkeit beliehen, deren Scheitern unsichtbar ist (dieselbe Regel wie `task_span`). `single` ist ein **eigenes** Control, kein kleineres: Desktop eine Auswahl mit „Niemand" als erster Möglichkeit, Mobile eine Radiogruppe; eine neue Wahl **ersetzt** die alte. Hält eine Liste nur eine Person, kappen beide Editoren auf die **erste** — dieselbe, die auch der Adapter behält (`clamp_assignees` im Kern, über `shared/taskAssignment.ts`). Wechselt man im Feld Liste, leeren beide Editoren die Personen (siehe „Verschieben in eine andere Liste“). Bis dahin hing der Picker an `members.length > 0`, also an einer Netzwerkantwort statt an dem, was die Quelle halten kann: Todoist bot Mehrfachauswahl an, der Adapter verwarf die zweite Person beim Schreiben, und das Speichern meldete Erfolg (d5ab891e).
 
 **Wem eine Aufgabe gehört — die Regel liegt im Kern.** „Ist das meine Aufgabe?"
 beantworten drei Stellen: der Erinnerungs-Planer (klingelt sie?), der
@@ -2158,6 +2159,246 @@ baut. Das ist kein Wire-Format, sondern eine **Entscheidung** — und ein
 Auseinanderlaufen wäre still in beide Richtungen: ein Telefon, das für die
 Aufgabe einer Kollegin klingelt, oder eine eigene, die nie klingelt. Nichts
 stürzt ab, nichts protokolliert.
+
+**Verschieben in eine andere Liste (Toni, 2026-12-16).** Eine Aufgabe aus der
+lokalen Liste kam im Editor in eine Vikunja-Liste, im selben Speichern mit
+Personen aus der Vikunja-Liste — angekommen ist sie ohne sie. Beide
+Programmkerne legten beim Verschieben, wo eine Seite bei einem Anbieter liegt,
+die Kopie am Ziel mit leerer Personenliste an (`assignees: Vec::new()`, beim Einführen des Feldes
+mechanisch gesetzt). Jetzt baut `host_core::moves::moved_task` diese Kopie für
+Desktop und Handy und nimmt mit, wen die gespeicherte Zeile nennt.
+
+Entschieden (Toni, „Leeren wie am Handy“): Beim Listenwechsel im Editor leert
+auch der Desktop die Personen, wie das Handy (`changeList`) es schon tat; der
+Picker bietet die Mitglieder der neuen Liste an. Vorher behielt der Desktop die
+Personen der alten Liste im Formular und schickte sie mit.
+
+Ohne Rückfrage festgelegt:
+
+- Unteraufgaben, die beim Listenwechsel mitgehen, und Ziehen oder „Verschieben“
+  im Dialog schicken keine Personen mit (`assigneesAfterMove` in
+  `shared/assigneePool.ts`): Die Personen der alten Liste sind nicht die der
+  neuen. Im Ergebnis bleibt das, wie es war — die Kerne verwarfen sie bisher —,
+  nur sagt es jetzt die Oberfläche statt des Kerns. Bleibt eine Aufgabe in
+  ihrer Liste, behält sie ihre Personen.
+- Kehrt das Feld Liste zu einer Liste zurück, die es in dieser Bearbeitung
+  schon verlassen hat, hält das Formular wieder, wen es dort hielt —
+  gespeichert oder gerade erst gewählt, auch bei einer neuen Aufgabe (beide
+  Editoren, `assigneesLeftOn`). Am Desktop ändern die Pfeiltasten auf der
+  Listenauswahl die Liste bei jedem Schritt; wer an einer anderen Liste
+  vorbeiläuft, verliert dabei niemanden. Angesagt wird das Leeren nicht: Es
+  käme bei jedem Pfeilschritt.
+- Nur das Feld Liste leert die Personen. Ein angenommener Titelvorschlag, der
+  eine neue Aufgabe in eine andere Liste legt, lässt sie stehen, wie bisher
+  (nur beim Anlegen, und die Personen wählt man meist nach dem Titel). Er
+  verlässt aber die Liste: Eine Rückkehr über das Feld Liste gibt zurück, wen
+  das Formular beim Verlassen hielt, nie einen älteren Stand.
+- Scheitert beim Verschieben in eine Vikunja-Liste der Schritt, der die
+  Personen setzt, ist das Verschieben trotzdem fertig (siehe „Verschieben
+  abschließen“ unten).
+- Eine Person, die in beiden Listen Mitglied ist, wird nicht von selbst
+  übernommen: Dafür müsste der Editor die Mitglieder beider Listen vergleichen.
+  Man wählt sie in der neuen Liste neu.
+
+**Verschieben abschließen (Toni, 2026-12-16).** Steht die Kopie am Ziel, ist
+das Verschieben fertig, auch wenn ein späterer Schritt des Anlegens scheitert:
+die Personen, der Abschnitt (Vikunja-Eimer), die übergeordnete Aufgabe
+(Vikunja-Beziehung) oder der Status „erledigt“ (Todoist `close`). Das Original
+wird gelöscht, die Unteraufgaben gehen mit, und der Editor schließt mit einem
+Satz, was fehlt und warum („„Einkaufen“ wurde verschoben, aber ohne die
+Personen. Grund: der Anbieter ist gerade ausgelastet. Setze das später im
+Editor erneut.“).
+Vorher gab der Kern den Fehler zurück, bevor er das Original löschte: Zwei
+Aufgaben standen, die Unteraufgaben blieben zurück, und erneutes Speichern
+legte eine dritte an.
+
+Dazu der Abschnitt: Der Editor nach einem Listenwechsel, Ziehen auf einen
+Abschnitts-Kopf und „Verschieben“ schicken den gewählten Abschnitt des Ziels,
+und `moved_task` nimmt ihn mit. Vorher legte der Kern die Kopie immer ohne
+Abschnitt an, und der Editor schickte nach einem Listenwechsel keinen, auch
+zwischen zwei lokalen Listen. Unteraufgaben, die im Editor mitgehen, kommen in
+den Abschnitt ihrer Eltern, wie schon beim Ziehen und im Dialog, und hängen
+unter der neuen Kennung ihrer Eltern (`newIds` in beiden Editoren, wie
+`moveTaskToList`): Vorher behielten sie die alte, und eine Unteraufgabe kam am
+Ziel flach an (TODO, gefunden in PR 7).
+
+Scheitert nach der verschobenen Aufgabe eine Unteraufgabe, trägt der Fehler
+die Zeilen, die schon zurückkamen (`withMovedRows`, `movedThenFailedSentence`
+in `shared/movedOriginals.ts`; die Editoren sammeln sie außerhalb des
+`try`). Gesagt wird zuerst, was diese Zeilen brauchen — ein behaltenes
+Original, eine Kopie ohne einen Teil —, dann der Fehler. Vorher gingen sie mit
+dem Fehler verloren (B14, Prüfrunde 5 von #128). Ein behaltenes Original hält
+dann noch die Unteraufgaben, die nicht mitkamen; der Satz sagt darum nur
+„Verschiebe es nicht noch einmal“, nie „Lösche es dort selbst“. Das gilt
+für jedes behaltene Original dieses Verschiebens, auch das einer
+Unteraufgabe, deren eigene Unteraufgaben schon alle mitkamen: Welches
+Original noch etwas hält, weiß die Oberfläche nicht, und ein überzähliges
+Original ist harmloser als gelöschte Unteraufgaben.
+
+Ohne Rückfrage festgelegt:
+
+- Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
+  allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
+  Schritt weiter als „zum Teil gespeichert“ (Entscheidung 277). Die Kopie
+  kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, Code
+  und Text des Fehlers). Die
+  Kerne brauchen sonst nichts Neues: Sie löschen das Original wie nach jedem
+  gelungenen Anlegen, und das Ziel wird ohnehin neu gelesen, sodass
+  `left_out` nie in den Zwischenspeicher kommt.
+- Vikunja nennt beim Verschieben auch eine Unteraufgaben-Beziehung, die aus
+  anderem Grund als Auslastung scheitert oder deren Kennung es nicht lesen
+  kann; sonst käme die Unteraufgabe wortlos flach an. Ebenso den Abschnitt:
+  Beim Verschieben gibt der Eimer-Umzug jeden Fehler zurück (`strict`), und
+  landet die Kopie ohne Fehler in einem anderen Eimer (Eimer unlesbar), heißt
+  der Abschnitt fehlend ohne Grund (`LeftOut::unexplained`). Das gilt auch,
+  wenn die Kopie zufällig im Standard-Eimer liegt und der gewünschte
+  Abschnitt eben dieser ist: Ohne lesbaren Eimer weiß der Kern das nicht, und
+  ein unnötiger Satz ist harmloser als ein stumm verlorener Abschnitt. Ein
+  gewöhnliches Anlegen bleibt dabei wie bisher: flach abgelegt, Eimer nach
+  bestem Können, nur protokolliert.
+- `LeftOut` trägt den Fehler, wie er kam (`cause`: Code und Text), nie als
+  späterer Schritt verpackt: Der Teil nennt den Schritt schon, und ein
+  Fehler mit dem Code `forbidden` bleibt so „der Anbieter erlaubt es nicht
+  (…)“ statt eines Netzwerkfehlers. Jeder andere Code liest sich seit
+  „Jeder spätere Fehler zählt als zum Teil gespeichert“ (unten) in Worten,
+  etwa eine Ablehnung von Vikunja oder Todoist (403, `auth`) als „der
+  Anbieter hat den Zugang abgelehnt (…)“.
+- Die Sätze: „… wurde verschoben, aber ohne …“ (eine Aufgabe) oder
+  „Verschoben, aber nicht vollständig: …“ (mehrere), dann „Grund: …“ mit dem
+  Grund des ersten Teils, der einen hat. Danach „Setze das im Editor erneut“,
+  nur für Teile, die ein Editor setzen kann, und „später“ nur, wenn für
+  einen davon der Anbieter ausgelastet war; die
+  übergeordnete Aufgabe kann keiner, darum heißt es dort „… steht jetzt als
+  eigene Aufgabe in der Liste“. Trifft auch ein behaltenes Original zu (277),
+  folgt der Satz dessen Satz als „Die Kopie steht außerdem ohne …“ bzw.
+  „Außerdem nicht vollständig: …“, und eine Auslastung, die jener schon
+  nannte, sagt er nicht noch einmal (`movedSentence`). So sagen es alle
+  Stellen, die Aufgaben verschieben: beide Editoren, Verschieben/Kopieren auf
+  beiden Oberflächen, Ziehen in der Seitenleiste und in der Aufgaben-Ansicht.
+- Google, CalDAV, Exchange und der Gerätekalender legen eine Aufgabe in einem
+  Schritt an (Google die Eltern als Abfrage-Parameter); dort ändert sich
+  nichts.
+- Eine erledigte Aufgabe, die Todoist nach dem Anlegen nicht schließen
+  konnte, kommt offen an; der Satz sagt „ohne den Status „erledigt““.
+
+**Jeder spätere Fehler zählt als „zum Teil gespeichert“ (Toni, 2026-12-16).**
+Scheitert ein späterer Schritt eines Speicherns, nachdem ein früherer
+angekommen ist, steht die Änderung zum Teil, aus welchem Grund auch immer:
+Auslastung, Netz, Rechte, eine Ablehnung. Der Editor schließt mit einem Satz,
+die Daten laden neu, und nichts bietet ein zweites Speichern an. Der Satz
+nennt, wo das Speichern abbrach, wo Aperio den Schritt benennen kann, und den
+Grund in Worten („Die Änderung ist nur zum Teil gespeichert: Sie brach beim
+Speichern der Personen ab. Grund: der Anbieter hat den Zugang abgelehnt
+(Vikunja HTTP 403). Prüfe, was angekommen ist.“). Vorher galt das nur bei Auslastung: Jeder
+andere Grund kam als technischer Fehler („auth: …“), der Editor blieb offen,
+und erneutes Speichern legte das Element doppelt an — nach einem Verschieben
+eine zweite Kopie.
+
+Ohne Rückfrage festgelegt:
+
+- Die Ursache steht im Text hinter dem Schritt, mit ihrem Code:
+  `partly-saved: assignees auth: …` (`Error::partly_saved_because`, in
+  shared/ `afterLanded`). Im Text, weil iOS den Code eines Fehlers auf dem
+  Weg zu JavaScript verliert. Ohne Ursache heißt wie seit 277: ausgelastet.
+  Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
+  `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
+  Ausnahme in shared/ (Prüfrunde 2): Schreibt eine Oberfläche nach dem
+  Speichern ANDERE Elemente mit — die Familie beim Abhaken (`cascade`), die
+  Unteraufgaben nach ihrer Mutter (`subtasks`), mehrere Aufgaben beim
+  Tagesstart (`batch`, `undo`) —, nennt ein `partly-saved` eines dieser
+  Elemente dessen eigenen Schritt (etwa die Personen einer Unteraufgabe).
+  Das läse sich, als sei die ganze Aktion dort stecken geblieben;
+  `afterLanded` und `failureOfWrites` sagen es darum unter dem eigenen
+  Schritt, mit der Ursache, auch wenn sonst nichts sicher ankam
+  (Prüfrunde 3). Beim Abhaken steht der eigene Fehler der Aufgabe vorn und
+  wird mit umbenannt; ob ihr Status ankam (`writeStatusLanded`), lesen beide
+  Wege darum vorher an ihrem eigenen Fehler. Der Kern umhüllt nie das
+  Speichern eines anderen Elements und behält den Schritt.
+  Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
+  Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
+  mehrere Elemente nebeneinander (`failureOfWrites`, über `writeAll` beim
+  Tagesstart, direkt beim Abhaken einer Familie), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
+  an, sagt sich der Fehler selbst, und zwar der erste, der angekommen sein
+  kann (`failureOfWrites`, Prüfrunde 1 von #309): Ein einzelnes Abhaken,
+  dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
+  ausgelasteter erster Fehler neben einem, der angekommen sein kann, heißt
+  wie seit 277 „zum Teil gespeichert … später“, nie „nichts geändert“.
+- Der Schritt ist das erste Wort (`partly_saved_step`); daran liest
+  `status_landed` (Rust) bzw. `writeStatusLanded` (TS), ob der Status mit
+  den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund
+  scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
+  Auslastung.
+- Benannt werden die Schritte `assignees` („Sie brach beim Speichern der
+  Personen ab“), `section` (bei der Zuordnung zum Abschnitt), `parent` (bei
+  der Zuordnung zur übergeordneten Aufgabe) und `members` (beim Speichern
+  der Mitglieder), als Konstanten im Kern (`PARTLY_SAVED_PARTS`, dieselbe
+  Liste in `writeOutcome.json`, gegen beide Seiten geprüft), dazu die
+  Schritte der Oberflächen `subtasks` (bei den übrigen Unteraufgaben) und
+  `section-color` (beim Speichern der Farbe). Ganze Wendungen statt
+  Hauptwörtern, weil „beim Speichern der übergeordneten Aufgabe“ klang, als
+  sei die Mutter gespeichert worden (Prüfrunde 2). „Zuordnung“ statt
+  „Einordnen“, weil derselbe Schritt auch ein Herausnehmen ist (Todoist
+  verschiebt dann in die Wurzel des Projekts) und Vikunja ihn bei jedem
+  Bearbeiten prüft, auch ohne Abschnitt oder Mutter (Prüfrunde 3); im
+  Englischen „while updating the task's section“, ohne zweites „it“. Der
+  Satz sagt, wo es
+  abbrach, nie, dass nur dieser Teil fehle: Was nach dem Schritt kam, fehlt
+  auch (Vikunja schreibt die Personen bei jedem Bearbeiten vor Abschnitt und
+  Eltern; Prüfrunde 1). `status` nennt keinen Teil: Todoist meldet unter
+  ihm auch ein gescheitertes Verschieben in einen Abschnitt, solange der
+  Status noch aussteht, und dann fehlt der Abschnitt mit (Prüfrunde 2).
+  Vikunja und
+  Todoist nennen den Abschnitts-Schritt dafür `section` statt `move`, Google
+  den Eltern-Schritt `parent` statt `move`. Alle anderen Schritte sagen nur
+  „nur zum Teil gespeichert“: `photo` etwa kann beim Entfernen halb
+  gegangen sein, und Exchanges Schritte für Einladungen und Ausnahmen haben
+  kein Wort, das ein Leser versteht.
+- Jeder Code hat einen Grund in Worten, mit dem Text des Anbieters in
+  Klammern (`eventWriteFailureReason`): `auth` „der Anbieter hat den Zugang
+  abgelehnt“, `not_found` „der Anbieter fand es nicht“, `network` „die
+  Verbindung zum Anbieter ist gescheitert“, `protocol` „die Antwort des
+  Anbieters war unerwartet“, `invalid_input` „der Anbieter hat einen Wert
+  nicht angenommen“, `internal` „in Aperio ist ein Fehler aufgetreten“. Das
+  gilt für jedes „Grund: …“, auch in den Sätzen zu Familien, Verschieben und
+  Meetings.
+- Bei Auslastung rät der Satz, den Rest später noch einmal zu versuchen;
+  sonst sagt er nur „Prüfe, was angekommen ist“: Nach einer Ablehnung hilft
+  Wiederholen nicht, und „sie“ hatte kein klares Bezugswort (Prüfrunde 1).
+  Bettet ein Rahmen den Grund ein („… konnte nicht …: Grund“), heißt er „die
+  Änderung ist nur zum Teil gespeichert, denn …“, ohne Klammern in
+  Klammern. Aus demselben Grund setzen die älteren Rahmen, die einen Grund
+  in Klammern einbetteten, ihn jetzt mit „denn“ (eine Unteraufgabe, die
+  vielleicht steht; ein neuer Serienteil oder eine Einzelkopie, die
+  vielleicht doppelt steht; eine alte Serie, die sich nicht kürzen ließ oder
+  deren Kürzen unklar ist, Prüfrunde 3) bzw. mit Gedankenstrich (die Liste nicht
+  importierter Termine): Die Gründe in Worten tragen den Text des Anbieters
+  selbst in Klammern (Prüfrunde 2).
+- Ein Entwurf einer Unteraufgabe, der aus anderem Grund als Auslastung nur
+  zum Teil steht, nennt diesen Grund („… die Unteraufgabe „Milch“ aber nur
+  zum Teil, denn der Anbieter hat den Zugang abgelehnt (…). Prüfe die
+  Unteraufgabe. …“, `draftPartlyWhyThenRest`); nur ein ausgelasteter sagt
+  „ausgelastet“. „Prüfe die Unteraufgabe“ statt „prüfe sie“: Nach dem Grund
+  läge „die Verbindung“ näher (Prüfrunde 2).
+- Ziehen eines Termins in einen anderen Kalender sagt „vielleicht in beiden
+  Kalendern“ (`moveMayStand`) nur bei `created-may-stand`; ein verschobener
+  Termin, dessen Bearbeiten danach nur zum Teil ankam, sagt seinen eigenen
+  Satz (Prüfrunde 1). Ließ sich der verschobene Termin danach nicht zurück
+  lesen, sagt der Fehler den Grund dieses Lesefehlers in Worten, statt
+  immer als Auslastung zu klingen (Prüfrunde 2): Der Adapter legt ihn mit
+  Code ab (`MovedEvent::read_error` als `code: Text`,
+  `Error::coded_text`), der Host baut ihn zurück und reicht ihn durch
+  `after_landed` (`Error::read_back_failed`). Ein ausgelastetes Lesen heißt
+  so wieder „ausgelastet … später“, jedes andere sagt seinen Grund, nie den
+  englischen Text des Adapters (Prüfrunde 3).
+- Scheitert in einem Editor nach einem Verschieben ein Entwurf einer
+  Unteraufgabe, sagt er zuerst den Satz zum Verschieben (`makeDrafts`
+  bekommt ihn mit); am Handy auch, wenn nach dem Speichern ein späterer
+  Schritt scheitert.
+- Nicht geändert: Vikunjas Abschnitt und übergeordnete Aufgabe beim
+  Bearbeiten bleiben nach bestem Können und scheitern bei anderer Ursache
+  als Auslastung stumm (nur protokolliert, die Zeile zeigt den echten
+  Stand). Das ist kein Fehler, der zurückkommt, sondern keiner; offen in
+  TODO B14.
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 

@@ -312,9 +312,9 @@ through `series_create` (decisions 202-213, 263-269):
 
   When a later request fails after an earlier one landed, the change stands
   in part, and the error never says nothing was changed (277,
-  `cal_core::Error::after_landed`): a busy provider is said as "partly
-  saved" (`partly-saved: move` or `members`), anything else as a network
-  error that may have landed. After any contact create, edit, delete or
+  `cal_core::Error::after_landed`): the save is "partly saved"
+  (`partly-saved: parent` or `members`), with the cause behind the step for
+  anything but a busy provider. After any contact create, edit, delete or
   photo write, whether it worked, stood in part or failed, the adapter drops
   its own contacts listing, so the hosts' re-read asks Google again.
 - **Other Contacts.** A listing Google throttles, or turns away for a

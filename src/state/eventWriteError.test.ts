@@ -7,6 +7,7 @@ import {
   eventWriteLeftover,
   eventWriteRefusal,
   exceptionsLossOf,
+  failureOfWrites,
   familyNotAllSentence,
   removeOriginalAfterCopy,
   stepDetail,
@@ -185,9 +186,17 @@ describe('eventWriteFailureReason', () => {
     );
   });
 
-  it('keeps the message of anything else', () => {
-    const err = command('network', 'connection reset');
-    expect(eventWriteFailureReason(err, t)).toBe(eventWriteErrorMessage(err, t));
+  it('says any other kind in words, with the provider\'s text behind it', () => {
+    // Never "network: …" in the middle of a sentence (Toni, 2026-12-16).
+    expect(eventWriteFailureReason(command('network', 'connection reset'), t)).toBe(
+      'die Verbindung zum Anbieter ist gescheitert (connection reset)',
+    );
+    expect(eventWriteFailureReason(command('auth', 'Vikunja HTTP 403'), t)).toBe(
+      'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
+    );
+    expect(eventWriteFailureReason(command('not_found', ''), t)).toBe('der Anbieter fand es nicht');
+    // An error without a code keeps its text.
+    expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');
   });
 });
 
@@ -401,10 +410,16 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       new Error("Calling the 'updateTaskJson' function has failed\n→ Caused by: partly-saved: assignees"),
       new Error('created-may-stand: time'),
     ]) {
-      const after = afterLanded(err, 'cascade');
+      const after = afterLanded(err, 'photo');
       expect(eventWriteLeftover(after), String(err)).not.toBeNull();
       expect(writeErrorMessage(after, t)).toBe(writeErrorMessage(err, t));
     }
+    // Another item's, under a surface's step for other items, is read
+    // through the wrapper too, and said under that step (round 2 of #309).
+    const wrapped = new Error(
+      "Calling the 'updateTaskJson' function has failed\n→ Caused by: partly-saved: assignees",
+    );
+    expect(eventWriteLeftover(afterLanded(wrapped, 'cascade'))?.step).toBe('cascade');
   });
 
   it('reads when a task save completed its status as the core does (277)', () => {
@@ -424,11 +439,162 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       // Never "nothing was changed": something of the save stands.
       expect(writeNeverLanded(after), `${row.code}: ${row.message}`).toBe(false);
     }
-    // Busy after a landed request reads as the partly-saved sentence.
+    // Busy after a landed request reads as the partly-saved sentence, with
+    // the part a known step writes.
     expect(writeErrorMessage(afterLanded(command('forbidden', 'provider-busy: http-429'), 'subtasks'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei den übrigen Unteraufgaben ab, ' +
+        'weil der Anbieter gerade ausgelastet ist. Prüfe, was angekommen ist, und versuche den Rest ' +
+        'später noch einmal.',
+    );
+    expect(writeErrorMessage(afterLanded(command('forbidden', 'provider-busy: http-429'), 'cascade'), t)).toBe(
       'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
         'Prüfe sie und versuche den Rest später noch einmal.',
     );
+  });
+
+  it('says a save left in part for another cause with that cause in words (Toni, 2026-12-16)', () => {
+    // A known step says where it stopped — never that only that part is
+    // missing (review round 1 of #309) —; any other says "partly saved"
+    // alone.
+    expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'assignees'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der Personen ab. Grund: der ' +
+        'Anbieter hat den Zugang abgelehnt (token refused). Prüfe, was angekommen ist.',
+    );
+    expect(writeErrorMessage(afterLanded(command('network', 'connection reset'), 'cascade'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
+        '(connection reset). Prüfe, was angekommen ist.',
+    );
+    // A refusal as the cause reads as its own reason.
+    expect(
+      eventWriteFailureReason(afterLanded(command('forbidden', 'server-refused: HTTP 400: bad'), 'photo'), t),
+    ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Kalenderserver hat es abgelehnt (HTTP 400: bad)');
+    // On iOS the host's code is lost: the cause rides in the text all the same.
+    const ios = new Error(
+      "Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: partly-saved: status auth: token refused",
+    );
+    expect(eventWriteLeftover(ios)).toMatchObject({
+      leftover: 'partly-saved',
+      step: 'status',
+      cause: { code: 'auth', message: 'token refused' },
+    });
+    expect(writeStatusLanded(ios)).toBe(false);
+    // The status step names no part: Todoist files a failed section move
+    // under it while the status is still due (review round 2 of #309).
+    expect(writeErrorMessage(ios, t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: der Anbieter hat den Zugang abgelehnt ' +
+        '(token refused). Prüfe, was angekommen ist.',
+    );
+    // A surface's own error without a code keeps its text as the cause.
+    const own = afterLanded(new Error('Vikunja HTTP 403: nope'), 'parent');
+    expect(own).toEqual({ code: 'network', message: 'partly-saved: parent Vikunja HTTP 403: nope' });
+    expect(writeErrorMessage(own, t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zur übergeordneten Aufgabe ab. ' +
+        'Grund: Vikunja HTTP 403: nope. Prüfe, was angekommen ist.',
+    );
+    // In English too.
+    const english = (k: string, v?: Record<string, unknown>) =>
+      i18n.getFixedT('en')(k, v as never) as unknown as string;
+    expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'section'), english)).toBe(
+      "The change was only partly saved: it stopped while updating the task's section. Reason: the provider " +
+        'refused access (token refused). Check what got through.',
+    );
+  });
+
+  it("says another item's save left in part under this save's step, with its cause (round 2 of #309)", () => {
+    // A subtask's Todoist close lost its answer in the family's cascade: its
+    // `status` step would read as the edited task's own.
+    const child = command('network', 'partly-saved: status network: reset');
+    expect(afterLanded(child, 'cascade')).toEqual({
+      code: 'network',
+      message: 'partly-saved: cascade network: reset',
+    });
+    expect(writeErrorMessage(afterLanded(child, 'cascade'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
+        '(reset). Prüfe, was angekommen ist.',
+    );
+    // A moved subtask whose own parent link met a busy provider: the subtasks,
+    // never "the parent task".
+    expect(afterLanded(command('network', 'partly-saved: parent'), 'subtasks')).toEqual({
+      code: 'network',
+      message: 'partly-saved: subtasks',
+    });
+    // A cause without a code keeps its text.
+    expect(
+      afterLanded(command('network', 'partly-saved: parent Vikunja HTTP 403: nope'), 'subtasks').message,
+    ).toBe('partly-saved: subtasks Vikunja HTTP 403: nope');
+    // A later step of the same item keeps the leftover's own step, as the
+    // core does; a series that may stand is never re-stepped.
+    expect(afterLanded(command('network', 'partly-saved: members'), 'photo')).toEqual({
+      code: 'network',
+      message: 'partly-saved: members',
+    });
+    expect(afterLanded(command('network', 'created-may-stand: time'), 'subtasks')).toEqual({
+      code: 'network',
+      message: 'created-may-stand: time',
+    });
+  });
+
+  it("says another task's save left in part under the day-start review's step (round 3 of #309)", () => {
+    // "All to today" over several Vikunja tasks: one task's date landed, its
+    // people met a busy provider. The bulk move touched no people.
+    const other = command('network', 'partly-saved: assignees');
+    for (const step of ['batch', 'undo']) {
+      expect(afterLanded(other, step), step).toEqual({
+        code: 'network',
+        message: `partly-saved: ${step}`,
+      });
+      expect(writeErrorMessage(afterLanded(other, step), t), step).not.toMatch(/Personen/);
+    }
+  });
+
+  it('says where a save stopped for every step the core names (PARTLY_SAVED_PARTS)', () => {
+    // The fixture's words are the core's constants (checked in error.rs):
+    // a renamed step in either language fails here.
+    expect(outcome.partly_saved_parts.length).toBeGreaterThanOrEqual(4);
+    for (const step of outcome.partly_saved_parts) {
+      const said = writeErrorMessage(afterLanded(command('auth', 'no'), step), t);
+      expect(said, step).toMatch(/^Die Änderung ist nur zum Teil gespeichert: Sie brach .+ ab\./);
+      expect(said, step).not.toContain('{{');
+    }
+  });
+
+  it('reads several writes of which none landed and one may have as that one, never "partly saved" (#309)', () => {
+    // A single check-off whose answer was lost: nothing surely stands.
+    const lost = command('network', 'connection reset');
+    const refused = command('forbidden', 'no access');
+    const busy = command('forbidden', 'provider-busy: http-429');
+    expect(failureOfWrites('cascade', [lost], false)).toBe(lost);
+    expect(failureOfWrites('cascade', [refused, lost], false)).toBe(lost);
+    expect(failureOfWrites('cascade', [lost, busy], false)).toBe(lost);
+    // A busy first failure beside one that may have landed stays partly
+    // saved, as 277 decided: never "nothing was changed".
+    expect(failureOfWrites('cascade', [busy, lost], false)).toEqual({
+      code: 'network',
+      message: 'partly-saved: cascade',
+    });
+    // Every write certainly changed nothing: the first as itself.
+    expect(failureOfWrites('cascade', [refused], false)).toBe(refused);
+    expect(failureOfWrites('cascade', [busy, refused], false)).toBe(busy);
+    // A relative's save made in part beside a refused root: something of
+    // the family stands, said under this step, never as the root's people
+    // (round 3 of #309).
+    const relative = command('network', 'partly-saved: assignees');
+    expect(failureOfWrites('cascade', [refused, relative], false)).toEqual({
+      code: 'network',
+      message: 'partly-saved: cascade',
+    });
+    expect(writeErrorMessage(failureOfWrites('batch', [refused, relative], false), t)).not.toMatch(
+      /Personen/,
+    );
+    // A series that may stand is never re-stepped.
+    const mayStand = command('network', 'created-may-stand: time');
+    expect(failureOfWrites('cascade', [refused, mayStand], false)).toBe(mayStand);
+    // Another write landed: the change stands in part.
+    expect(eventWriteLeftover(failureOfWrites('cascade', [lost], true))).toMatchObject({
+      leftover: 'partly-saved',
+      step: 'cascade',
+      cause: { code: 'network', message: 'connection reset' },
+    });
   });
 
   it('says a series taken back in words, with the cancellation where invitees were invited', () => {
@@ -469,6 +635,8 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       key: 'dialogs.event.writeError.createdMayStand',
       detail: 'invited time',
       invited: true,
+      step: '',
+      cause: null,
     });
     expect(eventWriteErrorMessage(phone, t)).toBe(
       'Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio ' +
@@ -533,7 +701,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
   });
 
   it('says a save that stands only in part, never as nothing written', () => {
-    for (const err of carriers('partly-saved: members')) {
+    for (const err of carriers('partly-saved: photo')) {
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
           'Prüfe sie und versuche den Rest später noch einmal.',
@@ -569,6 +737,37 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
     expect(eventWriteFailureReason(command('network', 'partly-saved: members'), t)).toBe(
       'die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist',
     );
+  });
+
+  it('never puts a worded reason in brackets, which carries the provider\'s text in its own (rounds 2 and 3 of #309)', () => {
+    const frames = [
+      'dialogs.eventGroupCarry.tailMayStand',
+      'dialogs.eventGroupCarry.standaloneMayStand',
+      'dialogs.event.thisAndFutureMaybeTwice',
+      'dialogs.event.thisAndFutureUpdatedMaybeTwice',
+      'dialogs.task.subtasks.draftMayStand',
+      'dialogs.task.subtasks.draftMayStandThenRest',
+    ];
+    for (const lng of ['de', 'en']) {
+      const fixed = (key: string, values?: Record<string, unknown>): string =>
+        i18n.getFixedT(lng)(key, values as never) as unknown as string;
+      const reason = eventWriteFailureReason(command('network', 'reset'), fixed);
+      expect(reason, lng).toMatch(/\(reset\)$/);
+      for (const frame of frames) {
+        const sentence = fixed(frame, {
+          reason,
+          detail: reason,
+          title: 'Team',
+          draft: '„Milch“',
+          titles: '„Brot“',
+          count: 1,
+          calendar: 'Arbeit',
+          date: '5. Januar',
+        });
+        expect(sentence, `${lng} ${frame}`).toContain(reason);
+        expect(sentence, `${lng} ${frame}`).not.toContain(`(${reason}`);
+      }
+    }
   });
 
   it('has every sentence in both languages', () => {
@@ -662,12 +861,23 @@ describe('the reasons a frame about anything embeds (decision 273)', () => {
     'replyOnly',
     'identityUnknown',
     'accessNotGranted',
+    'code.auth',
+    'code.notFound',
+    'code.network',
+    'code.protocol',
+    'code.invalidInput',
+    'code.internal',
+    'partlySavedBecause',
   ];
 
   it('names nothing the frame does not', () => {
     for (const key of reasons) {
-      const reason = de(`dialogs.event.writeError.reason.${key}`, { detail: '403' }) as string;
+      const reason = de(`dialogs.event.writeError.reason.${key}`, {
+        detail: '403',
+        reason: 'der Anbieter fand es nicht',
+      }) as string;
       expect(reason, key).not.toMatch(/(^| )(sie|ihn|ihm|ihr|ihre|ihren|ihrer)( |,|$)/i);
+      expect(reason, key).not.toContain('{{');
       for (const frame of ['toast.undoFailed', 'conferencing.meetingFailed', 'actions.duplicateFailed']) {
         const sentence = de(frame, { reason, message: reason, title: 'Standup' }) as string;
         expect(sentence, `${frame} ${key}`).toContain(reason);

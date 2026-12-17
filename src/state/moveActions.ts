@@ -8,6 +8,7 @@ import { differenceInCalendarDays } from 'date-fns';
 import {
   WITHOUT_TIMES,
   afterLanded,
+  assigneesAfterMove,
   carriedEnd,
   endsByDateOf,
   invitationLocked,
@@ -29,6 +30,7 @@ import {
   droppedOnDay,
   intoCalendarRefusalOf,
   removeOriginalAfterCopy,
+  withMovedRows,
   writeWithoutWaiting,
   zonesWrittenInto,
   type EndsByDateCalendar,
@@ -155,7 +157,14 @@ export async function moveTaskToList(
 ): Promise<Task[]> {
   const times = options.withoutTimes ? WITHOUT_TIMES : {};
   const movedParent = await invoke<Task>('update_task', {
-    task: { ...task, list_id: targetListId, section_id: sectionId, ...times },
+    task: {
+      ...task,
+      list_id: targetListId,
+      section_id: sectionId,
+      // The people of the list it leaves are not the target's.
+      assignees: assigneesAfterMove(task, targetListId),
+      ...times,
+    },
     previousListId: task.list_id,
   });
   const moved = [movedParent];
@@ -168,6 +177,7 @@ export async function moveTaskToList(
           parent_id: movedParent.id,
           // A family in two sections is the same surprise as one in two lists.
           section_id: sectionId,
+          assignees: assigneesAfterMove(child, targetListId),
           ...times,
         },
         previousListId: child.list_id,
@@ -176,8 +186,9 @@ export async function moveTaskToList(
     }
   } catch (err) {
     // The task itself moved: a subtask's failure never reads as "nothing
-    // was changed" (decision 277).
-    throw afterLanded(err, 'subtasks');
+    // was changed" (decision 277). The rows that came back go along, so an
+    // original kept or a copy short of a part is still said.
+    throw withMovedRows(afterLanded(err, 'subtasks'), moved);
   }
   return moved;
 }

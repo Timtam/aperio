@@ -135,7 +135,10 @@ pub use day_start::{
     day_start_json, CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved,
     DayStartPlan, DayStartQuestion, DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
 };
-pub use error::{is_auth_shaped, Error, Result, STATUS_STEP};
+pub use error::{
+    is_auth_shaped, partly_saved_step, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
+    PARTLY_SAVED_PARTS, SECTION_STEP, STATUS_STEP,
+};
 pub use event_anchor::{
     all_day_slot_day, plan_repairs, plan_repairs_with, series_master_id, split_override_id,
     Anchored, Repair, OVERRIDE_ID_MARKER,
@@ -268,10 +271,10 @@ pub use task_status::{
 pub use types::{
     AttendeeResponse, AttendeeStatus, Calendar, Contact, ContactAddress, ContactList, ContactPhoto,
     ContactValue, DateRange, Event, EventRecurrence, FreeBusy, FreeBusySlot, GroupMember,
-    InvitationImport, MemberRight, MonthDay, NewContact, NewEvent, NewTask, RecurrenceAnchor,
-    RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Section, Task, TaskAssignment,
-    TaskEffort, TaskList, TaskListShare, TaskPriority, TaskRecurrence, TaskStatus, TaskUser,
-    Weekday,
+    InvitationImport, LeftOut, LeftOutCause, MemberRight, MonthDay, NewContact, NewEvent, NewTask,
+    RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Section, Task,
+    TaskAssignment, TaskEffort, TaskList, TaskListShare, TaskPart, TaskPriority, TaskRecurrence,
+    TaskStatus, TaskUser, Weekday,
 };
 #[cfg(feature = "zones")]
 pub use wall_clock::{

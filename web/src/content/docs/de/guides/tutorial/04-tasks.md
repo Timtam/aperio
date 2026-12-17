@@ -163,6 +163,20 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > Screenreader-Nutzung bleibt der Verschieben/Kopieren-Dialog (bzw. das
 > Abschnitt-Feld) der Weg.
 
+> **In eine andere Liste verschieben:** Wählst du im Editor eine andere
+> Liste, bietet das Feld **Abschnitt** die Abschnitte der neuen Liste an;
+> der gewählte kommt mit der Aufgabe und ihren Unteraufgaben an. Ebenso der
+> Abschnitt im Verschieben/Kopieren-Dialog und das Ziehen auf einen
+> Abschnitts-Kopf. Legt der Anbieter die Aufgabe an, nimmt aber einen Teil
+> davon nicht – die Personen, den Abschnitt, die übergeordnete Aufgabe oder
+> den Status „erledigt“ –, ist das Verschieben trotzdem fertig: Das Original
+> verschwindet, und Aperio sagt dir, was fehlt und warum. Personen, Abschnitt
+> und Status setzt du dann im Editor erneut, bei einem ausgelasteten Anbieter
+> etwas später. Eine Unteraufgabe ohne ihre übergeordnete Aufgabe steht danach
+> als eigene Aufgabe in der Liste. Scheitert eine Unteraufgabe, nachdem die
+> Aufgabe schon umgezogen ist, sagt Aperio zuerst, was mit der Aufgabe
+> geschah, dann den Fehler.
+
 ## Die Liste gruppieren
 
 Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:
@@ -385,9 +399,14 @@ der Editor bietet nur das an, was dort auch bleibt. **Vikunja** hält beliebig
 viele – du siehst die gewählten Personen als Liste und fügst weitere hinzu.
 **Todoist** hält genau eine, deshalb steht dort eine einzelne Auswahl mit
 „Niemand" als erster Möglichkeit: eine neue Wahl ersetzt die alte, statt eine
-zweite Person danebenzustellen, die beim Speichern verloren ginge. Verschiebst
-du eine Aufgabe mit mehreren Personen in eine Liste, die nur eine hält, bleibt
-die **erste** übrig – sichtbar im Editor, bevor du speicherst. Zuweisungen
+zweite Person danebenzustellen, die beim Speichern verloren ginge. Wechselst
+du im Editor die Liste, leert Aperio die Personen: Die neue Liste hat ihre
+eigenen Mitglieder, und der Editor bietet dir genau diese an. Wähle die
+Personen dort und speichere – sie kommen mit der Aufgabe an. Kehrst du zu
+einer Liste zurück, die du gerade verlassen hast, sind die Personen wieder
+da, die du dort hattest. Ziehst du eine
+Aufgabe in eine andere Liste oder verschiebst sie über „Verschieben/Kopieren“,
+kommt sie dort ohne Personen an, ebenso ihre Unteraufgaben. Zuweisungen
 kennen nur Listen von Vikunja und Todoist; überall sonst erscheint das Feld gar
 nicht.
 

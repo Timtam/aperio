@@ -872,7 +872,7 @@ async fn create_contact_group(state: &ApiState, new: NewContact) -> GoogleResult
     // leaves the change saved in part (decision 277).
     apply_group_members_ids(state, &group.resource_name, &member_ids, &[])
         .await
-        .map_err(|err| err.after_landed("members"))?;
+        .map_err(|err| err.after_landed(cal_core::MEMBERS_STEP))?;
     Ok(group_to_contact(
         group,
         new.members.unwrap_or_default(),
@@ -929,7 +929,7 @@ async fn update_contact_group(state: &ApiState, contact: Contact) -> GoogleResul
         .await
         .map_err(|err| {
             if renamed {
-                err.after_landed("members")
+                err.after_landed(cal_core::MEMBERS_STEP)
             } else {
                 err
             }

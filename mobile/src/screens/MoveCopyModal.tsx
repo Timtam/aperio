@@ -6,7 +6,8 @@ import {
   intoCalendarRefusalText,
   invitationMoveQuestion,
   type MovedRow,
-  originalKeptSentence,
+  movedSentence,
+  movedThenFailedSentence,
   readErrorMessage,
   eventWriteErrorMessage,
   taskTimeLossQuestion,
@@ -434,7 +435,9 @@ export default function MoveCopyModal({
       invalidateData();
       // An original the provider was too busy to delete (277): said, and
       // only closed — moving it again would make a second copy.
-      const kept = originalKeptSentence(
+      // A moved task whose copy stands without its people or section says so
+      // too.
+      const kept = movedSentence(
         moved,
         (id) =>
           (params.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name,
@@ -464,10 +467,17 @@ export default function MoveCopyModal({
       const message =
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-          : // In words, a provider's refusal included, as on the desktop.
+          : // In words, a provider's refusal included, as on the desktop. A
+            // task move that failed at a subtask says first what its rows
+            // that came back need said.
             params.kind === 'event'
             ? eventWriteErrorMessage(err, t)
-            : writeErrorMessage(err, t);
+            : movedThenFailedSentence(
+                err,
+                writeErrorMessage(err, t),
+                (id) => taskLists.find((c) => c.id === id)?.name,
+                t,
+              );
       // Something stands — a new series (210), a task without one of its
       // steps (273): said in place of the form and only closed.
       if (eventWriteLeftover(err)) {

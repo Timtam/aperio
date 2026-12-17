@@ -228,6 +228,24 @@
     "originalKept": "\"{{title}}\" was moved, but its original in \"{{source}}\" could not be removed because the provider is busy right now. Delete it there yourself; do not move it again.",
     "occurrenceKept": "\"{{title}}\" was saved as an event of its own, but the series' occurrence in \"{{source}}\" could not be left out because the provider is busy right now. Delete that occurrence of the series there yourself; do not save again.",
     "originalsKept": "Moved, but these originals in \"{{source}}\" could not be removed because the provider is busy right now: {{titles}}. Delete them there yourself; do not move them again.",
+    "originalKeptUnfinished": "\"{{title}}\" was moved, but its original in \"{{source}}\" could not be removed because the provider is busy right now. Do not move it again.",
+    "originalsKeptUnfinished": "Moved, but these originals in \"{{source}}\" could not be removed because the provider is busy right now: {{titles}}. Do not move them again.",
+    "leftOut": "\"{{title}}\" was moved, but without {{parts}}.",
+    "leftOutAlso": "The copy is also without {{parts}}.",
+    "leftOutMany": "Moved, but not completely: {{rows}}.",
+    "leftOutManyAlso": "Also not complete: {{rows}}.",
+    "leftOutRow": "\"{{title}}\" without {{parts}}",
+    "leftOutReason": "Reason: {{reason}}.",
+    "leftOutSetAgain": "Set that again in the editor.",
+    "leftOutSetAgainLater": "Set that again in the editor later.",
+    "leftOutOnItsOwn_one": "{{titles}} now stands on its own in the list.",
+    "leftOutOnItsOwn_other": "{{titles}} now stand on their own in the list.",
+    "leftOutPart": {
+      "assignees": "its people",
+      "section": "its section",
+      "parent": "its parent task",
+      "status": "its done status"
+    },
     "quotedTitle": "\"{{title}}\"",
     "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}."
   },
@@ -1622,8 +1640,8 @@
       "regroupFailed_other": "The {{count}} copies were updated, but the new entries could not be tied together as one appointment again.",
       "newPartMayStand": "In {{calendar}}, the series may now show twice from {{date}}: its new part could neither be completed nor deleted again, and the old one still runs on. Please check it there.",
       "maybeShownTwice": "In {{calendar}}, the series may now show twice from {{date}}: the old one could not be cut short, nor its new part deleted again. Please check it there.",
-      "tailMayStand": "In {{calendar}}, the series may now show twice from {{date}}: whether its new part was created is unclear ({{reason}}). Please check it there.",
-      "standaloneMayStand": "In {{calendar}}, the appointment may now show twice on {{date}}: whether its single copy was created is unclear ({{reason}}). Please check it there.",
+      "tailMayStand": "In {{calendar}}, the series may now show twice from {{date}}: whether its new part was created is unclear, because {{reason}}. Please check it there.",
+      "standaloneMayStand": "In {{calendar}}, the appointment may now show twice on {{date}}: whether its single copy was created is unclear, because {{reason}}. Please check it there.",
       "shiftRefused": "In {{calendar}}, the repeat cannot move with the new date or time: {{reason}}.",
       "shiftRefusedStays": "The copy in {{calendar}} stays as it is, because its repeat cannot move with the new date or time: {{reason}}.",
       "unsureCut": "In {{calendar}}, the series may show twice from {{date}}: its new part was created, but whether the old one now ends before it is unclear. Please check it there.",
@@ -1823,9 +1841,9 @@
       "thisAndFutureNotRepeating": "\"{{title}}\" no longer repeats; it was changed elsewhere. Nothing was changed here. Open it again to edit it.",
       "thisAndFutureShiftRefused": "\"{{title}}\" cannot move to the new date or time from here on: {{reason}}. Choose the repeat yourself, or edit just this occurrence.",
       "seriesShiftRefused": "\"{{title}}\" cannot move to the new date or time as a whole series: {{reason}}. Choose the repeat yourself.",
-      "thisAndFutureMaybeTwice": "\"{{title}}\" may now show twice from {{date}}: the old series could not be cut short ({{detail}}), nor the new one deleted again. Please check the calendar.",
+      "thisAndFutureMaybeTwice": "\"{{title}}\" may now show twice from {{date}}: the old series could not be cut short, because {{detail}}, and the new one could not be deleted again. Please check the calendar.",
       "thisAndFutureNewMayStand": "\"{{title}}\" may now show twice from {{date}}: the new series could neither be completed nor deleted again, and the old one still runs on. Please check the calendar.",
-      "thisAndFutureUpdatedMaybeTwice": "\"{{title}}\" was changed from this occurrence on. But whether the old series now ends before it is unclear ({{detail}}): from {{date}} it may show twice. Please check it.",
+      "thisAndFutureUpdatedMaybeTwice": "\"{{title}}\" was changed from this occurrence on. But whether the old series now ends before it is unclear, because {{detail}}. From {{date}} it may show twice. Please check it.",
       "seriesLoadFailed": "Could not load the series \"{{title}}\"; no changes were made.",
       "seriesLoadFailedOpen": "The series could not be loaded. Try again, or edit only this event.",
       "cancelChoice": {
@@ -2145,6 +2163,17 @@
         "providerBusy": "The provider is busy right now. Nothing was changed. Try again later.",
         "deletionsNotKeptBusy": "The provider was busy, so Aperio could not finish the new series in time and removed it again. Nothing was changed. Try again later.",
         "partlySaved": "The change was only partly saved because the provider is busy right now. Check it and try the rest again later.",
+        "partlySavedWithout": "The change was only partly saved: it stopped {{part}}, because the provider is busy right now. Check what got through and try the rest again later.",
+        "partlySavedBecause": "The change was only partly saved. Reason: {{reason}}. Check what got through.",
+        "partlySavedWithoutBecause": "The change was only partly saved: it stopped {{part}}. Reason: {{reason}}. Check what got through.",
+        "part": {
+          "assignees": "when saving the people",
+          "section": "while updating the task's section",
+          "parent": "while updating the task's parent task",
+          "members": "when saving the members",
+          "subtasks": "at the remaining subtasks",
+          "sectionColor": "when saving the color"
+        },
         "reason": {
           "replyOnly": "only the organizer can change this meeting",
           "serverRefused": "the calendar server refused it ({{detail}})",
@@ -2165,6 +2194,15 @@
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",
           "partlySaved": "the change was only partly saved because the provider is busy right now",
+          "partlySavedBecause": "the change was only partly saved, because {{reason}}",
+          "code": {
+            "auth": "the provider refused access",
+            "notFound": "the provider could not find it",
+            "network": "the connection to the provider failed",
+            "protocol": "the provider gave an unexpected answer",
+            "invalidInput": "the provider did not accept a value",
+            "internal": "Aperio ran into an error"
+          },
           "unsupported": "the provider does not support it ({{detail}})"
         },
         "unsupported": "The provider does not support this change ({{detail}}). Nothing was changed."
@@ -2312,10 +2350,12 @@
         "draftsLeftHeading": "Subtasks not yet created",
         "draftPartlyThenRest_one": "\"{{title}}\" was created, but its subtask {{draft}} only in part, because the provider is busy right now; check it. The subtask {{titles}} was not created after it. You are now editing the created task; saving also creates the subtask. Try again later.",
         "draftPartlyThenRest_other": "\"{{title}}\" was created, but its subtask {{draft}} only in part, because the provider is busy right now; check it. The subtasks {{titles}} were not created after it. You are now editing the created task; saving also creates them. Try again later.",
+        "draftPartlyWhyThenRest_one": "\"{{title}}\" was created, but its subtask {{draft}} only in part, because {{reason}}. Check the subtask. The subtask {{titles}} was not created after it. You are now editing the created task; saving also creates the subtask.",
+        "draftPartlyWhyThenRest_other": "\"{{title}}\" was created, but its subtask {{draft}} only in part, because {{reason}}. Check the subtask. The subtasks {{titles}} were not created after it. You are now editing the created task; saving also creates them.",
         "familyNotAll": "Not every task above or below it took the new status: {{reason}}.",
-        "draftMayStand": "\"{{title}}\" was created. Its subtask {{draft}} may have been created too; check it ({{reason}}).",
-        "draftMayStandThenRest_one": "\"{{title}}\" was created. Its subtask {{draft}} may have been created too; check it ({{reason}}). The subtask {{titles}} was not created after it. You are now editing the created task; saving also creates the subtask.",
-        "draftMayStandThenRest_other": "\"{{title}}\" was created. Its subtask {{draft}} may have been created too; check it ({{reason}}). The subtasks {{titles}} were not created after it. You are now editing the created task; saving also creates them.",
+        "draftMayStand": "\"{{title}}\" was created. Whether its subtask {{draft}} was created too is unclear, because {{reason}}. Check the subtask.",
+        "draftMayStandThenRest_one": "\"{{title}}\" was created. Whether its subtask {{draft}} was created too is unclear, because {{reason}}. Check the subtask. The subtask {{titles}} was not created after it. You are now editing the created task; saving also creates the subtask.",
+        "draftMayStandThenRest_other": "\"{{title}}\" was created. Whether its subtask {{draft}} was created too is unclear, because {{reason}}. Check the subtask. The subtasks {{titles}} were not created after it. You are now editing the created task; saving also creates them.",
         "draftsNotCreated_one": "The subtask {{titles}} was not created.",
         "draftsNotCreated_other": "These {{count}} subtasks were not created: {{titles}}."
       },
@@ -3326,7 +3366,7 @@
       "standing_one": "May not have arrived whole; check it in the calendar: {{titles}}.",
       "standing_other": "May not have arrived whole; check them in the calendar: {{titles}}.",
       "importedInPart": "maybe not imported whole",
-      "failedTitle": "“{{title}}” ({{reason}})",
+      "failedTitle": "“{{title}}” – {{reason}}",
       "quoted": "“{{title}}”"
     },
     "held": {

@@ -181,15 +181,23 @@ pub async fn create_task(
         let path = format!("/tasks/{}/close", urlencoding(&result.id));
         // The task stands: a failed close leaves it saved in part (decision
         // 277), and creating it again would make a second one. Its status is
-        // a request of its own, as on an update (review round 17 of #128).
-        client
-            .post_empty(&path)
-            .await
-            .map_err(|err| err.after_landed(cal_core::STATUS_STEP))?;
-        // Mirror the close in the returned struct so the caller
-        // sees a consistent picture — saves a follow-up GET.
-        result.status = TaskStatus::Completed;
-        result.completed_at = Some(Utc::now());
+        // a request of its own, as on an update (review round 17 of #128). A
+        // create that keeps what landed (a move's copy) gets the open row
+        // back naming its status instead.
+        match client.post_empty(&path).await {
+            Ok(()) => {
+                // Mirror the close in the returned struct so the caller
+                // sees a consistent picture — saves a follow-up GET.
+                result.status = TaskStatus::Completed;
+                result.completed_at = Some(Utc::now());
+            }
+            // The error as it came: the part already names the step.
+            Err(err) if task.keep_what_landed => result.left_out.push(cal_core::LeftOut::new(
+                cal_core::TaskPart::Status,
+                &crate::to_core_error(err),
+            )),
+            Err(err) => return Err(err.after_landed(cal_core::STATUS_STEP)),
+        }
     }
     Ok(result)
 }
@@ -231,7 +239,7 @@ pub async fn update_task(client: &TodoistClient, task: &Task) -> TodoistResult<T
         let step = if status_due {
             cal_core::STATUS_STEP
         } else {
-            "move"
+            cal_core::SECTION_STEP
         };
         sync_command(client, "item_move", args)
             .await
@@ -850,6 +858,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
     });
 
     Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: extract_assignees(entry.assignee_id),
         id: entry.id,
@@ -1381,6 +1390,7 @@ mod tests {
 
     fn sample_new_task() -> NewTask {
         NewTask {
+            keep_what_landed: false,
             scheduled_end_time: None,
             assignees: Vec::new(),
             title: "Buy bread".into(),
@@ -1616,6 +1626,7 @@ mod tests {
             .await;
         let client = fixture_client(&server.url());
         let task = Task {
+            left_out: Vec::new(),
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -1680,6 +1691,7 @@ mod tests {
             .await;
         let client = fixture_client(&server.url());
         let task = Task {
+            left_out: Vec::new(),
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -1746,6 +1758,7 @@ mod tests {
             .await;
         let client = fixture_client(&server.url());
         let task = Task {
+            left_out: Vec::new(),
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -1799,6 +1812,7 @@ mod tests {
             .await;
         let client = fixture_client(&server.url());
         let task = Task {
+            left_out: Vec::new(),
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -2072,6 +2086,7 @@ mod tests {
         // Unassigned ⇒ assignee_id present as null so the update
         // unassigns rather than leaving a stale assignee.
         let task = Task {
+            left_out: Vec::new(),
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -2517,6 +2532,44 @@ mod tests {
         assert!(core.is_partly_saved());
         // The task stands open: its status did not go out with the fields.
         assert!(!core.status_landed());
+    }
+
+    /// A move's copy of a done task stood; its close met a busy server. The
+    /// copy comes back open and says so, and the move finishes (Toni,
+    /// 2026-12-16).
+    #[tokio::test]
+    async fn a_moves_copy_comes_back_open_naming_its_status() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/tasks")
+            .with_status(200)
+            .with_body(r#"{"id":"T9","project_id":"P1","content":"Done","is_completed":false,"priority":1}"#)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/tasks/T9/close")
+            .with_status(429)
+            .create_async()
+            .await;
+        let mut new = sample_new_task();
+        new.status = TaskStatus::Completed;
+        new.keep_what_landed = true;
+        let row = create_task(&fixture_client(&server.url()), "P1", new)
+            .await
+            .unwrap();
+        assert_eq!(row.status, TaskStatus::Open);
+        assert_eq!(row.completed_at, None);
+        assert_eq!(row.left_out.len(), 1, "{:?}", row.left_out);
+        assert_eq!(row.left_out[0].part, cal_core::TaskPart::Status);
+        // Said as the busy server it met, not as a later step.
+        let cause = row.left_out[0].cause.as_ref().unwrap();
+        assert!(
+            matches!(
+                cal_core::WriteRefusal::parse(&cause.message),
+                Some((cal_core::WriteRefusal::ProviderBusy, _))
+            ),
+            "{cause:?}"
+        );
     }
 
     /// A busy server is no answer about a project's members.

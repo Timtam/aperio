@@ -78,6 +78,8 @@ import {
   invitationMoveQuestion,
   isBirthdayCalendarId,
   eventWriteLeftover,
+  movedSentence,
+  movedThenFailedSentence,
   originalKeptSentence,
   shownInNotice,
   taskTimeLossQuestion,
@@ -1992,9 +1994,10 @@ function LeafRow({
           withoutTimes,
         });
         invalidateData();
-        // An original the provider was too busy to delete is said (277).
+        // An original the provider was too busy to delete is said (277), and
+        // a copy that stands without a part.
         announce(
-          originalKeptSentence(
+          movedSentence(
             moved,
             (id) => taskLists.find((l) => l.id === id)?.name,
             t,
@@ -2002,9 +2005,17 @@ function LeafRow({
         );
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
-        // read.
+        // read. One that failed at a subtask says first what its rows that
+        // came back need said.
         invalidateData();
-        announce(writeErrorMessage(err, t));
+        announce(
+          movedThenFailedSentence(
+            err,
+            writeErrorMessage(err, t),
+            (id) => taskLists.find((l) => l.id === id)?.name,
+            t,
+          ),
+        );
       }
     },
     [invalidateData, announce, t, taskLists],
@@ -2077,12 +2088,14 @@ function LeafRow({
       if (dropping.current) return;
       dropping.current = true;
       // In words, a provider's refusal included; a new series that may stand
-      // says so, and not to do it again (210).
+      // says so, and not to do it again (210). A move saved in part — its
+      // edit after the move did not follow — says that in its own words: it
+      // stands in one calendar (#309).
       const failure = (err: unknown) =>
         err instanceof SeriesNotLoadedError
           ? t('dialogs.moveScope.seriesLoadFailed', { title: event.title })
           : (intoCalendarFailureText(err, 'copy', t) ??
-            (eventWriteLeftover(err)
+            (eventWriteLeftover(err)?.leftover === 'created-may-stand'
               ? t('actions.moveMayStand', { title: event.title })
               : eventWriteErrorMessage(err, t)));
       try {

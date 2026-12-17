@@ -231,6 +231,7 @@ mod tests {
 
     fn base_task(id: &str) -> Task {
         Task {
+            left_out: Vec::new(),
             original_left_in: None,
             id: id.into(),
             list_id: LIST.into(),

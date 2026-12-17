@@ -3773,7 +3773,11 @@ impl Host {
                                     error = landed.read_error.as_deref().unwrap_or(""),
                                     "the moved event could not be read back"
                                 );
-                                Err(cal_core::Error::partly_saved("read-back"))
+                                // The read's own error: busy as busy, any other in
+                                // words (review rounds 2 and 3 of #309).
+                                Err(cal_core::Error::read_back_failed(
+                                    landed.read_error.as_deref(),
+                                ))
                             }
                         };
                         self.invalidate_events_cache(&previous);
@@ -4600,32 +4604,13 @@ impl Host {
                 return to_json(&updated);
             }
 
-            // Cross-adapter move (at least one external side). The new task lands
-            // at the top of the target list with no section (sections belong to
-            // the source list, hence section_id: None). Create on the target
-            // FIRST; the source delete is best-effort.
-            let new_payload = cal_core::NewTask {
-                assignees: Vec::new(),
-                title: task.title.clone(),
-                description: task.description.clone(),
-                status: task.status,
-                priority: task.priority,
-                effort: task.effort,
-                scheduled_date: task.scheduled_date,
-                scheduled_time: task.scheduled_time,
-                scheduled_end_time: task.scheduled_end_time,
-                deadline_date: task.deadline_date,
-                deadline_time: task.deadline_time,
-                deadline_reminder_days: task.deadline_reminder_days,
-                recurrence: task.recurrence.clone(),
-                resurface_date: task.resurface_date,
-                series_id: task.series_id.clone(),
-                parent_id: task.parent_id.clone(),
-                section_id: None,
-                color_label: task.color_label.clone(),
-                reminders: task.reminders.clone(),
-                sound: task.sound.clone(),
-            };
+            // Cross-adapter move (at least one external side). The new task
+            // lands in the section of the target its caller picked, or none
+            // (see `moved_task`). Create on the target FIRST; the source delete
+            // is best-effort. The people the editor picked from the target
+            // list's members ride along, and a copy that stands without some
+            // of them still finishes the move (`left_out` on the row).
+            let new_payload = host_core::moves::moved_task(&task);
             let target_list_id = task.list_id.clone();
             let source_task_id = task.id.clone();
 
@@ -11789,6 +11774,7 @@ mod tests {
         ) -> cal_core::Result<cal_core::Task> {
             let now = chrono::Utc::now();
             Ok(cal_core::Task {
+                left_out: Vec::new(),
                 original_left_in: None,
                 assignees: Vec::new(),
                 id: "t-new".into(),
@@ -11897,6 +11883,209 @@ mod tests {
             left.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             ["t-old"]
         );
+    }
+
+    /// A task account that takes a create and keeps whom it names; with
+    /// `true`, it takes the task but turns its people away, as a busy
+    /// Vikunja does after the create stood.
+    #[derive(Default)]
+    struct TakesPeople(std::sync::Mutex<Vec<cal_core::TaskUser>>, bool);
+
+    #[async_trait::async_trait]
+    impl cal_core::Adapter for TakesPeople {
+        async fn authenticate(
+            &self,
+            _: cal_core::Credentials,
+        ) -> cal_core::Result<cal_core::AuthToken> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> &[cal_core::Capability] {
+            &[]
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl cal_core::TasksFeature for TakesPeople {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<cal_core::TaskList>> {
+            Ok(Vec::new())
+        }
+        async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<cal_core::Task>> {
+            Ok(Vec::new())
+        }
+        async fn create_task(
+            &self,
+            list_id: &str,
+            new: cal_core::NewTask,
+        ) -> cal_core::Result<cal_core::Task> {
+            *self.0.lock().unwrap() = new.assignees.clone();
+            let mut left_out = Vec::new();
+            let mut assignees = new.assignees;
+            if self.1 {
+                let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
+                if !new.keep_what_landed {
+                    return Err(busy.after_landed("assignees"));
+                }
+                left_out.push(cal_core::LeftOut::new(cal_core::TaskPart::Assignees, &busy));
+                assignees = Vec::new();
+            }
+            let now = chrono::Utc::now();
+            Ok(cal_core::Task {
+                left_out,
+                original_left_in: None,
+                assignees,
+                id: "t-new".into(),
+                list_id: list_id.into(),
+                title: new.title,
+                description: None,
+                status: new.status,
+                priority: new.priority,
+                effort: new.effort,
+                deadline_reminder_days: None,
+                scheduled_date: None,
+                scheduled_time: None,
+                scheduled_end_time: None,
+                deadline_date: None,
+                deadline_time: None,
+                recurrence: None,
+                resurface_date: None,
+                series_id: None,
+                parent_id: None,
+                section_id: None,
+                color_label: None,
+                reminders: Vec::new(),
+                sound: None,
+                created_at: now,
+                updated_at: now,
+                completed_at: None,
+                etag: None,
+            })
+        }
+        async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
+            unreachable!("a move creates at the target")
+        }
+        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+            unreachable!("the original is in the local list")
+        }
+    }
+
+    /// Toni, 2026-12-16: a task moved from the local list to a Vikunja list,
+    /// with people picked from the Vikunja list in the same save, arrived
+    /// without them. The copy the host creates at the target names them.
+    #[test]
+    fn a_move_from_the_local_list_carries_the_people_picked_for_the_target() {
+        let (_dir, host, _) = open_host();
+        let target = Arc::new(TakesPeople::default());
+        host.registry.register_host_adapter(
+            "acc-v",
+            None,
+            Some(target.clone() as Arc<dyn cal_core::TasksFeature>),
+        );
+        host.registry.note_task_list_route("V1", "acc-v");
+        host.db
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                     VALUES ('acc-v', 'vikunja', 'Team', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                    [],
+                )
+            })
+            .unwrap();
+        let local = serde_json::from_str::<serde_json::Value>(
+            &host.create_task_list_json("Inbox".to_string()).unwrap(),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let new_task = r#"{"title":"Plan the trip","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
+        let created = host
+            .create_task_json(local.clone(), new_task.to_string())
+            .unwrap();
+        let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
+        let original = task["id"].as_str().unwrap().to_string();
+        task["list_id"] = serde_json::json!("V1");
+        task["assignees"] = serde_json::json!([{ "id": "7", "name": "Ana", "email": null }]);
+
+        let moved = host
+            .update_task_json(task.to_string(), Some(local.clone()))
+            .unwrap();
+
+        let named: Vec<String> = target
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|u| u.id.clone())
+            .collect();
+        assert_eq!(named, ["7"]);
+        let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
+        assert_eq!(moved["assignees"][0]["name"], "Ana");
+        let left: serde_json::Value =
+            serde_json::from_str(&host.tasks_json(local).unwrap()).unwrap();
+        assert!(left
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != serde_json::json!(original)));
+    }
+
+    /// Toni, 2026-12-16: a move whose copy stands without its people
+    /// finishes all the same. The original goes, and the row the editor gets
+    /// back names what the copy is without, so it can say so.
+    #[test]
+    fn a_move_whose_copy_stands_without_its_people_still_moves() {
+        let (_dir, host, _) = open_host();
+        let target = Arc::new(TakesPeople(Default::default(), true));
+        host.registry.register_host_adapter(
+            "acc-v",
+            None,
+            Some(target.clone() as Arc<dyn cal_core::TasksFeature>),
+        );
+        host.registry.note_task_list_route("V1", "acc-v");
+        host.db
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                     VALUES ('acc-v', 'vikunja', 'Team', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                    [],
+                )
+            })
+            .unwrap();
+        let local = serde_json::from_str::<serde_json::Value>(
+            &host.create_task_list_json("Inbox".to_string()).unwrap(),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let new_task = r#"{"title":"Plan the trip","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
+        let created = host
+            .create_task_json(local.clone(), new_task.to_string())
+            .unwrap();
+        let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
+        let original = task["id"].as_str().unwrap().to_string();
+        task["list_id"] = serde_json::json!("V1");
+        task["assignees"] = serde_json::json!([{ "id": "7", "name": "Ana", "email": null }]);
+
+        let moved = host
+            .update_task_json(task.to_string(), Some(local.clone()))
+            .unwrap();
+
+        let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
+        assert_eq!(moved["id"], "t-new");
+        assert_eq!(moved["left_out"][0]["part"], "assignees");
+        assert!(moved["left_out"][0]["cause"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("provider-busy"));
+        assert_eq!(moved["assignees"], serde_json::json!([]));
+        let left: serde_json::Value =
+            serde_json::from_str(&host.tasks_json(local).unwrap()).unwrap();
+        assert!(left
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != serde_json::json!(original)));
     }
 
     /// A meeting adapter's errors keep the desktop's code on the phone: a

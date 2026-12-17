@@ -5004,6 +5004,7 @@ mod tests {
         reminders: Vec<Reminder>,
     ) -> Task {
         Task {
+            left_out: Vec::new(),
             original_left_in: None,
             assignees: Vec::new(),
             id: "task-1".into(),

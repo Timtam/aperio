@@ -853,6 +853,7 @@ pub fn to_task(item: ParsedTask, list_id: &str) -> EwsResult<Task> {
     }
 
     Ok(Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: Vec::new(),
         id,
@@ -1300,6 +1301,7 @@ fn build_task_from_new(
 ) -> Task {
     let now = Utc::now();
     Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: Vec::new(),
         id: encode_task_id(item_id, change_key.as_deref()),
@@ -1499,6 +1501,7 @@ mod tests {
             fixed_dates: None,
         };
         let new = NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Water plants".into(),
             description: None,
@@ -1562,6 +1565,7 @@ mod tests {
             ]),
         };
         let new = NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Swap shoes".into(),
             description: None,
@@ -1762,6 +1766,7 @@ mod tests {
 
     fn sample_new_task() -> NewTask {
         NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Submit invoice".into(),
             description: Some("Q2 client work".into()),
@@ -1810,6 +1815,7 @@ mod tests {
     #[test]
     fn update_task_xml_deletes_cleared_fields() {
         let task = Task {
+            left_out: Vec::new(),
             original_left_in: None,
             assignees: Vec::new(),
             id: "TID|TCK".into(),
@@ -2036,6 +2042,7 @@ mod tests {
             .create_async()
             .await;
         let starting = Task {
+            left_out: Vec::new(),
             original_left_in: None,
             assignees: Vec::new(),
             id: "TID|TCK-V1".into(),
