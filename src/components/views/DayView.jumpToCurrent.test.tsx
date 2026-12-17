@@ -223,7 +223,9 @@ async function jump(onArrival: typeof h.events.current) {
   press('F10', { shiftKey: true });
   await waitFor(() => expect(h.jump.goToDay).not.toBeNull());
   h.events.current = onArrival;
-  act(() => h.jump.goToDay?.(new Date(2026, 10, 4)));
+  // Async: the new day's log read resolves after the jump; flushing it
+  // here keeps its state update inside act.
+  await act(async () => h.jump.goToDay?.(new Date(2026, 10, 4)));
   return { view, DayView };
 }
 
