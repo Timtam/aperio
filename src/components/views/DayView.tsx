@@ -414,9 +414,12 @@ export function DayView() {
   // and jump this view to the day the current (real) row sits on.
   /** The row a "go to the current task" jump parks the cursor on, and the
    *  day it lies on; `arrived` once the view stood on that day. */
-  const pendingFocusTask = useRef<{ taskId: string; dayKey: string; arrived: boolean } | null>(
-    null,
-  );
+  const pendingFocusTask = useRef<{
+    taskId: string;
+    dayKey: string;
+    arrived: boolean;
+    found: boolean;
+  } | null>(null);
   const openAnyTaskMenu = useCallback(
     (task: Task, position?: { x: number; y: number }, onAfter?: () => void) => {
       if (!isRecurringProjection(task)) {
@@ -433,6 +436,7 @@ export function DayView() {
             taskId: seriesTask.id,
             dayKey: localDateKey(day),
             arrived: false,
+            found: false,
           };
           setAnchor(day);
         },
@@ -748,7 +752,8 @@ export function DayView() {
   // day's entries arrive — on a day not loaded yet the untimed task is listed
   // first and its events come after, and an index held alone would land on
   // an event, which Delete then offered to delete. Held, as in the week and
-  // month views (`selectOnDay`), until the user moves or the day changes:
+  // month views (`selectOnDay`), until the user moves, the day changes or
+  // the task leaves the day after it was found (review round 2):
   // a day served from the cache counts as loaded at once, and the reload
   // behind it may still add an event above the task (review round 1). The
   // jump said the day itself, so the entry does not say it again.
@@ -764,8 +769,13 @@ export function DayView() {
       (it) => it.kind === 'task' && it.task.id === target.taskId,
     );
     if (idx >= 0) {
+      target.found = true;
       setFocusIndex(idx);
       dropDayStep();
+    } else if (target.found) {
+      // Found before and gone now (deleted, done and hidden): the cursor
+      // stays a plain index, as `following` leaves it in the week view.
+      pendingFocusTask.current = null;
     }
   }, [listItems, dayKey, dropDayStep]);
   usePageTurnAnnouncement(dayAnnouncement, listRef, { pending: loading });

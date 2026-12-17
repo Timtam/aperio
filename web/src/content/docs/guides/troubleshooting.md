@@ -562,8 +562,8 @@ there, and the message then names only one of the two.
 
 In Vikunja a column can have a task limit. When the section is full, an edit
 keeps the rest, and Aperio says the save stopped while updating the task's
-section because it is full; the task stays in its old section. Vikunja always
-files a new task into the project's default column first. If that one is full,
+section because it is full; the task stays in its old section. Vikunja files a
+new open task into the project's default column first. If that one is full,
 nothing is created, and Aperio says so. If only the section you picked is full,
 the new task lands in the default column, and Aperio does not say so yet; file
 it again in the editor once there is room.
@@ -590,12 +590,12 @@ When a task's move stops at its subtasks because the provider is busy, Aperio
 names the subtasks that did not come along. If the original stayed too, it
 still holds them: do not delete it yet and do not move it again. Instead,
 later open the moved task in the target list, add the missing ones again under
-**Subtasks**, and then delete the original and what is under it. Moving a
-subtask on its own does not put it under the moved task. If the save also
-changed the status, Aperio says that the tasks above and below have not taken
-it yet. If one of the subtasks left belonged under a subtask that already
-moved, Aperio gives no such steps and only says that the change was saved in
-part: check in both lists what got through.
+**Subtasks**, and then delete the original and what is under it. If one of
+the subtasks left belonged under a subtask that already moved, Aperio gives no
+such steps and only says that the change was saved in part: check in both
+lists what got through. Moving a subtask on its own does not put it under the
+moved task. If you also completed or cancelled the task and its subtasks were
+to follow, Aperio says that they did not take the new status.
 
 ## Reporting a bug
 

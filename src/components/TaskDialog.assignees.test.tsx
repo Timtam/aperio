@@ -601,6 +601,52 @@ describe('TaskDialog → moving to another list', () => {
     expect(notice.textContent).not.toMatch(/Milch/);
   });
 
+  it.each([
+    ['in_progress', false, false],
+    ['completed', false, false],
+    ['completed', true, true],
+  ] as const)(
+    'says the subtasks missed the new status only when they had one to take (%s, coupling %s)',
+    async (status, coupling, said) => {
+      // Review round 2: a moved task is a root, and only a completed or
+      // cancelled status with coupling on passes down to its subtasks.
+      CASCADE.enabled = coupling;
+      try {
+        saved.newId = { t1: 'n1' };
+        saved.fails = { t2: { code: 'forbidden', message: 'provider-busy: http-429' } };
+        const task = {
+          id: 't1',
+          list_id: 'list-shared',
+          title: 'Einkaufen',
+          status: 'open',
+          priority: 'medium',
+          effort: 'medium',
+          assignees: [],
+          reminders: [],
+          parent_id: null,
+          section_id: null,
+        } as unknown as Task;
+        const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
+        TASKS.rows = [task, child];
+        render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+
+        fireEvent.change(screen.getByRole('combobox', { name: /^status$/i }), {
+          target: { value: status },
+        });
+        const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+        fireEvent.change(list, { target: { value: 'list-other' } });
+        fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+
+        const notice = await screen.findByText(
+          /ohne die Unteraufgabe „Milch“|without its subtask "Milch"/,
+        );
+        expect(/neuen Status|new status/.test(notice.textContent ?? '')).toBe(said);
+      } finally {
+        CASCADE.enabled = false;
+      }
+    },
+  );
+
   it('keeps the plain sentence when a subtask still to go lost its parent already', async () => {
     // Review round 1: the family goes as Milch, Brot, Hafermilch; a stop at
     // Brot leaves Hafermilch, whose parent Milch went already. It is not

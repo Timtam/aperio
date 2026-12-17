@@ -612,8 +612,8 @@ eines von beiden.
 In Vikunja kann eine Spalte eine Höchstzahl an Aufgaben haben. Ist der
 Abschnitt voll, steht beim Bearbeiten der Rest, und Aperio sagt, dass das
 Speichern bei der Zuordnung zum Abschnitt abbrach, weil er voll ist; die
-Aufgabe bleibt in ihrem alten Abschnitt. Eine neue Aufgabe legt Vikunja
-immer zuerst in die Standardspalte des Projekts. Ist die voll, entsteht
+Aufgabe bleibt in ihrem alten Abschnitt. Eine neue, offene Aufgabe legt
+Vikunja zuerst in die Standardspalte des Projekts. Ist die voll, entsteht
 nichts, und Aperio sagt das. Ist nur der Abschnitt voll, den du gewählt hast,
 landet die neue Aufgabe in der Standardspalte, und Aperio sagt das noch
 nicht; ordne sie dann im Editor neu zu, sobald dort Platz ist.
@@ -643,13 +643,13 @@ Blieb dabei auch das Original stehen, hält es diese Unteraufgaben noch:
 Lösche es dann noch nicht und verschiebe es nicht noch einmal. Öffne
 stattdessen später die verschobene Aufgabe in der Zielliste, lege unter
 **Unteraufgaben** die fehlenden neu an und lösche danach das Original und was
-darunter steht. Eine Unteraufgabe einzeln zu verschieben bringt sie nicht
-unter die verschobene Aufgabe. Hast du beim Speichern auch den Status
-geändert, sagt Aperio, dass die Aufgaben darüber und darunter ihn noch nicht
-haben. Gehörte eine der übrigen Unteraufgaben unter eine, die schon
+darunter steht. Gehörte eine der übrigen Unteraufgaben unter eine, die schon
 verschoben ist, nennt Aperio keine solchen Schritte und sagt nur, dass die
 Änderung nur zum Teil gespeichert ist: Prüfe dann in beiden Listen, was
-angekommen ist.
+angekommen ist. Eine Unteraufgabe einzeln zu verschieben bringt sie nicht
+unter die verschobene Aufgabe. Hast du die Aufgabe dabei auch erledigt oder
+abgesagt und sollten ihre Unteraufgaben folgen, sagt Aperio, dass sie den
+neuen Status nicht übernommen haben.
 
 ## Einen Fehler melden
 

@@ -112,6 +112,7 @@ import { useSoundPref } from '../state/useSoundPref';
 import { useTaskStore } from '../state/taskStoreContext';
 import {
   cascadeEditorStatus,
+  editorStatusFollows,
   followEditorStatus,
   collectDescendants,
   recomputeAncestors,
@@ -1034,8 +1035,8 @@ export default function TaskEditorModal({
     // Mirrors the desktop.
     const movedSoFar: Task[] = [];
     let subtasksLeft: Task[] = [];
-    // Whether the save changed the status the family takes after the move:
-    // a stop before that says so. Mirrors the desktop.
+    // Whether the subtasks were to take a new status after the move: a stop
+    // before that says so. Mirrors the desktop.
     let statusLeft = false;
     // The staged subtasks, made under `parent` once it stands (they default
     // to open/medium and inherit its section, matching the edit-mode add),
@@ -1223,9 +1224,22 @@ export default function TaskEditorModal({
           parentId == null &&
           form.listId !== loaded.list_id;
         const statusChanged = form.status !== loaded.status;
-        statusLeft = statusChanged;
         const familyTasks =
           listChanged || statusChanged ? await getTasks(loaded.list_id) : [];
+        // Only a status the subtasks take is one a stop can leave behind
+        // (review round 2). Mirrors the desktop's cascadeWrites.
+        statusLeft =
+          listChanged &&
+          statusChanged &&
+          (await editorStatusFollows(
+            loaded.id,
+            form.status,
+            form.listId,
+            taskLists.find((l) => l.id === form.listId),
+            familyTasks.map((row) =>
+              row.id === loaded.id ? { ...row, status: form.status } : row,
+            ),
+          ));
         // Editor self-assign (shared lists): a status change here applies the
         // check-off rule to the ROOT too — assign me on →in_progress/→completed
         // of an unassigned task, drop only me on →open. Gated on a real status

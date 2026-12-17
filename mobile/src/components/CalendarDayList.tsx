@@ -115,7 +115,7 @@ import {
   groupSuggestionDeclines,
 } from '../api/eventGroups';
 import { ActionsMenu, type MenuAction } from './ActionsMenu';
-import { jumpRowKey, jumpStep } from './jumpFocus';
+import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
 import { skipNextPeriodAnnounce } from './periodAnnounce';
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import type { WeekStart } from '../settings/weekStart';
@@ -1256,7 +1256,11 @@ export function CalendarDayList({
     dayKey: string;
     message: string;
     at: number;
+    /** The list showed the target day once: leaving it drops the jump. */
+    arrived: boolean;
   } | null>(null);
+  /** Runs the step once more at the give-up time (review round 2). */
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Sighted users see the row: scrolled near the top, as the grid scrolls. */
   const scrollRowIntoView = useCallback(
     (node: ViewInstance, dayKey: string) => {
@@ -1289,9 +1293,17 @@ export function CalendarDayList({
         rowMounted: node != null,
         settled,
         ageMs: Date.now() - jump.at,
+        arrived: jump.arrived,
       });
-      if (step === 'wait') return;
+      if (step === 'wait') {
+        if (shownDays.includes(jump.dayKey)) jump.arrived = true;
+        return;
+      }
       pendingJump.current = null;
+      if (jumpTimer.current != null) {
+        clearTimeout(jumpTimer.current);
+        jumpTimer.current = null;
+      }
       if (step === 'drop') return;
       if (step === 'giveUp' || node == null) {
         announce(jump.message);
@@ -1309,6 +1321,24 @@ export function CalendarDayList({
   useEffect(() => {
     runPendingJump(dayKeys, jumpSettled);
   }, [buckets, dayKeys, jumpSettled, runPendingJump]);
+  // What the give-up timer reads: the days and the settling of the render it
+  // fires after, not of the render that set it.
+  const jumpNow = useRef({ dayKeys, settled: jumpSettled, run: runPendingJump });
+  jumpNow.current = { dayKeys, settled: jumpSettled, run: runPendingJump };
+  const armJumpTimer = useCallback(() => {
+    if (jumpTimer.current != null) clearTimeout(jumpTimer.current);
+    jumpTimer.current = setTimeout(() => {
+      jumpTimer.current = null;
+      const now = jumpNow.current;
+      now.run(now.dayKeys, now.settled);
+    }, JUMP_GIVE_UP_MS + 50);
+  }, []);
+  useEffect(
+    () => () => {
+      if (jumpTimer.current != null) clearTimeout(jumpTimer.current);
+    },
+    [],
+  );
 
   const editEvent = useCallback(
     (ev: CalendarEvent) =>
@@ -1935,7 +1965,9 @@ export function CalendarDayList({
             dayKey: targetDay,
             message,
             at: Date.now(),
+            arrived: false,
           };
+          armJumpTimer();
           onJumpToDay(seriesDay);
           // The row may be on screen already (the same week or month).
           runPendingJump(dayKeys, jumpSettled);

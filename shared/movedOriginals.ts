@@ -95,7 +95,11 @@ export function leftOutSentence(
     );
     said.push(t(kept.length > 0 ? 'actions.leftOutManyAlso' : 'actions.leftOutMany', { rows: each }));
   }
-  const reasoned = lefts.find((left) => left.cause);
+  // A full section is the reason said when there is one: the advice to make
+  // room there leans on it (review round 2).
+  const isFull = (left: LeftOut) =>
+    left.cause != null && eventWriteRefusal(left.cause)?.refusal === 'section-full';
+  const reasoned = lefts.find(isFull) ?? lefts.find((left) => left.cause);
   const reason = reasoned ? leftOutReason(reasoned, t) : null;
   if (reason && !(busySaid && reasoned?.cause && isProviderBusy(reasoned.cause))) {
     said.push(t('actions.leftOutReason', { reason }));
@@ -105,19 +109,16 @@ export function leftOutSentence(
   // section turns the same request away until there is room (review round 1).
   const settable = lefts.filter((left) => SETTABLE[left.part]);
   if (settable.length > 0) {
-    const full = settable.some(
-      (left) => left.cause && eventWriteRefusal(left.cause)?.refusal === 'section-full',
-    );
+    const full = settable.some(isFull);
     const busy = settable.some((left) => left.cause && isProviderBusy(left.cause));
-    said.push(
-      t(
-        full
-          ? 'actions.leftOutSetAgainAfterRoom'
-          : busy
-            ? 'actions.leftOutSetAgainLater'
-            : 'actions.leftOutSetAgain',
-      ),
-    );
+    const key = full
+      ? busy
+        ? 'actions.leftOutSetAgainAfterRoomLater'
+        : 'actions.leftOutSetAgainAfterRoom'
+      : busy
+        ? 'actions.leftOutSetAgainLater'
+        : 'actions.leftOutSetAgain';
+    said.push(t(key));
   }
   const flat = short.filter((row) => leftOf(row).some((left) => left.part === 'parent'));
   if (flat.length > 0) {
@@ -204,8 +205,8 @@ export function movedThenFailedSentence(
 
 /** What an editor's move of a whole family hands {@link moveStoppedSentence}
  *  when it stopped: the subtasks still to go (`left`), the moved task's id,
- *  and whether the save changed the status the family was to take after the
- *  move (it never ran). `detached`: one still to go whose parent went
+ *  and whether the subtasks were to take a new status after the move (it
+ *  never ran). `detached`: one still to go whose parent went
  *  already — it is no longer under the moved task's original, and that
  *  parent's original may be gone (review round 1). One under a subtask also
  *  still to go stays where it was. */
@@ -245,8 +246,9 @@ function busyAtSubtasks(err: unknown): boolean {
  * `failure`, as before; so does a stop with a subtask still to go whose
  * parent went already (`detached`, see {@link stoppedFamily}): the
  * instructions would put it at the wrong place (review round 1).
- * `statusLeft`: the save changed the status the family was to take
- * afterwards, which never ran.
+ * `statusLeft`: the save changed a status the subtasks were to take after
+ * the move, which never ran — only when there was one to take (review
+ * round 2: an open or in-progress task, or coupling off, passes none).
  */
 export function moveStoppedSentence(
   rows: readonly MovedRow[],
@@ -310,7 +312,7 @@ function subtasksStoppedSentence(
   // says the busy provider again.
   const short = leftOutSentence(rows, t, kept, { busySaid: true });
   if (short) said.push(short);
-  if (statusLeft) said.push(t('actions.subtasksStoppedStatusLeft'));
+  if (statusLeft) said.push(t('actions.subtasksStoppedStatusLeft', { title: task.title }));
   said.push(
     t(taskKept ? 'actions.subtasksStoppedAddAgainThenDelete' : 'actions.subtasksStoppedAddAgain', {
       title: task.title,

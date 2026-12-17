@@ -236,7 +236,7 @@
     "subtasksStoppedKept_other": "Auch die Originale von {{titles}} in „{{source}}“ ließen sich deshalb nicht entfernen. Verschiebe sie nicht noch einmal, sonst stehen sie zweimal in „{{target}}“.",
     "subtasksStoppedStillUnder_one": "Die fehlende Unteraufgabe steht noch unter dem Original von „{{title}}“.",
     "subtasksStoppedStillUnder_other": "Die fehlenden Unteraufgaben stehen noch unter dem Original von „{{title}}“.",
-    "subtasksStoppedStatusLeft": "Die Aufgaben darüber und darunter haben den neuen Status noch nicht übernommen.",
+    "subtasksStoppedStatusLeft": "Deshalb haben die Unteraufgaben den neuen Status von „{{title}}“ nicht übernommen.",
     "subtasksStoppedAddAgainThenDelete_one": "Öffne später „{{title}}“ in „{{target}}“, lege dort unter „{{section}}“ die fehlende Unteraufgabe neu an und lösche erst danach in „{{source}}“ das Original mit allem, was darunter steht.",
     "subtasksStoppedAddAgainThenDelete_other": "Öffne später „{{title}}“ in „{{target}}“, lege dort unter „{{section}}“ die fehlenden Unteraufgaben neu an und lösche erst danach in „{{source}}“ das Original mit allem, was darunter steht.",
     "subtasksStoppedAddAgain_one": "Öffne später „{{title}}“ in „{{target}}“ und lege dort unter „{{section}}“ die fehlende Unteraufgabe neu an. Steht sie danach noch in der alten Liste, lösche sie dort.",
@@ -249,7 +249,8 @@
     "leftOutReason": "Grund: {{reason}}.",
     "leftOutSetAgain": "Setze das im Editor erneut.",
     "leftOutSetAgainLater": "Setze das später im Editor erneut.",
-    "leftOutSetAgainAfterRoom": "Schaffe dort zuerst Platz, dann setze das im Editor erneut.",
+    "leftOutSetAgainAfterRoom": "Schaffe im Abschnitt zuerst Platz, dann setze das im Editor erneut.",
+    "leftOutSetAgainAfterRoomLater": "Schaffe im Abschnitt zuerst Platz, dann setze das später im Editor erneut.",
     "leftOutOnItsOwn_one": "{{titles}} steht jetzt als eigene Aufgabe in der Liste.",
     "leftOutOnItsOwn_other": "{{titles}} stehen jetzt als eigene Aufgaben in der Liste.",
     "leftOutPart": {

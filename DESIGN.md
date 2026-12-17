@@ -2271,10 +2271,12 @@ Ohne Rückfrage festgelegt:
   verschobenen Kind übrig, dessen Original vielleicht schon fort ist. Dann
   bleibt es beim bisherigen Satz „nur zum Teil gespeichert“, statt den Enkel
   falsch unter die Aufgabe zu schicken.
-- Hat das Speichern auch den Status geändert, sagt der Satz, dass die
-  Aufgaben darüber und darunter ihn noch nicht haben: Der Abgleich der
-  Familie läuft erst nach den Unteraufgaben, und der alte Satz „versuche den
-  Rest später“ deckte das ab. Eine Kopie ohne einen Teil heißt „die Kopie
+- Sollten die Unteraufgaben einen neuen Status übernehmen (die Aufgabe wurde
+  erledigt oder abgesagt, die Kopplung ist an, Prüfrunde 2), sagt der Satz,
+  dass sie ihn deshalb nicht übernommen haben: Der Abgleich der Familie
+  läuft erst nach den Unteraufgaben, und der alte Satz „versuche den Rest
+  später“ deckte das ab. Darüber steht nie etwas, denn nur eine Aufgabe
+  ohne Mutter zieht mit ihrer Familie um. Eine Kopie ohne einen Teil heißt „die Kopie
   außerdem“ nur, wenn ihr eigenes Original blieb, sonst steht ihr Titel da.
 
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
@@ -3527,9 +3529,12 @@ Ohne Rückfrage festgelegt:
 - Der Fokus geht erst auf die Zeile, wenn die Termine des neuen Zeitraums da
   sind (`jumpStep`, Prüfrunde 1): Die Aufgabenzeile steht schon vorher, doch
   die Termine darüber kämen erst danach und schöben sie aus dem Bild.
-- Die Auswahl hält in allen drei Ansichten, bis du dich bewegst oder der Tag
-  wechselt: Ein Tag aus dem Zwischenspeicher gilt sofort als geladen, und
-  das Nachladen dahinter kann noch einen Termin über der Aufgabe einfügen.
+- Die Auswahl hält in allen drei Ansichten, bis du dich bewegst, der Tag
+  wechselt oder die gefundene Aufgabe den Tag verlässt: Ein Tag aus dem
+  Zwischenspeicher gilt sofort als geladen, und das Nachladen dahinter kann
+  noch einen Termin über der Aufgabe einfügen. Am Telefon endet der Sprung,
+  wenn du vom Tag wegblätterst, bevor er landete, und nach zehn Sekunden
+  läuft er ein letztes Mal (Prüfrunde 2).
 - Kommt die Zeile nicht (die Aufgabe ist inzwischen woanders, der Tag ist
   geladen), sagt der Sprung nur den Tag; nach zehn Sekunden gibt er auf
   (`JUMP_GIVE_UP_MS`). Blättert man vorher weg, verfällt er still.

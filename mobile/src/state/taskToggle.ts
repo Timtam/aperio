@@ -226,6 +226,20 @@ export async function cascadeEditorStatus(
   await applyStatusWrites(writes, snapshot, autoSelfAssign, since);
 }
 
+/** Whether the editor's status change passes anything on to the family:
+ *  the writes [`cascadeEditorStatus`] would make, counted. A move that stops
+ *  before them says so only when there were any (review round 2 of #311). */
+export async function editorStatusFollows(
+  taskId: string,
+  newStatus: TaskStatus,
+  listId: string,
+  list: TaskList | undefined,
+  snapshot: Task[],
+): Promise<boolean> {
+  const { writes } = await planEditorStatus(taskId, newStatus, listId, list, snapshot);
+  return writes.length > 0;
+}
+
 /**
  * [`cascadeEditorStatus`] after a root whose save stood in part with its
  * status (review rounds 17 and 18 of #128): every write attempted, the

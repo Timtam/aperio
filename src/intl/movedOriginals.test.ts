@@ -148,9 +148,30 @@ describe('leftOutSentence', () => {
     };
     const said = leftOutSentence([{ title: 'Einkaufen', left_out: [full] }], de);
     expect(said).toBe(
-      '„Einkaufen“ wurde verschoben, aber ohne den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Schaffe dort zuerst Platz, dann setze das im Editor erneut.',
+      '„Einkaufen“ wurde verschoben, aber ohne den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Schaffe im Abschnitt zuerst Platz, dann setze das im Editor erneut.',
     );
     expect(said).not.toContain('Stand auf dem Server');
+  });
+
+  it('says the full section as the reason when the people failed too, and to make room later', () => {
+    // Review round 2: Vikunja files the people before the section, so the
+    // people's cause came first and "make room there" pointed at nothing.
+    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const full = { code: 'forbidden', message: 'section-full: vikunja-10004' };
+    const rows = [
+      {
+        title: 'Einkaufen',
+        left_out: [
+          { part: 'assignees', cause: busy },
+          { part: 'section', cause: full },
+        ] as LeftOut[],
+      },
+    ];
+    expect(leftOutSentence(rows, de)).toBe(
+      '„Einkaufen“ wurde verschoben, aber ohne die Personen und den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Schaffe im Abschnitt zuerst Platz, dann setze das später im Editor erneut.',
+    );
+    // Said even where the busy provider was said already.
+    expect(leftOutSentence(rows, de, [], { busySaid: true })).toContain('Grund: der Abschnitt ist voll');
   });
 
   it('says a part filed elsewhere without an error without a reason', () => {
@@ -387,21 +408,21 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
     expect(said.match(/ausgelastet/g)).toHaveLength(1);
   });
 
-  it('says the status the family did not take when the save changed it', () => {
+  it('says the status the subtasks did not take when there was one to take', () => {
     const rows = [{ title: 'Einkaufen', list_id: 'L2' }];
     const said = moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, {
       missing: ['Milch'],
       statusLeft: true,
     });
     expect(said).toContain(
-      'weil der Anbieter gerade ausgelastet ist. Die Aufgaben darüber und darunter haben den neuen Status noch nicht übernommen. Öffne später',
+      'weil der Anbieter gerade ausgelastet ist. Deshalb haben die Unteraufgaben den neuen Status von „Einkaufen“ nicht übernommen. Öffne später',
     );
     expect(
       moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, en, {
         missing: ['Milch'],
         statusLeft: true,
       }),
-    ).toContain('The tasks above and below it have not taken the new status yet.');
+    ).toContain('For the same reason, the subtasks did not take the new status of "Einkaufen".');
     expect(
       moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, { missing: ['Milch'] }),
     ).not.toContain('Status');

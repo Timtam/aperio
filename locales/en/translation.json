@@ -236,7 +236,7 @@
     "subtasksStoppedKept_other": "For the same reason, the originals of {{titles}} in \"{{source}}\" could not be removed. Do not move them again, or they will be in \"{{target}}\" twice.",
     "subtasksStoppedStillUnder_one": "The missing subtask is still under the original of \"{{title}}\".",
     "subtasksStoppedStillUnder_other": "The missing subtasks are still under the original of \"{{title}}\".",
-    "subtasksStoppedStatusLeft": "The tasks above and below it have not taken the new status yet.",
+    "subtasksStoppedStatusLeft": "For the same reason, the subtasks did not take the new status of \"{{title}}\".",
     "subtasksStoppedAddAgainThenDelete_one": "Later, open \"{{title}}\" in \"{{target}}\", add the missing subtask again under \"{{section}}\", and only then delete the original in \"{{source}}\" with everything under it.",
     "subtasksStoppedAddAgainThenDelete_other": "Later, open \"{{title}}\" in \"{{target}}\", add the missing subtasks again under \"{{section}}\", and only then delete the original in \"{{source}}\" with everything under it.",
     "subtasksStoppedAddAgain_one": "Later, open \"{{title}}\" in \"{{target}}\" and add the missing subtask again under \"{{section}}\". If it is still in the old list then, delete it there.",
@@ -249,7 +249,8 @@
     "leftOutReason": "Reason: {{reason}}.",
     "leftOutSetAgain": "Set that again in the editor.",
     "leftOutSetAgainLater": "Set that again in the editor later.",
-    "leftOutSetAgainAfterRoom": "Make room there first, then set that again in the editor.",
+    "leftOutSetAgainAfterRoom": "Make room in the section first, then set that again in the editor.",
+    "leftOutSetAgainAfterRoomLater": "Make room in the section first, then set that again in the editor later.",
     "leftOutOnItsOwn_one": "{{titles}} now stands on its own in the list.",
     "leftOutOnItsOwn_other": "{{titles}} now stand on their own in the list.",
     "leftOutPart": {

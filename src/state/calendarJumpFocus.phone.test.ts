@@ -22,6 +22,7 @@ interface Jump {
     rowMounted: boolean;
     settled: boolean;
     ageMs: number;
+    arrived?: boolean;
   }): Step;
 }
 const load = () => import(/* @vite-ignore */ PHONE_JUMP) as Promise<Jump>;
@@ -56,6 +57,15 @@ describe('the phone jump to the current task', () => {
     expect(step(true, JUMP_GIVE_UP_MS)).toBe('wait');
     expect(step(true, late)).toBe('focus');
     expect(step(false, late)).toBe('giveUp');
+  });
+
+  it('lets go without a word when the user paged away from the day before it landed', async () => {
+    // Review round 2: the wait for the window's rows is a moment the user
+    // can act in; paging on ends the jump, as a move does on the desktop.
+    const { jumpStep } = await load();
+    const away = { dayKeys: ['2026-11-11'], targetDay: '2026-11-04', rowMounted: false, settled: true, ageMs: 0 };
+    expect(jumpStep({ ...away, arrived: true })).toBe('drop');
+    expect(jumpStep({ ...away, arrived: false })).toBe('wait');
   });
 
   it('lets go without a word when the host never got there', async () => {

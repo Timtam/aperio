@@ -10,8 +10,9 @@ import type { WeekStart } from '../../state/viewMath';
  * "Zur aktuellen Aufgabe" in the day view (TODO B14, from #310). The cursor
  * was parked on the real row at the first match: on a day not loaded yet the
  * untimed task is listed first and its events after, so the cursor ended up
- * on an event, and Delete offered to delete that. Now it follows the task
- * until the day has loaded, and the user's own move ends it.
+ * on an event, and Delete offered to delete that. Now it follows the task,
+ * as the week and month views do, until the user moves, the day changes or
+ * the task leaves the day after it was found (review rounds 1 and 2).
  */
 
 const h = vi.hoisted(() => {
@@ -257,6 +258,29 @@ describe('"Zur aktuellen Aufgabe" in the day view', () => {
     h.events.current = loaded(meeting('m8', 'Standup', 8), meeting('m9', 'Review', 9));
     view.rerender(<DayView />);
     expect(activeName()).toMatch(/Bericht/);
+  });
+
+  it('lets go when the day changes: back on the jump’s day, the task is not picked again', async () => {
+    const { view, DayView } = await jump(stillLoading());
+    expect(activeName()).toMatch(/Bericht/);
+    act(() => h.viewState.set({ anchor: new Date(2026, 10, 5) }));
+    h.events.current = loaded(meeting('m9', 'Review', 9));
+    act(() => h.viewState.set({ anchor: new Date(2026, 10, 4) }));
+    view.rerender(<DayView />);
+    expect(activeName()).not.toMatch(/Bericht/);
+  });
+
+  it('lets go of a task that left the day after it was found', async () => {
+    // As `following` does in the week view: found before and gone now
+    // leaves a plain index (review round 2).
+    const { view, DayView } = await jump(loaded());
+    expect(activeName()).toMatch(/Bericht/);
+    h.tasks.tasks = [];
+    view.rerender(<DayView />);
+    h.tasks.tasks = [TASK];
+    h.events.current = loaded(meeting('m9', 'Review', 9));
+    view.rerender(<DayView />);
+    expect(activeName()).toMatch(/Review/);
   });
 
   it('keeps a move the user made while the day was loading', async () => {

@@ -1585,8 +1585,8 @@ export function TaskDialog({
       // subtasks still to go, named when it stops before every one went.
       const movedSoFar: Task[] = [];
       let subtasksLeft: Task[] = [];
-      // Whether the save changed the status the family takes after the
-      // move: a stop before that says so (review round 1).
+      // Whether the subtasks were to take a new status after the move: a
+      // stop before that says so (review rounds 1 and 2).
       let statusLeft = false;
       setSubmitting(true);
       try {
@@ -1609,7 +1609,6 @@ export function TaskDialog({
           const statusChanged =
             statusTouched.current && form.status !== liveStatusNow;
           const statusToWrite = statusChanged ? form.status : liveStatusNow;
-          statusLeft = statusChanged;
           const completedAtToWrite =
             statusToWrite === 'completed'
               ? liveRow?.completed_at ??
@@ -1667,6 +1666,7 @@ export function TaskDialog({
                 ...(autoDate ? { todayKey: todayIsoKey() } : {}),
               }).filter((w) => w.taskId !== task.id)
             : [];
+          statusLeft = cascadeWrites.length > 0;
           // Pass the *original* list_id as the move hint so the
           // backend can tell an in-place edit (list picker
           // untouched) apart from a cross-list move (picker

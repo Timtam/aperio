@@ -24,8 +24,10 @@ export type JumpStep = 'wait' | 'focus' | 'giveUp' | 'drop';
  * would push it down after it was scrolled into view, review round 1);
  * `focus` once the day has settled with the row; `giveUp` when it settled
  * without it (the sentence is said alone); `drop` when the host never got
- * there. A day that does not settle within the give-up time is taken as it
- * stands.
+ * there, or left the day again before the jump landed (`arrived`: the list
+ * showed it once; the user paged on, review round 2). A day that does not
+ * settle within the give-up time is taken as it stands; the list runs the
+ * step once more at that time, so it never waits on a later change.
  */
 export function jumpStep({
   dayKeys,
@@ -33,14 +35,18 @@ export function jumpStep({
   rowMounted,
   settled,
   ageMs,
+  arrived = false,
 }: {
   dayKeys: readonly string[];
   targetDay: string;
   rowMounted: boolean;
   settled: boolean;
   ageMs: number;
+  arrived?: boolean;
 }): JumpStep {
-  if (!dayKeys.includes(targetDay)) return ageMs > JUMP_GIVE_UP_MS ? 'drop' : 'wait';
+  if (!dayKeys.includes(targetDay)) {
+    return arrived || ageMs > JUMP_GIVE_UP_MS ? 'drop' : 'wait';
+  }
   if (!settled && ageMs <= JUMP_GIVE_UP_MS) return 'wait';
   return rowMounted ? 'focus' : 'giveUp';
 }
