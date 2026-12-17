@@ -8996,11 +8996,10 @@ impl Host {
 
     // ── Meetings ─────────────────────────────────────────────────────────────
     //
-    // The mobile twins of the desktop `attach_meeting` / `detach_meeting` /
-    // `inspect_event_meeting`. Same three steps in the same order and for the same
-    // reasons: a meeting created without its link reaching the event is
-    // invisible, and a link written without the binding recorded is a meeting
-    // nobody can delete.
+    // The mobile twins of the desktop meeting commands. Attach and detach take
+    // the same three steps in the same order and for the same reasons: a
+    // meeting created without its link reaching the event is invisible, and a
+    // link written without the binding recorded is a meeting nobody can delete.
 
     /// Create a meeting for an event, write its link into the event, and record
     /// which meeting that was. Returns `{event, meeting}` as JSON.

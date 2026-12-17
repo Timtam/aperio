@@ -1405,7 +1405,7 @@ class CalFfiModule : Module() {
     }.runOnQueue(writeScope)
   }
 
-  /** Lifted out of `definition()` — see the note there. OAuth, discovery, sync-target OAuth and end-to-end encryption. */
+  /** Lifted out of `definition()` — see the note there. OAuth, sync-target OAuth and end-to-end encryption. */
   private fun ModuleDefinitionBuilder.oauthFunctions() {
     // ─── OAuth (host-driven; mobile opens authorize_url in a native session) ──
     // beginOauthJson runs the pure authorize phase (no network) → returns
@@ -1989,8 +1989,8 @@ class CalFfiModule : Module() {
   private fun ModuleDefinitionBuilder.sftpFunctions() {
     // ─── SFTP host-key trust (§19.5 TOFU) ─────────────────────────────────────
     // previewSftpHostKeyJson probes the server's fingerprint (network) + compares
-    // it to the device pin store → {host_port, fingerprint, status}; trust/forget/
-    // pinned manage the pin (no network). The JS layer shows the trust dialog.
+    // it to the device pin store → {host_port, fingerprint, status}; trust/forget
+    // manage the pin (no network). The JS layer shows the trust dialog.
 
     AsyncFunction("previewSftpHostKeyJson") { argsJson: String ->
       hostCoded { host.previewSftpHostKeyJson(argsJson) }

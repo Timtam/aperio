@@ -1,8 +1,9 @@
-// Meetings Aperio itself created — the mobile twin of the desktop
-// `attach_meeting` / `detach_meeting` / `inspect_event_meeting` commands.
+// The meetings on an event — the mobile twin of the desktop `attach_meeting` /
+// `detach_meeting` / `inspect_event_meeting` / `adopt_meeting` commands.
+// Attach and detach handle the meetings Aperio creates and can therefore take
+// back down; inspect and adopt also reach a meeting by its join link.
 //
-// Joining works for ANY meeting through the shared conference detection; this
-// is about the ones Aperio owns and can therefore take back down.
+// Joining works for ANY meeting through the shared conference detection.
 
 import { noteSavedEvent } from '@aperio/shared';
 

@@ -38,8 +38,8 @@ pub struct VcVtable {
     pub struct_size: u32,
 
     // ── VcAdapter methods ──────────────────────────────────────
-    /// `test_connection()` — adapter-specific probe. Drives
-    /// the AccountsDialog's "Test connection" button.
+    /// `test_connection()` — adapter-specific probe. No host calls it
+    /// today (TODO B16, package D).
     pub test_connection: Option<VtableMethodFn>,
 
     /// `create_meeting(NewMeeting) -> Meeting` — generate a

@@ -1,15 +1,18 @@
 //! Video-conference Tauri commands (DESIGN.md §11).
 //!
-//! Lets the event editor give an event a meeting link from a registered VC
-//! account, or take it away. Each command routes through
-//! [`AdapterRegistry::vc_adapter`] to find the [`vc_core::VcAdapter`] instance
-//! for the given account_id; the adapter itself is a plugin-side
-//! [`plugin_core::shim::FfiVcAdapter`] wrapping the loaded library.
+//! The meetings on an event, for the event editor.
 //!
-//! `attach_meeting` and `detach_meeting` mint or drop a meeting AND put its
-//! link into the event, AND record which meeting belongs to which event, in
-//! one step — because doing those three things separately is how an event ends
-//! up carrying a link to a meeting nobody can delete any more.
+//! `attach_meeting` and `detach_meeting` reach the account's
+//! [`vc_core::VcAdapter`] through [`AdapterRegistry::vc_adapter`] (a
+//! plugin-side [`plugin_core::shim::FfiVcAdapter`] wrapping the loaded
+//! library). They mint or drop a meeting AND put its link into the event, AND
+//! record which meeting belongs to which event, in one step — because doing
+//! those three things separately is how an event ends up carrying a link to a
+//! meeting nobody can delete any more.
+//!
+//! `inspect_event_meeting` asks the bound meeting's account, or else every VC
+//! account by the event's join link, so it also finds meetings Aperio did not
+//! create; `adopt_meeting` only records such a meeting as the event's own.
 //!
 //! Webex is the only meeting provider this build carries. The Zoom adapter
 //! exists but is unplugged — every method still returns

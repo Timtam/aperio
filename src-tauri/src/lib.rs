@@ -932,7 +932,7 @@ pub fn run() {
             commands::list_sync_log_entries,
             commands::clear_sync_log,
             // §11 Videoconference: the editor attaches, detaches, inspects
-            // and adopts a meeting through the registered VcAdapter.
+            // and adopts an event's meeting.
             commands::attach_meeting,
             commands::detach_meeting,
             commands::tzdata_version,

@@ -9,10 +9,11 @@
 // and serde fields all fool a name search). The cleanup routine in TODO.md
 // says how a round runs.
 //
-// Output (default `target/scout-unused/`): one JSON file per search plus
-// `summary.json`. Each candidate carries a `key`; a `--keep` file holds the
-// keys a past round looked at and kept on purpose, so the next round sees only
-// what is new.
+// Output (default `target/scout-unused/`): one JSON file per search, written
+// every run (an empty list when nothing is left), plus `summary.json`. Each
+// candidate carries a `key` that does not move with line numbers; a `--keep`
+// file (a JSON array of keys) holds what a past round looked at and kept on
+// purpose, so the next round sees only what is new.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,7 +28,11 @@ const option = (name) => {
 };
 const OUT = option('--out') ?? join(ROOT, 'target', 'scout-unused');
 const KEEP = option('--keep');
-const kept = new Set(KEEP && existsSync(KEEP) ? JSON.parse(readFileSync(KEEP, 'utf8')) : []);
+if (KEEP && !existsSync(KEEP)) {
+  console.error(`--keep: ${KEEP} does not exist`);
+  process.exit(2);
+}
+const kept = new Set(KEEP ? JSON.parse(readFileSync(KEEP, 'utf8')) : []);
 
 const files = execFileSync('git', ['-C', ROOT, 'ls-files'], { encoding: 'utf8' })
   .split('\n')
@@ -50,10 +55,23 @@ const tokenCounts = (text, re) => {
 };
 const camel = (snake) => snake.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 
-const results = {};
+const SEARCHES = [
+  'ts-exports',
+  'ts-unimported-files',
+  'rust-pub-items',
+  'tauri-commands-never-invoked',
+  'phone-bridge-never-called',
+  'locale-keys',
+  'allow-dead-code',
+  'skipped-tests',
+  'ts-suppressions',
+  'npm-deps',
+  'cargo-deps',
+];
+const results = Object.fromEntries(SEARCHES.map((search) => [search, []]));
 const add = (search, item) => {
   item.key = `${search}|${item.file ?? ''}|${item.name ?? ''}`;
-  if (!kept.has(item.key)) (results[search] ??= []).push(item);
+  if (!kept.has(item.key)) results[search].push(item);
 };
 
 // ── TS exports nobody else names; files no production code imports ──────────
@@ -115,16 +133,30 @@ const add = (search, item) => {
 
 // ── Rust pub items nobody else names (snake and camelCase, all languages) ────
 {
-  const isTest = (f) => /(\/tests\/|\/benches\/|_tests?\.rs$|\/test_support|\/testutil|\.test\.)/.test(f);
   const tok = /[A-Za-z_][A-Za-z0-9_]*/g;
   const rs = files.filter((f) => f.endsWith('.rs'));
+  // A test module kept in its own file (`#[cfg(test)] mod tests;`) is test
+  // code wherever it lives, whatever it is called.
+  const testFiles = new Set();
+  for (const f of rs) {
+    const own = /\/(mod|lib|main)\.rs$/.test(f) ? dirname(f) : f.slice(0, -3);
+    for (const m of read(f).matchAll(/#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/g)) {
+      testFiles.add(`${own}/${m[1]}.rs`);
+      testFiles.add(`${own}/${m[1]}/mod.rs`);
+    }
+  }
+  const isTest = (f) =>
+    testFiles.has(f) || /(\/tests\/|\/benches\/|(^|\/|_)tests?\.rs$|\/test_support|\/testutil|\.test\.)/.test(f);
   const others = files.filter((f) => /\.(ts|tsx|kt|swift|toml|udl|h|m|mm|js|mjs)$/.test(f));
   const counts = new Map([...rs, ...others].map((f) => [f, tokenCounts(read(f), tok)]));
   const item = /^\s*pub(?:\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:const\s+fn\s+|fn\s+|struct\s+|enum\s+|trait\s+|type\s+|const\s+|static\s+)([A-Za-z_][A-Za-z0-9_]*)/gm;
   const skip = new Set(['new', 'default', 'from', 'tests', 'main']);
   for (const f of rs.filter((g) => !isTest(g))) {
     const text = read(f);
-    const cut = text.indexOf('#[cfg(test)]');
+    // Only an inline test module ends the production part; a lone
+    // `#[cfg(test)]` helper or `mod tests;` higher up does not.
+    const inline = [...text.matchAll(/#\[cfg\(test\)\]\s*mod\s+\w+\s*\{/g)].pop();
+    const cut = inline ? inline.index : -1;
     const head = cut < 0 ? text : text.slice(0, cut);
     const ownHead = tokenCounts(head, tok);
     const tail = cut < 0 ? new Map() : tokenCounts(text.slice(cut), tok);
@@ -153,7 +185,8 @@ const add = (search, item) => {
     .map(read)
     .join('\n');
   for (const f of files.filter((g) => g.startsWith('src-tauri/') && g.endsWith('.rs'))) {
-    for (const m of read(f).matchAll(/#\[tauri::command[^\]]*\]\s*(?:pub\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)/g)) {
+    const command = /#\[tauri::command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)/g;
+    for (const m of read(f).matchAll(command)) {
       if (!new RegExp(`['"\`]${m[1]}['"\`]`).test(desktopTs)) add('tauri-commands-never-invoked', { file: f, name: m[1] });
     }
   }
@@ -203,12 +236,20 @@ const add = (search, item) => {
     'skipped-tests': /#\[ignore|\b(?:it|test|describe)\.(?:skip|todo)\(|\bxit\(|\bxdescribe\(/,
     'ts-suppressions': /@ts-ignore|@ts-expect-error/,
   };
-  for (const f of files.filter((g) => /\.(ts|tsx|rs|kt|swift|js|mjs|cjs)$/.test(g))) {
+  const self = 'scripts/scout-unused.mjs'; // its own patterns are not hits
+  for (const f of files.filter((g) => g !== self && /\.(ts|tsx|rs|kt|swift|js|mjs|cjs)$/.test(g))) {
+    // Keyed by the line's text (and which of its equal twins it is), so a
+    // kept marker stays kept when lines above it move.
+    const seen = new Map();
     read(f)
       .split('\n')
-      .forEach((line, i) => {
+      .forEach((raw, i) => {
         for (const [search, re] of Object.entries(patterns)) {
-          if (re.test(line)) add(search, { file: f, name: `${i + 1}`, line: line.trim().slice(0, 160) });
+          if (!re.test(raw)) continue;
+          const text = raw.trim().slice(0, 160);
+          const nth = (seen.get(`${search}|${text}`) ?? 0) + 1;
+          seen.set(`${search}|${text}`, nth);
+          add(search, { file: f, name: nth > 1 ? `${text} #${nth}` : text, line: i + 1 });
         }
       });
   }
@@ -234,36 +275,48 @@ const add = (search, item) => {
       }
     }
   }
-  for (const toml of files.filter((f) => f.endsWith('/Cargo.toml'))) {
+  const manifests = files.filter((f) => f === 'Cargo.toml' || f.endsWith('/Cargo.toml'));
+  const members = manifests.filter((f) => f !== 'Cargo.toml');
+  for (const toml of manifests) {
+    const root = toml === 'Cargo.toml';
     const base = dirname(toml);
-    const rust = files
-      .filter((f) => f.startsWith(`${base}/`) && f.endsWith('.rs'))
-      .map(read)
-      .join('\n');
+    // The root's [workspace.dependencies] is used when a member manifest names
+    // the dependency; a crate's own dependency when its Rust code does.
+    const haystack = root
+      ? members.map(read).join('\n')
+      : files
+          .filter((f) => f.startsWith(`${base}/`) && f.endsWith('.rs'))
+          .map(read)
+          .join('\n');
+    const deps = root ? /^workspace\.dependencies$/ : /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
     let section = '';
     for (const line of read(toml).split('\n')) {
       const header = line.match(/^\[(.+)\]\s*$/);
       if (header) {
         section = header[1];
-        const dotted = section.match(/^((?:dev-|build-)?dependencies)\.(.+)$/);
-        if (dotted) check(dotted[1], dotted[2]);
+        const dotted = section.match(/^(.*dependencies)\.([A-Za-z0-9_-]+)$/);
+        if (dotted && deps.test(dotted[1])) check(dotted[1], dotted[2]);
         continue;
       }
-      if (!/^(dev-|build-)?dependencies$/.test(section)) continue;
+      if (!deps.test(section)) continue;
       // `name = …` and the workspace form `name.workspace = true`.
       const dep = line.match(/^([A-Za-z0-9_-]+)(?:\.[A-Za-z_]+)?\s*=/);
       if (dep) check(section, dep[1]);
     }
     function check(sec, dep) {
-      const ident = dep.replace(/-/g, '_');
-      if (!new RegExp(`\\b${ident}\\b`).test(rust)) add('cargo-deps', { file: toml, name: `${sec}:${dep}` });
+      const name = root ? dep : dep.replace(/-/g, '_');
+      const used = root
+        ? new RegExp(`^\\s*${name}(\\.workspace|\\s*=\\s*\\{[^}]*workspace)`, 'm').test(haystack)
+        : new RegExp(`\\b${name}\\b`).test(haystack);
+      if (!used) add('cargo-deps', { file: toml, name: `${sec}:${dep}` });
     }
   }
 }
 
 mkdirSync(OUT, { recursive: true });
 const summary = {};
-for (const [search, items] of Object.entries(results)) {
+for (const search of SEARCHES) {
+  const items = results[search];
   writeFileSync(join(OUT, `${search}.json`), `${JSON.stringify(items, null, 1)}\n`);
   summary[search] = items.length;
 }

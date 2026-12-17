@@ -372,8 +372,8 @@ pub type VcResult<T> = Result<T, VcError>;
 #[async_trait]
 pub trait VcAdapter: Send + Sync {
     /// Smoke-test the configured credentials + network reach.
-    /// Drives the AccountsDialog's "Test connection" button.
-    /// Implementations typically issue a lightweight
+    /// No host calls it today (TODO B16, package D, decides whether the
+    /// slot stays). Implementations typically issue a lightweight
     /// `GET /users/me` or equivalent so the round-trip stays
     /// cheap.
     async fn test_connection(&self) -> VcResult<()>;

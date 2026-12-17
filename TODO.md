@@ -1455,7 +1455,9 @@ Erledigt).
       zuletzt): Version 3 nicht mehr laden, `authenticate` und
       `capabilities` aus `Adapter` und den drei Tabellen, `calendar_color`
       aus der Kalender-Tabelle; `ABI_VERSION_MIN` im selben Schritt auf die
-      neue Version.
+      neue Version. Mit Paket A hat auch `VcAdapter::test_connection` samt
+      Platz in der Videokonferenz-Tabelle keinen Aufrufer mehr: weg oder mit
+      Grund behalten.
 - [ ] **Behaltene Funde festhalten.** Nach Paket D die Suche laufen lassen
       und, was sie dann noch meldet und bewusst bleibt, als
       `scripts/scout-unused.keep.json` einchecken; die nächste Runde sieht
@@ -6326,7 +6328,7 @@ Entschieden (Toni, 2026-11-01):
   `inspect_event_meeting`), die vier dünnen Videokonferenz-Befehle,
   `app_info` und das Heilen und Nachziehen privater Erinnerungen (das macht
   der Erinnerungs-Durchlauf selbst). Am Handy acht Brücken ohne Aufrufer
-  und ihre Funktionen im Kern (`test_account_json`, `discover_json`,
+  und ihre Host-Methoden in cal-ffi (`test_account_json`, `discover_json`,
   `get_or_create_ad_hoc_color_label_json`, `event_meeting_json`,
   `logs_dir_path`, `pinned_sftp_host_key` und die zwei Erinnerungs-Türen).
   Die zwei Tests von `discover_json` prüfen jetzt denselben Weg über
