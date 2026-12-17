@@ -1,21 +1,15 @@
 //! Video-conference Tauri commands (DESIGN.md §11).
 //!
-//! Lets the frontend ask a registered VC account to mint
-//! meeting links, retrieve their current state, or drop them.
-//! Each command routes through [`AdapterRegistry::vc_adapter`]
-//! to find the [`vc_core::VcAdapter`] instance for the given
-//! account_id; the adapter itself is a plugin-side
-//! [`plugin_core::shim::FfiVcAdapter`] wrapping the loaded
-//! library.
+//! Lets the event editor give an event a meeting link from a registered VC
+//! account, or take it away. Each command routes through
+//! [`AdapterRegistry::vc_adapter`] to find the [`vc_core::VcAdapter`] instance
+//! for the given account_id; the adapter itself is a plugin-side
+//! [`plugin_core::shim::FfiVcAdapter`] wrapping the loaded library.
 //!
-//! Two layers live here. The four thin verbs (`test_vc_connection`,
-//! `create_meeting`, `get_meeting`, `delete_meeting`) route straight to an
-//! adapter and are what a caller reaches for when it already knows a meeting
-//! id. Above them sit `attach_meeting` and `detach_meeting`, which are what the
-//! event editor actually calls: they mint or drop a meeting AND put its link
-//! into the event, AND record which meeting belongs to which event, in one
-//! step — because doing those three things separately is how an event ends up
-//! carrying a link to a meeting nobody can delete any more.
+//! `attach_meeting` and `detach_meeting` mint or drop a meeting AND put its
+//! link into the event, AND record which meeting belongs to which event, in
+//! one step — because doing those three things separately is how an event ends
+//! up carrying a link to a meeting nobody can delete any more.
 //!
 //! Webex is the only meeting provider this build carries. The Zoom adapter
 //! exists but is unplugged — every method still returns
@@ -494,26 +488,6 @@ pub async fn detach_meeting(
     Ok(Some(saved))
 }
 
-/// The meeting Aperio created for an event, if any — what the editor asks to
-/// decide whether to offer "create" or "remove".
-#[tauri::command]
-pub fn event_meeting(
-    db: State<'_, DbHandle>,
-    event_id: String,
-    calendar_id: Option<String>,
-) -> CommandResult<Option<EventMeeting>> {
-    let shared = db.shared();
-    let repo = MeetingsRepo::new(&shared);
-    // With the calendar known, a meeting attached to ANY copy of this
-    // appointment answers — which is the point of a group. Without it (an
-    // older caller) the plain binding is all there is.
-    match calendar_id {
-        Some(cid) => repo.get_including_copies(&cid, &event_id),
-        None => repo.get(&event_id),
-    }
-    .map_err(meetings_error)
-}
-
 fn meetings_error(err: host_core::meetings::MeetingsError) -> CommandError {
     CommandError {
         code: "internal",
@@ -575,90 +549,4 @@ fn require_vc_adapter(
         code: "not_found",
         message: format!("no videoconference adapter registered for account {account_id}"),
     })
-}
-
-/// Round-trip a credential check against the provider. Drives
-/// the AccountsDialog's "Test connection" button on the vc form.
-#[tauri::command]
-pub async fn test_vc_connection(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    account_id: String,
-) -> CommandResult<()> {
-    let adapter = require_vc_adapter(&registry, &account_id)?;
-    adapter.test_connection().await.map_err(CommandError::from)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct CreateMeetingRequest {
-    pub account_id: String,
-    pub spec: NewMeeting,
-}
-
-/// Mint a new meeting on the provider side and return the
-/// populated [`Meeting`]. The frontend stores the returned
-/// `id` against the calendar event so a later
-/// [`delete_meeting`] / [`get_meeting`] can address it.
-#[tauri::command]
-pub async fn create_meeting(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    request: CreateMeetingRequest,
-) -> CommandResult<Meeting> {
-    let adapter = require_vc_adapter(&registry, &request.account_id)?;
-    adapter
-        .create_meeting(request.spec)
-        .await
-        .map_err(CommandError::from)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct GetMeetingRequest {
-    pub account_id: String,
-    pub meeting_id: MeetingId,
-}
-
-/// Re-fetch a previously-created meeting. `None` means the
-/// provider doesn't know about it any more (soft delete on
-/// their side); the frontend clears the cached id on the event.
-#[tauri::command]
-pub async fn get_meeting(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    request: GetMeetingRequest,
-) -> CommandResult<Option<Meeting>> {
-    let adapter = require_vc_adapter(&registry, &request.account_id)?;
-    adapter
-        .get_meeting(&request.meeting_id)
-        .await
-        .map_err(CommandError::from)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct DeleteMeetingRequest {
-    pub account_id: String,
-    pub meeting_id: MeetingId,
-    /// Whether the provider should tell the attendees the meeting is off.
-    ///
-    /// Defaults to silence, because this thin verb knows only a meeting id —
-    /// no event, so no attendees and no calendar to weigh. `detach_meeting`
-    /// is the path that has all three and answers the question properly.
-    #[serde(default)]
-    pub notify_attendees: bool,
-}
-
-/// Drop the meeting on the provider side. Called when the user
-/// explicitly removes the link from an event or deletes the
-/// event with "also delete the provider-side meeting"
-/// confirmed.
-#[tauri::command]
-pub async fn delete_meeting(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    request: DeleteMeetingRequest,
-) -> CommandResult<()> {
-    let adapter = require_vc_adapter(&registry, &request.account_id)?;
-    adapter
-        .delete_meeting(vc_core::MeetingRemoval::new(
-            request.meeting_id,
-            request.notify_attendees,
-        ))
-        .await
-        .map_err(CommandError::from)
 }

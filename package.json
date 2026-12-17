@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "lint": "eslint . --ext .ts,.tsx",
     "test": "npm run build:wasm && vitest run",
+    "scout:unused": "node scripts/scout-unused.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

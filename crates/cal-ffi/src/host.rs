@@ -1557,8 +1557,8 @@ impl Host {
     /// Run the registry's ephemeral credential probe (block_on the async
     /// fan-out) and map the outcome: a non-credential kind (Local / OAuth) is a
     /// silent skip, a missing/invalid field is an InvalidField, anything else
-    /// surfaces its message. Shared by `test_account_json` + the create-time
-    /// smoke-test.
+    /// surfaces its message. Shared by `test_account_values_json` + the
+    /// create-time smoke-test.
     fn probe_account(
         &self,
         adapter_kind: &AdapterKind,
@@ -2577,9 +2577,9 @@ impl Host {
         // creds with an ephemeral adapter BEFORE writing any row, so a bad
         // password / unreachable host fails here instead of leaving a
         // saved-but-broken account. Local has no remote → probe_account skips it.
-        // Gated out of unit-test builds: the probe does live network (an on-device
-        // concern, like the test_account_json probe tests); the no-network
-        // validation branches stay covered. Production always smoke-tests.
+        // Gated out of unit-test builds: the probe does live network (an
+        // on-device concern); the no-network validation branches stay covered.
+        // Production always smoke-tests.
         // The device adapter has no remote endpoint to probe (access is the OS
         // permission grant, already obtained); every other non-local kind smoke-
         // tests its credentials here.
@@ -2670,24 +2670,11 @@ impl Host {
         to_json(&created)
     }
 
-    /// Probe entered credentials WITHOUT persisting anything — open an ephemeral
-    /// adapter from the (kind, config, secret) the add form assembles, run the
-    /// kind's read probe, and drop it. `Ok(())` = the credentials work; a typed
-    /// StoreError (its message names the cause) drives the UI banner. Reuses the
-    /// NewAccountRequest wire shape (display_name is ignored). Mirrors the
-    /// desktop `test_*_connection` commands.
-    pub fn test_account_json(&self, request_json: String) -> Result<(), StoreError> {
-        let req: NewAccountRequest = from_json("test account", &request_json)?;
-        self.probe_account(&req.adapter_kind, &req.config_json, req.secret.as_deref())
-    }
-
     /// Probe an adapter that declares a schema, from the form's own values.
     ///
-    /// The twin of the desktop `test_account`, and the reason it exists rather
-    /// than reusing [`Self::test_account_json`]: the values are split by the
+    /// The twin of the desktop `test_account`: the values are split by the
     /// SAME `plan_new_account` the connect call uses, so a test and a connect
-    /// cannot disagree about what a field means. The older entry point takes an
-    /// already-split config, which puts that decision in the caller.
+    /// cannot disagree about what a field means.
     pub fn test_account_values_json(&self, request_json: String) -> Result<(), StoreError> {
         let req: SchemaFormRequest = from_json("test account", &request_json)?;
         let (_, schema) = self.schema_for(&req.adapter_kind)?;
@@ -6228,16 +6215,6 @@ impl Host {
         Ok(())
     }
 
-    /// The currently-pinned SFTP fingerprint for `host_port`, or `None`. Lets the
-    /// UI show "Pinned: SHA256:…" + the forget gesture without probing the server.
-    pub fn pinned_sftp_host_key(&self, host_port: String) -> Result<Option<String>, StoreError> {
-        let host_port = host_port.trim();
-        if host_port.is_empty() {
-            return Ok(None);
-        }
-        Ok(UserPrefsHostKeyVerifier::new(self.db.shared()).peek(host_port))
-    }
-
     /// Configure the sync adapter from a JSON request (`local`/`webdav`/`ftp`/
     /// `dropbox`/`googledrive`/`sftp`): build the plain adapter via
     /// [`Self::build_plain_sync_adapter`], probe it (`test_connection`), apply
@@ -7138,14 +7115,6 @@ impl Host {
         Ok(())
     }
 
-    /// The on-disk logs directory, for display.
-    pub fn logs_dir_path(&self) -> Result<String, StoreError> {
-        let dir = crate::logging::logs_dir().ok_or_else(|| StoreError::Storage {
-            detail: "logging not initialised".into(),
-        })?;
-        Ok(dir.display().to_string())
-    }
-
     // ─── Feedback ──────────────────────────────────────────────────────────────
     //
     // The phone twins of the desktop `feedback_info` / `feedback_logs` /
@@ -8025,27 +7994,6 @@ impl Host {
         to_json(&label)
     }
 
-    /// Resolve a one-off `hex` to a hidden ad-hoc colour label (dedup by hex),
-    /// creating one when needed; appends `ColorLabelCreated` only on a genuine
-    /// create (re-picking the same colour doesn't spam the log). The custom
-    /// colour picker calls this; named colours go through `create_color_label`.
-    pub fn get_or_create_ad_hoc_color_label_json(&self, hex: String) -> Result<String, StoreError> {
-        let (label, created) = self
-            .adapter
-            .get_or_create_ad_hoc_color_label(&hex)
-            .map_err(map_store_err)?;
-        if created {
-            if let Ok(fields) = serde_json::to_value(&label) {
-                self.writer
-                    .append(SyncEvent::ColorLabelCreated(EventPayload {
-                        id: label.id.as_str().to_string(),
-                        fields,
-                    }));
-            }
-        }
-        to_json(&label)
-    }
-
     /// Update a colour label from a JSON `ColorLabel`; returns it and appends
     /// `ColorLabelUpdated`.
     pub fn update_color_label_json(&self, label_json: String) -> Result<String, StoreError> {
@@ -8259,42 +8207,6 @@ impl Host {
                 ));
         }
         to_json(&row)
-    }
-
-    /// Point a private-reminder row at the id its event carries now.
-    ///
-    /// Silent on purpose, exactly like the group repair below: it fixes
-    /// Aperio's own bookkeeping and every device repairs its own copy. See
-    /// `EventRemindersRepo::heal`.
-    pub fn heal_event_local_reminders(
-        &self,
-        calendar_id: String,
-        old_event_id: String,
-        new_event_id: String,
-    ) -> Result<bool, StoreError> {
-        let shared = self.db.shared();
-        host_core::event_reminders::EventRemindersRepo::new(&shared)
-            .heal(&calendar_id, &old_event_id, &new_event_id)
-            .map_err(|err| StoreError::Storage {
-                detail: err.to_string(),
-            })
-    }
-
-    /// Write down what the event looks like now, so the signature keeps
-    /// matching after a rename or a move. Local and silent, like the repair.
-    pub fn refresh_event_local_reminder_signature(
-        &self,
-        calendar_id: String,
-        event_id: String,
-        title: String,
-        starts_at: String,
-    ) -> Result<(), StoreError> {
-        let shared = self.db.shared();
-        host_core::event_reminders::EventRemindersRepo::new(&shared)
-            .refresh_signature(&calendar_id, &event_id, &title, &starts_at)
-            .map_err(|err| StoreError::Storage {
-                detail: err.to_string(),
-            })
     }
 
     /// Every group any of these events belongs to, as a JSON `EventGroup[]`.
@@ -9011,39 +8923,6 @@ impl Host {
         })
     }
 
-    /// Run a plugin's endpoint **discovery** (e.g. EWS Autodiscover for
-    /// `com.aperio.cal-adapter-ews`). `args_json` carries the provider's discover
-    /// inputs — `{email, password}` for EWS. Returns the plugin's discovered
-    /// endpoints as JSON (`{ews_url, account_email}` for EWS) for the caller to
-    /// pre-fill the account form. Mirrors the desktop `discover_ews_endpoint`
-    /// command; the network call hits the provider's Autodiscover, so a failure
-    /// surfaces the plugin's own actionable message ("HTTP 401", "no endpoint for
-    /// …") and the UI can fall back to a manually-entered endpoint.
-    pub fn discover_json(
-        &self,
-        plugin_id: String,
-        args_json: String,
-    ) -> Result<String, StoreError> {
-        let args: serde_json::Value = from_json("discover", &args_json)?;
-        if !args.is_object() {
-            return Err(StoreError::InvalidField {
-                field: "args".to_string(),
-                detail: "discover args must be a JSON object".to_string(),
-            });
-        }
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .discover(&plugin_id, &args.to_string())
-                    .await
-            })
-            .map_err(map_discover_err)?;
-        String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
-            detail: format!("discover response was not UTF-8: {e}"),
-        })
-    }
-
     // ── File import (DESIGN-file-import.md) ─────────────────────────────────
 
     /// The formats the enabled plugins read, named in `lang`, as JSON
@@ -9118,7 +8997,7 @@ impl Host {
     // ── Meetings ─────────────────────────────────────────────────────────────
     //
     // The mobile twins of the desktop `attach_meeting` / `detach_meeting` /
-    // `event_meeting`. Same three steps in the same order and for the same
+    // `inspect_event_meeting`. Same three steps in the same order and for the same
     // reasons: a meeting created without its link reaching the event is
     // invisible, and a link written without the binding recorded is a meeting
     // nobody can delete.
@@ -9409,24 +9288,6 @@ impl Host {
             )
             .map_err(meetings_err)?;
         to_json(&bound)
-    }
-
-    /// The meeting Aperio created for this event, if any, as JSON.
-    pub fn event_meeting_json(
-        &self,
-        event_id: String,
-        calendar_id: Option<String>,
-    ) -> Result<String, StoreError> {
-        let shared = self.db.shared();
-        let repo = MeetingsRepo::new(&shared);
-        // With the calendar known, a meeting attached to ANY copy answers.
-        // Without it the plain binding is all there is.
-        let found = match calendar_id {
-            Some(cid) => repo.get_including_copies(&cid, &event_id),
-            None => repo.get(&event_id),
-        }
-        .map_err(meetings_err)?;
-        to_json(&found)
     }
 
     /// Every adapter this build knows, as JSON.
@@ -10617,24 +10478,6 @@ fn acc_err(e: host_core::accounts::AccountsError) -> StoreError {
     }
 }
 
-/// Map a plugin discover error to the FFI store error. On mobile every plugin is
-/// statically embedded, so `PluginMissing` shouldn't occur for a real id;
-/// `Unsupported` and the plugin's own failure message (the actionable text, e.g.
-/// "Autodiscover HTTP 401" / "no endpoint for …") still need to reach the UI so
-/// it can fall back to a manually-entered endpoint.
-fn map_discover_err(e: plugin_core::manager::DiscoverError) -> StoreError {
-    use plugin_core::manager::DiscoverError as D;
-    match e {
-        D::PluginMissing(id) => StoreError::Unsupported {
-            detail: format!("plugin {id} is not loaded"),
-        },
-        D::Unsupported(id) => StoreError::Unsupported {
-            detail: format!("plugin {id} does not support discovery"),
-        },
-        D::Plugin(msg) => StoreError::Protocol { detail: msg },
-    }
-}
-
 /// Map a plugin host-key-probe error to the FFI store error. A failed probe
 /// (DNS / connect / SSH handshake) carries the plugin's own message so the UI
 /// can show why the fingerprint couldn't be fetched and offer a retry.
@@ -10906,7 +10749,11 @@ mod tests {
         assert!(h2.set_log_level("loud".into()).is_err());
         // The logs dir resolved (logging initialised), and a recent-lines read
         // doesn't error even with no content yet.
-        assert!(h1.logs_dir_path().unwrap().contains("logs"));
+        assert!(crate::logging::logs_dir()
+            .unwrap()
+            .display()
+            .to_string()
+            .contains("logs"));
         let _ = h1.get_recent_logs(Some(10)).unwrap();
     }
 
@@ -14368,24 +14215,6 @@ mod tests {
             serde_json::from_str(&host.update_color_label_json(payload).unwrap()).unwrap();
         assert_eq!(after["name"], "Job");
         assert_eq!(after["hex"], "#43a047");
-        // Ad-hoc dedups by hex.
-        let ad1: serde_json::Value = serde_json::from_str(
-            &host
-                .get_or_create_ad_hoc_color_label_json("#123456".to_string())
-                .unwrap(),
-        )
-        .unwrap();
-        let ad2: serde_json::Value = serde_json::from_str(
-            &host
-                .get_or_create_ad_hoc_color_label_json("#123456".to_string())
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            ad1["id"], ad2["id"],
-            "same hex must dedup to one ad-hoc label"
-        );
-        assert_eq!(ad1["ad_hoc"], serde_json::json!(true));
         // Delete the named one.
         host.delete_color_label(id.clone()).unwrap();
         let list2: serde_json::Value =
@@ -14933,21 +14762,13 @@ mod tests {
         // The pin store is the shared host-core verifier over user_prefs — no
         // network. trust → pinned → forget round-trips.
         let (_dir, host, _kc) = open_host();
-        assert_eq!(
-            host.pinned_sftp_host_key("nas:22".to_string()).unwrap(),
-            None
-        );
+        let pinned = || UserPrefsHostKeyVerifier::new(host.db.shared()).peek("nas:22");
+        assert_eq!(pinned(), None);
         host.trust_sftp_host_key("nas:22".to_string(), "SHA256:abc".to_string())
             .unwrap();
-        assert_eq!(
-            host.pinned_sftp_host_key("nas:22".to_string()).unwrap(),
-            Some("SHA256:abc".to_string())
-        );
+        assert_eq!(pinned(), Some("SHA256:abc".to_string()));
         host.forget_sftp_host_key("nas:22".to_string()).unwrap();
-        assert_eq!(
-            host.pinned_sftp_host_key("nas:22".to_string()).unwrap(),
-            None
-        );
+        assert_eq!(pinned(), None);
     }
 
     #[test]
@@ -15766,35 +15587,40 @@ mod tests {
     }
 
     #[test]
-    fn discover_json_validates_at_the_plugin_without_network() {
-        // The EWS plugin's discover handler rejects an empty email BEFORE it
-        // builds the HTTP client, so this exercises the full static chain
-        // (register! discover arm → EWS plugin → cal-ffi) with no network and
-        // surfaces the plugin's actionable message as a Protocol error.
+    fn the_discover_action_reaches_the_plugin_without_network() {
+        // An address without a domain is refused by Autodiscover before it
+        // sends anything, so this walks the whole static chain (the form's
+        // action → register! discover arm → EWS plugin → cal-ffi) with no
+        // network and surfaces the plugin's own reason.
         let (_dir, host, _kc) = open_host();
+        let request = serde_json::json!({
+            "adapter_kind": "ews",
+            "action_key": "discover",
+            "values": {"username": "nobody", "password": "x"},
+        });
         let err = host
-            .discover_json(
-                "com.aperio.cal-adapter-ews".to_string(),
-                r#"{"email":"","password":"x"}"#.to_string(),
-            )
+            .run_account_action_json(request.to_string())
             .unwrap_err();
         assert!(
-            matches!(err, StoreError::Protocol { ref detail } if detail.contains("email")),
+            matches!(&err, StoreError::InvalidField { field, detail }
+                if field == "action_key" && detail.contains("not a valid email address")),
             "got: {err:?}"
         );
     }
 
     #[test]
-    fn discover_json_unknown_plugin_is_unsupported() {
+    fn the_discover_action_wants_its_fields_before_it_asks() {
         let (_dir, host, _kc) = open_host();
+        let request = serde_json::json!({
+            "adapter_kind": "ews",
+            "action_key": "discover",
+            "values": {"username": "", "password": "x"},
+        });
         let err = host
-            .discover_json(
-                "com.aperio.nonexistent-plugin".to_string(),
-                r#"{"email":"a@b.com","password":"x"}"#.to_string(),
-            )
+            .run_account_action_json(request.to_string())
             .unwrap_err();
         assert!(
-            matches!(err, StoreError::Unsupported { .. }),
+            matches!(&err, StoreError::InvalidField { field, .. } if field == "username"),
             "got: {err:?}"
         );
     }

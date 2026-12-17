@@ -89,10 +89,6 @@ export const trustSftpHostKey = (
 export const forgetSftpHostKey = (hostPort: string): Promise<void> =>
   CalFfi.forgetSftpHostKey(hostPort);
 
-/** The pinned fingerprint for `hostPort`, or null. No network. */
-export const pinnedSftpHostKey = (hostPort: string): Promise<string | null> =>
-  CalFfi.pinnedSftpHostKey(hostPort);
-
 /** Read-only engine state (the desktop `SyncStatus` shape). */
 export interface SyncStatus {
   configured: boolean;

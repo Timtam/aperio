@@ -299,10 +299,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    * `Account` as JSON. Rejects for OAuth kinds (a later phase) + on bad config.
    */
   createAccountJson(requestJson: string): Promise<string>;
-  /** Probe entered credentials WITHOUT persisting — opens an ephemeral adapter
-   *  and runs the kind's read probe. Resolves if the creds work; rejects with
-   *  the typed error otherwise. */
-  testAccountJson(requestJson: string): Promise<void>;
   /** Probe an adapter that declares a schema, from the form's own values. */
   testAccountValuesJson(requestJson: string): Promise<void>;
   /** Run a declared connect-form action; resolves to the fills as JSON. */
@@ -527,8 +523,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   collectLogs(redact: boolean | null): Promise<string>;
   /** Remove the rotated log files (the active one is kept). */
   clearLogs(): Promise<void>;
-  /** The on-disk logs directory, for display. */
-  logsDirPath(): Promise<string>;
 
   /** Feedback form (host_core::feedback): whether this build can send, and
    *  the system line. Takes and answers JSON of the generated `HostDetails` /
@@ -696,8 +690,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   listColorLabelsJson(): Promise<string>;
   /** Create a named colour label; returns the created `ColorLabel` JSON. */
   createColorLabelJson(name: string, hex: string): Promise<string>;
-  /** Resolve a one-off hex to a (deduped) ad-hoc colour label; returns it. */
-  getOrCreateAdHocColorLabelJson(hex: string): Promise<string>;
   /** Update a colour label from a JSON `ColorLabel`; returns the updated one. */
   updateColorLabelJson(labelJson: string): Promise<string>;
   /** Delete a colour label by id. */
@@ -747,21 +739,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     title: string,
     startsAt: string,
   ): Promise<string>;
-  /** Point a private-reminder row at the id its event carries now — a silent
-   *  repair of Aperio's own bookkeeping. Returns whether a row moved. */
-  healEventLocalReminders(
-    calendarId: string,
-    oldEventId: string,
-    newEventId: string,
-  ): Promise<boolean>;
-  /** Write down what the event looks like now, so the signature keeps
-   *  matching after a rename or a move. Silent, like the repair. */
-  refreshEventLocalReminderSignature(
-    calendarId: string,
-    eventId: string,
-    title: string,
-    startsAt: string,
-  ): Promise<void>;
   /**
    * Set (or clear, with `null`) a LOCAL container's bound colour label. `kind`
    * is `'calendar' | 'task_list' | 'contact_list'`. Only local calendars / task
@@ -907,8 +884,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Take responsibility for a meeting Aperio did not create. `requestJson`
    *  carries `{event_id, account_id, meeting_id, join_url}`. */
   adoptMeetingJson(requestJson: string): Promise<string>;
-  /** The meeting Aperio created for this event, if any, as JSON. */
-  eventMeetingJson(eventId: string, calendarId: string | null): Promise<string>;
 
   listAdapterKindsJson(lang: string | null): Promise<string>;
   accountFormSpecJson(adapterKind: string, lang: string | null): Promise<string>;
@@ -943,14 +918,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  session and keeps the verifier/state for the matching exchange. */
   beginOauthJson(pluginId: string, argsJson: string): Promise<string>;
     
-  // ── Discovery (EWS Autodiscover; host-driven) ──
-  /** Run a plugin's endpoint discovery. `argsJson` carries `{email, password}`
-   *  (EWS); returns the discovered endpoints as JSON (`{ews_url, account_email}`
-   *  for EWS) to pre-fill the account form. The network call hits the provider's
-   *  Autodiscover, so it rejects with the plugin's actionable message on
-   *  failure — the caller can then fall back to a manually-entered endpoint. */
-  discoverJson(pluginId: string, argsJson: string): Promise<string>;
-
   // ── Sync-target OAuth (Dropbox / Google Drive) ──
   /** Complete a host-driven OAuth flow for a SYNC adapter (`pluginId` =
    *  `com.aperio.sync-adapter-dropbox` / `…-googledrive`): exchange the
@@ -1072,8 +1039,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   trustSftpHostKey(hostPort: string, fingerprint: string): Promise<void>;
   /** Drop the pinned fingerprint for `hostPort` (next connect re-prompts). */
   forgetSftpHostKey(hostPort: string): Promise<void>;
-  /** The pinned fingerprint for `hostPort`, or null. No network. */
-  pinnedSftpHostKey(hostPort: string): Promise<string | null>;
 
   /** What this device calls itself in every other device's list:
    *  `{"configured": string|null, "suggested": string|null}`.

@@ -81,14 +81,6 @@ export const createAccount = async (
   return created;
 };
 
-/** Probe entered credentials WITHOUT persisting anything — opens an ephemeral
- *  adapter and runs the kind's read probe. Resolves if the credentials work,
- *  rejects with the typed store error otherwise. Reuses the create-account
- *  request shape (display_name is ignored). */
-export const testAccount = async (request: CreateAccountRequest): Promise<void> => {
-  await CalFfi.testAccountJson(JSON.stringify(request));
-};
-
 /** Run the OS calendar/reminders permission prompt — the add-account "grant
  *  access" step, and the start check's question. Resolves `true` iff every
  *  requested entity was granted. */
@@ -164,30 +156,6 @@ export const setAccountSecret = async (
   await CalFfi.setAccountSecret(accountId, secret);
   scheduleBackgroundPush();
 };
-
-// ── Discovery (EWS Autodiscover) ─────────────────────────────────────────────
-
-/** The EWS plugin id the Host drives discovery for. */
-const PLUGIN_ID_EWS = 'com.aperio.cal-adapter-ews';
-
-/** Discovered EWS endpoints (the desktop `DiscoveredEndpoints` wire shape). */
-export interface DiscoveredEndpoints {
-  ews_url: string;
-  /** The (possibly redirected) account email Autodiscover resolved. */
-  account_email: string;
-}
-
-/** Resolve an EWS account's endpoint from email + password via Microsoft
- *  Autodiscover (the desktop "Discover URL" flow). Returns the endpoint +
- *  account email to pre-fill the form; rejects with the plugin's actionable
- *  message on failure (so the UI can fall back to a manually-entered endpoint). */
-export const discoverEwsEndpoint = async (
-  email: string,
-  password: string,
-): Promise<DiscoveredEndpoints> =>
-  JSON.parse(
-    await CalFfi.discoverJson(PLUGIN_ID_EWS, JSON.stringify({ email, password })),
-  ) as DiscoveredEndpoints;
 
 // ── OAuth (host-driven two-phase flow around a native auth session) ──────────
 // Desktop runs OAuth via the plugin's loopback+browser dance; mobile can't, so

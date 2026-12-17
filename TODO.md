@@ -1396,6 +1396,86 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
       ein (`crates/adapter-caldav/src/events.rs`, `add_event_exdate`).
       Nebenfund der Recherche.
 
+### B16 · Aufräumrunde: alte Zöpfe abschneiden `[~]`
+
+Toni, 2026-12-17: Nach vielen Umbauten soll weg, was niemand mehr braucht,
+ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
+(sieben Kartierer, drei Prüfer, nur lesend): 80 Funde, keiner widerlegt, 13
+von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
+etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
+Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
+gilt, nicht der erste Entwurf der Kartierer. Paket A ist gebaut (siehe
+Erledigt).
+
+- [ ] **B · Alter Weg für Sync-Ziele** (etwa 1.300 Zeilen). Der Desktop
+      schickt über `configure_sync_adapter` nur noch „trennen“. Weg: die
+      getippte `SyncAdapterConfig` mit `build_adapter`, `preview_sync_target`,
+      `accept_remote_dataset`, `adopt_local_dataset`, die Dropbox- und
+      Drive-Anmeldung von früher und `get_pinned_sftp_host_key`; dazu die
+      Handy-Hälfte (`SyncAdapterConfig` in `mobile/src/api/sync.ts` und ihre
+      Brücken). Bleibt: `open_sync_plugin` und `HostSyncPlugins` (sie tragen
+      die Konto-Wege), `connect_err`, `probe_activate_and_persist`.
+- [ ] **C · Übernahme der Sync-Einstellungen von vor August**
+      (`sync.adapter.*`, etwa 1.000 bis 1.500 Zeilen). Toni: entfernen; ein
+      Gerät, das seit August nicht lief, verbindet sein Sync-Ziel neu, seine
+      Daten bleiben. Bleibt: was `connect.rs` aus `migrate.rs` holt
+      (`account_kind_for`, `credential_routes`, `name_from`, `name_source`,
+      `schema_field_for`, `stored_kind_for`) und `FakeSecrets`. Mit weg:
+      `complete_sync_oauth_json` samt Brücke (die Suche meldet es schon als
+      ungerufen) und der `PREF_ADAPTER_KIND`-Blick in `is_fresh_instance`.
+- [ ] **E · EWS-Altlasten** (etwa 1.000 Zeilen): der Leseweg über
+      FindItem und CalendarView, den nur seine Tests erreichen, und die zwei
+      abgeschalteten Testgeneratoren fertiger Live-Runden.
+- [ ] **F · Code nur für Tests, Zwillinge, Umleitungen** (etwa 1.400
+      Zeilen): `useGridNavigation`, `taskListForest`, `shared/eventTitle.ts`
+      (Zwilling von `normalized_title`), die vier Tagesstart-Hüllen,
+      `spelledZone`, tote shared-Exporte, die zwei ungelesenen generierten
+      Typen und die Umleitungsdateien nach `@aperio/shared`. Bleiben, bis ihr
+      Test umgebaut ist: `intl/taskDay.ts`, die `shouldFireToday`-Umleitung,
+      `useTaskStatusToggle` und `writeDayWindow` am Handy.
+- [ ] **G · Rust-Kleinkram** (etwa 1.500 Zeilen): ungenutzte Typen,
+      Konstruktoren und Abfragen in Kern, Host und Adaptern, doppelte
+      Hilfsfunktionen, `#[allow(dead_code)]`-Platzhalter und vier ungenutzte
+      Pakete (cal-ffi `aperio-db` + `rusqlite`, Desktop `anyhow`, webdav
+      `serde_json`). `step_detail_invited`/`step_detail_why` bleiben, Tests
+      anderer Crates brauchen sie.
+- [ ] **H · Reste für ältere Versionen** (etwa 650 Zeilen): die einmaligen
+      Reparaturen aus dem Sommer, die bei jedem Desktop-Start laufen (nicht
+      `force_backfill_local_task_events` und `replay_local_task_events`, die
+      trägt „neuen Datenbestand anlegen“), die Lesewege für Konflikte und
+      Serien von vor 0.3.0, der alte Navigationsschlüssel und die alten
+      Schlummer-Schlüssel des Tagesstarts.
+- [ ] **I · Texte, Stile, Doku, Kommentare** (etwa 600 Zeilen): 54
+      ungenutzte Übersetzungsschlüssel, tote CSS-Regeln, MS To Do in der
+      Hilfe, falsche Pfade in der Entwicklerdoku, 89 wirkungslose
+      `no-console`-Hinweise, die 21 „TODO B15“-Kommentare (sie meinen die
+      Kalenderwoche, B15 ist seit dem 15. Dezember das Wiederherstellen) und
+      veraltete Kommentare.
+- [ ] **D · Plugin-Schnittstelle in einem Schnitt** (etwa 1.600 Zeilen,
+      zuletzt): Version 3 nicht mehr laden, `authenticate` und
+      `capabilities` aus `Adapter` und den drei Tabellen, `calendar_color`
+      aus der Kalender-Tabelle; `ABI_VERSION_MIN` im selben Schritt auf die
+      neue Version.
+- [ ] **Behaltene Funde festhalten.** Nach Paket D die Suche laufen lassen
+      und, was sie dann noch meldet und bewusst bleibt, als
+      `scripts/scout-unused.keep.json` einchecken; die nächste Runde sieht
+      dann nur Neues.
+- [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
+      Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
+      scripts/scout-unused.keep.json`, die neuen Kandidaten mit einem kleinen
+      Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen. Dazu gilt
+      ab jetzt: Wer einen Weg ersetzt, löscht den alten im selben PR oder
+      trägt ihn mit Datum hier ein.
+- [ ] **Kontaktfelder im alten Textformat** (niedrig). `ContactValue` liest
+      noch blanke Texte von vor Migration 0040. Weg erst mit einer neuen
+      Migration, die die Spalten umschreibt; sonst gingen E-Mail-Adressen und
+      Nummern verloren.
+
+Ohne Rückfrage festgelegt: Die ungenutzten Getter des rrule-Forks bleiben
+(nah am Original, leichter abzugleichen). Die `@available(iOS 16.0, *)`
+der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel zeigt. Die
+LICENSE-Datei im cal-ffi-Modul bleibt.
+
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
 ### C1 · Task-Recurrence in EWS & Todoist (§9.1)
@@ -6233,6 +6313,27 @@ Entschieden (Toni, 2026-11-01):
   am Handy trägt die Überschrift des ersten Tages jeder Woche sie
   (`weekOpenings`); der Backlog über `src/intl/backlogSections.ts`, sichtbar
   „Diese Woche (3) · KW 45“.
+
+#### B16 · Aufräumrunde: alte Zöpfe abschneiden — erledigte Punkte
+
+- [x] **A · Tote Befehle und Brücken.**
+  ↳ Gebaut 2026-12-17 (chore/cleanup-a-dead-commands). Weg sind die
+  Desktop-Befehle, die keine Oberfläche mehr aufrief: die fünf
+  „Verbindung testen“ je Anbieter samt ihren Probe-Helfern (ersetzt durch
+  `test_account`), `discover_ews_endpoint` (ersetzt durch die Formular-Aktion
+  „discover“), `set_container_name_override` (ersetzt durch
+  `rename_container`), `event_meeting` (ersetzt durch
+  `inspect_event_meeting`), die vier dünnen Videokonferenz-Befehle,
+  `app_info` und das Heilen und Nachziehen privater Erinnerungen (das macht
+  der Erinnerungs-Durchlauf selbst). Am Handy acht Brücken ohne Aufrufer
+  und ihre Funktionen im Kern (`test_account_json`, `discover_json`,
+  `get_or_create_ad_hoc_color_label_json`, `event_meeting_json`,
+  `logs_dir_path`, `pinned_sftp_host_key` und die zwei Erinnerungs-Türen).
+  Die zwei Tests von `discover_json` prüfen jetzt denselben Weg über
+  `run_account_action_json`, den das Formular nimmt. Neu:
+  `scripts/scout-unused.mjs` (`npm run scout:unused`), die Suche hinter der
+  Kartierung, ohne neue Pakete; sie sucht zusätzlich Brücken, die kein JS
+  ruft.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

@@ -1011,8 +1011,8 @@ impl AdapterRegistry {
     /// `register_*` paths build — run the kind's read probe (list_calendars /
     /// list_task_lists), then drop it. `Ok(())` = the credentials work.
     /// `Unsupported` for kinds with no credential probe (Local / OAuth); the
-    /// caller treats that as "nothing to smoke". Mirrors the desktop
-    /// `test_*_connection` commands.
+    /// caller treats that as "nothing to smoke". Behind the desktop
+    /// `test_account` and the phone's `test_account_values_json`.
     pub async fn probe_account(
         &self,
         adapter_kind: &AdapterKind,

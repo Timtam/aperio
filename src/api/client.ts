@@ -651,20 +651,6 @@ export const deleteAccount = (id: string) =>
 export const renameAccount = (id: string, newName: string) =>
   invoke<Account>('rename_account', { id, newName });
 
-/** Adapter-specific CalDAV config JSON shape that lives in
- *  `accounts.config_json`. Mirrors the backend `CaldavAccountConfig`. */
-export interface CaldavConfig {
-  server_url: string;
-  username: string;
-  auth_kind: 'basic' | 'bearer';
-}
-
-/**
- * Round-trip the entered credentials without persisting anything, for ANY
- * adapter that declares an account schema. Same values the connect call takes,
- * split by the same schema on the Rust side — so a test and a connect cannot
- * disagree about what a field means.
- */
 /**
  * Run one action the adapter declared on its connect form. Returns the values
  * the form should now carry, keyed by FIELD key — a field the action did not
@@ -679,6 +665,12 @@ export const runAccountAction = (
     request: { adapter_kind, action_key, values },
   });
 
+/**
+ * Round-trip the entered credentials without persisting anything, for ANY
+ * adapter that declares an account schema. Same values the connect call takes,
+ * split by the same schema on the Rust side — so a test and a connect cannot
+ * disagree about what a field means.
+ */
 export const testAccount = (
   adapter_kind: AdapterKind,
   values: Record<string, string | boolean>,
@@ -688,103 +680,6 @@ export const testAccount = (
 ) =>
   invoke<void>('test_account', {
     request: { adapter_kind, values, account_id: account_id ?? null },
-  });
-
-export const testCaldavConnection = (
-  server_url: string,
-  username: string,
-  password: string,
-) =>
-  invoke<void>('test_caldav_connection', {
-    request: { server_url, username, password },
-  });
-
-/** Public-feed config persisted as JSON in `accounts.config_json`.
- *  Mirrors the backend `IcalAccountConfig`. */
-export interface IcalConfig {
-  feed_url: string;
-  username: string | null;
-}
-
-export const testIcalFeed = (
-  feed_url: string,
-  username: string | null,
-  password: string | null,
-) =>
-  invoke<void>('test_ical_feed', {
-    request: { feed_url, username, password },
-  });
-
-/** EWS config persisted as JSON in `accounts.config_json`. Mirrors
- *  the backend `EwsAccountConfig`. The endpoint is the user-supplied
- *  Exchange Web Services URL (e.g. `https://mail.example.org/EWS/Exchange.asmx`);
- *  autodiscover lands in a later phase. */
-export interface EwsConfig {
-  endpoint: string;
-  username: string;
-}
-
-export const testEwsConnection = (
-  endpoint: string,
-  username: string,
-  password: string,
-) =>
-  invoke<void>('test_ews_connection', {
-    request: { endpoint, username, password },
-  });
-
-/** Vikunja config persisted as JSON in `accounts.config_json`. Mirrors
- *  the backend `VikunjaAccountConfig`. The server URL points at the
- *  Vikunja root (e.g. `https://try.vikunja.io`); the API token lives
- *  only in the keychain.  */
-export interface VikunjaConfig {
-  server_url: string;
-}
-
-/** Round-trip a single `GET /projects` against the Vikunja server
- *  with the provided API token. Catches typo'd URLs, unreachable
- *  servers and revoked tokens before persistence. */
-export const testVikunjaConnection = (
-  server_url: string,
-  api_token: string,
-) =>
-  invoke<void>('test_vikunja_connection', {
-    request: { server_url, api_token },
-  });
-
-/** Todoist is hosted — there's no server URL to configure. The
- *  account config is an empty JSON object (`{}`) by default; only
- *  the optional `account_label` shows up here if the dialog
- *  captured one. */
-export interface TodoistConfig {
-  account_label?: string | null;
-}
-
-/** Round-trip a `GET /projects` against api.todoist.com with the
- *  supplied Bearer token. Catches revoked tokens / unreachable API
- *  before persisting the account row. */
-export const testTodoistConnection = (api_token: string) =>
-  invoke<void>('test_todoist_connection', {
-    request: { api_token },
-  });
-
-/** Result of an Autodiscover lookup. `account_email` may differ from
- *  what the user typed if a `<RedirectAddr>` step rewrote the
- *  identity along the way — the dialog can use it to refill the
- *  username field. */
-export interface DiscoveredEndpoints {
-  ews_url: string;
-  account_email: string;
-}
-
-/** Walk Microsoft's POX-Autodiscover URL cascade for the user's
- *  domain to find the matching EWS endpoint. Used by the
- *  AccountsDialog "Discover" button so users don't have to guess the
- *  URL themselves. On failure the dialog falls back to the existing
- *  manual-entry flow. */
-export const discoverEwsEndpoint = (email: string, password: string) =>
-  invoke<DiscoveredEndpoints>('discover_ews_endpoint', {
-    request: { email, password },
   });
 
 /** Kick off the Google OAuth dance. The backend opens the system
@@ -1000,16 +895,6 @@ export const detachMeeting = async (request: {
   return saved;
 };
 
-/** The meeting Aperio created for this event — or for any copy of it.
- *
- *  Pass the calendar so a group can answer: a meeting hangs on exactly one
- *  event, and which one is a coincidence of the moment it was attached. */
-export const eventMeeting = (event_id: string, calendar_id?: string) =>
-  invoke<EventMeetingBinding | null>('event_meeting', {
-    eventId: event_id,
-    calendarId: calendar_id,
-  });
-
 // ── Event groups (which events mean the same appointment) ──
 //
 // Nothing here reaches a provider: grouping two events changes neither of
@@ -1117,34 +1002,6 @@ export const setEventLocalReminders = (payload: {
     startsAt: payload.starts_at,
   });
 
-/** Point a private-reminder row at the id its event carries now — a silent
- *  repair of Aperio's own bookkeeping, never announced as a user change. */
-export const healEventLocalReminders = (payload: {
-  calendar_id: string;
-  old_event_id: string;
-  new_event_id: string;
-}) =>
-  invoke<boolean>('heal_event_local_reminders', {
-    calendarId: payload.calendar_id,
-    oldEventId: payload.old_event_id,
-    newEventId: payload.new_event_id,
-  });
-
-/** Write down what the event looks like now, so the signature keeps matching
- *  after a rename or a move. Silent, like the repair. */
-export const refreshEventLocalReminderSignature = (payload: {
-  calendar_id: string;
-  event_id: string;
-  title: string;
-  starts_at: string;
-}) =>
-  invoke<void>('refresh_event_local_reminder_signature', {
-    calendarId: payload.calendar_id,
-    eventId: payload.event_id,
-    title: payload.title,
-    startsAt: payload.starts_at,
-  });
-
 /** Every group any of these events belongs to — whole, including members
  *  outside the range asked about. */
 export const eventGroupsForEvents = (
@@ -1191,21 +1048,6 @@ export const adoptMeeting = (request: {
  *  task lists have disjoint ids today but the backend keeps them
  *  separately namespaced so a future code-path can enforce kind. */
 export type ContainerKind = 'calendar' | 'task_list' | 'contact_list';
-
-/** Persist a local rename override for a calendar / task list. The
- *  rename never reaches the source server — read-time projection
- *  only. Power-user escape hatch; the canonical entry point for
- *  rename is `renameContainer` below. */
-export const setContainerNameOverride = (
-  container_id: string,
-  kind: ContainerKind,
-  name: string,
-) =>
-  invoke<void>('set_container_name_override', {
-    containerId: container_id,
-    kind,
-    name,
-  });
 
 /** Drop the override and revert to the source name on the next read. */
 export const clearContainerNameOverride = (
