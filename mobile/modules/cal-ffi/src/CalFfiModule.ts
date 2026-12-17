@@ -939,9 +939,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  from the shared account-schema form: read its `meta.json` and return a
    *  `SyncPreview` JSON — `{kind:"empty"}` for a fresh target or
    *  `{kind:"existing", e2e_enabled, devices, …}` for one that already holds a
-   *  dataset. Side-effect-free; the caller offers join vs overwrite. Refuses with `host_key_not_trusted` for a target whose
-   *  fingerprint this device has not confirmed — a step in the flow, answered
-   *  with the fingerprint probe and the trust gesture, not a dead end. */
+   *  dataset. Side-effect-free; the caller joins an existing dataset or starts
+   *  one on an empty target. Refuses with `host_key_not_trusted` for a target
+   *  whose fingerprint this device has not confirmed — a step in the flow,
+   *  answered with the fingerprint probe and the trust gesture, not a dead end. */
   previewSyncTargetValuesJson(requestJson: string): Promise<string>;
   /** Join an existing dataset reached through the schema form's values: derive
    *  the E2E key from `passphrase` + the dataset's meta params when it's

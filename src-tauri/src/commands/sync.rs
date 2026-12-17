@@ -420,7 +420,7 @@ async fn probe_activate_and_persist(
     let key = if e2e_target {
         let k = load_e2e_key().ok_or(CommandError {
             code: "encryption_required",
-            message: "target dataset is encrypted; onboard via accept_remote_dataset first".into(),
+            message: "target dataset is encrypted; join it with its passphrase first".into(),
         })?;
         // The key came out of the keychain, not out of a passphrase the user
         // just typed. Establish that it opens THIS dataset before handing it to
@@ -964,7 +964,7 @@ pub async fn compact_now(
 
 /// Probe a target without committing to it, asked with a kind and the shared
 /// schema form's values. Reads `meta.json` and returns a [`SyncPreview`] the
-/// onboarding dialog renders ("found existing data — adopt or overwrite?").
+/// onboarding dialog renders ("found existing data — join it?").
 ///
 /// Side-effect free: this reaches the target and reports what is there, and a
 /// wizard that then does nothing has changed nothing.
@@ -1113,7 +1113,7 @@ pub async fn accept_remote_dataset_values(
     // Set before applying, and reverted on failure. The snapshot's credential
     // restore is gated on this device's flag, so an E2E dataset applied while
     // it is still false drops every account's password on the floor and
-    // re-prompts for all of them. Same reasoning as the typed twin's.
+    // re-prompts for all of them.
     if e2e_active {
         prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
     }

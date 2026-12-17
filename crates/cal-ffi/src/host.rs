@@ -1389,8 +1389,8 @@ impl Host {
                 }
                 let client_secret = req.client_secret.as_deref().unwrap_or_default().trim();
                 let path = req.path.as_deref().unwrap_or_default().trim();
-                // The refresh token must already be in the keychain — Dropbox
-                // sync owns one managed slot, divorced from any account row.
+                // The refresh token must already be stored for the target:
+                // `held` finds it on the account row (or a legacy slot).
                 let refresh_token =
                     held("dropbox", SecretSlot::RefreshToken).ok_or_else(|| StoreError::Auth {
                         detail: "Dropbox sign-in required — no refresh token stored".to_string(),
@@ -5275,8 +5275,8 @@ impl Host {
     /// `meta.json` and returns a `SyncPreview` JSON — `{"kind":"empty"}` for a
     /// fresh target, or `{"kind":"existing", e2e_enabled, devices, …}` for one
     /// that already holds a dataset. Side-effect-free (nothing is persisted or
-    /// activated), so the UI can offer "join this dataset" vs "start fresh
-    /// (overwrites)" and let the user back out.
+    /// activated), so the UI can join a dataset that is there, start one on an
+    /// empty target, or let the user back out.
     ///
     /// Refuses with the host-key error for a target whose fingerprint this
     /// device has not confirmed. That is a step in the flow rather than a
@@ -5450,7 +5450,7 @@ impl Host {
     /// `adopt_local_dataset_values`. Overwrites the target's `meta.json` so it
     /// names only THIS device, optionally minting end-to-end encryption from a
     /// passphrase; the unified Connect button uses it to INITIALISE an empty
-    /// target (and, behind a confirm, to overwrite an existing one).
+    /// target.
     ///
     /// Same committing step as [`Self::accept_remote_dataset_values_json`]: an
     /// account row plus a pointer, not a preference. Unlike
@@ -5964,16 +5964,18 @@ impl Host {
         Ok(())
     }
 
-    /// Configure the sync adapter from a JSON request (`local`/`webdav`/`ftp`/
-    /// `dropbox`/`googledrive`/`sftp`): build the plain adapter via
+    /// Configure the sync adapter from a typed JSON request (`local`/`webdav`/
+    /// `ftp`/`dropbox`/`googledrive`/`sftp`): build the plain adapter via
     /// [`Self::build_plain_sync_adapter`], probe it (`test_connection`), apply
     /// the E2E gate ([`Self::wrap_for_target`] — wrap an encrypted target with
     /// the device-local key or refuse), make it the orchestrator's active
-    /// adapter, then persist the choice ([`Self::persist_sync_config`] — the
-    /// `sync.adapter.*` prefs are device-local; the is_synced_key allowlist
-    /// excludes them, so they never propagate; secrets go to the keychain). This
-    /// is the "start fresh / overwrite" path; joining an existing dataset is
-    /// [`Self::accept_remote_dataset_values_json`].
+    /// adapter, then write the account row and the pointer
+    /// ([`Self::persist_sync_config`]).
+    ///
+    /// No bridge calls it since cleanup B: the app connects through
+    /// [`Self::select_sync_account`] and the `*_values_json` onboarding methods.
+    /// It stays as the set-up step of many tests here and goes with TODO B16,
+    /// package C.
     pub fn configure_sync_adapter_json(&self, config_json: String) -> Result<(), StoreError> {
         let req: ConfigureSyncRequest = from_json("sync config", &config_json)?;
         // A different backend invalidates every remote-missing sound verdict
@@ -15016,8 +15018,10 @@ mod tests {
         );
     }
 
-    /// The bundled plugin's authorize phase for `plugin_id`, asked the way every
-    /// sign-in on the phone asks it: `phase:"authorize"`, pure, no network.
+    /// The bundled plugin's authorize phase for `plugin_id`, called directly
+    /// with hand-written arguments (`phase:"authorize"`, pure, no network). The
+    /// live sign-ins build theirs with [`Host::auth_args`]; these tests cover the
+    /// plugins' half of it.
     fn authorize_phase(host: &Host, plugin_id: &str, mut args: serde_json::Value) -> String {
         args["phase"] = serde_json::json!("authorize");
         let bytes = host
@@ -15032,10 +15036,10 @@ mod tests {
 
     #[test]
     fn begin_google_oauth_returns_an_authorize_url() {
-        // End-to-end over the static embedding: the Host calls the bundled
-        // Google plugin's interactive_auth(phase=authorize) — which only works
-        // because register_static_with_auth carried the auth fn (8f313cb) — and
-        // gets back a real consent URL. No network (the authorize phase is pure).
+        // Over the static embedding: the bundled Google plugin's
+        // interactive_auth(phase=authorize) — reachable only because
+        // register_static_with_auth carried the auth fn (8f313cb) — returns a
+        // real consent URL. No network (the authorize phase is pure).
         let (_dir, host, _kc) = open_host();
         let out = authorize_phase(
             &host,
@@ -15235,6 +15239,40 @@ mod tests {
             }
             Err(_) => assert!(!carried),
         }
+    }
+
+    /// A sign-in whose redirect carries another `state` than the authorize
+    /// phase issued (CSRF) is refused before any token request, and leaves no
+    /// account behind. The check is the plugin's (`verify_oauth_state`); this
+    /// proves the phone's connect path hands it both values. It was tested
+    /// through the sync-target sign-in until cleanup B removed that path.
+    #[test]
+    fn connect_refuses_a_sign_in_whose_state_does_not_match() {
+        let (_dir, host, _kc) = open_host();
+        let before = host.accounts_json(None).unwrap();
+        let err = host
+            .connect_account_json(
+                serde_json::json!({
+                    "adapter_kind": "dropbox",
+                    "display_name": "Dropbox",
+                    "values": { "client_id": "dbx-client", "client_secret": "dbx-secret" },
+                    "code": "c",
+                    "pkce_verifier": "v",
+                    "state": "AAAA",
+                    "returned_state": "BBBB",
+                })
+                .to_string(),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Auth { detail } if detail.contains("state mismatch")),
+            "got: {err:?}"
+        );
+        assert_eq!(
+            host.accounts_json(None).unwrap(),
+            before,
+            "a refused sign-in creates no account"
+        );
     }
 
     #[test]

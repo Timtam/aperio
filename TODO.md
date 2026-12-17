@@ -1415,10 +1415,14 @@ gilt, nicht der erste Entwurf der Kartierer. Die Pakete A und B sind gebaut
       `schema_field_for`, `stored_kind_for`) und `FakeSecrets`. Mit weg:
       der `PREF_ADAPTER_KIND`-Blick in `is_fresh_instance` und in cal-ffi der
       letzte getippte Weg, `configure_sync_adapter_json` mit
-      `ConfigureSyncRequest` und `build_plain_sync_adapter` (seit Paket B
-      ohne Brücke). Viele Host-Tests richten damit ihr Sync-Ziel ein; sie
-      nehmen dann `adopt_local_dataset_values_json` mit dem eingebauten
-      Speicher (`remote_root`).
+      `ConfigureSyncRequest`, `build_plain_sync_adapter` und
+      `persist_sync_config` (seit Paket B ohne Brücke). Viele Host-Tests
+      richten damit ihr Sync-Ziel ein; sie nehmen dann
+      `adopt_local_dataset_values_json` mit dem eingebauten Speicher
+      (`remote_root`). Danach hat auch `sync_target::stored_secret` keinen
+      Aufrufer mehr, und das Mitnehmen des Anmelde-Tokens in `connect` keinen
+      Grund: Seit Paket B schreibt keine Anmeldung mehr unter die alten
+      Adressen.
 - [ ] **E · EWS-Altlasten** (etwa 1.000 Zeilen): der Leseweg über
       FindItem und CalendarView, den nur seine Tests erreichen, und die zwei
       abgeschalteten Testgeneratoren fertiger Live-Runden.
@@ -6345,8 +6349,12 @@ Entschieden (Toni, 2026-11-01):
   `begin_oauth_json` und `complete_sync_oauth_json`. Ihre Tests prüfen
   jetzt dasselbe über die Formular-Wege (verschlüsselter Beitritt,
   Passwortwechsel, leeres und volles Ziel) und rufen die Anmeldeseite der
-  Plugins direkt. Geblieben, wie die Prüfer sagten: `open_sync_plugin`,
-  `HostSyncPlugins`, `connect_err`, `probe_activate_and_persist`.
+  Plugins direkt. Die CSRF-Prüfung der Anmeldung (falscher `state` im
+  Rücksprung) testet jetzt `connect_account_json`, der Weg, den die
+  Konto-Anmeldung am Handy wirklich nimmt; der Test „kein OAuth-Plugin“
+  ging mit seiner Methode. Geblieben, wie die Prüfer sagten:
+  `open_sync_plugin`, `HostSyncPlugins`, `connect_err`,
+  `probe_activate_and_persist`.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

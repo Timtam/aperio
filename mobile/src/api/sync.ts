@@ -523,10 +523,11 @@ export interface OnboardingReport {
 
 /** Probe a target described by the schema form's values, WITHOUT committing:
  *  returns Empty (fresh) or Existing (a dataset is already present).
- *  Side-effect-free — render the join-vs-overwrite choice from `kind`, and
- *  require a passphrase before joining when `e2e_enabled`. Rejects with the `host_key_not_trusted` code for a server whose fingerprint
- *  this device has not confirmed; the caller answers that with the fingerprint
- *  probe and the trust gesture rather than with a message. */
+ *  Side-effect-free — join when `kind` is existing (asking for the passphrase
+ *  first when `e2e_enabled`), start fresh when it is empty. Rejects with the
+ *  `host_key_not_trusted` code for a server whose fingerprint this device has
+ *  not confirmed; the caller answers that with the fingerprint probe and the
+ *  trust gesture rather than with a message. */
 export const previewSyncTargetValues = async (
   adapter_kind: string,
   values: Record<string, string | boolean>,
@@ -571,8 +572,7 @@ export const acceptRemoteDatasetValues = async (
 /** Start a FRESH dataset on a target described by the form's values: overwrite
  *  its meta.json so it names only this device, minting E2E from `passphrase`
  *  when one is given (null/blank = plaintext). The unified Connect button uses
- *  it to INITIALISE an empty target; the destructive "overwrite" action (behind
- *  a confirm) uses it on an existing target. */
+ *  it to INITIALISE an empty target. */
 export const adoptLocalDatasetValues = async (
   adapter_kind: string,
   values: Record<string, string | boolean>,

@@ -1803,18 +1803,17 @@ export const compactNow = () =>
  *  prompted; the frontend pairs it with a device-local "already shown" marker. */
 export const isFreshInstance = () => invoke<boolean>('is_fresh_instance');
 
-/** The three onboarding calls, asked with an adapter kind and the values the
- *  shared schema form produced.
- *
- *  What they leave behind on success is an account row and this device's
- *  pointer at it, so a device onboarded through the wizard looks afterwards
- *  exactly like one set up later in the settings.
- *
- *  Probe a remote without committing the orchestrator state: returns
- *  `{kind: 'empty'}` for a fresh remote or `{kind: 'existing', ...}` with the
- *  device list + snapshot metadata. `previewSyncTargetValues` rejects with `host_key_not_trusted` for a target
- *  whose fingerprint this device has not confirmed — answer it with
- *  [`previewSftpHostKey`] + [`trustSftpHostKey`] and try again. */
+// The three onboarding calls, asked with an adapter kind and the values the
+// shared schema form produced. What joining and starting fresh leave behind on
+// success is an account row and this device's pointer at it, so a device
+// onboarded through the wizard looks afterwards exactly like one set up later
+// in the settings.
+
+/** Probe a remote without committing anything: returns `{kind: 'empty'}` for a
+ *  fresh remote or `{kind: 'existing', ...}` with the device list + snapshot
+ *  metadata. Rejects with `host_key_not_trusted` for a target whose fingerprint
+ *  this device has not confirmed — answer it with [`previewSftpHostKey`] +
+ *  [`trustSftpHostKey`] and try again. */
 export const previewSyncTargetValues = (
   kind: string,
   values: Record<string, string | boolean>,
