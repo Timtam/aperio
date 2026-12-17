@@ -190,11 +190,11 @@ zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
   ohne die App nicht mitlaufen lässt; erst entscheiden, ob es das wert ist.
 
 ### A6 · Offline-Queue für externe APIs (§18.2)
-- [ ] SQLite-Queue, die Mutationen an externe Kalender/Aufgaben (create/update/delete event+task) offline puffert
-- [~] Retry bei Reconnect inkl. ETag-Prüfung  
-  ↳ Die ETag-Hälfte existiert überall (bedingte Writes, 412-Erkennung). Es fehlt nur der Puffer aus Punkt 1 — ohne Queue gibt es nichts zum Nachspielen.
-- Hinweis: Der **lokale** Sync-Log existiert; gemeint ist die Pufferung von Schreibzugriffen auf **externe** Provider.
-- Einstieg: neue Migration + die Mutationspfade in `src-tauri/src/commands/`.
+- Aufgegangen in „Wartende Änderungen: takten, anhalten, weitermachen“
+  (2026-12-17, beim Bogen „Vorgänge mit Schritten“,
+  `DESIGN-write-operations.md` §9). Der alte Stand hier war veraltet: Der
+  Einstieg ist nicht nur der Desktop, und bedingte Schreibvorgänge schicken
+  heute nur CalDAV, CardDAV und Google People.
 
 ### A10 · Adapter in eigene Repositories herauslösen (§20) `[~]`
 
@@ -295,6 +295,23 @@ Siehe DESIGN §4.2.
       PRs (Bogen O1-O13), Grenzen und 28 Korrekturen aus der Kritik in
       `DESIGN-write-operations.md`. Toni 2026-10-23: als eigener Bogen nach
       PR 7, 9 und 10. Zu Beginn die 15 offenen Fragen aus §8 stellen.
+    - [ ] 🚩 **Wartende Änderungen: takten, anhalten, weitermachen** (Toni,
+      2026-12-17): Viele Vorgänge brechen ab, wenn der Anbieter mittendrin
+      nicht mehr antwortet. Eine haltbare Liste soll Aufrufe je Konto
+      verzögern und staffeln, an der Fehlerstelle anhalten und später von
+      selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
+      Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
+      10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
+      melden können (`WriteError`, bis ABI 5 in der Marke `provider-busy:`).
+      Die Liste ist auf Desktop und Handy sichtbar („Wartende Änderungen“,
+      Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
+      Geräteabgleich gilt: Das Journal bleibt auf dem Gerät, kein Vorgang
+      läuft auf zwei Geräten, kein später Schritt überschreibt still eine
+      Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
+      Schritten“ (Eintrag darüber) und ist kein eigener Bau. Entwurf, Stufen
+      0-10, betroffene TODO-Punkte und die Fragen E1-E15:
+      `DESIGN-write-operations.md` §9 (Kartierung `wf_b492ad03-37b`). Zu
+      Beginn die Fragen aus §8 und §9.6 stellen. Ersetzt A6.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
