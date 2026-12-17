@@ -11,7 +11,8 @@
 //! Feature surface (built up incrementally across phases):
 //!
 //!   - **Calendar** (Phase 6f.1a/1b/1c): `IPF.Appointment` folders,
-//!     `CalendarView` for date-windowed events, full CRUD including
+//!     `SyncFolderItems` deltas into a local cache (series arrive as
+//!     masters with their recurrence), full CRUD including
 //!     recurring-master series editing.
 //!   - **Tasks** (Phase 6f.2): `IPF.Task` folders, `<t:Task>` items,
 //!     full CRUD without recurrence (recurring tasks are out of

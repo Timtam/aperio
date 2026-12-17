@@ -566,8 +566,7 @@ pub struct ParsedTask {
 }
 
 /// Walk a `FindItemResponse` body whose `<t:Items>` carries
-/// `<t:Task>` rows. Shape mirrors the calendar `parse_find_item_response`
-/// but tracks the task-specific fields.
+/// `<t:Task>` rows, tracking the task-specific fields.
 pub fn parse_find_task_item_response(xml: &str) -> EwsResult<Vec<ParsedTask>> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
