@@ -1227,7 +1227,8 @@ export default function TaskEditorModal({
         const familyTasks =
           listChanged || statusChanged ? await getTasks(loaded.list_id) : [];
         // Only a status the subtasks take is one a stop can leave behind
-        // (review round 2). Mirrors the desktop's cascadeWrites.
+        // (review round 2): the writes this editor's cascade would make, as
+        // the desktop counts its own.
         statusLeft =
           listChanged &&
           statusChanged &&

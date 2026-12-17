@@ -2275,8 +2275,10 @@ Ohne Rückfrage festgelegt:
   erledigt oder abgesagt, die Kopplung ist an, Prüfrunde 2), sagt der Satz,
   dass sie ihn deshalb nicht übernommen haben: Der Abgleich der Familie
   läuft erst nach den Unteraufgaben, und der alte Satz „versuche den Rest
-  später“ deckte das ab. Darüber steht nie etwas, denn nur eine Aufgabe
-  ohne Mutter zieht mit ihrer Familie um. Eine Kopie ohne einen Teil heißt „die Kopie
+  später“ deckte das ab. Er steht gleich nach dem Satz zur Auslastung, auf
+  die sein „deshalb“ zeigt (Prüfrunde 3). Eine Aufgabe über der
+  verschobenen gibt es nie, denn nur eine Aufgabe ohne Mutter zieht mit
+  ihrer Familie um. Eine Kopie ohne einen Teil heißt „die Kopie
   außerdem“ nur, wenn ihr eigenes Original blieb, sonst steht ihr Titel da.
 
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt

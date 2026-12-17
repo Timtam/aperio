@@ -295,6 +295,17 @@ function subtasksStoppedSentence(
   const source = name(kept[0]?.original_left_in);
   const count = missing.length;
   const said = [t('actions.subtasksStopped', { title: task.title, missing: quoted(missing), count })];
+  // Right after the busy stop it follows from: its "for the same reason"
+  // must not lean on a later sentence's cause (review round 3). Every
+  // subtask missed it, the moved ones and the missing ones alike.
+  if (statusLeft) {
+    said.push(
+      t('actions.subtasksStoppedStatusLeft', {
+        title: task.title,
+        count: rows.length - 1 + missing.length,
+      }),
+    );
+  }
   if (kept.length > 0) {
     said.push(
       t('actions.subtasksStoppedKept', {
@@ -312,7 +323,6 @@ function subtasksStoppedSentence(
   // says the busy provider again.
   const short = leftOutSentence(rows, t, kept, { busySaid: true });
   if (short) said.push(short);
-  if (statusLeft) said.push(t('actions.subtasksStoppedStatusLeft', { title: task.title }));
   said.push(
     t(taskKept ? 'actions.subtasksStoppedAddAgainThenDelete' : 'actions.subtasksStoppedAddAgain', {
       title: task.title,

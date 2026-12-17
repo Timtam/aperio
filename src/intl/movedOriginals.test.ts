@@ -415,14 +415,34 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
       statusLeft: true,
     });
     expect(said).toContain(
-      'weil der Anbieter gerade ausgelastet ist. Deshalb haben die Unteraufgaben den neuen Status von „Einkaufen“ nicht übernommen. Öffne später',
+      'weil der Anbieter gerade ausgelastet ist. Deshalb hat die Unteraufgabe den neuen Status von „Einkaufen“ nicht übernommen. Öffne später',
     );
     expect(
       moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, en, {
         missing: ['Milch'],
         statusLeft: true,
       }),
-    ).toContain('For the same reason, the subtasks did not take the new status of "Einkaufen".');
+    ).toContain('For the same reason, the subtask did not take the new status of "Einkaufen".');
+    // Right after the busy stop, never after another cause (review round
+    // 3), and counting the moved subtasks too.
+    const kept = [
+      { title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' },
+      {
+        title: 'Brot',
+        list_id: 'L2',
+        left_out: [
+          { part: 'section', cause: { code: 'forbidden', message: 'section-full: vikunja-10004' } },
+        ] as LeftOut[],
+      },
+    ];
+    const both = moveStoppedSentence(kept, busyStop, 'FAILED.', nameOf, de, {
+      missing: ['Milch'],
+      statusLeft: true,
+    });
+    expect(both).toContain(
+      'weil der Anbieter gerade ausgelastet ist. Deshalb haben die Unteraufgaben den neuen Status von „Einkaufen“ nicht übernommen. Auch das Original',
+    );
+    expect(both).not.toMatch(/Platz, dann setze das im Editor erneut\. Deshalb/);
     expect(
       moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, { missing: ['Milch'] }),
     ).not.toContain('Status');

@@ -603,6 +603,7 @@ describe('TaskDialog → moving to another list', () => {
 
   it.each([
     ['in_progress', false, false],
+    ['in_progress', true, false],
     ['completed', false, false],
     ['completed', true, true],
   ] as const)(
