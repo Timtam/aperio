@@ -1,7 +1,8 @@
 // The meetings on an event — the mobile twin of the desktop `attach_meeting` /
 // `detach_meeting` / `inspect_event_meeting` / `adopt_meeting` commands.
-// Attach and detach handle the meetings Aperio creates and can therefore take
-// back down; inspect and adopt also reach a meeting by its join link.
+// Attach and detach create or remove the meeting bound to the event (one Aperio
+// made or adopted); inspect finds a meeting by the event's join link, and adopt
+// records such a meeting as the event's own so detach can remove it.
 //
 // Joining works for ANY meeting through the shared conference detection.
 

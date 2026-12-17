@@ -919,8 +919,9 @@ impl AdapterRegistry {
 
     /// Borrow the registered videoconference adapter for
     /// `account_id`, or `None` when nothing is registered.
-    /// Used by the `create_meeting` / `delete_meeting` Tauri
-    /// commands.
+    /// Used by the meeting commands (attach, detach, inspect;
+    /// desktop and cal-ffi) and by `register` to build a
+    /// meeting-backed calendar.
     pub fn vc_adapter(&self, account_id: &str) -> Option<Arc<dyn VcAdapter>> {
         self.external_vc
             .read()

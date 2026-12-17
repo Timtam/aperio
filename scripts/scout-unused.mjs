@@ -2,6 +2,7 @@
 // Scout for code that may no longer be needed. Read-only, no dependencies.
 //
 //   node scripts/scout-unused.mjs [--out <dir>] [--keep <file>]
+//   (also --out=<dir> / --keep=<file>; npm run scout:unused -- …)
 //
 // A crude name search over the tracked files: it lists CANDIDATES, never
 // verdicts. Every hit still needs a look (platform files, wasm/UniFFI names in
@@ -17,26 +18,35 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-const option = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
-};
-const OUT = option('--out') ?? join(ROOT, 'target', 'scout-unused');
-const KEEP = option('--keep');
-if (KEEP && !existsSync(KEEP)) {
-  console.error(`--keep: ${KEEP} does not exist`);
+const fail = (message) => {
+  console.error(`${message}\nusage: node scripts/scout-unused.mjs [--out <dir>] [--keep <file>]`);
   process.exit(2);
+};
+const options = {};
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const m = args[i].match(/^--(out|keep)(?:=(.*))?$/);
+  if (!m) fail(`unknown argument: ${args[i]}`);
+  const value = m[2] ?? args[++i];
+  if (!value || value.startsWith('--')) fail(`--${m[1]} needs a path`);
+  options[m[1]] = value;
 }
+const OUT = options.out ?? join(ROOT, 'target', 'scout-unused');
+const KEEP = options.keep;
+if (KEEP && !existsSync(KEEP)) fail(`--keep: ${KEEP} does not exist`);
 const kept = new Set(KEEP ? JSON.parse(readFileSync(KEEP, 'utf8')) : []);
 
+// Neither this script nor the keep file is input: their names and patterns
+// would count as uses of everything they mention.
+const notInput = new Set(['scripts/scout-unused.mjs']);
+if (KEEP) notInput.add(relative(ROOT, resolve(KEEP)).split(sep).join('/'));
 const files = execFileSync('git', ['-C', ROOT, 'ls-files'], { encoding: 'utf8' })
   .split('\n')
-  .filter(Boolean);
+  .filter((f) => f && !notInput.has(f));
 const cache = new Map();
 const read = (f) => {
   if (!cache.has(f)) {
@@ -69,6 +79,11 @@ const SEARCHES = [
   'cargo-deps',
 ];
 const results = Object.fromEntries(SEARCHES.map((search) => [search, []]));
+const skipped = {};
+const skip = (search, missing) => {
+  skipped[search] = missing;
+  console.warn(`${search}: skipped, ${missing} is missing`);
+};
 const add = (search, item) => {
   item.key = `${search}|${item.file ?? ''}|${item.name ?? ''}`;
   if (!kept.has(item.key)) results[search].push(item);
@@ -132,6 +147,53 @@ const add = (search, item) => {
 }
 
 // ── Rust pub items nobody else names (snake and camelCase, all languages) ────
+// The closing brace of the block that opens at `open`, skipping comments,
+// strings and char literals (a lifetime is not a char literal).
+function matchingBrace(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    const next = text[i + 1];
+    const word = (k) => /[A-Za-z0-9_]/.test(text[k] ?? '');
+    if (c === '/' && next === '/') {
+      const end = text.indexOf('\n', i);
+      if (end < 0) break;
+      i = end;
+    } else if (c === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end < 0) break;
+      i = end + 1;
+    } else if (c === 'r' && (next === '"' || next === '#') && (!word(i - 1) || (text[i - 1] === 'b' && !word(i - 2)))) {
+      const raw = text.slice(i).match(/^r(#*)"/);
+      if (!raw) continue;
+      const end = text.indexOf(`"${raw[1]}`, i + raw[0].length);
+      if (end < 0) break;
+      i = end + raw[1].length;
+    } else if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+    } else if (c === "'") {
+      const literal = text.slice(i, i + 12).match(/^'(?:\\(?:u\{[0-9a-fA-F]+\}|.)|[^'\\])'/);
+      if (literal) i += literal[0].length - 1;
+    } else if (c === '{') {
+      depth++;
+    } else if (c === '}' && --depth === 0) {
+      return i;
+    }
+  }
+  return text.length - 1;
+}
+// [start, end) of every module gated on `test` (any visibility, further
+// attributes, `cfg(all(test, …))`); not `cfg(not(test))`.
+function testModules(text) {
+  const ranges = [];
+  const gated = /#\[cfg\(([^\]]*)\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{/g;
+  for (const m of text.matchAll(gated)) {
+    if (!/\btest\b/.test(m[1]) || /not\(\s*test/.test(m[1])) continue;
+    if (ranges.length && m.index < ranges[ranges.length - 1][1]) continue; // nested
+    ranges.push([m.index, matchingBrace(text, m.index + m[0].length - 1) + 1]);
+  }
+  return ranges;
+}
 {
   const tok = /[A-Za-z_][A-Za-z0-9_]*/g;
   const rs = files.filter((f) => f.endsWith('.rs'));
@@ -153,13 +215,19 @@ const add = (search, item) => {
   const skip = new Set(['new', 'default', 'from', 'tests', 'main']);
   for (const f of rs.filter((g) => !isTest(g))) {
     const text = read(f);
-    // Only an inline test module ends the production part; a lone
-    // `#[cfg(test)]` helper or `mod tests;` higher up does not.
-    const inline = [...text.matchAll(/#\[cfg\(test\)\]\s*mod\s+\w+\s*\{/g)].pop();
-    const cut = inline ? inline.index : -1;
-    const head = cut < 0 ? text : text.slice(0, cut);
+    // Every inline test module, wherever it sits, is test code; the rest of
+    // the file, also what follows such a module, is production.
+    let head = '';
+    let testText = '';
+    let at = 0;
+    for (const [start, end] of testModules(text)) {
+      head += text.slice(at, start);
+      testText += text.slice(start, end);
+      at = end;
+    }
+    head += text.slice(at);
     const ownHead = tokenCounts(head, tok);
-    const tail = cut < 0 ? new Map() : tokenCounts(text.slice(cut), tok);
+    const tail = tokenCounts(testText, tok);
     for (const name of new Set([...head.matchAll(item)].map((m) => m[1]))) {
       if (name.length < 3 || skip.has(name)) continue;
       const spellings = new Set([name, camel(name)]);
@@ -191,7 +259,8 @@ const add = (search, item) => {
     }
   }
   const moduleTs = 'mobile/modules/cal-ffi/src/CalFfiModule.ts';
-  if (files.includes(moduleTs)) {
+  if (!files.includes(moduleTs)) skip('phone-bridge-never-called', moduleTs);
+  else {
     const phoneJs = files
       .filter((f) => /^(mobile\/(src|index)|shared\/)/.test(f) && /\.(ts|tsx)$/.test(f) && !/\.test\./.test(f))
       .map(read)
@@ -206,7 +275,8 @@ const add = (search, item) => {
 // ── Locale keys no code names, literally or by a dynamic prefix ──────────────
 {
   const de = 'locales/de/translation.json';
-  if (files.includes(de)) {
+  if (!files.includes(de)) skip('locale-keys', de);
+  else {
     const flat = (obj, prefix = '') =>
       Object.entries(obj).flatMap(([k, v]) => {
         const key = prefix ? `${prefix}.${k}` : k;
@@ -236,22 +306,22 @@ const add = (search, item) => {
     'skipped-tests': /#\[ignore|\b(?:it|test|describe)\.(?:skip|todo)\(|\bxit\(|\bxdescribe\(/,
     'ts-suppressions': /@ts-ignore|@ts-expect-error/,
   };
-  const self = 'scripts/scout-unused.mjs'; // its own patterns are not hits
-  for (const f of files.filter((g) => g !== self && /\.(ts|tsx|rs|kt|swift|js|mjs|cjs)$/.test(g))) {
-    // Keyed by the line's text (and which of its equal twins it is), so a
-    // kept marker stays kept when lines above it move.
+  for (const f of files.filter((g) => /\.(ts|tsx|rs|kt|swift|js|mjs|cjs)$/.test(g))) {
+    // Keyed by the line's text and the next line it decorates, not by its
+    // line number, so a kept marker stays kept when lines above it move.
+    // Only lines equal in both get a counter.
     const seen = new Map();
-    read(f)
-      .split('\n')
-      .forEach((raw, i) => {
-        for (const [search, re] of Object.entries(patterns)) {
-          if (!re.test(raw)) continue;
-          const text = raw.trim().slice(0, 160);
-          const nth = (seen.get(`${search}|${text}`) ?? 0) + 1;
-          seen.set(`${search}|${text}`, nth);
-          add(search, { file: f, name: nth > 1 ? `${text} #${nth}` : text, line: i + 1 });
-        }
-      });
+    const lines = read(f).split('\n');
+    lines.forEach((raw, i) => {
+      for (const [search, re] of Object.entries(patterns)) {
+        if (!re.test(raw)) continue;
+        const after = lines.slice(i + 1).find((l) => l.trim()) ?? '';
+        const text = `${raw.trim().slice(0, 120)} >> ${after.trim().slice(0, 80)}`;
+        const nth = (seen.get(`${search}|${text}`) ?? 0) + 1;
+        seen.set(`${search}|${text}`, nth);
+        add(search, { file: f, name: nth > 1 ? `${text} #${nth}` : text, line: i + 1 });
+      }
+    });
   }
 }
 
@@ -289,6 +359,13 @@ const add = (search, item) => {
           .map(read)
           .join('\n');
     const deps = root ? /^workspace\.dependencies$/ : /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
+    const check = (sec, dep) => {
+      const name = root ? dep : dep.replace(/-/g, '_');
+      const used = root
+        ? new RegExp(`^\\s*${name}(\\.workspace|\\s*=\\s*\\{[^}]*workspace)`, 'm').test(haystack)
+        : new RegExp(`\\b${name}\\b`).test(haystack);
+      if (!used) add('cargo-deps', { file: toml, name: `${sec}:${dep}` });
+    };
     let section = '';
     for (const line of read(toml).split('\n')) {
       const header = line.match(/^\[(.+)\]\s*$/);
@@ -303,13 +380,6 @@ const add = (search, item) => {
       const dep = line.match(/^([A-Za-z0-9_-]+)(?:\.[A-Za-z_]+)?\s*=/);
       if (dep) check(section, dep[1]);
     }
-    function check(sec, dep) {
-      const name = root ? dep : dep.replace(/-/g, '_');
-      const used = root
-        ? new RegExp(`^\\s*${name}(\\.workspace|\\s*=\\s*\\{[^}]*workspace)`, 'm').test(haystack)
-        : new RegExp(`\\b${name}\\b`).test(haystack);
-      if (!used) add('cargo-deps', { file: toml, name: `${sec}:${dep}` });
-    }
   }
 }
 
@@ -318,7 +388,7 @@ const summary = {};
 for (const search of SEARCHES) {
   const items = results[search];
   writeFileSync(join(OUT, `${search}.json`), `${JSON.stringify(items, null, 1)}\n`);
-  summary[search] = items.length;
+  summary[search] = skipped[search] ? `skipped: ${skipped[search]} is missing` : items.length;
 }
 writeFileSync(join(OUT, 'summary.json'), `${JSON.stringify(summary, null, 1)}\n`);
 console.log(`Candidates${kept.size ? ` (after ${kept.size} kept keys)` : ''}, written to ${OUT}:`);

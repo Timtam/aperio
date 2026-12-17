@@ -12,12 +12,11 @@
 //!
 //! ## Minimum viable surface
 //!
-//! v1 focuses on the four verbs the UI needs to drive the
+//! v1 focuses on the verbs the UI needs to drive the
 //! "Meeting beitreten" affordance described in §11.2:
 //!
 //!   - [`VcAdapter::test_connection`] — credential / network
-//!     smoke-test surfaced by the AccountsDialog's "Test
-//!     connection" button.
+//!     smoke-test; no host calls it today (TODO B16, package D).
 //!   - [`VcAdapter::create_meeting`] — generate a fresh
 //!     meeting + return its join URL so the calendar layer can
 //!     embed it in the event description.
