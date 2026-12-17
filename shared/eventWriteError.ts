@@ -33,6 +33,7 @@ const REFUSAL_KEYS: Record<WriteRefusal, string> = {
   'provider-busy': 'dialogs.event.writeError.providerBusy',
   'uid-taken': 'dialogs.event.writeError.uidTaken',
   'series-zone-not-storable': 'dialogs.event.writeError.seriesZoneNotStorable',
+  'section-full': 'dialogs.event.writeError.sectionFull',
 };
 
 const TOKENS = Object.keys(REFUSAL_KEYS) as WriteRefusal[];
@@ -53,6 +54,7 @@ const REFUSAL_REASON_KEYS: Record<WriteRefusal, string> = {
   'provider-busy': 'dialogs.event.writeError.reason.providerBusy',
   'uid-taken': 'dialogs.event.writeError.reason.uidTaken',
   'series-zone-not-storable': 'dialogs.event.writeError.reason.seriesZoneNotStorable',
+  'section-full': 'dialogs.event.writeError.reason.sectionFull',
 };
 
 /** The sentence each leftover reads as (`cal_core::WriteLeftover`): something

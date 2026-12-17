@@ -303,6 +303,56 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
   });
 });
 
+describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
+  const en = (key: string, values?: Record<string, unknown>): string =>
+    i18n.getFixedT('en')(key, values as never) as unknown as string;
+  const full = command('forbidden', 'section-full: vikunja-10004');
+
+  it('says a first request into a full section changed nothing, never a conflict', () => {
+    expect(eventWriteRefusal(full)?.refusal).toBe('section-full');
+    expect(writeErrorMessage(full, t)).toBe(
+      'Der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Es wurde nichts geändert.',
+    );
+    expect(writeErrorMessage(full, en)).toBe(
+      'The section is full, and the provider takes no more tasks there. Nothing was changed.',
+    );
+    expect(writeNeverLanded(full)).toBe(true);
+  });
+
+  it('says an edit that stopped at a full section stands in part, the same on every surface', () => {
+    const desktop = afterLanded(full, 'section');
+    const ios = new Error(
+      "Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: partly-saved: section forbidden: section-full: vikunja-10004",
+    );
+    const android = {
+      code: 'network',
+      message:
+        "Call to function 'CalFfi.updateTaskJson' has been rejected.\n\u2192 Caused by: partly-saved: section forbidden: section-full: vikunja-10004",
+    };
+    const said =
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zum Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Prüfe, was angekommen ist.';
+    for (const err of [desktop, ios, android]) {
+      expect(writeErrorMessage(err, t)).toBe(said);
+      expect(writeNeverLanded(err)).toBe(false);
+    }
+    expect(writeErrorMessage(desktop, en)).toBe(
+      "The change was only partly saved: it stopped while updating the task's section. Reason: the section is full, and the provider takes no more tasks there. Check what got through.",
+    );
+    expect(writeErrorMessage(desktop, t)).not.toMatch(/Stand auf dem Server|vikunja-10004|section-full/);
+  });
+
+  it('has every sentence in both languages', () => {
+    for (const key of [
+      'dialogs.event.writeError.sectionFull',
+      'dialogs.event.writeError.reason.sectionFull',
+    ]) {
+      expect(i18n.exists(key, { lng: 'de' }), key).toBe(true);
+      expect(i18n.exists(key, { lng: 'en' }), key).toBe(true);
+      expect(t(key)).not.toBe(en(key));
+    }
+  });
+});
+
 describe('a save that would drop occurrences of a series', () => {
   it('reads as its own refusal, behind the wrapper too, says what and how many, and as nothing written', () => {
     // Decisions 243-253: Exchange drops a series' changed and deleted

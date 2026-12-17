@@ -5,9 +5,10 @@
 //! at the trait boundary to `cal_core::Error`. Vikunja-specific bits:
 //!
 //!   - The REST API returns `{ "code": <int>, "message": "..." }` on
-//!     error; we don't separate that out as its own variant because
-//!     callers only need the HTTP status to route auth / not-found /
-//!     conflict. We surface the message verbatim in `Http.message`.
+//!     error. Callers mostly need only the HTTP status to route auth /
+//!     not-found / conflict, so the message goes verbatim into
+//!     `Http.message`; the one code read apart is a full kanban bucket
+//!     (10004), which is [`VikunjaError::BucketFull`].
 //!   - There's no "SOAP fault" / "OAuth-denied" / "CSRF" cousin —
 //!     auth is a single Bearer-token header. Failures show up as
 //!     `Http { status: 401, ... }` and the mapper routes that to
@@ -34,6 +35,12 @@ pub enum VikunjaError {
     /// translate.
     #[error("refused: {0}")]
     Refused(String),
+
+    /// Vikunja refused to file a task in a kanban bucket at its task limit
+    /// (its code 10004): nothing was written. The text is Vikunja's, for the
+    /// log.
+    #[error("the bucket is full: {0}")]
+    BucketFull(String),
 
     /// A save of several requests failed after an earlier one had landed
     /// (decision 277): the change stands in part. `step` names the request

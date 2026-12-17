@@ -388,6 +388,35 @@ describe('TaskDialog: a status change whose save stood in part', () => {
   });
 });
 
+describe('TaskDialog: an edit that stopped at a full section (TODO B14)', () => {
+  // Vikunja: the fields landed, the column the task was to go in is at its
+  // limit. The editor used to say "saved" and the task stayed where it was.
+  it('says the section is full, reloads and only closes', async () => {
+    const task = created('t-1', 'Umzug');
+    TASKS.current = [task];
+    answers.update_task = [
+      () =>
+        Promise.reject({
+          code: 'network',
+          message: 'partly-saved: section forbidden: section-full: vikunja-10004',
+        }),
+    ];
+    const onClose = vi.fn();
+    render(<TaskDialog isOpen onClose={onClose} task={task} defaultListId="L1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    const note = await screen.findByText(/nur zum Teil gespeichert/);
+    expect(note.textContent).toBe(
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zum Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Prüfe, was angekommen ist.',
+    );
+    expect(invalidateData).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
+    expect(invokeMock.mock.calls.filter((c) => c[0] === 'update_task')).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('TaskDialog: a list change and a status change in one save', () => {
   it('cascades the moved subtasks on the new list, never back on the old one', async () => {
     // Review round 19 of #128: the cascade wrote each subtask as the store

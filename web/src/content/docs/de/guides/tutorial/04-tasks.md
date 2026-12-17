@@ -143,7 +143,9 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > oder löst sie mit **Kein Abschnitt** ganz heraus. Das funktioniert bei
 > lokalen Listen, bei Todoist und bei Vikunja (ab 0.24); bei „Kein
 > Abschnitt" landet eine Vikunja-Aufgabe im Standard-Bucket, da Vikunja
-> jede Kanban-Aufgabe in einem Bucket führt.
+> jede Kanban-Aufgabe in einem Bucket führt. Hat eine Vikunja-Spalte eine
+> Höchstzahl und ist voll, nimmt Vikunja dort keine weitere Aufgabe an;
+> Aperio sagt das, und die Aufgabe bleibt, wo sie war.
 
 > **Wo Abschnitte erscheinen:** In der **Aufgaben-Ansicht** erscheinen Liste
 > und Abschnitt als **eigene, anspringbare Zeilen** der Baumansicht

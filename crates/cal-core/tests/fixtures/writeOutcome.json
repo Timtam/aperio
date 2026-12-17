@@ -148,6 +148,11 @@
       "never_landed": true
     },
     {
+      "code": "forbidden",
+      "message": "section-full: vikunja-10004",
+      "never_landed": true
+    },
+    {
       "code": "network",
       "message": "identity-unknown: you",
       "never_landed": true
@@ -251,6 +256,15 @@
       "after": {
         "code": "network",
         "message": "partly-saved: parent forbidden: server-refused: HTTP 400: bad"
+      }
+    },
+    {
+      "code": "forbidden",
+      "message": "section-full: vikunja-10004",
+      "step": "section",
+      "after": {
+        "code": "network",
+        "message": "partly-saved: section forbidden: section-full: vikunja-10004"
       }
     },
     {

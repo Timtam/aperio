@@ -888,15 +888,26 @@ Vorschläge sind nicht aufgenommen.
       an jeder Zeile. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
       an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
       (2026-12-17).
-- [ ] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
-      Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
-      ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
-      das aus anderem Grund als Auslastung (eine volle Spalte, 412, oder ein
-      Fehler des Servers), wird es nur protokolliert, und die Zeile zeigt den
-      alten Stand ohne ein Wort. Zu entscheiden: ob auch das „nur zum Teil
-      gespeichert, ohne den Abschnitt“ sagt. Dabei: Eine volle Spalte (412)
-      liest sich heute als Konflikt („der Stand auf dem Server hat sich
-      inzwischen geändert“). Aus Prüfrunde 2 von #308 (2026-12-16).
+- [ ] **Vikunja: gewöhnliches Anlegen meldet Abschnitt und Eltern nicht.**
+      Schnell-Hinzufügen, Anlegen im Editor, eine neue Unteraufgabe, die
+      Kopie bei „Kopieren“ und die nächste Runde einer Wiederholung legen den
+      Eimer-Umzug und die Eltern-Beziehung weiter nach bestem Können an: ein
+      Fehler außer Auslastung kommt nur ins Protokoll. Beim Kopieren legt die
+      Oberfläche die Eltern zuerst an und bräche sonst vor den Unteraufgaben
+      ab; das braucht ein „Kopieren abschließen“ wie `keep_what_landed` beim
+      Verschieben. Aus dem Bau der Vikunja-Folgeaufgabe (2026-12-17).
+- [ ] **Vikunja: andere 412/422 heißen weiter Konflikt.** Außer der vollen
+      Spalte (Code 10004, jetzt `section-full`) liest sich jede
+      Prüfungs-Ablehnung von Vikunja als „der Stand auf dem Server hat sich
+      inzwischen geändert“, obwohl Vikunja keine ETags schickt. Die Codes
+      messen und in Worten sagen, etwa als „der Anbieter hat einen Wert
+      nicht angenommen“. Aus dem Bau (2026-12-17).
+- [ ] **Abschnitts-Auswahl zeigt volle Spalten nicht an.** Vikunja liest die
+      Höchstzahl eines Eimers (`limit`) schon, `cal_core::Section` trägt sie
+      aber nicht. Eine volle Spalte könnte in der Auswahl vorher heißen
+      „voll“, statt erst beim Speichern abgelehnt zu werden (vorhersagbar
+      statt geraten). Ob Vikunjas Eimer eine Anzahl mitliefert, ist
+      ungeprüft. Aus dem Bau (2026-12-17).
 - [ ] **Exchange: eine schon geänderte Ausnahme über einen Nachbarn
       verschoben, Löschen ausgelastet.** Exchange lehnt das Verschieben
       eines Serientermins auf oder über einen Nachbarn ab
@@ -5241,6 +5252,28 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
+      Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
+      ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
+      das aus anderem Grund als Auslastung (eine volle Spalte, 412, oder ein
+      Fehler des Servers), wird es nur protokolliert, und die Zeile zeigt den
+      alten Stand ohne ein Wort. Zu entscheiden: ob auch das „nur zum Teil
+      gespeichert, ohne den Abschnitt“ sagt. Dabei: Eine volle Spalte (412)
+      liest sich heute als Konflikt („der Stand auf dem Server hat sich
+      inzwischen geändert“). Aus Prüfrunde 2 von #308 (2026-12-16).
+      ↳ Gebaut 2026-12-17 (`update_task` verschiebt den Eimer jetzt
+      `strict`: jeder gescheiterte Umzug steht zum Teil, mit Grund;
+      `reconcile_parent` gibt den ersten Fehler zurück, wenn danach eine
+      andere Eltern-Aufgabe gilt als gewünscht, eine alte zweite hinter der
+      richtigen bleibt im Protokoll. Eine volle Spalte ist am Vikunja-Code
+      10004 erkannt (`VikunjaError::BucketFull`) und heißt
+      `WriteRefusal::SectionFull` („der Abschnitt ist voll, der Anbieter
+      lässt dort keine weitere Aufgabe zu“), nicht mehr Konflikt. Tests in
+      `tasks.rs`, `api.rs`, `write_refusal.rs`, `writeOutcome.json`,
+      `eventWriteError.test.ts`, `movedOriginals.test.ts`,
+      `TaskDialog.writeError.test.tsx`; DESIGN, Vikunja-Entwicklerseite,
+      Hilfe „Eine Änderung wurde nur zum Teil gespeichert“ und Tutorial
+      Abschnitte.)
 - [x] **Verschieben, das an einer Unteraufgabe wegen Auslastung abbricht,
       sagt die Auslastung zweimal.** Hielt der Anbieter auch das Original
       fest, sagt der Satz „weil der Anbieter gerade ausgelastet ist“ zweimal,

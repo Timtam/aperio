@@ -334,11 +334,17 @@ fn to_core_error(err: VikunjaError) -> CoreError {
             tracing::debug!(step, %cause, "vikunja saved the change in part");
             to_core_error(*cause).after_landed(step)
         }
+        // A full kanban column, told apart by Vikunja's code before the
+        // status: nothing was written, and it is no conflict.
+        BucketFull(m) => {
+            tracing::debug!(%m, "vikunja bucket is full");
+            CoreError::Forbidden(cal_core::WriteRefusal::SectionFull.message("vikunja-10004"))
+        }
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
             404 => CoreError::NotFound(message),
             // 412 is v1's validation/precondition status; api v2 reports
-            // the same failures as 422.
+            // the same failures as 422. A full bucket is `BucketFull` above.
             409 | 412 | 422 => CoreError::Conflict(message),
             _ => CoreError::Protocol(format!("Vikunja HTTP {status}: {message}")),
         },

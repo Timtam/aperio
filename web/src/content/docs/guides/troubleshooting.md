@@ -558,10 +558,17 @@ both: why it was turned away, and that it is unclear whether that task took the
 new status. The same goes for the day-start review's buttons that change all
 tasks at once, and for their undo.
 
+In Vikunja a column can have a task limit. When the section is full, an edit
+keeps the rest, and Aperio says the save stopped while updating the task's
+section because it is full; the task stays in its old section. When you create
+a task in a full section, nothing changes, and Aperio says so.
+
 What you can do: open the item again, check what got through and add what is
 missing; if the provider was busy, wait a moment first. If the provider turned
 the step away, say because you lack a right there, saving again will not help;
-sort that out with the provider first.
+sort that out with the provider first. If a section is full, first move
+another task out of it or raise the column's limit in Vikunja, then file the
+task again.
 
 ## After a move, the original is still there
 

@@ -606,10 +606,19 @@ verloren, nennt die Meldung beides: warum er ablehnte, und dass offen ist, ob
 jene Aufgabe den neuen Status bekam. Dasselbe gilt für die Knöpfe des
 Tagesstarts, die alle Aufgaben auf einmal ändern, und für ihr Rückgängig.
 
+In Vikunja kann eine Spalte eine Höchstzahl an Aufgaben haben. Ist der
+Abschnitt voll, steht beim Bearbeiten der Rest, und Aperio sagt, dass das
+Speichern bei der Zuordnung zum Abschnitt abbrach, weil er voll ist; die
+Aufgabe bleibt in ihrem alten Abschnitt. Legst du eine Aufgabe in einem
+vollen Abschnitt an, ändert sich nichts, und Aperio sagt das.
+
 Was du tun kannst: Öffne das Element noch einmal, prüfe, was angekommen ist,
 und ergänze, was fehlt; war der Anbieter ausgelastet, warte damit einen
 Moment. Hat der Anbieter den Schritt abgelehnt, etwa weil dir dort ein Recht
-fehlt, hilft erneutes Speichern nicht; kläre das zuerst beim Anbieter.
+fehlt, hilft erneutes Speichern nicht; kläre das zuerst beim Anbieter. Ist ein
+Abschnitt voll, verschiebe zuerst eine andere Aufgabe aus ihm heraus oder
+erhöhe in Vikunja die Höchstzahl der Spalte, und ordne die Aufgabe dann
+erneut zu.
 
 ## Nach dem Verschieben steht das Original noch da
 

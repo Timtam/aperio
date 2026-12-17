@@ -129,7 +129,8 @@ your day or week, and work through them.
 > to pull it out entirely. This works for local lists, for Todoist, and
 > for Vikunja (0.24+); picking **No section** on Vikunja files the task
 > into the default bucket, since Vikunja keeps every kanban task in a
-> bucket.
+> bucket. When a Vikunja column has a task limit and is full, Vikunja takes
+> no more tasks there; Aperio says so, and the task stays where it was.
 
 > **Where sections show:** In the **task view**, the list and section appear
 > as their **own, focusable rows** in the tree (Backlog → list → section) —

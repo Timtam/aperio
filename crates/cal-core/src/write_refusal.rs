@@ -116,6 +116,11 @@ pub enum WriteRefusal {
     /// city, and a machine token for the log after a space: `no-windows-zone`,
     /// `other-clock`, `not-on-server`.
     SeriesZoneNotStorable,
+    /// The section (a kanban column) already holds as many tasks as the
+    /// provider allows there, so the task was not filed in it; this request
+    /// wrote nothing. The detail is a word for the log, `<provider>-<code>`
+    /// (Vikunja's bucket limit, `vikunja-10004`).
+    SectionFull,
 }
 
 /// What a provider answered when it turned a request away for throttling, as
@@ -230,6 +235,7 @@ impl WriteRefusal {
             Self::ProviderBusy => "provider-busy",
             Self::UidTaken => "uid-taken",
             Self::SeriesZoneNotStorable => "series-zone-not-storable",
+            Self::SectionFull => "section-full",
         }
     }
 
@@ -292,6 +298,7 @@ impl WriteRefusal {
             Self::ProviderBusy,
             Self::UidTaken,
             Self::SeriesZoneNotStorable,
+            Self::SectionFull,
         ] {
             let token = refusal.token();
             let rest = match message.strip_prefix(token) {
@@ -416,6 +423,7 @@ mod tests {
             WriteRefusal::ProviderBusy,
             WriteRefusal::UidTaken,
             WriteRefusal::SeriesZoneNotStorable,
+            WriteRefusal::SectionFull,
         ] {
             let msg = refusal.message("detail");
             assert_eq!(

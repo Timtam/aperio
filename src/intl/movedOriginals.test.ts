@@ -140,6 +140,18 @@ describe('leftOutSentence', () => {
     );
   });
 
+  it('says a section that is full as full, never as a changed server state', () => {
+    const full: LeftOut = {
+      part: 'section',
+      cause: { code: 'forbidden', message: 'section-full: vikunja-10004' },
+    };
+    const said = leftOutSentence([{ title: 'Einkaufen', left_out: [full] }], de);
+    expect(said).toBe(
+      '„Einkaufen“ wurde verschoben, aber ohne den Abschnitt. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Setze das im Editor erneut.',
+    );
+    expect(said).not.toContain('Stand auf dem Server');
+  });
+
   it('says a part filed elsewhere without an error without a reason', () => {
     const said = leftOutSentence([{ title: 'Einkaufen', left_out: [{ part: 'section' }] }], de);
     expect(said).toBe(

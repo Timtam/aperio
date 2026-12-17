@@ -1515,7 +1515,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `reply-only-invitation:`, `server-refused:`, `identity-unknown:`,
     `occurrence-not-writable:`, `unsafe-to-write:`, `access-not-granted:`,
     `day-zone-unreadable:`, `copy-unreadable:`, `exceptions-would-be-lost:`,
-    `deletions-not-kept:`, `provider-busy:`), und beide Oberflächen sagen daraus einen Satz in
+    `deletions-not-kept:`, `provider-busy:`, `uid-taken:`,
+    `series-zone-not-storable:`, `section-full:`), und beide Oberflächen sagen daraus einen Satz in
     der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
     Schreiben über `writeErrorMessage`). `access-not-granted` kommt vom
     Gerätekonto ohne vollen Zugriff (`cal_core::Error::AccessNotGranted`) und
@@ -1792,7 +1793,7 @@ Ein Abschnitt ist sein Leben lang lokal **oder** extern (das Konto seiner Liste 
 
 - **Lokal:** direkt (`section_id`-Spalte).
 - **Todoist:** über die Sync-API (`item_move` — REST v2 ignoriert Abschnittswechsel im Update; nur bei tatsächlicher Änderung gefeuert, sonst keine Umsortierung).
-- **Vikunja (≥0.24):** Buckets hängen an einer per-Projekt-Kanban-*View*, nicht mehr am Task. **Lesen:** `?expand=buckets` liefert die per-View-Bucket-Mitgliedschaft, die wir auf die Kanban-View des Projekts matchen (`bucket_id` am Task ist seit 0.24 leer). **Schreiben:** der dedizierte Endpunkt `POST /projects/{p}/views/{v}/buckets/{bucket}/tasks`; vorher wird der aktuelle Bucket gelesen und **nur bei echter Änderung** verschoben (kein Reordering bei unbeteiligten Edits; kann der aktuelle Bucket nicht gelesen werden, wird gar nicht verschoben). „Kein Abschnitt" → `default_bucket_id` der View (sonst linkester Bucket), da Vikunja-Kanban keinen bucket-losen Zustand kennt. Alles best-effort: ältere Server ohne View-Endpunkte überspringen den Move, ohne den Edit zu verlieren.
+- **Vikunja (≥0.24):** Buckets hängen an einer per-Projekt-Kanban-*View*, nicht mehr am Task. **Lesen:** `?expand=buckets` liefert die per-View-Bucket-Mitgliedschaft, die wir auf die Kanban-View des Projekts matchen (`bucket_id` am Task ist seit 0.24 leer). **Schreiben:** der dedizierte Endpunkt `POST /projects/{p}/views/{v}/buckets/{bucket}/tasks`; vorher wird der aktuelle Bucket gelesen und **nur bei echter Änderung** verschoben (kein Reordering bei unbeteiligten Edits; kann der aktuelle Bucket nicht gelesen werden, wird gar nicht verschoben). „Kein Abschnitt" → `default_bucket_id` der View (sonst linkester Bucket), da Vikunja-Kanban keinen bucket-losen Zustand kennt. Still übersprungen wird der Move nur, wo der Kern den Bucket nicht bestimmen kann: ältere Server ohne View-Endpunkte oder ein unlesbarer aktueller Bucket. Scheitert der Move selbst, steht der Edit beim Bearbeiten zum Teil, mit Grund (siehe „Jeder spätere Fehler zählt als „zum Teil gespeichert““); eine volle Spalte (Vikunja-Code 10004) heißt `section-full`. Nur ein gewöhnliches Anlegen legt einen gescheiterten Move weiter bloß ins Protokoll.
 
 ### 8.3 Anwendung & Barrierefreiheit
 
@@ -2433,11 +2434,32 @@ Ohne Rückfrage festgelegt:
   Unteraufgabe, sagt er zuerst den Satz zum Verschieben (`makeDrafts`
   bekommt ihn mit); am Handy auch, wenn nach dem Speichern ein späterer
   Schritt scheitert.
-- Nicht geändert: Vikunjas Abschnitt und übergeordnete Aufgabe beim
-  Bearbeiten bleiben nach bestem Können und scheitern bei anderer Ursache
-  als Auslastung stumm (nur protokolliert, die Zeile zeigt den echten
-  Stand). Das ist kein Fehler, der zurückkommt, sondern keiner; offen in
-  TODO B14.
+- Vikunjas Abschnitt und übergeordnete Aufgabe beim Bearbeiten
+  (2026-12-17, TODO B14): Scheitert der Umzug in den Abschnitt, aus welchem
+  Grund auch immer, steht das Speichern zum Teil (`after_landed(section)`),
+  wie bei den Personen; vorher sagte der Editor „gespeichert“, und die
+  Aufgabe blieb im alten Abschnitt. Die übergeordnete Aufgabe ebenso, aber
+  nur, wenn danach eine andere gilt als die gewünschte
+  (`after_landed(parent)`); eine alte zweite Eltern-Beziehung hinter der
+  gewünschten, die sich nicht lösen lässt, bleibt im Protokoll, denn die
+  Zeile zeigt das Richtige. Still bleiben Lesungen, die nichts entscheiden
+  können: keine Kanban-Ansicht, ein unlesbarer aktueller Eimer, unlesbare
+  Eltern. Nach einem gescheiterten Abschnitt läuft der Eltern-Schritt nicht
+  mehr („was nach dem Schritt kam, fehlt auch“).
+- Eine volle Spalte ist eine eigene Ablehnung: `section-full`
+  (`WriteRefusal::SectionFull`), am Vikunja-Code 10004
+  (`ErrCodeBucketLimitExceeded`, HTTP 412) erkannt, nicht am Status, und als
+  `forbidden` getragen. Vorher hieß sie „der Stand auf dem Server hat sich
+  inzwischen geändert“. Beim Bearbeiten: „… Sie brach bei der Zuordnung zum
+  Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine
+  weitere Aufgabe zu.“; beim ersten Schreiben (Anlegen in einen vollen
+  Standard-Eimer) „… Es wurde nichts geändert.“ Ohne Rückfrage festgelegt:
+  eine Marke im Kern statt eines Vikunja-Worts (keine Adapter-Details im
+  Kern), und der allgemeine Satz statt eines eigenen für das Ziehen auf einen
+  vollen Abschnitt, wie seit #309 bei Auslastung. Ein gewöhnliches Anlegen
+  (Schnell-Hinzufügen, Kopieren, Unteraufgabe) bleibt beim Abschnitt und den
+  Eltern nach bestem Können; jeder andere 412/422 heißt weiter Konflikt
+  (beides offen in TODO B14).
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 
