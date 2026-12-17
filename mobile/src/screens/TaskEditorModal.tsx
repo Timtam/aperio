@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   eventWriteFailureReason,
+  partlySavedCauseReason,
   eventWriteLeftover,
   familyNotAllSentence,
   joinNames,
@@ -1038,7 +1039,10 @@ export default function TaskEditorModal({
     // open children. One that fails leaves the editor on the parent, as its
     // edit, with the drafts not yet made (273); a subtask that stands without
     // a step of its own is made. `true` when all were made.
-    const makeDrafts = async (parent: Task): Promise<boolean> => {
+    // `said`: what a list change that came before says first, as on the
+    // desktop.
+    const makeDrafts = async (parent: Task, said: string | null = null): Promise<boolean> => {
+      const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
       const draftStatus =
         parent.status === 'completed' || parent.status === 'cancelled'
           ? parent.status
@@ -1077,15 +1081,18 @@ export default function TaskEditorModal({
           const draft =
             partly != null ? t('actions.quotedTitle', { title: partly }) : '';
           const reason = eventWriteFailureReason(err, t);
+          const partlyWhy = partlySavedCauseReason(err, t);
           if (left.length === 0) {
             showNotice(
-              mayStand
-                ? t('dialogs.task.subtasks.draftMayStand', {
-                    title: parent.title,
-                    draft,
-                    reason,
-                  })
-                : writeErrorMessage(err, t),
+              first(
+                mayStand
+                  ? t('dialogs.task.subtasks.draftMayStand', {
+                      title: parent.title,
+                      draft,
+                      reason,
+                    })
+                  : writeErrorMessage(err, t),
+              ),
             );
             return false;
           }
@@ -1109,12 +1116,21 @@ export default function TaskEditorModal({
                 titles,
               })
             : partly != null
-              ? t('dialogs.task.subtasks.draftPartlyThenRest', {
-                  title: parent.title,
-                  draft,
-                  count: left.length,
-                  titles,
-                })
+              ? // A draft made in part says why, as on the desktop.
+                partlyWhy
+                ? t('dialogs.task.subtasks.draftPartlyWhyThenRest', {
+                    title: parent.title,
+                    draft,
+                    reason: partlyWhy,
+                    count: left.length,
+                    titles,
+                  })
+                : t('dialogs.task.subtasks.draftPartlyThenRest', {
+                    title: parent.title,
+                    draft,
+                    count: left.length,
+                    titles,
+                  })
               : withLaterForBusy(
                   t('dialogs.task.subtasks.draftsFailed', {
                     title: parent.title,
@@ -1125,8 +1141,8 @@ export default function TaskEditorModal({
                   err,
                   t,
                 );
-          setError(message);
-          AccessibilityInfo.announceForAccessibility(message);
+          setError(first(message));
+          AccessibilityInfo.announceForAccessibility(first(message));
           return false;
         }
         left.shift();
@@ -1362,9 +1378,6 @@ export default function TaskEditorModal({
             ),
           );
         }
-        // A task this editor created whose subtasks did not all follow: the
-        // drafts left are made under it now.
-        if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
         const kept = listChanged
           ? movedSentence(
               movedRows,
@@ -1372,6 +1385,10 @@ export default function TaskEditorModal({
               t,
             )
           : null;
+        // A task this editor created whose subtasks did not all follow: the
+        // drafts left are made under it now, and a draft that fails says the
+        // move's sentence first.
+        if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept))) return;
         if (kept != null) {
           showNotice(kept);
           return;
@@ -1414,12 +1431,14 @@ export default function TaskEditorModal({
         );
         return;
       }
-      // A step after the create failed — recomputing its parent, say: the
-      // task stands, and so do its drafts. Said in place of the form, which
-      // only closes, so the create is not offered again.
+      // A step after the create failed that came back as no leftover — the
+      // later steps all go through `writeAfterLanded`, so this is a safety
+      // net: the task stands, and so do its drafts. Said in place of the
+      // form, which only closes, so the create is not offered again, with
+      // what a list change before it needs said.
       if (made != null) {
         showNotice(
-          `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${writeErrorMessage(err, t)}`,
+          `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${failure}`,
         );
         return;
       }

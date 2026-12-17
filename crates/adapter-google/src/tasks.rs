@@ -165,7 +165,7 @@ pub async fn update_task(state: &ApiState, task: &Task) -> GoogleResult<Task> {
     // in part (decision 277), never "nothing changed".
     let moved: TaskEntry = post_absolute(state, &move_url, &serde_json::json!({}))
         .await
-        .map_err(|err| err.after_landed("move"))?;
+        .map_err(|err| err.after_landed(cal_core::PARENT_STEP))?;
     Ok(map_task(moved, &task.list_id))
 }
 
@@ -926,7 +926,7 @@ mod tests {
                 .unwrap_err();
             match err {
                 GoogleError::PartlySaved {
-                    step: "move",
+                    step: "parent",
                     cause,
                 } => match (status, *cause) {
                     (429, GoogleError::Busy { .. })

@@ -298,13 +298,18 @@ mod tests {
             message: "reset".into(),
         }
         .after_landed("event");
-        assert_eq!((lost.code, lost.message.as_str()), ("network", "reset"));
+        assert_eq!(
+            (lost.code, lost.message.as_str()),
+            ("network", "partly-saved: event network: reset")
+        );
         let gone = super::CommandError {
             code: "not_found",
             message: "gone".into(),
         }
         .after_landed("event");
-        assert_eq!(gone.code, "network");
-        assert!(gone.message.starts_with("event: "), "{}", gone.message);
+        assert_eq!(
+            (gone.code, gone.message.as_str()),
+            ("network", "partly-saved: event not_found: gone")
+        );
     }
 }

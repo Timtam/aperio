@@ -232,10 +232,10 @@ describe('partlyImportedSentence', () => {
       t,
     );
     expect(sentence).toBe(
-      `1 von 3 Terminen in „Arbeit“ importiert. Nicht importiert: „Jour fixe“ (${t(
+      `1 von 3 Terminen in „Arbeit“ importiert. Nicht importiert: „Jour fixe“ – ${t(
         'dialogs.event.writeError.reason.uidTaken',
         { detail: 'jf-1@example.org' },
-      )}) und „Budget“ (${t('dialogs.event.writeError.reason.changedOnServer')}).`,
+      )} und „Budget“ – ${t('dialogs.event.writeError.reason.changedOnServer')}.`,
     );
     expect(partlyImportedSentence([{ title: 'A', err: taken }], 0, 1, 'Arbeit', t)).toMatch(
       /^0 von 1 Termin in „Arbeit“ importiert\./,
@@ -246,9 +246,9 @@ describe('partlyImportedSentence', () => {
     // Review round 15 of #128: the list embedded the busy reason alone.
     const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
     expect(partlyImportedSentence([{ title: 'Budget', err: busy }], 1, 2, 'Arbeit', t)).toBe(
-      `1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „Budget“ (${t(
+      `1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „Budget“ – ${t(
         'dialogs.event.writeError.reason.providerBusy',
-      )}). ${t('common.tryAgainLater')}`,
+      )}. ${t('common.tryAgainLater')}`,
     );
   });
 
@@ -261,7 +261,7 @@ describe('partlyImportedSentence', () => {
     ]);
     expect(sentence).toBe(
       `1 von 2 Terminen ganz in „Arbeit“ importiert. Vielleicht nicht ganz angekommen, prüfe ` +
-        `ihn im Kalender: „Jour fixe“ (${t('dialogs.event.writeError.reason.partlySaved')}).`,
+        `ihn im Kalender: „Jour fixe“ – ${t('dialogs.event.writeError.reason.partlySaved')}.`,
     );
     // Two: the plural (review round 16 of #128).
     expect(
@@ -581,7 +581,7 @@ describe('zones the calendar cannot take (K3)', () => {
     }
     expect(thrown).toBeInstanceOf(IntoCalendarRefusedError);
     expect(partlyImportedSentence([{ title: 'New York', err: thrown }], 1, 2, 'Arbeit', t)).toBe(
-      '1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „New York“ (Zeitzone New York kann dieser Kalender nicht speichern).',
+      '1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „New York“ – Zeitzone New York kann dieser Kalender nicht speichern.',
     );
   });
 });

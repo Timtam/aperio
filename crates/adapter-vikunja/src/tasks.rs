@@ -656,9 +656,13 @@ pub async fn create_task(
     if !task.assignees.is_empty() {
         match set_assignees(client, new_id, &task.assignees).await {
             Ok(()) => mapped.assignees = task.assignees.clone(),
-            Err(err) => {
-                left_out_or_fail(&mut mapped, &task, TaskPart::Assignees, "assignees", err)?
-            }
+            Err(err) => left_out_or_fail(
+                &mut mapped,
+                &task,
+                TaskPart::Assignees,
+                cal_core::ASSIGNEES_STEP,
+                err,
+            )?,
         }
     }
     // Honour the requested section. A fresh task lands in the view's default
@@ -686,7 +690,13 @@ pub async fn create_task(
                 // `map_task` already resolved rather than claim the requested
                 // section.
                 Ok(None) => {}
-                Err(err) => left_out_or_fail(&mut mapped, &task, TaskPart::Section, "move", err)?,
+                Err(err) => left_out_or_fail(
+                    &mut mapped,
+                    &task,
+                    TaskPart::Section,
+                    cal_core::SECTION_STEP,
+                    err,
+                )?,
             }
             // Filed elsewhere without an error to say — the bucket could not
             // be read, or Vikunja kept the default: a move's copy names it.
@@ -731,16 +741,26 @@ pub async fn create_task(
                 // A move's copy names any failed link: its subtask would
                 // otherwise arrive flat without a word.
                 Err(err) if crate::busy_detail(&err).is_some() || task.keep_what_landed => {
-                    left_out_or_fail(&mut mapped, &task, TaskPart::Parent, "parent", err)?
+                    left_out_or_fail(
+                        &mut mapped,
+                        &task,
+                        TaskPart::Parent,
+                        cal_core::PARENT_STEP,
+                        err,
+                    )?
                 }
                 Err(err) => tracing::warn!(
                     error = %err,
                     "Vikunja adapter could not link the new subtask to its parent",
                 ),
             },
-            Err(err) if task.keep_what_landed => {
-                left_out_or_fail(&mut mapped, &task, TaskPart::Parent, "parent", err)?
-            }
+            Err(err) if task.keep_what_landed => left_out_or_fail(
+                &mut mapped,
+                &task,
+                TaskPart::Parent,
+                cal_core::PARENT_STEP,
+                err,
+            )?,
             Err(err) => tracing::warn!(
                 error = %err,
                 "Vikunja adapter could not link the new subtask to its parent",
@@ -785,7 +805,7 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
     // part (decision 277).
     set_assignees(client, task_id, &task.assignees)
         .await
-        .map_err(|err| err.after_landed("assignees"))?;
+        .map_err(|err| err.after_landed(cal_core::ASSIGNEES_STEP))?;
     // Apply a section (kanban bucket) change via the dedicated per-view
     // endpoint — the task body's `bucket_id` is ignored on ≥0.24. This is
     // a best-effort follow-up (like assignees) that never fails the edit.
@@ -802,7 +822,7 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
     } else {
         move_task_bucket(client, task, task_id, false)
             .await
-            .map_err(|err| err.after_landed("move"))?
+            .map_err(|err| err.after_landed(cal_core::SECTION_STEP))?
     };
     let mut mapped = map_task(entry, &task.list_id);
     mapped.assignees = task.assignees.clone();
@@ -822,7 +842,7 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
     // value is the parent actually in effect afterwards.
     mapped.parent_id = reconcile_parent(client, task_id, task.parent_id.as_deref())
         .await
-        .map_err(|err| err.after_landed("parent"))?;
+        .map_err(|err| err.after_landed(cal_core::PARENT_STEP))?;
     Ok(mapped)
 }
 
@@ -4331,6 +4351,47 @@ mod tests {
             .unwrap_err();
         let core = crate::to_core_error_for_tests(err);
         assert!(core.is_partly_saved(), "{core:?}");
+    }
+
+    /// The task was created; Vikunja turned its people away for another
+    /// reason than a busy server. It stands in part all the same, with that
+    /// cause behind the step, so the surface says why and closes the editor
+    /// (Toni, 2026-12-16).
+    #[tokio::test]
+    async fn refused_assignees_after_a_create_are_partly_saved_with_their_cause() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("PUT", "/api/v1/projects/5/tasks")
+            .with_status(200)
+            .with_body(r#"{"id":99,"title":"Play","project_id":5}"#)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/api/v1/tasks/99/assignees/bulk")
+            .with_status(403)
+            .with_body(r#"{"message":"forbidden"}"#)
+            .create_async()
+            .await;
+        let mut new = new_task_min("Play");
+        new.assignees = vec![cal_core::TaskUser {
+            id: "3".into(),
+            name: "bob".into(),
+            email: None,
+        }];
+        let err = create_task(&fixture_client(&server.url()), "5", new)
+            .await
+            .unwrap_err();
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_partly_saved(), "{core:?}");
+        assert!(!core.never_landed(), "{core:?}");
+        let (_, detail) = cal_core::WriteLeftover::parse(core.message()).unwrap();
+        assert_eq!(
+            cal_core::partly_saved_step(detail),
+            cal_core::ASSIGNEES_STEP
+        );
+        assert!(detail.starts_with("assignees auth: "), "{detail}");
+        // The people went out with the fields, the status too.
+        assert!(core.status_landed(), "{core:?}");
     }
 
     /// The fields landed; the bucket move met a busy server: partly saved.

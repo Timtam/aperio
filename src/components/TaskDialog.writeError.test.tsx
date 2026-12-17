@@ -208,6 +208,25 @@ describe('TaskDialog → a save that failed', () => {
     expect(screen.getByText('Brot')).toBeTruthy();
   });
 
+  it('names a draft that stands in part for another cause with that cause, never as busy (#309)', async () => {
+    // Todoist: the draft is made, its close is turned away for another
+    // reason than a busy server. It stands in part all the same.
+    answers.create_task = [
+      () => Promise.resolve(created('t-1', 'Einkaufen')),
+      () => Promise.reject({ code: 'network', message: 'partly-saved: status auth: HTTP 403' }),
+    ];
+    await openNew(vi.fn());
+    addDraft('Milch');
+    addDraft('Brot');
+    create();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(
+      '„Einkaufen“ wurde angelegt, die Unteraufgabe „Milch“ aber nur zum Teil, denn der Anbieter hat den Zugang abgelehnt (HTTP 403). Prüfe die Unteraufgabe. Die Unteraufgabe „Brot“ wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.',
+    );
+    expect(alert.textContent).not.toMatch(/ausgelastet/);
+    expect(screen.getByText('Brot')).toBeTruthy();
+  });
+
   it('names a draft whose answer was lost as one that may stand, and offers only the rest', async () => {
     // Review round 17 of #128: said "was not created" and offered again, it
     // was made twice.
@@ -221,7 +240,8 @@ describe('TaskDialog → a save that failed', () => {
     create();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(
-      '„Einkaufen“ wurde angelegt. Die Unteraufgabe „Milch“ wurde vielleicht auch angelegt; prüfe sie (',
+      '„Einkaufen“ wurde angelegt. Ob auch die Unteraufgabe „Milch“ angelegt wurde, ist unklar, denn die ' +
+        'Verbindung zum Anbieter ist gescheitert (timed out). Prüfe die Unteraufgabe.',
     );
     expect(alert.textContent).toContain(
       'Die Unteraufgabe „Brot“ wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.',
@@ -238,8 +258,8 @@ describe('TaskDialog → a save that failed', () => {
     await openNew(vi.fn());
     addDraft('Milch');
     create();
-    const note = await screen.findByText(/wurde vielleicht auch angelegt/);
-    expect(note.textContent).toContain('„Einkaufen“ wurde angelegt. Die Unteraufgabe „Milch“');
+    const note = await screen.findByText(/angelegt wurde, ist unklar/);
+    expect(note.textContent).toContain('„Einkaufen“ wurde angelegt. Ob auch die Unteraufgabe „Milch“');
     expect(screen.queryByRole('button', { name: 'Anlegen' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
     expect(createCalls()).toHaveLength(2);
@@ -395,6 +415,48 @@ describe('TaskDialog: a list change and a status change in one save', () => {
     const cascaded = updates.filter((u) => u.status === 'completed' && u.id !== 't-1');
     expect(cascaded.map((u) => u.id).sort()).toEqual(['t-2', 't-3']);
     expect(cascaded.every((u) => u.list_id === 'L3')).toBe(true);
+  });
+});
+
+describe('TaskDialog: a created task moved before its drafts are made', () => {
+  it("says the move's sentence first when a draft then fails (#309)", async () => {
+    // The drafts left are made under the moved task; one that fails says
+    // what the move left behind before its own sentence.
+    const OTHER: TaskList = { ...LIST, id: 'L3', name: 'Garten' } as unknown as TaskList;
+    STORE.taskLists = [LIST, OTHER];
+    STORE.selectedTaskListIds = new Set(['L1', 'L3']);
+    answers.create_task = [
+      () => Promise.resolve(created('t-1', 'Einkaufen')),
+      () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
+    ];
+    // The copy stands in the new list, the original stayed in the old one.
+    answers.update_task = [
+      (args) =>
+        Promise.resolve({
+          ...(args as { task: Task }).task,
+          id: 't-9',
+          original_left_in: 'L1',
+        }),
+    ];
+    await openNew();
+    addDraft('Brot');
+    create();
+    await screen.findByRole('button', { name: 'Speichern' });
+    fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
+      target: { value: 'L3' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(createCalls()).toHaveLength(3));
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert.textContent).toMatch(/Haushalt/));
+    expect(alert.textContent).toBe(
+      '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Lösche es dort selbst; verschiebe es nicht noch einmal. ' +
+        '„Einkaufen“ wurde angelegt, die Unteraufgabe „Brot“ aber nicht: der Anbieter ist gerade ausgelastet. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an. Versuche es später noch einmal.',
+    );
+    // The draft went under the copy, never under the original left behind.
+    expect(
+      createCalls().map((call) => (call[1] as { request: { parent_id: string } }).request.parent_id),
+    ).toEqual([null, 't-1', 't-9']);
   });
 });
 

@@ -101,11 +101,70 @@ impl Error {
     /// 277). Carried as a network error with the token
     /// [`crate::WriteLeftover::PartlySaved`] — a leftover, which every surface
     /// reads as "may have landed", never as a refusal. `step` names the
-    /// request that was turned away: a task's status request is
-    /// [`STATUS_STEP`], which [`Self::status_landed`] reads; any other word
-    /// is for the log. Built through [`Self::after_landed`].
+    /// request that was turned away, one word: a task's status request is
+    /// [`STATUS_STEP`], which [`Self::status_landed`] reads; the surfaces name
+    /// the part a step of [`PARTLY_SAVED_PARTS`] writes, and any other word is
+    /// for the log. Built through [`Self::after_landed`].
     pub fn partly_saved(step: &str) -> Self {
         Self::Network(crate::WriteLeftover::PartlySaved.message(step))
+    }
+
+    /// A save whose `step` failed for another cause than a busy provider
+    /// after an earlier request of it had landed: it stands in part all the
+    /// same (Toni, 2026-12-16), and the cause rides behind the step as its
+    /// code and text — `partly-saved: assignees auth: …` — so a surface says
+    /// why in words. In the text, because iOS loses an error's code on its
+    /// way to JavaScript. Built through [`Self::after_landed`].
+    pub fn partly_saved_because(step: &str, cause: &Self) -> Self {
+        Self::Network(crate::WriteLeftover::PartlySaved.message(&format!(
+            "{step} {}: {}",
+            cause.code(),
+            cause.message()
+        )))
+    }
+
+    /// This error as one line, `code: text`, for a place that carries an
+    /// error across the plugin boundary as text — a moved event's failed read
+    /// back ([`crate::MovedEvent::read_error`]) — so the host can rebuild it
+    /// ([`Self::from_coded_text`]).
+    pub fn coded_text(&self) -> String {
+        format!("{}: {}", self.code(), self.message())
+    }
+
+    /// The error [`Self::coded_text`] wrote. A text without a known code is
+    /// kept whole as an internal error: never a busy provider.
+    pub fn from_coded_text(text: &str) -> Self {
+        let text = text.trim();
+        let Some((code, message)) = text.split_once(':') else {
+            return Self::Internal(text.to_string());
+        };
+        let message = message.trim().to_string();
+        match code.trim() {
+            "auth" => Self::Authentication(message),
+            "forbidden" => Self::Forbidden(message),
+            "not_found" => Self::NotFound(message),
+            "conflict" => Self::Conflict(message),
+            "network" => Self::Network(message),
+            "protocol" => Self::Protocol(message),
+            "invalid_input" => Self::InvalidInput(message),
+            "unsupported" => Self::Unsupported(message),
+            "internal" => Self::Internal(message),
+            _ => Self::Internal(text.to_string()),
+        }
+    }
+
+    /// What a host says when a moved event could not be read back at its new
+    /// place: the move stands, so the save stands in part (decision 277), and
+    /// the read's own error says why, as [`Self::after_landed`] reads it — a
+    /// busy read as busy, any other with its code, so a surface says it in
+    /// words (review rounds 2 and 3 of #309). `read_error` is
+    /// [`crate::MovedEvent::read_error`].
+    pub fn read_back_failed(read_error: Option<&str>) -> Self {
+        let read = match read_error.map(str::trim).filter(|text| !text.is_empty()) {
+            Some(text) => Self::from_coded_text(text),
+            None => Self::Internal("the moved event could not be read back".into()),
+        };
+        read.after_landed(READ_BACK_STEP)
     }
 
     /// Whether a task's save stands in part WITH its status: partly saved
@@ -116,7 +175,8 @@ impl Error {
     pub fn status_landed(&self) -> bool {
         matches!(
             crate::WriteLeftover::parse(self.message()),
-            Some((crate::WriteLeftover::PartlySaved, step)) if step != STATUS_STEP
+            Some((crate::WriteLeftover::PartlySaved, detail))
+                if partly_saved_step(detail) != STATUS_STEP
         )
     }
 
@@ -132,20 +192,24 @@ impl Error {
     /// What this error becomes when it met the `step` of a save after an
     /// earlier request of the same save had landed (decision 277): never an
     /// error a surface reads as "never landed" ([`Self::never_landed`]). A
-    /// busy provider leaves the change [`Self::partly_saved`]; a network error
-    /// that already says it may have landed stays as it is; anything else — a
-    /// refusal above all — becomes a network error that keeps its text behind
-    /// the step, so neither a refusing kind nor a token at its start survives.
-    /// A network error, because it keeps its code on both shells. An adapter
-    /// wraps the later request's error with it before any refusal mapping.
+    /// busy provider leaves the change [`Self::partly_saved`]; any other
+    /// cause — a lost answer, a refusal — leaves it partly saved with that
+    /// cause ([`Self::partly_saved_because`], Toni 2026-12-16), so no surface
+    /// keeps an editor open whose save would write it twice. What already
+    /// says something stands (a leftover) stays as it is. A network error,
+    /// because it keeps its code on both shells. An adapter wraps the later
+    /// request's error with it before any refusal mapping.
     pub fn after_landed(self, step: &str) -> Self {
         if self.is_provider_busy() {
             return Self::partly_saved(step);
         }
-        match self {
-            lost @ Self::Network(_) if !lost.never_landed() => lost,
-            other => Self::Network(format!("{step}: {other}")),
+        if crate::WriteLeftover::parse(self.message()).is_some() {
+            return match self {
+                stands @ Self::Network(_) => stands,
+                other => Self::Network(other.message().to_string()),
+            };
         }
+        Self::partly_saved_because(step, &self)
     }
 
     /// Whether this error says a write certainly changed nothing at the
@@ -236,6 +300,34 @@ pub fn is_auth_shaped(error: &str) -> bool {
 /// ([`Error::status_landed`]).
 pub const STATUS_STEP: &str = "status";
 
+/// The steps a surface names as where a save made in part stopped
+/// (`PARTLY_SAVED_PART_KEYS` in shared/eventWriteError.ts reads the same
+/// words): a task's people, section and parent, and a contact group's
+/// members. Any other step reads as "partly saved" alone — [`STATUS_STEP`]
+/// too, which stands for a request before the status as well while the
+/// status is still due (Todoist's section move; review round 2 of #309).
+pub const PARTLY_SAVED_PARTS: [&str; 4] = [ASSIGNEES_STEP, SECTION_STEP, PARENT_STEP, MEMBERS_STEP];
+
+/// The step that writes a task's people after its fields.
+pub const ASSIGNEES_STEP: &str = "assignees";
+/// The step that files a task under its section after its fields, or takes
+/// it out of one.
+pub const SECTION_STEP: &str = "section";
+/// The step that hangs a task under its parent after its fields, or takes it
+/// from one.
+pub const PARENT_STEP: &str = "parent";
+/// The step a moved event's read back at its new place goes under
+/// ([`Error::read_back_failed`]).
+const READ_BACK_STEP: &str = "read-back";
+/// The step that writes a contact group's members after the group.
+pub const MEMBERS_STEP: &str = "members";
+
+/// The step a partly saved error's detail names: its first word, before the
+/// cause [`Error::partly_saved_because`] puts behind it.
+pub fn partly_saved_step(detail: &str) -> &str {
+    detail.split_whitespace().next().unwrap_or("")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,7 +365,8 @@ mod tests {
 
     /// A request that failed after an earlier one of the same save landed
     /// never reads as "never landed" (decision 277): no refusing kind and no
-    /// refusal token survive, and only a busy provider says "saved in part".
+    /// refusal token survive, and whatever the cause the change stands in
+    /// part, the cause behind the step (Toni, 2026-12-16).
     #[test]
     fn a_request_after_a_landed_one_never_reads_as_never_landed() {
         for busy in [
@@ -290,10 +383,15 @@ mod tests {
         // A token carried as a network error is no lost answer.
         let token = Error::Network("identity-unknown: you".into()).after_landed("move");
         assert!(!token.never_landed(), "{token:?}");
-        assert!(token.message().starts_with("move: "), "{token:?}");
-        // A leftover stays one.
+        assert_eq!(
+            token.message(),
+            "partly-saved: move network: identity-unknown: you"
+        );
+        // A leftover stays one, whatever kind carried it.
         let stands = Error::Network("created-may-stand: time".into()).after_landed("move");
         assert!(matches!(&stands, Error::Network(m) if m == "created-may-stand: time"));
+        let partly = Error::Forbidden("partly-saved: members".into()).after_landed("move");
+        assert!(matches!(&partly, Error::Network(m) if m == "partly-saved: members"));
         for err in [
             Error::Authentication("token refused".into()),
             Error::Forbidden("server-refused: x".into()),
@@ -306,18 +404,77 @@ mod tests {
             Error::Protocol("unreadable".into()),
             Error::Network("timed out".into()),
         ] {
-            let was = err.to_string();
+            let was = format!("{} {}: {}", "move", err.code(), err.message());
             let after = err.after_landed("move");
             assert!(matches!(&after, Error::Network(_)), "{was}: {after:?}");
             assert!(!after.never_landed(), "{was}");
             assert_eq!(WriteRefusal::parse(after.message()), None, "{was}");
-            assert!(!after.is_partly_saved(), "{was}");
-            // The text of what went wrong is kept.
-            assert!(
-                after.to_string().contains(was.split(": ").last().unwrap()),
-                "{was}: {after}"
+            assert!(after.is_partly_saved(), "{was}");
+            // The step, then the code and text of what went wrong.
+            assert_eq!(
+                crate::WriteLeftover::parse(after.message()),
+                Some((crate::WriteLeftover::PartlySaved, was.as_str())),
             );
         }
+    }
+
+    /// A moved event's failed read back says its own cause: busy as busy,
+    /// any other with its code, never the adapter's text alone, never busy
+    /// without a cause (review rounds 2 and 3 of #309).
+    #[test]
+    fn a_failed_read_back_says_its_own_cause() {
+        let busy = Error::provider_busy(BusyDetail::RateLimit).coded_text();
+        assert_eq!(
+            Error::read_back_failed(Some(&busy)).message(),
+            "partly-saved: read-back"
+        );
+        let gone = Error::NotFound("event gone".into()).coded_text();
+        assert_eq!(gone, "not_found: event gone");
+        assert_eq!(
+            Error::read_back_failed(Some(&gone)).message(),
+            "partly-saved: read-back not_found: event gone"
+        );
+        // A text without a code, or none at all, is an internal error.
+        assert_eq!(
+            Error::read_back_failed(Some("HTTP 404: gone")).message(),
+            "partly-saved: read-back internal: HTTP 404: gone"
+        );
+        let unknown = Error::read_back_failed(None);
+        assert!(unknown.is_partly_saved());
+        assert_ne!(unknown.message(), "partly-saved: read-back");
+        // Every code comes back as it went.
+        for err in [
+            Error::Authentication("a".into()),
+            Error::Forbidden("b".into()),
+            Error::NotFound("c".into()),
+            Error::Conflict("d".into()),
+            Error::Network("e: f".into()),
+            Error::Protocol("g".into()),
+            Error::InvalidInput("h".into()),
+            Error::Unsupported("i".into()),
+            Error::Internal("j".into()),
+        ] {
+            let back = Error::from_coded_text(&err.coded_text());
+            assert_eq!((back.code(), back.message()), (err.code(), err.message()));
+        }
+    }
+
+    /// A status lands with the fields whatever the cause of a later step,
+    /// and never when the status step itself failed: the step is the first
+    /// word of the detail.
+    #[test]
+    fn the_step_is_read_before_the_cause() {
+        let busy = Error::provider_busy(BusyDetail::RateLimit);
+        assert!(Error::Authentication("no".into())
+            .after_landed(ASSIGNEES_STEP)
+            .status_landed());
+        assert!(!Error::Authentication("no".into())
+            .after_landed(STATUS_STEP)
+            .status_landed());
+        assert!(!busy.after_landed(STATUS_STEP).status_landed());
+        assert_eq!(partly_saved_step("status auth: no"), STATUS_STEP);
+        assert_eq!(partly_saved_step("members"), MEMBERS_STEP);
+        assert_eq!(partly_saved_step(""), "");
     }
 
     /// The error a host hands a shell as `code` and `message`, as this core
@@ -389,6 +546,25 @@ mod tests {
         assert!(rows
             .iter()
             .any(|row| row["message"] == format!("partly-saved: {STATUS_STEP}")));
+    }
+
+    /// The steps whose part the surfaces name are the core's constants
+    /// (`writeOutcome.json`; `src/state/eventWriteError.test.ts` renders
+    /// each one): a renamed step fails here or there, never in silence.
+    #[test]
+    fn the_shared_rows_name_the_steps_a_surface_names() {
+        let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/writeOutcome.json"
+        )))
+        .unwrap();
+        let parts: Vec<&str> = rows["partly_saved_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|part| part.as_str().unwrap())
+            .collect();
+        assert_eq!(parts, PARTLY_SAVED_PARTS);
     }
 
     /// The rows both surfaces decide "never landed" by (`writeOutcome.json`;

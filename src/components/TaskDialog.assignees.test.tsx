@@ -532,4 +532,42 @@ describe('TaskDialog → moving to another list', () => {
     // Then the failure itself.
     expect(said).toMatch(/nur zum Teil gespeichert|only partly saved/);
   });
+
+  it('closes when a subtask fails for another reason after the task moved, saying why', async () => {
+    // Toni, 2026-12-16: the task moved, then a subtask was turned away for
+    // another reason than a busy provider. The editor used to stay open,
+    // and saving again made a second copy. Now it closes into a sentence
+    // that says what is missing and why, in words.
+    saved.newId = { t1: 'n1' };
+    saved.fails = { t2: { code: 'auth', message: 'Vikunja HTTP 403' } };
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
+    TASKS.rows = [task, child];
+    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+
+    const notice = await screen.findByText(
+      /Sie brach bei den übrigen Unteraufgaben ab|it stopped at the remaining subtasks/,
+    );
+    expect(notice.textContent).toMatch(
+      /Grund: der Anbieter hat den Zugang abgelehnt \(Vikunja HTTP 403\)|Reason: the provider refused access \(Vikunja HTTP 403\)/,
+    );
+    expect(notice.textContent).not.toMatch(/auth:/);
+    // The form is gone: nothing offers to save the move a second time.
+    expect(screen.queryByRole('button', { name: /^speichern$|^save$/i })).toBeNull();
+  });
 });

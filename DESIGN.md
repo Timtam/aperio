@@ -1586,10 +1586,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     langsam.
   - Speichert ein Adapter in mehreren Anfragen und scheitert eine spätere,
     nachdem eine frühere angekommen ist, liest der Kern den Fehler über
-    `Error::after_landed` (277): Ausgelastet wird zum Rest `partly-saved:`
-    (die Änderung steht zum Teil), ein Netzwerkfehler, der angekommen sein
-    kann, bleibt, alles andere wird ein Netzwerkfehler mit dem Schritt
-    davor — nie eine Ablehnung, die „Es wurde nichts geändert“ sagte. Die
+    `Error::after_landed` (277): Die Änderung steht zum Teil
+    (`partly-saved:`), bei Auslastung ohne, bei jeder anderen Ursache mit
+    dieser Ursache hinter dem Schritt (seit 2026-12-16, „Jeder spätere
+    Fehler zählt als zum Teil gespeichert“ unten) — nie eine Ablehnung, die
+    „Es wurde nichts geändert“ sagte. Die
     Oberflächen tun dasselbe für Speichern in mehreren Aufrufen
     (`afterLanded`, `writeAfterLanded`, `writeAll`), an denselben Zeilen von
     `writeOutcome.json` festgemacht. Mehrere Schreibvorgänge einer Aktion
@@ -2258,10 +2259,10 @@ Ohne Rückfrage festgelegt:
 - `LeftOut` trägt den Fehler, wie er kam (`cause`: Code und Text), nie als
   späterer Schritt verpackt: Der Teil nennt den Schritt schon, und ein
   Fehler mit dem Code `forbidden` bleibt so „der Anbieter erlaubt es nicht
-  (…)“ statt eines Netzwerkfehlers. Andere Ursachen lesen sich wie jeder
-  Schreibfehler, auch mit ihrem Code davor: Vikunja und Todoist melden eine
-  Ablehnung (403) als `auth` (offen in TODO B14, „Ein späterer Schritt, der
-  aus anderem Grund scheitert“).
+  (…)“ statt eines Netzwerkfehlers. Jeder andere Code liest sich seit
+  „Jeder spätere Fehler zählt als zum Teil gespeichert“ (unten) in Worten,
+  etwa eine Ablehnung von Vikunja oder Todoist (403, `auth`) als „der
+  Anbieter hat den Zugang abgelehnt (…)“.
 - Die Sätze: „… wurde verschoben, aber ohne …“ (eine Aufgabe) oder
   „Verschoben, aber nicht vollständig: …“ (mehrere), dann „Grund: …“ mit dem
   Grund des ersten Teils, der einen hat. Danach „Setze das im Editor erneut“,
@@ -2279,6 +2280,125 @@ Ohne Rückfrage festgelegt:
   nichts.
 - Eine erledigte Aufgabe, die Todoist nach dem Anlegen nicht schließen
   konnte, kommt offen an; der Satz sagt „ohne den Status „erledigt““.
+
+**Jeder spätere Fehler zählt als „zum Teil gespeichert“ (Toni, 2026-12-16).**
+Scheitert ein späterer Schritt eines Speicherns, nachdem ein früherer
+angekommen ist, steht die Änderung zum Teil, aus welchem Grund auch immer:
+Auslastung, Netz, Rechte, eine Ablehnung. Der Editor schließt mit einem Satz,
+die Daten laden neu, und nichts bietet ein zweites Speichern an. Der Satz
+nennt, wo das Speichern abbrach, wo Aperio den Schritt benennen kann, und den
+Grund in Worten („Die Änderung ist nur zum Teil gespeichert: Sie brach beim
+Speichern der Personen ab. Grund: der Anbieter hat den Zugang abgelehnt
+(Vikunja HTTP 403). Prüfe, was angekommen ist.“). Vorher galt das nur bei Auslastung: Jeder
+andere Grund kam als technischer Fehler („auth: …“), der Editor blieb offen,
+und erneutes Speichern legte das Element doppelt an — nach einem Verschieben
+eine zweite Kopie.
+
+Ohne Rückfrage festgelegt:
+
+- Die Ursache steht im Text hinter dem Schritt, mit ihrem Code:
+  `partly-saved: assignees auth: …` (`Error::partly_saved_because`, in
+  shared/ `afterLanded`). Im Text, weil iOS den Code eines Fehlers auf dem
+  Weg zu JavaScript verliert. Ohne Ursache heißt wie seit 277: ausgelastet.
+  Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
+  `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
+  Ausnahme in shared/ (Prüfrunde 2): Schreibt eine Oberfläche nach dem
+  Speichern ANDERE Elemente mit — die Familie beim Abhaken (`cascade`), die
+  Unteraufgaben nach ihrer Mutter (`subtasks`), mehrere Aufgaben beim
+  Tagesstart (`batch`, `undo`) —, nennt ein `partly-saved` eines dieser
+  Elemente dessen eigenen Schritt (etwa die Personen einer Unteraufgabe).
+  Das läse sich, als sei die ganze Aktion dort stecken geblieben;
+  `afterLanded` und `failureOfWrites` sagen es darum unter dem eigenen
+  Schritt, mit der Ursache, auch wenn sonst nichts sicher ankam
+  (Prüfrunde 3). Beim Abhaken steht der eigene Fehler der Aufgabe vorn und
+  wird mit umbenannt; ob ihr Status ankam (`writeStatusLanded`), lesen beide
+  Wege darum vorher an ihrem eigenen Fehler. Der Kern umhüllt nie das
+  Speichern eines anderen Elements und behält den Schritt.
+  Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
+  Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
+  mehrere Elemente nebeneinander (`failureOfWrites`, über `writeAll` beim
+  Tagesstart, direkt beim Abhaken einer Familie), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
+  an, sagt sich der Fehler selbst, und zwar der erste, der angekommen sein
+  kann (`failureOfWrites`, Prüfrunde 1 von #309): Ein einzelnes Abhaken,
+  dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
+  ausgelasteter erster Fehler neben einem, der angekommen sein kann, heißt
+  wie seit 277 „zum Teil gespeichert … später“, nie „nichts geändert“.
+- Der Schritt ist das erste Wort (`partly_saved_step`); daran liest
+  `status_landed` (Rust) bzw. `writeStatusLanded` (TS), ob der Status mit
+  den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund
+  scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
+  Auslastung.
+- Benannt werden die Schritte `assignees` („Sie brach beim Speichern der
+  Personen ab“), `section` (bei der Zuordnung zum Abschnitt), `parent` (bei
+  der Zuordnung zur übergeordneten Aufgabe) und `members` (beim Speichern
+  der Mitglieder), als Konstanten im Kern (`PARTLY_SAVED_PARTS`, dieselbe
+  Liste in `writeOutcome.json`, gegen beide Seiten geprüft), dazu die
+  Schritte der Oberflächen `subtasks` (bei den übrigen Unteraufgaben) und
+  `section-color` (beim Speichern der Farbe). Ganze Wendungen statt
+  Hauptwörtern, weil „beim Speichern der übergeordneten Aufgabe“ klang, als
+  sei die Mutter gespeichert worden (Prüfrunde 2). „Zuordnung“ statt
+  „Einordnen“, weil derselbe Schritt auch ein Herausnehmen ist (Todoist
+  verschiebt dann in die Wurzel des Projekts) und Vikunja ihn bei jedem
+  Bearbeiten prüft, auch ohne Abschnitt oder Mutter (Prüfrunde 3); im
+  Englischen „while updating the task's section“, ohne zweites „it“. Der
+  Satz sagt, wo es
+  abbrach, nie, dass nur dieser Teil fehle: Was nach dem Schritt kam, fehlt
+  auch (Vikunja schreibt die Personen bei jedem Bearbeiten vor Abschnitt und
+  Eltern; Prüfrunde 1). `status` nennt keinen Teil: Todoist meldet unter
+  ihm auch ein gescheitertes Verschieben in einen Abschnitt, solange der
+  Status noch aussteht, und dann fehlt der Abschnitt mit (Prüfrunde 2).
+  Vikunja und
+  Todoist nennen den Abschnitts-Schritt dafür `section` statt `move`, Google
+  den Eltern-Schritt `parent` statt `move`. Alle anderen Schritte sagen nur
+  „nur zum Teil gespeichert“: `photo` etwa kann beim Entfernen halb
+  gegangen sein, und Exchanges Schritte für Einladungen und Ausnahmen haben
+  kein Wort, das ein Leser versteht.
+- Jeder Code hat einen Grund in Worten, mit dem Text des Anbieters in
+  Klammern (`eventWriteFailureReason`): `auth` „der Anbieter hat den Zugang
+  abgelehnt“, `not_found` „der Anbieter fand es nicht“, `network` „die
+  Verbindung zum Anbieter ist gescheitert“, `protocol` „die Antwort des
+  Anbieters war unerwartet“, `invalid_input` „der Anbieter hat einen Wert
+  nicht angenommen“, `internal` „in Aperio ist ein Fehler aufgetreten“. Das
+  gilt für jedes „Grund: …“, auch in den Sätzen zu Familien, Verschieben und
+  Meetings.
+- Bei Auslastung rät der Satz, den Rest später noch einmal zu versuchen;
+  sonst sagt er nur „Prüfe, was angekommen ist“: Nach einer Ablehnung hilft
+  Wiederholen nicht, und „sie“ hatte kein klares Bezugswort (Prüfrunde 1).
+  Bettet ein Rahmen den Grund ein („… konnte nicht …: Grund“), heißt er „die
+  Änderung ist nur zum Teil gespeichert, denn …“, ohne Klammern in
+  Klammern. Aus demselben Grund setzen die älteren Rahmen, die einen Grund
+  in Klammern einbetteten, ihn jetzt mit „denn“ (eine Unteraufgabe, die
+  vielleicht steht; ein neuer Serienteil oder eine Einzelkopie, die
+  vielleicht doppelt steht; eine alte Serie, die sich nicht kürzen ließ oder
+  deren Kürzen unklar ist, Prüfrunde 3) bzw. mit Gedankenstrich (die Liste nicht
+  importierter Termine): Die Gründe in Worten tragen den Text des Anbieters
+  selbst in Klammern (Prüfrunde 2).
+- Ein Entwurf einer Unteraufgabe, der aus anderem Grund als Auslastung nur
+  zum Teil steht, nennt diesen Grund („… die Unteraufgabe „Milch“ aber nur
+  zum Teil, denn der Anbieter hat den Zugang abgelehnt (…). Prüfe die
+  Unteraufgabe. …“, `draftPartlyWhyThenRest`); nur ein ausgelasteter sagt
+  „ausgelastet“. „Prüfe die Unteraufgabe“ statt „prüfe sie“: Nach dem Grund
+  läge „die Verbindung“ näher (Prüfrunde 2).
+- Ziehen eines Termins in einen anderen Kalender sagt „vielleicht in beiden
+  Kalendern“ (`moveMayStand`) nur bei `created-may-stand`; ein verschobener
+  Termin, dessen Bearbeiten danach nur zum Teil ankam, sagt seinen eigenen
+  Satz (Prüfrunde 1). Ließ sich der verschobene Termin danach nicht zurück
+  lesen, sagt der Fehler den Grund dieses Lesefehlers in Worten, statt
+  immer als Auslastung zu klingen (Prüfrunde 2): Der Adapter legt ihn mit
+  Code ab (`MovedEvent::read_error` als `code: Text`,
+  `Error::coded_text`), der Host baut ihn zurück und reicht ihn durch
+  `after_landed` (`Error::read_back_failed`). Ein ausgelastetes Lesen heißt
+  so wieder „ausgelastet … später“, jedes andere sagt seinen Grund, nie den
+  englischen Text des Adapters (Prüfrunde 3).
+- Scheitert in einem Editor nach einem Verschieben ein Entwurf einer
+  Unteraufgabe, sagt er zuerst den Satz zum Verschieben (`makeDrafts`
+  bekommt ihn mit); am Handy auch, wenn nach dem Speichern ein späterer
+  Schritt scheitert.
+- Nicht geändert: Vikunjas Abschnitt und übergeordnete Aufgabe beim
+  Bearbeiten bleiben nach bestem Können und scheitern bei anderer Ursache
+  als Auslastung stumm (nur protokolliert, die Zeile zeigt den echten
+  Stand). Das ist kein Fehler, der zurückkommt, sondern keiner; offen in
+  TODO B14.
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 

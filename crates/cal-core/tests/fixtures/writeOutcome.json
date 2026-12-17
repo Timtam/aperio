@@ -188,39 +188,39 @@
       "never_landed": true
     }
   ],
-  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; a network error that may have landed stays; anything else becomes a network error with the step and the error's text in front.",
+  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; what already says something stands stays, as a network error; any other cause leaves it partly saved too, with the step, then the cause's code and text (Toni, 2026-12-16). The rows use a core step: a surface that wraps OTHER items' writes (`cascade`, `subtasks`) says another item's leftover under its own step (review round 2 of #309).",
   "after_landed": [
     {
       "code": "forbidden",
       "message": "provider-busy: http-429",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "partly-saved: subtasks"
+        "message": "partly-saved: parent"
       }
     },
     {
       "code": "network",
       "message": "provider-busy: http-429",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "partly-saved: subtasks"
+        "message": "partly-saved: parent"
       }
     },
     {
       "code": "network",
       "message": "connection reset",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "connection reset"
+        "message": "partly-saved: parent network: connection reset"
       }
     },
     {
       "code": "network",
       "message": "partly-saved: members",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
         "message": "partly-saved: members"
@@ -229,7 +229,7 @@
     {
       "code": "network",
       "message": "created-may-stand: time",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
         "message": "created-may-stand: time"
@@ -237,92 +237,101 @@
     },
     {
       "code": "forbidden",
-      "message": "server-refused: HTTP 400: bad",
-      "step": "subtasks",
+      "message": "partly-saved: members",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: access denied: server-refused: HTTP 400: bad"
+        "message": "partly-saved: members"
+      }
+    },
+    {
+      "code": "forbidden",
+      "message": "server-refused: HTTP 400: bad",
+      "step": "parent",
+      "after": {
+        "code": "network",
+        "message": "partly-saved: parent forbidden: server-refused: HTTP 400: bad"
       }
     },
     {
       "code": "network",
       "message": "identity-unknown: you",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: network error: identity-unknown: you"
+        "message": "partly-saved: parent network: identity-unknown: you"
       }
     },
     {
       "code": "forbidden",
       "message": "no access",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: access denied: no access"
+        "message": "partly-saved: parent forbidden: no access"
       }
     },
     {
       "code": "auth",
       "message": "token refused",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: authentication failed: token refused"
+        "message": "partly-saved: parent auth: token refused"
       }
     },
     {
       "code": "not_found",
       "message": "gone",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: resource not found: gone"
+        "message": "partly-saved: parent not_found: gone"
       }
     },
     {
       "code": "conflict",
       "message": "etag",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: conflict (ETag / precondition failed): etag"
+        "message": "partly-saved: parent conflict: etag"
       }
     },
     {
       "code": "protocol",
       "message": "unreadable answer",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: protocol error: unreadable answer"
+        "message": "partly-saved: parent protocol: unreadable answer"
       }
     },
     {
       "code": "internal",
       "message": "oops",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: internal error: oops"
+        "message": "partly-saved: parent internal: oops"
       }
     },
     {
       "code": "invalid_input",
       "message": "bad",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: invalid input: bad"
+        "message": "partly-saved: parent invalid_input: bad"
       }
     },
     {
       "code": "unsupported",
       "message": "no",
-      "step": "subtasks",
+      "step": "parent",
       "after": {
         "code": "network",
-        "message": "subtasks: operation not supported by adapter: no"
+        "message": "partly-saved: parent unsupported: no"
       }
     }
   ],
@@ -331,6 +340,11 @@
     {
       "code": "network",
       "message": "partly-saved: assignees",
+      "status_landed": true
+    },
+    {
+      "code": "network",
+      "message": "partly-saved: assignees auth: token refused",
       "status_landed": true
     },
     {
@@ -349,6 +363,11 @@
       "status_landed": false
     },
     {
+      "code": "network",
+      "message": "partly-saved: status auth: token refused",
+      "status_landed": false
+    },
+    {
       "code": "forbidden",
       "message": "provider-busy: http-429",
       "status_landed": false
@@ -363,5 +382,12 @@
       "message": "created-may-stand: time",
       "status_landed": false
     }
+  ],
+  "_doc_partly_saved_parts": "The steps whose part a surface names when a save stopped at them (cal_core::PARTLY_SAVED_PARTS, shared/eventWriteError.ts PARTLY_SAVED_PART_KEYS): the core checks the list is its constants, the surfaces that each word renders a sentence naming where the save stopped.",
+  "partly_saved_parts": [
+    "assignees",
+    "section",
+    "parent",
+    "members"
   ]
 }

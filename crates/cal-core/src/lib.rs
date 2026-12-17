@@ -135,7 +135,10 @@ pub use day_start::{
     day_start_json, CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved,
     DayStartPlan, DayStartQuestion, DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
 };
-pub use error::{is_auth_shaped, Error, Result, STATUS_STEP};
+pub use error::{
+    is_auth_shaped, partly_saved_step, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
+    PARTLY_SAVED_PARTS, SECTION_STEP, STATUS_STEP,
+};
 pub use event_anchor::{
     all_day_slot_day, plan_repairs, plan_repairs_with, series_master_id, split_override_id,
     Anchored, Repair, OVERRIDE_ID_MARKER,

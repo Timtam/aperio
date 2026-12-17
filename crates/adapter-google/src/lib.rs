@@ -1545,8 +1545,8 @@ mod delta_tests {
     }
 
     /// A save stopped after an earlier step landed is never a refusal
-    /// (decision 277): a busy provider has its sentence, any other cause is
-    /// an error read as "may have landed".
+    /// (decision 277): it stands in part, with no cause for a busy provider
+    /// and with its code and text for any other (Toni, 2026-12-16).
     #[test]
     fn a_save_left_in_part_is_never_a_refusal() {
         let in_part = |step, cause| GoogleError::PartlySaved {
@@ -1577,19 +1577,21 @@ mod delta_tests {
                 message: "no".into(),
             },
         ] {
-            match to_write_error(in_part("move", cause)) {
+            match to_write_error(in_part(cal_core::PARENT_STEP, cause)) {
                 CoreError::Network(m) => {
-                    assert!(m.starts_with("move: "), "{m}");
-                    assert_eq!(cal_core::WriteLeftover::parse(&m), None);
+                    let (leftover, detail) = cal_core::WriteLeftover::parse(&m).expect(&m);
+                    assert_eq!(leftover, cal_core::WriteLeftover::PartlySaved);
+                    assert_eq!(cal_core::partly_saved_step(detail), "parent", "{m}");
+                    assert!(detail.len() > "parent".len(), "the cause rides along: {m}");
                     assert_eq!(cal_core::WriteRefusal::parse(&m), None);
                 }
                 other => panic!("{other:?}"),
             }
         }
-        // A lost answer stays one.
+        // A lost answer, too, with its text.
         assert!(matches!(
-            to_write_error(in_part("move", GoogleError::Network("reset".into()))),
-            CoreError::Network(m) if m == "reset"
+            to_write_error(in_part(cal_core::PARENT_STEP, GoogleError::Network("reset".into()))),
+            CoreError::Network(m) if m == "partly-saved: parent network: reset"
         ));
     }
 

@@ -131,9 +131,9 @@ describe('meetingFailureSentence', () => {
     );
   });
 
-  it('keeps what the host said for anything else', () => {
+  it('says anything else in words, with what the host said', () => {
     expect(meetingFailureSentence({ code: 'network', message: 'offline' }, t)).toBe(
-      'Das Meeting konnte nicht bearbeitet werden: network: offline',
+      'Das Meeting konnte nicht bearbeitet werden: die Verbindung zum Anbieter ist gescheitert (offline)',
     );
   });
 });

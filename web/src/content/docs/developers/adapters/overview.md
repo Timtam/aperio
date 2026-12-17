@@ -280,8 +280,10 @@ when caching:
 > keeps its name), EWS `MoveItem`. Both answer with a `MovedEvent`: the id
 > and calendar the event has at its new place, which hold as soon as the
 > provider moved it, and the event read back there, or why that read
-> failed; the host carries its groupings and private reminders to the new
-> id either way. The host uses it for a meeting whose invitations go out as
+> failed, as `Error::coded_text` writes it (`code: text`), so the host says
+> the cause in words and a busy read as busy (`Error::read_back_failed`);
+> the host carries its groupings and private reminders to the new id either
+> way. The host uses it for a meeting whose invitations go out as
 > a file, where the guests know it by its UID; iCloud refuses a second
 > resource under the same UID, so creating at the target before deleting at
 > the source cannot keep it. The default is `Unsupported`, and the host then
@@ -377,13 +379,19 @@ them through `cal_core` and never writes the token text itself.
   before mapping a status to a refusal, so a throttled write never reads as
   the server refusing the change.
 - **A save of several requests** whose later request fails after an earlier
-  one landed goes through `Error::after_landed(step)`: a busy answer becomes
-  the leftover `partly-saved:`, a network error that may have landed stays,
-  anything else becomes a network error with the step in front. Never return
-  a refusal there: the surfaces read it as "nothing was changed" and invite
-  the user to save again, creating a second item. Send a follow-up request
-  only where it changes something. Name the step after the request that was
-  turned away; a task's status change sent as a request of its own is
+  one landed goes through `Error::after_landed(step)`: whatever the cause,
+  it becomes the leftover `partly-saved: <step>`, with the cause's code and
+  text behind the step for anything but a busy answer (an error that is
+  already a leftover, `created-may-stand` or `partly-saved`, passes through
+  unchanged), and the surfaces
+  close the editor with a sentence saying why. Never return a refusal there:
+  the surfaces read it as "nothing was changed" and invite the user to save
+  again, creating a second item. Send a follow-up request only where it
+  changes something. Name the step after the request that was turned away,
+  in one word; use the core's words where they fit (`ASSIGNEES_STEP`,
+  `SECTION_STEP`, `PARENT_STEP`, `MEMBERS_STEP`), since the surfaces say
+  the save stopped when saving that part (and whatever came after it is
+  missing too). A task's status change sent as a request of its own is
   `cal_core::STATUS_STEP`, and so is any request before it that fails while
   that change is still due, since the status was not sent either. The hosts
   read any other step as a status that went out with the fields (a completed

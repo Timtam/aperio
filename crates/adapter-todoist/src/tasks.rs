@@ -239,7 +239,7 @@ pub async fn update_task(client: &TodoistClient, task: &Task) -> TodoistResult<T
         let step = if status_due {
             cal_core::STATUS_STEP
         } else {
-            "move"
+            cal_core::SECTION_STEP
         };
         sync_command(client, "item_move", args)
             .await
