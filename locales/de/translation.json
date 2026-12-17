@@ -3113,6 +3113,7 @@
       "assigneeSuffix": ", zugewiesen an {{names}}",
       "recurringOccurrence": ", wiederkehrend, geplant",
       "jumpedToCurrent": "Zeigt jetzt {{date}}",
+      "jumpedToCurrentWeek": "Zeigt jetzt {{date}}, {{week}}",
       "dueScheduled": "Geplant: {{date}}",
       "dueDeadline": "Fällig: {{date}}",
       "dueNone": "Ohne Datum",

@@ -5269,6 +5269,17 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **„Zur aktuellen Aufgabe“ wählt in Woche und Monat nur den Tag.**
+      In der Tagesansicht stand die Auswahl nach dem Sprung auf der echten
+      Aufgabe, in Wochen- und Monatsansicht nur auf ihrem Tag; `Entf` und das
+      Kontextmenü wirkten erst nach `Tab`-Suchen auf ihr. Am Telefon landete
+      der Fokus gar nicht auf ihr. Aus #310 (2026-12-16).
+      ↳ Gebaut 2026-12-17 (Desktop: `selectOnDay` in
+      `useEventTabNavigation` wartet auf die Zeile, die Tagesansicht auf
+      Tag und Ladeende; Telefon: `jumpFocus.ts`, Fokus des Screenreaders auf
+      die Zeile, sie rollt ins Bild, der Pager schweigt einmal; die Woche wird
+      genannt, wenn der Sprung in einer anderen landet und Kalenderwochen
+      angezeigt werden. DESIGN §15.7.)
 - [x] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
       Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
       ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert

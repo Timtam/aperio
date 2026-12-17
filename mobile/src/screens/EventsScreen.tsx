@@ -265,6 +265,7 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
           // "Go to the current task" on a recurring-task projection: show the
           // day the real row lives on.
           onJumpToDay={(day) => setDay(localMidnight(day))}
+          jumpWeekStart={weekNumbers ? weekStart : undefined}
         />
       </CalendarPager>
     </MagicTapView>

@@ -48,3 +48,17 @@ export function sayAfterFocusMove(text: string): () => void {
   }, FOCUS_SAY_DELAY_MS);
   return () => clearTimeout(timer);
 }
+
+/**
+ * Say `text` on both platforms once the focus move just asked for has begun
+ * its read-out, queued behind it: for a focus move with no live region to
+ * carry the sentence on Android (a jump onto a row). Returns a function that
+ * drops the sentence if it is not said yet.
+ */
+export function sayAfterFocusMoveEverywhere(text: string): () => void {
+  if (text.length === 0) return () => {};
+  const timer = setTimeout(() => {
+    AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+  }, FOCUS_SAY_DELAY_MS);
+  return () => clearTimeout(timer);
+}

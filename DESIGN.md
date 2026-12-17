@@ -3493,6 +3493,28 @@ Ohne Rückfrage festgelegt:
 - Das Handy übergibt den Tag aus dem Kalender schon (`useNewTaskOnDay`);
   nur der Desktop zieht nach.
 
+**„Zur aktuellen Aufgabe“ wählt die Aufgabe aus (Toni, 2026-12-17).**
+Der Sprung von der Vorschau einer wiederkehrenden Aufgabe landet jetzt in
+jeder Ansicht auf der echten Aufgabe, nicht nur auf ihrem Tag. Vorher stand
+nur die Tagesansicht auf ihr; in Wochen- und Monatsansicht musste man mit
+`Tab` suchen, bevor `Entf` oder das Kontextmenü auf ihr wirkten. Am Desktop
+wartet die Auswahl auf die Zeile (`selectOnDay`: Tag und Treffer, bis die
+Zeile geladen ist), am Telefon wandert der Fokus des Screenreaders auf die
+Zeile und sie rollt ins Bild (`jumpFocus.ts`).
+
+Ohne Rückfrage festgelegt:
+
+- Die Woche wird nur genannt, wenn der Sprung in einer anderen Woche landet
+  und die Ansicht Kalenderwochen zeigt („Zeigt jetzt <Tag>,
+  Kalenderwoche 52“); sonst nur der Tag, wie bisher.
+- Am Telefon sagt der Pager beim Sprung in einen anderen Zeitraum einmal
+  nichts (`skipNextPeriodAnnounce`): Seine Ansage käme unterbrechend und
+  schnitte das Vorlesen der Zeile ab, und der Satz zum Sprung nennt den Tag
+  schon. Der Satz kommt nach dem Vorlesen der Zeile.
+- Kommt die Zeile nicht (die Aufgabe ist inzwischen woanders, der Tag ist
+  geladen), sagt der Sprung nur den Tag; nach zehn Sekunden gibt er auf
+  (`JUMP_GIVE_UP_MS`). Blättert man vorher weg, verfällt er still.
+
 #### Plattform-Anpassungen
 
 Unter macOS wird `Ctrl` durch `Cmd` ersetzt, entsprechend der macOS-Konvention (`Cmd+N`, `Cmd+F` etc.). Dies wird automatisch anhand der Plattform zur Laufzeit gesetzt.

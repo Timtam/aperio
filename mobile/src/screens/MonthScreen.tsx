@@ -183,6 +183,7 @@ export default function MonthScreen({ navigation, route }: RootStackScreenProps<
           // "Go to the current task" on a recurring-task projection: move the
           // month window to the day the real row lives on.
           onJumpToDay={(day) => setAnchor(localMidnight(day))}
+          jumpWeekStart={weekNumbers ? weekStart : undefined}
         />
       </CalendarPager>
     </MagicTapView>
