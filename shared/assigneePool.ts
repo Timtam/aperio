@@ -39,6 +39,20 @@ export function assigneeField(mode: TaskAssignment, pool: AssigneePool): Assigne
   return pool.members.length === 0 ? 'empty' : 'picker';
 }
 
+/**
+ * Whom `row` names once it is written into `targetListId`. The people an
+ * editor offers are the members of the list it points at, so the ones a task
+ * names in the list it leaves are not the next list's: a task that moves
+ * starts there unassigned, and the editor that moves it offers the target's
+ * members to pick from (Toni, 2026-12-16). A row that stays keeps its own.
+ */
+export function assigneesAfterMove(
+  row: { list_id: string; assignees: TaskUser[] },
+  targetListId: string,
+): TaskUser[] {
+  return row.list_id === targetListId ? row.assignees : [];
+}
+
 /** The sentence each read refusal reads as. Typed by the generated union, so a
  *  new refusal in the core is a compile error here. */
 const READ_REFUSAL_KEYS: Record<ReadRefusal, string> = {

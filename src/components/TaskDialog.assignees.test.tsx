@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
-import type { TaskList } from '../api/types';
+import type { Task, TaskList } from '../api/types';
 
 // Imported up front, not inside a test: the first test would otherwise pay
 // for loading the whole dialog (1-3 s alone, many times that while the
@@ -22,11 +22,16 @@ import { TaskDialog } from './TaskDialog';
  * people are loading, could not be read — and why — or are nobody.
  */
 
+/** The rows `useTasks` answers: the family a moved task takes along. */
+const TASKS = vi.hoisted(() => ({ rows: [] as unknown[] }));
+
 const { invokeMock, members } = vi.hoisted(() => {
   /** What `task_list_members` answers, one entry per call; the last repeats. */
   const members: { answers: Array<() => Promise<unknown>> } = { answers: [] };
   let calls = 0;
-  const invokeMock = vi.fn((command: string) => {
+  const invokeMock = vi.fn((command: string, args?: unknown) => {
+    // The host answers a save with the row it wrote.
+    if (command === 'update_task') return Promise.resolve((args as { task: unknown }).task);
     if (command === 'task_list_members') {
       const answer = members.answers[Math.min(calls, members.answers.length - 1)];
       calls += 1;
@@ -86,7 +91,7 @@ vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));
+vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: TASKS.rows }) }));
 vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
@@ -108,6 +113,8 @@ afterEach(() => {
   invokeMock.mockClear();
   members.answers = [];
   members.reset();
+  TASKS.rows = [];
+  STORE.taskLists = [SHARED, OTHER, LOCAL];
 });
 
 async function open(listId: string) {
@@ -171,6 +178,212 @@ describe('TaskDialog → "Assigned to"', () => {
     await waitFor(() => expect(poolReads()).toBe(2));
     await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
     expect(document.activeElement).toBe(list);
+  });
+
+  it("leaves the old list's people behind and saves the ones picked from the new list", async () => {
+    // Toni, 2026-12-16: a task moved to a Vikunja list in the editor, with
+    // people picked there in the same save, arrived without them. The editor
+    // offers the new list's members, so the old list's people go when the
+    // list changes, as on the phone; whom the user picks there is saved. A
+    // subtask that follows leaves its people behind too.
+    members.answers = [
+      () => Promise.resolve([{ id: '3', name: 'bob', email: null }]),
+      () => Promise.resolve([{ id: '5', name: 'carol', email: null }]),
+    ];
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [{ id: '3', name: 'bob', email: null }],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
+    TASKS.rows = [task, child];
+    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    await waitFor(() => expect(poolReads()).toBe(2));
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="5"]')).not.toBeNull());
+    // The new list's people are read and shown: bob, whom the form would
+    // still show as a chip, is not among them.
+    expect(screen.queryByRole('button', { name: /bob entfernen|remove bob/i })).toBeNull();
+    fireEvent.change(picker, { target: { value: '5' } });
+    await screen.findByRole('button', { name: /carol entfernen|remove carol/i });
+
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    const saves = () =>
+      invokeMock.mock.calls
+        .filter(([command]) => command === 'update_task')
+        .map(([, args]) => args as { task: Task; previousListId: string });
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    const [written, followed] = saves();
+    expect(written.task.list_id).toBe('list-other');
+    expect(written.previousListId).toBe('list-shared');
+    expect(written.task.assignees.map((a) => a.id)).toEqual(['5']);
+    expect(followed.task.id).toBe('t2');
+    expect(followed.task.list_id).toBe('list-other');
+    expect(followed.task.assignees).toEqual([]);
+  });
+
+  /** People are read for each list: Haushalt has bob and alice, Arbeit carol. */
+  const byList = () => [
+    () => Promise.resolve([
+      { id: '3', name: 'bob', email: null },
+      { id: '4', name: 'alice', email: null },
+    ]),
+    () => Promise.resolve([{ id: '5', name: 'carol', email: null }]),
+    () => Promise.resolve([
+      { id: '3', name: 'bob', email: null },
+      { id: '4', name: 'alice', email: null },
+    ]),
+  ];
+  const chip = (name: string) =>
+    screen.queryByRole('button', { name: new RegExp(`${name} entfernen|remove ${name}`, 'i') });
+  /** Passes another list on the way, as an arrow key down and up does, and
+   *  waits until that list's people are read before coming back. */
+  async function passArbeit() {
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="5"]')).not.toBeNull());
+    expect(chip('bob')).toBeNull();
+    expect(chip('alice')).toBeNull();
+    fireEvent.change(list, { target: { value: 'list-shared' } });
+  }
+
+  it('gives a list it passes back whom the form held there, saved or just picked', async () => {
+    // Arrow keys on the list select change the list at every step: passing
+    // another list on the way must not cost the task its people, neither the
+    // saved bob nor alice, picked before the list changed.
+    members.answers = byList();
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [{ id: '3', name: 'bob', email: null }],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+    const picker = screen.getByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="4"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '4' } });
+    await screen.findByRole('button', { name: /alice entfernen|remove alice/i });
+
+    await passArbeit();
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+    await screen.findByRole('button', { name: /alice entfernen|remove alice/i });
+  });
+
+  it('does the same for a new task', async () => {
+    members.answers = byList();
+    await open('list-shared');
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="3"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '3' } });
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+
+    await passArbeit();
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+  });
+
+  it('gives back whom the form held when a suggestion took it away, not an older set', async () => {
+    // bob was picked, kept across a pass, then removed. A title suggestion
+    // moves the form to Arbeit; back on Haushalt through the list field, the
+    // form holds nobody — as when the suggestion took it away.
+    const S = byList()[0];
+    const O = byList()[1];
+    members.answers = [S, O, S, O, S];
+    const offer = {
+      id: 'earlier',
+      list_id: 'list-other',
+      title: 'Einkaufen',
+      description: null,
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [],
+      reminders: [],
+      recurrence: null,
+      color_label: null,
+      deadline_reminder_days: null,
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const dialog = (prefillFrom: Task | null) => (
+      <TaskDialog
+        isOpen
+        onClose={() => {}}
+        task={null}
+        defaultListId="list-shared"
+        prefillFrom={prefillFrom}
+      />
+    );
+    const view = render(dialog(null));
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="3"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '3' } });
+    await passArbeit();
+    fireEvent.click(await screen.findByRole('button', { name: /bob entfernen|remove bob/i }));
+    await waitFor(() => expect(chip('bob')).toBeNull());
+
+    view.rerender(dialog(offer));
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i }) as HTMLSelectElement;
+    await waitFor(() => expect(list.value).toBe('list-other'));
+    await waitFor(() => expect(poolReads()).toBe(4));
+    fireEvent.change(list, { target: { value: 'list-shared' } });
+    await waitFor(() => expect(poolReads()).toBe(5));
+    const back = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(back.querySelector('option[value="3"]')).not.toBeNull());
+    expect(chip('bob')).toBeNull();
+  });
+
+  it('keeps what the form held on a list it left through a catalog refresh', async () => {
+    // Back on its baseline, the form reads as untouched, and a background
+    // refresh of the list catalog resets it. The people picked on Arbeit
+    // before coming back still return there.
+    members.answers = [...byList(), byList()[1]];
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [{ id: '3', name: 'bob', email: null }],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const dialog = () => <TaskDialog isOpen onClose={() => {}} task={task} />;
+    const view = render(dialog());
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="5"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '5' } });
+    await screen.findByRole('button', { name: /carol entfernen|remove carol/i });
+    fireEvent.change(list, { target: { value: 'list-shared' } });
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+
+    STORE.taskLists = [...STORE.taskLists];
+    view.rerender(dialog());
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    await screen.findByRole('button', { name: /carol entfernen|remove carol/i });
   });
 
   it('says any other failure too, with what the host said', async () => {

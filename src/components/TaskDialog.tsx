@@ -30,6 +30,7 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import {
   assigneeField,
+  assigneesAfterMove,
   type AssigneePool,
   assigneePoolErrorMessage,
   clampAssignees,
@@ -221,8 +222,15 @@ export function TaskDialog({
   // Toni, 2026-10-24). Creating it again would make two.
   const [createdTask, setCreatedTask] = useState<Task | null>(null);
   const task = taskProp ?? createdTask;
+  // The people the form held on each list it left, in this opening: arrow
+  // keys on the list select change the list at every step, and coming back
+  // to a list must not cost the people picked there, saved or not.
+  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   useEffect(() => {
-    if (!isOpen) setCreatedTask(null);
+    if (!isOpen) {
+      setCreatedTask(null);
+      assigneesLeftOn.current.clear();
+    }
   }, [isOpen]);
   // Shared status actions — they own the parent/subtask cascade
   // (taskCascade.ts) and the SR announce. Used both for the listbox
@@ -397,26 +405,33 @@ export function TaskDialog({
         taskLists,
         isSubtask || opts.keepList === true,
       );
-      setForm((prev) => ({
-        ...prev,
-        title: fill.title,
-        description: fill.description ?? '',
-        priority: fill.priority as FormState['priority'],
-        effort: fill.effort as FormState['effort'],
-        colorLabel: fill.color_label,
-        reminders: fill.reminders as Reminder[],
-        recurrence: recurrenceFromBackend(fill.recurrence),
-        deadlineReminderDays: fill.deadline_reminder_days,
-        // The DAYS stay exactly as they were: what makes this a new task is
-        // when it is due, and that came from wherever the user opened the
-        // editor. The list travels, though — a task called this belongs where
-        // the last one did — unless it is a subtask, which is glued to its
-        // parent's list.
-        // …unless it is a subtask, glued to its parent's list, or the caller
-        // pinned one: the quick-add does that when the user picked a list
-        // there instead of leaving its default.
-        listId: target.kind === 'offer' ? target.id : prev.listId,
-      }));
+      setForm((prev) => {
+        const listId = target.kind === 'offer' ? target.id : prev.listId;
+        // A suggestion that moves the form to another list leaves this one:
+        // a return through the list field gives back whom the form held
+        // here then, never an older set.
+        if (listId !== prev.listId) assigneesLeftOn.current.set(prev.listId, prev.assignees);
+        return {
+          ...prev,
+          title: fill.title,
+          description: fill.description ?? '',
+          priority: fill.priority as FormState['priority'],
+          effort: fill.effort as FormState['effort'],
+          colorLabel: fill.color_label,
+          reminders: fill.reminders as Reminder[],
+          recurrence: recurrenceFromBackend(fill.recurrence),
+          deadlineReminderDays: fill.deadline_reminder_days,
+          // The DAYS stay exactly as they were: what makes this a new task is
+          // when it is due, and that came from wherever the user opened the
+          // editor. The list travels, though — a task called this belongs where
+          // the last one did — unless it is a subtask, which is glued to its
+          // parent's list.
+          // …unless it is a subtask, glued to its parent's list, or the caller
+          // pinned one: the quick-add does that when the user picked a list
+          // there instead of leaving its default.
+          listId,
+        };
+      });
       const kept = taskLists.find((l) => l.id === formRef.current.listId)?.name;
       const note =
         target.kind === 'readOnly'
@@ -534,6 +549,12 @@ export function TaskDialog({
         draftSubtasksRef.current.length === 0 &&
         newSubtaskTitleRef.current === '');
     if (!pristine) return;
+    // A form back on its baseline may still have left other lists in this
+    // opening, so what it held there stays; a reset that moves it to
+    // another list leaves this one, like the list field.
+    if (!firstHydrate && formRef.current.listId !== initialState.listId) {
+      assigneesLeftOn.current.set(formRef.current.listId, formRef.current.assignees);
+    }
     appliedInitialRef.current = initialState;
     setForm(initialState);
       // Whatever the prefill put on top of the baseline is gone with it, so
@@ -658,8 +679,8 @@ export function TaskDialog({
   // — a source that keeps a single assignee must not be asked for two, or the
   // second is dropped on write with the save still reporting success.
   const assignmentMode = taskAssignmentMode(listForSections);
-  // Moving a task to a list that holds ONE assignee has to trim the form, not
-  // just the picker: the form would otherwise still carry both, the save would
+  // A list that holds ONE assignee has to trim the form, not just the
+  // picker: the form would otherwise still carry both, the save would
   // send both, and the adapter would drop one without saying so. Keyed on the
   // mode alone — the only thing that can make an existing selection too big.
   useEffect(() => {
@@ -1670,7 +1691,12 @@ export function TaskDialog({
                 invoke<Task>('update_task', {
                   // Without its time too, as the user answered for the
                   // family (`taskTimeLossQuestion` named it).
-                  task: { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                  task: {
+                    ...child,
+                    list_id: form.listId,
+                    assignees: assigneesAfterMove(child, form.listId),
+                    ...(withoutTimes ? WITHOUT_TIMES : {}),
+                  },
                   previousListId: child.list_id,
                 }),
               );
@@ -1842,11 +1868,16 @@ export function TaskDialog({
             onChange={(e) => {
               // The user has answered the question the note asked.
               setPrefillListNote(null);
+              assigneesLeftOn.current.set(form.listId, form.assignees);
               update('listId', e.target.value);
               // A section belongs to its list: the one picked here never
               // follows to another, even while that list's sections are
               // still being read, or could not be.
               update('sectionId', '');
+              // Nor do its people: the picker offers the new list's members
+              // (Toni, 2026-12-16; the phone's `changeList` does the same).
+              // Back on a list it left, the form holds whom it held there.
+              update('assignees', assigneesLeftOn.current.get(e.target.value) ?? []);
             }}
             required
             // Subtasks must live in the same list as their parent

@@ -19,9 +19,9 @@
 //! take it when starting or finishing a task nobody owns, step back when
 //! reopening one I hold), how many people a list can hold on one task
 //! ([`task_assignment_mode`]: an undeclared capability is none), and what a
-//! list of assignees is trimmed to when a task moves ([`clamp_assignees`]: the
-//! FIRST stays, the same one Todoist's adapter keeps). Both surfaces apply
-//! them when a task is checked off or moved; they were TypeScript on both, and
+//! list of assignees is trimmed to where a list keeps one ([`clamp_assignees`]:
+//! the FIRST stays, the same one Todoist's adapter keeps). Both surfaces apply
+//! them when a task is checked off or edited; they were TypeScript on both, and
 //! are here now. A user is its id on the wire — the rules compare ids alone —
 //! and the answer is positions (which of the given assignees stay) or a state
 //! ("take me"), never a user row (DESIGN §4.5 a). Pinned by

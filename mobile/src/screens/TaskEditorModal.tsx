@@ -50,6 +50,7 @@ import {
   normalPriority,
   selectableTaskLists,
   assigneeField,
+  assigneesAfterMove,
   assigneePoolErrorMessage,
   clampAssignees,
   selfAssignOnStatusChange,
@@ -288,6 +289,11 @@ export default function TaskEditorModal({
     }),
   );
   const [loaded, setLoaded] = useState<Task | null>(null);
+  // The people the form held on each list it left, for the task this editor
+  // holds: coming back to a list gives back whom it held there, saved or
+  // not. Mirrors the desktop, whose list select changes the list at every
+  // arrow step.
+  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   // The task a save created whose staged subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
   // update, and the next Save makes the drafts still left under it (273;
@@ -401,6 +407,7 @@ export default function TaskEditorModal({
           return;
         }
         setLoaded(task);
+        assigneesLeftOn.current.clear();
         setForm(buildInitialState(task, listId));
       } catch (err) {
         if (cancelled) return;
@@ -535,12 +542,14 @@ export default function TaskEditorModal({
         const secs = sectionsByList[nextListId] ?? [];
         const keep = secs.some((s) => s.id === f.sectionId);
         // A different list means a different member pool, so drop the assignees
-        // (the new list's picker re-offers from its own pool).
+        // (the new list's picker re-offers from its own pool). The map write is
+        // the same on a repeated call of this updater, so it may run twice.
+        assigneesLeftOn.current.set(f.listId, f.assignees);
         return {
           ...f,
           listId: nextListId,
           sectionId: keep ? f.sectionId : '',
-          assignees: [],
+          assignees: assigneesLeftOn.current.get(nextListId) ?? [],
         };
       });
       if (!(nextListId in sectionsByList)) void loadSections(nextListId);
@@ -620,26 +629,33 @@ export default function TaskEditorModal({
         taskLists,
         parentId != null || opts.keepList === true,
       );
-      setForm((prev) => ({
-        ...prev,
-        title: fill.title,
-        description: fill.description ?? '',
-        priority: fill.priority as FormState['priority'],
-        effort: fill.effort as FormState['effort'],
-        colorLabel: fill.color_label ?? '',
-        reminders: fill.reminders as Reminder[],
-        recurrence: fromBackend(fill.recurrence),
-        deadlineReminderDays: fill.deadline_reminder_days,
-        // The DAYS stay exactly as they were: what makes this a new task is
-        // when it is due, and that came from wherever the editor was opened.
-        // The list travels, though — a task called this belongs where the last
-        // one did, unless it is a subtask glued to its parent's list.
-        // …unless it is a subtask, glued to its parent's list, or the caller
-        // pinned one: the quick-add does that when its picker was left on
-        // something other than the default it showed (decision 160). A list
-        // that takes no new tasks stays behind too, and that is said.
-        listId: target.kind === 'offer' ? target.id : prev.listId,
-      }));
+      setForm((prev) => {
+        const listId = target.kind === 'offer' ? target.id : prev.listId;
+        // A suggestion that moves the form to another list leaves this one:
+        // a return through the list field gives back whom the form held
+        // here then, never an older set.
+        if (listId !== prev.listId) assigneesLeftOn.current.set(prev.listId, prev.assignees);
+        return {
+          ...prev,
+          title: fill.title,
+          description: fill.description ?? '',
+          priority: fill.priority as FormState['priority'],
+          effort: fill.effort as FormState['effort'],
+          colorLabel: fill.color_label ?? '',
+          reminders: fill.reminders as Reminder[],
+          recurrence: fromBackend(fill.recurrence),
+          deadlineReminderDays: fill.deadline_reminder_days,
+          // The DAYS stay exactly as they were: what makes this a new task is
+          // when it is due, and that came from wherever the editor was opened.
+          // The list travels, though — a task called this belongs where the last
+          // one did, unless it is a subtask glued to its parent's list.
+          // …unless it is a subtask, glued to its parent's list, or the caller
+          // pinned one: the quick-add does that when its picker was left on
+          // something other than the default it showed (decision 160). A list
+          // that takes no new tasks stays behind too, and that is said.
+          listId,
+        };
+      });
       const kept = taskLists.find((l) => l.id === form.listId)?.name;
       const note =
         target.kind === 'readOnly'
@@ -744,8 +760,8 @@ export default function TaskEditorModal({
       });
     }
   }, [pool, t]);
-  // Moving a task to a list that holds ONE assignee has to trim the form, not
-  // just the picker: the form would otherwise still carry both, the save would
+  // A list that holds ONE assignee has to trim the form, not just the
+  // picker: the form would otherwise still carry both, the save would
   // send both, and the adapter would drop one without saying so.
   useEffect(() => {
     if (assignmentMode !== 'single') return;
@@ -1292,7 +1308,12 @@ export default function TaskEditorModal({
             const row = await writeAfterLanded('subtasks', () =>
               // Without its time too, as the user answered for the family.
               updateTask(
-                { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                {
+                  ...child,
+                  list_id: form.listId,
+                  assignees: assigneesAfterMove(child, form.listId),
+                  ...(withoutTimes ? WITHOUT_TIMES : {}),
+                },
                 child.list_id,
               ),
             );
