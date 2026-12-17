@@ -534,7 +534,7 @@ Siehe DESIGN §4.2.
   ↳ Prüfrunde 9, Grenze: Was 0.1.0 nach seiner letzten erfolgreichen Runde noch per Push hochschob (der Push beim Beenden, auf dem Handy der nach jeder Änderung), gilt beim Beitritt und bei der Wiederaufnahme nicht als oben: Auf einer Zeile ohne bekannte Zeit gewinnt es über den Schnappschuss, während die anderen Geräte es schon übernommen und überholt haben.
   ↳ Lokale Termine und Kalender werden beim Start nicht ins Protokoll nachgetragen (anders als Aufgaben, Konten, Einstellungen): Was vor dem Beitritt da war, erreicht die anderen Geräte nie. Eigener Befund, prüfen.
 - [ ] Ersteinrichtung: Dropbox und Google als Sync-Ziel scheitern im Formular (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so). Die Liste bietet jede Art mit Sync-Fähigkeit an. Google lehnt `connect` als unbekannte Art ab, und Dropbox bekommt im Formular nie ein Anmelde-Token, sodass die Prüfung der Verbindung scheitert. Entweder beide aus der Liste nehmen oder über die Konto-Anmeldung führen und danach das Konto wählen (wie die Sync-Einstellungen).
-- [ ] Ordner des eingebauten Speichers setzen oder ändern (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner setzt nur der Ersteinrichtungs-Assistent. Wer ihn dort nicht gesetzt hat, bekommt in der Kontenauswahl beim eingebauten Speicher nur „kein Ordner“, und ändern lässt sich ein gesetzter Ordner nirgends; die Kontenliste bearbeitet den eingebauten Speicher nicht. Trennen behält den Ordner (seit Paket C). Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
+- [ ] Ordner des eingebauten Speichers setzen oder ändern (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner setzt nur der Ersteinrichtungs-Assistent. Wer ihn dort nicht gesetzt hat, bekommt in der Kontenauswahl beim eingebauten Speicher nur „kein Ordner“, und ändern lässt sich ein gesetzter Ordner nirgends; die Kontenliste bearbeitet den eingebauten Speicher nicht. Trennen behält den Ordner (seit Paket C). Ein Gerät, das die August-Übernahme auf eine eigene Ordner-Zeile zeigen ließ, verliert diesen Ordner aber beim Trennen mit der Zeile (wie vorher) und kann danach ebenfalls keinen setzen. Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
 ### B4 · Mini-Kalender-Sidebar-Widget (§5.3) `[ ]`
 - [ ] Optionales, ein-/ausblendbares Datums-Widget für schnelle Navigation in der Sidebar.
 
@@ -6356,17 +6356,19 @@ Entschieden (Toni, 2026-11-01):
   `persist_sync_config`. Die Formulare schicken die Feldnamen der Plugins,
   das Umbenennen entfiel. Die erlaubten Arten und die Namen neuer Konten
   stehen jetzt in `sync_target/kinds.rs`. `is_fresh_instance` fragt den
-  Zeiger. Die 26 Handy-Tests, die das alte Einrichten nutzten, zeigen jetzt
+  Zeiger. 16 Handy-Tests, die das alte Einrichten nutzten, zeigen jetzt
   über `sync_into_folder` auf den eingebauten Speicher (derselbe Zustand
-  wie vorher, darum ohne neue Gegenproben).
+  wie vorher, darum ohne neue Gegenproben); die 10 Prüftests des alten
+  Einstiegs gingen mit ihm, der SFTP-Pin-Test prüft jetzt die Vorschau.
   ↳ Zwei Fehler, die die Prüfer dabei fanden, sind mit behoben. Trennen
   löschte jede Zeile, auf die der Zeiger zeigte: Bei einem Google-Konto als
   Sync-Ziel wären dessen Kalender, Aufgaben und Kontakte mitgegangen; nur
   die fehlende Karte verhinderte es. Und beim eingebauten Speicher scheiterte
   Trennen ganz, sodass der nächste Start wieder synchronisierte. Jetzt
-  löscht Trennen (und ein Wechsel des Ziels) nur Zeilen, die das Ziel und
-  sonst nichts halten: WebDAV, SFTP, FTP, Dropbox und die Ordner-Zeilen,
-  die die August-Übernahme neben den eingebauten Speicher legte. Der
+  löscht Trennen (und ein Wechsel im Einrichtungsformular) nur Zeilen,
+  die das Ziel und sonst nichts halten: WebDAV, SFTP, FTP, Dropbox und die
+  Ordner-Zeilen, die die August-Übernahme neben den eingebauten Speicher
+  legte. Der
   eingebaute Speicher bleibt samt Ordner, wer ihn wieder wählt,
   synchronisiert in denselben Ordner. Jedes andere Konto bleibt, auch eine
   `googledrive`-Zeile, die der Google-Adapter als Google-Konto führt. Die

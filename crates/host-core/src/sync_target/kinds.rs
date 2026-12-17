@@ -21,15 +21,19 @@ pub(super) fn is_sync_target_kind(kind: &str) -> bool {
     SYNC_TARGET_KINDS.contains(&kind)
 }
 
-/// The kinds whose plugin can do nothing but hold a dataset.
+/// The kinds whose plugin can do nothing but hold a dataset; a test holds
+/// this list to the shipped manifests.
 ///
 /// A row of one of these exists to hold a sync target, and nothing else hangs
 /// off it. `googledrive` is not here: the Google adapter serves such a row as
-/// a full Google account, and after a reconnect it holds calendars too.
-const SYNC_ONLY_KINDS: &[&str] = &["webdav", "sftp", "ftp", "dropbox"];
+/// a full Google account, and after a reconnect it holds calendars too. It
+/// also travels, and a delete here would reach no other device; the accounts
+/// screen deletes it everywhere.
+pub(super) const SYNC_ONLY_KINDS: &[&str] = &["webdav", "sftp", "ftp", "dropbox"];
 
 /// Whether letting go of this row deletes it: a disconnect, or a switch to
-/// another target.
+/// another target through the connect form. Choosing another account in the
+/// sync screen's picker only moves the pointer and lets go of nothing.
 ///
 /// Only a row that holds the target and nothing else. Left behind, it would be
 /// a target the user replaced, still in their account list with a live

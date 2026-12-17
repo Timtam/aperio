@@ -4,7 +4,9 @@
 //!
 //!   - `select_sync_account(accountId)` — point this device at an account it
 //!     already has and sync through it. The settings panel's verb.
-//!   - `disconnect_sync()` — stop syncing and forget the target.
+//!   - `disconnect_sync()` — stop syncing and let go of the target: a
+//!     sync-only account goes, the built-in store and an account that also
+//!     holds calendars stay.
 //!   - `sync_now()` — manual trigger. Returns a `SyncRoundReport`
 //!     so the dialogue can show "12 events applied" without a
 //!     follow-up status fetch.

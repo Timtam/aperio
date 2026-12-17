@@ -536,8 +536,9 @@ export function SyncPanel() {
         )}
         {/* Which account holds the dataset. Rendered whether or not one is
             chosen: moving to another account is a swap the backend probes
-            before it commits, so making the user disconnect first — and lose
-            the account row on the way — was never the safer order. */}
+            before it commits, so making the user disconnect first — which
+            deletes a sync-only account on the way — was never the safer
+            order. */}
         <SyncTargetAccountPicker
           currentAccountId={adapterSummary?.account_id ?? null}
           // The ENGINE's answer, not the stored pointer's — so the picker can
@@ -726,8 +727,9 @@ export function SyncPanel() {
           its credentials; the built-in store and an account that also holds
           calendars stay. The dataset's encryption key stays either way. The
           message says which, because "you can reconnect with one tap" is what
-          this used to promise and it has not been true since the target became
-          an account. Focus opens on Cancel. */}
+          this used to promise, and for a sync-only account it is not true: its
+          row and credentials go. A kept account can be chosen again in the
+          picker. Focus opens on Cancel. */}
       <ConfirmDialog
         isOpen={confirmDisconnect}
         onClose={() => setConfirmDisconnect(false)}

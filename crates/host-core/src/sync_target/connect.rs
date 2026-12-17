@@ -31,9 +31,11 @@
 //!
 //! ## No event is emitted
 //!
-//! A sync-only account does not travel (`accounts::travels_between_devices`
-//! says so), but the stronger guarantee is structural: nothing here takes an
-//! emitter, so there is nothing to call.
+//! A sync-only plugin's account does not travel
+//! (`accounts::travels_between_devices` says so), and nothing here takes an
+//! emitter, so there is nothing to call. One leftover does travel: an
+//! August `local_folder` row has no plugin, so it counts as an unknown kind.
+//! Letting go of it deletes it on this device alone, as it always did.
 
 use std::sync::Arc;
 
@@ -446,10 +448,12 @@ pub fn connect(
 
     select_account(prefs, Some(&account.id)).map_err(prefs_err)?;
 
-    // A switch leaves ONE target, not two: the row this device moved off is let
-    // go by the rule in [`removed_on_release`]. Any row other than the one
-    // written above, so a folder device the August migration pointed at a
-    // second `local` row lets that go when it chooses the built-in store.
+    // A switch through this form leaves ONE target, not two: the row this
+    // device moved off is let go by the rule in [`removed_on_release`]. Any
+    // row other than the one written above: two rows of one kind are still
+    // two rows (the August migration wrote a second `local` row per folder
+    // device). Choosing another account in the sync screen's picker
+    // (`select_account`) only moves the pointer.
     if let Some(old) = previous.filter(|old| old.id != account.id) {
         release(prefs, accounts, secrets, &old)?;
     }
@@ -582,7 +586,7 @@ mod tests {
 
     use super::*;
     use crate::db::DbHandle;
-    use crate::sync_target::kinds::SYNC_TARGET_KINDS;
+    use crate::sync_target::kinds::{SYNC_ONLY_KINDS, SYNC_TARGET_KINDS};
     use crate::sync_target::SECRET_ACCOUNT_E2E;
 
     /// The manifests as they ship, so the field keys these tests assert on are
@@ -590,6 +594,12 @@ mod tests {
     /// drifts exactly the way every other hand-written twin in this workspace
     /// has, and the whole failure mode here is a key one character off.
     fn schema_for(kind: &str) -> AccountSchema {
+        manifest_for(kind)
+            .account
+            .expect("the shipped manifest declares an account schema")
+    }
+
+    fn manifest_for(kind: &str) -> PluginManifest {
         let bytes: &[u8] = match kind {
             // Folder sync folded into the built-in store, which is
             // where the folder field is declared now.
@@ -603,10 +613,7 @@ mod tests {
             "googledrive" => adapter_google_plugin::MANIFEST,
             other => panic!("no shipped manifest for {other}"),
         };
-        PluginManifest::from_bytes(bytes)
-            .expect("the shipped manifest parses")
-            .account
-            .expect("the shipped manifest declares an account schema")
+        PluginManifest::from_bytes(bytes).expect("the shipped manifest parses")
     }
 
     /// Serves whichever shipped schema the kind under test needs.
@@ -1104,12 +1111,18 @@ mod tests {
     /// holds calendars moves the pointer and leaves the account alone.
     #[test]
     fn switching_away_from_an_account_that_holds_more_keeps_it() {
+        for kind in ["google", "googledrive"] {
+            switches_away_keeping(kind);
+        }
+    }
+
+    fn switches_away_keeping(kind: &str) {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
         let google = accounts
-            .create(AdapterKind::new("google"), "anna@example.test", "{}")
+            .create(AdapterKind::new(kind), "anna@example.test", "{}")
             .unwrap();
         f.secrets
             .store(&google.id, SecretSlot::RefreshToken, "r3fresh")
@@ -1128,17 +1141,19 @@ mod tests {
 
         assert_eq!(
             selected_account_id(&prefs).as_deref(),
-            Some(webdav.as_str())
+            Some(webdav.as_str()),
+            "{kind}",
         );
         assert!(
             accounts.get(&google.id).unwrap().is_some(),
-            "the account went"
+            "{kind}: the account went"
         );
         assert_eq!(
             f.secrets
                 .retrieve(&google.id, SecretSlot::RefreshToken)
                 .ok(),
             Some("r3fresh".to_string()),
+            "{kind}",
         );
     }
 
@@ -1465,6 +1480,21 @@ mod tests {
                 !schema_for(kind).fields.is_empty(),
                 "{kind} declares no fields to split",
             );
+        }
+    }
+
+    /// The sync-only list is what the shipped manifests say: a kind the form
+    /// writes is on it exactly when its plugin can do nothing but sync. The
+    /// registry and the travel rule read the same capability.
+    #[test]
+    fn the_sync_only_kinds_are_the_sync_only_plugins() {
+        for kind in SYNC_TARGET_KINDS {
+            let capabilities = manifest_for(kind).capabilities;
+            let sync_only = !capabilities.is_empty()
+                && capabilities
+                    .iter()
+                    .all(|c| *c == plugin_core::capability::Capability::Sync);
+            assert_eq!(SYNC_ONLY_KINDS.contains(kind), sync_only, "{kind}");
         }
     }
 

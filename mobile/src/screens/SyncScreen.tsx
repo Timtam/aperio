@@ -809,8 +809,8 @@ export default function SyncScreen() {
 
       {/* WHICH of the user's accounts holds the dataset. Rendered whether or
           not one is chosen: moving to another account is a swap the host probes
-          before it commits, so making the user disconnect first — and lose the
-          account row on the way — was never the safer order. It sits exactly
+          before it commits, so making the user disconnect first — which deletes
+          a sync-only account on the way — was never the safer order. It sits exactly
           where the connect form used to, so nothing else on this screen moved. */}
       <View style={styles.field}>
         <Text style={styles.label} accessibilityRole="header">
