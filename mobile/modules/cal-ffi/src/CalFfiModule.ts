@@ -455,8 +455,8 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   syncNowJson(trigger: string): Promise<string>;
   /** Disconnect the configured sync target: deconfigure the orchestrator and
    *  clear the pointer, so no restore can act on it. A sync-only account goes
-   *  with its credentials and device-local half; the built-in store forgets
-   *  its folder; an account that also holds calendars stays. The dataset's
+   *  with its credentials and device-local half; the built-in store and an
+   *  account that also holds calendars stay. The dataset's
    *  encryption key stays; it is not a property of the target. */
   disconnectSync(): Promise<void>;
   /** The account this device syncs through as JSON (`null` or

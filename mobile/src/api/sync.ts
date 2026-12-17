@@ -174,7 +174,7 @@ export const syncAccountHostKeyPin = async (
 
 /** Disconnect the configured sync target: stops syncing on this device. A
  *  sync-only account goes with its credentials and its device-local half;
- *  the built-in store keeps its row and forgets its folder; an account that
+ *  the built-in store keeps its row and its folder, and an account that
  *  also holds calendars stays as it is. The dataset's end-to-end encryption
  *  key is kept — it belongs to the dataset, not to the target. */
 export const disconnectSync = (): Promise<void> => CalFfi.disconnectSync();

@@ -488,8 +488,8 @@ async fn probe_activate_and_persist(
 /// Stop syncing on this device and let go of the target.
 ///
 /// The pointer goes, so no restore path can act on it. A sync-only account
-/// goes with its credentials; the built-in store and an account that also
-/// holds calendars stay, and only the built-in store's folder is forgotten
+/// goes with its credentials; the built-in store (with its folder) and an
+/// account that also holds calendars stay
 /// (`host_core::sync_target::disconnect`). The dataset's encryption key stays
 /// either way: it is not a property of the target. The phone's twin is
 /// `Host::disconnect_sync`.

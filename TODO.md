@@ -534,7 +534,7 @@ Siehe DESIGN §4.2.
   ↳ Prüfrunde 9, Grenze: Was 0.1.0 nach seiner letzten erfolgreichen Runde noch per Push hochschob (der Push beim Beenden, auf dem Handy der nach jeder Änderung), gilt beim Beitritt und bei der Wiederaufnahme nicht als oben: Auf einer Zeile ohne bekannte Zeit gewinnt es über den Schnappschuss, während die anderen Geräte es schon übernommen und überholt haben.
   ↳ Lokale Termine und Kalender werden beim Start nicht ins Protokoll nachgetragen (anders als Aufgaben, Konten, Einstellungen): Was vor dem Beitritt da war, erreicht die anderen Geräte nie. Eigener Befund, prüfen.
 - [ ] Ersteinrichtung: Dropbox und Google als Sync-Ziel scheitern im Formular (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so). Die Liste bietet jede Art mit Sync-Fähigkeit an. Google lehnt `connect` als unbekannte Art ab, und Dropbox bekommt im Formular nie ein Anmelde-Token, sodass die Prüfung der Verbindung scheitert. Entweder beide aus der Liste nehmen oder über die Konto-Anmeldung führen und danach das Konto wählen (wie die Sync-Einstellungen).
-- [ ] Ordner als Sync-Ziel nach dem Trennen (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner des eingebauten Speichers setzt nur der Ersteinrichtungs-Assistent. Nach dem Trennen lehnt die Kontenauswahl den eingebauten Speicher ab („kein Ordner“), und die Kontenliste bearbeitet ihn nicht. Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
+- [ ] Ordner des eingebauten Speichers setzen oder ändern (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner setzt nur der Ersteinrichtungs-Assistent. Wer ihn dort nicht gesetzt hat, bekommt in der Kontenauswahl beim eingebauten Speicher nur „kein Ordner“, und ändern lässt sich ein gesetzter Ordner nirgends; die Kontenliste bearbeitet den eingebauten Speicher nicht. Trennen behält den Ordner (seit Paket C). Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
 ### B4 · Mini-Kalender-Sidebar-Widget (§5.3) `[ ]`
 - [ ] Optionales, ein-/ausblendbares Datums-Widget für schnelle Navigation in der Sidebar.
 
@@ -6364,11 +6364,15 @@ Entschieden (Toni, 2026-11-01):
   Sync-Ziel wären dessen Kalender, Aufgaben und Kontakte mitgegangen; nur
   die fehlende Karte verhinderte es. Und beim eingebauten Speicher scheiterte
   Trennen ganz, sodass der nächste Start wieder synchronisierte. Jetzt
-  löscht Trennen (und ein Wechsel der Art) nur Zeilen, die das Formular
-  schreibt; der eingebaute Speicher vergisst nur seinen Ordner, jedes
-  andere Konto bleibt. Die Sync-Karte zeigt jedes gewählte Konto, auch
-  Google, und die Rückfrage vor dem Trennen sagt, ob das Konto bleibt
-  (`removes_account`).
+  löscht Trennen (und ein Wechsel des Ziels) nur Zeilen, die das Ziel und
+  sonst nichts halten: WebDAV, SFTP, FTP, Dropbox und die Ordner-Zeilen,
+  die die August-Übernahme neben den eingebauten Speicher legte. Der
+  eingebaute Speicher bleibt samt Ordner, wer ihn wieder wählt,
+  synchronisiert in denselben Ordner. Jedes andere Konto bleibt, auch eine
+  `googledrive`-Zeile, die der Google-Adapter als Google-Konto führt. Die
+  Sync-Karte zeigt jedes gewählte Konto, auch Google, und die Rückfrage vor
+  dem Trennen sagt, ob das Konto bleibt (`removes_account`, die Wahl des
+  Textes in `shared/syncDisconnect.ts` für beide Oberflächen).
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

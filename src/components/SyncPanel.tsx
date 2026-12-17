@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { disconnectConfirmKey } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -95,10 +96,11 @@ export function SyncPanel() {
   // moved to Settings → General.
   const [busyCompact, setBusyCompact] = useState(false);
   const [busyDisconnect, setBusyDisconnect] = useState(false);
-  // Disconnecting is the one irreversible thing on this screen — it drops the
-  // account row and its credentials, not just the pointer — and it used to
-  // happen on a single unguarded press. The confirmation dialog says what is
-  // actually lost; its focus opens on Cancel.
+  // Disconnecting is the one irreversible thing on this screen — for a
+  // sync-only account it drops the row and its credentials, not just the
+  // pointer — and it used to happen on a single unguarded press. The
+  // confirmation dialog says whether the account goes (`removes_account`);
+  // its focus opens on Cancel.
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   // §19.7 passphrase rotation.
   const [oldPassphraseDraft, setOldPassphraseDraft] = useState('');
@@ -731,11 +733,7 @@ export function SyncPanel() {
         onClose={() => setConfirmDisconnect(false)}
         onConfirm={() => void onDisconnect()}
         title={t('dialogs.settings.sync.adapterDisconnect')}
-        message={t(
-          adapterSummary && !adapterSummary.removes_account
-            ? 'dialogs.settings.sync.adapterDisconnectConfirmKeep'
-            : 'dialogs.settings.sync.adapterDisconnectConfirm',
-        )}
+        message={t(disconnectConfirmKey(adapterSummary))}
         confirmLabel={t('dialogs.settings.sync.adapterDisconnect')}
       />
     </div>

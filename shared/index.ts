@@ -93,6 +93,7 @@ export * from './collapseEventGroups';
 export * from './groupCarry';
 export * from './groupSuggestions';
 export * from './deviceRegistry';
+export * from './syncDisconnect';
 export * from './syncJoin';
 export * from './widgetSnapshot';
 export * from './movedOriginals';

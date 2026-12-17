@@ -5665,8 +5665,8 @@ impl Host {
     /// Disconnect the configured sync target: deconfigure the orchestrator and
     /// clear the pointer, so no restore path can act on it. A sync-only account
     /// goes with its credentials and device-local half; the built-in store
-    /// keeps its row and forgets its folder; an account that also holds
-    /// calendars stays as it is (`host_core::sync_target::disconnect`). The
+    /// keeps its row and its folder, and an account that also holds calendars
+    /// stays as it is (`host_core::sync_target::disconnect`). The
     /// dataset's encryption key stays; it is not a property of the target.
     /// Mirrors the desktop `disconnect_sync`.
     pub fn disconnect_sync(&self) -> Result<(), StoreError> {
@@ -12699,9 +12699,10 @@ mod tests {
 
     /// The built-in store as the target. Disconnecting it used to fail on the
     /// refusal to delete the built-in row, before anything was cleared, so the
-    /// next launch came back up syncing into the folder.
+    /// next launch came back up syncing into the folder. It stops now, and only
+    /// choosing the store again resumes, into the folder it had.
     #[test]
-    fn disconnecting_the_built_in_folder_target_stops_it_for_good() {
+    fn disconnecting_the_built_in_folder_target_stops_it_until_chosen_again() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir
             .path()
@@ -12721,20 +12722,23 @@ mod tests {
                     .contains("\"adapter_kind\":\"local\""),
                 "the built-in store went",
             );
-            // The folder is forgotten, so choosing the store again asks for one.
-            assert!(matches!(
-                host.select_sync_account("local".to_string()),
-                Err(StoreError::InvalidField { .. })
-            ));
         }
 
         let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
-        assert_eq!(
+        let configured = |host: &Host| {
             serde_json::from_str::<serde_json::Value>(&host.sync_status_json().unwrap()).unwrap()
-                ["configured"],
+                ["configured"]
+                .clone()
+        };
+        assert_eq!(
+            configured(&host),
             false,
             "the next launch came back up syncing into the folder",
         );
+
+        host.select_sync_account("local".to_string())
+            .expect("the folder it had is still there");
+        assert_eq!(configured(&host), true);
     }
 
     /// An account that holds more than the sync, chosen as the target. Stopping

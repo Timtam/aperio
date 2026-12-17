@@ -1748,9 +1748,11 @@ export const getSyncAdapterSummary = () =>
 export const syncNow = () =>
   invoke<SyncRoundReport>('sync_now');
 
-/** Stop syncing on this device and forget the target: the account row it
- *  synced through, its credentials and the pointer. Data already on the
- *  target stays there, and so does the dataset's encryption key. */
+/** Stop syncing on this device. A sync-only account goes with its
+ *  credentials and its device-local half; the built-in store keeps its row
+ *  and its folder, and an account that also holds calendars stays as it is.
+ *  Data already on the target stays there, and so does the dataset's
+ *  encryption key. */
 export const disconnectSync = () => invoke<void>('disconnect_sync');
 
 /** Point this device at an account it ALREADY has, and sync through it.

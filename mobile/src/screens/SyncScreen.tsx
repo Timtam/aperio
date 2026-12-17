@@ -40,7 +40,12 @@ import { FormScrollView } from '../components/FormScrollView';
 import { SyncDevicesPanel } from '../components/sync/SyncDevicesPanel';
 import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPicker';
 import { formatLongDateTime } from '../intl/dateFormat';
-import { refreshErrorRowText, withheldPhrase, withheldSince } from '@aperio/shared';
+import {
+  disconnectConfirmKey,
+  refreshErrorRowText,
+  withheldPhrase,
+  withheldSince,
+} from '@aperio/shared';
 import { clampErrorText, useRefreshErrors } from '../state/useRefreshErrors';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import CalFfi from '../../modules/cal-ffi';
@@ -211,11 +216,7 @@ export default function SyncScreen() {
   const onDisconnect = useCallback(() => {
     Alert.alert(
       t('dialogs.settings.sync.adapterDisconnect'),
-      t(
-        adapterSummary && !adapterSummary.removes_account
-          ? 'dialogs.settings.sync.adapterDisconnectConfirmKeep'
-          : 'dialogs.settings.sync.adapterDisconnectConfirm',
-      ),
+      t(disconnectConfirmKey(adapterSummary)),
       [
         { text: t('mobile.cancel'), style: 'cancel' },
         {

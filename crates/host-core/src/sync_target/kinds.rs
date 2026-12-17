@@ -1,7 +1,7 @@
 //! Which kinds the connect form writes a row for, what such a row is called,
 //! and which rows letting go of a target removes.
 
-use crate::accounts::AdapterKind;
+use crate::accounts::{Account, LOCAL_ACCOUNT_ID};
 
 /// The kinds [`super::connect`] and [`super::preview_adapter`] accept.
 ///
@@ -21,20 +21,35 @@ pub(super) fn is_sync_target_kind(kind: &str) -> bool {
     SYNC_TARGET_KINDS.contains(&kind)
 }
 
-/// Whether letting go of a row of this kind deletes it: a disconnect, or a
-/// switch to a target of another kind.
+/// The kinds whose plugin can do nothing but hold a dataset.
 ///
-/// Only the rows the connect form writes. They exist to hold a target, and
-/// nothing else hangs off them, so a row left behind would be a target the
-/// user replaced, still in their account list with a live credential.
+/// A row of one of these exists to hold a sync target, and nothing else hangs
+/// off it. `googledrive` is not here: the Google adapter serves such a row as
+/// a full Google account, and after a reconnect it holds calendars too.
+const SYNC_ONLY_KINDS: &[&str] = &["webdav", "sftp", "ftp", "dropbox"];
+
+/// Whether letting go of this row deletes it: a disconnect, or a switch to
+/// another target.
 ///
-/// Never the built-in store: every calendar without a provider hangs off it.
-/// And never a row of any other kind. The sync screen can choose an account
-/// the user added for its calendars (a Google account syncs as well), and
-/// deleting that row would take its calendars, task lists and contacts with
-/// it. Stopping the sync must not do that.
-pub(super) fn removed_on_release(kind: &AdapterKind) -> bool {
-    !kind.is_host_internal() && is_sync_target_kind(kind.as_str())
+/// Only a row that holds the target and nothing else. Left behind, it would be
+/// a target the user replaced, still in their account list with a live
+/// credential. That is a row of a sync-only kind, or a second row the built-in
+/// store serves: the August migration wrote one per folder device (kind
+/// `local` with an id of its own, or the old `local_folder`), and the built-in
+/// store never registers it for calendars.
+///
+/// Never the built-in store itself: every calendar without a provider hangs off
+/// it, and the folder it mirrors into stays for the next time it is chosen.
+/// And never any other row. The sync screen can choose an account the user
+/// added for its calendars (a Google account syncs as well), and deleting that
+/// row would take its calendars, task lists and contacts with it. Stopping the
+/// sync must not do that.
+pub(super) fn removed_on_release(account: &Account) -> bool {
+    if account.id == LOCAL_ACCOUNT_ID {
+        return false;
+    }
+    let kind = account.adapter_kind.as_str();
+    SYNC_ONLY_KINDS.contains(&kind) || crate::builtin_adapters::sync_plugin_for(kind).is_some()
 }
 
 /// The field a kind names a new row after, under the plugin's own key.
@@ -148,14 +163,45 @@ mod tests {
         assert_eq!(url_host(""), None);
     }
 
-    /// Letting go removes the rows the form writes and nothing else.
+    fn row(id: &str, kind: &str) -> Account {
+        Account {
+            id: id.to_string(),
+            adapter_kind: crate::accounts::AdapterKind::new(kind),
+            display_name: kind.to_string(),
+            config_json: "{}".to_string(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    /// Letting go removes a row that holds the target and nothing else.
     #[test]
     fn only_a_sync_only_row_is_removed_on_release() {
-        for kind in ["webdav", "sftp", "ftp", "dropbox", "googledrive"] {
-            assert!(removed_on_release(&AdapterKind::new(kind)), "{kind}");
+        for kind in ["webdav", "sftp", "ftp", "dropbox"] {
+            assert!(removed_on_release(&row("a1", kind)), "{kind}");
         }
-        for kind in ["local", "local_folder", "google", "caldav", "vikunja"] {
-            assert!(!removed_on_release(&AdapterKind::new(kind)), "{kind}");
+        // What the August migration left on folder devices.
+        assert!(
+            removed_on_release(&row("a1", "local")),
+            "a second local row"
+        );
+        assert!(
+            removed_on_release(&row("a1", "local_folder")),
+            "local_folder"
+        );
+
+        assert!(
+            !removed_on_release(&row(LOCAL_ACCOUNT_ID, "local")),
+            "the built-in store"
+        );
+        for kind in [
+            "googledrive",
+            "google",
+            "caldav",
+            "vikunja",
+            "device_calendar",
+        ] {
+            assert!(!removed_on_release(&row("a1", kind)), "{kind}");
         }
     }
 }

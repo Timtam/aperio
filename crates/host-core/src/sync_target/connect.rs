@@ -447,8 +447,10 @@ pub fn connect(
     select_account(prefs, Some(&account.id)).map_err(prefs_err)?;
 
     // A switch leaves ONE target, not two: the row this device moved off is let
-    // go by the rule in [`removed_on_release`].
-    if let Some(old) = previous.filter(|account| account.adapter_kind != kind) {
+    // go by the rule in [`removed_on_release`]. Any row other than the one
+    // written above, so a folder device the August migration pointed at a
+    // second `local` row lets that go when it chooses the built-in store.
+    if let Some(old) = previous.filter(|old| old.id != account.id) {
         release(prefs, accounts, secrets, &old)?;
     }
 
@@ -457,16 +459,17 @@ pub fn connect(
 
 /// Stop syncing through the account this device points at.
 ///
-/// The row is let go by the rule in [`removed_on_release`]: a row the connect
-/// form wrote is deleted with its credentials and its device-local half; the
-/// built-in store keeps its row and forgets the folder it mirrored into; any
-/// other row, such as a Google account that also holds the user's calendars,
-/// is left exactly as it is. The encryption key and its flag stay either way.
+/// The row is let go by the rule in [`removed_on_release`]: a row that holds
+/// the target and nothing else is deleted with its credentials and its
+/// device-local half; any other row is left exactly as it is. That covers the
+/// built-in store, whose folder stays for the next time it is chosen, and an
+/// account that also holds the user's calendars, such as a Google account.
+/// The encryption key and its flag stay either way.
 ///
 /// The pointer is cleared LAST, because it is what names the row. A failure
 /// before it leaves a pointer at a row that is gone or half cleared, which
-/// refuses at start-up rather than syncing, and a second disconnect finishes
-/// the job.
+/// refuses at start-up rather than syncing; calling this again finishes the
+/// job.
 pub fn disconnect(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
@@ -499,20 +502,15 @@ fn release(
     secrets: &dyn SecretStore,
     account: &Account,
 ) -> Result<(), ConnectError> {
-    if removed_on_release(&account.adapter_kind) {
-        match accounts.delete(&account.id) {
-            Ok(()) | Err(AccountsError::NotFound(_)) => {}
-            Err(err) => return Err(accounts_err(err)),
-        }
-        secrets.delete_all(&account.id).map_err(secret_err)?;
-        crate::account_local::forget_all(prefs, &account.id).map_err(prefs_err)?;
-    } else if account.adapter_kind.is_host_internal() {
-        // The built-in store stays: every calendar without a provider hangs
-        // off it. The folder means something only while this device mirrors
-        // into it, and a later choice that silently reused a path the user has
-        // since forgotten is worse than asking again.
-        crate::account_local::forget_all(prefs, &account.id).map_err(prefs_err)?;
+    if !removed_on_release(account) {
+        return Ok(());
     }
+    match accounts.delete(&account.id) {
+        Ok(()) | Err(AccountsError::NotFound(_)) => {}
+        Err(err) => return Err(accounts_err(err)),
+    }
+    secrets.delete_all(&account.id).map_err(secret_err)?;
+    crate::account_local::forget_all(prefs, &account.id).map_err(prefs_err)?;
     Ok(())
 }
 
@@ -530,7 +528,7 @@ pub fn summary(
     let id = selected_account_id(prefs)?;
     let account = accounts.get(&id).ok().flatten()?;
     Some(SyncTargetSummary {
-        removes_account: removed_on_release(&account.adapter_kind),
+        removes_account: removed_on_release(&account),
         account_id: account.id,
         display_name: account.display_name,
     })
@@ -819,10 +817,12 @@ mod tests {
 
     /// The built-in store as the target: the row every calendar without a
     /// provider hangs off. Deleting it is refused, and that refusal used to
-    /// stop the whole disconnect, so the pointer and the folder survived and
-    /// the next launch resumed the sync.
+    /// stop the whole disconnect, so the pointer survived and the next launch
+    /// resumed the sync. Only the pointer goes now. The folder stays, because
+    /// only the sync form can set one, and choosing the store again picks up
+    /// where it left off.
     #[test]
-    fn disconnecting_the_built_in_store_keeps_it_and_forgets_the_folder() {
+    fn disconnecting_the_built_in_store_keeps_it_and_its_folder() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
@@ -849,23 +849,114 @@ mod tests {
             accounts.get("local").unwrap().is_some(),
             "the built-in store went"
         );
+        assert_eq!(
+            crate::account_local::load(&prefs, "local", &["remote_root".to_string()])
+                .get("remote_root")
+                .and_then(Value::as_str),
+            Some("/srv/aperio"),
+            "the folder went with the pointer",
+        );
+    }
+
+    /// A row the August migration wrote for a folder device: a second row the
+    /// built-in store serves, under the store's kind or its old one. It holds
+    /// the folder and nothing else, so letting go of it deletes it like any
+    /// other sync-only row.
+    #[test]
+    fn disconnecting_a_folder_row_from_the_august_migration_deletes_it() {
+        for kind in ["local", "local_folder"] {
+            let f = Fixture::new();
+            let shared = f.db.shared();
+            let prefs = UserPrefsRepo::new(&shared);
+            let accounts = AccountsRepo::new(&shared);
+            let row = accounts
+                .create(AdapterKind::new(kind), "aperio", "{}")
+                .unwrap();
+            crate::account_local::store(
+                &prefs,
+                &row.id,
+                &["remote_root".to_string()],
+                &values(&[("remote_root", "/srv/aperio")]),
+            )
+            .unwrap();
+            select_account(&prefs, Some(&row.id)).unwrap();
+            assert_eq!(
+                summary(&prefs, &accounts).map(|s| s.removes_account),
+                Some(true),
+                "{kind}",
+            );
+
+            disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+
+            assert_eq!(selected_account_id(&prefs), None, "{kind}");
+            assert!(
+                accounts.get(&row.id).unwrap().is_none(),
+                "{kind}: the row stayed"
+            );
+            assert!(
+                crate::account_local::load(&prefs, &row.id, &["remote_root".to_string()])
+                    .is_empty(),
+                "{kind}: the folder outlived its row",
+            );
+            assert!(
+                accounts.get("local").unwrap().is_some(),
+                "{kind}: the built-in store went"
+            );
+        }
+    }
+
+    /// The same device choosing the built-in store in the form writes the
+    /// folder onto the built-in row, and the August row it pointed at before
+    /// goes. Same kind, different row: comparing kinds would have kept it.
+    #[test]
+    fn choosing_the_built_in_store_lets_go_of_the_august_folder_row() {
+        let f = Fixture::new();
+        let shared = f.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let accounts = AccountsRepo::new(&shared);
+        let august = accounts
+            .create(AdapterKind::new("local"), "aperio", "{}")
+            .unwrap();
+        select_account(&prefs, Some(&august.id)).unwrap();
+
+        let id = connect(
+            &prefs,
+            &accounts,
+            &f.secrets,
+            &Plugins("local"),
+            "local",
+            &values(&[("remote_root", "/srv/aperio")]),
+        )
+        .unwrap();
+
+        assert_eq!(id, "local");
+        assert_eq!(selected_account_id(&prefs).as_deref(), Some("local"));
         assert!(
-            crate::account_local::load(&prefs, "local", &["remote_root".to_string()]).is_empty(),
-            "the folder outlived the disconnect",
+            accounts.get(&august.id).unwrap().is_none(),
+            "the August row stayed beside the built-in store",
         );
     }
 
     /// An account the sync screen chose that also holds the user's calendars.
     /// Stopping the sync must not delete it: the row going would take its
     /// calendars, task lists and contacts with it, and its sign-in too.
+    ///
+    /// `googledrive` too: the Google adapter serves such a row as a Google
+    /// account, and after a reconnect it holds calendars like any other.
     #[test]
     fn disconnecting_an_account_that_holds_more_than_the_sync_keeps_it() {
+        for kind in ["google", "googledrive"] {
+            keeps_an_account_that_holds_more(kind);
+        }
+    }
+
+    fn keeps_an_account_that_holds_more(kind: &str) {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
         let google = accounts
-            .create(AdapterKind::new("google"), "anna@example.test", "{}")
+            .create(AdapterKind::new(kind), "anna@example.test", "{}")
             .unwrap();
         f.secrets
             .store(&google.id, SecretSlot::RefreshToken, "r3fresh")
@@ -885,26 +976,27 @@ mod tests {
                 display_name: "anna@example.test".to_string(),
                 removes_account: false,
             }),
-            "a device syncing through it shows the card and its Disconnect",
+            "{kind}: a device syncing through it shows the card and its Disconnect",
         );
 
         disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
 
-        assert_eq!(selected_account_id(&prefs), None);
+        assert_eq!(selected_account_id(&prefs), None, "{kind}");
         assert!(
             accounts.get(&google.id).unwrap().is_some(),
-            "the account went"
+            "{kind}: the account went"
         );
         assert_eq!(
             f.secrets
                 .retrieve(&google.id, SecretSlot::RefreshToken)
                 .ok(),
             Some("r3fresh".to_string()),
+            "{kind}",
         );
         assert!(
             !crate::account_local::load(&prefs, &google.id, &["calendar_color".to_string()])
                 .is_empty(),
-            "the account's own device-local half went",
+            "{kind}: the account's own device-local half went",
         );
     }
 
@@ -1112,8 +1204,7 @@ mod tests {
     }
 
     /// A URL-only edit keeps the password. The credential the form leaves out
-    /// is the one already stored, and after the first connect that is the row's
-    /// — the legacy entry is gone by then.
+    /// is the one the row already holds.
     #[test]
     fn an_edit_that_omits_the_password_keeps_the_stored_one() {
         let f = Fixture::new();
