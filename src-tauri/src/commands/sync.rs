@@ -18,14 +18,16 @@
 //!     `meta.json` at the target the wizard's form describes WITHOUT touching
 //!     the live orchestrator. Frontend uses the result to drive the
 //!     onboarding dialog.
-//!   - `accept_remote_dataset_values(kind, values, deviceName)` — Phase Sf.
+//!   - `accept_remote_dataset_values(kind, values, deviceName, passphrase)` —
+//!     Phase Sf.
 //!     "Datensatz übernehmen". Configures the adapter, pulls every log,
 //!     applies, registers this device in meta.json, and only then writes the
 //!     account row this device syncs through.
-//!   - `adopt_local_dataset_values(kind, values, deviceName)` — Phase Sf.
-//!     "Neu beginnen". Overwrites the remote `meta.json` with one that names
-//!     only this device. The frontend is responsible for the
-//!     destructive-action confirmation prompt.
+//!   - `adopt_local_dataset_values(kind, values, deviceName, passphrase)` —
+//!     Phase Sf. "Neu beginnen". Starts a fresh dataset that names only this
+//!     device. The wizard calls it only after the preview found an empty
+//!     target; on one that holds a dataset it would delete that dataset's
+//!     logs.
 //!
 //! Adapter configuration values DO NOT propagate via the event log
 //! (per §19.2.1) — they're device-local. The target is an account row
@@ -383,10 +385,9 @@ async fn verify_stored_key(plain: &Arc<dyn SyncAdapter>, key: [u8; KEY_LEN]) -> 
 /// [`select_sync_account`] reaches the live orchestrator this way; `persist` is
 /// what it writes down afterwards, a pointer at a row that is already there.
 ///
-/// `persist` runs AFTER the probe and after `orchestrator.configure`, which is
-/// the ordering the connect path fought for: a target that was rejected leaves
-/// nothing written down, so the next restart cannot come up on a configuration
-/// the user was told had failed.
+/// `persist` runs AFTER the probe and after `orchestrator.configure`, so a
+/// target that was rejected leaves nothing written down, and the next restart
+/// cannot come up on a configuration the user was told had failed.
 async fn probe_activate_and_persist(
     plain: Arc<dyn SyncAdapter>,
     shared: &SharedConn,
@@ -1161,15 +1162,14 @@ pub async fn accept_remote_dataset_values(
 /// "Neu beginnen" path of the §19.11 onboarding flow, asked with a kind and the
 /// shared form's values.
 ///
-/// Overwrites the remote `meta.json` with a fresh one naming only this device,
-/// then wires the orchestrator + scheduler so the already-queued pending logs
-/// push on the next round. The commit writes an account row and this device's
-/// pointer at it, like the accept path.
+/// Pushes this device's state as the snapshot and a fresh `meta.json` naming
+/// only this device, then wires the orchestrator + scheduler so the
+/// already-queued pending logs push on the next round. The commit writes an
+/// account row and this device's pointer at it, like the accept path.
 ///
-/// Caller MUST gate this behind an explicit confirmation prompt — existing
-/// remote logs become orphans the moment the new `meta.json` lands (they're
-/// physically still there but no device claims them in the registry;
-/// compaction in Phase Sg eventually reaps them).
+/// The wizard calls it only after the preview found an empty target. On a
+/// target that holds a dataset it OVERWRITES it: the old dataset's log files
+/// are deleted and its snapshot replaced (`OnboardingService::adopt_local`).
 ///
 /// It mints a fresh v2 key pair when a passphrase is given, and forces the
 /// local task backfill afterwards — a device that turns sync on after creating

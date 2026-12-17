@@ -1837,9 +1837,10 @@ export const acceptRemoteDatasetValues = (
     passphrase,
   });
 
-/** "Neu beginnen" — overwrite the remote `meta.json` with one
- *  naming only this device. Caller is responsible for confirming
- *  the destructive action. Pass `passphrase` to enable E2E
+/** "Neu beginnen" — start a fresh dataset naming only this device.
+ *  The wizard calls it only after the preview found an empty target;
+ *  on one that holds a dataset it would delete that dataset's logs.
+ *  Pass `passphrase` to enable E2E
  *  encryption on the fresh dataset; the backend mints fresh KDF
  *  params + stores the derived key in the OS keychain. */
 export const adoptLocalDatasetValues = (

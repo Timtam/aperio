@@ -1417,9 +1417,13 @@ gilt, nicht der erste Entwurf der Kartierer. Die Pakete A und B sind gebaut
       letzte getippte Weg, `configure_sync_adapter_json` mit
       `ConfigureSyncRequest`, `build_plain_sync_adapter` und
       `persist_sync_config` (seit Paket B ohne Brücke). Viele Host-Tests
-      richten damit ihr Sync-Ziel ein; sie nehmen dann
-      `adopt_local_dataset_values_json` mit dem eingebauten Speicher
-      (`remote_root`). Danach hat auch `sync_target::stored_secret` keinen
+      richten damit ihr Sync-Ziel ein. Kein Eins-zu-eins-Tausch: Ein Gerät,
+      das einem Ziel beitritt, nimmt `accept_remote_dataset_values_json`;
+      nur ein Test, der wirklich neu beginnt, nimmt
+      `adopt_local_dataset_values_json` (es löscht die Protokolle am Ziel);
+      Tests, die nur auf einen Ordner zeigen wollen, bekommen eine kleine
+      Hilfe ohne Einrichtung, mit dem eingebauten Speicher (`remote_root`).
+      Danach hat auch `sync_target::stored_secret` keinen
       Aufrufer mehr, und das Mitnehmen des Anmelde-Tokens in `connect` keinen
       Grund: Seit Paket B schreibt keine Anmeldung mehr unter die alten
       Adressen.
@@ -6350,8 +6354,8 @@ Entschieden (Toni, 2026-11-01):
   jetzt dasselbe über die Formular-Wege (verschlüsselter Beitritt,
   Passwortwechsel, leeres und volles Ziel) und rufen die Anmeldeseite der
   Plugins direkt. Die CSRF-Prüfung der Anmeldung (falscher `state` im
-  Rücksprung) testet jetzt `connect_account_json`, der Weg, den die
-  Konto-Anmeldung am Handy wirklich nimmt; der Test „kein OAuth-Plugin“
+  Rücksprung) prüft jetzt ein Test über `connect_account_json`, den Weg,
+  den die Konto-Anmeldung am Handy wirklich nimmt; der Test „kein OAuth-Plugin“
   ging mit seiner Methode. Geblieben, wie die Prüfer sagten:
   `open_sync_plugin`, `HostSyncPlugins`, `connect_err`,
   `probe_activate_and_persist`.

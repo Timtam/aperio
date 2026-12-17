@@ -24,10 +24,9 @@
 //! event-log writer's drain task advancing); account CRUD stays synchronous.
 //! Every LOCAL mutation (calendars, events, accounts) is logged to the shared
 //! event log so the next sync round carries it; account secrets also flow when
-//! E2E is enabled (the credential-sync gate). `configure_sync_adapter_json` +
-//! `sync_now_json` + `sync_status_json` + `push_now` make the Host a full sync
-//! peer (the local-filesystem target this slice; webdav/sftp/ftp + OAuth kinds
-//! follow).
+//! E2E is enabled (the credential-sync gate). `select_sync_account`, the
+//! `*_values_json` onboarding methods, `sync_now_json`, `sync_status_json` and
+//! `push_now` make the Host a full sync peer.
 //!
 //! Deferred (documented per method): the pre-persist credential smoke-test; the
 //! SWR read cache + cache-updated callback; colour resolution, overrides,
@@ -653,7 +652,8 @@ struct CreateEventRequest {
 ///   - `dropbox` / `googledrive` → `client_id` (+ Google's `client_secret`) +
 ///                the dataset `path`/`folder_name`; the refresh token must
 ///                already be in the keychain.
-/// SFTP (host-key trust flow) follows in its own phase.
+///   - `sftp`   → `host` + `port` + `user` + `path` + `auth_method` and its
+///                password or key fields.
 #[derive(serde::Deserialize)]
 struct ConfigureSyncRequest {
     kind: String,
@@ -721,8 +721,8 @@ pub struct Host {
     /// carries it. External-account mutations self-sync via the provider, so
     /// they are NOT logged here (mirrors the desktop `is_local` split).
     writer: Arc<EventLogWriter>,
-    /// Runs a sync round (push + fetch + apply). Unconfigured until
-    /// `configure_sync_adapter_json`; `sync_now` then errors "not configured".
+    /// Runs a sync round (push + fetch + apply). Unconfigured until a target is
+    /// selected, onboarded or restored; `sync_now` then errors "not configured".
     orchestrator: Arc<SyncOrchestrator>,
     /// The onboarding engine (snapshot consume/produce + meta heartbeats) —
     /// drives the E2E establishment (`enable_sync_encryption_json` adopts a fresh
@@ -1390,7 +1390,7 @@ impl Host {
                 let client_secret = req.client_secret.as_deref().unwrap_or_default().trim();
                 let path = req.path.as_deref().unwrap_or_default().trim();
                 // The refresh token must already be stored for the target:
-                // `held` finds it on the account row (or a legacy slot).
+                // `held` finds it in a legacy slot first, else on the row.
                 let refresh_token =
                     held("dropbox", SecretSlot::RefreshToken).ok_or_else(|| StoreError::Auth {
                         detail: "Dropbox sign-in required — no refresh token stored".to_string(),
@@ -1852,9 +1852,9 @@ fn local_task_capabilities() -> TaskCapabilities {
 }
 
 /// Open a statically-embedded sync-adapter plugin instance + wrap it as a
-/// `SyncAdapter` (the desktop `open_sync_plugin` pattern). Free fn so both
-/// `configure_sync_adapter_json` and the restore-on-open path (which runs
-/// before `Host` exists) can call it.
+/// `SyncAdapter` (the desktop `open_sync_plugin` pattern). Free fn so both the
+/// Host's own paths and the restore-on-open path (which runs before `Host`
+/// exists) can call it.
 fn open_sync_plugin(
     plugin_manager: &PluginManager,
     plugin_id: &str,
@@ -6244,7 +6244,7 @@ impl Host {
 
     /// Run one sync round (push local pending logs, fetch + apply foreign ones,
     /// compaction audit) and return the `SyncRoundReport` as JSON. Errors with
-    /// "not configured" until `configure_sync_adapter_json` has run. Records the
+    /// "not configured" until a sync target is configured. Records the
     /// round's outcome in the failure latch (success resets it) AND appends a
     /// `sync_log` row (the desktop scheduler's job; mobile has no scheduler, so
     /// the round records itself here). `trigger` is the wire SyncTrigger string
@@ -15243,9 +15243,10 @@ mod tests {
 
     /// A sign-in whose redirect carries another `state` than the authorize
     /// phase issued (CSRF) is refused before any token request, and leaves no
-    /// account behind. The check is the plugin's (`verify_oauth_state`); this
-    /// proves the phone's connect path hands it both values. It was tested
-    /// through the sync-target sign-in until cleanup B removed that path.
+    /// account behind. The check is the plugin's (`verify_oauth_state`), which
+    /// fails closed on an absent value as well as a different one. It was
+    /// tested through the sync-target sign-in until cleanup B removed that
+    /// path.
     #[test]
     fn connect_refuses_a_sign_in_whose_state_does_not_match() {
         let (_dir, host, _kc) = open_host();

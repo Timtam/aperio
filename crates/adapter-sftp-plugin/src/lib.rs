@@ -111,11 +111,12 @@ fn adapter_from_config(json: &str) -> Result<SftpSyncAdapter, String> {
     // and the first connection after that is indistinguishable from a
     // machine-in-the-middle.
     //
-    // Both hosts already refuse before they get here (`Unbuildable::
-    // HostKeyNotTrusted` in host_core::sync_target::build). This is the second
-    // lock on the same door: the check that mattered lived entirely outside the
-    // thing it protects, so any future caller reaching the plugin directly —
-    // another host, a test harness, a path nobody has written yet — got blind
+    // Both hosts already refuse before they get here: host_core::sync_target
+    // refuses an unpinned host in `from_account` for an account target and in
+    // `preview_adapter` for the wizard's form. This is the second lock on the
+    // same door: the check that mattered lived entirely outside the thing it
+    // protects, so any future caller reaching the plugin directly — another
+    // host, a test harness, a path nobody has written yet — got blind
     // trust-on-first-use for free. A plugin that refuses cannot be talked into
     // it by a caller that forgot.
     //

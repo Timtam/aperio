@@ -18,10 +18,10 @@
 //!         │                       (push our state up — we become
 //!         │                        device 1 of N)
 //!         │
-//!         └── existing remote ──► UI asks the user:
-//!                                 "Datensatz übernehmen" → accept_remote_dataset_values
-//!                                 "Neu beginnen"           → adopt_local_dataset_values
-//!                                                            (with overwrite warning)
+//!         └── existing remote ──► accept_remote_dataset_values
+//!                                 ("Datensatz übernehmen"; the wizards offer
+//!                                  only this — adopting an existing remote
+//!                                  would delete its logs)
 //! ```
 //!
 //! The [`OnboardingService`] keeps the adapter-agnostic logic in one
