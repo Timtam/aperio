@@ -183,14 +183,6 @@ pub fn feedback_form_key() -> Option<&'static str> {
     non_empty(option_env!("APERIO_STATICFORMS_API_KEY"))
 }
 
-/// How many credentials this build carries, for the About screen and for logs.
-/// Deliberately a count and never a list of values.
-pub fn baked_count() -> u32 {
-    option_env!("APERIO_OAUTH_BAKED_COUNT")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,13 +241,6 @@ mod tests {
         if let Some(key) = feedback_form_key() {
             assert!(!key.is_empty());
         }
-    }
-
-    #[test]
-    fn baked_count_is_zero_or_more() {
-        // Whatever this build carries, the accessor must not panic — it is read
-        // on the About screen of every build, credentialed or not.
-        let _ = baked_count();
     }
 
     #[test]

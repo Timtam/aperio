@@ -1248,9 +1248,7 @@ mod tests {
     use crate::cache::CacheUpdatedPayload;
     use crate::db::DbHandle;
     use async_trait::async_trait;
-    use cal_core::{
-        Adapter, AuthToken, Calendar, Capability, Credentials, Event, FreeBusy, NewEvent,
-    };
+    use cal_core::{Calendar, Event, FreeBusy, NewEvent};
 
     /// A calendar account whose FIRST listing waits until the test lets it
     /// go, so a second request can arrive while a pass is running.
@@ -1258,16 +1256,6 @@ mod tests {
         listings: AtomicU32,
         entered: Notify,
         release: Notify,
-    }
-
-    #[async_trait]
-    impl Adapter for Gated {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
     }
 
     #[async_trait]
@@ -1293,9 +1281,6 @@ mod tests {
         }
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
             unreachable!()
-        }
-        fn calendar_color(&self, _: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
     }
 
@@ -1414,16 +1399,6 @@ mod tests {
     }
 
     #[async_trait]
-    impl Adapter for Withheld {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
-    }
-
-    #[async_trait]
     impl CalendarFeature for Withheld {
         async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
             self.listings.fetch_add(1, Ordering::SeqCst);
@@ -1449,9 +1424,6 @@ mod tests {
         }
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
             unreachable!()
-        }
-        fn calendar_color(&self, _: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
     }
 
@@ -1483,16 +1455,6 @@ mod tests {
     struct Down;
 
     #[async_trait]
-    impl Adapter for Down {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
-    }
-
-    #[async_trait]
     impl CalendarFeature for Down {
         async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
             Err(cal_core::Error::Network("offline".into()))
@@ -1512,23 +1474,10 @@ mod tests {
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
             unreachable!()
         }
-        fn calendar_color(&self, _: &str) -> Option<cal_core::ContainerColor> {
-            None
-        }
     }
 
     /// A calendar account with two calendars, one of which always fails.
     struct HalfDown;
-
-    #[async_trait]
-    impl Adapter for HalfDown {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
-    }
 
     #[async_trait]
     impl CalendarFeature for HalfDown {
@@ -1577,9 +1526,6 @@ mod tests {
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
             unreachable!()
         }
-        fn calendar_color(&self, _: &str) -> Option<cal_core::ContainerColor> {
-            None
-        }
     }
 
     /// An account whose ten calendars all answer that the provider is busy,
@@ -1587,16 +1533,6 @@ mod tests {
     struct Throttled {
         events_asked: AtomicU32,
         tasks_asked: AtomicU32,
-    }
-
-    #[async_trait]
-    impl Adapter for Throttled {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
     }
 
     #[async_trait]
@@ -1644,9 +1580,6 @@ mod tests {
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
             unreachable!()
         }
-        fn calendar_color(&self, _: &str) -> Option<cal_core::ContainerColor> {
-            None
-        }
     }
 
     #[async_trait]
@@ -1687,16 +1620,6 @@ mod tests {
     /// started at, so the new list's next read goes through (decision 271).
     struct ListsWrittenMidFetch {
         cache: Arc<CacheStore>,
-    }
-
-    #[async_trait]
-    impl Adapter for ListsWrittenMidFetch {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
     }
 
     #[async_trait]
@@ -2113,16 +2036,6 @@ mod tests {
             let mut reads = self.reads.lock().unwrap().clone();
             reads.sort();
             reads
-        }
-    }
-
-    #[async_trait]
-    impl Adapter for Book {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
         }
     }
 

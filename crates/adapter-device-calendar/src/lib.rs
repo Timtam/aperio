@@ -32,9 +32,9 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cal_core::os_access::{settled_by_grant, OsAccess};
 use cal_core::{
-    rrule_to_task_recurrence, Adapter, AuthToken, Calendar, CalendarFeature, CalendarZones,
-    Capability, ContainerColor, Credentials, DateRange, Error, Event, FreeBusy, NewEvent, NewTask,
-    Result, Task, TaskList, TaskPriority, TaskStatus, TasksFeature,
+    rrule_to_task_recurrence, Calendar, CalendarFeature, CalendarZones, ContainerColor, DateRange,
+    Error, Event, FreeBusy, NewEvent, NewTask, Result, Task, TaskList, TaskPriority, TaskStatus,
+    TasksFeature,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,7 @@ pub trait DeviceCalendarProvider: Send + Sync {
     /// access was granted. Drives the add-account "grant access" step.
     fn request_access(&self, events: bool, reminders: bool) -> Result<bool>;
     /// Whether this platform exposes a reminders/tasks store (iOS yes, Android
-    /// no). Gates the [`Capability::Tasks`] declaration.
+    /// no). The host offers the account's task surface only when it is.
     fn supports_reminders(&self) -> bool;
     /// The OS's access state right now, without asking anyone: JSON
     /// `{"events": token, "reminders": token | null}` in the platform's own
@@ -91,7 +91,6 @@ pub trait DeviceCalendarProvider: Send + Sync {
 /// The device-local calendar + reminders adapter.
 pub struct DeviceAdapter {
     provider: Arc<dyn DeviceCalendarProvider>,
-    capabilities: Vec<Capability>,
     /// The zone names the platform listed last (P2), for the spelling a create
     /// sends ([`PlatformZones::spelling`]). Read from every calendar listing;
     /// a create before the first one in this run asks the bridge for a listing.
@@ -99,17 +98,10 @@ pub struct DeviceAdapter {
 }
 
 impl DeviceAdapter {
-    /// Build an adapter over a native provider. Declares `Tasks` only when the
-    /// provider reports a reminders store (iOS), so the host gates the task UI
-    /// off on Android.
+    /// Build an adapter over a native provider.
     pub fn new(provider: Arc<dyn DeviceCalendarProvider>) -> Self {
-        let mut capabilities = vec![Capability::Calendar];
-        if provider.supports_reminders() {
-            capabilities.push(Capability::Tasks);
-        }
         Self {
             provider,
-            capabilities,
             zones: Mutex::new(None),
         }
     }
@@ -947,19 +939,6 @@ fn reminder_write_update(task: &Task) -> DeviceReminderWrite {
 }
 
 #[async_trait]
-impl Adapter for DeviceAdapter {
-    async fn authenticate(&self, _credentials: Credentials) -> Result<AuthToken> {
-        // No remote auth — access is granted by the OS permission prompt at
-        // add-account time, not a stored token.
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
-}
-
-#[async_trait]
 impl CalendarFeature for DeviceAdapter {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
         self.require(Store::Calendars)?;
@@ -1015,12 +994,6 @@ impl CalendarFeature for DeviceAdapter {
         // The device store has no free/busy lookup; an empty result reads as
         // "no information", which is the correct degradation.
         Ok(vec![])
-    }
-
-    fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
-        // Per-calendar colour rides on the `Calendar` rows from `list_calendars`;
-        // there is no separate synchronous lookup on the device store.
-        None
     }
 }
 

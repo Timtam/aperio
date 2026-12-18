@@ -97,21 +97,6 @@ impl AdapterKind {
     pub fn is_host_internal(&self) -> bool {
         self.0 == Self::LOCAL || self.0 == Self::DEVICE_CALENDAR
     }
-
-    /// Whether a kind string is well-formed enough to persist.
-    ///
-    /// Deliberately a *shape* check and not a whitelist: whether a kind is
-    /// KNOWN depends on which plugins are loaded, which is a question for the
-    /// plugin manager at the moment of use, not for a table here. This only
-    /// keeps obvious junk out of a column that ends up in a sync payload.
-    pub fn is_well_formed(&self) -> bool {
-        !self.0.is_empty()
-            && self.0.len() <= 128
-            && self
-                .0
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
-    }
 }
 
 impl std::fmt::Display for AdapterKind {
@@ -694,18 +679,6 @@ mod tests {
                 !AdapterKind::new(other).is_host_internal(),
                 "{other} is served by a plugin, not by the host"
             );
-        }
-    }
-
-    #[test]
-    fn well_formedness_is_a_shape_check_and_not_a_whitelist() {
-        // Whether a kind is KNOWN depends on which plugins are loaded. This
-        // only keeps junk out of a column that ends up in a sync payload.
-        for good in ["local", "caldav", "microsoft_graph", "com.example.thing-2"] {
-            assert!(AdapterKind::new(good).is_well_formed(), "{good}");
-        }
-        for bad in ["", "has space", "quote\"inside", "sla/sh", &"x".repeat(129)] {
-            assert!(!AdapterKind::new(bad).is_well_formed(), "{bad:?}");
         }
     }
 

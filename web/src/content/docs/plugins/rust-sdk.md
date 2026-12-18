@@ -92,8 +92,6 @@ Fill the slots you implement; `..Vtable::empty()` leaves the rest `None`.
 
 ```rust
 pub static TASKS_VTABLE: TasksVtable = TasksVtable {
-    authenticate: Some(ffi_authenticate),
-    capabilities: Some(ffi_capabilities),
     list_task_lists: Some(ffi_list_task_lists),
     get_tasks: Some(ffi_get_tasks),
     create_task: Some(ffi_create_task),

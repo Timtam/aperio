@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use cal_core::adapter::{Adapter, AuthToken, Capability, ChangeSet, ContactsFeature, Credentials};
+use cal_core::adapter::{ChangeSet, ContactsFeature};
 use cal_core::error::{Error, Result};
 use cal_core::types::{Contact, ContactList, ContactPhoto, NewContact};
 use serde::Serialize;
@@ -28,7 +28,6 @@ pub struct FfiContactsAdapter {
     _instance: Arc<LoadedInstance>,
     handle_addr: usize,
     vtable: VtableSnapshot,
-    capabilities: Vec<Capability>,
     /// In-flight counter handle shared with the
     /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
     /// trait method brackets its body with an [`InFlightGuard`]
@@ -39,7 +38,6 @@ pub struct FfiContactsAdapter {
 
 #[derive(Clone, Copy)]
 struct VtableSnapshot {
-    authenticate: Option<crate::vtables::VtableMethodFn>,
     list_contact_lists: Option<crate::vtables::VtableMethodFn>,
     get_contacts: Option<crate::vtables::VtableMethodFn>,
     search_contacts: Option<crate::vtables::VtableMethodFn>,
@@ -109,7 +107,6 @@ impl FfiContactsAdapter {
             return None;
         }
         let snapshot = VtableSnapshot {
-            authenticate: vtable_ref.authenticate,
             list_contact_lists: vtable_ref.list_contact_lists,
             get_contacts: vtable_ref.get_contacts,
             search_contacts: vtable_ref.search_contacts,
@@ -123,14 +120,12 @@ impl FfiContactsAdapter {
             invalidate_contacts_cache: vtable_ref.invalidate_contacts_cache,
             get_contacts_delta: vtable_ref.get_contacts_delta,
         };
-        let capabilities = super::manifest_capabilities(&plugin.manifest.capabilities);
         let handle_addr = instance.handle() as usize;
         let in_flight = Arc::clone(plugin.in_flight_handle());
         Some(Self {
             _instance: instance,
             handle_addr,
             vtable: snapshot,
-            capabilities,
             in_flight,
         })
     }
@@ -202,18 +197,6 @@ struct RenameContactListArgs<'a> {
 struct SetContactPhotoArgs<'a> {
     contact_id: &'a str,
     photo: ContactPhoto,
-}
-
-#[async_trait]
-impl Adapter for FfiContactsAdapter {
-    async fn authenticate(&self, credentials: Credentials) -> Result<AuthToken> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.authenticate, self.handle_addr, &credentials).await
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
 }
 
 #[async_trait]

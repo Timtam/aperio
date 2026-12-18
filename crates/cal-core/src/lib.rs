@@ -118,10 +118,7 @@ mod zone_offsets_gate {
     }
 }
 
-pub use adapter::{
-    Adapter, AuthToken, CalendarFeature, Capability, ChangeSet, ContactsFeature, Credentials,
-    MovedEvent, TasksFeature,
-};
+pub use adapter::{CalendarFeature, ChangeSet, ContactsFeature, MovedEvent, TasksFeature};
 pub use calendar_week::{
     calendar_week, calendar_weeks, calendar_weeks_json, first_day_of_week, CalendarWeek,
     CalendarWeeksInput, DayCalendarWeek,

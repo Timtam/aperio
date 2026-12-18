@@ -120,34 +120,6 @@ pub(crate) async fn call_method(
     }
 }
 
-/// Synchronous variant of [`call_method`] for trait methods that
-/// don't go through async (e.g. `CalendarFeature::calendar_color`).
-/// Same instance-handle threading, no `spawn_blocking` —
-/// implementations are expected to answer from in-memory state
-/// without IO.
-pub(crate) fn call_method_sync(
-    method: Option<VtableMethodFn>,
-    instance_addr: usize,
-    args: Vec<u8>,
-) -> CallOutcome {
-    let Some(method) = method else {
-        return CallOutcome {
-            status: crate::ffi::PLUGIN_CALL_ERR_UNSUPPORTED,
-            bytes: b"method not implemented by plugin".to_vec(),
-        };
-    };
-    // SAFETY: same contract as call_method's blocking branch —
-    // args is a Vec<u8> we own; pointer is valid for the
-    // duration of the call.
-    let instance = instance_addr as *mut c_void;
-    let result = unsafe { method(instance, args.as_ptr(), args.len()) };
-    let bytes = unsafe { result.payload.as_slice().to_vec() };
-    let status = result.status;
-    let mut payload = result.payload;
-    unsafe { payload.free_in_place() };
-    CallOutcome { status, bytes }
-}
-
 /// Decode the OK payload into a typed value. Empty payload is
 /// interpreted as JSON `null` so void-returning methods can keep
 /// their FFI shape trivial.

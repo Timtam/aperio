@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "plugin_type": "adapter",
   "capabilities": ["calendar", "contacts"],
-  "abi_version": 4,
+  "abi_version": 5,
   "min_app_version": "0.1.0",
   "author": "Aperio Contributors",
   "description": "Bundled Microsoft Graph adapter — Outlook calendars and Outlook contacts (Microsoft 365 / Exchange Online).",

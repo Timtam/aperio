@@ -8,19 +8,16 @@
 //! a normal `impl CalendarFeature for MyAdapter { … }` block
 //! into a loadable plugin with minimal boilerplate.
 //!
-//! ## Anatomy of a plugin (ABI v2)
+//! ## Anatomy of a plugin
 //!
 //! A typical Rust plugin (single-feature calendar adapter):
 //!
 //! ```ignore
 //! use async_trait::async_trait;
-//! use cal_core::{Adapter, CalendarFeature, /* … */};
+//! use cal_core::{CalendarFeature, /* … */};
 //! use plugin_sdk::{declare_lifecycle, response, PluginInstance};
 //!
 //! struct MyAdapter { /* state */ }
-//!
-//! #[async_trait]
-//! impl Adapter for MyAdapter { /* … */ }
 //!
 //! #[async_trait]
 //! impl CalendarFeature for MyAdapter { /* … */ }

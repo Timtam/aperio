@@ -116,7 +116,8 @@ impl StringCatalogue {
     ///
     /// Not enforced at parse time: a plugin that declares only German is
     /// answering honestly, and refusing to load it would be worse than serving
-    /// its verbatim labels to everyone else. The loader logs it instead.
+    /// its verbatim labels to everyone else. The bundled plugins' tests assert
+    /// it for their own catalogues.
     pub fn has_fallback(&self) -> bool {
         self.in_language(FALLBACK_LANG)
             .is_some_and(|m| !m.is_empty())

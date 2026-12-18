@@ -42,9 +42,9 @@ pub mod vtables;
 
 pub use abi::{
     AperioLogFn, AperioPlugin, AperioPluginCreateFn, AperioPluginDestroyFn, AperioPluginSetLogFn,
-    AperioPluginType, OpenInstanceResult, LOG_LEVEL_DEBUG, LOG_LEVEL_ERROR, LOG_LEVEL_INFO,
-    LOG_LEVEL_TRACE, LOG_LEVEL_WARN, PLUGIN_ERR_INIT, PLUGIN_ERR_INTERNAL,
-    PLUGIN_ERR_INVALID_CONFIG, PLUGIN_OK, SYMBOL_CREATE, SYMBOL_DESTROY, SYMBOL_SET_LOG,
+    OpenInstanceResult, LOG_LEVEL_DEBUG, LOG_LEVEL_ERROR, LOG_LEVEL_INFO, LOG_LEVEL_TRACE,
+    LOG_LEVEL_WARN, PLUGIN_ERR_INIT, PLUGIN_ERR_INTERNAL, PLUGIN_ERR_INVALID_CONFIG, PLUGIN_OK,
+    SYMBOL_CREATE, SYMBOL_DESTROY, SYMBOL_SET_LOG,
 };
 pub use archive::{inspect_archive, install_archive, pack_archive, InstalledArchive};
 pub use capability::Capability;
@@ -73,7 +73,6 @@ pub use shim::{
 pub use strings::{resolve_label, StringCatalogue, FALLBACK_LANG};
 pub use version::{
     check_abi_version, check_min_app_version, Version, ABI_VERSION, ABI_VERSION_MIN,
-    ABI_VERSION_STRUCT_SIZE,
 };
 pub use vtables::{
     AdapterVtable, CalendarVtable, ContactsVtable, SyncVtable, TasksVtable, VcVtable,

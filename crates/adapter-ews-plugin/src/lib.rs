@@ -28,7 +28,6 @@ use std::os::raw::{c_char, c_void};
 
 use adapter_ews::{BasicCredentials, EwsAdapter};
 use chrono::{DateTime, Utc};
-use plugin_sdk::cal_core::adapter::{Capability, Credentials as CalCredentials};
 use plugin_sdk::cal_core::types::{
     AttendeeStatus, ContactPhoto, DateRange, NewContact, NewEvent, NewTask,
 };
@@ -38,7 +37,7 @@ use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{
     AdapterVtable, CalendarVtable, ContactsVtable, TasksVtable,
 };
-use plugin_sdk::{decode_args, ok_response, open_instance_with, PluginInstance};
+use plugin_sdk::{decode_args, open_instance_with, PluginInstance};
 use serde::Deserialize;
 
 plugin_sdk::cal_dispatch_helpers!(EwsAdapter);
@@ -93,32 +92,6 @@ pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
 }
 
 // ── Adapter base ───────────────────────────────────────────
-
-unsafe extern "C" fn ffi_authenticate(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
-    let creds: CalCredentials = match decode_args(a, l) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    dispatch(h, move |p| async move {
-        plugin_sdk::cal_core::Adapter::authenticate(p, creds).await
-    })
-}
-
-unsafe extern "C" fn ffi_capabilities(
-    h: *mut c_void,
-    _a: *const u8,
-    _l: usize,
-) -> PluginCallResult {
-    plugin_sdk::guarded(|| {
-        let inst = match instance(h) {
-            Ok(i) => i,
-            Err(r) => return r,
-        };
-        let caps: Vec<Capability> =
-            plugin_sdk::cal_core::Adapter::capabilities(inst.plugin()).to_vec();
-        ok_response(&caps)
-    })
-}
 
 // ── CalendarFeature ────────────────────────────────────────
 
@@ -224,25 +197,6 @@ unsafe extern "C" fn ffi_get_free_busy(h: *mut c_void, a: *const u8, l: usize) -
     dispatch(h, move |p| async move {
         let refs: Vec<&str> = args.emails.iter().map(|s| s.as_str()).collect();
         p.get_free_busy(&refs, args.range).await
-    })
-}
-
-unsafe extern "C" fn ffi_calendar_color(
-    h: *mut c_void,
-    a: *const u8,
-    l: usize,
-) -> PluginCallResult {
-    plugin_sdk::guarded(|| {
-        let calendar_id: String = match decode_args(a, l) {
-            Ok(v) => v,
-            Err(r) => return r,
-        };
-        let inst = match instance(h) {
-            Ok(i) => i,
-            Err(r) => return r,
-        };
-        let color = inst.plugin().calendar_color(&calendar_id);
-        ok_response(&color)
     })
 }
 
@@ -690,15 +644,12 @@ unsafe extern "C" fn ffi_move_event(h: *mut c_void, a: *const u8, l: usize) -> P
 // ── Vtables ────────────────────────────────────────────────
 
 pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
-    authenticate: Some(ffi_authenticate),
-    capabilities: Some(ffi_capabilities),
     list_calendars: Some(ffi_list_calendars),
     get_events: Some(ffi_get_events),
     create_event: Some(ffi_create_event),
     update_event: Some(ffi_update_event),
     delete_event: Some(ffi_delete_event),
     get_free_busy: Some(ffi_get_free_busy),
-    calendar_color: Some(ffi_calendar_color),
     add_event_exdate: Some(ffi_add_event_exdate),
     rename_calendar: Some(ffi_rename_calendar),
     get_events_delta: Some(ffi_get_events_delta),
@@ -711,8 +662,6 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
 };
 
 pub static TASKS_VTABLE: TasksVtable = TasksVtable {
-    authenticate: Some(ffi_authenticate),
-    capabilities: Some(ffi_capabilities),
     list_task_lists: Some(ffi_list_task_lists),
     get_tasks: Some(ffi_get_tasks),
     create_task: Some(ffi_create_task),
@@ -726,8 +675,6 @@ pub static TASKS_VTABLE: TasksVtable = TasksVtable {
 };
 
 pub static CONTACTS_VTABLE: ContactsVtable = ContactsVtable {
-    authenticate: Some(ffi_authenticate),
-    capabilities: Some(ffi_capabilities),
     list_contact_lists: Some(ffi_list_contact_lists),
     get_contacts: Some(ffi_get_contacts),
     search_contacts: Some(ffi_search_contacts),

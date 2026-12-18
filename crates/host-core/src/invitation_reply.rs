@@ -858,19 +858,6 @@ mod tests {
     );
 
     #[async_trait::async_trait]
-    impl cal_core::Adapter for Keeps {
-        async fn authenticate(
-            &self,
-            _credentials: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[]
-        }
-    }
-
-    #[async_trait::async_trait]
     impl cal_core::CalendarFeature for Keeps {
         async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
             unreachable!()
@@ -901,9 +888,6 @@ mod tests {
             _range: cal_core::DateRange,
         ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
             unreachable!()
-        }
-        fn calendar_color(&self, _calendar: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
         async fn record_guest_answer(
             &self,

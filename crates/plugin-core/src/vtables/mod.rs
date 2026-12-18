@@ -42,10 +42,7 @@ use crate::ffi::PluginCallResult;
 /// descriptor left `open_instance` itself at None.
 ///
 /// The shim wrappers wrap each call in `tokio::task::spawn_blocking`
-/// so a slow plugin can't stall the async runtime. Sync-shape
-/// trait methods (e.g. `CalendarFeature::calendar_color`) call
-/// these directly — the plugin's implementation is expected to
-/// answer from in-memory state without IO.
+/// so a slow plugin can't stall the async runtime.
 pub type VtableMethodFn = unsafe extern "C" fn(
     instance: *mut std::os::raw::c_void,
     args_ptr: *const u8,
@@ -101,14 +98,8 @@ pub struct AdapterVtable {
     /// `None` in every slot the plugin did not have — instead of reading
     /// past the end of the plugin's struct and calling whatever followed.
     ///
-    /// Only meaningful when [`Self::vtable_version`] is at least
-    /// [`crate::ABI_VERSION_STRUCT_SIZE`]. Before that revision these four
-    /// bytes were padding, and padding is indeterminate: a garbage value
-    /// there that happened to exceed the host's size would reintroduce the
-    /// exact hazard this closes.
-    ///
-    /// It occupies padding that was already there on every 64-bit target,
-    /// so no slot moved and no vtable grew when it was added.
+    /// It sits where a lone `u32` would leave padding on every 64-bit
+    /// target, so the slots start at offset 8 either way.
     pub struct_size: u32,
     /// Calendar surface. Null unless `capabilities` names `calendar`.
     pub calendar: *const CalendarVtable,
@@ -133,19 +124,7 @@ unsafe impl Sync for AdapterVtable {}
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
 // holds nothing after them but family pointers — so an all-zero tail reads as
 // null, which is what "this plugin does not serve that family" already means.
-unsafe impl ForeignVtable for AdapterVtable {
-    // Revision 3 shipped the same five family pointers behind the leading
-    // `u32`, whose four bytes of padding are now `struct_size`: 48 bytes. A
-    // literal, not `size_of::<Self>()` — see `read_vtable`. Appending a SIXTH
-    // family does not change how big revision 3's struct was.
-    const REVISION_3_SIZE: usize = 48;
-}
-
-// The invariant `read_vtable` relies on to stay in bounds. Appending a family
-// pointer keeps it true; shrinking the struct, or mistyping the size, does not.
-const _: () = assert!(
-    <AdapterVtable as ForeignVtable>::REVISION_3_SIZE <= std::mem::size_of::<AdapterVtable>()
-);
+unsafe impl ForeignVtable for AdapterVtable {}
 
 impl AdapterVtable {
     /// All-null. Plugin authors write one of these as a `static` and fill in
@@ -167,16 +146,6 @@ impl AdapterVtable {
             sync: std::ptr::null(),
             videoconference: std::ptr::null(),
         }
-    }
-
-    /// True iff it serves at least one family. All-null is degenerate and the
-    /// host refuses to wrap it.
-    pub fn has_any_surface(&self) -> bool {
-        !self.calendar.is_null()
-            || !self.tasks.is_null()
-            || !self.contacts.is_null()
-            || !self.sync.is_null()
-            || !self.videoconference.is_null()
     }
 }
 
@@ -201,33 +170,20 @@ impl std::fmt::Debug for AdapterVtable {
 /// yes, because a revision the host does not know is a revision whose second
 /// field it cannot name either.
 ///
-/// The accepted set is a RANGE, `ABI_VERSION_MIN..=ABI_VERSION`, not the
-/// current value. Revisions 1 and 2 are outside it and stay out: they predate
-/// [`AdapterVtable`] entirely, and what a v2 plugin puts behind its single
-/// vtable pointer depends on a `plugin_type` tag this host no longer reads.
-/// That is not a length problem and no length fixes it.
-///
-/// The C header has always promised that "the host gates this on
-/// `vtable_version` / `abi_version`". Until ABI 3 only `abi_version` was
-/// checked, which left the promise unkept in the one place it mattered:
-/// appending a slot to an existing vtable. A plugin built against the shorter
-/// layout still declared the `abi_version` the loader wanted, and the host
-/// would then read past the end of its struct and CALL whatever `.rodata`
-/// happened to follow.
+/// The accepted set is a range, `ABI_VERSION_MIN..=ABI_VERSION`, so that a
+/// later revision which only appends can keep reading the one before it.
+/// Today both ends are 5. Everything older stays out, and no length would
+/// let it in: revisions 1 and 2 predate [`AdapterVtable`], revision 3 wrote
+/// no `struct_size`, and revision 4 still carried the slots revision 5
+/// removed — a removed slot moves every slot after it.
 ///
 /// # Appending a slot
 ///
-/// Append it. That is the whole rule now, and it was not always: while the host
-/// had no per-vtable length, a plugin built against a shorter layout was
-/// indistinguishable from one built against the current one, so the only safe
-/// answer was to refuse anything that did not match exactly. Adding one method
-/// meant every plugin in the world had to be rebuilt before it could load —
-/// for a method it does not implement.
-///
-/// [`AdapterVtable::struct_size`] and its siblings ended that. The host copies
-/// the bytes the plugin says it has into a zeroed struct of its own, so a slot
-/// the plugin never had reads as `None` and is reported as unsupported. See
-/// [`read_vtable`].
+/// Append it. [`AdapterVtable::struct_size`] and its siblings make that free:
+/// the host copies the bytes the plugin says it has into a zeroed struct of
+/// its own, so a slot the plugin never had reads as `None` and is reported as
+/// unsupported. See [`read_vtable`]. Removing, reordering or resizing a slot
+/// is a new revision, and raises [`crate::ABI_VERSION_MIN`] with it.
 pub fn vtable_layout_ok(vtable_version: u32) -> bool {
     (crate::ABI_VERSION_MIN..=crate::ABI_VERSION).contains(&vtable_version)
 }
@@ -237,32 +193,16 @@ pub fn vtable_layout_ok(vtable_version: u32) -> bool {
 /// this is not describing a vtable at all.
 pub(crate) const VTABLE_HEADER_SIZE: usize = 2 * std::mem::size_of::<u32>();
 
-/// A `#[repr(C)]` vtable the host reads out of a plugin's library.
-///
-/// The associated constant exists because revision 3 — the oldest this host
-/// accepts — carries no length of its own. Its sizes are therefore a historical
-/// fact the HOST has to remember, not something it may infer from its own
-/// struct: infer it, and the first appended slot makes the host read every
-/// revision-3 plugin past its end. Write it down instead and appending stays
-/// what this ABI promises it is — free.
+/// A `#[repr(C)]` vtable the host reads out of a plugin's library with
+/// [`read_vtable`].
 ///
 /// # Safety
 ///
 /// An implementor must be `#[repr(C)]`, must begin with `u32 vtable_version`
 /// then `u32 struct_size`, and must hold nothing after them but nullable
 /// pointer-sized slots, so that an all-zero tail is a valid value meaning
-/// "absent". [`REVISION_3_SIZE`](Self::REVISION_3_SIZE) must be this struct's
-/// size as ABI revision 3 shipped it, and no larger than its size today.
-pub unsafe trait ForeignVtable: Sized {
-    /// `size_of::<Self>()` as ABI revision 3 shipped this struct.
-    ///
-    /// Frozen: it describes a struct that is already out in the world, so it
-    /// never changes when a slot is appended. It stops being needed the day
-    /// [`crate::ABI_VERSION_MIN`] rises past
-    /// [`crate::ABI_VERSION_STRUCT_SIZE`], and can be deleted with the branch
-    /// that reads it.
-    const REVISION_3_SIZE: usize;
-}
+/// "absent".
+pub unsafe trait ForeignVtable: Sized {}
 
 /// Why the host would not read a plugin's vtable.
 ///
@@ -314,41 +254,31 @@ impl std::fmt::Display for VtableReadError {
 ///
 /// # How the length is decided
 ///
-/// - At [`crate::ABI_VERSION_STRUCT_SIZE`] and above, from the plugin's own
-///   `struct_size`, clamped to the host's own size. The clamp bounds the WRITE:
-///   `struct_size` is a number a foreign library chose, and a plugin that
-///   claims more than the host's struct holds — a lie, a mismatched build, a
-///   half-written static — must not be able to run this off the end of the
-///   host's own local. It is not a forward-compatibility path: a plugin from a
-///   LATER revision never reaches here, because [`vtable_layout_ok`] and the
-///   manifest gate both refuse anything above [`crate::ABI_VERSION`]. That
-///   refusal is deliberate — see below.
-/// - Below it, from [`ForeignVtable::REVISION_3_SIZE`] — a written-down
-///   historical size, NOT `size_of::<T>()`. Revision 3 states no length, so the
-///   host has to supply one, and the only correct one is how big the struct was
-///   when that revision shipped. Using the host's current size would be right
-///   exactly until the first appended slot, and then it would read every
-///   revision-3 plugin past its end and call whatever followed — reintroducing
-///   the hazard on the very operation this revision exists to make free.
-///   Revision 3's four bytes at offset 4 are padding, and padding is
-///   indeterminate: nothing here reads them.
+/// From the plugin's own `struct_size`, clamped to the host's own size. The
+/// clamp bounds the WRITE: `struct_size` is a number a foreign library chose,
+/// and a plugin that claims more than the host's struct holds — a lie, a
+/// mismatched build, a half-written static — must not be able to run this off
+/// the end of the host's own local. It is not a forward-compatibility path: a
+/// plugin from a LATER revision never reaches here, because
+/// [`vtable_layout_ok`] and the manifest gate both refuse anything above
+/// [`crate::ABI_VERSION`]. That refusal is deliberate — see below.
 ///
 /// # Only one direction, and only one is possible
 ///
 /// This buys a NEW host reading an OLD plugin. The reverse — an old host
 /// reading a plugin from a later revision — stays refused, and no length can
 /// change that: a version number alone cannot tell "revision 5 appended a
-/// method" (which a prefix read would survive) from "revision 5 changed what an
+/// method" (which a prefix read would survive) from "revision 6 changed what an
 /// existing slot's argument means" (which it would not). A host that has never
-/// heard of revision 5 cannot know which it is looking at. `min_app_version` in
+/// heard of revision 6 cannot know which it is looking at. `min_app_version` in
 /// the manifest is the lever for a plugin that needs a newer Aperio: it makes
 /// the refusal say "update Aperio" instead of "wrong ABI".
 ///
 /// # Safety
 ///
 /// `raw` must be non-null, aligned for `T`, and point at a vtable a plugin
-/// produced, of at least `T::REVISION_3_SIZE` bytes. Every revision this host
-/// accepts is at least that big; how much MORE is there is what this answers.
+/// produced. The plugin vouches for its first [`VTABLE_HEADER_SIZE`] bytes by
+/// being loaded at all, and for the rest by its `struct_size`.
 pub unsafe fn read_vtable<T: ForeignVtable>(raw: *const T) -> Result<T, VtableReadError> {
     let head = raw as *const u32;
     let version = unsafe { head.read() };
@@ -357,20 +287,14 @@ pub unsafe fn read_vtable<T: ForeignVtable>(raw: *const T) -> Result<T, VtableRe
     }
 
     let host_size = std::mem::size_of::<T>();
-    let readable = if version >= crate::ABI_VERSION_STRUCT_SIZE {
-        let claimed = unsafe { head.add(1).read() };
-        // A plugin claiming less than the shared header is describing something
-        // that is not a vtable. Refusing beats reading two fields out of it and
-        // hoping.
-        if (claimed as usize) < VTABLE_HEADER_SIZE {
-            return Err(VtableReadError::SizeBelowHeader(claimed));
-        }
-        (claimed as usize).min(host_size)
-    } else {
-        // Not `host_size`. See "How the length is decided" above — this is the
-        // line an appended slot would turn into an over-read.
-        T::REVISION_3_SIZE.min(host_size)
-    };
+    let claimed = unsafe { head.add(1).read() };
+    // A plugin claiming less than the shared header is describing something
+    // that is not a vtable. Refusing beats reading two fields out of it and
+    // hoping.
+    if (claimed as usize) < VTABLE_HEADER_SIZE {
+        return Err(VtableReadError::SizeBelowHeader(claimed));
+    }
+    let readable = (claimed as usize).min(host_size);
 
     let mut local = std::mem::MaybeUninit::<T>::zeroed();
     // SAFETY: `readable` is at most `size_of::<T>()`, so the write stays inside
@@ -422,10 +346,10 @@ pub fn check_declared_surfaces(
     // and `read_vtable` reads only as far as the plugin says it wrote.
     //
     // A reference would be wrong here for the same reason it is wrong in the
-    // shims, and less obviously: today revisions 3 and 4 are the same size, so
-    // `&*ptr` happens to be sound. The first revision that appends a family
-    // pointer makes it undefined behaviour for every plugin built before it —
-    // which is the exact moment nobody would be looking at this function.
+    // shims, and less obviously: while every accepted revision has the same
+    // size, `&*ptr` happens to be sound. The first revision that appends a
+    // family pointer makes it undefined behaviour for every plugin built before
+    // it — which is the exact moment nobody would be looking at this function.
     let table = match unsafe { read_vtable(vtable as *const AdapterVtable) } {
         Ok(table) => table,
         // The error says which of the two refusals this was. Reporting only the
@@ -464,25 +388,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empty_outer_vtable_has_no_surface() {
+    fn empty_outer_vtable_is_all_null() {
         let v = AdapterVtable::empty();
-        assert!(!v.has_any_surface());
         assert!(v.calendar.is_null());
         assert!(v.tasks.is_null());
         assert!(v.contacts.is_null());
         assert!(v.sync.is_null());
         assert!(v.videoconference.is_null());
         assert_eq!(v.vtable_version, crate::ABI_VERSION);
-    }
-
-    #[test]
-    fn populated_outer_vtable_reports_surface() {
-        static CAL: CalendarVtable = CalendarVtable::empty();
-        let v = AdapterVtable {
-            calendar: &CAL,
-            ..AdapterVtable::empty()
-        };
-        assert!(v.has_any_surface());
     }
 
     /// One library behind two families — the shape that was unrepresentable
@@ -496,7 +409,6 @@ mod tests {
             sync: &SYNC,
             ..AdapterVtable::empty()
         };
-        assert!(v.has_any_surface());
         assert!(!v.calendar.is_null());
         assert!(!v.sync.is_null());
         assert!(v.tasks.is_null());
@@ -587,21 +499,8 @@ mod tests {
         .expect("this host has no slot to look for, so it cannot judge");
     }
 
-    /// ABI sync tripwire (64-bit).
-    ///
-    /// Each `#[repr(C)]` vtable is `u32 vtable_version` + N
-    /// pointer-sized method slots, so its size pins the slot count:
-    /// `8 + N*8`. The C mirror `include/aperio_plugin_vtables.h` MUST
-    /// list the same slots in the same order. If one of these
-    /// assertions fails you added or removed an FFI slot — update the
-    /// header to match (and bump the expected size here). This keeps
-    /// the hand-maintained header from silently drifting from the Rust
-    /// source of truth.
     #[test]
     fn the_layout_gate_accepts_the_revisions_this_host_can_read() {
-        // A range, not a point. Revision 3 is readable because the host knows
-        // how big its structs were — `ForeignVtable::REVISION_3_SIZE` — not
-        // because 3 and 4 happen to be the same size today.
         assert!(vtable_layout_ok(crate::ABI_VERSION));
         assert!(vtable_layout_ok(crate::ABI_VERSION_MIN));
         // Above the range is a layout that did not exist when this host was
@@ -611,14 +510,17 @@ mod tests {
 
         // The floor is asserted as LITERALS, not as `ABI_VERSION_MIN - 1`.
         // Written relatively, both ends hold for any floor — including 1 — so
-        // lowering the constant would let revision-1 and revision-2 vtables in
-        // while these assertions stayed green. Those two predate `AdapterVtable`
+        // lowering the constant would let older vtables in while these
+        // assertions stayed green. Revisions 1 and 2 predate `AdapterVtable`
         // entirely: what a v2 plugin puts behind its vtable pointer depends on a
-        // `plugin_type` tag this host no longer reads. That is not a length
-        // problem and no length fixes it.
+        // `plugin_type` tag this host no longer reads. Revision 3 wrote no
+        // `struct_size`, and revision 4 still carried the slots revision 5
+        // removed, so every slot after them sits one place further on.
         assert!(!vtable_layout_ok(0));
         assert!(!vtable_layout_ok(1));
         assert!(!vtable_layout_ok(2));
+        assert!(!vtable_layout_ok(3));
+        assert!(!vtable_layout_ok(4));
     }
 
     /// A buffer shaped like a vtable a plugin wrote, 8-aligned, with a header
@@ -629,55 +531,6 @@ mod tests {
         let mut words = vec![0xAAAA_AAAA_AAAA_AAAAu64; 1 + slots];
         words[0] = (version as u64) | ((struct_size as u64) << 32);
         words
-    }
-
-    /// The sizes revision 3 shipped, as literals. Nothing here derives them
-    /// from `size_of`, because deriving them is the bug: the moment a slot is
-    /// appended, a derived number describes the NEW struct while a real
-    /// revision-3 plugin is still the old size, and the host reads past its end.
-    #[test]
-    fn the_revision_3_sizes_are_the_sizes_revision_3_shipped() {
-        use crate::vtables::ForeignVtable;
-        // 8 bytes of header (`vtable_version` plus the padding that is now
-        // `struct_size`) and one 8-byte slot each. Slot counts as of ABI 3.
-        assert_eq!(CalendarVtable::REVISION_3_SIZE, 8 + 14 * 8);
-        assert_eq!(TasksVtable::REVISION_3_SIZE, 8 + 22 * 8);
-        assert_eq!(ContactsVtable::REVISION_3_SIZE, 8 + 14 * 8);
-        assert_eq!(SyncVtable::REVISION_3_SIZE, 8 + 10 * 8);
-        assert_eq!(VcVtable::REVISION_3_SIZE, 8 + 6 * 8);
-        assert_eq!(AdapterVtable::REVISION_3_SIZE, 8 + 5 * 8);
-    }
-
-    #[test]
-    fn a_plugin_from_the_previous_revision_is_read_at_the_size_that_revision_had() {
-        use crate::vtables::ForeignVtable;
-        // Revision 3 wrote no length: those four bytes were padding, and this
-        // stands in for padding that happens to hold 16 — a plausible leftover,
-        // and small enough that trusting it would visibly truncate the read.
-        // The host must ignore it and use the size it recorded for that
-        // revision.
-        let slots = (VcVtable::REVISION_3_SIZE - 8) / 8;
-        let raw = foreign_vtable(3, 16, slots);
-        let read = unsafe { read_vtable(raw.as_ptr() as *const VcVtable) }
-            .expect("revision 3 is readable");
-        assert_eq!(read.vtable_version, 3);
-        // The first slot alone proves nothing: 16 bytes would reach it too.
-        // This one is what separates "used REVISION_3_SIZE" from "believed the
-        // padding" — delete the `ABI_VERSION_STRUCT_SIZE` branch and it goes
-        // `None`, because a 16-byte read stops after `test_connection`.
-        assert!(
-            read.test_connection.is_some(),
-            "the first slot is within even a truncated read",
-        );
-        assert!(
-            read.create_meeting.is_some(),
-            "a revision-3 vtable must be read at its own full length, not at \
-             whatever its padding happened to hold",
-        );
-        assert!(
-            read.list_meetings.is_some(),
-            "including its last slot — the one an appended slot would push past",
-        );
     }
 
     #[test]
@@ -692,11 +545,11 @@ mod tests {
             .expect("a current-revision plugin is readable");
         assert_eq!(read.struct_size, one_slot);
         assert!(
-            read.test_connection.is_some(),
+            read.create_meeting.is_some(),
             "the one slot it did write should survive",
         );
         assert!(
-            read.create_meeting.is_none(),
+            read.get_meeting.is_none(),
             "a slot past the plugin's own length must read as absent, not as \
              whatever followed its struct",
         );
@@ -711,7 +564,7 @@ mod tests {
         let raw = foreign_vtable(crate::ABI_VERSION, host_size + 4096, 64);
         let read = unsafe { read_vtable(raw.as_ptr() as *const VcVtable) }
             .expect("a longer plugin is still readable");
-        assert!(read.test_connection.is_some());
+        assert!(read.create_meeting.is_some());
         assert_eq!(
             read.struct_size,
             host_size + 4096,
@@ -728,8 +581,8 @@ mod tests {
         //
         // Zero is the case that will actually happen: a C designated
         // initializer that names its methods and never mentions `struct_size`.
-        // The refusal has to say SIZE, because saying "revision 4" would name
-        // the one field the author got right.
+        // The refusal has to say SIZE, because naming the revision would point
+        // at the one field the author got right.
         for claimed in [0, 4, 7] {
             let raw = foreign_vtable(crate::ABI_VERSION, claimed, 8);
             let err = unsafe { read_vtable(raw.as_ptr() as *const VcVtable) }
@@ -747,7 +600,7 @@ mod tests {
         // Literals at the bottom, so lowering `ABI_VERSION_MIN` cannot leave
         // this green; `ABI_VERSION + 1` at the top, because there is no literal
         // for a revision that does not exist yet.
-        for version in [0, 1, 2, crate::ABI_VERSION + 1] {
+        for version in [0, 1, 2, 3, 4, crate::ABI_VERSION + 1] {
             let raw = foreign_vtable(version, std::mem::size_of::<VcVtable>() as u32, 8);
             let err = match unsafe { read_vtable(raw.as_ptr() as *const VcVtable) } {
                 Err(err) => err,
@@ -769,36 +622,38 @@ mod tests {
         assert!(vtable_layout_ok(AdapterVtable::empty().vtable_version));
     }
 
+    /// ABI sync tripwire (64-bit).
+    ///
+    /// Each `#[repr(C)]` vtable is the two `u32`s `vtable_version` and
+    /// `struct_size` plus N pointer-sized slots, so its size pins the slot
+    /// count: `8 + N*8`. The C mirror `include/aperio_plugin_vtables.h` MUST
+    /// list the same slots in the same order. If one of these assertions
+    /// fails you added or removed an FFI slot — update the header to match
+    /// (and the expected size here). This keeps the hand-maintained header
+    /// from silently drifting from the Rust source of truth.
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn vtable_sizes_match_c_header() {
         use std::mem::size_of;
-        // The leading `8` is the header: `vtable_version` + `struct_size`, two
-        // u32s. It was 8 before ABI 4 too — one u32 plus four bytes of padding
-        // — which is exactly why adding the size field grew nothing.
-        // 18 method slots: the original 12 + RSVP (current_user_email,
-        // respond_to_event) + get_series_rows + move_event +
-        // record_guest_answer + respond_to_occurrence.
-        assert_eq!(size_of::<CalendarVtable>(), 8 + 18 * 8);
-        // 22 slots: 12 task methods + assignee support (2:
+        // 15 slots: list_calendars, get/create/update/delete_event,
+        // get_free_busy, add_event_exdate, rename_calendar, get_events_delta,
+        // RSVP (current_user_email, respond_to_event), get_series_rows,
+        // move_event, record_guest_answer, respond_to_occurrence.
+        assert_eq!(size_of::<CalendarVtable>(), 8 + 15 * 8);
+        // 20 slots: 10 task methods + assignee support (2:
         // list_task_list_members, current_user) + membership management
         // (5: list_task_list_shares, search_users, add/remove member,
         // set_member_right) — DESIGN §9.7 — + section CRUD (3:
         // create/update/delete_section).
-        assert_eq!(size_of::<TasksVtable>(), 8 + 22 * 8);
-        // 14 method slots.
-        assert_eq!(size_of::<ContactsVtable>(), 8 + 14 * 8);
-        // 10 method slots.
+        assert_eq!(size_of::<TasksVtable>(), 8 + 20 * 8);
+        // 12 slots.
+        assert_eq!(size_of::<ContactsVtable>(), 8 + 12 * 8);
+        // 10 slots.
         assert_eq!(size_of::<SyncVtable>(), 8 + 10 * 8);
-        // 6 method slots: the original 4 plus ABI 3's resolve_meeting +
-        // list_meetings. Appending them is what forced the bump to 3: back then
-        // the host had no per-vtable length, so strict equality on the manifest
-        // was the only thing keeping a plugin built against the shorter layout
-        // from being read past its end. `struct_size` replaced that in ABI 4,
-        // and the next append will not cost a revision.
-        assert_eq!(size_of::<VcVtable>(), 8 + 6 * 8);
-        // u32 + one pointer per feature family: calendar, tasks, contacts,
-        // sync, videoconference.
+        // 5 slots: create/get/delete_meeting, resolve_meeting, list_meetings.
+        assert_eq!(size_of::<VcVtable>(), 8 + 5 * 8);
+        // One pointer per feature family: calendar, tasks, contacts, sync,
+        // videoconference.
         assert_eq!(size_of::<AdapterVtable>(), 8 + 5 * 8);
     }
 }

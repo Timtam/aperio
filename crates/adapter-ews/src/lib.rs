@@ -55,10 +55,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cal_core::{
-    Adapter, AttendeeStatus, AuthToken, Calendar, CalendarFeature, Capability, ChangeSet, Contact,
-    ContactList, ContactsFeature, ContainerColor, Credentials as CoreCredentials, DateRange,
-    Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask, Result as CoreResult, Task,
-    TaskList, TasksFeature,
+    AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactsFeature,
+    DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask,
+    Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use tokio::sync::Mutex;
 
@@ -75,7 +74,6 @@ use crate::api::EwsClient;
 #[derive(Debug)]
 pub struct EwsAdapter {
     client: EwsClient,
-    capabilities: Vec<Capability>,
     calendars_cache: Mutex<Option<(Vec<Calendar>, chrono::DateTime<chrono::Utc>)>>,
     task_lists_cache: Mutex<Option<(Vec<TaskList>, chrono::DateTime<chrono::Utc>)>>,
     contact_lists_cache: Mutex<Option<(Vec<ContactList>, chrono::DateTime<chrono::Utc>)>>,
@@ -138,11 +136,6 @@ impl EwsAdapter {
             .expect("reqwest client");
         Self {
             client: EwsClient::new(endpoint, credentials, http),
-            capabilities: vec![
-                Capability::Calendar,
-                Capability::Tasks,
-                Capability::Contacts,
-            ],
             calendars_cache: Mutex::new(None),
             task_lists_cache: Mutex::new(None),
             contact_lists_cache: Mutex::new(None),
@@ -875,21 +868,6 @@ fn is_sync_state_invalid(err: &EwsError) -> bool {
 }
 
 #[async_trait]
-impl Adapter for EwsAdapter {
-    async fn authenticate(&self, _credentials: CoreCredentials) -> CoreResult<AuthToken> {
-        // EWS uses Basic auth carried per-request; there's no
-        // separate auth step the way OAuth has. We return an empty
-        // token so the trait stays satisfied, and the registry never
-        // persists anything beyond the keychain-stored password.
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
-}
-
-#[async_trait]
 impl CalendarFeature for EwsAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
         if let Some(cached) = self.cached_calendars().await {
@@ -1116,14 +1094,6 @@ impl CalendarFeature for EwsAdapter {
         )
         .await
         .map_err(to_core_error)
-    }
-
-    fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
-        // EWS doesn't surface a per-folder colour on the wire; the
-        // colour lives in the user's Outlook profile. Leave `None`
-        // and let the local override system supply a colour if the
-        // user wants one.
-        None
     }
 
     /// Skip / cancel a single occurrence of a recurring series.

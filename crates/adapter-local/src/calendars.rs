@@ -516,20 +516,6 @@ impl CalendarFeature for LocalAdapter {
         LocalAdapter::add_event_exdate(self, event_id, occurrence)
     }
 
-    fn calendar_color(&self, calendar_id: &str) -> Option<ContainerColor> {
-        let conn = self.db().lock().expect("db mutex poisoned");
-        conn.query_row(
-            "SELECT color_hex, color_source FROM calendars WHERE id = ?",
-            params![calendar_id],
-            |row| Ok(read_container_color(row, 0, 1)),
-        )
-        .optional()
-        .ok()
-        .flatten()
-        .and_then(|res| res.ok())
-        .flatten()
-    }
-
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> cal_core::Result<()> {
         let trimmed = new_name.trim();
         if trimmed.is_empty() {
@@ -806,7 +792,7 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
 mod tests {
     use super::*;
     use crate::test_support::open_test_db;
-    use cal_core::{Adapter, CalendarFeature, Capability, ColorSource, Credentials};
+    use cal_core::{CalendarFeature, ColorSource};
     use chrono::Duration;
 
     fn make_adapter() -> LocalAdapter {
@@ -1496,14 +1482,5 @@ mod tests {
             .unwrap();
         let err = a.add_event_exdate(&ev.id, start).unwrap_err();
         assert!(matches!(err, cal_core::Error::InvalidInput(_)));
-    }
-
-    #[tokio::test]
-    async fn authenticate_is_a_noop_for_local() {
-        let a = make_adapter();
-        let token = a.authenticate(Credentials::default()).await.unwrap();
-        assert!(token.access_token.is_empty());
-        assert!(a.capabilities().contains(&Capability::Calendar));
-        assert!(a.capabilities().contains(&Capability::Tasks));
     }
 }

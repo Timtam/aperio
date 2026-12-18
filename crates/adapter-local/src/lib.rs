@@ -41,8 +41,7 @@ pub use sync_snapshot::{SnapshotApplyReport, SnapshotDump};
 
 use std::sync::{Arc, Mutex};
 
-use async_trait::async_trait;
-use cal_core::{Adapter, AuthToken, Capability, Credentials, Error as CoreError, Result};
+use cal_core::Error as CoreError;
 use rusqlite::Connection;
 
 /// The `source` column of every calendar, task list and address book this
@@ -74,7 +73,6 @@ pub struct LocalAdapter {
     /// waits the whole transaction out (visible as the first paint
     /// stalling behind the launch sync).
     read_pool: Option<Arc<dyn ReadConnProvider>>,
-    capabilities: Vec<Capability>,
 }
 
 impl LocalAdapter {
@@ -83,11 +81,6 @@ impl LocalAdapter {
         Self {
             db,
             read_pool: None,
-            capabilities: vec![
-                Capability::Calendar,
-                Capability::Tasks,
-                Capability::Contacts,
-            ],
         }
     }
 
@@ -119,18 +112,6 @@ impl LocalAdapter {
             }
             None => f(&self.db.lock().expect("db mutex poisoned")),
         }
-    }
-}
-
-#[async_trait]
-impl Adapter for LocalAdapter {
-    async fn authenticate(&self, _credentials: Credentials) -> Result<AuthToken> {
-        // No remote auth — local calendars are always "authenticated".
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
     }
 }
 

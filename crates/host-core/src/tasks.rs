@@ -169,10 +169,7 @@ mod tests {
     use super::*;
     use crate::db::DbHandle;
     use async_trait::async_trait;
-    use cal_core::{
-        Adapter, AuthToken, Capability, Credentials, NewTask, RecurrenceFrequency, Section,
-        TaskList, TaskPriority, TaskRecurrence,
-    };
+    use cal_core::{NewTask, RecurrenceFrequency, Section, TaskList, TaskPriority, TaskRecurrence};
     use chrono::NaiveDate;
     use rusqlite::params;
     use std::sync::Mutex;
@@ -185,16 +182,6 @@ mod tests {
     #[derive(Default)]
     struct RecordingAdapter {
         created: Mutex<Vec<NewTask>>,
-    }
-
-    #[async_trait]
-    impl Adapter for RecordingAdapter {
-        async fn authenticate(&self, _credentials: Credentials) -> cal_core::Result<AuthToken> {
-            Err(cal_core::Error::Unsupported("test fake".into()))
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
     }
 
     #[async_trait]

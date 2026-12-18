@@ -430,19 +430,6 @@ mod tests {
     struct NeverAsked;
 
     #[async_trait::async_trait]
-    impl cal_core::Adapter for NeverAsked {
-        async fn authenticate(
-            &self,
-            _credentials: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!("a series read never asks the provider")
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[]
-        }
-    }
-
-    #[async_trait::async_trait]
     impl cal_core::CalendarFeature for NeverAsked {
         async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
             unreachable!("a series read never asks the provider")
@@ -473,9 +460,6 @@ mod tests {
             _range: DateRange,
         ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
             unreachable!("a series read never asks the provider")
-        }
-        fn calendar_color(&self, _calendar: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
     }
 
@@ -570,19 +554,6 @@ mod tests {
     struct SeriesFromProvider(Option<Vec<Event>>);
 
     #[async_trait::async_trait]
-    impl cal_core::Adapter for SeriesFromProvider {
-        async fn authenticate(
-            &self,
-            _credentials: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[]
-        }
-    }
-
-    #[async_trait::async_trait]
     impl cal_core::CalendarFeature for SeriesFromProvider {
         async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
             unreachable!()
@@ -613,9 +584,6 @@ mod tests {
             _range: DateRange,
         ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
             unreachable!()
-        }
-        fn calendar_color(&self, _calendar: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
         async fn get_series_rows(&self, master: &Event) -> cal_core::Result<Vec<Event>> {
             assert_eq!(master.id, "ev-1", "asked for the series the cache holds");

@@ -24,9 +24,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cal_core::{
-    Adapter, AttendeeStatus, AuthToken, Calendar, CalendarFeature, Capability, ChangeSet, Contact,
-    ContactList, ContactPhoto, ContactsFeature, ContainerColor, Credentials as CoreCredentials,
-    DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, Result as CoreResult,
+    AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactPhoto,
+    ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent,
+    Result as CoreResult,
 };
 use tokio::sync::Mutex;
 
@@ -38,7 +38,6 @@ use crate::api::{urlencoding, ApiState};
 #[derive(Debug)]
 pub struct MicrosoftGraphAdapter {
     state: ApiState,
-    capabilities: Vec<Capability>,
     calendars_cache: Mutex<Option<(Vec<Calendar>, chrono::DateTime<chrono::Utc>)>>,
     /// Listing cache for `/me/contactFolders` + the Suggested
     /// People sentinel. Single entry — `list_contact_lists`
@@ -62,12 +61,6 @@ impl MicrosoftGraphAdapter {
             .expect("reqwest client");
         Self {
             state: ApiState::new(tokens, client_id, auth::token_url(&authority), http),
-            // Calendars (Phase 6e.1) and contacts (Phase 10i). Declaring
-            // both lets the registry wire the single adapter Arc under each
-            // feature surface, so the OAuth token state + listing caches
-            // stay coherent across reads. Microsoft To Do tasks were dropped
-            // in 2026-11, when Microsoft announced To Do's retirement.
-            capabilities: vec![Capability::Calendar, Capability::Contacts],
             calendars_cache: Mutex::new(None),
             contact_lists_cache: Mutex::new(None),
             contacts_cache: Mutex::new(HashMap::new()),
@@ -255,17 +248,6 @@ impl MicrosoftGraphAdapter {
 }
 
 #[async_trait]
-impl Adapter for MicrosoftGraphAdapter {
-    async fn authenticate(&self, _credentials: CoreCredentials) -> CoreResult<AuthToken> {
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
-}
-
-#[async_trait]
 impl CalendarFeature for MicrosoftGraphAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
         if let Some(cached) = self.cached_calendars().await {
@@ -397,10 +379,6 @@ impl CalendarFeature for MicrosoftGraphAdapter {
         api::respond_to_event(&self.state, event_id, status, send_response)
             .await
             .map_err(to_core_error)
-    }
-
-    fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
-        None
     }
 
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {

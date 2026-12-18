@@ -965,37 +965,25 @@ Der Plugin-Mechanismus (Abschnitt 20) ist **weiterhin** Bestandteil der Architek
 
 #### Das `cal-core`-Crate
 
-`cal-core` definiert ausschließlich die gemeinsamen Datentypen und die Adapter-Traits (`Adapter`, `CalendarFeature`, `TasksFeature`, `ContactsFeature`). Es hat **keine Abhängigkeit** zu einem konkreten Adapter – alle Adapter hängen von `cal-core` ab, nicht umgekehrt.
+`cal-core` definiert ausschließlich die gemeinsamen Datentypen und die Feature-Traits (`CalendarFeature`, `TasksFeature`, `ContactsFeature`). Es hat **keine Abhängigkeit** zu einem konkreten Adapter – alle Adapter hängen von `cal-core` ab, nicht umgekehrt.
 
 ```rust
 // crates/cal-core/src/lib.rs
 
-/// Basis-Trait für alle Adapter. Jeder Adapter implementiert dieses Trait und
-/// mindestens eines der drei Feature-Traits (CalendarFeature, TasksFeature,
-/// ContactsFeature) entsprechend seiner deklarierten Capabilities.
-#[async_trait]
-pub trait Adapter: Send + Sync {
-    async fn authenticate(&self, credentials: Credentials) -> Result<AuthToken>;
-    fn capabilities(&self) -> &[Capability];
-}
-
-pub enum Capability { Calendar, Tasks, Contacts }
-
 /// Implementiert von Adaptern mit `"capabilities": ["calendar"]`.
 #[async_trait]
-pub trait CalendarFeature: Adapter {
+pub trait CalendarFeature: Send + Sync {
     async fn list_calendars(&self) -> Result<Vec<Calendar>>;
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> Result<Vec<Event>>;
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event>;
     async fn update_event(&self, event: Event) -> Result<Event>;
     async fn delete_event(&self, event_id: &str) -> Result<()>;
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<FreeBusy>;
-    fn calendar_color(&self, calendar_id: &str) -> Option<ContainerColor>;
 }
 
 /// Implementiert von Adaptern mit `"capabilities": ["tasks"]`.
 #[async_trait]
-pub trait TasksFeature: Adapter {
+pub trait TasksFeature: Send + Sync {
     async fn list_task_lists(&self) -> Result<Vec<TaskList>>;
     async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>>;
     async fn create_task(&self, list_id: &str, task: NewTask) -> Result<Task>;
@@ -1005,7 +993,7 @@ pub trait TasksFeature: Adapter {
 
 /// Implementiert von Adaptern mit `"capabilities": ["contacts"]`.
 #[async_trait]
-pub trait ContactsFeature: Adapter {
+pub trait ContactsFeature: Send + Sync {
     async fn list_contacts(&self) -> Result<Vec<Contact>>;
     async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>>;
 }
@@ -1018,22 +1006,22 @@ pub struct ContainerColor {
 pub enum ColorSource { Native, Custom }
 ```
 
-`ContainerColor` wird sowohl für Kalender (via `CalendarFeature::calendar_color()`) als auch für Aufgabenlisten (als Feld `TaskList.color`) verwendet – die Source-Information (Native vom Anbieter oder Custom vom Nutzer überschrieben) ist in beiden Fällen relevant.
+`ContainerColor` wird sowohl für Kalender (als Feld `Calendar.color`) als auch für Aufgabenlisten (als Feld `TaskList.color`) verwendet – die Source-Information (Native vom Anbieter oder Custom vom Nutzer überschrieben) ist in beiden Fällen relevant.
 
-> **Token-Verwaltung:** Das von `authenticate()` zurückgegebene `AuthToken` wird vom Adapter intern (z.B. in einem `Arc<RwLock<AuthToken>>`-Feld) gespeichert und für alle nachfolgenden API-Aufrufe verwendet. Token-Refresh und Re-Authentifizierung sind damit ein Implementierungsdetail des jeweiligen Adapters und Teil seiner internen Logik. Aufrufer der Feature-Traits müssen das Token nicht selbst durchreichen.
+> **Token-Verwaltung:** Der Adapter bekommt seine Zugangsdaten beim Öffnen der Instanz (`open_instance`, Abschnitt 20.3) und hält das Token intern. Token-Refresh und Re-Authentifizierung sind damit ein Implementierungsdetail des jeweiligen Adapters und Teil seiner internen Logik. Aufrufer der Feature-Traits müssen das Token nicht selbst durchreichen. Ein eigenes `authenticate()` gibt es nicht mehr (bis ABI 4 gab es eins, aufgerufen hat es niemand).
 
-Ein Adapter implementiert immer das `Adapter`-Basis-Trait plus eine beliebige Kombination der drei Feature-Traits. Beispiele:
+Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits; welche, steht in `capabilities` seines Manifests. Beispiele:
 
 | Adapter | Implementierte Traits | Capabilities |
 |---|---|---|
-| `adapter-caldav` | `Adapter`, `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
-| `adapter-google` | `Adapter`, `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
-| `adapter-microsoft-graph` | `Adapter`, `CalendarFeature`, `ContactsFeature` | `["calendar", "contacts"]` |
-| `adapter-ews` | `Adapter`, `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
-| `adapter-ical` | `Adapter`, `CalendarFeature` | `["calendar"]` |
-| `adapter-local` | `Adapter`, `CalendarFeature`, `TasksFeature` | `["calendar", "tasks"]` |
-| `adapter-vikunja` | `Adapter`, `TasksFeature` | `["tasks"]` |
-| `adapter-todoist` | `Adapter`, `TasksFeature` | `["tasks"]` |
+| `adapter-caldav` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
+| `adapter-google` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
+| `adapter-microsoft-graph` | `CalendarFeature`, `ContactsFeature` | `["calendar", "contacts"]` |
+| `adapter-ews` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
+| `adapter-ical` | `CalendarFeature` | `["calendar"]` |
+| `adapter-local` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts", "sync"]` |
+| `adapter-vikunja` | `TasksFeature` | `["tasks"]` |
+| `adapter-todoist` | `TasksFeature` | `["tasks"]` |
 
 #### Abhängigkeiten je Adapter-Crate
 
@@ -4607,9 +4595,9 @@ Das `plugin-core`-Crate stellt bereit:
 > Was hier steht, ist die Zusammenfassung dazu und wird bei jeder ABI-Änderung
 > mitgezogen.
 
-**Aktuelle ABI-Version: 4.** Geladen wird jedes Plugin, dessen Version im
-Bereich **3 bis 4** liegt (`ABI_VERSION_MIN..=ABI_VERSION`); v1 und v2 werden
-abgewiesen. Geprüft wird zweimal: gegen `abi_version` im Manifest und gegen
+**Aktuelle ABI-Version: 5.** Geladen wird jedes Plugin, dessen Version im
+Bereich `ABI_VERSION_MIN..=ABI_VERSION` liegt, derzeit **nur 5**; alles Ältere
+wird abgewiesen. Geprüft wird zweimal: gegen `abi_version` im Manifest und gegen
 `abi_version` im Deskriptor, und beide müssen auch untereinander
 übereinstimmen.
 
@@ -4619,29 +4607,30 @@ am Deskriptor; v2 führte Instanz-Handles ein, ersetzte die beiden durch
 Instanz-Handle als erstes Argument voran; v3 legte alle Oberflächen in **eine**
 äußere Vtable zusammen (`AperioAdapterVtable`, siehe 20.3) und begann,
 `vtable_version` tatsächlich zu lesen; v4 hängt **nichts** an, sondern gibt
-jeder Vtable ein `struct_size` — und damit endet die strikte Gleichheit.
+jeder Vtable ein `struct_size` — und damit endet die strikte Gleichheit; v5
+entfernt Slots, die der Host nie aufgerufen hat (`authenticate` und
+`capabilities` aus Kalender-, Aufgaben- und Kontakte-Vtable, `calendar_color`
+aus der Kalender-Vtable, `test_connection` aus `AperioVcVtable`). Ein
+entfernter Slot verschiebt jeden dahinter, darum hob v5 `ABI_VERSION_MIN` mit
+an: ein v4-Plugin würde sonst über fast jeden Slot die falsche Methode
+aufrufen.
 
 Bis v4 musste der Host exakt vergleichen, weil er die Länge einer fremden
 Vtable nicht kannte: eine kürzere Struktur ist von einer längeren nicht zu
 unterscheiden, und raten heißt aufrufen, was zufällig dahinter liegt. Ein
 einziger angehängter Slot zwang deshalb jedes existierende Plugin zum Neubau —
-für eine Methode, die es gar nicht implementiert. v3 selbst trägt noch keine
-Länge; für diese eine Revision hat der Host die Größen **aufgeschrieben**
-(`ForeignVtable::REVISION_3_SIZE`, je Vtable eine Konstante). Nicht die eigene
-aktuelle Größe: die wächst beim nächsten Anhängen mit und läse dann über das
-Ende jedes v3-Plugins hinaus — genau die Lücke, die diese Revision schließen
-soll. Mit der Größe kopiert der Host genau die Bytes, die das Plugin nach
-eigener Angabe geschrieben hat, in
+für eine Methode, die es gar nicht implementiert. Mit der Größe kopiert der
+Host genau die Bytes, die das Plugin nach eigener Angabe geschrieben hat, in
 eine genullte eigene Struktur; was das Plugin nicht hatte, liest sich als
 `None` und wird als „nicht unterstützt“ gemeldet.
 
 Das gilt in **einer** Richtung, und mehr ist nicht möglich: neuer Host liest
 altes Plugin. Umgekehrt weist ein Host jede Revision oberhalb der eigenen
 weiterhin ab, und zwar am Manifest, bevor er überhaupt eine Vtable ansieht. Eine
-Versionsnummer allein kann „Revision 5 hat eine Methode angehängt“ (überlebt
-einen Präfix-Lesevorgang) nicht von „Revision 5 hat die Bedeutung eines
+Versionsnummer allein kann „Revision 6 hat eine Methode angehängt“ (überlebt
+einen Präfix-Lesevorgang) nicht von „Revision 6 hat die Bedeutung eines
 bestehenden Slots geändert“ (überlebt ihn nicht) unterscheiden — und ein Host,
-der Revision 5 nie gesehen hat, weiß nicht, welche der beiden er in der Hand
+der Revision 6 nie gesehen hat, weiß nicht, welche der beiden er in der Hand
 hält. Für ein Plugin, das ein neueres Aperio braucht, ist `min_app_version` der
 Hebel: die Ablehnung sagt dann „Aperio aktualisieren“ statt „falsche ABI“.
 
@@ -4649,7 +4638,7 @@ Hebel: die Ablehnung sagt dann „Aperio aktualisieren“ statt „falsche ABI�
 // aperio_plugin.h (vereinfacht — Feldreihenfolge ist verbindlich)
 
 typedef struct AperioPlugin {
-    uint32_t abi_version;     // == APERIO_PLUGIN_ABI_VERSION (4)
+    uint32_t abi_version;     // == APERIO_PLUGIN_ABI_VERSION (5)
     const char* id;           // z.B. "com.example.myplugin"
     const char* name;         // Anzeigename
     const char* version;      // SemVer
@@ -4741,8 +4730,8 @@ tatsächlich gefüllten Zeiger und lehnt ein Plugin ab, das mehr verspricht als
 es mitbringt.
 
 `AperioVcVtable` hinter dem `videoconference`-Zeiger trägt die Slots
-`test_connection`, `create_meeting`, `get_meeting`, `delete_meeting`
-(Spiegel von `vc_core::VcAdapter`, siehe Abschnitt 11). Seit **ABI 3** kommen
+`create_meeting`, `get_meeting`, `delete_meeting` (Spiegel von
+`vc_core::VcAdapter`, siehe Abschnitt 11). Seit **ABI 3** kommen
 `resolve_meeting` und `list_meetings` hinzu:
 
 - `resolve_meeting(join_url)` löst den Beitrittslink exakt zu seinem Meeting auf.
@@ -4781,17 +4770,13 @@ auf 3 (siehe den Kasten unten) — und der letzte seiner Art.
 > fehlte; ein angehängter Slot hätte den Host bei einem älteren Plugin über
 > dessen Struktur hinaus lesen lassen. Unverändert verboten bleibt alles, was
 > eine Länge nicht beschreiben kann: umordnen, entfernen, ein bestehendes Feld
-> in seiner Größe ändern. Eine **neue** Vtable für einen **neuen** Plugin-Typ
+> in seiner Größe ändern; das verlangt eine neue Revision und hebt
+> `ABI_VERSION_MIN` mit an, wie in v5. Eine **neue** Vtable für einen **neuen** Plugin-Typ
 > anzulegen war und ist unkritisch: sie wird nur gelesen, wenn dieser Typ
 > überhaupt existiert.
 >
 > Wer anhängt, muss **nichts** weiter tun — insbesondere `ABI_VERSION_MIN`
-> nicht anfassen. v3 trägt selbst keine Länge, und der Host setzt dafür nicht
-> seine eigene aktuelle Größe ein, sondern die aufgeschriebene
-> (`ForeignVtable::REVISION_3_SIZE`). Genau daran hing die Falle: mit der
-> eigenen Größe wäre der erste angehängte Slot der gewesen, der jedes
-> v3-Plugin über sein Ende hinaus liest — also ausgerechnet die Operation, die
-> diese Revision freigeben soll. Anhängen an den **Deskriptor**
+> nicht anfassen. Anhängen an den **Deskriptor**
 > (`AperioPlugin`) bleibt dagegen eine ABI-Erhöhung: der trägt keine eigene
 > Größe.
 
@@ -4814,7 +4799,7 @@ myplugin/
   "version": "1.0.0",
   "plugin_type": "adapter",
   "capabilities": ["calendar"],
-  "abi_version": 4,
+  "abi_version": 5,
   "min_app_version": "1.0.0",
   "author": "Max Mustermann",
   "description": "Verbindet sich mit XY-Kalender",
@@ -4822,7 +4807,7 @@ myplugin/
 }
 ```
 
-`abi_version` im Manifest muss in dem vom Plugin-Manager unterstützten Bereich liegen (derzeit 3 bis 4), sonst wird das Plugin abgelehnt (siehe Abschnitt 20.3). `min_app_version` ist der Hebel für Vorwärtskompatibilität: ein Plugin, das eine erst später eingeführte Fähigkeit oder einen neuen Plugin-Typ voraussetzt, trägt hier die einführende Release-Version ein, damit ältere Aperio-Versionen mit „Aperio aktualisieren“ scheitern statt mit einer irreführenden Manifest-Fehlermeldung. `capabilities` deklariert die unterstützten Features (`calendar`, `tasks`, `contacts` – siehe Abschnitt 10.2 für Details).
+`abi_version` im Manifest muss in dem vom Plugin-Manager unterstützten Bereich liegen (derzeit nur 5), sonst wird das Plugin abgelehnt (siehe Abschnitt 20.3). `min_app_version` ist der Hebel für Vorwärtskompatibilität: ein Plugin, das eine erst später eingeführte Fähigkeit oder einen neuen Plugin-Typ voraussetzt, trägt hier die einführende Release-Version ein, damit ältere Aperio-Versionen mit „Aperio aktualisieren“ scheitern statt mit einer irreführenden Manifest-Fehlermeldung. `capabilities` deklariert die unterstützten Features (`calendar`, `tasks`, `contacts` – siehe Abschnitt 10.2 für Details).
 
 #### 20.4.1 Konto-Schema (`account`)
 
@@ -5436,14 +5421,6 @@ use aperio_plugin_sdk::prelude::*;
 struct MyCalendarPlugin;
 
 #[async_trait]
-impl Adapter for MyCalendarPlugin {
-    async fn authenticate(&self, credentials: Credentials) -> Result<AuthToken> {
-        // Implementierung
-    }
-    fn capabilities(&self) -> &[Capability] { &[Capability::Calendar] }
-}
-
-#[async_trait]
 impl CalendarFeature for MyCalendarPlugin {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
         // Implementierung
@@ -5695,7 +5672,7 @@ Aperio/
 │   ├── cal-core/                          # Gemeinsame Typen, Traits, Fehlertypen
 │   │   └── src/
 │   │       ├── lib.rs
-│   │       ├── adapter.rs                 # Adapter-Basis-Trait & Feature-Traits (CalendarFeature, TasksFeature, ContactsFeature)
+│   │       ├── adapter.rs                 # Feature-Traits (CalendarFeature, TasksFeature, ContactsFeature)
 │   │       ├── types.rs                   # Event, Calendar, DateRange, Task, TaskList, Contact, etc.
 │   │       └── color.rs                   # ContainerColor, ColorLabelId
 │   ├── plugin-core/                       # Plugin-ABI (C-Header), Plugin-Manager

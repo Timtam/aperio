@@ -173,15 +173,16 @@ lets a newer host read your vtable without assuming it is as long as its own.
 The rules:
 
 - **Never reorder or remove** a vtable slot, and never change the size of an
-  existing field. New methods are **appended** to the end, so existing offsets
-  stay stable.
+  existing field, without a new ABI revision: the host reads slots by
+  position, so a revision that moves one stops loading the plugins built before
+  it. ABI 5 removed slots, which is why ABI 4 plugins no longer load. New
+  methods are **appended** to the end, so existing offsets stay stable.
 - **Appending a slot to an existing vtable needs no ABI bump** (as of ABI 4).
   The host copies `struct_size` bytes of your vtable into a zeroed one of its
   own, so a slot appended after you built arrives as `None` and is reported as
   unsupported — the same as a slot you deliberately left `NULL`. Your plugin
   keeps loading. Before ABI 4 the host had no per-vtable length and had to
-  refuse anything whose revision did not match exactly, which is why the ABI 3
-  notes still describe an append as a breaking change: it was one, then.
+  refuse anything whose revision did not match exactly.
 - Adding a whole **new** vtable for a **new** plugin type needs no bump:
   nothing reads it unless that type exists.
 - Because data is serde JSON, adding a `#[serde(default)]` field to a

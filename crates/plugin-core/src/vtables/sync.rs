@@ -30,14 +30,8 @@ pub struct SyncVtable {
     /// `None` in every slot the plugin did not have — instead of reading
     /// past the end of the plugin's struct and calling whatever followed.
     ///
-    /// Only meaningful when [`Self::vtable_version`] is at least
-    /// [`crate::ABI_VERSION_STRUCT_SIZE`]. Before that revision these four
-    /// bytes were padding, and padding is indeterminate: a garbage value
-    /// there that happened to exceed the host's size would reintroduce the
-    /// exact hazard this closes.
-    ///
-    /// It occupies padding that was already there on every 64-bit target,
-    /// so no slot moved and no vtable grew when it was added.
+    /// It sits where a lone `u32` would leave padding on every 64-bit
+    /// target, so the slots start at offset 8 either way.
     pub struct_size: u32,
 
     // ── SyncAdapter methods ────────────────────────────────────
@@ -75,22 +69,8 @@ pub struct SyncVtable {
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
 // holds nothing after them but `Option<VtableMethodFn>` slots — so an all-zero
 // tail reads as `None`, which is what "the plugin does not implement this"
-// already means everywhere else. The revision-3 size is the one below.
-unsafe impl crate::vtables::ForeignVtable for SyncVtable {
-    // Revision 3 shipped 10 slots behind the leading `u32`, and the four
-    // bytes that are now `struct_size` were padding it already had: 88
-    // bytes. A literal, not `size_of::<Self>()` — see `read_vtable`. It stays
-    // 88 when a slot is appended, because appending does not change a
-    // struct that already shipped.
-    const REVISION_3_SIZE: usize = 88;
-}
-
-// The invariant `read_vtable` relies on to stay in bounds. Appending a slot
-// keeps it true; shrinking the struct, or mistyping the size above, does not.
-const _: () = assert!(
-    <SyncVtable as crate::vtables::ForeignVtable>::REVISION_3_SIZE
-        <= std::mem::size_of::<SyncVtable>()
-);
+// already means everywhere else.
+unsafe impl crate::vtables::ForeignVtable for SyncVtable {}
 
 impl SyncVtable {
     pub const fn empty() -> Self {

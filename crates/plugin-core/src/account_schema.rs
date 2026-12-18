@@ -288,16 +288,6 @@ impl AccountField {
     pub fn is_secret(&self) -> bool {
         self.secret_slot.is_some()
     }
-
-    /// Whether this value stays on the device that entered it.
-    ///
-    /// Secrets are already device-local by a different route — they live in the
-    /// platform keychain, not in the account row — so they answer `true` here
-    /// too, and a caller splitting an account into "travels" and "stays" gets
-    /// the right answer for both without a second rule.
-    pub fn stays_on_this_device(&self) -> bool {
-        self.device_local || self.is_secret()
-    }
 }
 
 /// An OAuth sign-in the host runs on the plugin's behalf, via the plugin's own
@@ -827,41 +817,6 @@ mod tests {
         field.kind = AccountFieldKind::Text;
         let err = schema_of(vec![field]).validate().unwrap_err();
         assert!(err.to_string().contains("not a choice"), "{err}");
-    }
-
-    /// Secrets never reach the account row at all, so a caller splitting an
-    /// account into "travels" and "stays" must see them on the staying side
-    /// without needing a second rule for them.
-    #[test]
-    fn a_secret_stays_on_the_device_without_being_marked() {
-        let field = AccountField {
-            key: "password".into(),
-            kind: AccountFieldKind::Secret,
-            label: "Password".into(),
-            secret_slot: Some(AccountSecretSlot::Password),
-            ..Default::default()
-        };
-        assert!(!field.device_local);
-        assert!(field.stays_on_this_device());
-    }
-
-    #[test]
-    fn a_marked_path_stays_and_an_unmarked_url_travels() {
-        let key_path = AccountField {
-            key: "key_path".into(),
-            kind: AccountFieldKind::File,
-            label: "Key file".into(),
-            device_local: true,
-            ..Default::default()
-        };
-        let url = AccountField {
-            key: "url".into(),
-            kind: AccountFieldKind::Url,
-            label: "URL".into(),
-            ..Default::default()
-        };
-        assert!(key_path.stays_on_this_device());
-        assert!(!url.stays_on_this_device());
     }
 
     use super::*;

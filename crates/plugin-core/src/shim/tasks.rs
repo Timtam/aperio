@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use cal_core::adapter::{Adapter, AuthToken, Capability, ChangeSet, Credentials, TasksFeature};
+use cal_core::adapter::{ChangeSet, TasksFeature};
 use cal_core::error::{Error, Result};
 use cal_core::types::{MemberRight, NewTask, Section, Task, TaskList, TaskListShare, TaskUser};
 use serde::Serialize;
@@ -24,7 +24,6 @@ pub struct FfiTasksAdapter {
     _instance: Arc<LoadedInstance>,
     handle_addr: usize,
     vtable: VtableSnapshot,
-    capabilities: Vec<Capability>,
     /// In-flight counter handle shared with the
     /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
     /// trait method brackets its body with an [`InFlightGuard`]
@@ -35,7 +34,6 @@ pub struct FfiTasksAdapter {
 
 #[derive(Clone, Copy)]
 struct VtableSnapshot {
-    authenticate: Option<crate::vtables::VtableMethodFn>,
     list_task_lists: Option<crate::vtables::VtableMethodFn>,
     get_tasks: Option<crate::vtables::VtableMethodFn>,
     create_task: Option<crate::vtables::VtableMethodFn>,
@@ -112,7 +110,6 @@ impl FfiTasksAdapter {
             return None;
         }
         let snapshot = VtableSnapshot {
-            authenticate: vtable_ref.authenticate,
             list_task_lists: vtable_ref.list_task_lists,
             get_tasks: vtable_ref.get_tasks,
             create_task: vtable_ref.create_task,
@@ -134,14 +131,12 @@ impl FfiTasksAdapter {
             update_section: vtable_ref.update_section,
             delete_section: vtable_ref.delete_section,
         };
-        let capabilities = super::manifest_capabilities(&plugin.manifest.capabilities);
         let handle_addr = instance.handle() as usize;
         let in_flight = Arc::clone(plugin.in_flight_handle());
         Some(Self {
             _instance: instance,
             handle_addr,
             vtable: snapshot,
-            capabilities,
             in_flight,
         })
     }
@@ -262,18 +257,6 @@ struct UpdateSectionArgs<'a> {
 struct DeleteSectionArgs<'a> {
     list_id: &'a str,
     section_id: &'a str,
-}
-
-#[async_trait]
-impl Adapter for FfiTasksAdapter {
-    async fn authenticate(&self, credentials: Credentials) -> Result<AuthToken> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.authenticate, self.handle_addr, &credentials).await
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
 }
 
 #[async_trait]

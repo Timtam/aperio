@@ -35,9 +35,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cal_core::{
-    Adapter, AttendeeStatus, AuthToken, Calendar, CalendarFeature, Capability, ChangeSet, Contact,
-    ContactList, ContactsFeature, ContainerColor, Credentials as CoreCredentials, DateRange,
-    Error as CoreError, Event, FreeBusy, MovedEvent, NewContact, NewEvent, NewTask,
+    AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactsFeature,
+    DateRange, Error as CoreError, Event, FreeBusy, MovedEvent, NewContact, NewEvent, NewTask,
     Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use reqwest::Client;
@@ -98,15 +97,6 @@ pub struct CaldavAdapter {
     /// UI shows up within 5 min) for snappy renames and account adds
     /// here in Aperio. The `rename_*` paths explicitly invalidate.
     listing_ttl: chrono::Duration,
-    /// Capabilities the adapter declares to the registry. Always
-    /// includes Calendar + Tasks (every CalDAV collection is a
-    /// candidate for VEVENT or VTODO and the trait-level methods
-    /// degrade gracefully when a server offers neither). Contacts
-    /// is always advertised too — the trait's `list_contact_lists`
-    /// returns an empty Vec when discovery didn't find an
-    /// addressbook-home-set, so a calendar-only server still shows
-    /// up correctly with zero contact books.
-    capabilities: Vec<Capability>,
     /// The device's zone, asked once for every events read
     /// ([`zone_definitions::device_zone`]); a test pins one.
     device_zone: fn() -> Option<&'static str>,
@@ -158,11 +148,6 @@ impl CaldavAdapter {
             contact_lists_cache: Mutex::new(None),
             listing_ttl: chrono::Duration::minutes(5),
             device_zone: zone_definitions::device_zone,
-            capabilities: vec![
-                Capability::Calendar,
-                Capability::Tasks,
-                Capability::Contacts,
-            ],
         })
     }
 
@@ -1071,23 +1056,6 @@ fn whole_collection_range() -> DateRange {
 }
 
 #[async_trait]
-impl Adapter for CaldavAdapter {
-    async fn authenticate(&self, _credentials: CoreCredentials) -> CoreResult<AuthToken> {
-        // CalDAV auth happens per request via the Authorization
-        // header — there's no separate token to fetch up front.
-        // Triggering a discovery here doubles as a connection +
-        // credential smoke test so the registry can decide whether
-        // to keep the account active.
-        self.discover().await.map_err(to_core_error)?;
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
-}
-
-#[async_trait]
 impl CalendarFeature for CaldavAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
         if let Some(cached) = self.cached_calendars() {
@@ -1579,14 +1547,6 @@ impl CalendarFeature for CaldavAdapter {
                 "this occurrence has no copy of its own on the server; answering it alone is not supported yet".into(),
             ))
         }
-    }
-
-    fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
-        // The color is fetched together with the listing and lives
-        // on the Calendar struct already. A second per-id round-trip
-        // would just duplicate work; consumers should use the value
-        // off the Calendar they got from `list_calendars`.
-        None
     }
 
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {

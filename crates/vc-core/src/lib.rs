@@ -370,13 +370,6 @@ pub type VcResult<T> = Result<T, VcError>;
 /// by `plugin-sdk`) drives them inside the FFI fn bodies.
 #[async_trait]
 pub trait VcAdapter: Send + Sync {
-    /// Smoke-test the configured credentials + network reach.
-    /// No host calls it today (TODO B16, package D, decides whether the
-    /// slot stays). Implementations typically issue a lightweight
-    /// `GET /users/me` or equivalent so the round-trip stays
-    /// cheap.
-    async fn test_connection(&self) -> VcResult<()>;
-
     /// Create a fresh meeting on the provider side and return
     /// the populated [`Meeting`]. The host stores the returned
     /// `id` against the event so a later `delete_meeting` /

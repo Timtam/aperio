@@ -28,18 +28,9 @@
 //!     "address", "status", "occurrence"? }`.
 //!   - `respond_to_occurrence` → `null`; args `{ "series_id",
 //!     "occurrence", "status", "send_response" }`.
-//!   - `calendar_color` is SYNCHRONOUS — it just looks up a value
-//!     the plugin already has in memory — and so it stays out of
-//!     the JSON path: response is the JSON-encoded
-//!     `Option<ContainerColor>`.
-//!   - `authenticate` → `AuthToken`; args carry `Credentials`.
-//!   - `capabilities` → `Vec<Capability>` (JSON array of the
-//!     lowercase capability names).
 //!
 //! See `crates/cal-core/src/adapter.rs` for the trait surface
 //! these mirror.
-
-use std::os::raw::c_int;
 
 use super::VtableMethodFn;
 
@@ -76,26 +67,9 @@ pub struct CalendarVtable {
     /// `None` in every slot the plugin did not have — instead of reading
     /// past the end of the plugin's struct and calling whatever followed.
     ///
-    /// Only meaningful when [`Self::vtable_version`] is at least
-    /// [`crate::ABI_VERSION_STRUCT_SIZE`]. Before that revision these four
-    /// bytes were padding, and padding is indeterminate: a garbage value
-    /// there that happened to exceed the host's size would reintroduce the
-    /// exact hazard this closes.
-    ///
-    /// It occupies padding that was already there on every 64-bit target,
-    /// so no slot moved and no vtable grew when it was added.
+    /// It sits where a lone `u32` would leave padding on every 64-bit
+    /// target, so the slots start at offset 8 either way.
     pub struct_size: u32,
-
-    // ── Base Adapter methods ────────────────────────────────────
-    /// `authenticate(Credentials) -> AuthToken`. May be `None`
-    /// for adapters that don't need a separate auth dance (the
-    /// local adapter, for example).
-    pub authenticate: Option<VtableMethodFn>,
-
-    /// `capabilities() -> Vec<Capability>`. Sync — answered by
-    /// the plugin from static state. MAY be `None` and the host
-    /// will fall back to the manifest's `capabilities` field.
-    pub capabilities: Option<VtableMethodFn>,
 
     // ── Calendar trait methods ─────────────────────────────────
     pub list_calendars: Option<VtableMethodFn>,
@@ -104,9 +78,6 @@ pub struct CalendarVtable {
     pub update_event: Option<VtableMethodFn>,
     pub delete_event: Option<VtableMethodFn>,
     pub get_free_busy: Option<VtableMethodFn>,
-    /// `calendar_color(calendar_id) -> Option<ContainerColor>`.
-    /// Sync method (see [`VtableMethodFn`]).
-    pub calendar_color: Option<VtableMethodFn>,
     /// `add_event_exdate(event_id, occurrence)`. Default-
     /// `Unsupported` on most adapters — leave `None` and the
     /// shim returns `Error::Unsupported` automatically.
@@ -151,22 +122,8 @@ pub struct CalendarVtable {
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
 // holds nothing after them but `Option<VtableMethodFn>` slots — so an all-zero
 // tail reads as `None`, which is what "the plugin does not implement this"
-// already means everywhere else. The revision-3 size is the one below.
-unsafe impl crate::vtables::ForeignVtable for CalendarVtable {
-    // Revision 3 shipped 14 slots behind the leading `u32`, and the four
-    // bytes that are now `struct_size` were padding it already had: 120
-    // bytes. A literal, not `size_of::<Self>()` — see `read_vtable`. It stays
-    // 120 when a slot is appended, because appending does not change a
-    // struct that already shipped.
-    const REVISION_3_SIZE: usize = 120;
-}
-
-// The invariant `read_vtable` relies on to stay in bounds. Appending a slot
-// keeps it true; shrinking the struct, or mistyping the size above, does not.
-const _: () = assert!(
-    <CalendarVtable as crate::vtables::ForeignVtable>::REVISION_3_SIZE
-        <= std::mem::size_of::<CalendarVtable>()
-);
+// already means everywhere else.
+unsafe impl crate::vtables::ForeignVtable for CalendarVtable {}
 
 impl CalendarVtable {
     /// Build an "all-None" vtable. Useful in tests + as a starting
@@ -178,15 +135,12 @@ impl CalendarVtable {
         Self {
             vtable_version: crate::ABI_VERSION,
             struct_size: std::mem::size_of::<Self>() as u32,
-            authenticate: None,
-            capabilities: None,
             list_calendars: None,
             get_events: None,
             create_event: None,
             update_event: None,
             delete_event: None,
             get_free_busy: None,
-            calendar_color: None,
             add_event_exdate: None,
             rename_calendar: None,
             get_events_delta: None,
@@ -210,21 +164,6 @@ impl CalendarVtable {
     }
 }
 
-/// Vtable expected at the pointer fields of `CalendarVtable`. C
-/// consumers cast `AperioPlugin.vtable` straight to
-/// `const struct CalendarVtable*`; Rust consumers go through
-/// `unsafe { &*(ptr as *const CalendarVtable) }`. Either way the
-/// layout is what matters — these `pub type` aliases just
-/// document the contract.
-pub type CalendarVtablePtr = *const CalendarVtable;
-
-/// Status code reserved for "no vtable method registered" — set
-/// by the host's shim wrapper when it sees a `None` slot. Lives
-/// here (next to the vtable) rather than in [`super::super::ffi`]
-/// because it's a host-injected status, never returned by a
-/// plugin itself.
-pub const VTABLE_SLOT_UNSET: c_int = crate::ffi::PLUGIN_CALL_ERR_UNSUPPORTED;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,15 +171,12 @@ mod tests {
     #[test]
     fn empty_vtable_has_no_methods() {
         let v = CalendarVtable::empty();
-        assert!(v.authenticate.is_none());
-        assert!(v.capabilities.is_none());
         assert!(v.list_calendars.is_none());
         assert!(v.get_events.is_none());
         assert!(v.create_event.is_none());
         assert!(v.update_event.is_none());
         assert!(v.delete_event.is_none());
         assert!(v.get_free_busy.is_none());
-        assert!(v.calendar_color.is_none());
         assert!(v.add_event_exdate.is_none());
         assert!(v.rename_calendar.is_none());
         assert!(v.get_events_delta.is_none());

@@ -659,7 +659,7 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   `ffi_update_task` der fünf Aufgaben-Plugins: CalDAV, EWS, Google, Todoist,
   Vikunja). Ohne neue Argumentform oder eigenen Eintrag in der
   Vtable käme die vorige Zeile dort nie an; dazu gehört die Frage nach der
-  ABI-Version (`ABI_VERSION` heute 4, `ABI_VERSION_MIN` 3).
+  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 5).
 
 🚩 **Offen:** Ein späterer Durchlauf, nach dem zweiten Abhaken, stand 17 s
 still („error decoding response body“, 09:34:25 UTC). In dieser Zeit schwieg
@@ -1401,26 +1401,9 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E, F, G, H
-und I sind gebaut (siehe Erledigt).
+gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
+(siehe Erledigt).
 
-- [ ] **D · Plugin-Schnittstelle in einem Schnitt** (etwa 1.600 Zeilen,
-      zuletzt): Version 3 nicht mehr laden, `authenticate` und
-      `capabilities` aus `Adapter` und den drei Tabellen, `calendar_color`
-      aus der Kalender-Tabelle; `ABI_VERSION_MIN` im selben Schritt auf die
-      neue Version. Mit Paket A hat auch `VcAdapter::test_connection` samt
-      Platz in der Videokonferenz-Tabelle keinen Aufrufer mehr: weg oder mit
-      Grund behalten. Dazu die Helfer, die nur noch Tests brauchen (H8/H9,
-      aus Paket G hierher verschoben): `LoadedPlugin::runtime_id`,
-      `host_channel::handler_installed`, `unknown_kind` und `accepted`,
-      `VTABLE_SLOT_UNSET`, `CalendarVtablePtr`, `AdapterKind::is_well_formed`,
-      `builtin_oauth::baked_count` samt Zähler in `build.rs` und den Zeilen
-      65-66 im README, `Compatibility::is_incompatible` und `is_blocking`,
-      `AdapterVtable::has_any_surface`, `OpenInstanceResult::missing_hook`,
-      `PluginManager::by_type`, `AccountField::stays_on_this_device` und der
-      Rust-Spiegel `abi::AperioPluginType`. `StringCatalogue::has_fallback`
-      bleibt, nur seine Beschreibung wird richtig. `HOST_CHANNEL_THROTTLED`
-      darf als reservierter Wert bleiben.
 - [ ] **Behaltene Funde festhalten.** Nach Paket D die Suche laufen lassen
       und, was sie dann noch meldet und bewusst bleibt, als
       `scripts/scout-unused.keep.json` einchecken; die nächste Runde sieht
@@ -6465,6 +6448,23 @@ Entschieden (Toni, 2026-11-01):
   geblieben sind die CI-Filter für `.clippy.toml`, `rust-toolchain*` und
   `public/**`: Es gibt die Dateien nicht, aber wer eine anlegt, soll die
   Prüfungen auslösen.
+- [x] **D · Plugin-Schnittstelle in einem Schnitt.**
+  ↳ Gebaut 2026-12-18 (chore/cleanup-d-plugin-abi, auf I gestapelt). Die
+  Plugin-Schnittstelle ist jetzt Version 5, und nur 5 lädt. Weg sind das
+  Basis-Trait `Adapter` mit `authenticate` und `capabilities` (samt
+  `AuthToken`, `Credentials` und `Capability` in `cal-core`),
+  `CalendarFeature::calendar_color`, `VcAdapter::test_connection` und ihre
+  Plätze in den Tabellen; die drei Feature-Traits stehen für sich. Mit ihnen
+  gingen 41 `impl Adapter`-Blöcke, 27 `calendar_color`-Methoden, die
+  FFI-Hüllen in den Plugins und `call_method_sync`. Weil ein entfernter Platz
+  jeden dahinter verschiebt, lädt kein Plugin der Version 3 oder 4 mehr; mit
+  Version 3 gingen die aufgeschriebenen Tabellengrößen
+  (`ForeignVtable::REVISION_3_SIZE`) und `ABI_VERSION_STRUCT_SIZE`. Die
+  Helfer, die nur Tests brauchten, sind wie geplant weg (H8/H9);
+  `StringCatalogue::has_fallback` blieb mit richtiger Beschreibung,
+  `HOST_CHANNEL_THROTTLED` als reservierter Wert. Die Webex-Tests prüfen die
+  fehlende Anmeldung jetzt über `get_meeting`. C-Header, Plugin-Doku, DESIGN
+  und die 14 `plugin.json` sagen 5.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

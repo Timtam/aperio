@@ -62,10 +62,9 @@ is enough — the credentials are compiled into this crate and nothing else.
 
 ### Confirming what a build carries
 
-`builtin_oauth::baked_count()` reports how many credentials are compiled in, and
-`has_builtin_client(Provider::Webex)` answers for one provider. Neither ever
-exposes a value. The build prints no credential to the log either — build output
-lands in pasted issue reports.
+`has_builtin_client(Provider::Webex)` answers whether one provider's client is
+compiled in, and never exposes a value. The build prints no credential to the
+log either — build output lands in pasted issue reports.
 
 ## Supplying credentials to CI
 

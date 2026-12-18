@@ -25,7 +25,7 @@ hello-world/
   "version": "0.1.0",
   "plugin_type": "adapter",
   "capabilities": ["calendar"],
-  "abi_version": 4,
+  "abi_version": 5,
   "min_app_version": "0.1.0",
   "author": "You",
   "description": "Minimal example calendar adapter.",
@@ -58,29 +58,16 @@ serde_json = "1"
 use std::os::raw::{c_char, c_void};
 
 use async_trait::async_trait;
-use cal_core::{
-    Adapter, AuthToken, Calendar, CalendarFeature, Capability,
-    Credentials, DateRange, Event, NewEvent, Result,
-};
+use cal_core::{Calendar, CalendarFeature, DateRange, Event, NewEvent, Result};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, CalendarVtable};
-use plugin_sdk::{ok_response, open_instance_with, PluginInstance};
+use plugin_sdk::{open_instance_with, PluginInstance};
 
 plugin_sdk::cal_dispatch_helpers!(HelloAdapter);
 
 // ── The adapter ───────────────────────────────────────────────
 pub struct HelloAdapter;
-
-#[async_trait]
-impl Adapter for HelloAdapter {
-    async fn authenticate(&self, _c: Credentials) -> Result<AuthToken> {
-        Ok(AuthToken::default())
-    }
-    fn capabilities(&self) -> &[Capability] {
-        &[Capability::Calendar]
-    }
-}
 
 #[async_trait]
 impl CalendarFeature for HelloAdapter {
@@ -111,15 +98,6 @@ pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
 }
 
 // ── ABI glue ──────────────────────────────────────────────────
-unsafe extern "C" fn ffi_capabilities(
-    h: *mut c_void, _a: *const u8, _l: usize,
-) -> PluginCallResult {
-    let inst = match instance(h) { Ok(i) => i, Err(r) => return r };
-    let caps: Vec<Capability> =
-        cal_core::Adapter::capabilities(inst.plugin()).to_vec();
-    ok_response(&caps)
-}
-
 unsafe extern "C" fn ffi_list_calendars(
     h: *mut c_void, _a: *const u8, _l: usize,
 ) -> PluginCallResult {
@@ -127,7 +105,6 @@ unsafe extern "C" fn ffi_list_calendars(
 }
 
 pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
-    capabilities: Some(ffi_capabilities),
     list_calendars: Some(ffi_list_calendars),
     ..CalendarVtable::empty()
 };

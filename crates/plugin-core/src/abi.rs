@@ -43,23 +43,6 @@ pub const PLUGIN_ERR_INIT: c_int = 1;
 pub const PLUGIN_ERR_INVALID_CONFIG: c_int = 2;
 pub const PLUGIN_ERR_INTERNAL: c_int = 3;
 
-/// Plugin-type tag — mirror of the `AperioPluginType` enum in
-/// `aperio_plugin.h`. The wire string carried in
-/// [`AperioPlugin::plugin_type`] is the canonical form; this enum
-/// is a convenience for C consumers doing strcmp-free dispatch.
-///
-/// Rust hosts go through [`crate::PluginType`] instead — that one
-/// has serde + a forward-compat `Unknown` variant that's friendlier
-/// to read manifests against.
-#[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AperioPluginType {
-    Unknown = 0,
-    /// Any provider surface — what it actually serves is its `capabilities`.
-    Adapter = 1,
-    Notification = 2,
-}
-
 /// Return value of [`AperioPlugin::open_instance`]. Either carries a
 /// non-NULL `instance` handle with `status == PLUGIN_OK`, or a
 /// NULL handle with a non-OK status + an optional UTF-8 error
@@ -82,19 +65,6 @@ pub struct OpenInstanceResult {
     /// success. Released by the host via `free_in_place` after
     /// it's been copied out.
     pub error: PluginBytes,
-}
-
-impl OpenInstanceResult {
-    /// Helper for the host: synthesise the "plugin doesn't ship
-    /// open_instance" outcome with a clear error message so the
-    /// caller's status-to-error mapping stays uniform.
-    pub fn missing_hook() -> Self {
-        Self {
-            instance: std::ptr::null_mut(),
-            status: PLUGIN_ERR_INIT,
-            error: PluginBytes::empty(),
-        }
-    }
 }
 
 // SAFETY: pointer fields are read-only references to plugin-owned
@@ -320,13 +290,6 @@ mod tests {
     }
 
     #[test]
-    fn plugin_type_enum_matches_c_header_values() {
-        assert_eq!(AperioPluginType::Unknown as u32, 0);
-        assert_eq!(AperioPluginType::Adapter as u32, 1);
-        assert_eq!(AperioPluginType::Notification as u32, 2);
-    }
-
-    #[test]
     fn log_levels_match_c_header_values() {
         // Mirror APERIO_PLUGIN_LOG_LEVEL_* in include/aperio_plugin.h.
         // The header sync is convention-enforced (no codegen), so this
@@ -336,13 +299,5 @@ mod tests {
         assert_eq!(LOG_LEVEL_INFO, 3);
         assert_eq!(LOG_LEVEL_DEBUG, 4);
         assert_eq!(LOG_LEVEL_TRACE, 5);
-    }
-
-    #[test]
-    fn open_instance_missing_hook_is_failure_with_null_handle() {
-        let r = OpenInstanceResult::missing_hook();
-        assert!(r.instance.is_null());
-        assert_ne!(r.status, PLUGIN_OK);
-        assert!(r.error.is_empty());
     }
 }

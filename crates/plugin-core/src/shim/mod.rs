@@ -34,15 +34,6 @@ pub use sync::FfiSyncAdapter;
 pub use tasks::FfiTasksAdapter;
 pub use vc::FfiVcAdapter;
 
-/// Project plugin-core's capability tags onto cal-core's
-/// [`cal_core::Capability`] enum. Shared by the three calendar-
-/// family shims (Calendar / Tasks / Contacts); the sync shim
-/// has no capabilities to project.
-///
-/// Unknown plugin-core capabilities (forward-compat tags from a
-/// future Aperio) are dropped — the host doesn't know how to
-/// dispatch to them, and the trait's `capabilities()` slot is a
-/// list, not an error channel.
 /// The outer vtable of a loaded plugin, once it is safe to read.
 ///
 /// Every plugin points its single vtable slot at an
@@ -78,22 +69,4 @@ pub(super) fn adapter_vtable(
             None
         }
     }
-}
-
-pub(super) fn manifest_capabilities(
-    raw: &[crate::Capability],
-) -> Vec<cal_core::adapter::Capability> {
-    raw.iter()
-        .filter_map(|c| match c {
-            crate::Capability::Calendar => Some(cal_core::adapter::Capability::Calendar),
-            crate::Capability::Tasks => Some(cal_core::adapter::Capability::Tasks),
-            crate::Capability::Contacts => Some(cal_core::adapter::Capability::Contacts),
-            // Not data families: `cal_core::Capability` describes what a
-            // CALENDAR adapter offers, and a sync backend or a meeting service
-            // is neither. They reach the host through their own vtables.
-            crate::Capability::Sync
-            | crate::Capability::Videoconference
-            | crate::Capability::Unknown(_) => None,
-        })
-        .collect()
 }

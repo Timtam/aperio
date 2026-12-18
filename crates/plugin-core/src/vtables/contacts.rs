@@ -28,19 +28,9 @@ pub struct ContactsVtable {
     /// `None` in every slot the plugin did not have — instead of reading
     /// past the end of the plugin's struct and calling whatever followed.
     ///
-    /// Only meaningful when [`Self::vtable_version`] is at least
-    /// [`crate::ABI_VERSION_STRUCT_SIZE`]. Before that revision these four
-    /// bytes were padding, and padding is indeterminate: a garbage value
-    /// there that happened to exceed the host's size would reintroduce the
-    /// exact hazard this closes.
-    ///
-    /// It occupies padding that was already there on every 64-bit target,
-    /// so no slot moved and no vtable grew when it was added.
+    /// It sits where a lone `u32` would leave padding on every 64-bit
+    /// target, so the slots start at offset 8 either way.
     pub struct_size: u32,
-
-    // ── Base Adapter methods ────────────────────────────────────
-    pub authenticate: Option<VtableMethodFn>,
-    pub capabilities: Option<VtableMethodFn>,
 
     // ── Contacts trait methods ─────────────────────────────────
     pub list_contact_lists: Option<VtableMethodFn>,
@@ -72,30 +62,14 @@ pub struct ContactsVtable {
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
 // holds nothing after them but `Option<VtableMethodFn>` slots — so an all-zero
 // tail reads as `None`, which is what "the plugin does not implement this"
-// already means everywhere else. The revision-3 size is the one below.
-unsafe impl crate::vtables::ForeignVtable for ContactsVtable {
-    // Revision 3 shipped 14 slots behind the leading `u32`, and the four
-    // bytes that are now `struct_size` were padding it already had: 120
-    // bytes. A literal, not `size_of::<Self>()` — see `read_vtable`. It stays
-    // 120 when a slot is appended, because appending does not change a
-    // struct that already shipped.
-    const REVISION_3_SIZE: usize = 120;
-}
-
-// The invariant `read_vtable` relies on to stay in bounds. Appending a slot
-// keeps it true; shrinking the struct, or mistyping the size above, does not.
-const _: () = assert!(
-    <ContactsVtable as crate::vtables::ForeignVtable>::REVISION_3_SIZE
-        <= std::mem::size_of::<ContactsVtable>()
-);
+// already means everywhere else.
+unsafe impl crate::vtables::ForeignVtable for ContactsVtable {}
 
 impl ContactsVtable {
     pub const fn empty() -> Self {
         Self {
             vtable_version: crate::ABI_VERSION,
             struct_size: std::mem::size_of::<Self>() as u32,
-            authenticate: None,
-            capabilities: None,
             list_contact_lists: None,
             get_contacts: None,
             search_contacts: None,

@@ -29,23 +29,9 @@ pub struct TasksVtable {
     /// `None` in every slot the plugin did not have — instead of reading
     /// past the end of the plugin's struct and calling whatever followed.
     ///
-    /// Only meaningful when [`Self::vtable_version`] is at least
-    /// [`crate::ABI_VERSION_STRUCT_SIZE`]. Before that revision these four
-    /// bytes were padding, and padding is indeterminate: a garbage value
-    /// there that happened to exceed the host's size would reintroduce the
-    /// exact hazard this closes.
-    ///
-    /// It occupies padding that was already there on every 64-bit target,
-    /// so no slot moved and no vtable grew when it was added.
+    /// It sits where a lone `u32` would leave padding on every 64-bit
+    /// target, so the slots start at offset 8 either way.
     pub struct_size: u32,
-
-    // ── Base Adapter methods ────────────────────────────────────
-    /// `authenticate(Credentials) -> AuthToken`. Same semantics
-    /// as the CalendarVtable slot — MAY be `None`.
-    pub authenticate: Option<VtableMethodFn>,
-    /// `capabilities() -> Vec<Capability>`. MAY be `None`;
-    /// manifest is the fallback source.
-    pub capabilities: Option<VtableMethodFn>,
 
     // ── Tasks trait methods ────────────────────────────────────
     pub list_task_lists: Option<VtableMethodFn>,
@@ -60,13 +46,6 @@ pub struct TasksVtable {
     /// `list_sections(list_id) -> Vec<Section>`. `None` ⇒ the shim
     /// inherits the trait default (no sections). Backends with
     /// buckets/sections (Vikunja, Todoist) fill it.
-    ///
-    /// NOTE: these three slots were appended after the initial 0.x
-    /// shape. Appending `Option<fn>` slots at the end keeps every
-    /// *bundled* plugin binary-compatible (host + plugins are built
-    /// together against the same struct). A future third-party plugin
-    /// ABI freeze should bump `ABI_VERSION` to make the load-time
-    /// check reject mismatched layouts.
     pub list_sections: Option<VtableMethodFn>,
     /// `create_task_list(name, parent_id) -> TaskList`.
     pub create_task_list: Option<VtableMethodFn>,
@@ -79,7 +58,6 @@ pub struct TasksVtable {
     /// `list_task_list_members(list_id) -> Vec<TaskUser>` — the
     /// assignee pool of a list (DESIGN §9.7). `None` ⇒ the shim
     /// inherits the trait default (empty: no one to assign to).
-    /// Appended at the end to keep bundled plugins binary-compatible.
     pub list_task_list_members: Option<VtableMethodFn>,
     /// `current_user() -> Option<TaskUser>` — the connected account's
     /// own identity ("me"). `None` ⇒ the shim inherits the default
@@ -101,8 +79,6 @@ pub struct TasksVtable {
     /// ⇒ Unsupported.
     pub set_task_list_member_right: Option<VtableMethodFn>,
     /// `create_section(list_id, name) -> Section`. `None` ⇒ Unsupported.
-    /// Appended at the end to keep bundled plugins binary-compatible (see
-    /// the `list_sections` note above).
     pub create_section: Option<VtableMethodFn>,
     /// `update_section(list_id, section_id, new_name) -> Section`. `None`
     /// ⇒ Unsupported.
@@ -114,30 +90,14 @@ pub struct TasksVtable {
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
 // holds nothing after them but `Option<VtableMethodFn>` slots — so an all-zero
 // tail reads as `None`, which is what "the plugin does not implement this"
-// already means everywhere else. The revision-3 size is the one below.
-unsafe impl crate::vtables::ForeignVtable for TasksVtable {
-    // Revision 3 shipped 22 slots behind the leading `u32`, and the four
-    // bytes that are now `struct_size` were padding it already had: 184
-    // bytes. A literal, not `size_of::<Self>()` — see `read_vtable`. It stays
-    // 184 when a slot is appended, because appending does not change a
-    // struct that already shipped.
-    const REVISION_3_SIZE: usize = 184;
-}
-
-// The invariant `read_vtable` relies on to stay in bounds. Appending a slot
-// keeps it true; shrinking the struct, or mistyping the size above, does not.
-const _: () = assert!(
-    <TasksVtable as crate::vtables::ForeignVtable>::REVISION_3_SIZE
-        <= std::mem::size_of::<TasksVtable>()
-);
+// already means everywhere else.
+unsafe impl crate::vtables::ForeignVtable for TasksVtable {}
 
 impl TasksVtable {
     pub const fn empty() -> Self {
         Self {
             vtable_version: crate::ABI_VERSION,
             struct_size: std::mem::size_of::<Self>() as u32,
-            authenticate: None,
-            capabilities: None,
             list_task_lists: None,
             get_tasks: None,
             create_task: None,
@@ -176,7 +136,6 @@ mod tests {
     #[test]
     fn empty_vtable_has_no_methods() {
         let v = TasksVtable::empty();
-        assert!(v.authenticate.is_none());
         assert!(v.list_task_lists.is_none());
         assert!(v.get_tasks.is_none());
         assert!(v.get_tasks_delta.is_none());

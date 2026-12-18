@@ -36,13 +36,12 @@ pub const MANIFEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "
 use std::os::raw::{c_char, c_void};
 
 use adapter_ical::{Credentials as IcalCredentials, IcalAccountConfig, IcalAdapter};
-use plugin_sdk::cal_core::adapter::{Capability, Credentials as CalCredentials};
 use plugin_sdk::cal_core::types::DateRange;
 use plugin_sdk::cal_core::CalendarFeature;
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, CalendarVtable};
-use plugin_sdk::{decode_args, ok_response, open_instance_with, PluginInstance};
+use plugin_sdk::{decode_args, open_instance_with, PluginInstance};
 use serde::Deserialize;
 
 plugin_sdk::cal_dispatch_helpers!(IcalAdapter);
@@ -91,32 +90,6 @@ pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
 // Adapter base trait
 // ─────────────────────────────────────────────────────────────
 
-unsafe extern "C" fn ffi_authenticate(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
-    let creds: CalCredentials = match decode_args(a, l) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    dispatch(h, move |p| async move {
-        plugin_sdk::cal_core::Adapter::authenticate(p, creds).await
-    })
-}
-
-unsafe extern "C" fn ffi_capabilities(
-    h: *mut c_void,
-    _a: *const u8,
-    _l: usize,
-) -> PluginCallResult {
-    plugin_sdk::guarded(|| {
-        let inst = match instance(h) {
-            Ok(i) => i,
-            Err(r) => return r,
-        };
-        let caps: Vec<Capability> =
-            plugin_sdk::cal_core::Adapter::capabilities(inst.plugin()).to_vec();
-        ok_response(&caps)
-    })
-}
-
 // ─────────────────────────────────────────────────────────────
 // CalendarFeature trait
 // ─────────────────────────────────────────────────────────────
@@ -162,39 +135,17 @@ unsafe extern "C" fn ffi_get_free_busy(h: *mut c_void, a: *const u8, l: usize) -
     })
 }
 
-unsafe extern "C" fn ffi_calendar_color(
-    h: *mut c_void,
-    a: *const u8,
-    l: usize,
-) -> PluginCallResult {
-    plugin_sdk::guarded(|| {
-        let calendar_id: String = match decode_args(a, l) {
-            Ok(v) => v,
-            Err(r) => return r,
-        };
-        let inst = match instance(h) {
-            Ok(i) => i,
-            Err(r) => return r,
-        };
-        let color = inst.plugin().calendar_color(&calendar_id);
-        ok_response(&color)
-    })
-}
-
 // ─────────────────────────────────────────────────────────────
 // Vtables
 // ─────────────────────────────────────────────────────────────
 
 pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
-    authenticate: Some(ffi_authenticate),
-    capabilities: Some(ffi_capabilities),
     list_calendars: Some(ffi_list_calendars),
     get_events: Some(ffi_get_events),
     create_event: None,
     update_event: None,
     delete_event: None,
     get_free_busy: Some(ffi_get_free_busy),
-    calendar_color: Some(ffi_calendar_color),
     add_event_exdate: None,
     rename_calendar: None,
     ..CalendarVtable::empty()

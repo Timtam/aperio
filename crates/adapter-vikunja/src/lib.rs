@@ -32,9 +32,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cal_core::{
-    Adapter, AuthToken, Capability, Credentials as CoreCredentials, Error as CoreError,
-    MemberRight, NewTask, Result as CoreResult, Section, Task, TaskList, TaskListShare, TaskUser,
-    TasksFeature,
+    Error as CoreError, MemberRight, NewTask, Result as CoreResult, Section, Task, TaskList,
+    TaskListShare, TaskUser, TasksFeature,
 };
 use tokio::sync::Mutex;
 
@@ -44,7 +43,6 @@ pub use error::{VikunjaError, VikunjaResult};
 #[derive(Debug)]
 pub struct VikunjaAdapter {
     client: VikunjaClient,
-    capabilities: Vec<Capability>,
     /// 5-minute listing-cache, mirroring the CalDAV / EWS / Graph
     /// adapters. Vikunja's projects endpoint is fast (a few hundred
     /// ms over HTTPS) but the sidebar calls it from several refresh
@@ -65,7 +63,6 @@ impl VikunjaAdapter {
             .map_err(|e| VikunjaError::Config(format!("http client: {e}")))?;
         Ok(Self {
             client: VikunjaClient::new(server_url, token, http)?,
-            capabilities: vec![Capability::Tasks],
             task_lists_cache: Mutex::new(None),
             listing_ttl: chrono::Duration::minutes(5),
         })
@@ -80,21 +77,6 @@ impl VikunjaAdapter {
         } else {
             None
         }
-    }
-}
-
-#[async_trait]
-impl Adapter for VikunjaAdapter {
-    async fn authenticate(&self, _credentials: CoreCredentials) -> CoreResult<AuthToken> {
-        // Vikunja auth is pre-baked: the API token came in at
-        // construction time and lives inside the `VikunjaClient`.
-        // The trait method is a no-op stub — nothing to do, nothing
-        // to refresh.
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
     }
 }
 

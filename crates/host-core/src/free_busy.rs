@@ -37,21 +37,11 @@ pub async fn query_free_busy(
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use cal_core::{Adapter, AuthToken, Calendar, Capability, Credentials, Event, NewEvent};
+    use cal_core::{Calendar, Event, NewEvent};
     use chrono::{TimeZone, Utc};
 
     /// A calendar adapter whose free/busy answers `answer`.
     struct Answers(fn() -> cal_core::Result<Vec<FreeBusy>>);
-
-    #[async_trait]
-    impl Adapter for Answers {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
-    }
 
     #[async_trait]
     impl CalendarFeature for Answers {
@@ -72,9 +62,6 @@ mod tests {
         }
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
             (self.0)()
-        }
-        fn calendar_color(&self, _: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
     }
 
