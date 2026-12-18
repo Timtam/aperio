@@ -6,10 +6,10 @@
 //!   - No token refresh dance — Basic auth headers don't expire.
 //!   - No JSON serialisation — we build SOAP bodies by hand in
 //!     `soap.rs` and parse responses in `mapping.rs`.
-//!   - No pagination plumbing beyond one loop — events are read as
-//!     `SyncFolderItems` deltas, and [`sync_events_to_completion`]
-//!     drains them batch by batch with the sync state each answer
-//!     returns.
+//!   - No pagination beyond the `SyncFolderItems` drains:
+//!     [`sync_events_delta`] (behind [`sync_events_to_completion`]) and
+//!     [`probe_folder_sync`] each loop on the sync state every answer
+//!     returns, capped at 64 pages.
 //!
 //! All HTTP calls go to the same `endpoint` URL. EWS rejects requests
 //! whose `Content-Type` isn't `text/xml; charset=utf-8`, so we set it

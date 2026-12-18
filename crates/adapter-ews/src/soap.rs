@@ -1,8 +1,11 @@
 //! SOAP envelope plumbing for EWS.
 //!
-//! One builder per operation: `FindFolder` enumerates the folders,
-//! `SyncFolderItems` reads events as deltas, `CreateItem`, `UpdateItem`
-//! and `DeleteItem` write them, and so on.
+//! Builders for the calendar requests Aperio sends, often several per
+//! operation (`GetItem` in different shapes): `FindFolder` lists the
+//! calendar folders, `SyncFolderItems` reads events as deltas, `GetItem`
+//! fills in what that strips, and `CreateItem`, `UpdateItem` and
+//! `DeleteItem` write them. Task and contact builders live in `tasks.rs`
+//! and `contacts.rs`.
 //!
 //! EWS namespaces (per Microsoft's WSDL):
 //!

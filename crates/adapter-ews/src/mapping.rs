@@ -22,8 +22,8 @@
 //! </soap:Envelope>
 //! ```
 //!
-//! Item responses follow the same skeleton with `m:FindItemResponse` /
-//! `<t:Items>` / `<t:CalendarItem>`. We walk the stream with quick-xml
+//! Item responses (`m:SyncFolderItemsResponse`, `m:GetItemResponse`)
+//! follow the same skeleton with `<t:CalendarItem>` rows. We walk the stream with quick-xml
 //! tracking element local-names (ignoring the `t:` / `m:` / `soap:`
 //! prefixes since servers occasionally emit unbound default-namespace
 //! versions of the same names).
@@ -484,9 +484,10 @@ pub struct ParsedItem {
     /// persisted state loads.
     #[serde(default)]
     pub original_start: Option<DateTime<Utc>>,
-    /// On a RecurringMaster row from `SyncFolderItems`, the
-    /// `<t:Recurrence>` element parses to this. `None` on singles
-    /// and on read paths that don't request the field.
+    /// On a RecurringMaster row, the `<t:Recurrence>` element parses to
+    /// this. `SyncFolderItems` strips the element, so it comes from the
+    /// `GetItem` detail read (`enrich_item_details`). `None` on singles
+    /// and before that read.
     pub recurrence: Option<EwsRecurrence>,
     /// `<t:DeletedOccurrences>` start datetimes on a RecurringMaster
     /// row — translates to EXDATE entries in
@@ -616,10 +617,11 @@ pub struct EwsAttendee {
 /// </m:Changes>
 /// ```
 ///
-/// We map Create/Update to the same `ParsedItem` shape the
-/// FindItem path produces so the downstream cal-core conversion
-/// stays single-source. Delete carries only the item id — the
-/// caller drops the corresponding row from its local cache.
+/// We map Create/Update to the same `ParsedItem` shape
+/// `parse_get_calendar_items_response` produces so the downstream
+/// cal-core conversion stays single-source. Delete carries only the
+/// item id — the caller drops the corresponding row from its local
+/// cache.
 #[derive(Debug, Clone)]
 pub enum SyncChange {
     Create(ParsedItem),
@@ -1679,9 +1681,9 @@ pub fn parse_get_user_availability(xml: &str, emails: &[&str]) -> EwsResult<Vec<
 
 /// Translate a parsed item into a cal-core `Event`. The calendar id is
 /// supplied by the caller (the API layer knows which folder we just
-/// listed). A recurring master from `SyncFolderItems` carries its
-/// `<t:Recurrence>`, which becomes an RRULE plus EXDATEs, so the series
-/// expands locally exactly like CalDAV/iCal.
+/// listed). A recurring master's `<t:Recurrence>` (read by the `GetItem`
+/// detail read, because `SyncFolderItems` strips it) becomes an RRULE
+/// plus EXDATEs, so the series expands locally exactly like CalDAV/iCal.
 pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
     let start = item
         .start
@@ -1733,11 +1735,10 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         Vec::new()
     };
 
-    // A SyncFolderItems row with `is_recurring=true` is a master
-    // carrying its `<t:Recurrence>` element, which the parser already
-    // shaped into `item.recurrence`. We translate it to a cal_core
-    // RRULE + EXDATE list so the frontend expander handles the series
-    // exactly like CalDAV/iCal.
+    // On a master, `item.recurrence` is the `<t:Recurrence>` element the
+    // GetItem detail read parsed (`SyncFolderItems` itself strips it). We
+    // translate it to a cal_core RRULE + EXDATE list so the frontend
+    // expander handles the series exactly like CalDAV/iCal.
     // Both zones of an event with times, each edge on its own
     // (DESIGN-event-time-zone.md, T3). An all-day event has none (T2), and an
     // item typed as an occurrence or a changed one none: Exchange keeps no
@@ -5634,6 +5635,23 @@ mod tests {
         let (fid, ck) = split_calendar_id("BAREFID");
         assert_eq!(fid, "BAREFID");
         assert!(ck.is_none());
+    }
+
+    /// The flag alone decides: an item whose reminder is off reads with
+    /// none, even where the server still reports the minutes it would use.
+    #[test]
+    fn to_event_reads_no_reminder_when_the_flag_is_off() {
+        let item = ParsedItem {
+            item_id: "IID".into(),
+            change_key: Some("ICK".into()),
+            subject: "Lunch".into(),
+            start: Some("2026-05-20T11:30:00Z".parse().unwrap()),
+            end: Some("2026-05-20T12:30:00Z".parse().unwrap()),
+            reminder_is_set: false,
+            reminder_minutes_before_start: Some(15),
+            ..ParsedItem::default()
+        };
+        assert!(to_event(item, "FID|CK").unwrap().reminders.is_empty());
     }
 
     #[test]

@@ -3755,8 +3755,9 @@ Vorteil.
   - ein Termin in der Zone Tokio;
   - eine tägliche ganztägige Serie;
   - eine geänderte Ausnahme.
-  Die Anfragen schreibt der ignorierte Test `live_test_requests_round_3` im
-  EWS-Adapter aus Aperios eigenem Lese- und Schreibpfad. Ein Skript außerhalb
+  Die Anfragen schrieb der ignorierte Test `live_test_requests_round_3` im
+  EWS-Adapter aus Aperios eigenem Lese- und Schreibpfad (mit Paket E der
+  Aufräumrunde entfernt, siehe Erledigt; in der git-Geschichte). Ein Skript außerhalb
   des Repositorys liest Tonis Outlook-Termine zuerst. Weicht ihre Form ab,
   stoppt es, bevor es schreibt. Toni legt die Termine in Outlook selbst an
   (51a und 52a) und meldet die kurze Liste (53a).

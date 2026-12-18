@@ -1567,8 +1567,9 @@ Handy im selben PR.
    - EWS in Exchange Online wird ab Oktober 2026 abgeschaltet und ab April 2027
      ganz. Tonis Testserver ist ein eigener (39).
    - Live-Test an Tonis Exchange-Server (38a; Exchange 2019, Build 15.2.2562,
-     15. September 2026). Die Anfragen erzeugt ein ignorierter Test aus Aperios
-     Code:
+     15. September 2026). Die Anfragen erzeugte ein ignorierter Test aus
+     Aperios Code (`live_test_requests`, mit Paket E der Aufräumrunde im
+     Dezember 2026 entfernt; in der git-Geschichte):
      - Der Server kennt 140 Windows-Namen: alle aus CLDR außer
        „Sao Tome Standard Time“, dazu Kamchatka und Mid-Atlantic.
      - Ein erfundener Name bekommt `ErrorTimeZone`, und das ganze Anlegen
