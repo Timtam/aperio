@@ -535,6 +535,26 @@ fn every_kind_an_adapter_declares_is_named_in_every_language_it_speaks() {
     );
 }
 
+/// Every bundled catalogue carries a non-empty English block.
+///
+/// The parser lets a plugin declare only German, because refusing it would be
+/// worse than its verbatim labels. A BUNDLED plugin is held to the stricter
+/// rule, so a lookup that falls back to English finds an English entry rather
+/// than whatever the verbatim text happens to say.
+#[test]
+fn every_bundled_catalogue_carries_the_english_fallback() {
+    let missing: Vec<String> = declared_manifests()
+        .into_iter()
+        .filter(|(_, m)| !m.strings.is_empty() && !m.strings.has_fallback())
+        .map(|(id, _)| id)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these bundled plugins declare strings but no {} block: {missing:?}",
+        plugin_core::FALLBACK_LANG,
+    );
+}
+
 /// Nothing in the app's own translations names an adapter any more.
 ///
 /// The other half of the move, and the one that would otherwise rot quietly: a

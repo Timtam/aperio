@@ -1010,7 +1010,7 @@ pub enum ColorSource { Native, Custom }
 
 > **Token-Verwaltung:** Der Adapter bekommt seine Zugangsdaten beim Öffnen der Instanz (`open_instance`, Abschnitt 20.3) und hält das Token intern. Token-Refresh und Re-Authentifizierung sind damit ein Implementierungsdetail des jeweiligen Adapters und Teil seiner internen Logik. Aufrufer der Feature-Traits müssen das Token nicht selbst durchreichen. Ein eigenes `authenticate()` gibt es nicht mehr (bis ABI 4 gab es eins, aufgerufen hat es niemand).
 
-Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits. `capabilities` im Manifest nennt die Familien, die er bedient: die drei Feature-Traits und, wo es ihn gibt, den Sync-Adapter (`sync`, Trait `SyncAdapter` aus `sync-core`). Beispiele:
+Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits. `capabilities` im Manifest nennt die Familien, die er bedient: die drei Feature-Traits und, wo es sie gibt, den Sync-Adapter (`sync`, Trait `SyncAdapter` aus `sync-core`) und die Videokonferenz (`videoconference`, Trait `VcAdapter` aus `vc-core`). Beispiele:
 
 | Adapter | Implementierte Traits | Capabilities |
 |---|---|---|
@@ -4692,7 +4692,8 @@ Konto zeigt einen Fehler, der Rest läuft weiter.
 
 Rust-Adapter bekommen das geschenkt, und zwar an **jedem** Eintrittspunkt, den
 `plugin-sdk` erzeugt oder umschließt: die asynchronen Vtable-Slots über die
-Dispatch-Helfer, die synchronen über `plugin_sdk::guarded`, dazu
+Dispatch-Helfer, Slots, die ihr Ergebnis selbst verpacken (etwa
+`fetch_sound_asset`), über `plugin_sdk::guarded`, dazu
 `open_instance`, `close_instance`, `discover`, `interactive_auth`,
 `probe_host_key`, `strings` und die vier Makro-Exporte. Aus einer Panik wird
 `PLUGIN_CALL_ERR_INTERNAL` mit ihrer eigenen Meldung, die Instanz bleibt
@@ -4768,12 +4769,11 @@ auf 3 (siehe den Kasten unten) — und der letzte seiner Art.
 > leer lässt. Bis dahin galt das Gegenteil: `vtable_version` wurde bis v3 gar
 > nicht ausgewertet, und danach nur auf Gleichheit, weil dem Host die Länge
 > fehlte; ein angehängter Slot hätte den Host bei einem älteren Plugin über
-> dessen Struktur hinaus lesen lassen. Unverändert verboten bleibt alles, was
+> dessen Struktur hinaus lesen lassen. Ohne neue Revision bleibt verboten, was
 > eine Länge nicht beschreiben kann: umordnen, entfernen, ein bestehendes Feld
-> in seiner Größe ändern; das verlangt eine neue Revision und hebt
-> `ABI_VERSION_MIN` mit an, wie in v5. Eine **neue** Vtable für einen **neuen** Plugin-Typ
-> anzulegen war und ist unkritisch: sie wird nur gelesen, wenn dieser Typ
-> überhaupt existiert.
+> in seiner Größe ändern; eine solche Revision hebt `ABI_VERSION_MIN` mit an,
+> wie v5. Eine **neue** Vtable für einen **neuen** Plugin-Typ anzulegen war und
+> ist unkritisch: sie wird nur gelesen, wenn dieser Typ überhaupt existiert.
 >
 > Wer anhängt, muss **nichts** weiter tun — insbesondere `ABI_VERSION_MIN`
 > nicht anfassen. Anhängen an den **Deskriptor**

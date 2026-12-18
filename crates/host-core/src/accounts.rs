@@ -8,7 +8,7 @@
 //! keychain via the `secrets` module.
 //!
 //! This phase only models the storage layer + the account CRUD
-//! commands. The actual `Adapter` instances per account, and the
+//! commands. The actual adapter instances per account, and the
 //! aggregation of multiple adapters into the existing
 //! calendar/event commands, arrive in Phase 6b when the first
 //! external adapter (CalDAV) lands and there is a meaningful

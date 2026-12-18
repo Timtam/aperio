@@ -204,9 +204,11 @@ struct PersonalRoomResponse {
 /// `GET /meetingPreferences/sites`: a Webex account without a Meetings site is
 /// a perfectly valid Webex account that cannot schedule anything, and the
 /// refusal says so in words instead of letting the create fail on Webex's
-/// terms. It needs only the read scope, so it also works on a
-/// personal-room-only account. Resolved once, at the first create that does
-/// not use the personal room; `create_meeting` then targets the site.
+/// terms. It needs only the read scope. `WebexAdapter::site_url` resolves it
+/// once, at the first create on an account that is neither set to the
+/// personal room nor configured with a site, even when that create's own
+/// spec asks for the personal room (the site is resolved before the spec is
+/// read); `create_meeting` then targets the site.
 pub async fn default_site(state: &ApiState) -> VcResult<Option<String>> {
     let sites: SitesResponse = state.get_json("/meetingPreferences/sites").await?;
     if sites.sites.is_empty() {
@@ -226,7 +228,7 @@ pub async fn default_site(state: &ApiState) -> VcResult<Option<String>> {
     info!(
         sites = sites.sites.len(),
         default = default.as_deref().unwrap_or("(none)"),
-        "Webex credentials are good"
+        "Webex meeting site resolved"
     );
     Ok(default)
 }

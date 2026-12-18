@@ -6461,8 +6461,9 @@ Entschieden (Toni, 2026-11-01):
   Version 3 gingen die aufgeschriebenen Tabellengrößen
   (`ForeignVtable::REVISION_3_SIZE`) und `ABI_VERSION_STRUCT_SIZE`. Die
   Helfer, die nur Tests brauchten, sind wie geplant weg (H8/H9);
-  `StringCatalogue::has_fallback` blieb mit richtiger Beschreibung,
-  `HOST_CHANNEL_THROTTLED` als reservierter Wert. Die Webex-Tests prüfen die
+  `StringCatalogue::has_fallback` blieb, und ein neuer Test hält jetzt jedes
+  mitgelieferte Plugin daran, einen englischen Katalog mitzubringen;
+  `HOST_CHANNEL_THROTTLED` blieb als reservierter Wert. Die Webex-Tests prüfen die
   fehlende Anmeldung jetzt über `get_meeting`, und Webex' eigenes
   `meetings::test_connection` heißt `default_site`: Es holt nur noch die
   Standard-Seite für das erste Anlegen. C-Header, Plugin-Doku, DESIGN (samt
