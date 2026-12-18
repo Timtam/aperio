@@ -88,7 +88,8 @@ npm run start               # Metro bundler for the development build
 The app carries its own native module, so it runs in a development build
 (`expo-dev-client`: `npm run android`, or the `development` EAS profile), not in
 Expo Go, which ships a fixed set of native libraries and cannot load custom
-native code.
+native code. Local Android builds (`npm run android`, cargo-ndk) need
+**JDK 17**.
 
 There is no local iOS Simulator on Windows; iOS is tested via TestFlight on
 a physical iPhone (see below).
@@ -167,9 +168,6 @@ For an accessibility-first workflow the practical substitute is **TestFlight
 + on-device VoiceOver** on the physical iPhone, plus React Native DevTools
 for the JS side. This is the honest gap: you can ship and hear the result,
 but you cannot inspect the raw iOS accessibility tree on Windows.
-
-> Android note: local Android builds need **JDK 17**. Not needed while iOS
-> goes through EAS.
 
 ## Native core (`cal-ffi`)
 

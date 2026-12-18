@@ -44,5 +44,7 @@ those are outputs, not sources. If the mark itself changes, replace
   `npx tauri icon assets/brand/aperio-icon-1024.png` and referenced from
   `bundle.icon` in `src-tauri/tauri.conf.json`; the tray reads `icon.png`.
   The command also writes Windows Store tiles (`Square*Logo.png`,
-  `StoreLogo.png`) and `64x64.png`; nothing uses them, so delete them again.
+  `StoreLogo.png`), `64x64.png` and the mobile sets `icons/android/` and
+  `icons/ios/` (the phone app has its own Expo assets); nothing uses them, so
+  delete them again.
 - `web/public/favicon.svg` — the documentation site.

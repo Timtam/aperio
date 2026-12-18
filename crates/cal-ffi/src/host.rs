@@ -3670,15 +3670,15 @@ impl Host {
     /// Append one occurrence's date to a recurring event's EXDATE list so the
     /// expansion engine skips it — the "delete / edit THIS occurrence only" flow
     /// (the master row's start/title/… are untouched). `occurrence` is the
-    /// occurrence's RFC-3339 instant; `calendar_id` routes (omitted → local). A
-    /// LOCAL event re-reads + logs EventUpdated so the exclusion syncs; an
-    /// external event self-syncs via the provider. Mirrors the desktop
-    /// `add_event_exdate` (minus its cache-invalidate + scheduler bits).
+    /// occurrence's RFC-3339 instant; `calendar_id` routes (a calendar no
+    /// account claims is local). A LOCAL event re-reads + logs EventUpdated so
+    /// the exclusion syncs; an external event self-syncs via the provider.
+    /// Mirrors the desktop `add_event_exdate` (minus its scheduler bits).
     pub fn add_event_exdate_json(
         &self,
         id: String,
         occurrence: String,
-        calendar_id: Option<String>,
+        calendar_id: String,
         send_cancellations: bool,
     ) -> Result<(), StoreError> {
         let occ = chrono::DateTime::parse_from_rfc3339(occurrence.trim())
@@ -3687,11 +3687,7 @@ impl Host {
                 detail: format!("not an RFC-3339 instant: {e}"),
             })?
             .with_timezone(&chrono::Utc);
-        let route = match calendar_id.as_deref() {
-            Some(cid) => self.route(cid)?,
-            None => None,
-        };
-        match route {
+        match self.route(&calendar_id)? {
             None => {
                 // LocalAdapter's sync inherent add_event_exdate rewrites the
                 // master row's recurrence.exceptions; re-read + log so it syncs.
@@ -3711,17 +3707,14 @@ impl Host {
                 // `send_cancellations` = the organizer chose "cancel this
                 // occurrence + notify attendees" (vs a silent local skip).
                 // Never for a series invited by file (review round 6).
-                let send_cancellations = match calendar_id.as_deref() {
-                    Some(cid) => match self.registry.account_for_calendar(cid) {
-                        Some(account) => host_core::invitation_mail::provider_may_cancel(
-                            &self.cache,
-                            &account,
-                            cid,
-                            &id,
-                            send_cancellations,
-                        ),
-                        None => send_cancellations,
-                    },
+                let send_cancellations = match self.registry.account_for_calendar(&calendar_id) {
+                    Some(account) => host_core::invitation_mail::provider_may_cancel(
+                        &self.cache,
+                        &account,
+                        &calendar_id,
+                        &id,
+                        send_cancellations,
+                    ),
                     None => send_cancellations,
                 };
                 self.runtime
@@ -3730,15 +3723,11 @@ impl Host {
                     .inspect_err(|_| {
                         // A skip whose answer was lost may have landed
                         // (decision 277): the next read asks the provider.
-                        if let Some(cid) = calendar_id.as_deref() {
-                            self.invalidate_events_cache(cid);
-                        }
+                        self.invalidate_events_cache(&calendar_id);
                     })?;
             }
         }
-        if let Some(cid) = calendar_id.as_deref() {
-            self.invalidate_events_cache(cid);
-        }
+        self.invalidate_events_cache(&calendar_id);
         Ok(())
     }
 
@@ -10514,7 +10503,7 @@ mod tests {
         host.add_event_exdate_json(
             id.clone(),
             "2026-06-02T09:00:00Z".to_string(),
-            Some(cal_id),
+            cal_id.clone(),
             false,
         )
         .unwrap();
@@ -10532,7 +10521,7 @@ mod tests {
 
         // A non-RFC-3339 occurrence is rejected.
         assert!(matches!(
-            host.add_event_exdate_json("x".to_string(), "nope".to_string(), None, false)
+            host.add_event_exdate_json("x".to_string(), "nope".to_string(), cal_id, false)
                 .unwrap_err(),
             StoreError::InvalidField { ref field, .. } if field == "occurrence"
         ));
@@ -11347,7 +11336,7 @@ mod tests {
             .add_event_exdate_json(
                 "ev-1".into(),
                 "2026-06-15T08:00:00Z".into(),
-                Some("cal-x".into()),
+                "cal-x".into(),
                 false,
             )
             .is_err());

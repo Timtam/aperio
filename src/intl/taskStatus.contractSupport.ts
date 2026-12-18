@@ -15,7 +15,7 @@ const EFFORTS: TaskEffort[] = ['small', 'medium', 'large'];
 const PRIORITIES: TaskPriority[] = ['low', 'medium', 'high'];
 const SCALES: PriorityScale[] = ['three', 'two'];
 
-/** The i18n keys the core will publish, once, for every enum value. `null`
+/** The i18n keys the core publishes, once, for every enum value. `null`
  *  where there is nothing to announce. */
 export interface KeyTable {
   status: Record<TaskStatus, string>;

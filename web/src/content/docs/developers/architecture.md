@@ -18,7 +18,7 @@ title: "Architecture"
 │  • Tauri command handlers (src-tauri/src/commands)           │
 │  • SQLite database + migrations (crates/aperio-db)           │
 │  • Snapshot cache for external data (crates/host-core)       │
-│  • Sync engine (crates/sync-engine, src-tauri/src/event_log) │
+│  • Sync engine (crates/sync-engine, host-core/src/event_log) │
 │  • Plugin host: loads adapters over a C ABI                  │
 └───────────────▲───────────────────────────┬──────────────────┘
                 │  cal_core traits           │  C ABI vtables

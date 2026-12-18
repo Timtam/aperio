@@ -29,13 +29,13 @@
 //! ## What this crate explicitly does NOT do
 //!
 //! - Writing events into the local DB: that's the event-log applier
-//!   in `src-tauri/src/event_log.rs` (Phase Sc).
+//!   in `crates/sync-engine/src/applier.rs`.
 //! - Materialising events from local mutations: the writer hooks in
-//!   the LocalAdapter / user_prefs / shortcut layer (Phase Sb).
+//!   the LocalAdapter / user_prefs / shortcut layer.
 //! - Implementing any particular adapter: every `adapter-*`
 //!   crate consumes this trait surface and writes its own wire code.
-//! - Snapshot compaction: that's its own phase (Sg) and lives in the
-//!   command layer where it has cross-table read access.
+//! - Snapshot compaction: that's `crates/sync-engine/src/compactor.rs`,
+//!   which has cross-table read access through the engine's store.
 
 pub mod adapter;
 pub mod crypto;

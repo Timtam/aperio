@@ -138,7 +138,7 @@ Pick the layer that matches your interest:
 | A specific provider (Google, iCloud, …) | `crates/adapter-*` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
 | Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |
-| The sync engine (event log, CRDT-ish merge) | `crates/sync-core`, `crates/sync-engine`, `src-tauri/src/event_log` |
+| The sync engine (event log, CRDT-ish merge) | `crates/sync-core`, `crates/sync-engine`, `crates/host-core/src/event_log`, `src-tauri/src/event_log` (scheduler) |
 | Writing a *new* provider as a plugin | the [Plugin Developer docs](/plugins/) |
 
 The [Architecture](/developers/architecture/) chapter explains how these pieces talk

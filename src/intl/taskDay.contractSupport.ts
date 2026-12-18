@@ -10,8 +10,8 @@ import {
   type PriorityScale,
 } from '@aperio/shared';
 
-/** One task on one day, as the core answers it: the id, and the three
- *  facts a chip is drawn from. */
+/** One task on one day, as the fixture spells it: the id (the core answers
+ *  with the task's position), and the three facts a chip is drawn from. */
 export interface DayTaskRow {
   id: string;
   /** `HH:MM:SS` when the task has a time on this day, else null. */

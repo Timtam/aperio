@@ -43,8 +43,8 @@ use std::os::raw::c_int;
 
 use super::VtableMethodFn;
 
-/// Vtable for `plugin_type = "calendar-adapter"` plugins
-/// (DESIGN.md §20.3).
+/// The calendar family of an `adapter` plugin's vtable, present when the
+/// plugin declares `calendar` (DESIGN.md §20.3).
 ///
 /// Capabilities matter here too: a plugin that only declares
 /// `["calendar"]` in its manifest fills `list_calendars` and the

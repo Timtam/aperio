@@ -623,9 +623,9 @@ pub struct PluginManifest {
     /// Plugin-type tag. See [`PluginType`] for the canonical set.
     pub plugin_type: PluginType,
 
-    /// Feature surface for `calendar-adapter` plugins — any subset
-    /// of `["calendar", "tasks", "contacts"]`. Other plugin types
-    /// MAY leave it absent.
+    /// Feature surface for `adapter` plugins — any subset of
+    /// `["calendar", "tasks", "contacts", "sync", "videoconference"]`.
+    /// Other plugin types MAY leave it absent.
     #[serde(default)]
     pub capabilities: Vec<Capability>,
 

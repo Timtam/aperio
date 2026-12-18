@@ -36,8 +36,6 @@ module.exports = {
   entitlements: {
     'com.apple.security.application-groups': [APP_GROUP],
   },
-  // Interactive widgets — the tick-off in step 4 — need iOS 17. Set now so the
-  // floor is not raised later, in a step where a build failure would be one
-  // more thing to disentangle.
+  // Interactive widgets (the tick-off button, Actions.swift) need iOS 17.
   deploymentTarget: '17.0',
 };

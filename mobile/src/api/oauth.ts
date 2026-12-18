@@ -6,8 +6,9 @@
 // the redirect's `code` + `state` between the two phases.
 //
 // Which OAuth client signs in, the one this build carries or one the user
-// enters on the connect form, the host decides. The redirect URI is the app's
-// custom scheme, `OAUTH_REDIRECT_URI`.
+// enters on the connect form, the host decides. The redirect URI is the one the
+// adapter declares (by default the app's scheme, `aperio://oauth-callback`);
+// the native session waits for `OAUTH_REDIRECT_URI`, so the two must agree.
 
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -27,9 +28,10 @@ import {
  *  providers require the exchange redirect to equal the authorize one. */
 export const OAUTH_REDIRECT_URI = 'aperio://oauth-callback';
 
-/** Outcome of {@link connectOAuthAccount}. `cancelled` is the user dismissing the
- *  browser (not an error); failures (bad code, exchange/registration error)
- *  reject so the caller surfaces the message. */
+/** Outcome of {@link reconnectOAuthAccount} and {@link connectSchemaAccount}.
+ *  `cancelled` is the user dismissing the browser (not an error); failures (bad
+ *  code, exchange/registration error) reject so the caller surfaces the
+ *  message. */
 export type OAuthConnectResult =
   | { kind: 'connected'; account: Account }
   | { kind: 'cancelled' };

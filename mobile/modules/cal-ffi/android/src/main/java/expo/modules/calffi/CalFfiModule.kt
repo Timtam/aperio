@@ -983,7 +983,7 @@ class CalFfiModule : Module() {
       hostCoded { host.deleteEvent(id, calendarId, sendCancellations) }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String?, sendCancellations: Boolean ->
+    AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean ->
       hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations) }
     }.runOnQueue(writeScope)
   }
