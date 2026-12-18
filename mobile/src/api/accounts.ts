@@ -5,8 +5,7 @@
 //
 // The JSON wire is the `cal_core`/desktop serde shape (snake_case), so the
 // payloads match the desktop's Tauri commands exactly. `Account` is defined
-// here (not yet in @aperio/shared) to keep this increment off the desktop;
-// it hoists to the shared package when the desktop account UI is ported.
+// here; the desktop keeps its own in `src/api/types.ts`.
 
 import type { AccountFormSpec, OsAccessReport } from '@aperio/shared';
 

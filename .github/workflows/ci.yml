@@ -84,11 +84,6 @@ jobs:
               - '.cargo/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/build-artifacts.yml'
-            # The four sides of the UniFFI seam. Any of them moving can put a
-            # bridge out of step with the Rust or with the bindings generated
-            # from it — and nothing else in CI reads Kotlin or Swift. The check
-            # is a node script with no npm dependencies; it builds cal-ffi to
-            # generate the Kotlin bindings (TODO 89a).
             # The React Native app. Nothing in CI compiled it: ~45k lines of
             # TypeScript with a `mobile/tsconfig.json` sitting right there,
             # and a mobile-only commit reported three green checks having run
@@ -101,6 +96,11 @@ jobs:
               - 'shared/**'
               - 'locales/**'
               - '.github/workflows/ci.yml'
+            # The four sides of the UniFFI seam. Any of them moving can put a
+            # bridge out of step with the Rust or with the bindings generated
+            # from it — and nothing else in CI reads Kotlin or Swift. The check
+            # is a node script with no npm dependencies; it builds cal-ffi to
+            # generate the Kotlin bindings (TODO 89a).
             ffi:
               - 'crates/cal-ffi/**'
               - 'mobile/modules/cal-ffi/**'

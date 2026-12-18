@@ -61,7 +61,6 @@ export function MeetingControls({
         );
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('listAccounts failed', err);
       });
     return () => {
@@ -82,7 +81,6 @@ export function MeetingControls({
         if (!cancelled) setFound(result);
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('inspect_event_meeting failed', err);
       });
     return () => {

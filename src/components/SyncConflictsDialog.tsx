@@ -129,7 +129,6 @@ export function SyncConflictsDialog({
         setLoadError(false);
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('list_sync_conflicts failed', err);
         setLoadError(true);
       })
@@ -149,7 +148,6 @@ export function SyncConflictsDialog({
         else unlisten = fn;
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('listen sync-conflicts-changed failed', err);
       });
     return () => {
@@ -225,7 +223,6 @@ export function SyncConflictsDialog({
 
   const afterResolveError = useCallback(
     (err: unknown) => {
-      // eslint-disable-next-line no-console
       console.warn('resolve_sync_conflict failed', err);
       if (
         typeof err === 'object' &&
@@ -294,7 +291,6 @@ export function SyncConflictsDialog({
       );
       announce(t('dialogs.syncConflicts.copied'));
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('copy sync conflicts failed', err);
       announce(t('dialogs.syncConflicts.copyFailed'), 'assertive');
     }

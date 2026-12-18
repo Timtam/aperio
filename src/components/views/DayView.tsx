@@ -696,11 +696,11 @@ export function DayView() {
   }, [focusIndex, itemId, listItems.length, dayKey, listMode, slotByIdx]);
   const listRef = useAutoFocus<HTMLUListElement>(!loading);
 
-  // What a day change says (TODO B15 step 3). NVDA in the list reads only the
-  // active entry, which keeps its place when the day changes, so after a day
-  // change made with the focus in the list that entry names the new date in
-  // front — and the week with it when the day lies in another week. Moving to
-  // another entry, or leaving the list, drops it. Paged from outside the
+  // What a day change says (calendar-week TODO, step 3). NVDA in the list reads
+  // only the active entry, which keeps its place when the day changes, so after
+  // a day change made with the focus in the list that entry names the new date
+  // in front — and the week with it when the day lies in another week. Moving
+  // to another entry, or leaving the list, drops it. Paged from outside the
   // list, the day is announced instead.
   const dayWeek = useMemo(
     () => calendarWeekOf(dayKey, weekStartsOn),

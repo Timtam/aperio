@@ -5,9 +5,9 @@
 // an ASWebAuthenticationSession (iOS) / Chrome Custom Tab (Android) and shuttles
 // the redirect's `code` + `state` between the two phases.
 //
-// BYO client-id: the user supplies their own OAuth client (Google Cloud Console
-// / Azure portal) at runtime — Aperio bundles no secrets. The redirect URI is a
-// custom scheme the user registers on that client.
+// Which OAuth client signs in, the one this build carries or one the user
+// enters on the connect form, the host decides. The redirect URI is the app's
+// custom scheme, `OAUTH_REDIRECT_URI`.
 
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -136,8 +136,8 @@ export async function connectSchemaAccount(input: {
   const params = Linking.parse(result.url).queryParams ?? {};
   const errorParam = firstString(params.error);
   if (errorParam != null) {
-    // Declining consent is a cancellation, not a failure — the same reading the
-    // Google/Microsoft flow above gives it.
+    // Declining consent is a cancellation, not a failure — the same reading
+    // `reconnectOAuthAccount` above gives it.
     if (errorParam === 'access_denied' || errorParam === 'user_cancelled') {
       return { kind: 'cancelled' };
     }

@@ -544,9 +544,8 @@ pub struct PluginPayload {
     /// for backward compat with older Aperio devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Plugin-type wire string (`calendar-adapter`,
-    /// `sync-adapter`, `videoconference-adapter`,
-    /// `notification`). Optional for backward compat.
+    /// Plugin-type wire string (`adapter` or `notification`, see
+    /// `plugin_core::PluginType`). Optional for backward compat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_type: Option<String>,
 }

@@ -215,7 +215,6 @@ export function AccountsPanel() {
         setMissingIds(new Set(missing.map((acc) => acc.id))),
       )
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('list_accounts_missing_credentials failed', err);
         setMissingIds(new Set());
       });
@@ -259,7 +258,6 @@ export function AccountsPanel() {
         );
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('list_adapter_kinds failed', err);
       });
     return () => {
@@ -283,7 +281,6 @@ export function AccountsPanel() {
         if (!cancelled) setFormSpec(spec);
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('account_form_spec failed', err);
       });
     return () => {
@@ -301,7 +298,6 @@ export function AccountsPanel() {
         setMissingIds(new Set(missing.map((acc) => acc.id))),
       )
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('list_accounts_missing_credentials failed', err);
       });
   }, [dataVersion]);
@@ -414,7 +410,6 @@ export function AccountsPanel() {
             // so a misbehaving DB doesn't block account creation
             // with a stuck modal. The notice will surface again
             // on the next connect if the read recovers.
-            // eslint-disable-next-line no-console
             console.warn('privacy notice pref read failed', err);
           }
         }
@@ -898,10 +893,7 @@ export function AccountsPanel() {
                 // isn't loaded (uninstalled, disabled, or
                 // never installed on this device). Local
                 // accounts ship with plugin_loaded=true even
-                // though they're host-internal; the missing
-                // signal is the broader "the wire payload
-                // omitted the field" case which we treat as
-                // backwards-compatible "fine".
+                // though they're host-internal.
                 const needsPlugin = acc.plugin_loaded === false;
                 // Pick the row label template: local rows get the
                 // special "can't be deleted" copy; remote rows
@@ -1359,7 +1351,6 @@ export function AccountsPanel() {
           // optimistically keeps the UI responsive without a
           // spinner for a sub-second write.
           void setUserPref(PREF_PRIVACY_NOTICE_ACK, 'true').catch((err) => {
-            // eslint-disable-next-line no-console
             console.warn('privacy notice pref write failed', err);
           });
           setPrivacyNoticeFor(null);

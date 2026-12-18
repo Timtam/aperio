@@ -6,9 +6,9 @@ import type { PageTurnOptions } from './usePageTurnAnnouncement';
 
 /**
  * A page turn (Back, Today, Forward, Ctrl+←/→, Ctrl+T) is said unless what
- * has the focus says it (TODO B15 step 3). NVDA reads the name of what has
- * the focus when it changes, so the view stays quiet exactly when the turn
- * renamed it, and says the period whenever nothing was renamed.
+ * has the focus says it (calendar-week TODO, step 3). NVDA reads the name of
+ * what has the focus when it changes, so the view stays quiet exactly when the
+ * turn renamed it, and says the period whenever nothing was renamed.
  */
 
 const h = vi.hoisted(() => {

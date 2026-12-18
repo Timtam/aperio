@@ -16,9 +16,9 @@ title: "Architecture"
 ┌───────────────┴───────────────────────────▼──────────────────┐
 │  Host  (Rust, src-tauri/, crate `aperio`)                    │
 │  • Tauri command handlers (src-tauri/src/commands)           │
-│  • SQLite database + migrations (src-tauri/src/db)           │
-│  • Snapshot cache for external data (src-tauri/src/cache)    │
-│  • Event-log sync engine (src-tauri/src/event_log, /sync)    │
+│  • SQLite database + migrations (crates/aperio-db)           │
+│  • Snapshot cache for external data (crates/host-core)       │
+│  • Sync engine (crates/sync-engine, src-tauri/src/event_log) │
 │  • Plugin host: loads adapters over a C ABI                  │
 └───────────────▲───────────────────────────┬──────────────────┘
                 │  cal_core traits           │  C ABI vtables
@@ -233,7 +233,7 @@ the [Plugin Developer docs](/plugins/abi-reference/).
   SQLite tables and is the source of truth for user-created calendars,
   events, tasks, contacts and colour labels. It also participates in sync.
 - **External data** (Google, iCloud, …) is *cached*, not owned. The host
-  keeps a snapshot in `cache_*` tables (see `src-tauri/src/cache`) so the
+  keeps a snapshot in `cache_*` tables (see `crates/host-core/src/cache`) so the
   app paints instantly on launch, then revalidates in the background
   (stale-while-revalidate). Provider mutations go out through the adapter;
   the provider remains the source of truth.
@@ -270,6 +270,6 @@ coordinating "primary device". Local mutations are appended to an **event
 log** (`sync-core`'s `SyncEvent` variants like `calendar.created`,
 `event.updated`, `color_label.deleted`). The log is exchanged through a
 sync backend (WebDAV, Dropbox, …, themselves plugins) and an **applier**
-(`src-tauri/src/event_log/applier.rs`) merges incoming events into the
+(`crates/sync-engine/src/applier.rs`) merges incoming events into the
 local store with field-level, last-writer-wins conflict resolution;
 genuine conflicts surface to the user. `DESIGN.md` § 19 is the full spec.

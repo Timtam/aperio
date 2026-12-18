@@ -1,7 +1,6 @@
-// Test support for the taskDay contract: the wire shape the core will answer
-// with, and the reduction of today's TypeScript answers to that shape. Shared
-// by the contract test (which replays the fixture) and the one-off measure
-// test (which wrote it) — nothing in the app imports this.
+// Test support for the taskDay contract: the fixture's wire shape, and the
+// reduction of the answers through this surface's door into the core to that
+// shape, for the contract test; nothing in the app imports this.
 import type { Task, TaskUser } from '../api/types';
 import {
   backlogWeeks,
@@ -11,7 +10,7 @@ import {
   type PriorityScale,
 } from '@aperio/shared';
 
-/** One task on one day, as the core will answer it: the id, and the three
+/** One task on one day, as the core answers it: the id, and the three
  *  facts a chip is drawn from. */
 export interface DayTaskRow {
   id: string;

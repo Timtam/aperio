@@ -92,7 +92,6 @@ export function ContactsPanel() {
             : t('dialogs.settings.contacts.includeDirectoriesDisabled'),
         );
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('set_contacts_include_read_only_on_sync failed', err);
         // Roll back so the checkbox reflects persisted state.
         setIncludeDirectories(!next);
@@ -110,7 +109,6 @@ export function ContactsPanel() {
         t('dialogs.settings.contacts.cacheCleared', { count: succeeded }),
       );
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('clear_contacts_cache failed', err);
       announce(t('dialogs.settings.contacts.cacheClearFailed'));
     } finally {

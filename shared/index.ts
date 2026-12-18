@@ -1,6 +1,6 @@
-// Public surface of @aperio/shared — the platform-agnostic frontend domain
-// reused by the desktop and mobile apps. Grows over time (calendar hooks,
-// settings handlers, …); the task domain is what lives here first.
+// Public surface of @aperio/shared — the platform-agnostic frontend code both
+// apps use: the types generated from the core, each surface's doors into the
+// core's rules, and the pure logic that stays in TypeScript.
 export * from './types';
 export * from './errors';
 export * from './ordering';

@@ -190,16 +190,6 @@ permission stands:
 The line is read again when you open the screen and when you come back to
 the app, so a change made in the system settings shows on the way back.
 
-## My Microsoft To Do lists are gone
-
-Microsoft is retiring Microsoft To Do: it announced in November 2026 that the
-To Do apps stop working on June 30, 2027. Aperio no longer connects to it, so
-the task lists of a Microsoft account disappear from the sidebar after the
-update. Your tasks are still at Microsoft until then. The account's calendars
-and contacts stay as they were. To keep working on those tasks in Aperio,
-create them again in a local list or with a provider that keeps tasks
-(Exchange, CalDAV, Google, Todoist or Vikunja).
-
 ## A task's time shifted, once
 
 Tasks with a **time of day** on a **CalDAV** account (iCloud Reminders,

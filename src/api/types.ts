@@ -202,16 +202,6 @@ export interface Account {
    *  account can mint meetings. Drives the event editor's "create meeting"
    *  control without the UI knowing any provider names. */
   is_videoconference?: boolean;
-  /** Derived at list-time by the backend: `true` when this
-   *  account's `adapter_kind` maps to a plugin id that's
-   *  currently loaded + enabled in the host's PluginManager.
-   *  `false` triggers the §20.8 "Plugin fehlt" indicator on
-   *  the AccountsPanel row. Local accounts always return
-   *  `true` (host-internal, no plugin to resolve).
-   *
-   *  Optional in the wire shape so legacy `list_accounts`
-   *  consumers that read this struct outside the panel
-   *  context (e.g. snapshot serialisation) don't trip. */
   /** What the adapter behind this row calls itself, resolved by the backend in
    *  the language asked for.
    *
@@ -222,12 +212,18 @@ export interface Account {
    *  given. The backend reaches a disabled plugin's manifest too; only a
    *  genuinely uninstalled adapter is nameless, and that row says so.
    *
-   *  Optional in the wire shape for the same reason `plugin_loaded` is: the
-   *  struct is also read outside the panel context. */
+   *  Optional, like every field derived at list-time: the commands that save
+   *  an account (`connect_account`, `rename_account`, …) answer with the
+   *  stored account alone. */
   kind_name?: string;
   /** The compact form of {@link kind_name}, for surfaces listing many accounts
    *  at once. */
   kind_short_name?: string;
+  /** Derived at list-time by the backend: `true` when this account's
+   *  `adapter_kind` maps to a plugin that is loaded and enabled. `false`
+   *  triggers the §20.8 "Plugin fehlt" indicator on the AccountsPanel row.
+   *  Local accounts always return `true` (host-internal, no plugin to
+   *  resolve). */
   plugin_loaded?: boolean;
 }
 

@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * `weekStart.ts`) keep the last value read or written, and the app reads
  * both at launch: the week screen then opens on the stored choice instead of
  * correcting its heading a moment later, which the VoiceOver pager would
- * announce as if the user had paged (TODO B15). The phone has no test runner
- * of its own, so its modules run here.
+ * announce as if the user had paged (calendar-week TODO). The phone has no test
+ * runner of its own, so its modules run here.
  */
 
 const h = vi.hoisted(() => ({ prefs: new Map<string, string>() }));

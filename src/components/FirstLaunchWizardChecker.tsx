@@ -78,7 +78,6 @@ export function FirstLaunchWizardChecker() {
         // No answer was obtained — leave the marker unwritten so the next
         // launch asks again. Writing it here would retire onboarding for this
         // install on the strength of a failed call.
-        // eslint-disable-next-line no-console
         console.warn('first-launch check failed', err);
       }
     })();

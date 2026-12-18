@@ -1,12 +1,11 @@
-// Test support for the day-start contract: the selectors of shared/dayStart.ts
-// that move into the core, reduced to plain data in and plain data out. Shared
-// by the contract test and the one-off measure test that wrote the fixture;
-// nothing in the app imports this.
+// Test support for the day-start contract: the selectors of shared/dayStart.ts,
+// which ask the core, reduced to plain data in and plain data out for the
+// contract test; nothing in the app imports this.
 //
 // Every answer is computed with the local wall clock at noon of the case's
 // `today`, because three of the selectors read the clock themselves
 // (`movedToToday`, `filterDeadlinePinTargets`, and every selector whose day
-// parameter is left out). The core will take that day as a parameter.
+// parameter is left out) and hand that day to the core.
 import { vi } from 'vitest';
 
 import type { Task, TaskUser } from '../api/types';

@@ -50,7 +50,6 @@ export function LogsPanel() {
       const text = await getRecentLogs(500);
       setRecent(text);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('get_recent_logs failed', err);
     }
   }, []);
@@ -64,7 +63,6 @@ export function LogsPanel() {
         if (LEVELS.includes(lvl as LogLevel)) setLevel(lvl as LogLevel);
         setDirPath(path);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('logs panel init failed', err);
       }
       await refresh();
@@ -78,7 +76,6 @@ export function LogsPanel() {
     const prev = level;
     setLevel(next);
     void setLogLevel(next).catch((err) => {
-      // eslint-disable-next-line no-console
       console.warn('set_log_level failed', err);
       // Roll the UI back so it doesn't claim a level the backend rejected.
       setLevel(prev);

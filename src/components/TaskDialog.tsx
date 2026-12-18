@@ -1233,7 +1233,6 @@ export function TaskDialog({
       try {
         selected = await showContextMenu(items, position);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('show_context_menu failed', err);
       }
       if (selected?.startsWith('status:')) {

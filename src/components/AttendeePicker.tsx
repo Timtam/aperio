@@ -127,7 +127,6 @@ export function AttendeePicker({
       })
       .catch((err) => {
         if (cancelled) return;
-        // eslint-disable-next-line no-console
         console.warn('search_contacts failed', err);
         setSuggestions([]);
         setOpen(false);

@@ -1,7 +1,6 @@
-// Test support for the taskGrouping contract: the wire shape the core will
-// answer with, and the reduction of today's TypeScript answer to that shape.
-// Shared by the contract test (which replays the fixture) and the one-off
-// measure test (which wrote it) — nothing in the app imports this.
+// Test support for the taskGrouping contract: the fixture's wire shape, and
+// the reduction of the answer through this surface's door into the core to
+// that shape, for the contract test; nothing in the app imports this.
 import type { Section, Task, TaskUser } from '../../api/types';
 import type { PriorityScale } from '../../../shared/taskStatus';
 import { buildEntries, type Entry, type TaskGroupBy } from '@aperio/shared';

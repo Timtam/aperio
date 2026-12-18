@@ -202,7 +202,6 @@ export default function SendInvitationModal({
           ? null
           : await invitationMailPlan({ event: whole, to, cancel, gone });
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('invitation mail plan failed', err);
         return null;
       }

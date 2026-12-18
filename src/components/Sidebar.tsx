@@ -221,7 +221,6 @@ export function Sidebar({
         // Leaving it undefined keeps every account visible, which is the
         // honest failure: a sidebar that hides an account because a probe
         // failed would look like the account was gone.
-        // eslint-disable-next-line no-console
         console.warn('listAdapterKinds failed; showing every account', err);
       });
     return () => {
@@ -604,7 +603,6 @@ export function Sidebar({
     try {
       selected = await showContextMenu(items);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('show_context_menu failed', err);
     }
     if (selected?.startsWith('acct:')) {
@@ -857,7 +855,6 @@ export function Sidebar({
       try {
         selected = await showContextMenu(items, position);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('show_context_menu failed', err);
       }
 
@@ -1052,7 +1049,6 @@ export function Sidebar({
       try {
         selected = await showContextMenu(items, position);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('show_context_menu failed', err);
       }
       if (selected === 'rename') {

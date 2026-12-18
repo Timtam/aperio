@@ -1,21 +1,10 @@
 //! CalDAV calendar + task adapter (DESIGN.md §6.2).
 //!
-//! Phase 6b lands in three internal increments:
-//!
-//!  - **6b.1** (this iteration) — server discovery + auth. The
-//!    adapter can take a hostname / URL + credentials and find the
-//!    URL of the user's calendar-home collection. That is the
-//!    foundation every following operation builds on.
-//!  - **6b.2** — calendar listing + range read of events.
-//!  - **6b.3** — create / update / delete events + VTODO tasks.
-//!
-//! The shape is intentionally small for now: one `CaldavAdapter`
-//! struct, constructed from `Credentials`, holding a shared
-//! `reqwest::Client` and the discovered URLs after the first call to
-//! [`CaldavAdapter::discover`]. Implementing the full `cal-core`
-//! `Adapter` / `CalendarFeature` / `TasksFeature` trait surface is
-//! left to the later iterations — at this point the registry layer
-//! that would route through those traits doesn't exist yet either.
+//! One `CaldavAdapter`, constructed from `Credentials`, holds a shared
+//! `reqwest::Client` and the URLs [`CaldavAdapter::discover`] finds (server
+//! discovery + auth, down to the calendar-home and address-book-home
+//! collections). It implements the `cal-core` `Adapter`, `CalendarFeature`,
+//! `TasksFeature` (VTODO) and `ContactsFeature` (CardDAV) surface.
 
 mod auth;
 pub mod calendars;

@@ -2,7 +2,7 @@
 //! `src-tauri` backend, assembled from the shared `host-core` crate.
 //!
 //! `Host` owns the full account + adapter surface: it opens the same
-//! migrated database, statically links + registers all 14 bundled
+//! migrated database, statically links + registers all 12 bundled
 //! adapter plugins (no dlopen — iOS forbids it; see `host-plugins`),
 //! and drives the same [`host_core::registry::AdapterRegistry`] the
 //! desktop uses to route per-account reads/writes through external

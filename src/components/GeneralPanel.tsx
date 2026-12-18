@@ -87,7 +87,6 @@ export function GeneralPanel() {
           t('dialogs.settings.general.refreshIntervalChanged', { count: persisted }),
         );
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('set_sync_interval failed', err);
         readRefreshInterval();
       }
@@ -171,7 +170,6 @@ export function GeneralPanel() {
         if (cancelled) return;
         // Outside the Tauri runtime (or the command failed) → treat the
         // tray as unavailable so those controls stay disabled.
-        // eslint-disable-next-line no-console
         console.warn('tray availability probe failed', err);
         setAvailable(false);
       }
@@ -184,7 +182,6 @@ export function GeneralPanel() {
         setAutostartSupported(true);
       } catch (err) {
         if (cancelled) return;
-        // eslint-disable-next-line no-console
         console.warn('autostart probe failed', err);
         setAutostartSupported(false);
       }
@@ -213,7 +210,6 @@ export function GeneralPanel() {
   const onToggleAutostart = (next: boolean) => {
     setAutostart(next);
     void autostartSet(next).catch((err) => {
-      // eslint-disable-next-line no-console
       console.warn('autostart set failed', err);
       setAutostart(!next);
     });

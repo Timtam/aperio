@@ -11,15 +11,13 @@ import {
 } from './taskAssignment.contractSupport';
 
 /**
- * The assignment rules, pinned as a table before they move.
+ * The assignment rules, through this surface's door into the core.
  *
  * `selfAssignOnStatusChange` says who holds a task after a status change;
  * `taskAssignmentMode` says how many people a list can hold on one task;
- * `clampAssignees` trims a list to that. Today that is TypeScript, run on
- * both surfaces when a task is checked off or moved; it is going to be asked
- * of `cal-core` instead, and the Rust answer has to be the same answer. This
- * file replays every case through the TypeScript — the Rust side reads the
- * same file.
+ * `clampAssignees` trims a list to that. Both surfaces ask `cal-core` when a
+ * task is checked off or moved. This file replays every case through the
+ * door — the core's own contract test reads the same file.
  *
  * What stays out, and why, is written in the fixture's `notInThisTable`.
  */

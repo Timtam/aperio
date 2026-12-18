@@ -187,7 +187,6 @@ export function useCalendarDefaultReminders(
             // in-memory map already reflects the user's intent, the
             // next mount will overwrite from disk anyway. Log so a
             // pattern of failures surfaces in dev.
-            // eslint-disable-next-line no-console
             console.warn('default-reminder pref write failed', err);
           });
       }, WRITE_DEBOUNCE_MS);

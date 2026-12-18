@@ -178,7 +178,7 @@ mod tests {
     /// every test built on this silently SKIP, which reads as green. The
     /// previous version went up two levels from the bundled dir and landed back
     /// on the path it started from, so it always skipped — including the check
-    /// that all 17 plugins load.
+    /// that all 12 plugins load.
     fn staged_plugins_dir() -> Option<std::path::PathBuf> {
         let direct = bundled_dir().expect("current_exe");
         if direct.is_dir() {

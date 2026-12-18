@@ -6,10 +6,10 @@ import type { Calendar, CalendarEvent } from '../../api/types';
 /**
  * The agenda moves its own focus through its entries and leaves the anchor on
  * the day the list starts on. The K key says the week of the day the view
- * stands on (TODO B15), so the agenda names the focused entry's day on its
- * list (`data-active-day`), and K reads it there. Paged onto a stretch with
- * nothing in it, the list has no entry to read, so the agenda says where it
- * now starts (TODO B15 step 3).
+ * stands on (calendar-week TODO), so the agenda names the focused entry's day
+ * on its list (`data-active-day`), and K reads it there. Paged onto a stretch
+ * with nothing in it, the list has no entry to read, so the agenda says where
+ * it now starts (calendar-week TODO, step 3).
  */
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));

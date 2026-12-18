@@ -14,10 +14,7 @@
 //! account by the event's join link, so it also finds meetings Aperio did not
 //! create; `adopt_meeting` only records such a meeting as the event's own.
 //!
-//! Webex is the only meeting provider this build carries. The Zoom adapter
-//! exists but is unplugged — every method still returns
-//! [`vc_core::VcError::Unsupported`], so bundling it would offer a sign-in that
-//! leads nowhere.
+//! Webex is the only meeting provider this build carries.
 
 use std::sync::Arc;
 

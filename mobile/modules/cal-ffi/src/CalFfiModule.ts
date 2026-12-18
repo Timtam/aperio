@@ -857,13 +857,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Change a member's `right` ('read'|'write'|'admin') on `listId` (Vikunja). */
   taskSetMemberRight(listId: string, memberRef: string, right: string): Promise<void>;
 
-  // ── Schema-driven accounts ───────────────────────────────────────────────
-  /** The connect form the adapter for `adapterKind` declares in its
-   *  `plugin.json`, as JSON, or the literal `null` when it declares none. The
-   *  host resolves whether this build carries the provider's OAuth credentials
-   *  and reports that as a flag — the UI never sees a credential. */
-  /** Every adapter this build can connect an account for, as JSON — assembled
-   *  from the embedded plugins' manifests rather than from a list in the UI. */
   // ── Meetings ─────────────────────────────────────────────────────────────
   /** Create a meeting for an event, write its link into the event, and record
    *  the binding — one call. `requestJson` carries `{event_id, calendar_id,
@@ -881,7 +874,14 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  carries `{event_id, account_id, meeting_id, join_url}`. */
   adoptMeetingJson(requestJson: string): Promise<string>;
 
+  // ── Schema-driven accounts ───────────────────────────────────────────────
+  /** Every adapter this build can connect an account for, as JSON — assembled
+   *  from the embedded plugins' manifests rather than from a list in the UI. */
   listAdapterKindsJson(lang: string | null): Promise<string>;
+  /** The connect form the adapter for `adapterKind` declares in its
+   *  `plugin.json`, as JSON, or the literal `null` when it declares none. The
+   *  host resolves whether this build carries the provider's OAuth credentials
+   *  and reports that as a flag — the UI never sees a credential. */
   accountFormSpecJson(adapterKind: string, lang: string | null): Promise<string>;
   /** Begin a schema-driven OAuth sign-in. `valuesJson` is the form as filled so
    *  far, keyed by the schema's field keys; the host reads the credential pair
@@ -913,15 +913,15 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  second device joins via {@link acceptRemoteDatasetValuesJson} + the passphrase.
    *  Returns the OnboardingReport JSON. */
   enableSyncEncryptionJson(passphrase: string): Promise<string>;
-  /** Rotate the E2E passphrase: verify `oldPassphrase`, re-wrap the SAME data
-   *  key under a fresh `newPassphrase` KEK + salt, push the updated `meta.json`.
-   *  The data key is unchanged, so already-onboarded devices keep working; only
-   *  future joins need the new passphrase. Rejects a non-encrypted target. */
   /** Disable E2E (§19.7): rewrite every log + snapshot as plaintext (stripping
    *  credential events/blocks), flip the meta to plaintext, and drop the device
    *  key. Other devices must re-onboard afterwards. Returns the
    *  `{logs_rewritten, snapshot_rewritten}` report as JSON. */
   disableSyncEncryptionJson(passphrase: string): Promise<string>;
+  /** Rotate the E2E passphrase: verify `oldPassphrase`, re-wrap the SAME data
+   *  key under a fresh `newPassphrase` KEK + salt, push the updated `meta.json`.
+   *  The data key is unchanged, so already-onboarded devices keep working; only
+   *  future joins need the new passphrase. Rejects a non-encrypted target. */
   changeSyncPassphraseJson(
     oldPassphrase: string,
     newPassphrase: string,
@@ -990,12 +990,12 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  dataset that is already there. Writes nothing; refuses as
    *  `selectSyncAccount` would. Mirrors the desktop `preview_sync_account`. */
   previewSyncAccountJson(accountId: string): Promise<string>;
-  /** Pin a user-confirmed fingerprint for `hostPort` (first-use or key-change). */
   /** What this device has confirmed about an account's server, without
    *  touching the network: `null` when the adapter pins no host keys, otherwise
    *  `{host, port, host_port, fingerprint}` with `fingerprint: null` when
    *  nothing is confirmed yet. */
   syncAccountHostKeyPinJson(accountId: string): Promise<string>;
+  /** Pin a user-confirmed fingerprint for `hostPort` (first-use or key-change). */
   trustSftpHostKey(hostPort: string, fingerprint: string): Promise<void>;
   /** Drop the pinned fingerprint for `hostPort` (next connect re-prompts). */
   forgetSftpHostKey(hostPort: string): Promise<void>;

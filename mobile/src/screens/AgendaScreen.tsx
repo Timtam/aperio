@@ -372,7 +372,7 @@ export default function AgendaScreen({
     return unsubscribe;
   }, [navigation]);
   // The first day each week reaches in the list names that week in its
-  // header (TODO B15 step 5): a fixed place, as in the month list.
+  // header (calendar-week TODO, step 5): a fixed place, as in the month list.
   const headerWeeks = useMemo(() => {
     if (!weekNumbers) return new Map<string, { name: string; label: string }>();
     return new Map(

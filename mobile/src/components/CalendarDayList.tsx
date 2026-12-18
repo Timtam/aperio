@@ -408,8 +408,8 @@ export interface CalendarDayListProps {
    * Days whose header names their calendar week, by `YYYY-MM-DD` key: seen as
    * "KW 45" beside the date, spoken as "Kalenderwoche 45" between the date and
    * the count, under the `…Week` variant of `dayAnnounceKey`. The month list
-   * passes the first day of each week in it (TODO B15 step 4); a day not in
-   * the map, or no map, says no week.
+   * passes the first day of each week in it (calendar-week TODO, step 4); a day
+   * not in the map, or no map, says no week.
    */
   headerWeeks?: ReadonlyMap<string, { name: string; label: string }>;
 }

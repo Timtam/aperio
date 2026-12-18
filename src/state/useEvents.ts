@@ -253,7 +253,6 @@ export function useEvents(range: { start: Date; end: Date }) {
             // (seeded above) — one hiccuping backend must not shrink the
             // visible day. Only a calendar that never answered in this
             // session degrades to empty.
-            // eslint-disable-next-line no-console
             console.warn('get_events failed for calendar', id, err);
             return perCalendarCache.get(ckey) ?? ([] as CalendarEvent[]);
           },

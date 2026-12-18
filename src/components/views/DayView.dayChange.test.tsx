@@ -5,11 +5,12 @@ import type { Calendar, CalendarEvent } from '../../api/types';
 import type { WeekStart } from '../../state/viewMath';
 
 /**
- * What a day change says in the day view (TODO B15 step 3). NVDA in the list
- * reads only the active entry, which keeps its place when the day changes, so
- * after a day change with the focus in the list that entry names the new
- * date in front, and the week with it when the day lies in another week.
- * Paged from outside the list, or onto an empty day, the day is announced.
+ * What a day change says in the day view (calendar-week TODO, step 3). NVDA in
+ * the list reads only the active entry, which keeps its place when the day
+ * changes, so after a day change with the focus in the list that entry names
+ * the new date in front, and the week with it when the day lies in another
+ * week. Paged from outside the list, or onto an empty day, the day is
+ * announced.
  */
 
 const h = vi.hoisted(() => {

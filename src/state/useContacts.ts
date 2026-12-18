@@ -104,7 +104,6 @@ export function useContacts() {
     Promise.all(
       ids.map((id) =>
         getContacts(id).catch((err) => {
-          // eslint-disable-next-line no-console
           console.warn('get_contacts failed for list', id, err);
           return [] as Contact[];
         }),

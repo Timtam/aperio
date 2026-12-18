@@ -899,9 +899,9 @@ export function MonthView() {
     focusNameSays: true,
   });
   // The cell a step lands on names its week when the step crossed into
-  // another one (TODO B15 step 4): ↓ always does, ← and → at a row's edge,
-  // and a page turn with the focus in the grid. NVDA reads neither the row
-  // headers nor the column headers here, only the cell (see the week view).
+  // another one (calendar-week TODO, step 4): ↓ always does, ← and → at a row's
+  // edge, and a page turn with the focus in the grid. NVDA reads neither the
+  // row headers nor the column headers here, only the cell (see the week view).
   const activeRow = Math.floor(focusIndex / 7);
   const activeWeek = rowWeeks[activeRow];
   const [dayStep, dropDayStep] = useDayStepCue(

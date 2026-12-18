@@ -5,8 +5,9 @@ import i18n from '../i18n';
 import { backlogSectionNames } from './backlogSections';
 
 /**
- * The backlog's section headings (TODO B15 step 5): the week for the eye and
- * the ear, and the count with its noun when heard, not a number in brackets.
+ * The backlog's section headings (calendar-week TODO, step 5): the week for the
+ * eye and the ear, and the count with its noun when heard, not a number in
+ * brackets.
  */
 
 const de = i18n.getFixedT('de');

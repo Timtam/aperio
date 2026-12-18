@@ -14,11 +14,11 @@ export interface BacklogSectionNames {
 }
 
 /**
- * The headings of the backlog's three sections (TODO B15 step 5). Seen:
- * "Diese Woche (3) · KW 45". Heard: "Diese Woche, Kalenderwoche 45, 3
- * Aufgaben" — the week in words, and the count with its noun, not a number
- * in brackets. "Weiteres" spans no one week and names none. With weeks
- * switched off (`view.weekNumbers`), seen and heard leave the week out.
+ * The headings of the backlog's three sections (calendar-week TODO, step 5).
+ * Seen: "Diese Woche (3) · KW 45". Heard: "Diese Woche, Kalenderwoche 45, 3
+ * Aufgaben" — the week in words, and the count with its noun, not a number in
+ * brackets. "Weiteres" spans no one week and names none. With weeks switched
+ * off (`view.weekNumbers`), seen and heard leave the week out.
  */
 export function backlogSectionNames(
   t: Translate,

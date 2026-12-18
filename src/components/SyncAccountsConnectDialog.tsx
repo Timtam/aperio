@@ -240,7 +240,6 @@ export function SyncAccountsConnectDialog({
         // pass — and a still-wrong password would look identical to success.
         void refreshAccountCache(account.id).catch(() => undefined);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('set_account_secret failed', err);
         setStatus(account.id, {
           kind: 'error',
@@ -273,7 +272,6 @@ export function SyncAccountsConnectDialog({
         // surface reflects the repair (or its failure) promptly.
         void refreshAccountCache(account.id).catch(() => undefined);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('reconnect_oauth_account failed', err);
         if (isCommandError(err) && err.code === 'client_secret_required') {
           setSecretNeeded((prev) => ({ ...prev, [account.id]: true }));

@@ -1462,27 +1462,22 @@ pub async fn add_event_exdate(
     event_log: State<'_, Arc<EventLogWriter>>,
     id: String,
     occurrence: DateTime<Utc>,
-    calendar_id: Option<String>,
+    calendar_id: String,
     send_cancellations: Option<bool>,
 ) -> CommandResult<()> {
-    // `calendar_id` was added in Phase 6b.7 — older callers that
-    // only pass `id` fall back to "assume local", which is still
-    // right for local-only events but would have wrongly hit the
-    // local adapter when the event lived on iCloud / Nextcloud.
-    let account = calendar_id
-        .as_deref()
-        .and_then(|cid| registry.account_for_calendar(cid))
+    // A calendar no account claims is a local one.
+    let account = registry
+        .account_for_calendar(&calendar_id)
         .unwrap_or_else(|| LOCAL_ID.to_string());
     let is_local = account == LOCAL_ID;
     // Only the organizer's cancel-this-occurrence choice passes `true`; the
     // plain "delete only this occurrence" omits it → silent local skip.
     let notify = send_cancellations.unwrap_or(false);
     // A series invited by file: its provider tells no guest (review round 6).
-    let notify = match calendar_id.as_deref() {
-        Some(cid) if !is_local => {
-            host_core::invitation_mail::provider_may_cancel(&cache, &account, cid, &id, notify)
-        }
-        _ => notify,
+    let notify = if is_local {
+        notify
+    } else {
+        host_core::invitation_mail::provider_may_cancel(&cache, &account, &calendar_id, &id, notify)
     };
     if is_local {
         // Local events have no attendees to notify; the flag is a no-op.
@@ -1495,12 +1490,10 @@ pub async fn add_event_exdate(
             });
         };
         let skipped = ext.add_event_exdate(&id, occurrence, notify).await;
-        if let Some(cid) = &calendar_id {
-            // A skip whose answer was lost may have landed (decision 277):
-            // failed or not, the next read asks the provider.
-            let _ = cache.invalidate(&account, SyncScope::Events, cid);
-            scheduler.external_calendar_written(cid);
-        }
+        // A skip whose answer was lost may have landed (decision 277):
+        // failed or not, the next read asks the provider.
+        let _ = cache.invalidate(&account, SyncScope::Events, &calendar_id);
+        scheduler.external_calendar_written(&calendar_id);
         if let Err(err) = skipped {
             scheduler.invalidate();
             return Err(err.into());

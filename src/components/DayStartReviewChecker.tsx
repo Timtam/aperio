@@ -401,7 +401,6 @@ async function runAutoCarryOverBatch(args: {
       },
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('day-start review carry-over batch failed', err);
   }
 }
