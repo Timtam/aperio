@@ -58,16 +58,6 @@ export interface ZoneConflict {
   remote: string;
 }
 
-function namedZones(
-  field: ZoneConflictField,
-  local: string | null | undefined,
-  remote: string | null | undefined,
-): ZoneConflict | null {
-  const localName = zoneCityName(local ?? null);
-  const remoteName = zoneCityName(remote ?? null);
-  return localName === remoteName ? null : { field, local: localName, remote: remoteName };
-}
-
 /**
  * The zone on each side, by city ("Berlin", "New York", "UTC"), where a
  * conflict is on an event's zone: on the zone of its start or of its end.
@@ -81,5 +71,7 @@ export function zoneConflict(conflict: ZoneConflictLike): ZoneConflict | null {
   const local = storedZone(conflict.local_value);
   const remote = storedZone(conflict.remote_value);
   if (local === undefined || remote === undefined) return null;
-  return namedZones(conflict.field, local, remote);
+  const localName = zoneCityName(local);
+  const remoteName = zoneCityName(remote);
+  return localName === remoteName ? null : { field: conflict.field, local: localName, remote: remoteName };
 }
