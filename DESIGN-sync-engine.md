@@ -54,7 +54,7 @@ Der Scheduler und die Commands sind plattform- und runtime-gebunden; die Engine 
 
 Drei Traits kapseln die plattformspezifischen Abhängigkeiten: `SyncStore`, `SecretStore` und `SyncRoundHooks`. Geplant war je eine Implementierung für Desktop und Mobile; heute implementiert `host_core` `SyncStore` und `SyncRoundHooks` einmal für beide Apps, nur den `SecretStore` bringt jede Plattform selbst mit. (Genaue Methodenlisten ergeben sich aus dem Scoping; unten die Kategorien + Schlüsselmethoden.)
 
-Geplant waren fünf, und `SyncRoundHooks` kam erst bei der Umsetzung dazu. Drei der geplanten hat die Engine nie gebraucht: Arbeitsdateien (`SyncBlobStore`), Uhr (`Clock`) und Status-Callbacks (`SyncProgressReporter`). Die Engine schreibt ihre Pending-Logs selbst, die Sound-Dateien laufen über `SyncRoundHooks::sync_sound_assets`; die Zeit nimmt sie von `Utc::now()`, und ihren Stand meldet sie über den Rundenbericht. Die Aufräumrunde 2026-12 (Paket G) hat die drei leeren Traits entfernt. §5, §8 und §9 beschreiben den damaligen Plan mit allen fünf.
+Geplant waren fünf, und `SyncRoundHooks` kam erst bei der Umsetzung dazu. Drei der geplanten hat die Engine nie gebraucht: Arbeitsdateien (`SyncBlobStore`), Uhr (`Clock`) und Status-Callbacks (`SyncProgressReporter`). Die Engine schreibt ihre Pending-Logs selbst, die Sound-Dateien laufen über `SyncRoundHooks::sync_sound_assets`; die Zeit nimmt sie von `Utc::now()`, und ihren Stand meldet sie über den Rundenbericht. Die Aufräumrunde 2026-12 (Paket G) hat die drei leeren Traits entfernt. §5 beschreibt den damaligen Plan mit allen fünf.
 
 ### 3.1 `SyncStore` — Datenbank + lokaler Datenspeicher
 
@@ -85,7 +85,7 @@ Die größte Nahtstelle. Kapselt sowohl die sync-eigenen Tabellen als auch den l
 ### 3.3 `SyncRoundHooks` — Schritte der Runde außerhalb der Engine
 
 - `app_version()`, `heartbeat(...)` (`meta.json` und App-Version), `sync_sound_assets(adapter)`, `resume_from_stale(adapter)`, `catch_up(adapter)`, `cache_device_names(meta)`, `record_compaction(result, duration_ms)`.
-- Die optionalen Schritte sind ohne Implementierung leer, damit eine neue Plattform sie nach und nach übernehmen kann.
+- Die optionalen Schritte haben Vorgaben, damit eine neue Plattform sie nach und nach übernehmen kann: `sync_sound_assets`, `cache_device_names` und `record_compaction` tun ohne Implementierung nichts. `resume_from_stale` meldet einen Fehler; dann endet die Runde mit `StaleDevice`, und der Dialog zum Fortsetzen übernimmt. `catch_up` meldet ebenfalls einen Fehler; die Runde läuft weiter und versucht es nach einer Stunde (`CATCH_UP_RETRY`) erneut.
 
 **Desktop und Mobile:** `host_core::DesktopSyncRoundHooks` (Onboarding-Dienst, Sound-Dateien, Sync-Protokoll); das Handy erreicht sie über `cal-ffi`.
 

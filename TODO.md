@@ -1430,7 +1430,7 @@ sind gebaut (siehe Erledigt).
       65-66 im README, `Compatibility::is_incompatible` und `is_blocking`,
       `AdapterVtable::has_any_surface`, `OpenInstanceResult::missing_hook`,
       `PluginManager::by_type`, `AccountField::stays_on_this_device` und der
-      Rust-Spiegel `abi::AperioPluginType`. `LocalizedString::has_fallback`
+      Rust-Spiegel `abi::AperioPluginType`. `StringCatalogue::has_fallback`
       bleibt, nur seine Beschreibung wird richtig. `HOST_CHANNEL_THROTTLED`
       darf als reservierter Wert bleiben.
 - [ ] **Behaltene Funde festhalten.** Nach Paket D die Suche laufen lassen
