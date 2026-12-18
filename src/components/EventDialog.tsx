@@ -987,7 +987,7 @@ export function EventDialog({
             after,
             calendarOf: (id) => calendars.find((c) => c.id === id),
             read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, slot, getSeriesRows)).rows,
+            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
             device: deviceZoneFacts(deviceZoneName(), []),
           });
           // Every copy's occurrence stands on the zones already and nothing
@@ -1013,7 +1013,7 @@ export function EventDialog({
             zoneMove,
             calendarOf: (id) => calendars.find((c) => c.id === id),
             read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, cutoffIso, getSeriesRows)).rows,
+            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
             today: new Date().toISOString(),
             device: deviceZoneFacts(deviceZoneName(), []),
           });
@@ -3575,7 +3575,7 @@ export function EventDialog({
             // With the rows the provider keeps for single occurrences: one
             // changed in Outlook is listed among the master's exceptions, and
             // only its own row says it is still there (decision 125).
-            const seriesRows = (await readSeriesRows(master, occIso, getSeriesRows)).rows;
+            const seriesRows = (await readSeriesRows(master, getSeriesRows)).rows;
             const plan = planSeriesSplit(master, occIso, seriesRows);
             // Nor is a split that cannot be planned: falling through to the
             // series edit moved every occurrence (see `planSeriesSplit`). The
@@ -3975,7 +3975,7 @@ export function EventDialog({
               : null;
           const storedRows =
             !wholeFromCut && series.recurrence?.rrule && (rewritesFromStart || movesCalendar)
-              ? (await readSeriesRows(series, series.start, getSeriesRows)).rows
+              ? (await readSeriesRows(series, getSeriesRows)).rows
               : null;
           // The rows name their slots on the stored clock, the series stands
           // on the answered one ("Zone, dann Datum"): each changed occurrence

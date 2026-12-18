@@ -67,7 +67,7 @@ export async function deleteThisAndFuture(
   }
   // With the rows the provider keeps for single occurrences (decision 125).
   // Mirrors the desktop.
-  const { rows } = await readSeriesRows(master, occurrenceIso, getSeriesRows);
+  const { rows } = await readSeriesRows(master, getSeriesRows);
   const plan = planSeriesSplit(master, occurrenceIso, rows);
   if (plan == null) {
     throw new Error(

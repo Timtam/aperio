@@ -1395,11 +1395,13 @@ des Rests wählen, er beginnt dann als eigene Serie auf der gewählten Uhr
 ### Nach dem Speichern
 
 Ansichten, Agenda, Widget, Erinnerungen, Benachrichtigungen und Ansagen bleiben
-auf der Uhr des Geräts. Ein Sync-Konflikt, bei dem sich die Wiederholung
-einer Serie nur in ihrer Zone unterscheidet, heißt im Konfliktdialog „Zeitzone
-der Serie“ und nennt auf jeder Seite die Stadt („Berlin“, „New York“, „UTC“)
-statt der rohen Daten (Stufe 14). Zwei Schreibweisen derselben Uhr (UTC und
-keine Zone, ein Alias und seine Zone) sind gar kein Konflikt mehr.
+auf der Uhr des Geräts. Ein Sync-Konflikt auf der Zone eines Termins nennt im
+Konfliktdialog auf jeder Seite die Stadt („Berlin“, „New York“, „UTC“) statt
+der rohen Daten (Stufe 14). Seit 0.3.0 steht die Zone nicht mehr in der
+Wiederholung, sondern am Beginn und am Ende des Termins; die Felder heißen
+darum „Zeitzone Beginn“ und „Zeitzone Ende“ (DESIGN-event-time-zone.md, T5).
+Zwei Schreibweisen derselben Uhr (UTC und keine Zone, ein Alias und seine
+Zone) sind gar kein Konflikt mehr.
 
 ### Hilfe
 
@@ -2200,6 +2202,10 @@ Handy im selben PR.
     Objekte und Listen als JSON, wie der Desktop es schon tat. Das Handy las
     ein Objekt auf beiden Seiten als „[object Object]“ und eine Liste durch
     Kommas getrennt (Prüfrunde 1).
+    Die Aufräumrunde 2026-12 (Paket H) hat den Zweig für die Wiederholung
+    entfernt: Seit 0.3.0 schreibt kein Build die Zone mehr in die Regel, und
+    ein Konflikt, den ein älterer Build so gespeichert hat, zeigt seine Werte
+    roh wie jeder andere.
 
 ## Risiken
 

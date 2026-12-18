@@ -1970,6 +1970,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn starting_over_carries_every_local_list_and_task_in_the_snapshot() {
+        // Lists and tasks made before sync was on reach the new dataset
+        // through the snapshot alone; nothing has to replay them as events
+        // (the desktop did until cleanup H, the phone never did).
+        let (_tmp, db) = fresh_db();
+        let svc = build_service(db.shared());
+        let local = LocalAdapter::new(db.shared());
+        let list = local
+            .create_task_list("Errands", None, None, None, None)
+            .unwrap();
+        let new_task: cal_core::NewTask = serde_json::from_value(serde_json::json!({
+            "title": "Buy milk",
+            "status": "open",
+            "priority": "medium",
+            "reminders": [],
+        }))
+        .unwrap();
+        let task = cal_core::TasksFeature::create_task(&local, &list.id, new_task)
+            .await
+            .unwrap();
+        let adapter = FakeAdapter::new();
+
+        svc.adopt_local(&adapter, None, None).await.unwrap();
+
+        let snapshot = adapter.fetch_snapshot().await.unwrap().unwrap();
+        let body: sync_engine::AperioSnapshotBody = serde_json::from_value(snapshot.body).unwrap();
+        assert!(
+            body.dump.task_lists.iter().any(|l| l.id == list.id),
+            "the list",
+        );
+        assert!(body.dump.tasks.iter().any(|t| t.id == task.id), "the task");
+    }
+
+    #[tokio::test]
     async fn starting_over_without_a_passphrase_puts_no_secret_in_the_snapshot() {
         // Review round 3 of #130: an E2E mark kept from an earlier dataset
         // made the snapshot carry the account secrets, pushed in plaintext.

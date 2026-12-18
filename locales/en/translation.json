@@ -1376,7 +1376,6 @@
         "notes": "Notes",
         "priority": "Priority",
         "recurrence": "Recurrence",
-        "seriesZone": "Series time zone",
         "tzid": "Start time zone",
         "end_tzid": "End time zone"
       },

@@ -393,7 +393,7 @@ export default function EventGroupCarryModal({
             // carved out at ITS slot; a single copy near it as the single it
             // is; nothing where its series has none there. Mirrors the
             // desktop.
-            const rows = (await readSeriesRows(current, occurrence, getSeriesRows)).rows;
+            const rows = (await readSeriesRows(current, getSeriesRows)).rows;
             const carried = occurrenceCarryFor({
               copy: current as CalendarEvent & CarryableFields,
               slot: occurrence,
@@ -556,7 +556,7 @@ export default function EventGroupCarryModal({
             // read. What it gets from its cut, and how its tail takes the
             // zones, is one answer for the offer and the carry (3.9d,
             // `futureCarryFor`). Mirrors the desktop.
-            const rows = (await readSeriesRows(current, occurrence, getSeriesRows)).rows;
+            const rows = (await readSeriesRows(current, getSeriesRows)).rows;
             const carried = futureCarryFor({
               copy: current as CalendarEvent & CarryableFields,
               cutoffIso: occurrence,
@@ -923,7 +923,7 @@ export default function EventGroupCarryModal({
                 ? planSeriesSplit(
                     current,
                     current.start,
-                    (await readSeriesRows(current, current.start, getSeriesRows)).rows,
+                    (await readSeriesRows(current, getSeriesRows)).rows,
                   )
                 : null;
             const seriesWrite =

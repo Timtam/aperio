@@ -9,12 +9,6 @@
 
 const SNOOZE_KEY = 'aperio.dayStartReview.snoozeUntil';
 
-/** Legacy keys from the two-dialog era. We still respect them on read so a
- *  snooze set on the old build doesn't suddenly stop being effective after the
- *  upgrade — the 4-hour window expires by itself and writes from then on use the
- *  unified key. */
-const LEGACY_MISSED_KEY = 'aperio.missedTasks.snoozeUntil';
-const LEGACY_CARRY_OVER_KEY = 'aperio.carryOver.snoozeUntil';
 
 /** Suppress the unified review for `hours` hours. */
 export function snoozeDayStartReview(hours: number): void {
@@ -28,14 +22,10 @@ export function snoozeDayStartReview(hours: number): void {
 
 export function isDayStartReviewSnoozed(): boolean {
   try {
-    for (const key of [SNOOZE_KEY, LEGACY_MISSED_KEY, LEGACY_CARRY_OVER_KEY]) {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const until = Number.parseInt(raw, 10);
-      if (Number.isNaN(until)) continue;
-      if (Date.now() < until) return true;
-    }
-    return false;
+    const raw = localStorage.getItem(SNOOZE_KEY);
+    if (!raw) return false;
+    const until = Number.parseInt(raw, 10);
+    return !Number.isNaN(until) && Date.now() < until;
   } catch {
     return false;
   }

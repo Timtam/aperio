@@ -510,21 +510,19 @@ struct CreateCalendarRequest {
 }
 
 /// Event-range read request — the desktop `get_events` payload. `start`/`end`
-/// are RFC-3339 UTC instants (chrono parses them).
+/// are RFC-3339 UTC instants (chrono parses them), required for a range read.
 ///
 /// With a `series_id`, the read is the desktop's `get_series_rows` instead
 /// (decisions 135 and 139): the rows of that series, whatever their dates, and
-/// how far the cache reaches — an object, not a list of events. It rides on
-/// this request rather than a method of its own so that a `.so` built before it
-/// still works with the bridge: that one ignores the field and answers with
-/// the range's events, which the frontend reads as the old answer. For the same
-/// reason `get_events_json`'s own doc comment stays as it is: UniFFI's checksum
-/// covers it, and a changed checksum fails every older `.so` at load.
+/// how far the cache reaches — an object, not a list of events. That read
+/// takes no range.
 #[derive(serde::Deserialize)]
 struct EventRangeRequest {
     calendar_id: String,
-    start: chrono::DateTime<chrono::Utc>,
-    end: chrono::DateTime<chrono::Utc>,
+    #[serde(default)]
+    start: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    end: Option<chrono::DateTime<chrono::Utc>>,
     #[serde(default)]
     series_id: Option<String>,
 }
@@ -2808,7 +2806,13 @@ impl Host {
             .map_err(map_store_err)?;
             return to_json(&rows);
         }
-        let range = DateRange::new(req.start, req.end);
+        let (Some(start), Some(end)) = (req.start, req.end) else {
+            return Err(StoreError::InvalidField {
+                field: "request".into(),
+                detail: "an event read needs a start and an end".into(),
+            });
+        };
+        let range = DateRange::new(start, end);
 
         // Birthday calendars are synthesised, not stored: derive their events
         // from the underlying contact list's birthdays — LOCAL contacts read
@@ -11983,16 +11987,13 @@ mod tests {
     }
 
     /// A request with a `series_id` is the series read (decisions 135 and 139):
-    /// an object with the rows and their reach, where an older `.so` answers
-    /// with the range's events. The frontend tells the two apart by shape.
+    /// an object with the rows and their reach, and no range to give.
     #[test]
     fn a_series_read_answers_with_rows_and_their_reach() {
         let (_dir, host, _kc) = open_host();
         let cal = make_calendar(&host);
         let request = serde_json::json!({
             "calendar_id": cal,
-            "start": "2026-06-01T00:00:00Z",
-            "end": "2026-07-01T00:00:00Z",
             "series_id": "ev-1",
         });
         let answer: serde_json::Value =
@@ -12002,6 +12003,19 @@ mod tests {
             answer,
             serde_json::json!({ "rows": [], "reach": { "kind": "complete" } }),
         );
+    }
+
+    /// Only the series read goes without a range: an event read without one
+    /// is refused, not read as some default stretch.
+    #[test]
+    fn an_event_read_without_a_range_is_refused() {
+        let (_dir, host, _kc) = open_host();
+        let cal = make_calendar(&host);
+        let request = serde_json::json!({ "calendar_id": cal });
+        assert!(matches!(
+            host.get_events_json(request.to_string()),
+            Err(StoreError::InvalidField { .. })
+        ));
     }
 
     #[test]

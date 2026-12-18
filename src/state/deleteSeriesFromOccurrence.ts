@@ -69,7 +69,7 @@ export async function deleteThisAndFuture(
   // With the rows the provider keeps for single occurrences: an occurrence
   // changed in Outlook is listed among the master's exceptions, and only its
   // own row says it is still there (decision 125).
-  const { rows } = await readSeriesRows(master, occurrenceIso, getSeriesRows);
+  const { rows } = await readSeriesRows(master, getSeriesRows);
   const plan = planSeriesSplit(master, occurrenceIso, rows);
   if (plan == null) {
     throw new Error(
