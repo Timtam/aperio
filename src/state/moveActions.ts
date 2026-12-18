@@ -6,37 +6,40 @@ import { invoke } from '@tauri-apps/api/core';
 import { differenceInCalendarDays } from 'date-fns';
 
 import {
-  WITHOUT_TIMES,
   afterLanded,
   assigneesAfterMove,
   carriedEnd,
-  endsByDateOf,
-  invitationLocked,
-  moveSeriesInstant,
-  movedSeriesUntil,
-  newSeriesRecurrence,
-  occurrenceWrite,
-  organizerOf,
-  occurrenceZonesToSave,
-  inviteWayOf,
-  readSeriesRows,
-  seriesDayKey,
-  seriesZoneOf,
-  shiftSeriesRule,
-  type ExceptionCalendar,
-  type NoticeCalendar,
-  type ShiftRefusal,
   createsInSteps,
   droppedOnDay,
-  intoCalendarRefusalOf,
-  removeOriginalAfterCopy,
-  withMovedRows,
-  writeWithoutWaiting,
-  zonesWrittenInto,
   type EndsByDateCalendar,
+  endsByDateOf,
+  type ExceptionCalendar,
+  intoCalendarRefusalOf,
+  invitationLocked,
+  inviteWayOf,
+  isSeriesOccurrence,
+  movedSeriesUntil,
+  moveSeriesInstant,
+  newSeriesRecurrence,
+  type NoticeCalendar,
+  occurrenceIsoOf,
+  occurrenceWrite,
+  occurrenceZonesToSave,
+  organizerOf,
+  readSeriesRows,
+  removeOriginalAfterCopy,
+  seriesDayKey,
+  seriesIdOf,
+  seriesZoneOf,
+  type ShiftRefusal,
+  shiftSeriesRule,
   type StepWriteOptions,
   type StepWriteTarget,
+  withMovedRows,
+  WITHOUT_TIMES,
+  writeWithoutWaiting,
   type ZoneSaveRefusal,
+  zonesWrittenInto,
 } from '@aperio/shared';
 
 import {
@@ -48,11 +51,6 @@ import {
   updateEvent as apiUpdateEvent,
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
-import {
-  isSeriesOccurrence,
-  occurrenceIsoOf,
-  seriesIdOf,
-} from '../intl/recurrence';
 
 // ── Drag-and-drop payloads ──────────────────────────────────────────────
 //

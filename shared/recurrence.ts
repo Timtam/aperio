@@ -14,8 +14,8 @@ import type { FieldClock } from './clockFields';
 // Event recurrence expansion, shared by desktop + mobile. Generic over a
 // minimal `RecurringEventLike` so it needs neither side's full `CalendarEvent`
 // type (those still live per-app for now); any event with id/start/end + the
-// `{rrule, exceptions}` recurrence shape works. Desktop re-exports this from
-// `src/intl/recurrence.ts`; mobile imports it directly.
+// `{rrule, exceptions}` recurrence shape works. Both apps import it from
+// here.
 
 /** The minimal event shape the expander needs. Both the desktop and mobile
  *  `CalendarEvent` satisfy it. */
@@ -360,21 +360,10 @@ function namesTheSameDay(stored: number, occurrence: number): boolean {
  * timed series, the same day for a series of days (decision 95). It is the
  * reading the views make of a series' exceptions (`expandEvent`) and of the
  * rows that stand in for its occurrences (`expandAll`), and a split reads them
- * the same way (`deletedSlots`), so the two cannot drift apart. A loop over
- * one series takes {@link slotMatcher} instead.
- */
-export function sameSlot(
-  series: ZonedSeriesLike,
-  a: number,
-  b: number,
-): boolean {
-  return slotMatcher(series)(a, b);
-}
-
-/**
- * {@link sameSlot} for one series, asked once. Which clock a series is read
- * on is the core's answer (`expansionClock`), a call across the WASM or FFI
- * boundary; a loop over a year of occurrences asked it for every comparison.
+ * the same way (`deletedSlots`), so the two cannot drift apart. Asked once per
+ * series: which clock a series is read on is the core's answer
+ * (`expansionClock`), a call across the WASM or FFI boundary, and a loop over
+ * a year of occurrences asked it for every comparison.
  */
 export function slotMatcher(series: ZonedSeriesLike): (a: number, b: number) => boolean {
   return readsCalendarDays(series) ? namesTheSameDay : (a, b) => a === b;
@@ -1685,7 +1674,7 @@ export function occurrenceOfSeries<E extends RecurringEventLike>(
  * by a changed rule. A reminder can outlive its occurrence — the scan that
  * planned it ran before the delete, or the click waited behind an editor —
  * and an occurrence opened that is no longer there would come back when
- * saved (TODO A5). Compared as {@link sameSlot} compares, so a series of days
+ * saved (TODO A5). Compared as {@link slotMatcher} compares, so a series of days
  * by its day. A master without a rule has no occurrences: `false`.
  */
 export function seriesHasOccurrence<E extends RecurringEventLike>(

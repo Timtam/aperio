@@ -17,10 +17,15 @@
 //!
 //! # One door, asked by rule
 //!
-//! Twelve rules, but a surface asks them one at a time, so they share one
-//! door: a [`DayStartQuestion`] names its rule and carries what that rule
-//! reads, and [`day_start_json`] answers that rule alone. Twelve doors would
-//! have been twelve wirings on every surface for the same crossing.
+//! Eight rules a surface asks one at a time share one door: a
+//! [`DayStartQuestion`] names its rule and carries what that rule reads, and
+//! [`day_start_json`] answers that rule alone. Eight doors would have been
+//! eight wirings on every surface for the same crossing. Four more rules have
+//! fixture rows of their own but no question: whether a task still has open
+//! work below it, which every selector asks of its candidates inside the core,
+//! and the three reminder groups one by one, which the apps only ever take
+//! together through [`reminder_groups`]. Their questions went in the cleanup
+//! round of December 2026, with the TypeScript shells nobody called.
 //!
 //! One rule also has a batch form, [`actionable_descendants_of`]: the
 //! carry-over batches ask the walk down for every slipped root, and a crossing
@@ -204,11 +209,6 @@ pub enum DayStartQuestion {
         #[serde(default)]
         identities: Vec<DayStartIdentity>,
     },
-    /// → yes/no, see [`has_actionable_descendants`].
-    HasActionableDescendants {
-        tasks: Vec<DayStartTask>,
-        root_id: String,
-    },
     /// → [`DayStartMoved`], see [`moved_to_today`].
     MovedToToday {
         today: String,
@@ -227,30 +227,6 @@ pub enum DayStartQuestion {
         #[serde(default)]
         deadline_date: Option<String>,
         from: String,
-    },
-    /// → positions, see [`untimed_today`].
-    UntimedToday {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-    },
-    /// → positions, see [`deadline_arrived`].
-    DeadlineArrived {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-    },
-    /// → positions, see [`deadline_countdown`].
-    DeadlineCountdown {
-        tasks: Vec<DayStartTask>,
-        today: String,
-        #[serde(default)]
-        identities: Vec<DayStartIdentity>,
-        /// The global window; valid when finite and at least 1.
-        #[serde(default)]
-        days_until: Option<f64>,
     },
     /// → [`DayStartReminderGroups`], see [`reminder_groups`].
     ReminderGroups {
@@ -584,8 +560,11 @@ pub fn actionable_descendants_of(
         .collect()
 }
 
-/// Whether `root_id` still has an actionable task anywhere below it.
-pub fn has_actionable_descendants(tasks: &[DayStartTask], root_id: &str) -> bool {
+/// Whether `root_id` still has an actionable task anywhere below it. The apps
+/// never ask this alone (every selector asks it of its candidates); the tests
+/// pin it as a rule of its own.
+#[cfg(test)]
+fn has_actionable_descendants(tasks: &[DayStartTask], root_id: &str) -> bool {
     Tasks::index(tasks).has_actionable_below(root_id)
 }
 
@@ -644,8 +623,10 @@ fn untimed_today_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize> {
 }
 
 /// Planned for `today` with no time of day — a timed task already shows on
-/// the timeline.
-pub fn untimed_today(
+/// the timeline. The apps ask for the three reminder groups at once
+/// ([`reminder_groups`]); the tests pin each group's rule on its own.
+#[cfg(test)]
+fn untimed_today(
     tasks: &[DayStartTask],
     today: &str,
     identities: &[DayStartIdentity],
@@ -663,7 +644,9 @@ fn deadline_arrived_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize
 }
 
 /// Due `today` — reminded whether or not it is already planned for today.
-pub fn deadline_arrived(
+/// Asked only through [`reminder_groups`] outside the tests.
+#[cfg(test)]
+fn deadline_arrived(
     tasks: &[DayStartTask],
     today: &str,
     identities: &[DayStartIdentity],
@@ -704,7 +687,9 @@ fn deadline_countdown_in(
 /// A deadline between one and the window's days away, inclusive — so a window
 /// of 3 reminds three, two and one day before. A task's own window wins when
 /// valid; otherwise the global one, and without either nothing is reminded.
-pub fn deadline_countdown(
+/// Asked only through [`reminder_groups`] outside the tests.
+#[cfg(test)]
+fn deadline_countdown(
     tasks: &[DayStartTask],
     today: &str,
     identities: &[DayStartIdentity],
@@ -944,9 +929,6 @@ pub fn day_start_json(input_json: &str) -> Result<String, serde_json::Error> {
             root_ids,
             identities,
         } => serde_json::to_string(&actionable_descendants_of(&tasks, &root_ids, &identities)),
-        DayStartQuestion::HasActionableDescendants { tasks, root_id } => {
-            serde_json::to_string(&has_actionable_descendants(&tasks, &root_id))
-        }
         DayStartQuestion::MovedToToday {
             today,
             scheduled_date,
@@ -960,22 +942,6 @@ pub fn day_start_json(input_json: &str) -> Result<String, serde_json::Error> {
             deadline_date,
             from,
         } => serde_json::to_string(&days_until_deadline(deadline_date.as_deref(), &from)),
-        DayStartQuestion::UntimedToday {
-            tasks,
-            today,
-            identities,
-        } => serde_json::to_string(&untimed_today(&tasks, &today, &identities)),
-        DayStartQuestion::DeadlineArrived {
-            tasks,
-            today,
-            identities,
-        } => serde_json::to_string(&deadline_arrived(&tasks, &today, &identities)),
-        DayStartQuestion::DeadlineCountdown {
-            tasks,
-            today,
-            identities,
-            days_until,
-        } => serde_json::to_string(&deadline_countdown(&tasks, &today, &identities, days_until)),
         DayStartQuestion::ReminderGroups {
             tasks,
             today,

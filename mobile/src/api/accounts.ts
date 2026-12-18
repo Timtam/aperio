@@ -22,8 +22,6 @@ import { scheduleBackgroundPush } from './syncTriggers';
  *  travels in every sync payload, so an older device matches these bytes. */
 export type AdapterKind = string;
 
-/** The built-in local store. */
-export const ADAPTER_KIND_LOCAL = 'local';
 /** The device's own calendar + reminders. Never synced. */
 export const ADAPTER_KIND_DEVICE_CALENDAR = 'device_calendar';
 

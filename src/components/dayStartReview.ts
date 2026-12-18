@@ -1,18 +1,9 @@
 // Day-start review flow.
 //
-// The pure selectors — `filterOverdue` (deadline lapsed), `filterCarriedOver`
-// (scheduled day lapsed, cascade-aware), `actionableDescendants` — now live in
-// `@aperio/shared` so the desktop checker and the mobile day-start checks share
-// one implementation. They're re-exported here so existing desktop imports +
-// tests keep their path. The snooze plumbing below stays desktop-local (it's
-// localStorage-backed; the mobile checks use their own AsyncStorage marker).
-export {
-  filterOverdue,
-  filterCarriedOver,
-  actionableDescendants,
-  actionableDescendantsOf,
-  movedToToday,
-} from '@aperio/shared';
+// The selectors live in `@aperio/shared` (and behind it in the core), shared
+// with the mobile day-start checks. What stays here is the snooze plumbing:
+// it's localStorage-backed; the mobile checks use their own AsyncStorage
+// marker.
 
 // ── Snooze plumbing ────────────────────────────────────────────────────
 

@@ -174,9 +174,6 @@ export interface SearchResults {
   tasks: Task[];
 }
 
-/** Adapter kinds known to the backend. Phase 6a only allows `local`
- *  to be created; the others appear in the UI as "coming soon" until
- *  their respective adapter lands. */
 /** Which adapter an account belongs to.
  *
  *  A plain string, deliberately. It used to be a closed union, which meant an
@@ -192,11 +189,6 @@ export interface SearchResults {
  *  neither is a plugin: `local` is the built-in store and `device_calendar` is
  *  built over a native bridge. */
 export type AdapterKind = string;
-
-/** The built-in local store. */
-export const ADAPTER_KIND_LOCAL = 'local';
-/** The device's own calendar + reminders (mobile only, never synced). */
-export const ADAPTER_KIND_DEVICE_CALENDAR = 'device_calendar';
 
 export interface Account {
   id: string;

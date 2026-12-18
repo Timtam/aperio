@@ -10,8 +10,11 @@ import {
 import {
   followSavedEventId,
   invitationLocked,
+  isProviderOverride,
   isSeriesOccurrence,
   markShownInNotice,
+  occurrenceIsoOf,
+  occurrenceOfSeries,
   onSavedEventIdChange,
   seriesIdOf,
   type StepWriteWait,
@@ -46,11 +49,6 @@ import { findMarkedRegionTarget, focusActiveView } from '../a11y/focusView';
 import { DialogStateContext } from './dialogStateContext';
 import { onInvitationSendOffer } from './invitationSendOffers';
 import { useCalendarStore } from './calendarStoreContext';
-import {
-  isProviderOverride,
-  occurrenceIsoOf,
-  occurrenceOfSeries,
-} from '../intl/recurrence';
 import type { SettingsTabId } from '../components/SettingsDialog';
 
 /** Which slice of a recurring series an edit applies to. */
@@ -395,8 +393,6 @@ export interface DialogStateValue {
    *  stacked-dialog round trip (e.g. the reconnect wizard) remounts
    *  Settings on the SAME tab instead of resetting to General. */
   recordSettingsTab: (tab: SettingsTabId) => void;
-  /** Convenience: open Settings on the Color-labels tab. */
-  openColorLabels: () => void;
   /** Convenience: open Settings on the Accounts tab. */
   openAccounts: () => void;
   openSearch: () => void;
@@ -839,10 +835,6 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       ),
     [],
   );
-  const openColorLabels = useCallback(
-    () => openSettings('colorLabels'),
-    [openSettings],
-  );
   const openAccounts = useCallback(
     () => openSettings('accounts'),
     [openSettings],
@@ -1066,7 +1058,6 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openCreateChooser,
       openSettings,
       recordSettingsTab,
-      openColorLabels,
       openAccounts,
       openSearch,
       openReminders,
@@ -1102,7 +1093,6 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openCreateChooser,
       openSettings,
       recordSettingsTab,
-      openColorLabels,
       openAccounts,
       openSearch,
       openReminders,

@@ -1,5 +1,5 @@
 {
-  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1; stage 3, steps 3.3, 3.6, 3.7 and 3.8): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone, intoCalendar, ontoCopy), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
+  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1; stage 3, steps 3.3, 3.6, 3.7 and 3.8): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, choose, switch, keepRuleZone, intoCalendar, ontoCopy), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
   "rows": [
     {
       "name": "open-kiev-beside-kyiv-is-linked",
@@ -644,31 +644,35 @@
       }
     },
     {
-      "name": "spell-kiev-as-kyiv-where-the-device-knows-it",
-      "note": "A chosen name is written canonically where this device can use that (117a).",
+      "name": "device-default-spells-kiev-as-kyiv-where-the-device-knows-it",
+      "note": "A zone is written canonically where this device can use that (117a).",
       "question": {
-        "op": "spell",
-        "zone": "Europe/Kiev",
+        "op": "deviceDefault",
         "device": {
-          "zone": "Europe/Berlin"
+          "zone": "Europe/Kiev"
         }
       },
-      "expect": "Europe/Kyiv"
+      "expect": {
+        "zone": "Europe/Kyiv",
+        "refused": null
+      }
     },
     {
-      "name": "spell-kiev-stays-kiev-where-the-device-refuses-kyiv",
-      "note": "Where Intl refuses the canonical name, the name as chosen stays (117a).",
+      "name": "device-default-keeps-kiev-where-the-device-refuses-kyiv",
+      "note": "Where Intl refuses the canonical name, the name as the device gives it stays (117a).",
       "question": {
-        "op": "spell",
-        "zone": "Europe/Kiev",
+        "op": "deviceDefault",
         "device": {
-          "zone": "Europe/Berlin",
+          "zone": "Europe/Kiev",
           "unusable": [
             "Europe/Kyiv"
           ]
         }
       },
-      "expect": "Europe/Kiev"
+      "expect": {
+        "zone": "Europe/Kiev",
+        "refused": null
+      }
     },
     {
       "name": "choose-at-the-start-of-a-new-event-drags-the-end",

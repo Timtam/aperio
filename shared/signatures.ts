@@ -42,22 +42,6 @@
 
 import type { ApplySignatureInput, SignatureTextInput } from './types';
 
-/**
- * The separator that opens a signature block.
- *
- * Borrowed from mail (RFC 3676 §4.3): a line containing exactly `-- `, dash
- * dash space. It earns its place twice — readers who know it recognise what
- * follows as a signature rather than as part of the appointment, and it gives
- * Aperio something to find, so changing a signature REPLACES the old block
- * instead of stacking another copy underneath it.
- *
- * The trailing space is part of the convention and is deliberately preserved.
- * The core writes it (`cal_core::signatures::SIGNATURE_MARKER`); this copy is
- * for the tests that spell a block out, and the contract test checks the two
- * agree.
- */
-export const SIGNATURE_MARKER = '-- ';
-
 export interface Signature {
   id: string;
   /** What the user calls it — "Sprechstunde", "Vorlesung". Never sent. */

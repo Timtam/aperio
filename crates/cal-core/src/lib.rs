@@ -150,9 +150,9 @@ pub use event_group_fold::{
 pub use event_local_reminders::EventLocalReminders;
 pub use event_zone_form::{
     choose_event_zone, device_default_zone, event_zone_form, event_zone_form_json, event_zone_view,
-    event_zones_to_save, keep_rule_zone, open_event_zones, spelled_zone, switch_event_zones,
-    DeviceDefault, EdgeClock, EdgeMove, EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView,
-    EditScope, EventZoneAnswer, EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm,
+    event_zones_to_save, keep_rule_zone, open_event_zones, switch_event_zones, DeviceDefault,
+    EdgeClock, EdgeMove, EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView, EditScope,
+    EventZoneAnswer, EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm,
     EventZoneInstants, EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation,
     EventZoneState, EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones,
     ZoneAsk, ZoneChanges, ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal,

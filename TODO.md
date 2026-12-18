@@ -224,11 +224,6 @@ Vorbereitung dafür, dass die UIs (Desktop, Mobile, später reMarkable) in
 eigenen Repositories liegen und ein Adapter **nur den Kern** anfordern kann.
 Siehe DESIGN §4.2.
 
-- [ ] **`reparent_task_list` antwortet mit der nackten `cal_core::TaskList`**,
-  ohne `account_id` und ohne Fähigkeiten, während `list_task_lists` sie
-  anstempelt. Beide Aufrufer (Desktop-Sidebar, mobiler Listeneditor) verwerfen
-  die Antwort, es ist also latent; der Typ heißt jetzt `TaskListCore` und sagt
-  die Wahrheit. Sauber wäre, die Zeile auch dort anzustempeln.
 - [ ] **`birthdays` in den Kern** braucht einen Entwurf: der Host liefert
   den Namen eines Geburtstagskalenders als Schlüssel plus Listenname statt
   „Birthdays – “ (DESIGN §4.5 a), dann fallen die Schere und die
@@ -1406,16 +1401,9 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C und E
+gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E und F
 sind gebaut (siehe Erledigt).
 
-- [ ] **F · Code nur für Tests, Zwillinge, Umleitungen** (etwa 1.400
-      Zeilen): `useGridNavigation`, `taskListForest`, `shared/eventTitle.ts`
-      (Zwilling von `normalized_title`), die vier Tagesstart-Hüllen,
-      `spelledZone`, tote shared-Exporte, die zwei ungelesenen generierten
-      Typen und die Umleitungsdateien nach `@aperio/shared`. Bleiben, bis ihr
-      Test umgebaut ist: `intl/taskDay.ts`, die `shouldFireToday`-Umleitung,
-      `useTaskStatusToggle` und `writeDayWindow` am Handy.
 - [ ] **G · Rust-Kleinkram** (etwa 1.500 Zeilen): ungenutzte Typen,
       Konstruktoren und Abfragen in Kern, Host und Adaptern, doppelte
       Hilfsfunktionen, `#[allow(dead_code)]`-Platzhalter und vier ungenutzte
@@ -6384,6 +6372,38 @@ Entschieden (Toni, 2026-11-01):
   nannten; gemessen wird mit dem eigenen Programm außerhalb des Repos, das
   keine der Funktionen nutzt (geprüft). Die Kommentare, die den alten Weg
   als heutigen beschrieben, und die Entwicklerdoku sind angepasst.
+- [x] **F · Code nur für Tests, Zwillinge, Umleitungen.**
+  ↳ Gebaut 2026-12-18 (chore/cleanup-f-ts-test-only, auf E gestapelt).
+  Weg sind `useGridNavigation` (nie eingebaut), `taskListForest` (seine
+  zwei Fälle für verwaiste Listen und Zyklen prüft jetzt `sidebarTree`) und
+  `shared/eventTitle.ts`, der TypeScript-Zwilling von `normalized_title`;
+  die Tabelle `normalizedTitle.json` bleibt als Beleg der Regel im Kern.
+  Weg sind die vier Tagesstart-Hüllen, die niemand rief
+  (`hasActionableDescendants`, `filterUntimedToday`,
+  `filterDeadlineArrived`, `filterDeadlineCountdown`), und mit ihnen ihre
+  vier Fragen im Kern; die Apps fragen die Erinnerungsgruppen nur zusammen
+  ab. Die Regeln selbst prüft der Kern weiter Zeile für Zeile, der Test
+  der Tagesstart-Prüfung am Desktop fragt jetzt die Gruppen. Weg ist
+  `spelledZone` mit der Kern-Frage „spell“; die Schreibweisen-Regel prüfen
+  zwei Zeilen über den Standard des Geräts. Weg sind tote Exporte in shared
+  (`anyGranted`, `weekdayToken`, `recurrenceSentence`, `sameSlot`,
+  `offsetsAreFor`, drei Gruppen-Ids, vier Typ-Aliase, `dayLogIsEmpty`,
+  `DEFAULT_REMINDER_CAPABILITIES`, die TypeScript-Kopie von
+  `SIGNATURE_MARKER`), drei generierte Typen, die kein TypeScript liest
+  (`Calendar`, `TaskList`, `EventZoneAnswer`), und neun Umleitungsdateien
+  nach `@aperio/shared` (`rrule`, `taskRecurrence`, `views/taskGrouping`,
+  `intl/taskStatus`, `state/taskCascade`, `deadlinePinTargets`,
+  `intl/dateKey`, `util/links`, `intl/recurrence`) samt den
+  Weiterreichungen in `dayStartReview.ts` und `multiDay.ts`; ihre Importe
+  zeigen direkt auf das Paket. Am Desktop und am Handy gingen Kleinigkeiten
+  ohne Aufrufer (`resolveContainerColor`, `openColorLabels`, die
+  Adapter-Konstanten, `navigateRoot`, `chromeTouch`, das Handy-
+  `canSetTaskSpan`, zwei Cache-Rücksetzer und ein ungenutzter Parameter).
+  Der offene Punkt, dass `reparent_task_list` die nackte Liste liefert, war
+  schon erledigt (beide Oberflächen antworten mit nichts) und ist raus.
+  Geblieben, wie die Prüfer sagten: `intl/taskDay.ts`, die
+  `shouldFireToday`-Umleitung, `useTaskStatusToggle` und `writeDayWindow`
+  am Handy, weil Tests über diese Wege steuern.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

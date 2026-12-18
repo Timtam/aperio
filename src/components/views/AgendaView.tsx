@@ -7,33 +7,29 @@ import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import { localDateKey } from '../../intl/dateKey';
 import { useDateFormat } from '../../intl/dateFormat';
 import { labelsLookup, resolveEventColor } from '../../intl/eventColor';
 import {
-  isSeriesOccurrence,
-  occurrenceIsoOf,
-  seriesIdOf,
-  thisAndFutureDeletedKey,
-} from '../../intl/recurrence';
-import {
-  collapseEventGroups,
-  groupBadge,
-  eventInstanceKey,
-  type CollapsedRow,
-  eventWriteErrorMessage,
-  shownInNotice,
-  withDeletionsNotRestored,
+  type CalendarWeek,
   calendarWeekLabel,
   calendarWeekName,
   calendarWeeks,
-  weekOpenings,
-  type CalendarWeek,
-} from '@aperio/shared';
-import {
+  type CollapsedRow,
+  collapseEventGroups,
+  eventInstanceKey,
+  eventWriteErrorMessage,
   expandToDayOccurrences,
-  type DayOccurrence,
-} from '../../intl/multiDay';
+  groupBadge,
+  isSeriesOccurrence,
+  localDateKey,
+  occurrenceIsoOf,
+  seriesIdOf,
+  shownInNotice,
+  thisAndFutureDeletedKey,
+  weekOpenings,
+  withDeletionsNotRestored,
+} from '@aperio/shared';
+import { type DayOccurrence } from '../../intl/multiDay';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';

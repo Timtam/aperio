@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  applySignature,
-  SIGNATURE_MARKER,
-  signatureIn,
-  stripSignature,
-} from '@aperio/shared';
+import { applySignature, signatureIn, stripSignature } from '@aperio/shared';
 
+// The marker the core writes, dash dash space (`cal_core::signatures`).
+const SIGNATURE_MARKER = '-- ';
 const NL = String.fromCharCode(10);
 const lines = (...parts: string[]) => parts.join(NL);
 const ROOM = lines(

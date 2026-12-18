@@ -6,7 +6,7 @@
     "Two rows were added after the measure test was deleted, with their answers confirmed by replaying them through the same TypeScript in the contract test: a-year-below-one-hundred-is-none and a-duplicated-id-is-walked-twice (since renamed a-duplicated-id-is-walked-once: the port changed that answer on purpose, see its note)."
   ],
   "readBy": [
-    "src/components/dayStart.contract.test.ts (through the door in shared/dayStart.ts)",
+    "src/components/dayStart.contract.test.ts (through the door in shared/dayStart.ts; every section but hasActionableDescendants, untimedToday, deadlineArrived and deadlineCountdown, which have no shell since the cleanup round of December 2026 and so only the core reads)",
     "crates/cal-core/src/day_start.rs (the contract module)"
   ],
   "whereItLives": {

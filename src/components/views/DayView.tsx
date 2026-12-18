@@ -13,13 +13,7 @@ import {
   resolveEventColor,
   resolveTaskColor,
 } from '../../intl/eventColor';
-import { eventCoversDay, eventDayTimes, multiDayInfo } from '../../intl/multiDay';
-import {
-  isSeriesOccurrence,
-  occurrenceIsoOf,
-  seriesIdOf,
-  thisAndFutureDeletedKey,
-} from '../../intl/recurrence';
+import { eventDayTimes } from '../../intl/multiDay';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { canSetTaskTime } from '../../state/taskMoves';
 import {
@@ -52,7 +46,6 @@ import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
-import { localDateKey } from '../../intl/dateKey';
 import {
   expandScheduledRecurringTasks,
   filterTasksOnDay,
@@ -62,17 +55,6 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import {
-  assigneeSuffix,
-  effortSizeModifier,
-  effortSuffix,
-  priorityMarker,
-  prioritySuffix,
-  statusI18nKey,
-  statusMarker,
-  subtaskParentSuffix,
-  subtaskProgressSuffix,
-} from '../../intl/taskStatus';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import {
   duplicateEvent,
@@ -98,31 +80,47 @@ import type {
   TaskList,
 } from '../../api/types';
 import {
+  assigneeSuffix,
+  calendarWeekName,
+  calendarWeekOf,
   collapseEventGroups,
   compactDaySummary,
   type DayLog,
   deletionsNotRestoredSentence,
   dropMinuteInWindow,
+  effortSizeModifier,
+  effortSuffix,
   eventBlockFactor,
+  eventCoversDay,
   eventInstanceKey,
   eventSpanForDay,
   eventWriteErrorMessage,
   exceptionsLossOf,
   groupBadge,
   invitationLocked,
+  isSeriesOccurrence,
   layoutDayColumn,
+  localDateKey,
   MINUTES_PER_DAY,
   minutesFromMidnight,
+  multiDayInfo,
+  occurrenceIsoOf,
+  originalKeptSentence,
   type PositionedSpan,
+  priorityMarker,
   type PriorityScale,
+  prioritySuffix,
+  seriesIdOf,
   shownInNotice,
   spokenDaySummary,
+  statusI18nKey,
+  statusMarker,
+  subtaskParentSuffix,
+  subtaskProgressSuffix,
+  thisAndFutureDeletedKey,
   type TimedSpan,
   withDeletionsNotRestored,
   writeErrorMessage,
-  originalKeptSentence,
-  calendarWeekName,
-  calendarWeekOf,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event row gets at `eventBlockFactor === 1`

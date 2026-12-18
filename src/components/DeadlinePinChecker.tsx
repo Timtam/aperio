@@ -11,7 +11,7 @@ import {
   writeFiredDayKey,
 } from '../hooks/useCurrentDayKey';
 import { todayIsoKey } from '../intl/taskDay';
-import { filterDeadlinePinTargets } from './deadlinePinTargets';
+import { filterDeadlinePinTargets } from '@aperio/shared';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';

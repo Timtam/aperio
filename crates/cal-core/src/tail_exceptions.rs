@@ -75,7 +75,7 @@ use crate::series_clock::{canonical_zone, expansion_clock, ExpansionClock};
 use crate::series_shift::{days_follow_start, shift_series, week_start_matters, SeriesShift};
 
 /// Half a day: two instants this close name the same day of a series of days,
-/// and two that far apart never can (decision 95; the shell's `sameSlot`).
+/// and two that far apart never can (decision 95; the shell's `slotMatcher`).
 const SAME_DAY_MS: i64 = 12 * 60 * 60 * 1000;
 
 /// One occurrence as the shell expanded it.
@@ -353,7 +353,7 @@ fn instant_ms(iso: &str) -> Option<i64> {
 }
 
 /// Whether two instants name the same occurrence of a series: exactly for a
-/// timed series, the same day for a series of days (the shell's `sameSlot`).
+/// timed series, the same day for a series of days (the shell's `slotMatcher`).
 fn same_slot(all_day: bool, tzid: Option<&str>) -> impl Fn(i64, i64) -> bool {
     let by_day = expansion_clock(all_day, tzid) == ExpansionClock::DeviceDays;
     move |a, b| {

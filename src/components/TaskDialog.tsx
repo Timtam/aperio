@@ -30,29 +30,44 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import {
   assigneeField,
-  assigneesAfterMove,
   type AssigneePool,
   assigneePoolErrorMessage,
+  assigneesAfterMove,
+  autoDateOnStart,
   clampAssignees,
   type CodedError,
+  effortSuffix,
   eventWriteFailureReason,
-  partlySavedCauseReason,
   eventWriteLeftover,
   familyNotAllSentence,
   findOffer,
+  fromBackend as recurrenceFromBackend,
+  isImportantPriority,
   joinNames,
+  movedSentence,
+  normalPriority,
   offerOptions,
   offerUsable,
-  movedSentence,
+  partlySavedCauseReason,
+  planAncestorRecompute,
+  planStatusCascade,
   prefillTarget,
+  priorityMarker,
+  prioritySuffix,
   readFailureSentence,
   selectableTaskLists,
   selfAssignOnStatusChange,
+  statusI18nKey,
+  statusMarker,
+  type StatusWrite,
+  TASK_RECURRENCE_DEFAULT,
   taskAssignmentMode,
   taskPrefillFrom,
+  type TaskRecurrenceValue,
   taskTimeLossQuestion,
-  WITHOUT_TIMES,
+  toBackend as recurrenceToBackend,
   withLaterForBusy,
+  WITHOUT_TIMES,
   writeAfterLanded,
   writeErrorMessage,
   writeNeverLanded,
@@ -61,15 +76,6 @@ import {
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { todayIsoKey } from '../intl/taskDay';
-import {
-  effortSuffix,
-  isImportantPriority,
-  normalPriority,
-  priorityMarker,
-  prioritySuffix,
-  statusI18nKey,
-  statusMarker,
-} from '../intl/taskStatus';
 import type {
   Reminder,
   Task,
@@ -92,12 +98,6 @@ import {
   canSetTaskTime,
 } from '../state/taskMoves';
 import { useDialogState } from '../state/dialogStateContext';
-import {
-  autoDateOnStart,
-  planAncestorRecompute,
-  planStatusCascade,
-  type StatusWrite,
-} from '../state/taskCascade';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTasks } from '../state/useTasks';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
@@ -115,12 +115,6 @@ import {
 import { RemindersEditor } from './RemindersEditor';
 import { SoundPrefField } from './SoundPrefField';
 import { TaskRecurrenceSelector } from './TaskRecurrenceSelector';
-import {
-  fromBackend as recurrenceFromBackend,
-  toBackend as recurrenceToBackend,
-  TASK_RECURRENCE_DEFAULT,
-  type TaskRecurrenceValue,
-} from './taskRecurrence';
 
 /** Day presets offered for the per-task "remind me N days before the deadline"
  *  override. `null` (no override) is the implicit default and uses the global

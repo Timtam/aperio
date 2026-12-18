@@ -228,22 +228,6 @@ export function movedToToday<
 }
 
 /**
- * True when `rootId` still has at least one actionable (`open` / `in_progress`)
- * descendant — i.e. it's a "project" parent whose real work lives in its
- * subtasks. The day-start selectors suppress such a parent (the SUBTASKS are the
- * surfaced, asked-about units, and they keep their own day plan); once every
- * subtask is settled the parent returns to normal review behaviour so its own
- * deadline can be closed out.
- */
-export function hasActionableDescendants(rootId: string, tasks: Task[]): boolean {
-  return ask<boolean>({
-    rule: 'has_actionable_descendants',
-    tasks: wire(tasks),
-    root_id: rootId,
-  });
-}
-
-/**
  * Open / in_progress tasks whose `deadline_date` is today and that aren't
  * already pinned to today (`scheduled_date !== today`) — the silent
  * "by"-deadline auto-pin. The scheduled-date check keeps the batch idempotent
@@ -289,80 +273,6 @@ export function daysUntilDeadline(
   });
 }
 
-/**
- * Tasks scheduled for the day with NO time-of-day (`scheduled_time` null) and
- * still actionable — the "you planned these for today" nudge. A task with a
- * concrete scheduled_time already shows on the calendar's timeline, so it's not
- * part of this untimed reminder.
- */
-export function filterUntimedToday(
-  tasks: Task[],
-  meFor?: (listId: string) => TaskUser | null,
-  dayKey: string = todayIsoKey(),
-): Task[] {
-  return pick(
-    tasks,
-    ask<number[]>({
-      rule: 'untimed_today',
-      tasks: wire(tasks),
-      today: dayKey,
-      identities: identities(tasks, meFor),
-    }),
-  );
-}
-
-/**
- * Tasks whose `deadline_date` is the day and still actionable — "the deadline
- * is here". Unlike `filterDeadlinePinTargets` this does NOT exclude tasks
- * already scheduled to today: the reminder fires regardless of whether the
- * silent deadline-pin also moves it (the pin runs separately, after).
- */
-export function filterDeadlineArrived(
-  tasks: Task[],
-  meFor?: (listId: string) => TaskUser | null,
-  dayKey: string = todayIsoKey(),
-): Task[] {
-  return pick(
-    tasks,
-    ask<number[]>({
-      rule: 'deadline_arrived',
-      tasks: wire(tasks),
-      today: dayKey,
-      identities: identities(tasks, meFor),
-    }),
-  );
-}
-
-/**
- * Tasks whose deadline is APPROACHING — within the countdown WINDOW: the deadline
- * is between 1 and the window-many days away (inclusive), still actionable. So a
- * window of 3 nudges CUMULATIVELY — 3 days before, 2 days before, AND 1 day
- * before (each day the deadline draws closer, the task stays in the set until the
- * deadline day itself, which is `filterDeadlineArrived`, not this).
- *
- * `daysUntil` is the GLOBAL default window (`tasks.deadlineCountdownDays`). A task
- * overrides it via `deadline_reminder_days` (honoured only when finite `>= 1`; a
- * `null`/non-finite/`< 1` override falls back to the global). The per-task
- * remaining days for the label is `daysUntilDeadline(task)`.
- */
-export function filterDeadlineCountdown(
-  tasks: Task[],
-  daysUntil: number,
-  meFor?: (listId: string) => TaskUser | null,
-  dayKey: string = todayIsoKey(),
-): Task[] {
-  return pick(
-    tasks,
-    ask<number[]>({
-      rule: 'deadline_countdown',
-      tasks: wire(tasks),
-      today: dayKey,
-      identities: identities(tasks, meFor),
-      days_until: windowOf(daysUntil),
-    }),
-  );
-}
-
 /** The four Settings → Tasks reminder knobs (synced). */
 export interface ReminderSettings {
   remindUntimedToday: boolean;
@@ -373,11 +283,19 @@ export interface ReminderSettings {
 
 /** The three reminder groups, DE-DUPLICATED by task id. */
 export interface ReminderGroups {
-  /** Scheduled today, untimed (and not already due-today). */
+  /**
+   * Planned for the day with no time of day (a timed task already shows on the
+   * timeline), and not already due today.
+   */
   untimed: Task[];
-  /** Deadline is today. */
+  /** The deadline is the day — whether or not the task is also planned for it. */
   dueToday: Task[];
-  /** Deadline within the countdown window (and not already in another group). */
+  /**
+   * The deadline is between one and the window's days away, inclusive — so a
+   * window of 3 reminds three, two and one day before. A task's own
+   * `deadline_reminder_days` wins when finite and at least 1; otherwise the
+   * global `deadlineCountdownDays`. Not already in another group.
+   */
   countdown: Task[];
 }
 
@@ -385,11 +303,11 @@ export interface ReminderGroups {
  * Build the three reminder groups for the day-start fire, each gated by its
  * toggle and DE-DUPLICATED so a task surfaces in exactly ONE group (and is
  * counted once). Priority: due-today > planned-today > countdown — a task the
- * deadline-pin just pinned to today (so it satisfies BOTH `filterDeadlineArrived`
- * and `filterUntimedToday`) reads as "due today", and a task already planned for
- * today isn't also nagged about its future deadline. Both the checker (count +
- * notification + announcement) and the dialog (rendered rows) call this, so the
- * spoken count, the OS notification, and the visible rows always agree.
+ * deadline-pin just pinned to today (so it is both due and planned today) reads
+ * as "due today", and a task already planned for today isn't also nagged about
+ * its future deadline. Both the checker (count + notification + announcement)
+ * and the dialog (rendered rows) call this, so the spoken count, the OS
+ * notification, and the visible rows always agree.
  */
 export function buildReminderGroups(
   tasks: Task[],

@@ -271,11 +271,6 @@ export function zonesOntoCopy(
   return given(ask<CopyZones>(question), 'ontoCopy');
 }
 
-/** A zone as the form writes it (117a). */
-export function spelledZone(zone: string, device: EventZoneDevice): string {
-  return given(ask<string>({ op: 'spell', zone, device }), 'spell');
-}
-
 /** What a pick at `edge` does (E9); `null` where the form takes no pick
  *  there (the view says why). */
 export function chooseEdgeZone(form: EventZoneForm, edge: ZoneEdge, pick: EdgePick): ZoneChosen | null {

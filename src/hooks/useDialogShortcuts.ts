@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { localDateKey } from '../intl/dateKey';
+import { localDateKey } from '@aperio/shared';
 import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
 import { useFileImport } from '../state/useFileImport';

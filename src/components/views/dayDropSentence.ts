@@ -9,7 +9,7 @@
 
 import type { CalendarEvent } from '../../api/types';
 import type { DateFormatter } from '../../intl/dateFormat';
-import { localDateKey } from '../../intl/dateKey';
+import { localDateKey } from '@aperio/shared';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 type Dropped = Pick<CalendarEvent, 'title' | 'start' | 'all_day'>;

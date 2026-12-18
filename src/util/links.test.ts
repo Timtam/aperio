@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectLinks } from './links';
+import { detectLinks } from '@aperio/shared';
 
 describe('detectLinks', () => {
   it('returns nothing for empty / nullish input', () => {

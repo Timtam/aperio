@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  type EventGroup,
   findGroupSuggestions,
   memberFromEvent,
-  type EventGroup,
+  seriesIdOf,
   type SuggestionDecline,
 } from '@aperio/shared';
 
@@ -16,7 +17,6 @@ import {
   groupSuggestionDeclines,
 } from '../api/client';
 import type { CalendarEvent } from '../api/types';
-import { seriesIdOf } from '../intl/recurrence';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 

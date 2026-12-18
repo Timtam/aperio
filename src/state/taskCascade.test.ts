@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Task, TaskStatus } from '../api/types';
-import {
-  autoDateOnStart,
-  planAncestorRecompute,
-  planStatusCascade,
-} from './taskCascade';
+import { autoDateOnStart, planAncestorRecompute, planStatusCascade } from '@aperio/shared';
 
 const baseTask: Task = {
   id: 'x',

@@ -716,11 +716,6 @@ pub enum EventZoneQuestion {
         calendar: Option<EventZoneCalendar>,
         device: EventZoneDevice,
     },
-    /// A chosen zone as this device writes it (117a): answers the name.
-    Spell {
-        zone: String,
-        device: EventZoneDevice,
-    },
     /// A pick at one edge: answers [`ZoneChosen`].
     Choose {
         form: EventZoneForm,
@@ -771,14 +766,12 @@ pub enum EventZoneQuestion {
 
 /// The answer to an [`EventZoneQuestion`], in the shape its op names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(untagged)]
 pub enum EventZoneAnswer {
     Open(EventZoneState),
     View(EventZoneView),
     Save(SavedZones),
     DeviceDefault(DeviceDefault),
-    Spell(String),
     Choose(ZoneChosen),
     Switch(ZoneSwitched),
     OntoCopy(CopyZones),
@@ -798,9 +791,6 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
         EventZoneQuestion::DeviceDefault { calendar, device } => Some(
             EventZoneAnswer::DeviceDefault(device_default_zone(calendar.as_ref(), device)),
         ),
-        EventZoneQuestion::Spell { zone, device } => {
-            Some(EventZoneAnswer::Spell(spelled_zone(zone, device)))
-        }
         EventZoneQuestion::Choose { form, edge, pick } => {
             choose_event_zone(form, *edge, pick).map(EventZoneAnswer::Choose)
         }
@@ -1374,7 +1364,7 @@ pub fn device_default_zone(
 /// given where this device can use that and not tzdata's (old zone data
 /// reports `Europe/Kiev` and refuses `Europe/Kyiv`). A name tzdata does not
 /// know stays as it is.
-pub fn spelled_zone(name: &str, device: &EventZoneDevice) -> String {
+fn spelled_zone(name: &str, device: &EventZoneDevice) -> String {
     let Some(canonical) = canonical_zone(name) else {
         return name.to_string();
     };
@@ -2824,10 +2814,6 @@ mod tests {
             })),
             r#"{"zone":null,"refused":null}"#
         );
-        assert_eq!(
-            ask(json!({"op": "spell", "zone": "europe/kiev", "device": {"zone": BERLIN}})),
-            r#""Europe/Kyiv""#
-        );
     }
 
     // --- verdicts (E4, T4, H3, 98a, 139a) ---
@@ -3186,30 +3172,21 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_zone_is_written_as_chosen_and_the_spell_op_spells_it() {
+    fn a_chosen_zone_is_written_as_chosen_and_spelled_for_the_device() {
         let old = EventZoneDevice {
             zone: zone("Europe/Kiev"),
             unusable: vec![KYIV.to_string()],
         };
-        // The device's own row in the list ("Dieses Gerät") names its zone
-        // as the device does.
-        let question = EventZoneQuestion::Spell {
-            zone: "Europe/Kiev".to_string(),
-            device: old.clone(),
-        };
-        assert_eq!(
-            event_zone_form(&question),
-            Some(EventZoneAnswer::Spell("Europe/Kiev".to_string()))
-        );
+        // The old name, where this device cannot use tzdata's.
+        assert_eq!(spelled_zone("Europe/Kiev", &old), "Europe/Kiev");
         // tzdata's spelling where neither is usable: nothing better to write.
-        let question = EventZoneQuestion::Spell {
-            zone: KYIV.to_string(),
-            device: old.clone(),
+        assert_eq!(spelled_zone(KYIV, &old), KYIV);
+        // tzdata's spelling where this device can use it.
+        let current = EventZoneDevice {
+            zone: zone(BERLIN),
+            unusable: Vec::new(),
         };
-        assert_eq!(
-            event_zone_form(&question),
-            Some(EventZoneAnswer::Spell(KYIV.to_string()))
-        );
+        assert_eq!(spelled_zone("Europe/Kiev", &current), KYIV);
         let mut form = stored(row(Some(BERLIN), Some(BERLIN)));
         form.device = old;
         form.state.start.chosen = picked(Some("Europe/Kiev"));
@@ -5535,7 +5512,7 @@ mod contract {
             "view-a-stored-series-waits-for-its-moved-start",
             "save-a-moved-tail-the-calendar-cannot-keep-is-refused",
             "save-an-end-zone-comes-before-a-zone-taken-away",
-            "spell-kiev-stays-kiev-where-the-device-refuses-kyiv",
+            "device-default-keeps-kiev-where-the-device-refuses-kyiv",
             "choose-at-the-end-of-a-linked-stored-series-asks",
             "choose-no-zone-where-a-stored-zone-would-go-answers-null",
             "switch-the-whole-series-after-an-occurrence-pick-goes-through",
@@ -5597,7 +5574,6 @@ mod contract {
             "view",
             "save",
             "deviceDefault",
-            "spell",
             "choose",
             "switch",
             "keepRuleZone",

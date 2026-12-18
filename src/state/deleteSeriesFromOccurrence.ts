@@ -1,12 +1,13 @@
 import type { CalendarEvent } from '../api/types';
 import { getEventById, getSeriesRows, invitationSeriesRows, updateEvent } from '../api/client';
-import { goneFields, readGoneOccurrences } from '@aperio/shared';
 import {
+  goneFields,
   planSeriesSplit,
+  readGoneOccurrences,
   readSeriesRows,
-  seriesIdOf,
   type SeriesDeleteOutcome,
-} from '../intl/recurrence';
+  seriesIdOf,
+} from '@aperio/shared';
 import { deleteEventByUser, offerInvitationSend } from './invitationSendOffers';
 
 /**

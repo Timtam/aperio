@@ -36,12 +36,6 @@ export function askOutcome(asked: AskFor, after: OsAccessReport): AskOutcome {
   return 'denied';
 }
 
-/** Whether anything that was asked about is now granted, so the device
- *  accounts are worth reading again. */
-export function anyGranted(asked: AskFor, after: OsAccessReport): boolean {
-  return askOutcome(asked, after) !== 'denied';
-}
-
 /**
  * What a grant made outside a prompt of Aperio's amounts to (the OS settings,
  * while Aperio waited or was closed), read from the report after it: every

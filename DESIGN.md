@@ -854,11 +854,12 @@ klingen wie eine Frage mit einer Antwort, sind aber je nach Sprache zwei:
   gleichermaßen — der Fehler entsteht erst, wenn die eine Hälfte das eine und
   die andere das andere tut.
 
-`cal_core::normalized_title` und `shared/eventTitle.ts` schreiben deshalb beide
+`cal_core::normalized_title` und `shared/eventTitle.ts` schrieben deshalb beide
 aus, was eine Lücke ist (Unicode `White_Space`) und dass die Kleinschreibung die
-**ganze** zusammengefaltete Zeichenkette trifft. Die TypeScript-Hälfte formuliert
+**ganze** zusammengefaltete Zeichenkette trifft. Die TypeScript-Hälfte formulierte
 die Menge als Korrektur an `\s` statt als `\p{White_Space}`, weil dieses
-Regex-Escape nicht auf jeder mobilen Laufzeit vorausgesetzt werden kann.
+Regex-Escape nicht auf jeder mobilen Laufzeit vorausgesetzt werden kann. (Sie ist
+seit der Aufräumrunde im Dezember 2026 weg; ihre Aufrufer sind im Kern.)
 
 **Der Wächter ist eine geteilte Tabelle**, nach dem Muster von
 `shared/contracts/taskOwnership.json`: eine Fixture-Datei, von beiden Seiten

@@ -150,8 +150,8 @@ export function ContactsView() {
   // points at the *contact* index in `flatContacts`; separators
   // never receive focus.
   const { entries, flatContacts } = useMemo(() => {
-    return buildEntries(displayedContacts, contactListById, contactLists, t);
-  }, [displayedContacts, contactListById, contactLists, t]);
+    return buildEntries(displayedContacts, contactLists, t);
+  }, [displayedContacts, contactLists, t]);
 
   useEffect(() => {
     if (focusIndex >= flatContacts.length) {
@@ -628,7 +628,6 @@ type Entry =
 
 function buildEntries(
   contacts: Contact[],
-  contactListById: Map<string, ContactList>,
   contactLists: ContactList[],
   t: (key: string, values?: Record<string, unknown>) => string,
 ): { entries: Entry[]; flatContacts: Contact[] } {
@@ -691,11 +690,6 @@ function buildEntries(
       flatContacts.push(c);
     }
   }
-  // Silence unused-warning when `contactListById` is only used by
-  // the rendering side. (We pass it in case future entries want a
-  // direct lookup.)
-  void contactListById;
-
   return { entries, flatContacts };
 }
 

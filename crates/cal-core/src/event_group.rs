@@ -96,12 +96,12 @@ pub struct EventGroup {
     pub members: Vec<EventGroupMember>,
 }
 
-/// The title rule, as a table both languages answer.
+/// The title rule, as a table.
 ///
-/// Its TypeScript half is `src/intl/eventTitle.test.ts`, reading this same
-/// file. The two are independent implementations of one decision — which is
-/// exactly the arrangement that let five copies drift — so the fixture is what
-/// keeps them together until the TypeScript one goes.
+/// It once kept a TypeScript twin (`shared/eventTitle.ts`) in step with this
+/// one; the twin went when its last callers moved into the core. Each row
+/// still names a decision, and the ones about whitespace and case are the
+/// rows a single language would never have produced.
 #[cfg(test)]
 mod contract {
     use super::*;

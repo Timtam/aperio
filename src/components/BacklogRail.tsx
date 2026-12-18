@@ -11,9 +11,17 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  assigneeSuffix,
   backlogWeeks,
   compareMachineStrings,
+  effortSizeModifier,
+  effortSuffix,
+  isTaskDeferred,
+  priorityMarker,
+  priorityRank,
+  prioritySuffix,
   splitDeadlinesByWeek,
+  subtaskParentTitle,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -22,15 +30,6 @@ import type { Task } from '../api/types';
 import { duplicateTaskAndSay } from './duplicateActions';
 import { useDateFormat } from '../intl/dateFormat';
 import { labelsLookup, resolveTaskColor } from '../intl/eventColor';
-import {
-  assigneeSuffix,
-  effortSizeModifier,
-  effortSuffix,
-  priorityMarker,
-  priorityRank,
-  prioritySuffix,
-  subtaskParentTitle,
-} from '../intl/taskStatus';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';
 import { BacklogListsDialog } from './BacklogListsDialog';
@@ -52,7 +51,6 @@ import { useViewState } from '../state/viewStateContext';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
-import { isTaskDeferred } from './views/taskGrouping';
 import { backlogSectionNames } from '../intl/backlogSections';
 
 /** Parse a `YYYY-MM-DD` day key into a LOCAL Date (no UTC drift). */

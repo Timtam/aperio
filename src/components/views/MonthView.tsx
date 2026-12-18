@@ -16,27 +16,36 @@ import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
-import { localDateKey } from '../../intl/dateKey';
 import {
-  isSeriesOccurrence,
-  occurrenceIsoOf,
-  seriesIdOf,
-  thisAndFutureDeletedKey,
-} from '../../intl/recurrence';
-import {
-  invitationLocked,
-  collapseEventGroups,
-  groupBadge,
-  eventInstanceKey,
-  type CollapsedRow,
-  eventWriteErrorMessage,
-  exceptionsLossOf,
-  deletionsNotRestoredSentence,
-  withDeletionsNotRestored,
-  writeErrorMessage,
-  originalKeptSentence,
+  assigneeSuffix,
   calendarWeekName,
   calendarWeeks,
+  type CollapsedRow,
+  collapseEventGroups,
+  daysCoveredKeys,
+  deletionsNotRestoredSentence,
+  effortSizeModifier,
+  effortSuffix,
+  eventInstanceKey,
+  eventWriteErrorMessage,
+  exceptionsLossOf,
+  groupBadge,
+  invitationLocked,
+  isSeriesOccurrence,
+  localDateKey,
+  multiDayInfo,
+  occurrenceIsoOf,
+  originalKeptSentence,
+  priorityMarker,
+  prioritySuffix,
+  seriesIdOf,
+  statusI18nKey,
+  statusMarker,
+  subtaskParentSuffix,
+  subtaskProgressSuffix,
+  thisAndFutureDeletedKey,
+  withDeletionsNotRestored,
+  writeErrorMessage,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import {
@@ -44,12 +53,7 @@ import {
   resolveEventColor,
   resolveTaskColor,
 } from '../../intl/eventColor';
-import {
-  buildAllDayBars,
-  daysCoveredKeys,
-  eventDayTimes,
-  multiDayInfo,
-} from '../../intl/multiDay';
+import { buildAllDayBars, eventDayTimes } from '../../intl/multiDay';
 import {
   expandScheduledRecurringTasks,
   groupTasksByDay,
@@ -57,17 +61,6 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import {
-  assigneeSuffix,
-  effortSizeModifier,
-  effortSuffix,
-  priorityMarker,
-  prioritySuffix,
-  statusI18nKey,
-  statusMarker,
-  subtaskParentSuffix,
-  subtaskProgressSuffix,
-} from '../../intl/taskStatus';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';

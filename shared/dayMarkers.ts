@@ -50,11 +50,6 @@ export function emptyDayLog(day: string, now = new Date()): DayLog {
   return { day, markers: [], updated_at: now.toISOString() };
 }
 
-/** Whether a day says anything at all — the test every summary runs first. */
-export function dayLogIsEmpty(log: DayLog | null | undefined): boolean {
-  return !log || (log.markers.length === 0 && log.rating == null);
-}
-
 /**
  * The markers a day resolves to, in the vocabulary's own order.
  *

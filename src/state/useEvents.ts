@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { getEvents } from '../api/client';
 import type { CalendarEvent } from '../api/types';
-import { expandAll } from '../intl/recurrence';
+import { expandAll } from '@aperio/shared';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 import { useViewState } from './viewStateContext';

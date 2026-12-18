@@ -2,12 +2,13 @@ import {
   eventTapParams,
   isBirthdayEventId,
   type NoticeCalendar,
+  occurrenceOfSeries,
   type ReminderTap,
+  seriesHasOccurrence,
 } from '@aperio/shared';
 
 import type { EventRangeRequest } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
-import { occurrenceOfSeries, seriesHasOccurrence } from '../intl/recurrence';
 import type { EventEditScope } from './DialogState';
 
 /** What a reminder opens on the desktop. */

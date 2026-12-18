@@ -1,11 +1,7 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { writeErrorMessage } from '@aperio/shared';
-
-// Through the shim, not straight from the package: on the desktop this comes
-// from `cal-core` via WebAssembly. See `src/intl/taskStatus.ts`.
-import { isImportantPriority } from '../intl/taskStatus';
+import { isImportantPriority, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task, TaskPriority } from '../api/types';

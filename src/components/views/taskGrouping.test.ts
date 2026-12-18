@@ -6,9 +6,9 @@ import {
   CANCELLED_GROUP_ID,
   DEFERRED_GROUP_ID,
   DONE_GROUP_ID,
-  isTaskDeferred,
   type Entry,
-} from './taskGrouping';
+  isTaskDeferred,
+} from '@aperio/shared';
 
 const t = (key: string) => key;
 

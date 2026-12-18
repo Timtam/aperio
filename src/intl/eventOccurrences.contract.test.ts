@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { expandAll } from './recurrence';
+import { expandAll } from '@aperio/shared';
 
 interface Ev {
   id: string;

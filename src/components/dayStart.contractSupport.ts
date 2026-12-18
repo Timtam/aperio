@@ -15,12 +15,8 @@ import {
   buildReminderGroups,
   daysUntilDeadline,
   filterCarriedOver,
-  filterDeadlineArrived,
-  filterDeadlineCountdown,
   filterDeadlinePinTargets,
   filterOverdue,
-  filterUntimedToday,
-  hasActionableDescendants,
   movedToToday,
   shouldFireToday,
   type ReminderSettings,
@@ -119,10 +115,6 @@ export function answerActionableDescendants(i: TreeInput, base: Task): string[] 
   return ids(actionableDescendants(i.rootId, hydrate(i.tasks, base)));
 }
 
-export function answerHasActionableDescendants(i: TreeInput, base: Task): boolean {
-  return hasActionableDescendants(i.rootId, hydrate(i.tasks, base));
-}
-
 export interface MoveInput {
   today: string;
   task: Partial<Task>;
@@ -161,44 +153,6 @@ export function answerDaysUntilDeadline(i: DaysInput, base: Task): number | null
   return onDay(i.today, () => {
     const task = { ...base, deadline_date: i.deadline } as Task;
     return i.anchor === undefined ? daysUntilDeadline(task) : daysUntilDeadline(task, i.anchor);
-  });
-}
-
-export function answerUntimedToday(i: SelectInput, base: Task): string[] {
-  return onDay(i.today, () => {
-    const tasks = hydrate(i.tasks, base);
-    return ids(
-      i.anchor === undefined
-        ? filterUntimedToday(tasks, meForOf(i))
-        : filterUntimedToday(tasks, meForOf(i), i.anchor),
-    );
-  });
-}
-
-export function answerDeadlineArrived(i: SelectInput, base: Task): string[] {
-  return onDay(i.today, () => {
-    const tasks = hydrate(i.tasks, base);
-    return ids(
-      i.anchor === undefined
-        ? filterDeadlineArrived(tasks, meForOf(i))
-        : filterDeadlineArrived(tasks, meForOf(i), i.anchor),
-    );
-  });
-}
-
-export type CountdownInput = SelectInput & {
-  /** The global countdown window (`tasks.deadlineCountdownDays`). */
-  daysUntil: number;
-};
-
-export function answerDeadlineCountdown(i: CountdownInput, base: Task): string[] {
-  return onDay(i.today, () => {
-    const tasks = hydrate(i.tasks, base);
-    return ids(
-      i.anchor === undefined
-        ? filterDeadlineCountdown(tasks, i.daysUntil, meForOf(i))
-        : filterDeadlineCountdown(tasks, i.daysUntil, meForOf(i), i.anchor),
-    );
   });
 }
 

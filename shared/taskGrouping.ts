@@ -28,18 +28,10 @@ import type { PriorityScale } from './taskStatus';
 
 /** Sentinel id of the synthetic "Done (N)" group row. */
 export const DONE_GROUP_ID = '__aperio_done_group__';
-/** Sentinel id of the synthetic "Backlog" group row. */
-export const BACKLOG_GROUP_ID = '__aperio_backlog_group__';
 /** Sentinel id of the synthetic "Zukünftig (N)" group row — tasks waiting for a
  *  future day: backlog tasks whose `resurface_date` is still ahead (DESIGN
  *  §9.12) AND tasks scheduled on a fixed FUTURE day. */
 export const DEFERRED_GROUP_ID = '__aperio_deferred_group__';
-/** Sentinel id of the synthetic "Überfällig (N)" group row — open tasks whose
- *  fixed scheduled day is already in the past. */
-export const OVERDUE_GROUP_ID = '__aperio_overdue_group__';
-/** Sentinel id of the synthetic "Heute (N)" group row — open tasks scheduled for
- *  today. */
-export const TODAY_GROUP_ID = '__aperio_today_group__';
 /** Sentinel id of the synthetic "Abgebrochen (N)" group row — cancelled tasks. */
 export const CANCELLED_GROUP_ID = '__aperio_cancelled_group__';
 

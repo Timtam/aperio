@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DateFormatter } from '../../intl/dateFormat';
-import { localDateKey } from '../../intl/dateKey';
+import { localDateKey } from '@aperio/shared';
 import { dayDropSentence, withLandedAfter } from './dayDropSentence';
 
 /**

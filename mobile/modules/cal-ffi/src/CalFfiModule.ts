@@ -220,10 +220,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   zoneCarry(questionJson: string): string;
 
   /** The zone part of an event's form, as JSON: how its edges open, what it
-   *  shows, what a save writes and still asks, the device's default, a zone's
-   *  spelling, a pick, a switch, keeping the series' zone and a row going
-   *  into a calendar; `null` where an instant is not RFC 3339 or a pick does
-   *  not go through
+   *  shows, what a save writes and still asks, the device's default, a pick,
+   *  a switch, keeping the series' zone, a row going into a calendar and the
+   *  zones onto a copy; `null` where an instant is not RFC 3339 or a pick
+   *  does not go through
    *  (`cal_core::event_zone_form`); `shared/eventZoneForm.ts` asks it.
    *  Synchronous. */
   eventZoneForm(questionJson: string): string;

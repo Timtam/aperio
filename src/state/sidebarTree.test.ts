@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  DEFAULT_RECURRENCE_CAPABILITIES,
-  DEFAULT_REMINDER_CAPABILITIES,
-  DEFAULT_TASK_CAPABILITIES,
-} from '@aperio/shared';
+import { DEFAULT_RECURRENCE_CAPABILITIES, DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Account, Calendar, TaskList } from '../api/types';
 import {
@@ -38,7 +34,7 @@ const makeCalendar = (
   default_sound: null,
   account_id: accountId,
   recurrence_capabilities: DEFAULT_RECURRENCE_CAPABILITIES,
-  reminder_capabilities: DEFAULT_REMINDER_CAPABILITIES,
+  reminder_capabilities: { after_start: false, before_end: false, one_before_start: false },
   supports_scheduling: false,
   supports_event_color: false,
   always_notifies_attendees: false,
@@ -231,6 +227,40 @@ describe('nested task-list tree', () => {
       'c',
     ]);
     expect(parentTriState(tasks.children)).toBe('mixed');
+  });
+
+  it('promotes a list whose parent is absent to a root', () => {
+    const tree = buildSidebarTree({
+      accounts: [makeAccount('vik', 'Vikunja', 'vikunja')],
+      calendars: [],
+      taskLists: [makeTaskList('orphan', 'Orphan', 'vik', 'missing')],
+      selectedCalendarIds: new Set(),
+      selectedTaskListIds: new Set(),
+    });
+    const tasks = tree
+      .find((a) => a.accountId === 'vik')!
+      .children.find((s) => s.kind === 'tasks')!;
+    expect(tasks.children.map((l) => l.containerId)).toEqual(['orphan']);
+    expect(tasks.children[0].children).toEqual([]);
+  });
+
+  it('does not drop lists trapped in a parent cycle', () => {
+    const tree = buildSidebarTree({
+      accounts: [makeAccount('vik', 'Vikunja', 'vikunja')],
+      calendars: [],
+      taskLists: [
+        makeTaskList('a', 'A', 'vik', 'b'),
+        makeTaskList('b', 'B', 'vik', 'a'),
+      ],
+      selectedCalendarIds: new Set(),
+      selectedTaskListIds: new Set(),
+    });
+    const tasks = tree
+      .find((a) => a.accountId === 'vik')!
+      .children.find((s) => s.kind === 'tasks')!;
+    const ids = flattenLeaves(tasks.children).map((l) => l.containerId);
+    expect(ids).toContain('a');
+    expect(ids).toContain('b');
   });
 });
 

@@ -9,19 +9,13 @@ import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
 import { useDayStepCue } from '../../hooks/useDayStepCue';
-import { localDateKey } from '../../intl/dateKey';
 import { useDateFormat } from '../../intl/dateFormat';
 import {
   labelsLookup,
   resolveEventColor,
   resolveTaskColor,
 } from '../../intl/eventColor';
-import {
-  buildAllDayBars,
-  daysCoveredKeys,
-  eventDayTimes,
-  multiDayInfo,
-} from '../../intl/multiDay';
+import { buildAllDayBars, eventDayTimes } from '../../intl/multiDay';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { useCalendarStore } from '../../state/calendarStoreContext';
@@ -44,12 +38,6 @@ import {
   SeriesShiftRefusedError,
   type ShiftRefusal,
 } from '../../state/moveActions';
-import {
-  isSeriesOccurrence,
-  occurrenceIsoOf,
-  seriesIdOf,
-  thisAndFutureDeletedKey,
-} from '../../intl/recurrence';
 import { MoveEventScopeDialog } from '../MoveEventScopeDialog';
 import { useExceptionsLossQuestion } from '../ExceptionsLossQuestion';
 import { useDialogState } from '../../state/dialogStateContext';
@@ -71,17 +59,6 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import {
-  assigneeSuffix,
-  effortSizeModifier,
-  effortSuffix,
-  priorityMarker,
-  prioritySuffix,
-  statusI18nKey,
-  statusMarker,
-  subtaskParentSuffix,
-  subtaskProgressSuffix,
-} from '../../intl/taskStatus';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
@@ -94,10 +71,19 @@ import {
 } from '../../state/invitationSendOffers';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import {
+  assigneeSuffix,
+  calendarWeekLabel,
+  calendarWeekName,
+  calendarWeekOf,
+  calendarWeekRange,
+  calendarWeekSentence,
   type CollapsedRow,
   collapseEventGroups,
+  daysCoveredKeys,
   deletionsNotRestoredSentence,
   dropMinuteInWindow,
+  effortSizeModifier,
+  effortSuffix,
   eventBlockFactor,
   eventInstanceKey,
   eventSpanForDay,
@@ -105,20 +91,27 @@ import {
   exceptionsLossOf,
   groupBadge,
   invitationLocked,
+  isSeriesOccurrence,
   layoutDayColumn,
+  localDateKey,
   MINUTES_PER_DAY,
   minutesFromMidnight,
+  multiDayInfo,
+  occurrenceIsoOf,
+  originalKeptSentence,
   type PositionedSpan,
+  priorityMarker,
   type PriorityScale,
+  prioritySuffix,
+  seriesIdOf,
+  statusI18nKey,
+  statusMarker,
+  subtaskParentSuffix,
+  subtaskProgressSuffix,
+  thisAndFutureDeletedKey,
   type TimedSpan,
   withDeletionsNotRestored,
   writeErrorMessage,
-  originalKeptSentence,
-  calendarWeekLabel,
-  calendarWeekName,
-  calendarWeekOf,
-  calendarWeekRange,
-  calendarWeekSentence,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event chip gets at `eventBlockFactor === 1`

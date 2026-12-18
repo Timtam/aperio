@@ -16,11 +16,7 @@ coupled_lists: Array<string>, } | { "rule": "actionable_descendants", tasks: Arr
 /**
  * With identities, only tasks that are mine or nobody's come along.
  */
-identities: Array<DayStartIdentity>, } | { "rule": "has_actionable_descendants", tasks: Array<DayStartTask>, root_id: string, } | { "rule": "moved_to_today", today: string, scheduled_date: string | null, } | { "rule": "deadline_pin_targets", tasks: Array<DayStartTask>, today: string, identities: Array<DayStartIdentity>, } | { "rule": "days_until_deadline", deadline_date: string | null, from: string, } | { "rule": "untimed_today", tasks: Array<DayStartTask>, today: string, identities: Array<DayStartIdentity>, } | { "rule": "deadline_arrived", tasks: Array<DayStartTask>, today: string, identities: Array<DayStartIdentity>, } | { "rule": "deadline_countdown", tasks: Array<DayStartTask>, today: string, identities: Array<DayStartIdentity>, 
-/**
- * The global window; valid when finite and at least 1.
- */
-days_until: number | null, } | { "rule": "reminder_groups", tasks: Array<DayStartTask>, today: string, identities: Array<DayStartIdentity>, settings: DayStartReminderSettings, } | { "rule": "should_fire", 
+identities: Array<DayStartIdentity>, } | { "rule": "moved_to_today", today: string, scheduled_date: string | null, } | { "rule": "deadline_pin_targets", tasks: Array<DayStartTask>, today: string, identities: Array<DayStartIdentity>, } | { "rule": "days_until_deadline", deadline_date: string | null, from: string, } | { "rule": "reminder_groups", tasks: Array<DayStartTask>, today: string, identities: Array<DayStartIdentity>, settings: DayStartReminderSettings, } | { "rule": "should_fire", 
 /**
  * `app-start` or `HH:MM`.
  */

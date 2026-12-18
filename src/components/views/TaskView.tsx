@@ -8,8 +8,24 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  assigneeSuffix,
+  buildEntries,
+  CANCELLED_GROUP_ID,
+  DEFERRED_GROUP_ID,
+  DONE_GROUP_ID,
+  effortSizeModifier,
+  effortSuffix,
+  type Entry,
   movedSentence,
   movedThenFailedSentence,
+  priorityMarker,
+  type PriorityScale,
+  prioritySuffix,
+  statusI18nKey,
+  statusMarker,
+  subtaskProgress,
+  subtaskProgressSuffix,
+  type TaskGroupBy,
   taskTimeLossQuestion,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -20,18 +36,6 @@ import { useCurrentDayKey } from '../../hooks/useCurrentDayKey';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useDateFormat } from '../../intl/dateFormat';
 import { labelsLookup, resolveTaskColor } from '../../intl/eventColor';
-import {
-  assigneeSuffix,
-  effortSizeModifier,
-  effortSuffix,
-  priorityMarker,
-  prioritySuffix,
-  statusI18nKey,
-  statusMarker,
-  subtaskProgress,
-  subtaskProgressSuffix,
-  type PriorityScale,
-} from '../../intl/taskStatus';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import { canSetTaskTime } from '../../state/taskMoves';
@@ -43,14 +47,6 @@ import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import type { Section, Task } from '../../api/types';
 import { duplicateTaskAndSay } from '../duplicateActions';
-import {
-  buildEntries,
-  CANCELLED_GROUP_ID,
-  DEFERRED_GROUP_ID,
-  DONE_GROUP_ID,
-  type Entry,
-  type TaskGroupBy,
-} from './taskGrouping';
 import { suppressGroupHeaderKey } from './taskTreeKeys';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ColorPickerModal } from '../ColorPickerModal';

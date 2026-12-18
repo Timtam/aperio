@@ -19,7 +19,6 @@ import {
   openEventZones,
   openedZoneRow,
   pickEdgeZone,
-  spelledZone,
   switchEdgeZones,
   switchEventZones,
   zoneChangesOf,
@@ -68,8 +67,6 @@ function viaShell(question: EventZoneQuestion): unknown {
       return eventZonesToSave(question.form, question.changed);
     case 'deviceDefault':
       return deviceDefaultZone(question.calendar, question.device);
-    case 'spell':
-      return spelledZone(question.zone, question.device);
     case 'choose':
       return chooseEdgeZone(question.form, question.edge, question.pick);
     case 'switch':
@@ -116,7 +113,6 @@ describe('eventZoneForm through the shell', () => {
     const shell = await import('../../shared/eventZoneForm');
     shell.installEventZoneFormRules({ eventZoneFormJson: () => 'null' });
     expect(() => shell.openEventZones(null)).toThrow(/open/);
-    expect(() => shell.spelledZone('Europe/Kyiv', { zone: null, unusable: [] })).toThrow(/spell/);
     expect(() => shell.zonesIntoCalendar({ all_day: false }, null)).toThrow(/intoCalendar/);
     expect(() =>
       shell.zonesOntoCopy({ after: null, changed: [], repeats: false }, { all_day: false }, null, null, {

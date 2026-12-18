@@ -18,12 +18,6 @@ export const WEEKDAYS_FROM_MONDAY: Weekday[] = [
   'sunday',
 ];
 
-/** The `BYDAY` token of a weekday: `MO`, `TU`, … */
-export function weekdayToken(day: Weekday): string {
-  const tokens = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
-  return tokens[Math.max(0, WEEKDAYS_FROM_MONDAY.indexOf(day))];
-}
-
 /**
  * The name of a weekday in `language`. Falls back to the English name the
  * core uses, so a platform without the locale data still says a word.

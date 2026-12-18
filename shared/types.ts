@@ -94,7 +94,6 @@ export type { SubtaskProgress } from './generated/SubtaskProgress';
 // The parent/subtask status coupling, `cal_core::task_cascade`. The shell in
 // `shared/taskCascade.ts` speaks these.
 export type { CascadeTask } from './generated/CascadeTask';
-export type { CascadeOptions as CascadeOptionsWire } from './generated/CascadeOptions';
 export type { CascadeInput } from './generated/CascadeInput';
 export type { RecomputeInput } from './generated/RecomputeInput';
 export type { AutoDateInput } from './generated/AutoDateInput';
@@ -131,8 +130,6 @@ export type { DayStartListSettings } from './generated/DayStartListSettings';
 export type { DayStartPlan as DayStartPlanWire } from './generated/DayStartPlan';
 // The task settings, `cal_core::task_settings`. The shell in
 // `shared/taskSettings.ts` speaks these.
-export type { CheckoffMode as CheckoffModeWire } from './generated/CheckoffMode';
-export type { DayViewMode as DayViewModeWire } from './generated/DayViewMode';
 export type { DayWindowMinutes } from './generated/DayWindowMinutes';
 export type { TaskListEffective } from './generated/TaskListEffective';
 export type { TaskListGlobals } from './generated/TaskListGlobals';
@@ -199,21 +196,8 @@ export type { BirthdayLayer } from './generated/BirthdayLayer';
  * ONE Rust declaration used by the desktop's Tauri command and the mobile
  * bridge alike, so the two cannot answer with different fields. They used to,
  * and it cost something: see that module's docs.
- *
- * Commands that answer with a task list WITHOUT the enrichment return
- * [`TaskListCore`] — see `reparentTaskList`.
  */
 export type { TaskListRow as TaskList } from './generated/TaskListRow';
-
-/**
- * A task list exactly as `cal_core` declares it, with no host enrichment.
- *
- * `reparent_task_list` (both surfaces) answers with this shape — it hands back
- * the row it just wrote rather than re-running the listing that stamps
- * `account_id` and the capabilities on. Callers that need those re-read the
- * listing; the two that exist today discard the answer entirely.
- */
-export type { TaskList as TaskListCore } from './generated/TaskList';
 
 // An event as the host lists it, and a create: `cal_core::Event` (named
 // `CalendarEvent` here, as `Event` is the DOM's) and `cal_core::NewEvent`. One
