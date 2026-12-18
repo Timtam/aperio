@@ -152,20 +152,6 @@ impl DropboxSyncAdapter {
         })
     }
 
-    /// Variant that lets the caller supply a pre-built
-    /// `reqwest::Client` — used by tests that want to point at
-    /// a mockito server and by callers that share a single
-    /// client pool across adapters.
-    pub fn with_client(
-        config: DropboxAccountConfig,
-        refresh_token: impl Into<String>,
-        http: Arc<Client>,
-    ) -> DropboxResult<Self> {
-        let mut adapter = Self::new(config, refresh_token)?;
-        adapter.http = http;
-        Ok(adapter)
-    }
-
     /// Join `relative` onto the base path. `relative` MUST NOT
     /// start with a slash; the base is either empty (root) or
     /// `/foo/bar` with no trailing slash.

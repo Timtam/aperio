@@ -816,13 +816,6 @@ impl CaldavAdapter {
         Ok(fresh)
     }
 
-    /// Re-run discovery from scratch. Used when the user changes
-    /// their server URL or after they re-enter credentials.
-    pub async fn refresh_discovery(&self) -> CaldavResult<Discovery> {
-        *self.discovery.lock().expect("poison") = None;
-        self.discover().await
-    }
-
     /// The account's addresses for reading `entries`: whether it organizes
     /// each event, and which rows are its own, is read from the server's text
     /// against every one of them (decision 70a; `mapping::parse_calendar_data_as`).

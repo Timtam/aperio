@@ -28,7 +28,10 @@ use url::Url;
 use crate::config::Credentials;
 use crate::error::{CaldavError, CaldavResult};
 use crate::http::SendRetrying;
+// Escapes the five reserved XML characters in a display name sent in a
+// PROPPATCH or MKCALENDAR body.
 use crate::xml::{parse_multistatus, ResponseEntry};
+pub(crate) use quick_xml::escape::escape as escape_xml;
 
 const CALENDAR_PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"
@@ -241,21 +244,6 @@ pub async fn proppatch_displayname(
         }
     }
     Ok(())
-}
-
-pub(crate) fn escape_xml(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

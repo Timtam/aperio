@@ -26,9 +26,9 @@
 //! definition beside it may name it by its clock (Exchange, decisions 232 and
 //! 279), else it means no zone.
 //!
-//! [`read_series_zone`] reads a series' clock from its two ids, as Exchange's
-//! reader has since stage 4. [`read_edges`] reads both zones of any event, one
-//! per edge (DESIGN-event-time-zone.md, T3).
+//! [`read_edges`] reads both zones of any event, one per edge
+//! (DESIGN-event-time-zone.md, T3); a series reads its clock from the start
+//! edge, as Exchange's own series reader did from stage 4 until step 3c.
 //!
 //! ## Writing a zone
 //!
@@ -66,7 +66,7 @@ use cal_core::windows_zone::{
 
 /// The version of the reading rule: how an id read from Exchange or Microsoft
 /// 365 becomes a zone outside the generated table ([`read_zone_id`],
-/// [`read_series_zone`], [`read_edges`], [`is_no_zone_marker`]). Bump it with
+/// [`read_edges`], [`is_no_zone_marker`]). Bump it with
 /// every change there, and Exchange's `READ_RULE` with it (a test there pins
 /// this number).
 ///
@@ -197,20 +197,6 @@ pub fn read_zone_id(id: &str) -> WindowsZoneRead {
         WindowsZoneRead::Unknown => read_tzdata_name(id),
         read => read,
     }
-}
-
-/// A series' zone from the StartTimeZone and EndTimeZone ids Exchange reports.
-/// The end zone `tzone://Microsoft/Utc`, in any ASCII case, means no zone
-/// whatever the start zone is (43b); otherwise the start id is read
-/// ([`read_zone_id`]), and `None` means Exchange reported no start zone.
-pub fn read_series_zone(start: Option<&str>, end: Option<&str>) -> Option<WindowsZoneRead> {
-    // Trimmed, as `id_names_a_clock` and `made_without_zone` read them: a
-    // padded id must not lose its definition there and find no zone here
-    // (review round 1).
-    if end.is_some_and(is_no_zone_marker) {
-        return Some(WindowsZoneRead::Utc);
-    }
-    start.map(read_zone_id)
 }
 
 /// An id that is tzdata's own name, in any ASCII case, as its canonical zone;
@@ -425,6 +411,19 @@ mod tests {
         }
     }
 
+    /// A series' zone from the StartTimeZone and EndTimeZone ids Exchange
+    /// reports, as the contract's `read` rows pin it: the end zone
+    /// `tzone://Microsoft/Utc`, in any ASCII case, means no zone whatever the
+    /// start zone is (43b); otherwise the start id is read ([`read_zone_id`]),
+    /// and `None` means Exchange reported no start zone. Production reads
+    /// through [`read_edges`]; a test below holds its start edge to this.
+    fn read_series_zone(start: Option<&str>, end: Option<&str>) -> Option<WindowsZoneRead> {
+        if end.is_some_and(is_no_zone_marker) {
+            return Some(WindowsZoneRead::Utc);
+        }
+        start.map(read_zone_id)
+    }
+
     fn read(read: WindowsZoneRead) -> Value {
         match read {
             WindowsZoneRead::Zone(zone) => json!({ "zone": zone }),
@@ -496,7 +495,7 @@ mod tests {
         }
     }
 
-    /// The start [`read_edges`] gives is the zone [`read_series_zone`] gives a
+    /// The start [`read_edges`] gives is the zone every `read` row expects of a
     /// series with the same ids: one rule, so a series and a single event in
     /// one zone read alike.
     #[test]

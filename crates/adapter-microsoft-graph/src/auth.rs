@@ -172,18 +172,14 @@ pub async fn refresh(
     http: &reqwest::Client,
 ) -> GraphResult<TokenSet> {
     let now = Utc::now();
-    let body = serde_urlencoded::to_string(&[
-        ("grant_type", "refresh_token"),
-        ("refresh_token", refresh_token),
-        ("client_id", client_id),
-        ("scope", SCOPES),
-    ])
-    .map_err(|e| GraphError::Protocol(format!("encode refresh body: {e}")))?;
-
     let response = http
         .post(token_endpoint)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("client_id", client_id),
+            ("scope", SCOPES),
+        ])
         .send()
         .await?;
     parse_token_response(response, now).await
@@ -323,20 +319,16 @@ pub async fn exchange_code(
     let now = Utc::now();
     // No client_secret. Microsoft's v2.0 endpoint correctly accepts
     // PKCE-only exchanges for public-client app registrations.
-    let body = serde_urlencoded::to_string(&[
-        ("grant_type", "authorization_code"),
-        ("code", code),
-        ("client_id", client_id),
-        ("code_verifier", verifier),
-        ("redirect_uri", redirect_uri),
-        ("scope", SCOPES),
-    ])
-    .map_err(|e| GraphError::Protocol(format!("encode token body: {e}")))?;
-
     let response = http
         .post(token_endpoint)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("client_id", client_id),
+            ("code_verifier", verifier),
+            ("redirect_uri", redirect_uri),
+            ("scope", SCOPES),
+        ])
         .send()
         .await?;
     parse_token_response(response, now).await
@@ -377,34 +369,6 @@ async fn parse_token_response(
         expires_at: requested_at + chrono::Duration::seconds((raw.expires_in - 30).max(0)),
         scope: raw.scope,
     })
-}
-
-mod serde_urlencoded {
-    pub fn to_string(pairs: &[(&str, &str)]) -> Result<String, std::fmt::Error> {
-        use std::fmt::Write;
-        let mut out = String::new();
-        for (i, (k, v)) in pairs.iter().enumerate() {
-            if i > 0 {
-                out.push('&');
-            }
-            write!(out, "{}={}", url_encode(k), url_encode(v))?;
-        }
-        Ok(out)
-    }
-
-    fn url_encode(s: &str) -> String {
-        let mut out = String::with_capacity(s.len());
-        for b in s.bytes() {
-            match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                    out.push(b as char);
-                }
-                b' ' => out.push('+'),
-                _ => out.push_str(&format!("%{:02X}", b)),
-            }
-        }
-        out
-    }
 }
 
 #[cfg(test)]

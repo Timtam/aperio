@@ -50,24 +50,12 @@ impl Error {
         Self::Authentication(msg.into())
     }
 
-    pub fn network(msg: impl Into<String>) -> Self {
-        Self::Network(msg.into())
-    }
-
-    pub fn protocol(msg: impl Into<String>) -> Self {
-        Self::Protocol(msg.into())
-    }
-
     pub fn invalid_input(msg: impl Into<String>) -> Self {
         Self::InvalidInput(msg.into())
     }
 
     pub fn access_not_granted(msg: impl Into<String>) -> Self {
         Self::AccessNotGranted(msg.into())
-    }
-
-    pub fn unsupported(msg: impl Into<String>) -> Self {
-        Self::Unsupported(msg.into())
     }
 
     pub fn internal(msg: impl Into<String>) -> Self {

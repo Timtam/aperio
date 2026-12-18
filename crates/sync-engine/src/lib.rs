@@ -12,12 +12,7 @@
 //!
 //! - [`SyncStore`] — the local SQLite store + sync metadata *(added with the
 //!   applier; see DESIGN-sync-engine.md §3.1)*.
-//! - [`SyncBlobStore`] — the local sync working files (pending logs, sound
-//!   assets).
 //! - [`SecretStore`] — the platform credential store (keychain / keystore).
-//! - [`Clock`] — injectable wall-clock time.
-//! - [`SyncProgressReporter`] — status / conflict / log callbacks (replaces the
-//!   desktop's direct `app.emit`).
 //!
 //! This is built up incrementally, desktop-first, keeping the desktop test
 //! suite green at every step (DESIGN-sync-engine.md §5).
@@ -485,61 +480,6 @@ pub trait SyncStore: Send + Sync {
     ) -> Result<(), StoreError>;
     /// Drop a remote plugin announcement (`plugin.uninstalled`).
     fn delete_remote_plugin(&self, id: &str) -> Result<(), StoreError>;
-}
-
-// ──────────────────────────────────── clock ────────────────────────────────
-
-/// Injectable wall-clock. Real impls return `Utc::now()`; tests can freeze it.
-/// Needed for the session-file-timestamp / `boot_at` invariants
-/// (DESIGN-sync-engine.md §4).
-pub trait Clock: Send + Sync {
-    fn now(&self) -> DateTime<Utc>;
-}
-
-// ────────────────────────────────── blob store ─────────────────────────────
-
-#[derive(Debug, Error)]
-pub enum BlobError {
-    #[error("blob store error: {0}")]
-    Backend(String),
-}
-
-/// One entry returned by [`SyncBlobStore::list`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BlobEntry {
-    /// Logical path relative to the blob root (e.g. `pending/<ts>_<dev>.jsonl`).
-    pub path: String,
-    pub size: u64,
-}
-
-/// The local sync working files: the pending event logs and the sound assets
-/// (the *remote* logs/snapshot/meta belong to the [`sync_core::SyncAdapter`]).
-/// Desktop: `tokio::fs` over the data dir; mobile: the app sandbox.
-#[async_trait::async_trait]
-pub trait SyncBlobStore: Send + Sync {
-    /// Write `data` at `path`, creating parent directories as needed.
-    async fn write(&self, path: &str, data: &[u8]) -> Result<(), BlobError>;
-    /// Read the bytes at `path`.
-    async fn read(&self, path: &str) -> Result<Vec<u8>, BlobError>;
-    /// List entries under `prefix`.
-    async fn list(&self, prefix: &str) -> Result<Vec<BlobEntry>, BlobError>;
-    /// Delete a file (missing file is `Ok(())`).
-    async fn delete(&self, path: &str) -> Result<(), BlobError>;
-    /// Atomically rename (used by the writer's session rotation).
-    async fn rename(&self, from: &str, to: &str) -> Result<(), BlobError>;
-}
-
-// ──────────────────────────────── progress reporter ────────────────────────
-
-/// Status / conflict / log callbacks. Replaces the desktop's direct
-/// `app.emit(...)`. Desktop: a Tauri emitter; mobile: an FFI callback to JS.
-pub trait SyncProgressReporter: Send + Sync {
-    /// Fired before and after each round; `report` is `Some` on completion.
-    fn on_status_changed(&self, status: &SyncStatus, report: Option<&SyncRoundReport>);
-    /// Fired when a round recorded new field-level conflicts.
-    fn on_conflicts_detected(&self, count: usize);
-    /// Fired when the sync-log audit trail changed (settings panel refresh).
-    fn on_sync_log_updated(&self);
 }
 
 // ───────────────────────────────── conflicts ───────────────────────────────

@@ -531,12 +531,12 @@ mod tests {
         writer.set_row_clock(store.clone());
         let before = Utc::now();
         writer.append(SyncEvent::SettingsUpdated(sync_core::SettingsPayload {
-            key: "appearance.darkMode".into(),
+            key: "view.startOnToday".into(),
             value: serde_json::json!(true),
         }));
         let key = sync_core::RowKey {
             kind: "setting",
-            id: "appearance.darkMode".into(),
+            id: "view.startOnToday".into(),
         };
         let clock = store.row_clocks.lock().unwrap().get(&key).copied();
         // A setting is written whole: both times move.
@@ -560,14 +560,14 @@ mod tests {
         writer.set_row_clock(store.clone());
         let key = sync_core::RowKey {
             kind: "setting",
-            id: "appearance.darkMode".into(),
+            id: "view.startOnToday".into(),
         };
         let ahead = Utc::now() + chrono::Duration::minutes(5);
         store
             .advance_row_clock(&key, ahead, crate::RowWrite::Whole)
             .unwrap();
         writer.append(SyncEvent::SettingsUpdated(sync_core::SettingsPayload {
-            key: "appearance.darkMode".into(),
+            key: "view.startOnToday".into(),
             value: serde_json::json!(false),
         }));
         let stamped = ahead + chrono::Duration::microseconds(1);

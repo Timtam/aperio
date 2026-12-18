@@ -4907,12 +4907,6 @@ pub fn parse_ews_recurrence(xml: &str) -> EwsResult<EwsRecurrence> {
     walker.finish()
 }
 
-/// Convenience: parse + translate to RRULE in one step. Used by
-/// callers that don't need the structured form (most read-path code).
-pub fn parse_ews_recurrence_to_rrule(xml: &str) -> EwsResult<String> {
-    Ok(parse_ews_recurrence(xml)?.to_rrule())
-}
-
 /// The date of a range's `EndDate`, without a zone Exchange may append to
 /// it: UTC ("2026-12-31Z", measured on StartDate in rounds 2 and 3) or an
 /// offset ("2026-12-31+01:00", measured on both dates of a W. Europe series

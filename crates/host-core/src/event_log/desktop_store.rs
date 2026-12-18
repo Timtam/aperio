@@ -549,7 +549,7 @@ mod tests {
             .unwrap();
         let shared = db.shared();
         let prefs = UserPrefsRepo::new(&shared);
-        prefs.set("appearance.darkMode", "true").unwrap();
+        prefs.set("view.startOnToday", "true").unwrap();
         prefs.set("locale", "de-DE").unwrap();
         // Non-whitelisted key — must not appear in the dump.
         prefs.set("sidebar.expansion", "{}").unwrap();
@@ -561,7 +561,7 @@ mod tests {
         let body: AperioSnapshotBody = serde_json::from_value(snap.body.clone()).unwrap();
         assert_eq!(body.dump.calendars.len(), 1);
         assert_eq!(
-            body.settings.get("appearance.darkMode").map(String::as_str),
+            body.settings.get("view.startOnToday").map(String::as_str),
             Some("true")
         );
         assert_eq!(
@@ -583,7 +583,7 @@ mod tests {
         let shared2 = db2.shared();
         let prefs2 = UserPrefsRepo::new(&shared2);
         assert_eq!(
-            prefs2.get("appearance.darkMode").unwrap().as_deref(),
+            prefs2.get("view.startOnToday").unwrap().as_deref(),
             Some("true"),
         );
         assert_eq!(prefs2.get("locale").unwrap().as_deref(), Some("de-DE"));
@@ -799,7 +799,7 @@ mod tests {
         body.settings
             .insert("sync.deviceId".into(), "stolen-id".into());
         body.settings
-            .insert("appearance.darkMode".into(), "true".into());
+            .insert("view.startOnToday".into(), "true".into());
         let snap = Snapshot::new(
             Utc::now(),
             "1.0.0-test",

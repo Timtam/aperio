@@ -35,7 +35,10 @@ use uuid::Uuid;
 use crate::auth::auth_header;
 use crate::config::Credentials;
 use crate::error::{CaldavError, CaldavResult};
+use crate::events::urlencoding;
 use crate::http::SendRetrying;
+// A contact id has the same `{href}|{uid}` shape as an event id.
+use crate::mapping::decode_event_id as decode_id;
 use crate::vcard::{build_vcard, parse_vcard, parse_vcard_photo, rebuild_vcard};
 use crate::xml::{parse_multistatus, ResponseEntry};
 
@@ -497,16 +500,6 @@ fn resource_url(list_url: &Url, uid: &str) -> CaldavResult<Url> {
     list_url.join(&slug).map_err(Into::into)
 }
 
-/// Splits a contact id into `(Some(href), uid)` (composite ids
-/// minted by `get_contacts` and `create_contact`) or `(None, id)`
-/// for plain UIDs (pre-refetch, legacy callers).
-fn decode_id(contact_id: &str) -> (Option<&str>, &str) {
-    match contact_id.split_once('|') {
-        Some((href, uid)) if !href.is_empty() => (Some(href), uid),
-        _ => (None, contact_id),
-    }
-}
-
 /// Resolve the absolute URL of the vCard resource. Prefers the
 /// server-provided href encoded into the id by `get_contacts`;
 /// falls back to `{list}/{uid}.vcf` when only a bare UID is
@@ -518,19 +511,6 @@ fn resource_url_for_contact(list_url: &Url, contact_id: &str) -> CaldavResult<Ur
         return list_url.join(href).map_err(Into::into);
     }
     resource_url(list_url, uid)
-}
-
-fn urlencoding(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
 }
 
 fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
@@ -595,20 +575,6 @@ mod tests {
     fn extract_uid_tolerates_missing() {
         let body = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Test\r\nEND:VCARD\r\n";
         assert!(extract_vcard_uid(body).is_none());
-    }
-
-    #[test]
-    fn decode_id_splits_composite() {
-        let (href, uid) = decode_id("/addressbooks/alice/main/abc.vcf|abc@aperio");
-        assert_eq!(href, Some("/addressbooks/alice/main/abc.vcf"));
-        assert_eq!(uid, "abc@aperio");
-    }
-
-    #[test]
-    fn decode_id_falls_back_to_bare_uid() {
-        let (href, uid) = decode_id("abc@aperio");
-        assert!(href.is_none());
-        assert_eq!(uid, "abc@aperio");
     }
 
     #[test]

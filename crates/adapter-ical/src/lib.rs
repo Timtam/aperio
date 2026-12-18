@@ -176,16 +176,6 @@ impl IcalAdapter {
         self
     }
 
-    /// Smoke test the feed: fetches once, returns Ok with the
-    /// derived calendar name on success. Used by the account-creation
-    /// flow so the user knows before persisting whether the URL is
-    /// reachable. Doesn't poison the cache for the real adapter
-    /// because the test instance is dropped after the call.
-    pub async fn smoke_test(&self) -> IcalResult<String> {
-        let body = self.fetch_body().await?;
-        Ok(self.derive_calendar_name(&body))
-    }
-
     /// Fetch the feed, honouring HTTP caching. Returns the iCal text
     /// (whether freshly fetched or read from the in-memory cache
     /// after a 304 Not Modified).

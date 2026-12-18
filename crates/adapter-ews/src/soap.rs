@@ -18,6 +18,9 @@
 //! `mapping.rs` because the shape is operation-specific.
 
 use chrono::{DateTime, Utc};
+// Escapes the five reserved XML characters in a value substituted into an
+// envelope body (text or attribute).
+pub(crate) use quick_xml::escape::escape as escape_xml;
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::reader::Reader;
 
@@ -976,25 +979,6 @@ pub fn update_folder_displayname(
     </m:UpdateFolder>"#,
     );
     wrap(&body)
-}
-
-/// Cheap-and-correct XML attribute escape — the values we substitute
-/// into envelope bodies are server-supplied folder ids that already
-/// contain `=` and `/` from base64 encoding, so we only need to
-/// guard against the five reserved characters.
-pub(crate) fn escape_xml(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

@@ -42,12 +42,11 @@ pub use sync_snapshot::{SnapshotApplyReport, SnapshotDump};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use cal_core::{
-    Adapter, AdapterSource, AuthToken, Capability, Credentials, Error as CoreError, Result,
-};
+use cal_core::{Adapter, AuthToken, Capability, Credentials, Error as CoreError, Result};
 use rusqlite::Connection;
 
-/// Identifier used as `AdapterSource` for all rows owned by this adapter.
+/// The `source` column of every calendar, task list and address book this
+/// adapter owns.
 pub const SOURCE_ID: &str = "local";
 
 /// Shared SQLite connection handle.
@@ -75,7 +74,6 @@ pub struct LocalAdapter {
     /// waits the whole transaction out (visible as the first paint
     /// stalling behind the launch sync).
     read_pool: Option<Arc<dyn ReadConnProvider>>,
-    source: AdapterSource,
     capabilities: Vec<Capability>,
 }
 
@@ -85,7 +83,6 @@ impl LocalAdapter {
         Self {
             db,
             read_pool: None,
-            source: AdapterSource::new(SOURCE_ID),
             capabilities: vec![
                 Capability::Calendar,
                 Capability::Tasks,
@@ -98,11 +95,6 @@ impl LocalAdapter {
     pub fn with_read_pool(mut self, pool: Arc<dyn ReadConnProvider>) -> Self {
         self.read_pool = Some(pool);
         self
-    }
-
-    /// The source identifier used for every row this adapter owns.
-    pub fn source(&self) -> &AdapterSource {
-        &self.source
     }
 
     pub(crate) fn db(&self) -> &SharedConn {

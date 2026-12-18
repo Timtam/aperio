@@ -322,18 +322,14 @@ pub async fn refresh(
     http: &reqwest::Client,
 ) -> GoogleResult<TokenSet> {
     let now = Utc::now();
-    let body = serde_urlencoded::to_string(&[
-        ("grant_type", "refresh_token"),
-        ("refresh_token", refresh_token),
-        ("client_id", client_id),
-        ("client_secret", client_secret),
-    ])
-    .map_err(|e| GoogleError::Protocol(format!("encode refresh body: {e}")))?;
-
     let response = http
         .post(token_url)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+        ])
         .send()
         .await?;
     parse_token_response(response, now).await
@@ -486,20 +482,16 @@ pub async fn exchange_code(
     redirect_uri: &str,
 ) -> GoogleResult<TokenSet> {
     let now = Utc::now();
-    let body = serde_urlencoded::to_string(&[
-        ("grant_type", "authorization_code"),
-        ("code", code),
-        ("client_id", client_id),
-        ("client_secret", client_secret),
-        ("code_verifier", verifier),
-        ("redirect_uri", redirect_uri),
-    ])
-    .map_err(|e| GoogleError::Protocol(format!("encode token body: {e}")))?;
-
     let response = http
         .post(token_url)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("code_verifier", verifier),
+            ("redirect_uri", redirect_uri),
+        ])
         .send()
         .await?;
     parse_token_response(response, now).await
@@ -544,40 +536,6 @@ async fn parse_token_response(
         expires_at: requested_at + chrono::Duration::seconds((raw.expires_in - 30).max(0)),
         scope: raw.scope,
     })
-}
-
-// Tiny shim for the missing `serde_urlencoded` re-export — we use
-// reqwest's bundled copy via a local module so we don't pull in the
-// crate as a direct dep just for one call.
-mod serde_urlencoded {
-    pub fn to_string(pairs: &[(&str, &str)]) -> Result<String, std::fmt::Error> {
-        use std::fmt::Write;
-        let mut out = String::new();
-        for (i, (k, v)) in pairs.iter().enumerate() {
-            if i > 0 {
-                out.push('&');
-            }
-            write!(out, "{}={}", url_encode(k), url_encode(v))?;
-        }
-        Ok(out)
-    }
-
-    fn url_encode(s: &str) -> String {
-        // Form-url-encoding: same as percent-encoding but with space
-        // → `+`. Google's token endpoint is happy with either, but
-        // strict spec says `+`.
-        let mut out = String::with_capacity(s.len());
-        for b in s.bytes() {
-            match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                    out.push(b as char);
-                }
-                b' ' => out.push('+'),
-                _ => out.push_str(&format!("%{:02X}", b)),
-            }
-        }
-        out
-    }
 }
 
 #[cfg(test)]

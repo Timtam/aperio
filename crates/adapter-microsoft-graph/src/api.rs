@@ -777,7 +777,9 @@ pub async fn rename_calendar(
     Ok(())
 }
 
-fn urlencoding(s: &str) -> String {
+/// Percent-encode for a URL path segment or query value: the RFC 3986
+/// unreserved set passes through, everything else becomes `%HH`.
+pub(crate) fn urlencoding(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {

@@ -243,20 +243,20 @@ mod tests {
         prefs
             .set("signatures.list", r#"[{"id":"s1","name":"A","body":"x"}]"#)
             .unwrap();
-        prefs.set("snooze.options", "[5,10]").unwrap();
+        prefs.set("window.closeToTray", "true").unwrap();
         prefs.set(SETTINGS_BACKFILL_PREF, "1").unwrap();
         let writer = writer(&tmp, "dev-gen2");
 
         backfill_with(
             &writer,
             &shared,
-            &[(1, "signatures.list"), (2, "snooze.options")],
+            &[(1, "signatures.list"), (2, "window.closeToTray")],
             2,
         );
 
         assert_eq!(marker(&db).as_deref(), Some("2"));
         let text = flush_and_read(&tmp, writer).await;
-        assert!(text.contains("snooze.options"), "got: {text}");
+        assert!(text.contains("window.closeToTray"), "got: {text}");
         assert!(!text.contains("signatures.list"), "got: {text}");
     }
 

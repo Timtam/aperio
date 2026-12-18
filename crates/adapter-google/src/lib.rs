@@ -31,41 +31,12 @@ use cal_core::{
     DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask,
     Result as CoreResult, Task, TaskList, TasksFeature,
 };
-use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 pub use auth::{ClientRegistration, TokenSet};
 pub use error::{GoogleError, GoogleResult};
 
 use crate::api::ApiState;
-
-/// Persisted-in-the-DB part of a Google account's configuration. The
-/// access + refresh tokens live in the keychain via the `secrets`
-/// module — `client_id` and `client_secret` sit here in the DB.
-///
-/// "Why is the client_secret in the DB and not the keychain?"
-/// Google's own Desktop-app OAuth documentation concedes that the
-/// client secret in this flow "is not treated as a secret" —
-/// installed apps are expected to embed it in the source code. We
-/// adopt the same view: it's an identifier of the user's own
-/// Google Cloud project, not a credential that would let an
-/// attacker who reads it impersonate the user. Putting it next to
-/// the client_id keeps the data layout coherent.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GoogleAccountConfig {
-    /// OAuth 2.0 client id from the user's Google Cloud Console
-    /// (Desktop app type). Treated as public information.
-    pub client_id: String,
-    /// The matching client_secret from the same Cloud Console
-    /// entry. See the type-level doc for the "not really a secret"
-    /// discussion.
-    pub client_secret: String,
-    /// User-visible email / display name the consent screen showed.
-    /// Optional — populated after the first authentication and
-    /// helpful when the user has multiple Google accounts.
-    #[serde(default)]
-    pub account_label: Option<String>,
-}
 
 #[derive(Debug)]
 pub struct GoogleAdapter {
@@ -120,16 +91,6 @@ impl GoogleAdapter {
             contacts_cache: Mutex::new(HashMap::new()),
             listing_ttl: chrono::Duration::minutes(5),
         }
-    }
-
-    /// Override the listing-cache freshness window. Production
-    /// callers stick with the 5-minute default; tests pin it to
-    /// zero to keep the network-fetch path reachable.
-    #[doc(hidden)]
-    pub fn with_listing_ttl(mut self, ttl: Duration) -> Self {
-        self.listing_ttl =
-            chrono::Duration::from_std(ttl).unwrap_or_else(|_| chrono::Duration::zero());
-        self
     }
 
     /// Run the interactive OAuth dance: localhost listener, browser
@@ -188,13 +149,6 @@ impl GoogleAdapter {
             redirect_uri,
         )
         .await
-    }
-
-    /// Expose the current in-memory tokens. Used after a refresh so
-    /// the wrapping code (Tauri command, account-creation flow) can
-    /// persist the updated access / refresh token back to keychain.
-    pub async fn current_tokens(&self) -> TokenSet {
-        self.state.tokens.lock().await.clone()
     }
 
     async fn cached_calendars(&self) -> Option<Vec<Calendar>> {

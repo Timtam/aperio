@@ -50,9 +50,10 @@
 //!   the server identity out-of-band" warning instead of a
 //!   generic auth failure.
 //!
-//! The [`InMemoryHostKeyVerifier`] is the test fixture; the
-//! production `UserPrefsHostKeyVerifier` lives in `host-core`
-//! against the `user_prefs.sync.adapter.sftp.knownHosts.*` keys.
+//! The adapter consults an [`InMemoryHostKeyVerifier`]. The plugin seeds it
+//! with the one fingerprint the host pinned (the host keeps the pins, in
+//! `host_core::sftp_host_keys`, and asks the plugin's probe export for a
+//! server's fingerprint before pinning it), so a plugin never pins on its own.
 //!
 //! ## Auth
 //!
@@ -82,7 +83,6 @@ use russh::client::{self, Handle};
 use russh::keys::ssh_key::{Algorithm, HashAlg, PublicKey};
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::OpenFlags;
-use serde::{Deserialize, Serialize};
 use sync_core::{
     DeviceCursor, LogFile, LogFileName, MetaJson, Snapshot, SyncAdapter, SyncError, SyncResult,
 };
@@ -129,50 +129,11 @@ pub enum HostKeyDecision {
     Mismatch { stored: String, presented: String },
 }
 
-/// Snapshot the UI uses to decide between the "first use" and
-/// "fingerprint changed" trust dialogs. Built by
-/// [`SftpSyncAdapter::preview_host_key`] — see that method for the
-/// usage flow.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct HostKeyPreview {
-    /// `"host:port"` form, e.g. `"nas.example.com:22"`. Echoes
-    /// back to the UI so the dialog can show it verbatim without
-    /// re-deriving from the config.
-    pub host_port: String,
-    /// The SHA256 fingerprint the server presented right now.
-    pub fingerprint: String,
-    /// What this fingerprint means relative to whatever the
-    /// verifier already has stored.
-    pub status: HostKeyPreviewStatus,
-}
-
-/// Result of comparing the freshly-observed fingerprint against
-/// whatever the verifier has pinned for this `host:port`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum HostKeyPreviewStatus {
-    /// No entry on file — the user is about to TOFU-pin this
-    /// server for the first time.
-    New,
-    /// Matches the stored fingerprint exactly; the UI can skip the
-    /// confirmation dialog and proceed straight to configure.
-    Unchanged,
-    /// A different fingerprint is on file. The UI MUST show the
-    /// stored + presented values side-by-side and force an
-    /// explicit user gesture before pinning the new key.
-    Changed {
-        /// The fingerprint that was previously pinned.
-        stored: String,
-    },
-}
-
 /// Decides whether to accept a server's host key.
 ///
 /// Implementors are called from inside the SSH handshake, so
-/// they MUST be cheap + non-blocking. The default
-/// [`InMemoryHostKeyVerifier`] is fine for tests; the production
-/// `UserPrefsHostKeyVerifier` reads + writes `user_prefs` from
-/// `src-tauri`.
+/// they MUST be cheap + non-blocking. [`InMemoryHostKeyVerifier`] is the
+/// one there is: the plugin seeds it with the host's pin.
 ///
 /// `host_port` is the `"host:port"` string used as the lookup
 /// key; the verifier doesn't need to parse it. `fingerprint` is
@@ -183,25 +144,9 @@ pub trait HostKeyVerifier: Send + Sync + std::fmt::Debug {
     /// what to do with the presented one. Pure read; never
     /// mutates the verifier's persisted state.
     fn verify(&self, host_port: &str, fingerprint: &str) -> HostKeyDecision;
-    /// Borrow the stored fingerprint for `host_port` without
-    /// changing it. Used by the preview path so the UI can show
-    /// the user both the stored and the presented key side-by-
-    /// side on a mismatch — and so it can tell "first use" apart
-    /// from "key changed".
-    fn peek(&self, host_port: &str) -> Option<String>;
-    /// Commit a TOFU acceptance — called by the command layer
-    /// AFTER the user has confirmed the fingerprint in the UI,
-    /// or by the adapter itself after a silent-TOFU connect for
-    /// callers that don't need the confirmation step.
+    /// Commit a TOFU acceptance — called by the adapter after a
+    /// first-use connect authenticated.
     fn record(&self, host_port: &str, fingerprint: &str);
-    /// Drop the stored fingerprint for `host_port`. No-op when
-    /// nothing is pinned. Used by the SyncPanel's "Pin
-    /// vergessen" gesture — a user who knows their server's key
-    /// rotated can clear the old pin proactively instead of
-    /// waiting for the next connect to trip the mismatch
-    /// detector. The next connect to this host_port will go
-    /// through the first-use trust dialog again.
-    fn forget(&self, host_port: &str);
 }
 
 /// In-memory implementation for tests. Stores known hosts in a
@@ -240,26 +185,11 @@ impl HostKeyVerifier for InMemoryHostKeyVerifier {
         }
     }
 
-    fn peek(&self, host_port: &str) -> Option<String> {
-        self.known
-            .lock()
-            .expect("known-hosts mutex poison")
-            .get(host_port)
-            .cloned()
-    }
-
     fn record(&self, host_port: &str, fingerprint: &str) {
         self.known
             .lock()
             .expect("known-hosts mutex poison")
             .insert(host_port.to_string(), fingerprint.to_string());
-    }
-
-    fn forget(&self, host_port: &str) {
-        self.known
-            .lock()
-            .expect("known-hosts mutex poison")
-            .remove(host_port);
     }
 }
 
@@ -276,9 +206,9 @@ pub struct SftpSyncAdapter {
     user: String,
     auth: SftpAuth,
     base_path: PathBuf,
-    /// Verifier consulted on every handshake. The default is an
-    /// in-memory store; production wires a `UserPrefsHostKeyVerifier`
-    /// so the TOFU pinning survives restarts.
+    /// Verifier consulted on every handshake. The plugin seeds an
+    /// in-memory one with the host's pin; the host keeps the pins
+    /// across restarts.
     host_key_verifier: Arc<dyn HostKeyVerifier>,
     /// The live SSH + SFTP session reused across trait calls,
     /// shared across clones. `None` until the first operation
@@ -351,34 +281,6 @@ impl SftpSyncAdapter {
         }
     }
 
-    /// Convenience constructor for password auth with the
-    /// in-memory verifier — used by tests and downstream code
-    /// that doesn't need persistent host-key pinning.
-    pub fn new_password(
-        host: impl Into<String>,
-        port: u16,
-        user: impl Into<String>,
-        password: impl Into<String>,
-        base_path: impl Into<PathBuf>,
-    ) -> Self {
-        Self::new(
-            host,
-            port,
-            user,
-            SftpAuth::Password {
-                password: password.into(),
-            },
-            base_path,
-            Arc::new(InMemoryHostKeyVerifier::new()),
-        )
-    }
-
-    /// Borrow the configured base path. Used by Settings for the
-    /// "current adapter: sftp://…" display.
-    pub fn base_path(&self) -> &std::path::Path {
-        &self.base_path
-    }
-
     /// Open a fresh SSH connection just long enough to capture
     /// the server's SHA-256 host-key fingerprint, then drop the
     /// connection without authenticating. Used by the UI to
@@ -406,37 +308,6 @@ impl SftpSyncAdapter {
                 SyncError::network("didn't observe a host key before connection closed")
             })?;
         Ok(fp)
-    }
-
-    /// Compute a [`HostKeyPreview`] for the configured server:
-    /// probe the fingerprint + compare against what the
-    /// `HostKeyVerifier` currently has stored. The UI calls this
-    /// to decide between the "first use" and "mismatch" trust
-    /// dialogs.
-    pub async fn preview_host_key(&self) -> SyncResult<HostKeyPreview> {
-        let presented = self.probe_host_key_fingerprint().await?;
-        let host_port = format!("{}:{}", self.host, self.port);
-        let stored = self.host_key_verifier.peek(&host_port);
-        let status = match stored.as_deref() {
-            None => HostKeyPreviewStatus::New,
-            Some(s) if s == presented => HostKeyPreviewStatus::Unchanged,
-            Some(s) => HostKeyPreviewStatus::Changed {
-                stored: s.to_string(),
-            },
-        };
-        Ok(HostKeyPreview {
-            host_port,
-            fingerprint: presented,
-            status,
-        })
-    }
-
-    /// Borrow the host-key verifier so the command layer can
-    /// call `record()` after the user confirms a fingerprint in
-    /// the trust dialog. The orchestrator never calls record on
-    /// its own; pinning is an explicit user gesture.
-    pub fn host_key_verifier(&self) -> &Arc<dyn HostKeyVerifier> {
-        &self.host_key_verifier
     }
 
     /// Concatenate the base path with a relative segment using
@@ -1458,10 +1329,23 @@ mod tests {
         );
     }
 
+    /// An adapter on `base`, for the path helpers: nothing here connects.
+    fn adapter_at(base: &str) -> SftpSyncAdapter {
+        SftpSyncAdapter::new(
+            "h",
+            22,
+            "u",
+            SftpAuth::Password {
+                password: "p".into(),
+            },
+            PathBuf::from(base),
+            Arc::new(InMemoryHostKeyVerifier::new()),
+        )
+    }
+
     #[test]
     fn remote_path_joins_relative_segments() {
-        let a =
-            SftpSyncAdapter::new_password("h", 22, "u", "p", PathBuf::from("/home/alice/aperio"));
+        let a = adapter_at("/home/alice/aperio");
         assert_eq!(a.remote_path("meta.json"), "/home/alice/aperio/meta.json",);
         assert_eq!(
             a.remote_path("log/2026-05-01T08-00-00Z_dev-a.jsonl"),
@@ -1471,8 +1355,7 @@ mod tests {
 
     #[test]
     fn remote_path_trims_redundant_slashes() {
-        let a =
-            SftpSyncAdapter::new_password("h", 22, "u", "p", PathBuf::from("/home/alice/aperio/"));
+        let a = adapter_at("/home/alice/aperio/");
         assert_eq!(a.remote_path("/meta.json"), "/home/alice/aperio/meta.json",);
         // Empty relative returns the base.
         assert_eq!(a.remote_path(""), "/home/alice/aperio");
@@ -1482,13 +1365,7 @@ mod tests {
     fn remote_path_normalises_windows_backslashes_in_base() {
         // On Windows the PathBuf may carry backslashes; SFTP
         // demands forward slashes server-side.
-        let a = SftpSyncAdapter::new_password(
-            "h",
-            22,
-            "u",
-            "p",
-            PathBuf::from("\\home\\alice\\aperio"),
-        );
+        let a = adapter_at("\\home\\alice\\aperio");
         assert_eq!(a.remote_path("meta.json"), "/home/alice/aperio/meta.json");
     }
 
@@ -1535,26 +1412,6 @@ mod tests {
         );
         v.record("nas:22", "SHA256:abc");
         assert_eq!(v.verify("nas:22", "SHA256:abc"), HostKeyDecision::Accept,);
-    }
-
-    #[test]
-    fn in_memory_verifier_forget_drops_pin() {
-        let v = InMemoryHostKeyVerifier::with_known("nas:22", "SHA256:abc");
-        v.forget("nas:22");
-        // After forget, verify returns AcceptAndRemember again —
-        // the host is treated as new on next contact.
-        assert_eq!(
-            v.verify("nas:22", "SHA256:zzz"),
-            HostKeyDecision::AcceptAndRemember,
-        );
-    }
-
-    #[test]
-    fn in_memory_verifier_forget_unknown_is_noop() {
-        let v = InMemoryHostKeyVerifier::new();
-        // Doesn't panic when nothing is pinned.
-        v.forget("nas:22");
-        assert_eq!(v.peek("nas:22"), None);
     }
 
     #[test]

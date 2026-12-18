@@ -39,18 +39,16 @@ cli = ["uniffi/cli"]
 # tzdata bundled with jiff-tzdb), which this library links already through
 # host-core.
 cal-core = { workspace = true, features = ["collation", "zones"] }
-# The on-device local store: the migrated SQLite schema (aperio-db) + the
-# shared local calendar/task adapter (adapter-local) the desktop uses,
-# so the mobile app reads and writes through the same engine, not a
-# re-implementation. `rusqlite` (bundled) opens the sandbox database file.
-aperio-db.workspace = true
+# The shared local calendar/task adapter (adapter-local) the desktop uses, so
+# the mobile app reads and writes through the same engine, not a
+# re-implementation. The database itself (aperio-db, rusqlite bundled) comes
+# through host-core.
 adapter-local.workspace = true
 # The device-local calendar + reminders adapter (iOS EventKit / Android
 # CalendarProvider). Host-internal — the cal-ffi host builds it over the native
 # `DeviceEventStoreBridge` and inserts it into the registry directly (it can't be
 # a dlopen plugin; it needs the injected native seam). Mobile-only by living here.
 adapter-device-calendar.workspace = true
-rusqlite.workspace = true
 # The shared, Tauri-free host (DbHandle + AccountsRepo + AdapterRegistry) and
 # the static plugin registry. `host-plugins` links the bundled adapter `-plugin`
 # rlibs into this cdylib/staticlib — the on-device static embedding (no dlopen,

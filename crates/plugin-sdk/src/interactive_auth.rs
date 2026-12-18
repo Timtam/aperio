@@ -108,9 +108,46 @@ where
     })
 }
 
+/// The OAuth CSRF check every OAuth plugin runs before its token exchange:
+/// the state that came back on the redirect must equal the one issued at
+/// authorize.
+///
+/// Fails CLOSED — an absent or empty value on either side is a rejection, not a
+/// skip. This guards token minting and account creation, which is precisely
+/// where a permissive check would be worth attacking.
+pub fn verify_oauth_state(issued: Option<&str>, returned: Option<&str>) -> Result<(), String> {
+    let issued = issued.unwrap_or_default().trim();
+    let returned = returned.unwrap_or_default().trim();
+    if issued.is_empty() || returned.is_empty() || issued != returned {
+        return Err("OAuth state mismatch (possible CSRF) — aborting".to_string());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a matching, non-blank pair passes; a missing, blank or different
+    /// state on either side fails.
+    #[test]
+    fn oauth_state_check_fails_closed() {
+        assert!(verify_oauth_state(Some("s-1"), Some("s-1")).is_ok());
+        assert!(verify_oauth_state(Some(" s-1 "), Some("s-1")).is_ok());
+        for (issued, returned) in [
+            (Some("s-1"), Some("s-2")),
+            (Some("s-1"), None),
+            (None, Some("s-1")),
+            (None, None),
+            (Some(""), Some("")),
+            (Some("  "), Some("  ")),
+        ] {
+            assert!(
+                verify_oauth_state(issued, returned).is_err(),
+                "{issued:?} / {returned:?} must fail"
+            );
+        }
+    }
 
     /// Round-trip via the typed-closure shim: bytes in, bytes
     /// out, status OK.

@@ -52,7 +52,9 @@ Der Scheduler und die Commands sind plattform- und runtime-gebunden; die Engine 
 
 ## 3. Die Trait-Nahtstellen
 
-Fünf Traits kapseln die plattformspezifischen Abhängigkeiten. Desktop und Mobile liefern je eine Implementierung. (Genaue Methodenlisten ergeben sich aus dem Scoping; unten die Kategorien + Schlüsselmethoden.)
+Zwei Traits kapseln die plattformspezifischen Abhängigkeiten: `SyncStore` und `SecretStore`. Desktop und Mobile liefern je eine Implementierung. (Genaue Methodenlisten ergeben sich aus dem Scoping; unten die Kategorien + Schlüsselmethoden.)
+
+Geplant waren fünf. Drei davon hat die Engine nie gebraucht: Arbeitsdateien (`SyncBlobStore`), Uhr (`Clock`) und Status-Callbacks (`SyncProgressReporter`). Die Engine schreibt ihre Arbeitsdateien selbst, nimmt die Zeit von `Utc::now()` und meldet ihren Stand über den Rundenbericht. Die Aufräumrunde 2026-12 (Paket G) hat die drei leeren Traits entfernt. §5 beschreibt den damaligen Plan mit allen fünf.
 
 ### 3.1 `SyncStore` — Datenbank + lokaler Datenspeicher
 
@@ -73,46 +75,23 @@ Die größte Nahtstelle. Kapselt sowohl die sync-eigenen Tabellen als auch den l
 **Desktop-Impl:** dünner Wrapper um `SharedConn` + `LocalAdapter` + die bestehenden Repos.
 **Mobile-Impl:** eigenes `rusqlite` (gleiches Schema) im App-Sandbox.
 
-### 3.2 `SyncBlobStore` — Arbeitsdateien
-
-Die lokalen Sync-Arbeitsdateien (Pending-Logs unter `sync/log/pending/`, Sound-Assets unter `assets/sounds/`).
-
-- `write(path, bytes)`, `read(path)`, `list(prefix) -> [(path, size)]`, `delete(path)`, `rename(from, to)`.
-
-**Desktop:** `tokio::fs` über `resolve_data_dir()`.
-**Mobile:** App-Sandbox-Pfade (Android `filesDir`, iOS Application Support).
-**Hinweis:** Logs/Snapshots/`meta.json` auf der *Gegenstelle* gehören dem Sync-Adapter, nicht diesem Trait.
-
-### 3.3 `SecretStore` — Keychain
+### 3.2 `SecretStore` — Keychain
 
 - `store(account, slot, value)`, `retrieve(account, slot)`, `delete(account, slot)`, `delete_all(account)`.
 - Die **Allowlist** (`secrets.rs`: nur `password`, `refresh_token`, `api_token` dürfen über Sync-Events reisen; `access_token` und `sync_encryption_key` nie) bleibt in dieser Schicht erhalten.
 
 **Desktop:** `keyring`. **Mobile:** iOS-Keychain / Android-Keystore (über die UniFFI-Grenze nativ).
 
-### 3.4 `Clock`
-
-- `now() -> DateTime<Utc>`. Injizierbar wegen der Zeitstempel-Invarianten (siehe §4) und für Testbarkeit (Zeit einfrieren).
-
-### 3.5 `SyncProgressReporter` — Status-/Fortschritts-Callbacks
-
-Ersetzt die direkten `app.emit(...)`-Aufrufe.
-
-- `on_status_changed(status, report?)`, `on_conflicts_detected(count)`, `on_sync_log_updated()`.
-
-**Desktop:** `TauriReporter` → `app.emit("sync-status" | "sync-conflicts-changed" | "sync-log-changed")`.
-**Mobile:** FFI-Callback an die JS-/RN-Schicht.
-
 ---
 
 ## 4. Zu wahrende Invarianten
 
-1. **Session-Datei-Zeitstempel = `boot_at`** des Orchestrators (verhindert eine Windows-`FILE_SHARE_DELETE`-Race bei leeren Stub-Dateien). Über `Clock` konsistent halten.
+1. **Session-Datei-Zeitstempel = `boot_at`** des Orchestrators (verhindert eine Windows-`FILE_SHARE_DELETE`-Race bei leeren Stub-Dateien).
 2. **Sekunden-Granularität** bei der Stale-Stub-Erkennung (`orchestrator.rs`) — Nanosekunden werden abgeschnitten.
 3. **Idempotenz** ausschließlich über `sync_applied_events` (kein Re-Apply bei Überlappung/Re-Fetch).
 4. **Feldweise Konfliktauflösung:** ein Feld kollidiert nur, wenn `local_updated_at > envelope.timestamp`; sonst Auto-Merge (remote gewinnt). Kollisionen landen in `sync_conflicts`.
 5. **E2E-Schicht sitzt ÜBER den Adaptern** (`EncryptingAdapter`): die Engine sieht nie Klartext-Secrets, wenn E2E an ist.
-6. **Keychain-Allowlist** (siehe §3.3) bleibt unverändert.
+6. **Keychain-Allowlist** (siehe §3.2) bleibt unverändert.
 
 ---
 
@@ -146,7 +125,7 @@ So bleibt die riskante, Desktop-berührende Umstrukturierung sauber isoliert und
 ## 7. Test- & Sicherheitsstrategie
 
 - **Sicherheitsnetz:** die bestehenden Desktop-Sync-Tests (Applier-Merge, Orchestrator-Runde, Compactor, Snapshot, E2E). Erfolgskriterium = **kein Verhaltensunterschied**.
-- **Trait-Conformance-Tests (optional, empfohlen):** ein Testset gegen die `SyncStore`/`SyncBlobStore`-Traits, das jede Implementierung erfüllen muss — jetzt die Desktop-Impl, später die Mobile-Impl. Fängt Drift früh.
+- **Trait-Conformance-Tests (optional, empfohlen):** ein Testset gegen die `SyncStore`/`SecretStore`-Traits, das jede Implementierung erfüllen muss — jetzt die Desktop-Impl, später die Mobile-Impl. Fängt Drift früh.
 - Pro Migrationsschritt ein eigener Commit; jeder Commit hält die Suite grün.
 
 ---

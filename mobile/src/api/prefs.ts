@@ -1,7 +1,7 @@
 // User-preferences api-client — the generic synced key/value store, the mobile
 // twin of the desktop user_pref commands. Values are opaque strings; structured
 // prefs are JSON-serialised by the caller (the JSON helpers below). A write to a
-// §19.2.1-whitelisted key (locale, view.weekStart, appearance.*, sound.*,
+// §19.2.1-whitelisted key (locale, view.weekStart, sound.*,
 // reminders.defaults.*, calendar.<id>.defaultReminders, …) is appended to the
 // sync log Rust-side, so it propagates to the user's other devices; local-only
 // keys (sidebar state, etc.) stay on-device. The settings panels build on this.

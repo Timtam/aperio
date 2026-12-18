@@ -36,28 +36,10 @@ use cal_core::{
     MemberRight, NewTask, Result as CoreResult, Section, Task, TaskList, TaskListShare, TaskUser,
     TasksFeature,
 };
-use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 pub use api::VikunjaClient;
 pub use error::{VikunjaError, VikunjaResult};
-
-/// Persisted, non-secret half of a Vikunja account's configuration.
-/// The API token itself lives in the platform keychain
-/// (`SecretSlot::ApiToken`); only the server URL travels through the
-/// `accounts` table.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VikunjaAccountConfig {
-    /// Server root URL, e.g. `https://try.vikunja.io`. The client
-    /// canonicalises this — the user can paste with or without
-    /// trailing slash, and `/api/v1` is accepted as a no-op suffix.
-    pub server_url: String,
-    /// Optional human-readable label captured at create time (e.g.
-    /// the username displayed in Vikunja). Used only to enrich the
-    /// account row's display; not consulted at request time.
-    #[serde(default)]
-    pub account_label: Option<String>,
-}
 
 #[derive(Debug)]
 pub struct VikunjaAdapter {
@@ -89,20 +71,6 @@ impl VikunjaAdapter {
         })
     }
 
-    #[doc(hidden)]
-    pub fn with_listing_ttl(mut self, ttl: Duration) -> Self {
-        self.listing_ttl =
-            chrono::Duration::from_std(ttl).unwrap_or_else(|_| chrono::Duration::zero());
-        self
-    }
-
-    /// Returns the canonicalised server root the client is talking
-    /// to. Useful for the connect-account flow when it wants to log
-    /// the actual URL the adapter ended up with.
-    pub fn server_root(&self) -> &str {
-        self.client.server_root()
-    }
-
     async fn cached_task_lists(&self) -> Option<Vec<TaskList>> {
         let guard = self.task_lists_cache.lock().await;
         let (items, ts) = guard.as_ref()?;
@@ -112,26 +80,6 @@ impl VikunjaAdapter {
         } else {
             None
         }
-    }
-
-    /// One-shot reachability + auth probe. Hits `GET /projects` with
-    /// `per_page=1` — anything 2xx means the token is accepted and
-    /// the server responded. Surfaces the same `cal_core::Error`
-    /// taxonomy the rest of the adapter uses so the command layer
-    /// can format the message uniformly.
-    pub async fn smoke_test(&self) -> CoreResult<()> {
-        // Going through the same client path means we exercise the
-        // exact request shape the listing call uses — different
-        // path from the live one (just 1 row instead of 50), but
-        // the headers, base URL, and auth go through the same
-        // codepath. Decoding fails on non-JSON (proxy login page,
-        // …) which is also useful info.
-        let _: serde_json::Value = self
-            .client
-            .get_json("/projects?page=1&per_page=1")
-            .await
-            .map_err(to_core_error)?;
-        Ok(())
     }
 }
 

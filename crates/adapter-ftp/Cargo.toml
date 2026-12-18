@@ -10,7 +10,6 @@ description = "Aperio sync adapter targeting FTP over TLS (FTPS), implicit + exp
 
 [dependencies]
 async-trait.workspace = true
-serde.workspace = true
 sync-core.workspace = true
 # `rt-multi-thread` is required for tokio::task::spawn_blocking,
 # which is how we adapt suppaftp's sync API into our async

@@ -12,7 +12,7 @@
 //! a different component name on the filter side and a different
 //! ID/etag tracking concern (completed_at vs start_utc).
 
-use cal_core::{rrule_until_instant, AttendeeStatus, DateRange, Event, EventRecurrence, NewEvent};
+use cal_core::{rrule_until_instant, AttendeeStatus, DateRange, Event, NewEvent};
 use chrono::{DateTime, Datelike, Utc};
 use reqwest::{
     header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH},
@@ -1995,9 +1995,6 @@ async fn delete_resource(
     Ok(())
 }
 
-#[allow(dead_code)]
-fn _touch_recurrence(_: &EventRecurrence) {}
-
 /// RSVP to a meeting by surgically updating the connected user's
 /// `ATTENDEE;PARTSTAT` in the stored `.ics` and PUTting it back. On an
 /// RFC 6638 auto-scheduling server (iCloud) the PUT triggers the iTIP
@@ -2322,10 +2319,10 @@ fn is_plain_slug(uid: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'@'))
 }
 
-/// Tiny percent-encoder for slug characters. We avoid pulling in
-/// `percent-encoding` for one call site — only `@`, `:` and a few
-/// other ASCII punctuation marks are at risk in practical UIDs.
-fn urlencoding(s: &str) -> String {
+/// Tiny percent-encoder for a resource slug, shared by the event, task and
+/// contact writers. We avoid pulling in `percent-encoding` for it — only `@`,
+/// `:` and a few other ASCII punctuation marks are at risk in practical UIDs.
+pub(crate) fn urlencoding(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
@@ -2401,6 +2398,7 @@ mod tests {
     // Only the tests still call the preservation-free renderer directly.
     use crate::config::{AuthKind, CaldavAccountConfig};
     use crate::mapping::event_to_ical;
+    use cal_core::EventRecurrence;
     use chrono::{Local, TimeZone};
     use mockito::Server;
 
@@ -3964,10 +3962,11 @@ DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let mut server = Server::new_async().await;
         let (seen, _get, put) = serve_series(&mut server, SERIES_BODY, "\"server-etag\"", 1).await;
         let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-        let mut events = crate::mapping::parse_calendar_data_with_href(
+        let mut events = crate::mapping::parse_calendar_data_as(
             SERIES_BODY,
             cal_url.as_str(),
             Some("/calendars/alice/work/series.ics"),
+            &Default::default(),
         )
         .unwrap();
         let mut master = events.remove(0);
@@ -4003,10 +4002,11 @@ DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             let (seen, _get, put) =
                 serve_series(&mut server, SERIES_BODY, "\"server-etag\"", 1).await;
             let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-            let mut events = crate::mapping::parse_calendar_data_with_href(
+            let mut events = crate::mapping::parse_calendar_data_as(
                 SERIES_BODY,
                 cal_url.as_str(),
                 Some("/calendars/alice/work/series.ics"),
+                &Default::default(),
             )
             .unwrap();
             let mut master = events.remove(0);
@@ -4321,10 +4321,11 @@ TRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCAL
             let (seen, _get, put) =
                 serve_series(&mut server, IPHONE_DAMAGED, "\"server-etag\"", 1).await;
             let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-            let mut edit = crate::mapping::parse_calendar_data_with_href(
+            let mut edit = crate::mapping::parse_calendar_data_as(
                 IPHONE_DAMAGED,
                 cal_url.as_str(),
                 Some("/calendars/alice/work/series.ics"),
+                &Default::default(),
             )
             .unwrap()
             .remove(0);
@@ -5902,10 +5903,11 @@ SUMMARY:Later\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let mut server = Server::new_async().await;
         let (seen, _get, put) = serve_series(&mut server, body, "\"server-etag\"", 1).await;
         let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-        let mut master = crate::mapping::parse_calendar_data_with_href(
+        let mut master = crate::mapping::parse_calendar_data_as(
             body,
             cal_url.as_str(),
             Some("/calendars/alice/work/series.ics"),
+            &Default::default(),
         )
         .unwrap()
         .remove(0);
@@ -5967,10 +5969,11 @@ END:VCALENDAR\r\n";
 
     /// The master of `body`, as the caller holds it before a save.
     fn series_master(body: &str, cal_url: &Url) -> Event {
-        let mut master = crate::mapping::parse_calendar_data_with_href(
+        let mut master = crate::mapping::parse_calendar_data_as(
             body,
             cal_url.as_str(),
             Some("/calendars/alice/work/series.ics"),
+            &Default::default(),
         )
         .unwrap()
         .remove(0);
@@ -6025,10 +6028,11 @@ END:VCALENDAR\r\n";
 
     /// The RECURRENCE-IDs a read of `sent` gives, in document order.
     fn slots_read(sent: &str) -> Vec<String> {
-        crate::mapping::parse_calendar_data_with_href(
+        crate::mapping::parse_calendar_data_as(
             sent,
             "https://example.com/cal/",
             Some("/calendars/alice/work/series.ics"),
+            &Default::default(),
         )
         .unwrap()
         .iter()

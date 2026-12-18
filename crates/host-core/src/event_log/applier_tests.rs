@@ -336,7 +336,7 @@ fn settings_updated_writes_user_prefs() {
     let env = fixture_envelope(
         other.clone(),
         SyncEvent::SettingsUpdated(SettingsPayload {
-            key: "appearance.darkMode".into(),
+            key: "view.startOnToday".into(),
             value: serde_json::json!(true),
         }),
         1000,
@@ -344,7 +344,7 @@ fn settings_updated_writes_user_prefs() {
     let env_delete = fixture_envelope(
         other,
         SyncEvent::SettingsUpdated(SettingsPayload {
-            key: "appearance.colorScheme".into(),
+            key: "view.weekNumbers".into(),
             value: serde_json::Value::Null,
         }),
         2000,
@@ -353,7 +353,7 @@ fn settings_updated_writes_user_prefs() {
     {
         let shared = db.clone();
         let repo = UserPrefsRepo::new(&shared);
-        repo.set("appearance.colorScheme", "blue").unwrap();
+        repo.set("view.weekNumbers", "true").unwrap();
     }
 
     let report = applier.apply_envelopes(vec![env, env_delete]).unwrap();
@@ -361,10 +361,10 @@ fn settings_updated_writes_user_prefs() {
     let shared = db.clone();
     let repo = UserPrefsRepo::new(&shared);
     // The set event arrived as a bool — encoded as "true".
-    let dark = repo.get("appearance.darkMode").unwrap();
-    assert_eq!(dark.as_deref(), Some("true"));
+    let start_on_today = repo.get("view.startOnToday").unwrap();
+    assert_eq!(start_on_today.as_deref(), Some("true"));
     // The delete event wiped the seeded row.
-    assert!(repo.get("appearance.colorScheme").unwrap().is_none());
+    assert!(repo.get("view.weekNumbers").unwrap().is_none());
     // …and the report NAMES both keys. The frontend holds these settings in
     // memory and would otherwise show the old value until the next launch;
     // a count could not tell it what to re-read. A delete counts too — the
@@ -372,8 +372,8 @@ fn settings_updated_writes_user_prefs() {
     assert_eq!(
         report.settings_keys,
         vec![
-            "appearance.darkMode".to_string(),
-            "appearance.colorScheme".to_string(),
+            "view.startOnToday".to_string(),
+            "view.weekNumbers".to_string(),
         ],
     );
 }
@@ -475,7 +475,7 @@ fn a_round_without_day_markers_stays_quiet() {
         .apply_envelopes(vec![fixture_envelope(
             other,
             SyncEvent::SettingsUpdated(SettingsPayload {
-                key: "appearance.darkMode".into(),
+                key: "view.startOnToday".into(),
                 value: serde_json::json!(true),
             }),
             1000,
@@ -565,7 +565,7 @@ fn apply_section_created_then_deleted() {
 // Phase Sh — field-level merge + conflict detection.
 // -----------------------------------------------------------------
 
-use crate::conflicts::{ConflictsRepo, ResolutionChoice};
+use crate::conflicts::ConflictsRepo;
 
 fn seed_event(adapter: &Arc<LocalAdapter>, id: &str) {
     let cal = fixture_calendar("cal-merge");
@@ -932,13 +932,6 @@ fn merge_sequential_updates_from_same_device_last_write_wins() {
     assert_eq!(repo.unresolved_count().unwrap(), 0);
 }
 
-// Re-export `ResolutionChoice` so the warning compiler check
-// doesn't fire on the new conflicts use.
-#[allow(dead_code)]
-fn _exercise_resolution_choice() {
-    let _ = ResolutionChoice::KeepLocal;
-}
-
 /// AccountCreated from another device should land as an
 /// upsert in the local `accounts` table; AccountUpdated
 /// on the same id mutates the row; AccountDeleted drops it.
@@ -1117,11 +1110,11 @@ fn a_group_travels_between_devices_and_a_dissolve_sticks() {
 // ---- The row's clock (DESIGN-sync-snapshot-coverage.md, review round 1 of
 // #130; Toni, 2026-10-30: fix it in this PR) -----------------------------
 
-fn set_dark_mode(device: &DeviceId, value: bool, at: i64) -> EventEnvelope {
+fn set_start_on_today(device: &DeviceId, value: bool, at: i64) -> EventEnvelope {
     fixture_envelope(
         device.clone(),
         SyncEvent::SettingsUpdated(SettingsPayload {
-            key: "appearance.darkMode".into(),
+            key: "view.startOnToday".into(),
             value: serde_json::json!(value),
         }),
         at,
@@ -1177,9 +1170,9 @@ fn an_older_setting_arriving_late_does_not_overwrite_a_newer_one() {
     let other = DeviceId::from_string("dev-other".into());
     let applier = make_applier(&db, &adapter, DeviceId::from_string("dev-me".into()));
     applier
-        .apply_envelopes(vec![set_dark_mode(&other, true, 2000)])
+        .apply_envelopes(vec![set_start_on_today(&other, true, 2000)])
         .unwrap();
-    let older = set_dark_mode(&other, false, 1000);
+    let older = set_start_on_today(&other, false, 1000);
     let older_id = older.id.clone();
     let report = applier.apply_envelopes(vec![older]).unwrap();
     assert_eq!(report.skipped_older, 1);
@@ -1187,7 +1180,7 @@ fn an_older_setting_arriving_late_does_not_overwrite_a_newer_one() {
     let shared = db.clone();
     assert_eq!(
         UserPrefsRepo::new(&shared)
-            .get("appearance.darkMode")
+            .get("view.startOnToday")
             .unwrap()
             .as_deref(),
         Some("true"),

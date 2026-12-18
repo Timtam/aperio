@@ -1,6 +1,6 @@
 //! Event-log applier — the consumer side of Phase Sc.
 //!
-//! Reads [`sync_core::EventEnvelope`]s out of a [`LogFile`]
+//! Reads [`sync_core::EventEnvelope`]s out of a [`sync_core::LogFile`]
 //! (typically one fetched from a remote sync adapter), and
 //! integrates them into the local SQLite cache. The pipeline is:
 //!
@@ -54,9 +54,8 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
 use sync_core::{
-    AccountPayload, CredentialPayload, CredentialSlotPayload, DeviceId, EventEnvelope,
-    EventPayload, IdPayload, LogFile, PluginPayload, RowKey, SettingsPayload, SyncError, SyncEvent,
-    SyncResult,
+    AccountPayload, CredentialPayload, DeviceId, EventEnvelope, EventPayload, IdPayload,
+    PluginPayload, RowKey, SettingsPayload, SyncError, SyncEvent, SyncResult,
 };
 use tracing::{debug, warn};
 
@@ -303,7 +302,7 @@ pub struct EventLogApplier {
     /// emit — skipping them in the applier prevents re-running
     /// the same insert.
     local_device_id: DeviceId,
-    /// Per-`apply_log_file` conflict counter. Reset to 0 on
+    /// Per-batch conflict counter. Reset to 0 on
     /// entry to `apply_envelopes`; bumped by `merge_fields` on
     /// every successful `repo.record(...)`. Read into the
     /// `ApplyReport` before returning.
@@ -332,14 +331,6 @@ impl EventLogApplier {
             local_device_id,
             pending_conflicts: std::sync::atomic::AtomicUsize::new(0),
         }
-    }
-
-    /// Apply every envelope in one log file. Convenience wrapper
-    /// around `apply_envelopes` that handles the JSONL → envelope
-    /// decoding via `LogFile::into_envelopes`.
-    pub fn apply_log_file(&self, log: &LogFile) -> SyncResult<ApplyReport> {
-        let envelopes = log.into_envelopes()?;
-        self.apply_envelopes(envelopes)
     }
 
     /// Apply a batch of envelopes. The caller can hand in
@@ -705,10 +696,6 @@ impl EventLogApplier {
             }
             SyncEvent::CredentialSet(payload) => {
                 self.apply_credential_set(payload)?;
-                Ok(true)
-            }
-            SyncEvent::CredentialCleared(payload) => {
-                self.apply_credential_clear(payload)?;
                 Ok(true)
             }
             SyncEvent::ShortcutSet(_)
@@ -1336,26 +1323,6 @@ impl EventLogApplier {
                 ?err,
                 account_id = %payload.account_id,
                 "credential.set: keychain write failed (account stays credentials-missing)",
-            );
-        }
-        Ok(())
-    }
-
-    /// Apply a `credential.cleared` event by removing that slot from the
-    /// local keychain. Same allowlist + best-effort semantics as
-    /// [`Self::apply_credential_set`].
-    fn apply_credential_clear(&self, payload: &CredentialSlotPayload) -> SyncResult<()> {
-        if payload.account_id == "local" {
-            return Ok(());
-        }
-        let Some(slot) = SecretSlot::syncable_from_wire(&payload.slot) else {
-            return Ok(());
-        };
-        if let Err(err) = self.secrets.delete(&payload.account_id, slot) {
-            warn!(
-                ?err,
-                account_id = %payload.account_id,
-                "credential.cleared: keychain delete failed",
             );
         }
         Ok(())

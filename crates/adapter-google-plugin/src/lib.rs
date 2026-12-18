@@ -118,7 +118,6 @@ fn drive_half(
 // serves two families cannot use either. `plugin_sdk`'s underlying functions are
 // generic over the instance type and unconstrained, which is all this needs.
 
-#[allow(dead_code)]
 fn instance<'a>(
     handle: *mut c_void,
 ) -> Result<&'a PluginInstance<GoogleAccount>, PluginCallResult> {
@@ -1115,19 +1114,6 @@ impl InteractiveAuthArgs {
     }
 }
 
-/// Validate the OAuth CSRF `state`: the redirect's returned state must be
-/// present, non-empty, and equal to the one issued at authorize. Fails CLOSED —
-/// a missing or empty value on either side is rejected, since this guards the
-/// token exchange + account creation.
-fn verify_oauth_state(issued: Option<&str>, returned: Option<&str>) -> Result<(), String> {
-    let issued = issued.unwrap_or_default().trim();
-    let returned = returned.unwrap_or_default().trim();
-    if issued.is_empty() || returned.is_empty() || issued != returned {
-        return Err("OAuth state mismatch (possible CSRF) — aborting".to_string());
-    }
-    Ok(())
-}
-
 /// A failed auth phase as the text the host carries: a busy token endpoint
 /// keeps its token first (decision 270).
 fn auth_failure(phase: &str, err: adapter_google::GoogleError) -> String {
@@ -1171,8 +1157,8 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
                 .ok_or_else(|| "redirect_uri is required in the exchange phase".to_string())?;
             // CSRF: the redirect's `state` must equal the one issued at authorize.
             // Fail CLOSED — this guards token minting + account creation, so a
-            // missing/empty state on either side aborts (see verify_oauth_state).
-            verify_oauth_state(args.state.as_deref(), args.returned_state.as_deref())?;
+            // missing/empty state on either side aborts (see plugin_sdk::verify_oauth_state).
+            plugin_sdk::verify_oauth_state(args.state.as_deref(), args.returned_state.as_deref())?;
             let tokens = GoogleAdapter::oauth_exchange(
                 client_id,
                 secret.trim(),

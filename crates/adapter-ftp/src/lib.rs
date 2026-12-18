@@ -121,7 +121,6 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use rustls::{ClientConfig, RootCertStore};
-use serde::{Deserialize, Serialize};
 use sync_core::{
     DeviceCursor, LogFile, LogFileName, MetaJson, Snapshot, SyncAdapter, SyncError, SyncResult,
 };
@@ -143,8 +142,7 @@ use suppaftp::Status;
 /// FTPS mode picker — the three ways FTP can sit on the wire:
 /// two encrypted variants and a legacy plain-text fallback for
 /// the isolated-LAN scenarios where TLS is genuinely impossible.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FtpsMode {
     /// AUTH TLS upgrade. Connect plaintext to the FTP port
     /// (typically 21), issue `AUTH TLS`, then everything from
@@ -160,25 +158,6 @@ pub enum FtpsMode {
     /// frontend warns explicitly before this mode can be
     /// selected. NEVER use across an untrusted network.
     Plain,
-}
-
-impl FtpsMode {
-    /// Default port for this mode: 21 for explicit + plain
-    /// (they share port 21 on the wire), 990 for implicit.
-    /// Used by the settings dialog to suggest a sensible port
-    /// when the user picks the mode.
-    pub fn default_port(self) -> u16 {
-        match self {
-            Self::Explicit | Self::Plain => 21,
-            Self::Implicit => 990,
-        }
-    }
-
-    /// Whether this mode runs the FTP control + data channels
-    /// over TLS. `false` for `Plain` only.
-    pub fn is_encrypted(self) -> bool {
-        !matches!(self, Self::Plain)
-    }
 }
 
 /// Internal stream wrapper — picks the right suppaftp stream
@@ -1262,23 +1241,6 @@ mod tests {
 
         assert_eq!(remote_path_for("", ""), "/");
         assert_eq!(remote_path_for("", "meta.json"), "/meta.json");
-    }
-
-    #[test]
-    fn ftps_mode_default_ports() {
-        assert_eq!(FtpsMode::Explicit.default_port(), 21);
-        assert_eq!(FtpsMode::Implicit.default_port(), 990);
-        // Plain shares the explicit-FTPS port — server-side
-        // they're the same listener (the AUTH TLS command is
-        // what flips encryption on).
-        assert_eq!(FtpsMode::Plain.default_port(), 21);
-    }
-
-    #[test]
-    fn ftps_mode_is_encrypted_flag() {
-        assert!(FtpsMode::Explicit.is_encrypted());
-        assert!(FtpsMode::Implicit.is_encrypted());
-        assert!(!FtpsMode::Plain.is_encrypted());
     }
 
     // ── Selection (append-miss fix) ──────────────────────────────
