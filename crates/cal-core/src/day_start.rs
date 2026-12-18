@@ -22,8 +22,8 @@
 //! [`day_start_json`] answers that rule alone. Eight doors would have been
 //! eight wirings on every surface for the same crossing. Four more rules have
 //! fixture rows of their own but no question: whether a task still has open
-//! work below it, which every selector asks of its candidates inside the core,
-//! and the three reminder groups one by one, which the apps only ever take
+//! work below it, which every selector but carry-over asks of its candidates
+//! inside the core, and the three reminder groups one by one, which the apps only ever take
 //! together through [`reminder_groups`]. Their questions went in the cleanup
 //! round of December 2026, with the TypeScript shells nobody called.
 //!
@@ -561,8 +561,8 @@ pub fn actionable_descendants_of(
 }
 
 /// Whether `root_id` still has an actionable task anywhere below it. The apps
-/// never ask this alone (every selector asks it of its candidates); the tests
-/// pin it as a rule of its own.
+/// never ask this alone (every selector but carry-over asks it of its
+/// candidates); the tests pin it as a rule of its own.
 #[cfg(test)]
 fn has_actionable_descendants(tasks: &[DayStartTask], root_id: &str) -> bool {
     Tasks::index(tasks).has_actionable_below(root_id)

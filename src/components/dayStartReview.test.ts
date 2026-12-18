@@ -21,9 +21,15 @@ const allRemindersOn = {
   deadlineCountdownDays: 3,
 };
 
-/** The countdown group alone, at a global window of `days`. */
+/** The countdown group alone, at a global window of `days`. The other two
+ *  groups are off, so de-duplication cannot hide a task the countdown let in. */
 const countdownOf = (tasks: Task[], days: number): Task[] =>
-  buildReminderGroups(tasks, { ...allRemindersOn, deadlineCountdownDays: days }).countdown;
+  buildReminderGroups(tasks, {
+    ...allRemindersOn,
+    remindUntimedToday: false,
+    remindDeadlineArrived: false,
+    deadlineCountdownDays: days,
+  }).countdown;
 
 const baseTask: Task = {
   id: 't1',

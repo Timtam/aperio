@@ -14,7 +14,8 @@
 //
 // Pinned by `crates/cal-core/tests/fixtures/dayStart.json`, measured from the
 // TypeScript this replaced; `dayStart.contract.test.ts` replays it through
-// this door, and the core's own contract test reads the same file.
+// this door (all but four sections, which have no shell here and only the
+// core reads), and the core's own contract test reads the same file.
 
 import { todayIsoKey } from './taskDay';
 import type {

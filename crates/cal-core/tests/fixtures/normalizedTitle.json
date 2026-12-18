@@ -7,7 +7,7 @@
   ],
   "shape": {
     "title": "the title as it arrived",
-    "normalized": "what both languages must answer",
+    "normalized": "what cal_core::normalized_title answers",
     "note": "why the case is here"
   },
   "cases": [
@@ -39,7 +39,7 @@
     {
       "title": "Wochen\u0085planung",
       "normalized": "wochen planung",
-      "note": "NEL (U+0085), a line break older systems still emit. Rust counts it as whitespace and JavaScript's `\\s` does not, so this row is what forces the TypeScript half to state the gap set instead of borrowing the regex class."
+      "note": "NEL (U+0085), a line break older systems still emit. Rust counts it as whitespace and JavaScript's `\\s` does not, so this row is what forced the former TypeScript half to state the gap set instead of borrowing the regex class."
     },
     {
       "title": "\uFEFFWochenplanung",

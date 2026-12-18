@@ -863,7 +863,7 @@ seit der Aufräumrunde im Dezember 2026 weg; ihre Aufrufer sind im Kern.)
 
 **Der Wächter ist eine geteilte Tabelle**, nach dem Muster von
 `shared/contracts/taskOwnership.json`: eine Fixture-Datei, von beiden Seiten
-gelesen, mit einer Zeile pro Entscheidung und einer Notiz, warum die Zeile da
+gelesen (`normalizedTitle.json` liest seit der Aufräumrunde nur noch der Kern), mit einer Zeile pro Entscheidung und einer Notiz, warum die Zeile da
 ist. Nicht gezählt wird — benannt. Und die Zeilen, die eine Sprache
 allein nie hervorgebracht hätte, sind genau die wertvollen: NEL, die BOM und
 das Sigma haben in dieser Runde je eine echte Abweichung gefangen, zwei davon
