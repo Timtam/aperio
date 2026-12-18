@@ -37,7 +37,7 @@ The repository is one Cargo workspace. Key members:
 
 - **`crates/cal-core`** — the shared vocabulary: `Event`, `Task`,
   `Calendar`, `TaskList`, `Contact`, colour types, and the feature traits
-  (`Adapter`, `CalendarFeature`, `TasksFeature`, `ContactsFeature`). Every
+  (`CalendarFeature`, `TasksFeature`, `ContactsFeature`). Every
   adapter implements a subset of these; the host speaks only `cal-core`.
 - **`crates/adapter-*`** — one crate per provider (`-local`,
   `-google`, `-caldav`, `-microsoft-graph`, `-ews`, `-vikunja`,

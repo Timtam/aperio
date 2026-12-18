@@ -1,7 +1,7 @@
 //! Todoist tasks adapter — Phase 6h.
 //!
 //! Todoist is a hosted SaaS task manager with a REST API. The
-//! adapter declares only `Capability::Tasks` and authenticates with
+//! adapter serves only tasks and authenticates with
 //! a personal API token the user mints in Todoist's UI under
 //! Settings → Integrations → Developer. No OAuth dance: Todoist's
 //! personal tokens are long-lived until revoked, exactly the shape

@@ -43,11 +43,12 @@
 ///   - `name` — display name; the Settings → Plugins UI shows
 ///     this verbatim.
 ///   - `version` — SemVer string matching `plugin.json`.
-///   - `plugin_type` — the kebab-case tag from §20.2.
-///   - `vtable` — path to a `static` of one of the vtable
-///     structs from [`plugin_core::vtables`]. The macro casts
-///     it to `*mut c_void` so the host can pull the typed
-///     pointer back out via its `plugin_type` discriminator.
+///   - `plugin_type` — the tag from §20.2: `"adapter"` for every
+///     provider surface, or `"notification"`.
+///   - `vtable` — path to the plugin's `static`
+///     [`plugin_core::AdapterVtable`], one pointer per family it
+///     serves. The macro casts it to `*mut c_void`; the host reads
+///     it back as an `AdapterVtable` whatever the plugin serves.
 ///   - `open_instance` — path to a
 ///     `unsafe extern "C" fn(*const c_char) -> OpenInstanceResult`
 ///     the host fires once per account / connection. Use the
@@ -72,13 +73,17 @@
 /// use plugin_sdk::declare_lifecycle;
 ///
 /// static CALENDAR_VTABLE: plugin_core::CalendarVtable = /* … */;
+/// static ADAPTER_VTABLE: plugin_core::AdapterVtable = plugin_core::AdapterVtable {
+///     calendar: &CALENDAR_VTABLE,
+///     ..plugin_core::AdapterVtable::empty()
+/// };
 ///
 /// declare_lifecycle! {
 ///     id: "com.aperio.cal-adapter-local",
 ///     name: "Aperio Local",
 ///     version: "0.1.0",
-///     plugin_type: "calendar-adapter",
-///     vtable: CALENDAR_VTABLE,
+///     plugin_type: "adapter",
+///     vtable: ADAPTER_VTABLE,
 ///     open_instance: plugin_open_instance,
 ///     close_instance: plugin_close_instance,
 /// }

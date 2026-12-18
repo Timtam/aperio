@@ -125,9 +125,10 @@ plugin_sdk::declare_lifecycle! {
 }
 ```
 
-> This is illustrative — exact helper names (`instance`, `ok_response`,
-> `dispatch`) come from `plugin-sdk`; check the bundled `adapter-*-plugin`
-> crates for the current spelling, which is the authoritative reference.
+> This is illustrative — the exact helper names (`dispatch`, which
+> `cal_dispatch_helpers!` generates) come from `plugin-sdk`; check the bundled
+> `adapter-*-plugin` crates for the current spelling, which is the
+> authoritative reference.
 
 ## Build & try
 

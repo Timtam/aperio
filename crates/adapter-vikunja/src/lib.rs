@@ -1,8 +1,8 @@
 //! Vikunja tasks adapter — Phase 6g.
 //!
 //! Vikunja is a self-hosted Open-Source task manager (AGPLv3) with a
-//! REST API. The adapter declares only `Capability::Tasks` — Vikunja
-//! has no calendar surface — and authenticates with a user-minted
+//! REST API. The adapter serves only tasks — Vikunja has no
+//! calendar surface — and authenticates with a user-minted
 //! API token sent as a Bearer credential. No OAuth dance, no JWT
 //! refresh logic: the user mints a long-lived token in Vikunja's
 //! own UI (Settings → API Tokens), pastes it into Aperio's account

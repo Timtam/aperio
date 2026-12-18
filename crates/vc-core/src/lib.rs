@@ -15,8 +15,6 @@
 //! v1 focuses on the verbs the UI needs to drive the
 //! "Meeting beitreten" affordance described in §11.2:
 //!
-//!   - [`VcAdapter::test_connection`] — credential / network
-//!     smoke-test; no host calls it today (TODO B16, package D).
 //!   - [`VcAdapter::create_meeting`] — generate a fresh
 //!     meeting + return its join URL so the calendar layer can
 //!     embed it in the event description.
@@ -31,8 +29,9 @@
 //! Room booking (§11.2's "Auswahl verfügbarer Konferenzräume")
 //! lands later as an optional capability — Zoom Rooms and
 //! Microsoft Teams have it natively; Meet and basic WebEx
-//! don't. Capability discovery follows the cal-core
-//! `Capability` pattern.
+//! don't. Capability discovery goes through the plugin manifest
+//! (`plugin_core::Capability` and its capability blocks), not a
+//! trait method.
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

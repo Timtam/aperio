@@ -3,7 +3,7 @@
 //! One `CaldavAdapter`, constructed from `Credentials`, holds a shared
 //! `reqwest::Client` and the URLs [`CaldavAdapter::discover`] finds (server
 //! discovery + auth, down to the calendar-home and address-book-home
-//! collections). It implements the `cal-core` `Adapter`, `CalendarFeature`,
+//! collections). It implements the `cal-core` `CalendarFeature`,
 //! `TasksFeature` (VTODO) and `ContactsFeature` (CardDAV) surface.
 
 mod auth;

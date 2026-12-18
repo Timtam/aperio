@@ -15,7 +15,7 @@ are written — read one of those crates alongside this page.
 ```rust
 use std::os::raw::{c_char, c_void};
 
-use plugin_sdk::cal_core::{Adapter, TasksFeature /*, CalendarFeature, … */};
+use plugin_sdk::cal_core::{TasksFeature /*, CalendarFeature, … */};
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, TasksVtable};

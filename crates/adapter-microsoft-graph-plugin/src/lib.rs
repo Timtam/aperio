@@ -104,8 +104,6 @@ pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
     })
 }
 
-// ── Adapter base ───────────────────────────────────────────
-
 // ── CalendarFeature ────────────────────────────────────────
 
 unsafe extern "C" fn ffi_list_calendars(

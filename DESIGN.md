@@ -1010,16 +1010,16 @@ pub enum ColorSource { Native, Custom }
 
 > **Token-Verwaltung:** Der Adapter bekommt seine Zugangsdaten beim Öffnen der Instanz (`open_instance`, Abschnitt 20.3) und hält das Token intern. Token-Refresh und Re-Authentifizierung sind damit ein Implementierungsdetail des jeweiligen Adapters und Teil seiner internen Logik. Aufrufer der Feature-Traits müssen das Token nicht selbst durchreichen. Ein eigenes `authenticate()` gibt es nicht mehr (bis ABI 4 gab es eins, aufgerufen hat es niemand).
 
-Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits; welche, steht in `capabilities` seines Manifests. Beispiele:
+Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits. `capabilities` im Manifest nennt die Familien, die er bedient: die drei Feature-Traits und, wo es ihn gibt, den Sync-Adapter (`sync`, Trait `SyncAdapter` aus `sync-core`). Beispiele:
 
 | Adapter | Implementierte Traits | Capabilities |
 |---|---|---|
 | `adapter-caldav` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
-| `adapter-google` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
+| `adapter-google` | `CalendarFeature`, `TasksFeature`, `ContactsFeature`, `SyncAdapter` | `["calendar", "tasks", "contacts", "sync"]` |
 | `adapter-microsoft-graph` | `CalendarFeature`, `ContactsFeature` | `["calendar", "contacts"]` |
 | `adapter-ews` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts"]` |
 | `adapter-ical` | `CalendarFeature` | `["calendar"]` |
-| `adapter-local` | `CalendarFeature`, `TasksFeature`, `ContactsFeature` | `["calendar", "tasks", "contacts", "sync"]` |
+| `adapter-local` | `CalendarFeature`, `TasksFeature`, `ContactsFeature`, `SyncAdapter` | `["calendar", "tasks", "contacts", "sync"]` |
 | `adapter-vikunja` | `TasksFeature` | `["tasks"]` |
 | `adapter-todoist` | `TasksFeature` | `["tasks"]` |
 

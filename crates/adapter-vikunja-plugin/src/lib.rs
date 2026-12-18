@@ -63,8 +63,6 @@ pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
     })
 }
 
-// ── Adapter base ───────────────────────────────────────────
-
 // ── TasksFeature ───────────────────────────────────────────
 
 unsafe extern "C" fn ffi_list_task_lists(

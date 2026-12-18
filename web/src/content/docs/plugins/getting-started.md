@@ -36,8 +36,9 @@ serde_json = "1"
 
 ## 3. Implement the adapter trait(s)
 
-Write ordinary Rust. Implement `Adapter` (base) plus the feature traits you
-support — here just a minimal `CalendarFeature` that returns no calendars:
+Write ordinary Rust. Implement the feature traits you support
+(`CalendarFeature`, `TasksFeature`, `ContactsFeature`) — here just a minimal
+`CalendarFeature` that returns no calendars:
 
 ```rust
 use async_trait::async_trait;

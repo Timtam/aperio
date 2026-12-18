@@ -6463,8 +6463,11 @@ Entschieden (Toni, 2026-11-01):
   Helfer, die nur Tests brauchten, sind wie geplant weg (H8/H9);
   `StringCatalogue::has_fallback` blieb mit richtiger Beschreibung,
   `HOST_CHANNEL_THROTTLED` als reservierter Wert. Die Webex-Tests prüfen die
-  fehlende Anmeldung jetzt über `get_meeting`. C-Header, Plugin-Doku, DESIGN
-  und die 14 `plugin.json` sagen 5.
+  fehlende Anmeldung jetzt über `get_meeting`, und Webex' eigenes
+  `meetings::test_connection` heißt `default_site`: Es holt nur noch die
+  Standard-Seite für das erste Anlegen. C-Header, Plugin-Doku, DESIGN (samt
+  dem Plan für Schreib-Vorgänge, der jetzt Revision 6 braucht) und die 14
+  `plugin.json` sagen 5.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

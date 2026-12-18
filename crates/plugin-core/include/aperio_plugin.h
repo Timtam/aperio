@@ -256,7 +256,7 @@ typedef struct OpenInstanceResult {
  */
 typedef struct AperioPlugin {
     /* ABI version emitted by the plugin. The host accepts the range
-       it supports (3 to 4 today) and refuses anything above
+       it supports (just 5 today) and refuses anything above
        APERIO_PLUGIN_ABI_VERSION. MUST equal the `abi_version` in
        your plugin.json — the host cross-checks the two. */
     uint32_t abi_version;

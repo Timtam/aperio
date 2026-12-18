@@ -57,7 +57,7 @@ use crate::error::{PluginError, PluginResult};
 ///   a version number cannot tell "appended a method" from "changed what
 ///   an existing slot means". [`check_min_app_version`] is the lever for a
 ///   plugin that needs a newer Aperio.
-/// - **5** — slots nobody called are gone. `authenticate` and
+/// - **v5** — slots nobody called are gone. `authenticate` and
 ///   `capabilities` left the calendar, tasks and contacts vtables,
 ///   `calendar_color` left the calendar vtable, and `test_connection` left
 ///   `VcVtable`. The host never called any of them: a plugin signs in when
@@ -69,9 +69,9 @@ use crate::error::{PluginError, PluginResult};
 ///   `aperio_plugin_strings`) never move this number: the host looks them
 ///   up by symbol and asks a plugin that lacks one to do less.
 ///
-/// The plugin-facing mirror of this list is
-/// `web/src/content/docs/plugins/abi-versions.md`. THIS is the
-/// authoritative copy; if the two disagree, the page is the bug.
+/// `web/src/content/docs/plugins/abi-versions.md` is the plugin-facing page
+/// for the current revision. THIS list is the authoritative copy; if the two
+/// disagree, the page is the bug.
 pub const ABI_VERSION: u32 = 5;
 
 /// The oldest revision this host will load.
@@ -169,10 +169,10 @@ pub fn check_min_app_version(min_app_version: &str, app_version: &str) -> Plugin
 ///
 /// The range is a statement about safety, not politeness. Its floor is the
 /// oldest revision whose layout matches this host's slot for slot; dropping it
-/// lower would admit revision 4, whose slots after a removed one sit one place
-/// further on, and older ones whose vtable shape this host no longer
-/// describes at all. Its ceiling is this host's own
-/// revision, and it does not move: a host cannot tell a later revision that
+/// lower would admit revision 4, whose slots after a removed one sit one to
+/// three places further on, and older ones whose vtable shape this host no
+/// longer describes at all. Its ceiling is this host's own revision, and it
+/// does not move: a host cannot tell a later revision that
 /// merely appended a slot from one that changed what an existing slot means, so
 /// it must refuse both. [`check_min_app_version`] is the lever for a plugin
 /// that needs a newer Aperio — the user is told to update the app rather than

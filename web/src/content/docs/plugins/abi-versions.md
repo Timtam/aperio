@@ -1,11 +1,12 @@
 ---
 title: "ABI versions and how to migrate"
-description: "What each Aperio plugin-ABI revision changed, what a plugin author has to do about it, and the rules that decide when the number moves at all."
+description: "What the current Aperio plugin-ABI revision changed, what a plugin author has to do about it, and the rules that decide when the number moves at all."
 ---
 
 A plugin declares an `abi_version` in its `plugin.json`, and the host loads it if
-that number is in the range the host supports. This page says what each revision
-contains and what moving to it costs you.
+that number is in the range the host supports. This page says what the current
+revision changed and what moving to it costs you; every earlier revision is in
+the history the last section points to.
 
 **Current: ABI 5, and only ABI 5 loads.** The authoritative numbers are
 `ABI_VERSION` and `ABI_VERSION_MIN` in `crates/plugin-core/src/version.rs`; if
@@ -34,11 +35,12 @@ So:
 3. In Rust, delete your `impl Adapter for …` block — `CalendarFeature`,
    `TasksFeature` and `ContactsFeature` no longer build on an `Adapter` trait,
    and it is gone — and drop `calendar_color` and `VcAdapter::test_connection`
-   from your impls.
+   from your impls. `AuthToken`, `Credentials` and `Capability` went with the
+   trait, so remove them from your `cal_core` imports too.
 
-Every slot after a removed one moved up by one place, so a plugin built for 4
-would call the wrong method through most of its table. That is why 4 no longer
-loads, rather than loading with the old slots ignored.
+Every slot after a removed one moved up, by one to three places, so a plugin
+built for 4 would call the wrong method through most of its table. That is why
+4 no longer loads, rather than loading with the old slots ignored.
 
 From ABI 3 or older, build against the current header or SDK from scratch:
 `"plugin_type": "adapter"`, a `capabilities` list naming every family you serve,
@@ -112,6 +114,7 @@ than writing a plugin, this is the checklist.
 
 ## Where the authoritative list lives
 
-`crates/plugin-core/src/version.rs`, in the `## History` doc comment on
-`ABI_VERSION`. This page mirrors it. If the two ever disagree, the Rust source
-is right and this page is a bug worth reporting.
+The `## History` doc comment on `ABI_VERSION` in
+`crates/plugin-core/src/version.rs` lists every revision from v1 on; this page
+covers the current one. If the two ever disagree, the Rust source is right and
+this page is a bug worth reporting.

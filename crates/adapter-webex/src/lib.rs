@@ -195,7 +195,7 @@ impl WebexAdapter {
         let state = self.state().await?;
         let resolved = self
             .site
-            .get_or_try_init(|| async { meetings::test_connection(state).await })
+            .get_or_try_init(|| async { meetings::default_site(state).await })
             .await?;
         Ok(resolved.clone())
     }

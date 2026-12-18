@@ -199,16 +199,15 @@ struct PersonalRoomResponse {
 
 // ── operations ───────────────────────────────────────────────────────────
 
-/// Confirm the credentials AND that this account can host meetings at all.
+/// The account's default Meetings site, refusing an account that has none.
 ///
-/// `GET /meetingPreferences/sites` rather than `/people/me`: both are cheap,
-/// but only this one answers the question that is actually likely to be wrong.
-/// A Webex account without a Meetings site is a perfectly valid Webex account
-/// that cannot schedule anything, and finding that out at "test connection"
-/// time is far kinder than finding it out when a meeting fails to appear.
-/// It needs only the read scope, so it also works on a personal-room-only
-/// account. Returns the default site, which `create_meeting` then targets.
-pub async fn test_connection(state: &ApiState) -> VcResult<Option<String>> {
+/// `GET /meetingPreferences/sites`: a Webex account without a Meetings site is
+/// a perfectly valid Webex account that cannot schedule anything, and the
+/// refusal says so in words instead of letting the create fail on Webex's
+/// terms. It needs only the read scope, so it also works on a
+/// personal-room-only account. Resolved once, at the first create that does
+/// not use the personal room; `create_meeting` then targets the site.
+pub async fn default_site(state: &ApiState) -> VcResult<Option<String>> {
     let sites: SitesResponse = state.get_json("/meetingPreferences/sites").await?;
     if sites.sites.is_empty() {
         return Err(VcError::Unsupported(
@@ -1192,7 +1191,7 @@ mod tests {
             .create_async()
             .await;
         let state = crate::api::tests_support::state(&server.url());
-        let err = test_connection(&state).await.expect_err("must fail");
+        let err = default_site(&state).await.expect_err("must fail");
         // Unsupported, not Forbidden: retrying will never help, and the user
         // needs to hear "subscription", not "permission".
         assert!(matches!(err, VcError::Unsupported(_)), "got {err:?}");
@@ -1212,7 +1211,7 @@ mod tests {
             .await;
         let state = crate::api::tests_support::state(&server.url());
         assert_eq!(
-            test_connection(&state).await.unwrap().as_deref(),
+            default_site(&state).await.unwrap().as_deref(),
             Some("mine.webex.com")
         );
     }

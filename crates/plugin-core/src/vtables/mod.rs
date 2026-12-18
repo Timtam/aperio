@@ -221,6 +221,11 @@ pub enum VtableReadError {
 impl std::fmt::Display for VtableReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::UnknownRevision(version) if crate::ABI_VERSION_MIN == crate::ABI_VERSION => write!(
+                f,
+                "vtable_version is {version}; this host reads only {}",
+                crate::ABI_VERSION
+            ),
             Self::UnknownRevision(version) => write!(
                 f,
                 "vtable_version is {version}; this host reads {} to {}",
@@ -267,7 +272,7 @@ impl std::fmt::Display for VtableReadError {
 ///
 /// This buys a NEW host reading an OLD plugin. The reverse — an old host
 /// reading a plugin from a later revision — stays refused, and no length can
-/// change that: a version number alone cannot tell "revision 5 appended a
+/// change that: a version number alone cannot tell "revision 6 appended a
 /// method" (which a prefix read would survive) from "revision 6 changed what an
 /// existing slot's argument means" (which it would not). A host that has never
 /// heard of revision 6 cannot know which it is looking at. `min_app_version` in
@@ -277,8 +282,8 @@ impl std::fmt::Display for VtableReadError {
 /// # Safety
 ///
 /// `raw` must be non-null, aligned for `T`, and point at a vtable a plugin
-/// produced. The plugin vouches for its first [`VTABLE_HEADER_SIZE`] bytes by
-/// being loaded at all, and for the rest by its `struct_size`.
+/// produced. The plugin vouches for its first 8 bytes (the two `u32` header
+/// fields) by being loaded at all, and for the rest by its `struct_size`.
 pub unsafe fn read_vtable<T: ForeignVtable>(raw: *const T) -> Result<T, VtableReadError> {
     let head = raw as *const u32;
     let version = unsafe { head.read() };
@@ -515,7 +520,8 @@ mod tests {
         // entirely: what a v2 plugin puts behind its vtable pointer depends on a
         // `plugin_type` tag this host no longer reads. Revision 3 wrote no
         // `struct_size`, and revision 4 still carried the slots revision 5
-        // removed, so every slot after them sits one place further on.
+        // removed, so every slot after them sits one to three places further
+        // on.
         assert!(!vtable_layout_ok(0));
         assert!(!vtable_layout_ok(1));
         assert!(!vtable_layout_ok(2));
