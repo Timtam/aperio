@@ -1399,7 +1399,8 @@ auf der Uhr des Geräts. Ein Sync-Konflikt auf der Zone eines Termins nennt im
 Konfliktdialog auf jeder Seite die Stadt („Berlin“, „New York“, „UTC“) statt
 der rohen Daten (Stufe 14). Seit 0.3.0 steht die Zone nicht mehr in der
 Wiederholung, sondern am Beginn und am Ende des Termins; die Felder heißen
-darum „Zeitzone Beginn“ und „Zeitzone Ende“ (DESIGN-event-time-zone.md, T5).
+darum „Zeitzone Beginn“ und „Zeitzone Ende“ (DESIGN-event-time-zone.md, T1,
+T6 und T12).
 Zwei Schreibweisen derselben Uhr (UTC und keine Zone, ein Alias und seine
 Zone) sind gar kein Konflikt mehr.
 

@@ -34,7 +34,7 @@ fn account_payload(acc: &Account) -> AccountPayload {
 }
 
 /// Append an `account.*` event unless this adapter's accounts stay on the
-/// device that made them. Returns whether the event was actually appended.
+/// device that made them.
 ///
 /// Every emit site goes through here so the rule is stated once; the reasoning
 /// is in [`crate::accounts::travels_between_devices`].
@@ -43,12 +43,10 @@ fn append_account_event(
     plugin_manager: &PluginManager,
     adapter_kind: &str,
     event: SyncEvent,
-) -> bool {
-    if !crate::accounts::travels_between_devices(plugin_manager, adapter_kind) {
-        return false;
+) {
+    if crate::accounts::travels_between_devices(plugin_manager, adapter_kind) {
+        event_log.append(event);
     }
-    event_log.append(event);
-    true
 }
 
 // ── Plugin-id constants ──────────────────────────────────────

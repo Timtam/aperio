@@ -435,9 +435,8 @@ function ConflictFieldRow({
   busy,
   onResolve,
 }: ConflictFieldRowProps) {
-  // A conflict on a zone names each zone by city, instead of a tz name or
-  // two blocks of JSON (stage 14; DESIGN-event-time-zone.md, T5). Mirrors
-  // the desktop.
+  // A conflict on a zone names each zone by city instead of its tz name
+  // (stage 14; DESIGN-event-time-zone.md, T6 and T12). Mirrors the desktop.
   const zone = zoneConflict(conflict);
   const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? conflict.field}`, {
     defaultValue: conflict.field,

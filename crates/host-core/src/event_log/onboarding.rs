@@ -1972,8 +1972,9 @@ mod tests {
     #[tokio::test]
     async fn starting_over_carries_every_local_list_and_task_in_the_snapshot() {
         // Lists and tasks made before sync was on reach the new dataset
-        // through the snapshot alone; nothing has to replay them as events
-        // (the desktop did until cleanup H, the phone never did).
+        // through the snapshot alone; nothing has to replay them as events.
+        // The desktop tried to until cleanup H, but its replay panicked
+        // inside the async command; the phone never did.
         let (_tmp, db) = fresh_db();
         let svc = build_service(db.shared());
         let local = LocalAdapter::new(db.shared());

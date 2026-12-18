@@ -388,7 +388,7 @@ fn account_payload(acc: &host_core::accounts::Account) -> AccountPayload {
 }
 
 /// Append an `account.*` event unless this adapter's accounts stay on the
-/// device that made them. Returns whether the event was actually appended.
+/// device that made them.
 ///
 /// Every emit site goes through here so the rule is stated once; the reasoning
 /// is in [`host_core::accounts::travels_between_devices`]. The desktop twin
@@ -398,12 +398,10 @@ fn append_account_event(
     plugin_manager: &PluginManager,
     adapter_kind: &str,
     event: SyncEvent,
-) -> bool {
-    if !host_core::accounts::travels_between_devices(plugin_manager, adapter_kind) {
-        return false;
+) {
+    if host_core::accounts::travels_between_devices(plugin_manager, adapter_kind) {
+        writer.append(event);
     }
-    writer.append(event);
-    true
 }
 
 use crate::{from_json, map_store_err, store_after_landed, to_json, StoreError};
@@ -1921,7 +1919,7 @@ impl Host {
         }
 
         // Credentials that predate their own syncability — the desktop twin
-        // sits beside its other one-shot backfills in lib.rs. E2E-gated and
+        // sits beside the settings backfill in lib.rs. E2E-gated and
         // versioned inside; a no-op everywhere but the first launch after an
         // upgrade that widened the syncable slots.
         host_core::credential_sync::backfill_new_syncable_slots(
@@ -4263,7 +4261,7 @@ impl Host {
                 // The local adapter spawns the next on-demand instance and
                 // returns it; emit a `task.created` for that row too, or the
                 // recurrence never reaches other devices until the next
-                // snapshot/backfill.
+                // snapshot.
                 let (updated, spawned) = self
                     .adapter
                     .update_task_with_spawn(task)

@@ -6,9 +6,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // suppresses the whole gate for four hours. Device-local (NOT synced): each
 // device runs its own day-start checks. Best-effort: a storage failure reads as
 // "not snoozed" so a real future trigger is never silently lost.
-//
-// There's no legacy two-dialog era on mobile (the review shipped unified), so —
-// unlike the desktop — there are no legacy keys to honour on read.
 
 const SNOOZE_KEY = 'aperio.dayStartReview.snoozeUntil';
 

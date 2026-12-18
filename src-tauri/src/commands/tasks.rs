@@ -900,7 +900,7 @@ pub async fn update_task(
         // The local adapter spawns the next on-demand instance itself AND
         // returns it, so we can emit a `task.created` for the spawned row —
         // without that, a recurrence completed here never reaches other
-        // devices until the next snapshot/backfill.
+        // devices until the next snapshot.
         let (updated, spawned) = adapter.update_task_with_spawn(task)?;
         if let Ok(fields) = serde_json::to_value(&updated) {
             event_log.append(SyncEvent::TaskUpdated(EventPayload {

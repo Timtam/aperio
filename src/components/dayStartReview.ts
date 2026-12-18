@@ -9,7 +9,6 @@
 
 const SNOOZE_KEY = 'aperio.dayStartReview.snoozeUntil';
 
-
 /** Suppress the unified review for `hours` hours. */
 export function snoozeDayStartReview(hours: number): void {
   try {

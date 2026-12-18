@@ -1,4 +1,4 @@
-// A sync conflict on an event's zone (DESIGN-event-time-zone.md, T5): on the
+// A sync conflict on an event's zone (DESIGN-event-time-zone.md, T6): on the
 // zone of its start or of its end. The conflict dialog shows a field's two
 // values as stored, which for a zone is its tz name. Such a conflict names
 // each zone by city, on both surfaces and in the copied text.

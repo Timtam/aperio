@@ -492,8 +492,8 @@ function ConflictFieldRow({
   const localId = useId();
   const remoteId = useId();
   const saveBothHintId = useId();
-  // A conflict on a zone names each zone by city, instead of a tz name or
-  // two blocks of JSON (stage 14; DESIGN-event-time-zone.md, T5).
+  // A conflict on a zone names each zone by city instead of its tz name
+  // (stage 14; DESIGN-event-time-zone.md, T6 and T12).
   const zone = zoneConflict(conflict);
   const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? conflict.field}`, {
     defaultValue: conflict.field,

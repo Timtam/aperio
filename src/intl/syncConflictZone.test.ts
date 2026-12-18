@@ -4,7 +4,7 @@ import { decodeConflictValue, zoneConflict } from '@aperio/shared';
 
 /**
  * A sync conflict on an event's zone names each zone by city: on the zone of
- * its start or of its end (DESIGN-event-time-zone.md, T5); any other conflict
+ * its start or of its end (DESIGN-event-time-zone.md, T6); any other conflict
  * shows its values as they are.
  */
 const conflict = (local: string | null, remote: string | null, extra: { row_kind?: string; field?: string } = {}) => ({

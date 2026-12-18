@@ -83,8 +83,7 @@ it over a share on the local network.
   side, such as "Berlin" or "New York". Choose the same side for both, or
   decide the whole event at once with **Keep all my versions** or **Take all
   other versions**. Two spellings of the same zone (such as UTC and no
-  zone) are no conflict. A conflict an older version of Aperio recorded is
-  still called **Series time zone**.
+  zone) are no conflict.
 - **Settings** travel too, and they arrive while the app is running: change a
   task setting on your phone and the open desktop window picks it up with the
   next reconciliation, no restart. If the settings page happens to be open, the
