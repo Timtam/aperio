@@ -55,12 +55,12 @@ pub fn e2e_enabled(conn: &SharedConn) -> bool {
 /// The kind stored for this account id, or `None` when this device holds no
 /// row under it.
 ///
-/// The two emitters below take an account id and need a kind; they already hold
-/// the connection the row lives in, so they read it rather than making nine call
-/// sites each derive an answer that only has to be wrong once. A read that fails
-/// is `None` for the same reason a missing row is: nothing on this device can
-/// say what kind that id names. The callers decide what to do about it — and
-/// they decide differently, see each one.
+/// [`emit_credential_set`] takes an account id and needs a kind; it already
+/// holds the connection the row lives in, so it reads it rather than making
+/// every call site derive an answer that only has to be wrong once. A read that
+/// fails is `None` for the same reason a missing row is: nothing on this device
+/// can say what kind that id names. The emitter treats `None` as "do not emit",
+/// because a secret never goes out on a guess.
 fn stored_adapter_kind(conn: &SharedConn, account_id: &str) -> Option<AdapterKind> {
     match AccountsRepo::new(conn).get(account_id) {
         Ok(account) => account.map(|account| account.adapter_kind),

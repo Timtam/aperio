@@ -28,7 +28,7 @@
 //!
 //! [`read_edges`] reads both zones of any event, one per edge
 //! (DESIGN-event-time-zone.md, T3); a series reads its clock from the start
-//! edge, as Exchange's own series reader did from stage 4 until step 3c.
+//! edge, as Exchange's own series reader did from stage 4 until step 3d.
 //!
 //! ## Writing a zone
 //!

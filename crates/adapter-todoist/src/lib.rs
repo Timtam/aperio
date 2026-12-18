@@ -9,7 +9,7 @@
 //!
 //! Unlike Vikunja (self-hosted, server URL is user-supplied), the
 //! Todoist API base URL is fixed (`https://api.todoist.com/rest/v2`)
-//! — the account config carries no URL, just a display label.
+//! — the plugin's config carries no URL, only the API token.
 //!
 //! Scope of Phase 6h.1:
 //!

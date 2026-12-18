@@ -7,12 +7,16 @@
 //! desktop app so the **same engine** can run on the desktop and on mobile
 //! (via UniFFI).
 //!
-//! The engine reaches the platform only through the traits below. Desktop and
-//! mobile each provide their own implementations:
+//! The engine reaches the platform only through the traits below.
+//! `host_core` implements [`SyncStore`] and [`SyncRoundHooks`] once for both
+//! apps; only [`SecretStore`] has one implementation per platform:
 //!
 //! - [`SyncStore`] — the local SQLite store + sync metadata *(added with the
 //!   applier; see DESIGN-sync-engine.md §3.1)*.
 //! - [`SecretStore`] — the platform credential store (keychain / keystore).
+//! - [`SyncRoundHooks`] — the round's steps the engine does not own: the meta
+//!   heartbeat, the sound-asset sync, the stale resume and catch-up, the
+//!   device names and the compaction audit.
 //!
 //! This is built up incrementally, desktop-first, keeping the desktop test
 //! suite green at every step (DESIGN-sync-engine.md §5).

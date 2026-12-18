@@ -52,9 +52,9 @@ Der Scheduler und die Commands sind plattform- und runtime-gebunden; die Engine 
 
 ## 3. Die Trait-Nahtstellen
 
-Zwei Traits kapseln die plattformspezifischen Abhängigkeiten: `SyncStore` und `SecretStore`. Desktop und Mobile liefern je eine Implementierung. (Genaue Methodenlisten ergeben sich aus dem Scoping; unten die Kategorien + Schlüsselmethoden.)
+Drei Traits kapseln die plattformspezifischen Abhängigkeiten: `SyncStore`, `SecretStore` und `SyncRoundHooks`. Geplant war je eine Implementierung für Desktop und Mobile; heute implementiert `host_core` `SyncStore` und `SyncRoundHooks` einmal für beide Apps, nur den `SecretStore` bringt jede Plattform selbst mit. (Genaue Methodenlisten ergeben sich aus dem Scoping; unten die Kategorien + Schlüsselmethoden.)
 
-Geplant waren fünf. Drei davon hat die Engine nie gebraucht: Arbeitsdateien (`SyncBlobStore`), Uhr (`Clock`) und Status-Callbacks (`SyncProgressReporter`). Die Engine schreibt ihre Arbeitsdateien selbst, nimmt die Zeit von `Utc::now()` und meldet ihren Stand über den Rundenbericht. Die Aufräumrunde 2026-12 (Paket G) hat die drei leeren Traits entfernt. §5 beschreibt den damaligen Plan mit allen fünf.
+Geplant waren fünf, und `SyncRoundHooks` kam erst bei der Umsetzung dazu. Drei der geplanten hat die Engine nie gebraucht: Arbeitsdateien (`SyncBlobStore`), Uhr (`Clock`) und Status-Callbacks (`SyncProgressReporter`). Die Engine schreibt ihre Pending-Logs selbst, die Sound-Dateien laufen über `SyncRoundHooks::sync_sound_assets`; die Zeit nimmt sie von `Utc::now()`, und ihren Stand meldet sie über den Rundenbericht. Die Aufräumrunde 2026-12 (Paket G) hat die drei leeren Traits entfernt. §5, §8 und §9 beschreiben den damaligen Plan mit allen fünf.
 
 ### 3.1 `SyncStore` — Datenbank + lokaler Datenspeicher
 
@@ -81,6 +81,13 @@ Die größte Nahtstelle. Kapselt sowohl die sync-eigenen Tabellen als auch den l
 - Die **Allowlist** (`secrets.rs`: nur `password`, `refresh_token`, `api_token` dürfen über Sync-Events reisen; `access_token` und `sync_encryption_key` nie) bleibt in dieser Schicht erhalten.
 
 **Desktop:** `keyring`. **Mobile:** iOS-Keychain / Android-Keystore (über die UniFFI-Grenze nativ).
+
+### 3.3 `SyncRoundHooks` — Schritte der Runde außerhalb der Engine
+
+- `app_version()`, `heartbeat(...)` (`meta.json` und App-Version), `sync_sound_assets(adapter)`, `resume_from_stale(adapter)`, `catch_up(adapter)`, `cache_device_names(meta)`, `record_compaction(result, duration_ms)`.
+- Die optionalen Schritte sind ohne Implementierung leer, damit eine neue Plattform sie nach und nach übernehmen kann.
+
+**Desktop und Mobile:** `host_core::DesktopSyncRoundHooks` (Onboarding-Dienst, Sound-Dateien, Sync-Protokoll); das Handy erreicht sie über `cal-ffi`.
 
 ---
 
@@ -133,7 +140,7 @@ So bleibt die riskante, Desktop-berührende Umstrukturierung sauber isoliert und
 ## 8. Außerhalb des Scopes (Folgeschritte, eigene Branches/Phasen)
 
 - **Provider-Maschine** (cal-Adapter live auf Mobile — Vikunja/Todoist/… für das *treue* Desktop-Abbild). Zweite, separate Maschine; kommt **nach** der Engine.
-- **Mobile-Plattform-Impls** (rusqlite cross-compiled, Sandbox-BlobStore, Keychain/Keystore) + **Mobile-Scheduler** (`BGTaskScheduler`/`WorkManager`).
+- **Mobile-Plattform-Impls** (rusqlite cross-compiled, Keychain/Keystore) + **Mobile-Scheduler** (`BGTaskScheduler`/`WorkManager`).
 - **Barrierefreie Aufgaben-UI** (tasks-first).
 - **Build-Hygiene-TODOs** (`.easignore`, XCFramework via Git-LFS/Download) — unabhängig.
 
@@ -142,6 +149,6 @@ So bleibt die riskante, Desktop-berührende Umstrukturierung sauber isoliert und
 ## 9. Offene Punkte / Risiken
 
 - **Umfang:** der Applier (~1.900 Zeilen) und die breite `SyncStore`-Methodenliste machen den Refactor groß, aber **mechanisch**. Inkrementell + Tests grün entschärft das.
-- **async vs sync an der Grenze:** DB-Operationen bleiben synchron (single-threaded `SharedConn`), Adapter + BlobStore sind async. Die Trait-Signaturen spiegeln das.
+- **async vs sync an der Grenze:** DB-Operationen bleiben synchron (single-threaded `SharedConn`), nur die Adapter und `SyncRoundHooks` sind async. Die Trait-Signaturen spiegeln das.
 - **Typ-Umzug:** Konflikt-/Report-Typen (`ConflictKind`, `NewConflict`, `SyncRoundReport`, `SyncStatus`) müssen ggf. von `src-tauri` nach `sync-engine`/`sync-core` wandern; Einstiegspunkt für Schritt 1.
 - **Finalisierung der `SyncStore`-Methoden:** die exakte Methodensignatur-Liste wird beim Verschieben des ersten Moduls final festgezurrt (das Scoping liefert die vollständige Ausgangsliste mit `file:line`).

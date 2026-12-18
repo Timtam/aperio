@@ -28,9 +28,10 @@ use url::Url;
 use crate::config::Credentials;
 use crate::error::{CaldavError, CaldavResult};
 use crate::http::SendRetrying;
+use crate::xml::{parse_multistatus, ResponseEntry};
+
 // Escapes the five reserved XML characters in a display name sent in a
 // PROPPATCH or MKCALENDAR body.
-use crate::xml::{parse_multistatus, ResponseEntry};
 pub(crate) use quick_xml::escape::escape as escape_xml;
 
 const CALENDAR_PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?>

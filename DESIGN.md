@@ -3992,14 +3992,14 @@ Nicht alle Einstellungen sind geräteübergreifend sinnvoll. Sie werden in drei 
 | Systemintegration (.ics, webcal://) | ❌ Lokal | ❌ Nein |
 | Startmenü-Eintrag für Benachrichtigungen (Windows, §17.5) – eine Datei je Rechner und Windows-Benutzer, keine Einstellung | ❌ Lokal | ❌ Nein |
 | Geräte-ID | ❌ Lokal | ❌ Nein |
+| Darstellung Hell / Dunkel / System – bewusst je Gerät (`aperio.ui.themeMode` in `localStorage` bzw. AsyncStorage) | ❌ Lokal | ❌ Nein |
 | Adapter-Zugangsdaten (Sync-, Daten-, Videokonferenz-Adapter) | Lokal (Keychain); **bei aktivem E2E** zusätzlich Ende-zu-Ende-verschlüsselt synchronisiert (§19.7) | ❌ Fest an E2E gekoppelt |
 | **Konfigurierbar durch Nutzer** | | |
 | Sync-Adapter-Auswahl (welcher Adapter aktiv) | Standard: ✅ Sync | ✅ Ja |
 | Tastaturkürzel-Belegung | Standard: ✅ Sync (via `shortcut.*`-Ereignisse) | ✅ Ja |
-| Dark Mode / Farbschema | Standard: ✅ Sync | ✅ Ja |
 | Snooze-Optionen | Standard: ✅ Sync | ✅ Ja |
 
-Bevorzugte Ansicht, Dark Mode / Farbschema und Snooze-Optionen gibt es als Einstellung noch nicht. Ihre Schlüssel (`view.preferred`, `appearance.*`, `snooze.options`) kommen erst in die Whitelist (`crates/sync-engine/src/whitelist.rs`), wenn es die Einstellung gibt; die Aufräumrunde 2026-12 hat die vorab eingetragenen entfernt.
+Bevorzugte Ansicht und Snooze-Optionen gibt es als Einstellung noch nicht. Ihre Schlüssel (`view.preferred`, `snooze.options`) kommen erst in die Whitelist (`crates/sync-engine/src/whitelist.rs`), wenn es die Einstellung gibt. Die Darstellung Hell / Dunkel / System gibt es, sie bleibt aber bewusst auf dem Gerät (ein helles Büro und ein OLED-Laptop wollen Verschiedenes), also kommt `appearance.*` nicht in die Whitelist. Die Aufräumrunde 2026-12 hat die vorab eingetragenen Schlüssel entfernt.
 
 Konfigurierbare Einstellungen können unter `Einstellungen → Synchronisation → Einstellungen synchronisieren` individuell ein- oder ausgeschaltet werden. Das ermöglicht z.B. unterschiedliche Spracheinstellungen pro Gerät bei sonst vollständiger Synchronisation.
 
@@ -5673,7 +5673,7 @@ Registry und Startmenü berührt Aperio nur benutzerspezifisch, ohne Admin-Recht
 
 - **Startmenü-Eintrag** für Benachrichtigungen unter Windows (§17.5): eine Datei `Aperio.lnk`, kein Registry-Eintrag, nur auf Anfrage angelegt. Beim Start richtet Aperio einen vorhandenen eigenen Eintrag auf sich selbst, legt aber keinen an. Vor dem Löschen des Ordners entfernt man ihn unter `Einstellungen → Allgemein → Windows-Benachrichtigungen`.
 - **Autostart** (§17.4): unter Windows ein Wert `Aperio` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, solange der Schalter an ist. Gibt es `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` (unter Windows 10 und 11 üblich), schreibt das Einschalten dort zusätzlich einen Binärwert `Aperio`; das Ausschalten löscht nur den Run-Wert, der Binärwert bleibt (`auto-launch` über `tauri-plugin-autostart`).
-- **Alter Schlüssel:** Versionen bis 2026-10 schrieben `HKCU\Software\Classes\AppUserModelId\Aperio.Calendar`, Versionen von 2026-10 bis 2026-12 löschten ihn beim Start (§14.3). Wer eine so alte Version danach nie gestartet hat, löscht ihn von Hand.
+- **Alter Schlüssel:** Versionen bis 2026-10 schrieben `HKCU\Software\Classes\AppUserModelId\Aperio.Calendar`, Versionen von 2026-10 bis 2026-12 löschten ihn beim Start (§14.3). Wer nach einer Version bis 2026-10 keine Version von 2026-10 bis 2026-12 mehr gestartet hat, löscht ihn von Hand.
 - Die übrigen Systemintegrations-Einträge (§17.1, §17.2) kommen erst mit ihnen dazu, auf Wunsch des Nutzers.
 
 Außerhalb des Ordners liegen außerdem das WebView-Profil und die Zugangsdaten im Schlüsselbund des Betriebssystems.

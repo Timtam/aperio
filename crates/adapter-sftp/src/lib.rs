@@ -149,8 +149,8 @@ pub trait HostKeyVerifier: Send + Sync + std::fmt::Debug {
     fn record(&self, host_port: &str, fingerprint: &str);
 }
 
-/// In-memory implementation for tests. Stores known hosts in a
-/// `Mutex<HashMap>`; not persisted anywhere.
+/// In-memory verifier; the plugin seeds it with the host's pin.
+/// Stores known hosts in a `Mutex<HashMap>`; not persisted anywhere.
 #[derive(Debug, Default)]
 pub struct InMemoryHostKeyVerifier {
     known: Mutex<std::collections::HashMap<String, String>>,
@@ -161,8 +161,8 @@ impl InMemoryHostKeyVerifier {
         Self::default()
     }
 
-    /// Pre-seed a known fingerprint — handy for tests that want
-    /// to assert the mismatch path.
+    /// Seed the pinned fingerprint (the plugin's open path; tests
+    /// use it for the mismatch path too).
     pub fn with_known(host_port: &str, fingerprint: &str) -> Self {
         let mut map = std::collections::HashMap::new();
         map.insert(host_port.to_string(), fingerprint.to_string());

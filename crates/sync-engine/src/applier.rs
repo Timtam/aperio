@@ -1,8 +1,8 @@
 //! Event-log applier — the consumer side of Phase Sc.
 //!
-//! Reads [`sync_core::EventEnvelope`]s out of a [`sync_core::LogFile`]
-//! (typically one fetched from a remote sync adapter), and
-//! integrates them into the local SQLite cache. The pipeline is:
+//! Integrates [`sync_core::EventEnvelope`]s, decoded by the caller
+//! from a [`sync_core::LogFile`] or a snapshot's tail, into the local
+//! SQLite cache. The pipeline is:
 //!
 //! ```text
 //!   LogFile bytes ──► EventEnvelope[]
@@ -290,8 +290,8 @@ pub struct EventLogApplier {
     /// Local store seam — idempotency (`sync_applied_events`), conflict
     /// recording, settings, accounts and remote-plugin announcements.
     store: Arc<dyn SyncStore>,
-    /// Credential store seam — used by the `credential.*` handlers to
-    /// write/clear synced secrets in the platform keychain.
+    /// Credential store seam — used by the `credential.set` handler to
+    /// write synced secrets into the platform keychain.
     secrets: Arc<dyn SecretStore>,
     /// Reference to the local adapter so we can call its
     /// `*_from_sync` upsert helpers. Wrapped in `Arc` because the
