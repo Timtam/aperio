@@ -353,6 +353,10 @@ export interface OpenQuickAddOptions {
 
 export interface DialogStateValue {
   mode: DialogMode;
+  /** Every open dialog, the bottom one first: `mode` is the last. A frame
+   *  under the top one (an editor under a write's wait) is still open. Tests
+   *  that stub the context may leave it out; readers fall back to `[mode]`. */
+  frames?: readonly DialogMode[];
   openEventDialog: (
     event?: CalendarEvent | null,
     options?: OpenEventOptions,
@@ -1049,6 +1053,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DialogStateValue>(
     () => ({
       mode,
+      frames: stack,
       openEventDialog,
       openTappedEvent,
       chooseEventEditScope,
@@ -1084,6 +1089,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     }),
     [
       mode,
+      stack,
       openEventDialog,
       openTappedEvent,
       chooseEventEditScope,

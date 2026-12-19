@@ -29,10 +29,10 @@ function yesterday(): string {
   return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 }
 
-const slipped = (id: string, title: string) =>
+const slipped = (id: string, title: string, list = 'L1') =>
   ({
     id,
-    list_id: 'L1',
+    list_id: list,
     title,
     description: null,
     status: 'open',
@@ -60,7 +60,10 @@ const slipped = (id: string, title: string) =>
   }) as unknown as Task;
 
 const TASKS = { rows: [] as Task[] };
-const LISTS = new Map([['L1', { id: 'L1', name: 'Haushalt', task_capabilities: {} }]]);
+const LISTS = new Map([
+  ['L1', { id: 'L1', name: 'Haushalt', account_id: 'a', task_capabilities: {} }],
+  ['L2', { id: 'L2', name: 'Arbeit', account_id: 'b', task_capabilities: {} }],
+]);
 vi.mock('../state/useTasks', () => ({
   useTasks: () => ({ tasks: TASKS.rows, taskListById: LISTS, loading: false }),
 }));
@@ -160,6 +163,24 @@ describe('DayStartReviewDialog → a write that failed', () => {
       ),
     );
     expect(invokeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds back the rest of a busy provider's account, never another account's", async () => {
+    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
+      args.task.id === 't1' ? Promise.reject(BUSY) : Promise.resolve(args.task),
+    );
+    await open([
+      slipped('t1', 'Einkaufen'),
+      slipped('t2', 'Putzen'),
+      slipped('t3', 'Bericht', 'L2'),
+    ]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle auf heute' }));
+    await waitFor(() => expect(announce).toHaveBeenCalledWith(PARTLY));
+    // t2 shares t1's busy account and waits; t3 is another account's.
+    expect(invokeMock.mock.calls.map(([, args]) => (args as { task: Task }).task.id)).toEqual([
+      't1',
+      't3',
+    ]);
   });
 
   it('names a refused row beside one whose answer was lost (TODO B14)', async () => {

@@ -2,21 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
 
 import {
+  carriedCount,
   DAY_START_TAP_DATA,
-  errorMessageText,
   filterDeadlinePinTargets,
   planDayStart,
   reminderCount,
   shouldFireToday,
   taskLane,
   todayIsoKey,
-  writeAll,
 } from '@aperio/shared';
 import type { Task, TaskUser } from '@aperio/shared';
 import i18n from '../../i18n';
 
-import { getTasks, listTaskLists, updateTask } from '../api/client';
+import { getTaskById, getTasks, listTaskLists, updateTask } from '../api/client';
 import { logLine } from '../api/logs';
+import { navigationRef } from '../navigation/navigationRef';
+import { taskOpenIn } from '../navigation/taskOpenIn';
 import { dayStartPreschedulesOsNotification } from '../reminders/dayStartSchedule';
 import { useAppLockLocked } from './appLockContext';
 import { settleExternalCaches } from './cacheSettle';
@@ -29,6 +30,7 @@ import { whenDeviceAccessSettled } from './deviceAccessGate';
 import { whenStartupSettled } from './startupGate';
 import { effectiveForList, readTaskBehaviour } from './taskBehaviour';
 import { useTaskStore } from './taskStoreContext';
+import { writeSilentBatch, type SilentBatchDeps } from './silentTaskBatch';
 
 // The mobile day-start checks — the screen-reader-first twin of the desktop's
 // DeadlinePinChecker + DayStartReviewChecker. The desktop fires from a live
@@ -59,26 +61,17 @@ async function taskLanes(): Promise<(task: Task) => string> {
   return taskLane((listId) => accountOf.get(listId));
 }
 
-/**
- * Write a silent batch as the desktop does (`writeAll`): one task after the
- * other; a failure is logged and lets the other tasks go, a busy provider
- * holds back the rest of its account. What landed comes back.
- */
-async function writeSilentBatch(
-  what: string,
-  targets: Task[],
-  write: (task: Task) => Promise<unknown>,
-): Promise<Task[]> {
-  const { landed, failure } = await writeAll('batch', targets, write, {
+/** The silent batches' reads and writes: the bridge, the screens, the log. */
+async function silentBatchDeps(): Promise<SilentBatchDeps> {
+  return {
     laneOf: await taskLanes(),
-  });
-  if (failure !== null) {
-    void logLine(
-      'warn',
-      `day-start: ${what} wrote ${landed.length} of ${targets.length}: ${errorMessageText(failure)}`,
-    );
-  }
-  return landed;
+    current: (task) => getTaskById(task.id, task.list_id),
+    // A screen anywhere in the navigation (`taskOpenIn`), as the desktop
+    // asks its dialog frames; none before the container is ready.
+    isOpen: (task) => navigationRef.isReady() && taskOpenIn(navigationRef.getRootState(), task),
+    write: updateTask,
+    log: (level, line) => void logLine(level, line),
+  };
 }
 
 /** Resolve "me" per list for `tasks` (session-cached) as a sync lookup for the
@@ -136,45 +129,55 @@ async function runDeadlinePin(
   // Mark BEFORE applying (idempotent — a partial run isn't re-fired).
   await writeFiredDayKey('deadlinePin', todayKey);
   // Pin to today; leave scheduled_time untouched ("by 14:30" ≠ "at 14:30").
-  const landed = await writeSilentBatch('pin', targets, (task) =>
-    updateTask({ ...task, scheduled_date: todayKey }),
+  const { written, failure } = await writeSilentBatch(
+    'pin',
+    targets,
+    (task) => ({ ...task, scheduled_date: todayKey }),
+    await silentBatchDeps(),
   );
-  if (landed.length === targets.length) {
-    void logLine('info', `day-start: pinned ${targets.length} by-deadline task(s) to today`);
+  // Said only when no write failed, as on the desktop: a failure is in the
+  // log, and the review that follows carries the task to today.
+  if (failure === null && written.length > 0) {
+    void logLine('info', `day-start: pinned ${written.length} by-deadline task(s) to today`);
     AccessibilityInfo.announceForAccessibility(
-      i18n.t('dialogs.deadlinePin.announce', { count: targets.length }),
+      i18n.t('dialogs.deadlinePin.announce', { count: written.length }),
     );
   }
-  if (landed.length > 0) invalidateData();
+  if (written.length > 0) invalidateData();
 }
 
 /**
  * Silent carry-over batch (one action) — the mobile twin of the desktop
  * runAutoCarryOverBatch. Shifts the scheduled_date (today or null) of every
  * target the day-start plan collected: each slipped root plus, when its list
- * couples, what it brings along. Announces the ROOT count (descendants are an
- * implementation detail). No visual undo-toast: mobile has no toast surface yet,
- * and the screen-reader announce — the channel that matters here — is covered.
+ * couples, what it brings along. Announces the count of ROOTS it wrote
+ * (descendants are an implementation detail; where every root was left alone,
+ * what moved is counted), as the desktop does. No visual undo-toast: mobile
+ * has no toast surface yet, and the screen-reader announce — the channel that
+ * matters here — is covered.
  */
 async function runAutoCarryOverBatch(
   action: 'today' | 'backlog',
-  roots: number,
+  roots: readonly Task[],
   targets: Task[],
 ): Promise<void> {
   if (targets.length === 0) return;
   const newDate = action === 'today' ? todayIsoKey() : null;
-  const landed = await writeSilentBatch(`carry-over to ${action}`, targets, (task) =>
-    updateTask({ ...task, scheduled_date: newDate }),
+  const { written, failure } = await writeSilentBatch(
+    `carry-over to ${action}`,
+    targets,
+    (task) => ({ ...task, scheduled_date: newDate }),
+    await silentBatchDeps(),
   );
-  // Said only when the whole batch landed, as on the desktop; a failure is
-  // in the log, and the review that follows reads the tasks again.
-  if (landed.length < targets.length) return;
+  // Said only when no write failed, as on the desktop; a failure is in the
+  // log, and the review that follows reads the tasks again.
+  if (failure !== null || written.length === 0) return;
   AccessibilityInfo.announceForAccessibility(
     i18n.t(
       action === 'today'
         ? 'dialogs.dayStartReview.carryOver.autoToday'
         : 'dialogs.dayStartReview.carryOver.autoBacklog',
-      { count: roots },
+      { count: carriedCount(roots, written) },
     ),
   );
 }
@@ -343,10 +346,10 @@ async function runDayStartReview(
   }
 
   if (todayRows.length > 0) {
-    await runAutoCarryOverBatch('today', todayRows.length, plan.todayTargets);
+    await runAutoCarryOverBatch('today', todayRows, plan.todayTargets);
   }
   if (backlogRows.length > 0) {
-    await runAutoCarryOverBatch('backlog', backlogRows.length, plan.backlogTargets);
+    await runAutoCarryOverBatch('backlog', backlogRows, plan.backlogTargets);
   }
   if (autoRows > 0) invalidateData();
 

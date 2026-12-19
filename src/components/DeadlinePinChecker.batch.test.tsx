@@ -36,7 +36,11 @@ const h = vi.hoisted(() => {
       ['l1', { id: 'l1', account_id: 'a' }],
       ['l2', { id: 'l2', account_id: 'b' }],
     ]),
-    dialog: { mode: { kind: 'none' } as { kind: string; task?: Row }, invalidateData: vi.fn() },
+    dialog: {
+      mode: { kind: 'none' } as { kind: string; task?: Row },
+      frames: undefined as { kind: string; task?: Row }[] | undefined,
+      invalidateData: vi.fn(),
+    },
     said: [] as string[],
   };
 });
@@ -90,6 +94,7 @@ afterEach(() => {
   h.targets = h.fresh();
   h.store = h.fresh();
   h.dialog.mode = { kind: 'none' };
+  h.dialog.frames = undefined;
   h.dialog.invalidateData.mockClear();
   h.said.length = 0;
 });
@@ -152,6 +157,29 @@ describe('the silent deadline pin', () => {
     const view = render(<DeadlinePinChecker />);
     await started();
     h.dialog.mode = { kind: 'task', task: h.store[1] };
+    view.rerender(<DeadlinePinChecker />);
+    await answer();
+    expect(ids()).toEqual(['t1', 't3']);
+    await answer();
+    expect(h.said).toEqual(['dialogs.deadlinePin.announce 2']);
+  });
+
+  it("sees an editor under a write's wait", async () => {
+    const view = render(<DeadlinePinChecker />);
+    await started();
+    h.dialog.frames = [{ kind: 'task', task: h.store[1] }, { kind: 'stepWrite' }];
+    h.dialog.mode = h.dialog.frames[1];
+    view.rerender(<DeadlinePinChecker />);
+    await answer();
+    expect(ids()).toEqual(['t1', 't3']);
+  });
+
+  it('leaves a task alone that the user planned meanwhile, and counts what it wrote', async () => {
+    const view = render(<DeadlinePinChecker />);
+    await started();
+    h.store = h.store.map((task) =>
+      task.id === 't2' ? { ...task, scheduled_date: '2026-10-20' } : task,
+    );
     view.rerender(<DeadlinePinChecker />);
     await answer();
     expect(ids()).toEqual(['t1', 't3']);

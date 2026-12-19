@@ -383,9 +383,12 @@ on (the default):
   unassigned**; a task assigned to someone else is left for them to handle.
   When a list carries lapsed tasks to today or the backlog on its own, the
   subtasks that move along are likewise only yours or unassigned — a
-  colleague's subtask keeps its day. A task whose **deadline is today** always
-  stays on today: the list does not move it to the backlog, and it does not go
-  along when its parent does.
+  colleague's subtask keeps its day. A task whose **deadline is today** is
+  never moved to the backlog by the automatic carry-over, not even along with
+  its parent: it goes to today. A task that still has open subtasks is the
+  exception: it moves as usual, and those of its subtasks whose deadline is
+  today stay on today. If you choose **Backlog** yourself in the day-start
+  review, everything below goes along.
 - The **calendar views** (day, week, month) likewise show only tasks that are
   **yours or unassigned** — a task assigned to someone else stays off your
   calendar.

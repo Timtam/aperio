@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import { writeAll } from '@aperio/shared';
+import { standsAsPlanned, writeAll } from '@aperio/shared';
 
 import type { Task } from '../api/types';
 import type { DialogMode } from '../state/DialogState';
@@ -13,46 +13,61 @@ import type { DialogMode } from '../state/DialogState';
 export interface SilentBatchReads {
   /** A busy provider holds back the rest of its account (`writeAll`). */
   laneOf: (task: Task) => string;
-  /** The store's copy of the task now, else the planned one: a change saved
-   *  while the batch wrote earlier tasks is kept, never written over with the
-   *  copy the batch planned from. */
-  latest: (task: Task) => Task;
+  /** The store's copy of the task now, or `null` once it is gone or in
+   *  another list: the batch writes onto this copy, so a change saved while
+   *  it wrote earlier tasks is kept. */
+  current: (task: Task) => Task | null;
   /** Whether a dialog has the task open: its save would undo the batch's
    *  write, or be undone by it, so the batch leaves the task alone. */
   isOpen: (task: Task) => boolean;
 }
 
-/** The task a dialog has open, if it has one. */
+/** The task a dialog frame has open, if it has one. */
 function taskOpenIn(mode: DialogMode): Task | null {
-  return 'task' in mode ? mode.task : null;
+  switch (mode.kind) {
+    case 'task':
+    case 'planTask':
+      return mode.task;
+    case 'moveCopy':
+      return mode.target.kind === 'task' ? mode.target.task : null;
+    default:
+      return null;
+  }
+}
+
+/** The same task: one id in one list. */
+function sameTask(a: Task, b: Task): boolean {
+  return a.id === b.id && a.list_id === b.list_id;
 }
 
 /**
  * {@link SilentBatchReads} over what the checker renders with: the refs it keeps
- * current, and the lanes of its task lists.
+ * current (every open dialog frame, not only the top one: an editor under a
+ * write's wait is still open), and the lanes of its task lists.
  */
 export function silentBatchReads(
   tasksNow: { readonly current: readonly Task[] },
-  dialogNow: { readonly current: DialogMode },
+  dialogNow: { readonly current: readonly DialogMode[] },
   laneOf: (task: Task) => string,
 ): SilentBatchReads {
   return {
     laneOf,
-    latest: (task) =>
-      tasksNow.current.find((now) => now.id === task.id && now.list_id === task.list_id) ??
-      task,
-    isOpen: (task) => {
-      const open = taskOpenIn(dialogNow.current);
-      return open != null && open.id === task.id && open.list_id === task.list_id;
-    },
+    current: (task) => tasksNow.current.find((now) => sameTask(now, task)) ?? null,
+    isOpen: (task) =>
+      dialogNow.current.some((frame) => {
+        const open = taskOpenIn(frame);
+        return open != null && sameTask(open, task);
+      }),
   };
 }
 
 /**
- * Write a silent batch: `change` applied to each target's latest copy, one
- * after the other (`writeAll`): a failure lets the other tasks go, a busy
- * provider holds back the rest of its account. A task open in a dialog is
- * left alone. What was written comes back, and the failure, if any.
+ * Write a silent batch: `change` applied to the store's copy of each target,
+ * one after the other (`writeAll`): a failure lets the other tasks go, a busy
+ * provider holds back the rest of its account. A task that is gone, moved,
+ * open in a dialog, or no longer as the batch planned it (`standsAsPlanned`)
+ * is left alone. What was written comes back (the planned copies), and the
+ * failure, if any.
  */
 export async function writeSilentBatch(
   targets: readonly Task[],
@@ -64,11 +79,12 @@ export async function writeSilentBatch(
     'batch',
     targets,
     (task) => {
-      if (reads.isOpen(task)) {
+      const now = reads.current(task);
+      if (now == null || reads.isOpen(task) || !standsAsPlanned(now, task)) {
         left.add(task);
         return Promise.resolve();
       }
-      return invoke<Task>('update_task', { task: change(reads.latest(task)) });
+      return invoke<Task>('update_task', { task: change(now) });
     },
     { laneOf: reads.laneOf },
   );
