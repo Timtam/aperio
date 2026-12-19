@@ -59,7 +59,9 @@ const slipped = (id: string, title: string, list = 'L1') =>
     etag: null,
   }) as unknown as Task;
 
-const TASKS = { rows: [] as Task[] };
+/** The rows the review reads, and the data version whose read they are:
+ *  below `version`, they predate the last write. */
+const TASKS = { rows: [] as Task[], fetched: 0, version: 0 };
 const LISTS = new Map([
   ['L1', { id: 'L1', name: 'Haushalt', account_id: 'a', task_capabilities: {} }],
   ['L2', { id: 'L2', name: 'Arbeit', account_id: 'b', task_capabilities: {} }],
@@ -72,11 +74,15 @@ vi.mock('../state/useTasks', () => ({
     tasks: TASKS.rows,
     taskListById: LISTS,
     loading: false,
-    fetchedVersion: 0,
+    fetchedVersion: TASKS.fetched,
   }),
 }));
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ invalidateData, openTaskDialog: () => {}, dataVersion: 0 }),
+  useDialogState: () => ({
+    invalidateData,
+    openTaskDialog: () => {},
+    dataVersion: TASKS.version,
+  }),
 }));
 const CASCADE = {
   effectiveForList: () => ({ cascade: false, autoDate: false }),
@@ -101,12 +107,14 @@ afterEach(() => {
   invokeMock.mockReset();
   announce.mockClear();
   invalidateData.mockClear();
+  TASKS.fetched = 0;
+  TASKS.version = 0;
 });
 
-async function open(rows: Task[], onClose: () => void = () => {}) {
+async function open(rows: Task[], onClose: () => void = () => {}, lead?: string) {
   TASKS.rows = rows;
   const { DayStartReviewDialog } = await import('./DayStartReviewDialog');
-  render(<DayStartReviewDialog isOpen onClose={onClose} />);
+  render(<DayStartReviewDialog isOpen onClose={onClose} lead={lead} />);
 }
 
 const PARTLY =
@@ -228,6 +236,23 @@ describe('DayStartReviewDialog → a write that failed', () => {
     expect(announce).not.toHaveBeenCalledWith('Alle Einträge bearbeitet.');
     fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+    STATUS.set = async () => true;
+  });
+
+  it("shows the pass's sentence first where that action came before the opening said it", async () => {
+    // The review's read since its opening is still on the way.
+    TASKS.version = 5;
+    TASKS.fetched = 4;
+    STATUS.set = async (_task, _status, say) => {
+      say?.(PARTLY);
+      return true;
+    };
+    const lead = 'Zwei Aufgaben auf heute gelegt.';
+    await open([slipped('t1', 'Einkaufen')], () => {}, lead);
+    fireEvent.click(await screen.findByRole('button', { name: 'Erledigt' }));
+    expect(
+      await screen.findByText(`${lead} ${PARTLY} Alle Einträge bearbeitet.`),
+    ).toBeTruthy();
     STATUS.set = async () => true;
   });
 

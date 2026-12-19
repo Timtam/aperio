@@ -45,6 +45,14 @@ const h = vi.hoisted(() => ({
   // The day-start notification's tap, and the navigation listener.
   tap: null as null | (() => void),
   navigated: null as null | (() => void),
+  // The day each planner was asked for.
+  days: [] as string[],
+  // The settle of the accounts' caches held until the test lets it go.
+  holdSettle: false,
+  heldSettle: null as null | (() => void),
+  // The next read of a day marker held until the test lets it go.
+  holdFiredRead: false,
+  heldFiredRead: null as null | (() => void),
 }));
 
 // React Native under both spellings: where mobile/node_modules is installed
@@ -69,14 +77,17 @@ vi.mock('@aperio/shared', async () => ({
   ...(await vi.importActual<typeof import('@aperio/shared')>('@aperio/shared')),
   todayIsoKey: () => h.today,
   shouldFireToday: (_trigger: unknown, fired: string | null, today: string) => fired !== today,
-  filterDeadlinePinTargets: (tasks: Task[]) =>
-    h.pinTargets.filter((target) =>
-      tasks.some((task) => task.id === target.id && task.scheduled_date !== h.today),
-    ),
-  planDayStart: () => {
+  filterDeadlinePinTargets: (tasks: Task[], _meFor: unknown, day?: string) => {
+    h.days.push(`targets ${day}`);
+    return h.pinTargets.filter((target) =>
+      tasks.some((task) => task.id === target.id && task.scheduled_date !== day),
+    );
+  },
+  planDayStart: (_tasks: Task[], _options: unknown, day?: string) => {
+    h.days.push(`plan ${day}`);
     h.planned += 1;
     const todayTargets = h.todayTargets.filter((target) =>
-      h.tasks.some((task) => task.id === target.id && task.scheduled_date !== h.today),
+      h.tasks.some((task) => task.id === target.id && task.scheduled_date !== day),
     );
     return {
       overdue: [],
@@ -136,14 +147,27 @@ vi.mock('../../mobile/src/state/appLockContext', () => ({
   useAppLockLocked: () => h.locked,
 }));
 vi.mock('../../mobile/src/state/cacheSettle', () => ({
-  settleExternalCaches: () => Promise.resolve('confirmed'),
+  settleExternalCaches: () => {
+    if (!h.holdSettle) return Promise.resolve('confirmed');
+    h.holdSettle = false;
+    return new Promise((resolve) => {
+      h.heldSettle = () => resolve('confirmed');
+    });
+  },
 }));
 vi.mock('../../mobile/src/state/notify', () => ({ notify: () => Promise.resolve() }));
 vi.mock('../../mobile/src/state/currentUser', () => ({
   currentUserForList: () => Promise.resolve(null),
 }));
 vi.mock('../../mobile/src/state/dayStartFired', () => ({
-  readFiredDayKey: (slot: string) => Promise.resolve(h.fired[slot] ?? null),
+  readFiredDayKey: (slot: string) => {
+    const read = () => h.fired[slot] ?? null;
+    if (!h.holdFiredRead) return Promise.resolve(read());
+    h.holdFiredRead = false;
+    return new Promise((resolve) => {
+      h.heldFiredRead = () => resolve(read());
+    });
+  },
   writeFiredDayKey: (slot: string, day: string) => {
     h.fired[slot] = day;
     return Promise.resolve();
@@ -239,6 +263,8 @@ afterEach(async () => {
   // Every pass ends before the next test.
   h.heldRead?.();
   h.heldWrite?.();
+  h.heldSettle?.();
+  h.heldFiredRead?.();
   h.locked = false;
   h.loading = false;
   await settle();
@@ -252,6 +278,11 @@ afterEach(async () => {
   h.heldRead = null;
   h.holdWriteOf = null;
   h.heldWrite = null;
+  h.days.length = 0;
+  h.holdSettle = false;
+  h.heldSettle = null;
+  h.holdFiredRead = false;
+  h.heldFiredRead = null;
   invalidateData.mockClear();
 });
 
@@ -587,6 +618,54 @@ describe("the phone's morning pass", () => {
     await settle();
     expect(h.written).toEqual(['p1', 's1']);
     expect(h.fired).toEqual({ deadlinePin: '2026-10-18', dayStartReview: '2026-10-18' });
+    // Its plans and the days it writes too.
+    expect(h.days).toEqual(['targets 2026-10-18', 'plan 2026-10-18']);
+    expect(h.tasks.map((t) => [t.id, t.scheduled_date])).toEqual([
+      ['p1', '2026-10-18'],
+      ['s1', '2026-10-18'],
+    ]);
+  });
+
+  it('runs as the new day where midnight passed while the caches settled', async () => {
+    h.holdSettle = true;
+    await mount();
+    await settle();
+    h.today = '2026-10-19';
+    await act(async () => {
+      h.heldSettle?.();
+    });
+    await settle();
+    expect(h.days).toEqual(['targets 2026-10-19', 'plan 2026-10-19']);
+    expect(h.fired).toEqual({ deadlinePin: '2026-10-19', dayStartReview: '2026-10-19' });
+    expect(h.tasks.map((t) => [t.id, t.scheduled_date])).toEqual([
+      ['p1', '2026-10-19'],
+      ['s1', '2026-10-19'],
+    ]);
+  });
+
+  it('opens the review with the sentence of a pass that ends while the tap reads', async () => {
+    h.holdWriteOf = 's1';
+    const view = await mount();
+    await settle();
+    // The carry-over writes; a tap comes, and the pass ends while the tap
+    // would still be reading whether the review is due.
+    expect(h.heldWrite).not.toBeNull();
+    h.holdFiredRead = true;
+    await act(async () => {
+      h.tap?.();
+    });
+    await act(async () => {
+      h.heldWrite?.();
+    });
+    await settle();
+    await act(async () => {
+      h.heldFiredRead?.();
+    });
+    await settle();
+    expect(h.said).toEqual([CHECKING]);
+    expect(view.result.current.reviewOpen).toBe(true);
+    expect(view.result.current.reviewRequested).toBe(true);
+    expect(view.result.current.reviewLead).toBe(`${PIN} ${CARRIED}`);
   });
 
   it('drops what the lock held back once the day has changed', async () => {

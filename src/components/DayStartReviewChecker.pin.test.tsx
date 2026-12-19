@@ -59,6 +59,9 @@ const h = vi.hoisted(() => {
     snoozed: false,
     // Local tasks: a read by id finds them, in whichever list they are now.
     local: false,
+    // The device's day, and the day each planner was asked for.
+    clock: '2026-10-18',
+    days: [] as string[],
   };
 });
 
@@ -85,11 +88,14 @@ vi.mock('../api/client', () => ({
 }));
 vi.mock('@aperio/shared', async () => ({
   ...(await vi.importActual<typeof import('@aperio/shared')>('@aperio/shared')),
-  filterDeadlinePinTargets: (tasks: Row[]) =>
-    h.targets.filter((target) =>
+  filterDeadlinePinTargets: (tasks: Row[], _meFor: unknown, day?: string) => {
+    h.days.push(`targets ${day}`);
+    return h.targets.filter((target) =>
       tasks.some((task) => task === target && task.scheduled_date !== '2026-10-18'),
-    ),
-  planDayStart: (tasks: Row[]) => {
+    );
+  },
+  planDayStart: (tasks: Row[], _options: unknown, day?: string) => {
+    h.days.push(`plan ${day}`);
     h.plannedFrom = tasks;
     return {
       todayRows: [],
@@ -107,7 +113,7 @@ vi.mock('react-i18next', () => ({
     t: (key: string, values?: { count?: number }) => `${key} ${values?.count ?? ''}`.trim(),
   }),
 }));
-vi.mock('../intl/taskDay', () => ({ todayIsoKey: () => '2026-10-18' }));
+vi.mock('../intl/taskDay', () => ({ todayIsoKey: () => h.clock }));
 vi.mock('../state/useTasks', () => ({
   useTasks: () => ({ tasks: h.targets, loading: false, taskListById: h.lists }),
 }));
@@ -163,6 +169,8 @@ afterEach(() => {
   h.saveAs = null;
   h.holdReads = false;
   h.releases.length = 0;
+  h.clock = '2026-10-18';
+  h.days.length = 0;
 });
 
 /** Let every read and write in flight move on. */
@@ -363,6 +371,31 @@ describe('the silent deadline pin', () => {
     expect(h.dialog.openDayStartReview).toHaveBeenCalledWith(
       'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1 dialogs.dayStartReview.carryOver.autoToday 1',
     );
+  });
+
+  it('runs as the day it began on when its writes run past midnight', async () => {
+    const slipped = {
+      id: 't9',
+      list_id: 'l1',
+      deadline_date: '2026-10-30',
+      scheduled_date: '2026-10-17',
+    };
+    h.store.push(slipped);
+    h.plan = { todayRows: [slipped], todayTargets: [slipped] };
+    render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    // Midnight passes while the pin writes.
+    h.clock = '2026-10-19';
+    for (let i = 0; i < 3; i += 1) await answer();
+    expect(h.sent.map((task) => [task.id, task.scheduled_date])).toEqual([
+      ['t1', '2026-10-18'],
+      ['t2', '2026-10-18'],
+      ['t3', '2026-10-18'],
+      ['t9', '2026-10-18'],
+    ]);
+    // Its plans too: the pin's targets, the review, and what an undo leaves.
+    expect(h.days).toEqual(['targets 2026-10-18', 'plan 2026-10-18', 'targets 2026-10-18']);
   });
 
   it('plans from a pinned task under the id its write came back with', async () => {

@@ -22,7 +22,6 @@ import {
   useCurrentDayKey,
   writeFiredDayKey,
 } from '../hooks/useCurrentDayKey';
-import { todayIsoKey } from '../intl/taskDay';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useDialogState } from '../state/dialogStateContext';
 import { notify } from '../state/notify';
@@ -171,7 +170,11 @@ export function DayStartReviewChecker() {
     if (!tasks.every((tk) => tk.list_id in currentUserByList)) return;
     const meFor = (listId: string) => currentUserByList[listId] ?? null;
 
-    const pinTargets = pinDue ? filterDeadlinePinTargets(tasks, meFor) : [];
+    // The pass runs as one day, the one it began on: its plans, writes and
+    // markers, also where its writes run past midnight, as on the phone. The
+    // next day's pass follows once it is due.
+    const passDay = todayKey;
+    const pinTargets = pinDue ? filterDeadlinePinTargets(tasks, meFor, passDay) : [];
     // Even on an empty day we record the fire — the gate's only job
     // is "this day's pass". If new slipped / overdue rows appear
     // later (sync, manual edit), this tick wouldn't have caught
@@ -188,7 +191,7 @@ export function DayStartReviewChecker() {
     passRunning.current = true;
     void (async () => {
       try {
-        const pin = await pinToToday(pinTargets, reads, t, invalidateData);
+        const pin = await pinToToday(pinTargets, passDay, reads, t, invalidateData);
         if (!reviewDue) {
           if (pin.sentence !== null) announce(pin.sentence);
           return;
@@ -209,16 +212,20 @@ export function DayStartReviewChecker() {
         // groups, and the count that opens the dialog. A mix of lists with
         // different defaults produces a hybrid — some rows handled silently,
         // others surfaced for explicit review.
-        const plan = planDayStart(planned, {
-          reminders: {
-            remindUntimedToday,
-            remindDeadlineArrived,
-            remindDeadlineCountdown,
-            deadlineCountdownDays,
+        const plan = planDayStart(
+          planned,
+          {
+            reminders: {
+              remindUntimedToday,
+              remindDeadlineArrived,
+              remindDeadlineCountdown,
+              deadlineCountdownDays,
+            },
+            listSettings: effectiveForList,
+            meFor,
           },
-          listSettings: effectiveForList,
-          meFor,
-        });
+          passDay,
+        );
 
         // ── Day-start TASK REMINDERS ──────────────────────────────────────
         // Three read-only nudges, each gated by its own toggle, sharing the
@@ -287,12 +294,14 @@ export function DayStartReviewChecker() {
         const batches = silentCarryBatches(plan);
         // What an undo leaves on today: a task due today the pin could not
         // write, carried there in its stead.
-        const stays = batches.length > 0 ? filterDeadlinePinTargets(planned, meFor) : [];
+        const stays =
+          batches.length > 0 ? filterDeadlinePinTargets(planned, meFor, passDay) : [];
         const carried: string[] = [];
         const toasts: Array<() => void> = [];
         for (const batch of batches) {
           const done = await runAutoCarryOverBatch({
             ...batch,
+            day: passDay,
             reads,
             stays,
             announce,
@@ -395,6 +404,8 @@ async function runAutoCarryOverBatch(args: {
   roots: readonly Task[];
   /** What the day-start plan says the batch writes. */
   targets: Task[];
+  /** The pass's day: where 'today' carries to. */
+  day: string;
   /** What each write reads right before it goes out. */
   reads: SilentBatchReads;
   /** What the undo leaves where the batch put it: tasks due today the pin
@@ -412,7 +423,7 @@ async function runAutoCarryOverBatch(args: {
   const { action, targets } = args;
   if (targets.length === 0) return null;
 
-  const newDate = action === 'today' ? todayIsoKey() : null;
+  const newDate = action === 'today' ? args.day : null;
   const now = new Date().toISOString();
   // Snapshot the prior scheduled_date for every target BEFORE we
   // mutate. The undo handler replays this map, so the toast keeps a
