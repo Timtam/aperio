@@ -59,9 +59,9 @@ impl UserPrefsHostKeyVerifier {
     /// into `None`.
     ///
     /// Only safe where an absent pin FAILS CLOSED: the adapter-build
-    /// path (`pinned_sftp_fingerprint`, the registry's
-    /// [`crate::registry::HostKeyPins`]) rejects an empty pin and
-    /// refuses to connect, so the worst a failed read does there is
+    /// paths (`sync_target::build`, `sync_target::from_account`, the
+    /// registry's [`crate::registry::HostKeyPins`]) reject an empty pin and
+    /// refuse to connect, so the worst a failed read does there is
     /// send the user back to the trust dialog.
     ///
     /// It is NOT safe where the result is COMPARED against a

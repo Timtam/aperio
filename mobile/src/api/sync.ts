@@ -15,48 +15,6 @@ import { notifyDataReload } from '../state/cacheObserver';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import { withSyncActivity } from '../state/syncActivity';
 
-/** The active sync target. Mirrors the desktop `SyncAdapterConfig` enum; the
- *  password-only network kinds (webdav, ftp) + the OAuth kinds (dropbox,
- *  googledrive) join the local-filesystem kind. SFTP (host-key trust flow)
- *  follows. `password` is optional on re-edit: omit/empty to reuse the stored
- *  secret. The OAuth kinds require a prior {@link completeSyncOauth} (the refresh
- *  token is read from the keychain at configure time). */
-export type SyncAdapterConfig =
-  | { kind: 'local'; path: string }
-  | { kind: 'webdav'; url: string; user: string; password?: string }
-  | {
-      kind: 'ftp';
-      host: string;
-      port?: number;
-      user: string;
-      path?: string;
-      /** TLS handshake timing: `'explicit'` (default), `'implicit'`, `'plain'`. */
-      mode?: 'explicit' | 'implicit' | 'plain';
-      password?: string;
-    }
-  | { kind: 'dropbox'; client_id: string; client_secret?: string; path?: string }
-  | {
-      kind: 'googledrive';
-      client_id: string;
-      client_secret: string;
-      folder_name?: string;
-    }
-  | {
-      kind: 'sftp';
-      host: string;
-      port?: number;
-      user: string;
-      path: string;
-      /** `'password'` (default) or `'key'` (SSH private key). */
-      auth_method?: 'password' | 'key';
-      /** password-auth: omit/empty to reuse the stored secret. */
-      password?: string;
-      /** key-auth: path to the private key file on the device. */
-      key_path?: string;
-      /** key-auth: the key's passphrase; omit/empty to reuse the stored one. */
-      key_passphrase?: string;
-    };
-
 /** §19.5 host-key preview: the freshly-probed SFTP fingerprint + how it relates
  *  to the device's pin store. The UI shows the trust dialog per `status`. */
 export interface HostKeyPreview {
@@ -70,7 +28,7 @@ export interface HostKeyPreview {
 
 /** Probe an SFTP server's SHA256 host-key fingerprint and classify it against
  *  the device's pin store (network). On `new`/`changed` show the §19.5 trust
- *  dialog, then {@link trustSftpHostKey}; on `unchanged` configure directly. */
+ *  dialog, then {@link trustSftpHostKey}; on `unchanged` go on directly. */
 export const previewSftpHostKey = async (
   host: string,
   port: number,
@@ -124,10 +82,6 @@ export interface SyncRoundReport {
    *  report minted by an older core still parses. */
   day_markers_touched?: boolean;
 }
-
-/** Set the active sync target (persists + probes the connection). */
-export const configureSyncAdapter = (config: SyncAdapterConfig): Promise<void> =>
-  CalFfi.configureSyncAdapterJson(JSON.stringify(config));
 
 /** A non-secret summary of the configured sync target (kind + a human detail
  *  string), for the "connected" card. `null` when nothing is configured. */
@@ -533,7 +487,7 @@ export type SyncCompatibility =
   | { kind: 'app_too_old'; required: string; running: string }
   | { kind: 'schema_ahead'; remote: number; local: number };
 
-/** Outcome of probing a target ({@link previewSyncTarget}) — the desktop
+/** Outcome of probing a target ({@link previewSyncTargetValues}) — the desktop
  *  `SyncPreview`. `empty` = you're the first device (offer "start fresh");
  *  `existing` = a dataset is already there (offer "join" — pass the passphrase
  *  when `e2e_enabled`). */
@@ -549,7 +503,7 @@ export type SyncPreview =
       compatibility: SyncCompatibility;
     };
 
-/** Outcome of joining a dataset ({@link acceptRemoteDataset}) — the desktop
+/** Outcome of joining a dataset ({@link acceptRemoteDatasetValues}) — the desktop
  *  `OnboardingReport` (no push counts; onboarding adopts, never pushes). */
 export interface OnboardingReport {
   fetched_logs: number;
@@ -561,83 +515,19 @@ export interface OnboardingReport {
   device_count: number;
 }
 
-/** Probe a target WITHOUT committing: returns Empty (fresh) or Existing (a
- *  dataset is already present). Side-effect-free — render the join-vs-overwrite
- *  choice from `kind`, and require a passphrase before joining when
- *  `e2e_enabled`. */
-export const previewSyncTarget = async (
-  config: SyncAdapterConfig,
-): Promise<SyncPreview> =>
-  JSON.parse(
-    await CalFfi.previewSyncTargetJson(JSON.stringify(config)),
-  ) as SyncPreview;
-
-/** Join an EXISTING dataset: pull + apply its snapshot + logs, register this
- *  device, then activate + persist the target. Pass `passphrase` when the
- *  dataset is end-to-end encrypted — it's how this device derives the key (a
- *  fresh device can't read an encrypted target any other way). */
-export const acceptRemoteDataset = async (
-  config: SyncAdapterConfig,
-  deviceName: string | null,
-  passphrase: string | null,
-): Promise<OnboardingReport> => {
-  const report = await withSyncActivity(
-    async () =>
-      JSON.parse(
-        await CalFfi.acceptRemoteDatasetJson(
-          JSON.stringify(config),
-          deviceName,
-          passphrase,
-        ),
-      ) as OnboardingReport,
-  );
-  // Joining pulls + applies the peer dataset to the local store; reload the open
-  // screens so it shows without a restart.
-  if ((report.applied ?? 0) > 0) {
-    notifyDataReload();
-    // A join/resume applies a whole SNAPSHOT, which carries the day-marker
-    // vocabulary and every logged day — there is no per-event flag to read
-    // on this path, and a snapshot that applied anything applied those too.
-    notifyDayMarkersChanged();
-  }
-  return report;
-};
-
-/** "Start fresh" (§19.11): overwrite the target's meta.json so it names ONLY
- *  this device, optionally enabling end-to-end encryption from `passphrase`
- *  (null/blank = a plaintext fresh dataset — the key is minted at creation when
- *  a passphrase is given), then activate + persist. The unified Connect button
- *  uses it to INITIALISE an empty target; the destructive "overwrite" action
- *  (behind a confirm) uses it on an existing target with `passphrase = null`. */
-export const adoptLocalDataset = async (
-  config: SyncAdapterConfig,
-  deviceName: string | null,
-  passphrase: string | null = null,
-): Promise<OnboardingReport> =>
-  withSyncActivity(
-    async () =>
-      JSON.parse(
-        await CalFfi.adoptLocalDatasetJson(
-          JSON.stringify(config),
-          deviceName,
-          passphrase,
-        ),
-      ) as OnboardingReport,
-  );
-
-// ── The same three, asked with the shared schema form's values (§19.11 on the
-// unified path) ──
+// ── Onboarding (§19.11), asked with the shared schema form's values ──
 //
-// The typed twins above take a `SyncAdapterConfig` and commit to `sync.adapter.*`
-// preferences; these take the adapter kind plus the form's own values and commit
-// to an ACCOUNT ROW plus this device's pointer at it. Same flow, same three
-// steps — preview, then join or start fresh — and the difference is only what
-// the device is left holding, which is the whole point of the unification.
+// These take the adapter kind plus the form's own values and commit to an
+// ACCOUNT ROW plus this device's pointer at it: preview, then join or start
+// fresh.
 
-/** Probe a target described by the schema form's values, WITHOUT committing.
- *  Rejects with the `host_key_not_trusted` code for a server whose fingerprint
- *  this device has not confirmed; the caller answers that with the fingerprint
- *  probe and the trust gesture rather than with a message. */
+/** Probe a target described by the schema form's values, WITHOUT committing:
+ *  returns Empty (fresh) or Existing (a dataset is already present).
+ *  Side-effect-free — join when `kind` is existing (asking for the passphrase
+ *  first when `e2e_enabled`), start fresh when it is empty. Rejects with the
+ *  `host_key_not_trusted` code for a server whose fingerprint this device has
+ *  not confirmed; the caller answers that with the fingerprint probe and the
+ *  trust gesture rather than with a message. */
 export const previewSyncTargetValues = async (
   adapter_kind: string,
   values: Record<string, string | boolean>,
@@ -681,7 +571,8 @@ export const acceptRemoteDatasetValues = async (
 
 /** Start a FRESH dataset on a target described by the form's values: overwrite
  *  its meta.json so it names only this device, minting E2E from `passphrase`
- *  when one is given (null/blank = plaintext). */
+ *  when one is given (null/blank = plaintext). The unified Connect button uses
+ *  it to INITIALISE an empty target. */
 export const adoptLocalDatasetValues = async (
   adapter_kind: string,
   values: Record<string, string | boolean>,

@@ -614,7 +614,7 @@ export const listAccounts = (lang?: string) =>
   invoke<Account[]>('list_accounts', { lang });
 
 /** §19.11 step 8 — accounts whose keychain credentials are
- *  absent on this device. After `accept_remote_dataset` on a
+ *  absent on this device. After `acceptRemoteDatasetValues` on a
  *  fresh device, the snapshot has populated the `accounts`
  *  table but the OS keychain is empty for every entry (secrets
  *  are device-local). The wizard reads this to drive the
@@ -1517,96 +1517,6 @@ export const resetAccountSync = (accountId: string) =>
 
 // ── Cross-device sync (Phase Sd–Si, DESIGN.md §19) ───────────────────
 
-/** Adapter family the user picked. `none` is the explicit
- *  disconnect — sync stops, no further pushes, but already-pushed
- *  data on the remote stays where it is. */
-export type SyncAdapterKind = 'local' | 'webdav' | 'sftp' | 'none';
-
-/** Adapter-family-specific config. Discriminated union keyed by
- *  `kind` — matches the Rust `SyncAdapterConfig` enum on the wire.
- *
- *  WebDAV / SFTP `password` is optional: omitting it on a re-edit
- *  (URL or user only) keeps the previously-stored keychain
- *  password in place. Supplying an empty string is treated the
- *  same way. */
-export type SyncAdapterConfig =
-  | { kind: 'local'; path: string }
-  | {
-      kind: 'webdav';
-      url: string;
-      user: string;
-      password?: string | null;
-    }
-  | {
-      kind: 'sftp';
-      host: string;
-      port: number;
-      user: string;
-      path: string;
-      /** `"password"` or `"key"`. The two halves of the union
-       *  share the host/port/user/path payload, so we model it
-       *  as a single shape with a string discriminator rather
-       *  than two TypeScript variants — matches the Rust enum's
-       *  serialised form. */
-      auth_method: 'password' | 'key';
-      /** Used when `auth_method = "password"`. Empty / null
-       *  reuses the keychain entry. */
-      password?: string | null;
-      /** Used when `auth_method = "key"`. Absolute path to the
-       *  PEM / OpenSSH-format private key file. */
-      key_path?: string | null;
-      /** Optional passphrase for an encrypted key. Empty / null
-       *  reuses the keychain entry (or is treated as "no
-       *  passphrase" on first-run). */
-      key_passphrase?: string | null;
-    }
-  | {
-      kind: 'dropbox';
-      /** Dropbox app's OAuth client_id from
-       *  dropbox.com/developers/apps. Not a secret per the
-       *  Dropbox docs — it identifies the app, not the user. */
-      client_id: string;
-      /** Optional. Public (PKCE-only) Dropbox apps leave this
-       *  empty; confidential apps pass the secret as
-       *  documented by the developer console. */
-      client_secret?: string;
-      /** Remote folder under the user's Dropbox, e.g.
-       *  `/aperio`. Empty string addresses the app's root. */
-      path?: string;
-    }
-  | {
-      kind: 'googledrive';
-      /** Google OAuth client_id from console.cloud.google.com.
-       *  Required. */
-      client_id: string;
-      /** Google OAuth client_secret. Required — Google's
-       *  installed-app flow always exchanges the secret in
-       *  the token endpoint call, even though their docs
-       *  note it isn't strictly secret in this context. */
-      client_secret: string;
-      /** Human-readable folder name under My Drive that
-       *  holds the sync dataset. Empty string lets the
-       *  adapter default it to "Aperio". */
-      folder_name?: string;
-    }
-  | {
-      kind: 'ftp';
-      host: string;
-      port: number;
-      user: string;
-      path: string;
-      /** `"explicit"` (AUTH TLS upgrade, default port 21),
-       *  `"implicit"` (TLS-first handshake, default port 990),
-       *  or `"plain"` (no TLS, port 21). Plain is an opt-in
-       *  for legacy LAN scenarios — the frontend gates it
-       *  behind a visible warning. */
-      mode: 'explicit' | 'implicit' | 'plain';
-      /** Empty / null reuses the keychain entry — same contract
-       *  as the WebDAV / SFTP fields. */
-      password?: string | null;
-    }
-  | { kind: 'none' };
-
 /** Read-only status snapshot. The state indicator polls this on a
  *  short cadence + refreshes on `sync-status` events. */
 export interface SyncStatus {
@@ -1838,8 +1748,10 @@ export const getSyncAdapterSummary = () =>
 export const syncNow = () =>
   invoke<SyncRoundReport>('sync_now');
 
-export const configureSyncAdapter = (config: SyncAdapterConfig) =>
-  invoke<void>('configure_sync_adapter', { config });
+/** Stop syncing on this device and forget the target: the account row it
+ *  synced through, its credentials and the pointer. Data already on the
+ *  target stays there, and so does the dataset's encryption key. */
+export const disconnectSync = () => invoke<void>('disconnect_sync');
 
 /** Point this device at an account it ALREADY has, and sync through it.
  *
@@ -1891,63 +1803,27 @@ export const compactNow = () =>
  *  prompted; the frontend pairs it with a device-local "already shown" marker. */
 export const isFreshInstance = () => invoke<boolean>('is_fresh_instance');
 
-/** Probe a remote without committing the orchestrator state.
- *  Returns `{kind: 'empty'}` for a fresh remote or `{kind: 'existing', ...}`
- *  with the device list + snapshot metadata. */
-export const previewSyncTarget = (config: SyncAdapterConfig) =>
-  invoke<SyncPreview>('preview_sync_target', { config });
+// The three onboarding calls, asked with an adapter kind and the values the
+// shared schema form produced. What joining and starting fresh leave behind on
+// success is an account row and this device's pointer at it, so a device
+// onboarded through the wizard looks afterwards exactly like one set up later
+// in the settings.
+
+/** Probe a remote without committing anything: returns `{kind: 'empty'}` for a
+ *  fresh remote or `{kind: 'existing', ...}` with the device list + snapshot
+ *  metadata. Rejects with `host_key_not_trusted` for a target whose fingerprint
+ *  this device has not confirmed — answer it with [`previewSftpHostKey`] +
+ *  [`trustSftpHostKey`] and try again. */
+export const previewSyncTargetValues = (
+  kind: string,
+  values: Record<string, string | boolean>,
+) => invoke<SyncPreview>('preview_sync_target_values', { kind, values });
 
 /** "Datensatz übernehmen" — pull every remote log (and snapshot if
  *  present), apply locally, register this device in meta.json,
  *  configure the orchestrator. Pass `passphrase` when the preview
  *  shows `e2e_enabled = true`; the backend derives the AES key
  *  via Argon2id and stores it in the OS keychain. */
-export const acceptRemoteDataset = (
-  config: SyncAdapterConfig,
-  deviceName: string | null,
-  passphrase: string | null = null,
-) =>
-  invoke<OnboardingReport>('accept_remote_dataset', {
-    config,
-    deviceName,
-    passphrase,
-  });
-
-/** "Neu beginnen" — overwrite the remote `meta.json` with one
- *  naming only this device. Caller is responsible for confirming
- *  the destructive action. Pass `passphrase` to enable E2E
- *  encryption on the fresh dataset; the backend mints fresh KDF
- *  params + stores the derived key in the OS keychain. */
-export const adoptLocalDataset = (
-  config: SyncAdapterConfig,
-  deviceName: string | null,
-  passphrase: string | null = null,
-) =>
-  invoke<OnboardingReport>('adopt_local_dataset', {
-    config,
-    deviceName,
-    passphrase,
-  });
-
-/** The three onboarding calls again, asked with an adapter kind and the values
- *  the shared schema form produced.
- *
- *  Same flow and same answers as the typed trio above. What differs is what
- *  they leave behind on success: an account row and this device's pointer at
- *  it, so a device onboarded through the wizard looks afterwards exactly like
- *  one set up later in the settings.
- *
- *  Both sets exist while the two frontends move across one at a time. The
- *  typed half goes with the last per-backend form.
- *
- *  `previewSyncTargetValues` rejects with `host_key_not_trusted` for a target
- *  whose fingerprint this device has not confirmed — answer it with
- *  [`previewSftpHostKey`] + [`trustSftpHostKey`] and try again. */
-export const previewSyncTargetValues = (
-  kind: string,
-  values: Record<string, string | boolean>,
-) => invoke<SyncPreview>('preview_sync_target_values', { kind, values });
-
 export const acceptRemoteDatasetValues = (
   kind: string,
   values: Record<string, string | boolean>,
@@ -1961,6 +1837,12 @@ export const acceptRemoteDatasetValues = (
     passphrase,
   });
 
+/** "Neu beginnen" — start a fresh dataset naming only this device.
+ *  The wizard calls it only after the preview found an empty target;
+ *  on one that holds a dataset it would delete that dataset's logs.
+ *  Pass `passphrase` to enable E2E
+ *  encryption on the fresh dataset; the backend mints fresh KDF
+ *  params + stores the derived key in the OS keychain. */
 export const adoptLocalDatasetValues = (
   kind: string,
   values: Record<string, string | boolean>,
@@ -2224,38 +2106,6 @@ export const trustSftpHostKey = (hostPort: string, fingerprint: string) =>
  *  firing the mismatch warning. */
 export const forgetSftpHostKey = (hostPort: string) =>
   invoke<void>('forget_sftp_host_key', { hostPort });
-
-/** §19.6 Dropbox OAuth dance. Opens the system browser at the
- *  Dropbox consent screen, blocks until the user completes (or
- *  the 5-minute timeout fires), stores the resulting refresh
- *  token in the keychain. Subsequent `configureSyncAdapter`
- *  calls with a Dropbox config can then build the adapter
- *  without prompting again. `clientSecret` is optional for
- *  public PKCE-only apps. */
-export const connectDropboxOauth = (
-  clientId: string,
-  clientSecret: string,
-) =>
-  invoke<void>('connect_dropbox_oauth', { clientId, clientSecret });
-
-/** Probe for whether the keychain already holds a Dropbox
- *  refresh token. Drives the "signed in" / "sign in" toggle on
- *  the Dropbox button in the SyncPanel. */
-export const hasDropboxRefreshToken = () =>
-  invoke<boolean>('has_dropbox_refresh_token');
-
-/** Probe for whether the keychain already holds a Google
- *  Drive refresh token. Drives the "signed in" / "sign in"
- *  toggle on the Google Drive button in the SyncPanel. */
-export const hasGoogledriveRefreshToken = () =>
-  invoke<boolean>('has_googledrive_refresh_token');
-
-/** Read the currently-pinned fingerprint for a host_port, or
- *  null if nothing is pinned. The SyncPanel uses this to render
- *  "Aktueller Pin: …" without probing the live server, so the
- *  pin-management UI works even when the server is unreachable. */
-export const getPinnedSftpHostKey = (hostPort: string) =>
-  invoke<string | null>('get_pinned_sftp_host_key', { hostPort });
 
 // ── Plugins (§20.10) ──────────────────────────────────────────────
 

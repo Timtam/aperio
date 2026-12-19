@@ -42,7 +42,7 @@ pub struct SyncVtable {
 
     // ── SyncAdapter methods ────────────────────────────────────
     /// `test_connection()` — adapter-specific probe. The
-    /// orchestrator calls this from `configure_sync_adapter`
+    /// host calls this before it makes a target active
     /// so misconfigurations surface at the Settings dialog
     /// rather than the first sync round.
     pub test_connection: Option<VtableMethodFn>,

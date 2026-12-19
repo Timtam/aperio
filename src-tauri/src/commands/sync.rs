@@ -1,11 +1,10 @@
 //! Cross-device sync commands (DESIGN.md §19, Phases Sd–Sf).
 //!
-//! Verbs exposed to the frontend:
+//! Verbs exposed to the frontend, among others:
 //!
-//!   - `configure_sync_adapter(config)` — install / swap the
-//!     runtime adapter and persist the choice in `user_prefs`. The
-//!     "steady state" command, used once the user has already
-//!     decided which dataset they're joining.
+//!   - `select_sync_account(accountId)` — point this device at an account it
+//!     already has and sync through it. The settings panel's verb.
+//!   - `disconnect_sync()` — stop syncing and forget the target.
 //!   - `sync_now()` — manual trigger. Returns a `SyncRoundReport`
 //!     so the dialogue can show "12 events applied" without a
 //!     follow-up status fetch.
@@ -15,16 +14,20 @@
 //!     (Einstellungen → Allgemein, "Aktualisierungs-Intervall"): the sync
 //!     loop, the refresh of external data, contacts and the reminder
 //!     planner.
-//!   - `preview_sync_target(config)` — Phase Sf. Reads `meta.json`
-//!     at the given config WITHOUT touching the live orchestrator.
-//!     Frontend uses the result to drive the onboarding dialog.
-//!   - `accept_remote_dataset(config, deviceName)` — Phase Sf.
-//!     "Datensatz übernehmen". Configures the adapter, pulls every
-//!     log, applies, registers this device in meta.json.
-//!   - `adopt_local_dataset(config, deviceName)` — Phase Sf.
-//!     "Neu beginnen". Overwrites the remote `meta.json` with one
-//!     that names only this device. The frontend is responsible for
-//!     the destructive-action confirmation prompt.
+//!   - `preview_sync_target_values(kind, values)` — Phase Sf. Reads
+//!     `meta.json` at the target the wizard's form describes WITHOUT touching
+//!     the live orchestrator. Frontend uses the result to drive the
+//!     onboarding dialog.
+//!   - `accept_remote_dataset_values(kind, values, deviceName, passphrase)` —
+//!     Phase Sf.
+//!     "Datensatz übernehmen". Configures the adapter, pulls every log,
+//!     applies, registers this device in meta.json, and only then writes the
+//!     account row this device syncs through.
+//!   - `adopt_local_dataset_values(kind, values, deviceName, passphrase)` —
+//!     Phase Sf. "Neu beginnen". Starts a fresh dataset that names only this
+//!     device. The wizard calls it only after the preview found an empty
+//!     target; on one that holds a dataset it would delete that dataset's
+//!     logs.
 //!
 //! Adapter configuration values DO NOT propagate via the event log
 //! (per §19.2.1) — they're device-local. The target is an account row
@@ -46,7 +49,7 @@ use sync_core::{
 };
 use tauri::State;
 
-use super::{run_plugin_auth, run_plugin_probe_host_key, CommandError, CommandResult};
+use super::{run_plugin_probe_host_key, CommandError, CommandResult};
 use crate::accounts::AccountsRepo;
 use crate::cache::CacheRefresher;
 use crate::db::{DbHandle, SharedConn};
@@ -62,34 +65,12 @@ use crate::user_prefs::UserPrefsRepo;
 use adapter_local::LocalAdapter;
 use cal_core::CalendarFeature;
 
-// ── Plugin-id constants ──────────────────────────────────────
-//
-// String literals the bundled sync plugins advertise in their
-// `aperio_plugin_create` descriptor + `plugin.json`. Centralised
-// here so the per-kind plugin dispatch matches each plugin
-// verbatim.
-
-/// Look up the user-pinned SFTP host-key fingerprint (§19.5)
-/// for the given `host:port` and surface it as the plugin's
-/// `pinned_fingerprint` init field. An empty return means the
-/// user hasn't yet gone through the trust dialog; the plugin's
-/// verifier then silently TOFUs, which is only safe because the
-/// frontend gates the connect path behind the trust step. Re-
-/// pinning a changed fingerprint goes through the existing
-/// `trust_sftp_host_key` command path; on the next build the
-/// updated value flows in here automatically.
-fn pinned_sftp_fingerprint(db: &SharedConn, host: &str, port: u16) -> String {
-    let verifier = UserPrefsHostKeyVerifier::new(db.clone());
-    let host_port = format!("{host}:{port}");
-    verifier.peek(&host_port).unwrap_or_default()
-}
-
 /// Open an instance of the named sync plugin with the supplied
 /// JSON config + wrap the result in a `Arc<dyn SyncAdapter>` the
 /// orchestrator can store. Centralises the four error paths
 /// (plugin missing, malformed config, instance open, missing
-/// sync vtable) so each match arm in [`build_adapter`] /
-/// [`build_adapter_from_prefs`] stays a single call.
+/// sync vtable) behind [`HostSyncPlugins`], through which this host
+/// opens every sync adapter.
 fn open_sync_plugin(
     plugin_manager: &PluginManager,
     plugin_id: &str,
@@ -176,461 +157,6 @@ pub async fn is_fresh_instance(
 /// host); re-exported here so existing `commands::PREF_E2E_ENABLED`
 /// references + the `pub use sync::*` surface keep resolving.
 pub use host_core::credential_sync::PREF_E2E_ENABLED;
-
-/// Request body for [`configure_sync_adapter`] and the onboarding
-/// commands. The kind is flattened so the frontend can build:
-///
-/// ```jsonc
-/// { "kind": "local",  "path":   "/mnt/nas/aperio" }
-/// { "kind": "webdav", "url":    "https://cloud.example.com/.../aperio/",
-///                     "user":   "alice",
-///                     "password": "hunter2" }    // optional on re-edit
-/// { "kind": "none" }   // disconnects any configured adapter
-/// ```
-///
-/// Future adapter kinds (`sftp`, `dropbox`, `googledrive`, …) will
-/// add their own branches as new struct variants.
-// `Serialize` is here for one internal purpose: turning this into the
-// `{kind, values}` map `host_core::sync_target::connect` takes. Writing that
-// conversion by hand would mean keeping the six-arm match this change removes.
-//
-// It carries passwords, so it must never be logged, returned to the frontend,
-// or put in an error message. The one call is in `persist_adapter_config`.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum SyncAdapterConfig {
-    /// Filesystem path-based adapter — DESIGN.md §19.6 entry.
-    Local { path: String },
-    /// WebDAV adapter (DESIGN.md §19.6). The URL must point at the
-    /// collection that holds `log/`, `snapshot.json`, etc. — for
-    /// Nextcloud that's typically
-    /// `https://<host>/remote.php/dav/files/<user>/<folder>/`.
-    ///
-    /// `password` is optional: if `None`, the previously-stored
-    /// keychain password is reused. The Settings UI uses that to
-    /// support "edit URL without re-typing the password". An empty
-    /// string is treated as "no auth", same as omitting the field.
-    ///
-    /// `user` is optional for the same reason it is on the mobile host and in
-    /// the adapter itself: an empty user means anonymous, which the WebDAV
-    /// plugin models as `WebDavCredentials::None` and some servers genuinely
-    /// serve. Requiring the field here made a payload without it a wire-level
-    /// deserialisation failure, so the two hosts disagreed about whether an
-    /// anonymous collection could be used at all.
-    Webdav {
-        url: String,
-        #[serde(default)]
-        user: String,
-        #[serde(default)]
-        password: Option<String>,
-    },
-    /// SFTP adapter (DESIGN.md §19.6). `host` is bare; `port`
-    /// defaults to 22 on the frontend; `path` is an absolute
-    /// remote path.
-    ///
-    /// `auth_method` discriminates between password and SSH-key
-    /// auth. Same `Option<String>` reuse contract for `password`
-    /// and `key_passphrase`: `None` or empty re-fetches the
-    /// stored keychain secret so URL/user edits don't require
-    /// re-typing.
-    Sftp {
-        host: String,
-        #[serde(default = "default_sftp_port")]
-        port: u16,
-        user: String,
-        path: String,
-        #[serde(default = "default_sftp_auth_method")]
-        auth_method: String,
-        /// Password for `auth_method = "password"`.
-        #[serde(default)]
-        password: Option<String>,
-        /// Filesystem path to a PEM / OpenSSH private key when
-        /// `auth_method = "key"`.
-        #[serde(default)]
-        key_path: Option<String>,
-        /// Optional passphrase for an encrypted key. Empty
-        /// string is treated as "no passphrase".
-        #[serde(default)]
-        key_passphrase: Option<String>,
-    },
-    /// Dropbox adapter (DESIGN.md §19.6 — Dropbox API v2 +
-    /// OAuth 2.0). The user creates their own Dropbox app at
-    /// dropbox.com/developers/apps and supplies the
-    /// `client_id`. `client_secret` is optional — public apps
-    /// use PKCE only. The OAuth dance happens via the dedicated
-    /// `connect_dropbox_oauth` command before `configure_sync_adapter`
-    /// is called with this variant; by the time the adapter
-    /// is built the refresh token already lives in the
-    /// keychain.
-    Dropbox {
-        client_id: String,
-        #[serde(default)]
-        client_secret: String,
-        /// Remote folder, e.g. `/aperio`. Empty string = app
-        /// root (for app-folder-scoped apps) / Dropbox root
-        /// (for full-Dropbox apps).
-        #[serde(default)]
-        path: String,
-    },
-    /// Google Drive adapter (DESIGN.md §19.6 — Drive API v3 +
-    /// OAuth 2.0). The user creates a Drive app at
-    /// console.cloud.google.com and supplies both
-    /// `client_id` and `client_secret` (Google requires the
-    /// secret for installed apps; their docs say "in this
-    /// context the secret is not treated as a secret").
-    /// `folder_name` is the human-readable folder under My
-    /// Drive that holds the dataset; the adapter creates it
-    /// if missing. The OAuth dance runs through
-    /// `connect_googledrive_oauth` before the regular
-    /// `configure_sync_adapter` call.
-    GoogleDrive {
-        client_id: String,
-        client_secret: String,
-        #[serde(default)]
-        folder_name: String,
-    },
-    /// FTPS adapter (DESIGN.md §19.6 — "FTP über TLS"). Plain
-    /// FTP is not supported; the `mode` picks between
-    /// `"explicit"` (AUTH TLS upgrade, port 21 default) and
-    /// `"implicit"` (TLS-first handshake, port 990 default).
-    /// Same `Option<String>` password reuse contract as the
-    /// other adapters: empty or omitted means "reuse keychain".
-    Ftp {
-        host: String,
-        #[serde(default = "default_ftp_port")]
-        port: u16,
-        user: String,
-        path: String,
-        #[serde(default = "default_ftp_mode")]
-        mode: String,
-        #[serde(default)]
-        password: Option<String>,
-    },
-    /// Explicit disconnect. The orchestrator drops its adapter
-    /// handle; subsequent `sync_now` calls return a clear "not
-    /// configured" error rather than silently no-oping.
-    None,
-}
-
-fn default_sftp_port() -> u16 {
-    22
-}
-
-fn default_sftp_auth_method() -> String {
-    "password".to_string()
-}
-
-fn default_ftp_port() -> u16 {
-    // Explicit FTPS — the default mode — talks plain FTP on
-    // port 21 then upgrades via AUTH TLS. Implicit mode (port
-    // 990) is opt-in via the `mode` field; the frontend swaps
-    // the default port when the user changes mode.
-    21
-}
-
-fn default_ftp_mode() -> String {
-    "explicit".to_string()
-}
-
-/// Build a fresh adapter instance from a [`SyncAdapterConfig`] —
-/// validates the inputs, opens a per-instance handle on the
-/// matching sync plugin via [`PluginManager::open_instance`],
-/// and returns it wrapped in `Arc<dyn SyncAdapter>` ready to
-/// hand to the orchestrator or the onboarding service.
-///
-/// The `None` variant returns Err: the caller is asking for an
-/// adapter to operate on, and a disconnect has no adapter to
-/// make.
-fn build_adapter(
-    config: &SyncAdapterConfig,
-    db: &SharedConn,
-    plugin_manager: &PluginManager,
-) -> CommandResult<Arc<dyn SyncAdapter>> {
-    // "The keychain" below is no longer one fixed pseudo-account per kind. Once
-    // this device syncs through an account row the credential lives under that
-    // row's id, so the lookup goes through `sync_target::stored_secret`, which
-    // knows both places and which of them is the newer answer.
-    let held = |kind: &str, slot: SecretSlot| {
-        host_core::sync_target::stored_secret(
-            &UserPrefsRepo::new(db),
-            &AccountsRepo::new(db),
-            &crate::secrets::KeyringSecretStore,
-            kind,
-            slot,
-        )
-    };
-    match config {
-        SyncAdapterConfig::Local { path } => {
-            let trimmed = path.trim();
-            if trimmed.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "sync path must not be empty".into(),
-                });
-            }
-            let cfg = serde_json::json!({ "remote_root": trimmed }).to_string();
-            open_sync_plugin(plugin_manager, PLUGIN_ID_LOCAL, cfg)
-        }
-        SyncAdapterConfig::Webdav {
-            url,
-            user,
-            password,
-        } => {
-            let trimmed_url = url.trim();
-            if trimmed_url.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "WebDAV URL must not be empty".into(),
-                });
-            }
-            let trimmed_user = user.trim();
-            // Resolve the password from one of two sources:
-            //   - the request body (set on a fresh connect / when
-            //     the user re-types it in Settings)
-            //   - what this device already holds (set on a URL-only
-            //     edit, or on app start when restoring)
-            let resolved_password = match password.as_deref().map(str::trim) {
-                Some(p) if !p.is_empty() => Some(p.to_string()),
-                _ => held("webdav", SecretSlot::Password),
-            };
-            let cfg = serde_json::json!({
-                "url": trimmed_url,
-                "user": trimmed_user,
-                "password": resolved_password.unwrap_or_default(),
-            })
-            .to_string();
-            open_sync_plugin(plugin_manager, PLUGIN_ID_WEBDAV, cfg)
-        }
-        SyncAdapterConfig::Sftp {
-            host,
-            port,
-            user,
-            path,
-            auth_method,
-            password,
-            key_path,
-            key_passphrase,
-        } => {
-            let trimmed_host = host.trim();
-            let trimmed_user = user.trim();
-            let trimmed_path = path.trim();
-            if trimmed_host.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "SFTP host must not be empty".into(),
-                });
-            }
-            if trimmed_user.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "SFTP user must not be empty".into(),
-                });
-            }
-            if trimmed_path.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "SFTP path must not be empty".into(),
-                });
-            }
-            // Resolve the auth-method credentials BEFORE handing
-            // off to the plugin so the same keychain-fallback
-            // contract the WebDAV / FTP branches use applies here
-            // too: Some+non-empty in the request body → use it;
-            // None or empty → look the previously-stored value up
-            // in the keychain so host/user edits don't require
-            // re-typing.
-            let (resolved_password, resolved_key_path, resolved_key_passphrase) =
-                match auth_method.as_str() {
-                    "password" => {
-                        let pw = match password.as_deref().map(str::trim) {
-                            Some(p) if !p.is_empty() => p.to_string(),
-                            _ => held("sftp", SecretSlot::Password).ok_or(CommandError {
-                                code: "auth",
-                                message: "no SFTP password configured".into(),
-                            })?,
-                        };
-                        (pw, String::new(), String::new())
-                    }
-                    "key" => {
-                        let kp = key_path
-                            .as_deref()
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .ok_or(CommandError {
-                                code: "invalid_input",
-                                message: "SSH key path must not be empty".into(),
-                            })?
-                            .to_string();
-                        let pass = match key_passphrase.as_deref().map(str::trim) {
-                            Some(p) if !p.is_empty() => p.to_string(),
-                            // Its own slot, kept apart from the password so
-                            // switching auth method never clobbers the other.
-                            _ => held("sftp", SecretSlot::KeyPassphrase).unwrap_or_default(),
-                        };
-                        (String::new(), kp, pass)
-                    }
-                    other => {
-                        return Err(CommandError {
-                            code: "invalid_input",
-                            message: format!("unknown SFTP auth method: {other}",),
-                        });
-                    }
-                };
-            // Look up the user-pinned host fingerprint from the
-            // §19.5 trust dialog state so the plugin's in-memory
-            // verifier locks the handshake to that exact key.
-            let pinned_fp = pinned_sftp_fingerprint(db, trimmed_host, *port);
-            // Enforce §19.5 in the backend, not only the UI: an empty pin =
-            // silent TOFU (accept any host key = MITM exposure). The frontend
-            // always trusts the fingerprint before connecting, so this rejects
-            // only an unsafe path (a caller reaching build_adapter without a pin).
-            if pinned_fp.trim().is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "SFTP host key not trusted yet — verify + accept the \
-                              host fingerprint first (§19.5)"
-                        .into(),
-                });
-            }
-            let cfg = serde_json::json!({
-                "host": trimmed_host,
-                "port": *port,
-                "user": trimmed_user,
-                "path": trimmed_path,
-                // Normalised, not echoed — see the fallback arm above.
-                "auth_method": if auth_method == "key" { "key" } else { "password" },
-                "password": resolved_password,
-                "key_path": resolved_key_path,
-                "key_passphrase": resolved_key_passphrase,
-                "pinned_fingerprint": pinned_fp,
-            })
-            .to_string();
-            open_sync_plugin(plugin_manager, PLUGIN_ID_SFTP, cfg)
-        }
-        SyncAdapterConfig::Dropbox {
-            client_id,
-            client_secret,
-            path,
-        } => {
-            let trimmed_client_id = client_id.trim();
-            if trimmed_client_id.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "Dropbox client_id must not be empty".into(),
-                });
-            }
-            // OAuth must have completed before this build path
-            // runs — the refresh token is the entry credential
-            // we need to mint access tokens. Nothing stored →
-            // user hasn't signed in yet.
-            let refresh_token = held("dropbox", SecretSlot::RefreshToken).ok_or(CommandError {
-                code: "auth",
-                message: "Dropbox sign-in required — no refresh token".into(),
-            })?;
-            let cfg = serde_json::json!({
-                "client_id": trimmed_client_id,
-                "client_secret": client_secret.trim(),
-                "base_path": path.trim(),
-                "refresh_token": refresh_token,
-            })
-            .to_string();
-            open_sync_plugin(plugin_manager, PLUGIN_ID_DROPBOX, cfg)
-        }
-        SyncAdapterConfig::GoogleDrive {
-            client_id,
-            client_secret,
-            folder_name,
-        } => {
-            let trimmed_id = client_id.trim();
-            let trimmed_secret = client_secret.trim();
-            if trimmed_id.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "Google Drive client_id must not be empty".into(),
-                });
-            }
-            if trimmed_secret.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "Google Drive client_secret must not be empty".into(),
-                });
-            }
-            let refresh_token =
-                held("googledrive", SecretSlot::RefreshToken).ok_or(CommandError {
-                    code: "auth",
-                    message: "Google Drive sign-in required — no refresh token".into(),
-                })?;
-            let cfg = serde_json::json!({
-                "client_id": trimmed_id,
-                "client_secret": trimmed_secret,
-                "folder_name": folder_name.trim(),
-                "refresh_token": refresh_token,
-            })
-            .to_string();
-            open_sync_plugin(plugin_manager, PLUGIN_ID_GOOGLEDRIVE, cfg)
-        }
-        SyncAdapterConfig::Ftp {
-            host,
-            port,
-            user,
-            path,
-            mode,
-            password,
-        } => {
-            let trimmed_host = host.trim();
-            let trimmed_user = user.trim();
-            let trimmed_path = path.trim();
-            if trimmed_host.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "FTP host must not be empty".into(),
-                });
-            }
-            if trimmed_user.is_empty() {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: "FTP user must not be empty".into(),
-                });
-            }
-            // Same Option-reuse password contract as WebDAV /
-            // SFTP: Some+non-empty → use the supplied value;
-            // None or empty → re-fetch the keychain secret so
-            // host/user edits don't require re-typing.
-            let resolved_password = match password.as_deref().map(str::trim) {
-                Some(p) if !p.is_empty() => p.to_string(),
-                _ => held("ftp", SecretSlot::Password).ok_or(CommandError {
-                    code: "auth",
-                    message: "no FTP password configured".into(),
-                })?,
-            };
-            // Plugin validates the `mode` string itself + falls
-            // back to "explicit" on unknown values, but we still
-            // catch the obviously-wrong cases here so the user
-            // gets the same "Settings dialog" error the previous
-            // direct path produced.
-            if !matches!(mode.as_str(), "implicit" | "explicit" | "plain") {
-                return Err(CommandError {
-                    code: "invalid_input",
-                    message: format!("unknown FTPS mode: {mode}",),
-                });
-            }
-            let cfg = serde_json::json!({
-                "host": trimmed_host,
-                "port": *port,
-                "user": trimmed_user,
-                "password": resolved_password,
-                "path": trimmed_path,
-                "mode": mode,
-            })
-            .to_string();
-            open_sync_plugin(plugin_manager, PLUGIN_ID_FTP, cfg)
-        }
-        SyncAdapterConfig::None => Err(CommandError {
-            code: "invalid_input",
-            message: "cannot build adapter from None kind".into(),
-        }),
-    }
-}
 
 /// How this host answers `host_core`'s two questions about a sync plugin:
 /// which one serves a kind and what its account schema says, and how to open an
@@ -727,66 +253,6 @@ fn unbuildable_err(err: host_core::sync_target::Unbuildable) -> CommandError {
         code,
         message: err.to_string(),
     }
-}
-
-/// Write the chosen target down as the account row this device syncs through,
-/// or disconnect from it.
-///
-/// The per-kind knowledge lives in `host_core::sync_target`, shared with the
-/// mobile host, along with the tests that cover it. This function is the adapter
-/// between the desktop's typed request and that module: it serialises the
-/// request — which is internally tagged, so it already produces `{"kind": …,
-/// <fields>}` — splits the tag off, and hands the rest over.
-///
-/// It writes nothing itself, which is the point. The two hosts used to carry a
-/// six-arm match each, and those two copies had drifted.
-fn persist_adapter_config(
-    shared: &SharedConn,
-    plugin_manager: &PluginManager,
-    config: &SyncAdapterConfig,
-) -> CommandResult<()> {
-    let prefs = UserPrefsRepo::new(shared);
-    let accounts = AccountsRepo::new(shared);
-    if matches!(config, SyncAdapterConfig::None) {
-        // Disconnect no longer means "delete the kind and leave everything
-        // else": that is precisely why a disconnected device came back up
-        // uploading to the target it had been told to stop using. Everything a
-        // restore path could act on goes — except the dataset's encryption key,
-        // which is not a property of the target.
-        return host_core::sync_target::disconnect(
-            &prefs,
-            &accounts,
-            &crate::secrets::KeyringSecretStore,
-        )
-        .map_err(connect_err);
-    }
-
-    let mut value = serde_json::to_value(config).map_err(|err| CommandError {
-        code: "internal",
-        message: format!("sync config: {err}"),
-    })?;
-    let object = value.as_object_mut().ok_or(CommandError {
-        code: "internal",
-        message: "sync config did not serialise to an object".into(),
-    })?;
-    let kind = object
-        .remove("kind")
-        .and_then(|k| k.as_str().map(str::to_string))
-        .ok_or(CommandError {
-            code: "internal",
-            message: "sync config carried no kind".into(),
-        })?;
-
-    host_core::sync_target::connect(
-        &prefs,
-        &accounts,
-        &crate::secrets::KeyringSecretStore,
-        &HostSyncPlugins(plugin_manager),
-        &kind,
-        object,
-    )
-    .map(|_| ())
-    .map_err(connect_err)
 }
 
 /// Translate a [`sync_core::SyncError`] into a [`CommandError`]
@@ -916,17 +382,12 @@ async fn verify_stored_key(plain: &Arc<dyn SyncAdapter>, key: [u8; KEY_LEN]) -> 
 /// running on it": probe, meta, the §19.13 compatibility gate, the E2E
 /// decision, activation — and only once all of that has passed, `persist`.
 ///
-/// Two commands reach the live orchestrator this way and they differ in exactly
-/// one thing: what they write down afterwards. [`configure_sync_adapter`] writes
-/// the connect form as an account row; [`select_sync_account`] writes a pointer
-/// at a row that is already there. Everything else — including WHICH failures
-/// leave the previous target running — has to be identical, so it is one
-/// function rather than two that look alike today.
+/// [`select_sync_account`] reaches the live orchestrator this way; `persist` is
+/// what it writes down afterwards, a pointer at a row that is already there.
 ///
-/// `persist` runs AFTER the probe and after `orchestrator.configure`, which is
-/// the ordering the connect path fought for: a target that was rejected leaves
-/// nothing written down, so the next restart cannot come up on a configuration
-/// the user was told had failed.
+/// `persist` runs AFTER the probe and after `orchestrator.configure`, so a
+/// target that was rejected leaves nothing written down, and the next restart
+/// cannot come up on a configuration the user was told had failed.
 async fn probe_activate_and_persist(
     plain: Arc<dyn SyncAdapter>,
     shared: &SharedConn,
@@ -960,7 +421,7 @@ async fn probe_activate_and_persist(
     let key = if e2e_target {
         let k = load_e2e_key().ok_or(CommandError {
             code: "encryption_required",
-            message: "target dataset is encrypted; onboard via accept_remote_dataset first".into(),
+            message: "target dataset is encrypted; join it with its passphrase first".into(),
         })?;
         // The key came out of the keychain, not out of a passphrase the user
         // just typed. Establish that it opens THIS dataset before handing it to
@@ -1029,75 +490,30 @@ async fn probe_activate_and_persist(
     Ok(())
 }
 
-/// Install / swap the active sync adapter. Persists the user's
-/// choice so the next app start reconstructs the same adapter
-/// in `lib.rs`'s setup phase.
+/// Stop syncing on this device and forget the target.
 ///
-/// **Note:** This is the "I already onboarded; just swap the
-/// adapter" command. New users go through `preview_sync_target` +
-/// `accept_remote_dataset` / `adopt_local_dataset` instead, which
-/// configures the adapter as part of the onboarding flow.
-///
-/// It still takes a FORM, because the first-launch wizard still asks for one.
-/// The settings panel no longer does: it calls [`select_sync_account`] with an
-/// account the user already added.
+/// Disconnect does not mean "delete the kind and leave everything else": that
+/// is precisely why a disconnected device came back up uploading to the target
+/// it had been told to stop using. Everything a restore path could act on goes
+/// — except the dataset's encryption key, which is not a property of the
+/// target. Reconnecting means re-entering the target, the price of "stopped
+/// means stopped". The phone's twin is `Host::disconnect_sync`.
 #[tauri::command]
-pub async fn configure_sync_adapter(
+pub async fn disconnect_sync(
     db: State<'_, DbHandle>,
     orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    scheduler: State<'_, Arc<SyncScheduler>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    config: SyncAdapterConfig,
 ) -> CommandResult<()> {
-    let shared = db.shared();
-    // A different backend invalidates every remote-missing sound verdict
+    // Leaving the backend invalidates every remote-missing sound verdict
     // (mirrors the orchestrator clearing its per-session pushed lengths).
     host_core::sound_assets::reset_missing_cache();
-    match &config {
-        SyncAdapterConfig::Local { .. }
-        | SyncAdapterConfig::Webdav { .. }
-        | SyncAdapterConfig::Sftp { .. }
-        | SyncAdapterConfig::Ftp { .. }
-        | SyncAdapterConfig::Dropbox { .. }
-        | SyncAdapterConfig::GoogleDrive { .. } => {
-            // Build first, probe, and only then write anything down — the
-            // order the mobile host already uses.
-            //
-            // This used to persist first, on the stated grounds that the new
-            // password had to be in the keychain for the constructor to read
-            // back. It does not: `build_adapter` resolves each secret from the
-            // REQUEST first and falls back to the stored one only when the
-            // request omits it, which is what makes a URL-only edit work. The
-            // rationale described a dependency that was not there.
-            //
-            // What the old order did do was leave a failed attempt written
-            // down. Type a wrong password, watch the probe fail, and the
-            // preferences and keychain already held the new values while the
-            // orchestrator kept running the old target — so the next restart
-            // came up on a configuration the user had been told was rejected.
-            let plain = build_adapter(&config, &shared, plugin_manager.inner())?;
-            probe_activate_and_persist(
-                plain,
-                &shared,
-                &orchestrator,
-                &scheduler,
-                &onboarding,
-                None,
-                || persist_adapter_config(&shared, plugin_manager.inner(), &config),
-            )
-            .await?;
-        }
-        SyncAdapterConfig::None => {
-            orchestrator.deconfigure();
-            // A disconnect that leaves the address and the password behind is a
-            // disconnect the next launch can undo by itself, which is what used
-            // to happen. Reconnecting now means re-entering the target — the
-            // price of "stopped means stopped".
-            persist_adapter_config(&shared, plugin_manager.inner(), &config)?;
-        }
-    }
-    Ok(())
+    orchestrator.deconfigure();
+    let shared = db.shared();
+    host_core::sync_target::disconnect(
+        &UserPrefsRepo::new(&shared),
+        &AccountsRepo::new(&shared),
+        &crate::secrets::KeyringSecretStore,
+    )
+    .map_err(connect_err)
 }
 
 /// Point this device at an account it ALREADY has, and sync through it.
@@ -1166,7 +582,7 @@ pub async fn select_sync_account(
         });
     }
     // A different backend invalidates every remote-missing sound verdict —
-    // same reason as `configure_sync_adapter`.
+    // same reason as `disconnect_sync`.
     host_core::sound_assets::reset_missing_cache();
     let plain = host_core::sync_target::from_account(
         &account,
@@ -1547,35 +963,12 @@ pub async fn compact_now(
 // Phase Sf — onboarding commands.
 // ---------------------------------------------------------------------------
 
-/// Probe a remote without committing to it. Reads `meta.json` and
-/// returns a [`SyncPreview`] the frontend uses to render the
-/// onboarding dialog ("found existing data — adopt or overwrite?").
+/// Probe a target without committing to it, asked with a kind and the shared
+/// schema form's values. Reads `meta.json` and returns a [`SyncPreview`] the
+/// onboarding dialog renders ("found existing data — join it?").
 ///
-/// Side-effect free: the user can step back from the dialog and
-/// pick a different path without leaving cruft in `user_prefs` or
-/// the orchestrator state.
-#[tauri::command]
-pub async fn preview_sync_target(
-    db: State<'_, DbHandle>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    config: SyncAdapterConfig,
-) -> CommandResult<SyncPreview> {
-    let shared = db.shared();
-    let adapter = build_adapter(&config, &shared, plugin_manager.inner())?;
-    onboarding.preview(adapter.as_ref()).await.map_err(sync_err)
-}
-
-/// The same question, asked with a kind and the form's values.
-///
-/// The twin of [`preview_sync_target`] for a caller rendering the shared
-/// schema form rather than one hand-written per backend. Same answer, same
-/// side effects — which is to say none: this reaches the target and reports
-/// what is there, and a wizard that then does nothing has changed nothing.
-///
-/// It exists beside the typed one rather than replacing it because the two
-/// frontends move one at a time; the typed half goes when the last per-kind
-/// form does.
+/// Side-effect free: this reaches the target and reports what is there, and a
+/// wizard that then does nothing has changed nothing.
 #[tauri::command]
 pub async fn preview_sync_target_values(
     db: State<'_, DbHandle>,
@@ -1653,127 +1046,15 @@ fn register_onboarded_accounts<R: tauri::Runtime>(
     refresher.trigger_background();
 }
 
-/// "Datensatz übernehmen" path of the §19.11 onboarding flow.
+/// "Datensatz übernehmen" path of the §19.11 onboarding flow, asked with a kind
+/// and the shared form's values.
 ///
-/// Configures the orchestrator with the chosen adapter, pulls every
-/// remote log into the applier, registers this device in
-/// `meta.json`, and persists the user_prefs entries so the next app
-/// start restores the same adapter and device name.
-///
-/// On success the scheduler is kicked so the next round emits the
-/// post-onboarding heartbeat.
-#[tauri::command]
-pub async fn accept_remote_dataset(
-    app: tauri::AppHandle,
-    db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    scheduler: State<'_, Arc<SyncScheduler>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    refresher: State<'_, Arc<CacheRefresher>>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    config: SyncAdapterConfig,
-    device_name: Option<String>,
-    passphrase: Option<String>,
-) -> CommandResult<OnboardingReport> {
-    let shared = db.shared();
-    let plain = build_adapter(&config, &shared, plugin_manager.inner())?;
-    plain.test_connection().await.map_err(sync_err)?;
-
-    // Phase Sk: peek at meta.json to see if the dataset is
-    // encrypted. If it is, we must derive the key BEFORE the
-    // accept_remote flow tries to read snapshots or logs — the
-    // applier needs decrypted bytes.
-    let meta = plain.fetch_meta().await.map_err(sync_err)?;
-    let e2e_active = meta.as_ref().map(|m| m.e2e_enabled).unwrap_or(false);
-    let key: Option<[u8; KEY_LEN]> = if e2e_active {
-        let pp = passphrase
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let pp = pp.ok_or(CommandError {
-            code: "encryption_required",
-            message: "this dataset is encrypted; a passphrase is required".into(),
-        })?;
-        let params = meta
-            .as_ref()
-            .and_then(|m| m.e2e_params.clone())
-            .ok_or(CommandError {
-                code: "protocol",
-                message: "meta.json says e2e but carries no params".into(),
-            })?;
-        // `resolve_data_key` handles both layouts: v1 datasets
-        // (no `wrapped_data_key`) where the passphrase-derived
-        // key IS the DEK, and v2 datasets where it's a KEK that
-        // unwraps the actual DEK stored in meta.json. Either way
-        // we end up with the byte sequence that decrypts the
-        // logs + snapshot.
-        let dek = resolve_data_key(pp, &params).map_err(sync_err)?;
-        Some(dek)
-    } else {
-        None
-    };
-    let adapter = wrap_if_encrypted(Arc::clone(&plain), key);
-    let prefs = UserPrefsRepo::new(&shared);
-
-    // Set the local E2E flag BEFORE applying the dataset. The credential
-    // restore in the snapshot apply is gated on this device's
-    // `PREF_E2E_ENABLED` (defense in depth: never write synced secrets on a
-    // plaintext-mode device). Adopting an E2E dataset makes this an E2E
-    // device, so the flag must already be true while `accept_remote` applies
-    // the snapshot — otherwise the snapshot's credentials hit the "E2E is off
-    // locally; ignoring them" branch and every account's password is silently
-    // dropped, re-prompting the user for all of them. Revert on failure so a
-    // botched adopt leaves no half-configured state.
-    if e2e_active {
-        prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
-    }
-
-    // Run the onboarding side. If it fails (e.g. remote has no meta.json or
-    // the passphrase is wrong → applier fails to parse JSON), we haven't yet
-    // altered the orchestrator's state — the next attempt can pick a
-    // different path.
-    let trimmed = device_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let report = match onboarding.accept_remote(adapter.as_ref(), trimmed).await {
-        Ok(report) => report,
-        Err(err) => {
-            if e2e_active {
-                let _ = prefs.delete(PREF_E2E_ENABLED);
-            }
-            return Err(sync_err(err));
-        }
-    };
-
-    // Commit the rest of the choice now that onboarding has succeeded.
-    orchestrator.configure(Arc::clone(&adapter));
-    persist_adapter_config(&shared, plugin_manager.inner(), &config)?;
-    // E2E key for the restore-on-boot path; `PREF_E2E_ENABLED` was set above.
-    if let Some(k) = key {
-        store_e2e_key(&k)?;
-    } else {
-        // Joining a non-E2E dataset wipes any stale flag from a previous
-        // session.
-        let _ = prefs.delete(PREF_E2E_ENABLED);
-    }
-    scheduler.kick();
-    register_onboarded_accounts(&app, &shared, &registry, &refresher);
-    // The joined dataset's refresh interval came in with its snapshot,
-    // which names no key: re-time every loop to it.
-    crate::event_log::scheduler::interval_changed(&app);
-    Ok(report)
-}
-
-/// "Datensatz übernehmen", asked with a kind and the shared form's values.
-///
-/// The twin of [`accept_remote_dataset`], and the same flow up to the last
-/// step: reach the target, read `meta.json`, derive the key if the dataset is
-/// encrypted, apply it, and only then commit. What differs is WHAT is
-/// committed — the typed one writes the legacy preferences, this one writes an
-/// account row and points this device at it, which is what every other path in
-/// the app now does.
+/// Reach the target, read `meta.json`, derive the key if the dataset is
+/// encrypted, pull every remote log and apply it, register this device in
+/// `meta.json`, and only then commit: an account row and this device's pointer
+/// at it, so a device onboarded through the wizard looks afterwards exactly
+/// like one set up later in the settings. On success the scheduler is kicked so
+/// the next round emits the post-onboarding heartbeat.
 ///
 /// The commit runs after `accept_remote` has succeeded, deliberately: a join
 /// that fails must leave a device exactly as it was, and a row written first
@@ -1833,7 +1114,7 @@ pub async fn accept_remote_dataset_values(
     // Set before applying, and reverted on failure. The snapshot's credential
     // restore is gated on this device's flag, so an E2E dataset applied while
     // it is still false drops every account's password on the floor and
-    // re-prompts for all of them. Same reasoning as the typed twin's.
+    // re-prompts for all of them.
     if e2e_active {
         prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
     }
@@ -1878,102 +1159,22 @@ pub async fn accept_remote_dataset_values(
     Ok(report)
 }
 
-/// "Neu beginnen" path of the §19.11 onboarding flow.
+/// "Neu beginnen" path of the §19.11 onboarding flow, asked with a kind and the
+/// shared form's values.
 ///
-/// Overwrites the remote `meta.json` with a fresh one naming only
-/// this device, then wires the orchestrator + scheduler so the
-/// already-queued pending logs push on the next round.
+/// Pushes this device's state as the snapshot and a fresh `meta.json` naming
+/// only this device, then wires the orchestrator + scheduler so the
+/// already-queued pending logs push on the next round. The commit writes an
+/// account row and this device's pointer at it, like the accept path.
 ///
-/// Caller MUST gate this behind an explicit confirmation prompt —
-/// existing remote logs become orphans the moment the new
-/// `meta.json` lands (they're physically still there but no device
-/// claims them in the registry; compaction in Phase Sg eventually
-/// reaps them).
-#[tauri::command]
-pub async fn adopt_local_dataset(
-    db: State<'_, DbHandle>,
-    orchestrator: State<'_, Arc<SyncOrchestrator>>,
-    scheduler: State<'_, Arc<SyncScheduler>>,
-    onboarding: State<'_, Arc<OnboardingService>>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    event_log: State<'_, Arc<crate::event_log::EventLogWriter>>,
-    config: SyncAdapterConfig,
-    device_name: Option<String>,
-    passphrase: Option<String>,
-) -> CommandResult<OnboardingReport> {
-    let shared = db.shared();
-    let plain = build_adapter(&config, &shared, plugin_manager.inner())?;
-    plain.test_connection().await.map_err(sync_err)?;
-
-    // Phase Sk + §19.7 passphrase rotation: fresh datasets land
-    // directly as v2 (KEK + DEK). We mint a random DEK, derive a
-    // KEK from the passphrase + fresh params, wrap the DEK with
-    // the KEK, and write both into `meta.json`. The DEK becomes
-    // the long-term data key; later passphrase changes only
-    // re-wrap it — the on-the-wire ciphertext stays untouched.
-    //
-    // Legacy v1 datasets (no `wrapped_data_key`) created by older
-    // app versions still onboard via the v1 read path in
-    // `accept_remote_dataset` above; this branch only mints
-    // fresh datasets so producing v2 here doesn't break any
-    // existing deployment.
-    let trimmed_pp = passphrase
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let (key, e2e_params) = match trimmed_pp {
-        Some(pp) => {
-            let mut params = EncryptionParams::fresh();
-            let kek = derive_key(pp, &params).map_err(sync_err)?;
-            let dek = fresh_data_key();
-            let wrapped = wrap_key(&kek, &dek).map_err(sync_err)?;
-            params.wrapped_data_key = Some(wrapped);
-            (Some(dek), Some(params))
-        }
-        None => (None, None),
-    };
-    let adapter = wrap_if_encrypted(Arc::clone(&plain), key);
-
-    let trimmed = device_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let report = onboarding
-        .adopt_local(adapter.as_ref(), trimmed, e2e_params)
-        .await
-        .map_err(sync_err)?;
-
-    orchestrator.configure(Arc::clone(&adapter));
-    let prefs = UserPrefsRepo::new(&shared);
-    persist_adapter_config(&shared, plugin_manager.inner(), &config)?;
-    if let Some(k) = key {
-        store_e2e_key(&k)?;
-        prefs.set(PREF_E2E_ENABLED, "true").map_err(internal)?;
-    } else {
-        let _ = prefs.delete(PREF_E2E_ENABLED);
-    }
-    // Onboard this device's EXISTING local lists/tasks onto the freshly
-    // created remote. `adopt_local` only writes meta.json, and the startup
-    // backfill is one-shot-gated — on a clean install it runs before any
-    // list exists, so lists created later (but still before sync was turned
-    // on) would otherwise never be re-emitted. Force a replay now so a
-    // second device actually receives them; receivers dedupe.
-    crate::commands::force_backfill_local_task_events(db.inner(), event_log.inner());
-    scheduler.kick();
-    Ok(report)
-}
-
-/// "Neu beginnen", asked with a kind and the shared form's values.
+/// The wizard calls it only after the preview found an empty target. On a
+/// target that holds a dataset it OVERWRITES it: the old dataset's log files
+/// are deleted and its snapshot replaced (`OnboardingService::adopt_local`).
 ///
-/// The twin of [`adopt_local_dataset`], differing in the same one place as the
-/// accept twin: the commit writes an account row and the pointer instead of
-/// the legacy preferences.
-///
-/// Note what this does NOT do differently. It still mints a fresh v2 key pair
-/// when a passphrase is given, still overwrites the remote `meta.json`, and
-/// still forces the local task backfill afterwards — a device that turns sync
-/// on after creating lists would otherwise never send them, and the one-shot
-/// gate on the boot backfill has long since fired.
+/// It mints a fresh v2 key pair when a passphrase is given, and forces the
+/// local task backfill afterwards — a device that turns sync on after creating
+/// lists would otherwise never send them, and the one-shot gate on the boot
+/// backfill has long since fired.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn adopt_local_dataset_values(
@@ -2430,7 +1631,7 @@ pub async fn enable_sync_encryption(
 
     // 3. Mint v2 key material: fresh DEK + wrapping params, KEK
     //    derived from the passphrase, wrap the DEK. Same shape
-    //    `adopt_local_dataset` produces for a brand-new dataset.
+    //    `adopt_local_dataset_values` produces for a brand-new dataset.
     let mut e2e_params = EncryptionParams::fresh();
     let kek = derive_key(pp, &e2e_params).map_err(sync_err)?;
     let dek = fresh_data_key();
@@ -2674,115 +1875,11 @@ pub fn build_adapter_from_prefs(
 // ---------------------------------------------------------------------------
 // Phase Sm — SFTP host-key trust dialog support.
 // ---------------------------------------------------------------------------
-// Dropbox OAuth dance.
-// ---------------------------------------------------------------------------
-
-/// Run the Dropbox OAuth authorisation-code flow against the
-/// user's own Dropbox app (client_id from
-/// dropbox.com/developers/apps). On success, stores the
-/// refresh token in the keychain under
-/// `DROPBOX_SECRET_ACCOUNT::RefreshToken` so subsequent
-/// `configure_sync_adapter` calls can build the adapter without
-/// re-running the dance.
-///
-/// Opens the system browser; blocks on the loopback listener
-/// for up to 5 minutes waiting for the user to complete the
-/// consent screen.
-///
-/// `client_secret` may be empty for public (PKCE-only) Dropbox
-/// apps; confidential apps pass the secret as documented by
-/// the Dropbox developer console.
-#[tauri::command]
-pub async fn connect_dropbox_oauth(
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    client_id: String,
-    client_secret: String,
-) -> CommandResult<()> {
-    let trimmed_id = client_id.trim();
-    if trimmed_id.is_empty() {
-        return Err(CommandError {
-            code: "invalid_input",
-            message: "Dropbox client_id must not be empty".into(),
-        });
-    }
-    let tokens = run_plugin_auth(
-        plugin_manager.inner(),
-        PLUGIN_ID_DROPBOX,
-        serde_json::json!({
-            "client_id": trimmed_id,
-            "client_secret": client_secret.trim(),
-        }),
-    )
-    .await?;
-    let refresh_token =
-        tokens
-            .get("refresh_token")
-            .and_then(|v| v.as_str())
-            .ok_or(CommandError {
-                code: "protocol",
-                message: "Dropbox returned no refresh token — the app config may \
-                 be missing offline access"
-                    .into(),
-            })?;
-    secrets::store(
-        DROPBOX_SECRET_ACCOUNT,
-        SecretSlot::RefreshToken,
-        refresh_token,
-    )
-    .map_err(|err| CommandError {
-        code: "internal",
-        message: format!("keychain store Dropbox refresh: {err}"),
-    })?;
-    Ok(())
-}
-
-/// Returns `true` when a Dropbox refresh token is on file —
-/// drives the "signed in" indicator next to the OAuth button
-/// in the SyncPanel.
-///
-/// Asked through `stored_secret` rather than of the pseudo-account directly:
-/// once this device syncs through an account row the token lives under that
-/// row's id, and a connected user would otherwise be told to sign in again.
-#[tauri::command]
-pub async fn has_dropbox_refresh_token(db: State<'_, DbHandle>) -> CommandResult<bool> {
-    let shared = db.shared();
-    Ok(host_core::sync_target::stored_secret(
-        &UserPrefsRepo::new(&shared),
-        &AccountsRepo::new(&shared),
-        &crate::secrets::KeyringSecretStore,
-        "dropbox",
-        SecretSlot::RefreshToken,
-    )
-    .is_some())
-}
-
-// ---------------------------------------------------------------------------
-// Google Drive OAuth dance.
-// ---------------------------------------------------------------------------
-
-/// Returns `true` when a Google Drive refresh token is on
-/// file — drives the "signed in" indicator next to the OAuth
-/// button in the SyncPanel. See [`has_dropbox_refresh_token`] for why it asks
-/// `stored_secret` rather than the pseudo-account.
-#[tauri::command]
-pub async fn has_googledrive_refresh_token(db: State<'_, DbHandle>) -> CommandResult<bool> {
-    let shared = db.shared();
-    Ok(host_core::sync_target::stored_secret(
-        &UserPrefsRepo::new(&shared),
-        &AccountsRepo::new(&shared),
-        &crate::secrets::KeyringSecretStore,
-        "googledrive",
-        SecretSlot::RefreshToken,
-    )
-    .is_some())
-}
-
-// ---------------------------------------------------------------------------
 
 /// Probe an SFTP server's SHA256 host-key fingerprint WITHOUT
-/// committing the pin. The frontend calls this right before it
-/// would otherwise call `configure_sync_adapter` for an SFTP
-/// target so it can:
+/// committing the pin. The first-launch wizard calls this when
+/// `preview_sync_target_values` refuses an SFTP target with
+/// `host_key_not_trusted`, so it can:
 ///
 /// - On `New` — show the §19.5 "first-use; verify the fingerprint
 ///   out-of-band" trust dialog before any TOFU happens.
@@ -3052,7 +2149,7 @@ pub async fn trust_sftp_host_key(
 ///
 /// Returns the resume's apply counts so the frontend can show
 /// "12 events applied" after the dialog closes — same payload
-/// shape as the onboarding `accept_remote_dataset` command.
+/// shape as the onboarding `accept_remote_dataset_values` command.
 #[tauri::command]
 pub async fn resume_stale_device(
     app: tauri::AppHandle,
@@ -3247,36 +2344,12 @@ pub async fn forget_sync_device(
         .map_err(sync_err)
 }
 
-/// Read the currently-pinned fingerprint for a host_port, or
-/// `None` if nothing is pinned yet. Lets the SyncPanel render
-/// "Aktueller Pin: SHA256:…" without having to probe the
-/// server, so the "Vergessen" button can stay informative even
-/// when the server is unreachable.
-#[tauri::command]
-pub async fn get_pinned_sftp_host_key(
-    db: State<'_, DbHandle>,
-    host_port: String,
-) -> CommandResult<Option<String>> {
-    let trimmed = host_port.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let shared = db.shared();
-    let verifier = UserPrefsHostKeyVerifier::new(shared);
-    Ok(verifier.peek(trimmed))
-}
 /// The sync-target names, owned by `host_core::sync_target` so this host and
 /// the other one cannot drift apart. Aliased where the local spelling differed,
 /// which keeps this commit to the declarations themselves.
 use host_core::sync_target::{
-    is_unconfigured, PLUGIN_ID_DROPBOX, PLUGIN_ID_FTP, PLUGIN_ID_GOOGLEDRIVE, PLUGIN_ID_LOCAL,
-    PLUGIN_ID_SFTP, PLUGIN_ID_WEBDAV, PREF_ADAPTER_KIND, PREF_DROPBOX_PATH, PREF_FTP_HOST,
+    is_unconfigured, PLUGIN_ID_SFTP, PREF_ADAPTER_KIND, PREF_DROPBOX_PATH, PREF_FTP_HOST,
     PREF_FTP_PATH, PREF_FTP_PORT, PREF_FTP_USER, PREF_GOOGLEDRIVE_FOLDER_NAME, PREF_LOCAL_PATH,
     PREF_SFTP_HOST, PREF_SFTP_PATH, PREF_SFTP_PORT, PREF_SFTP_USER, PREF_WEBDAV_URL,
-    PREF_WEBDAV_USER, SECRET_ACCOUNT_DROPBOX as DROPBOX_SECRET_ACCOUNT,
-    SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT,
+    PREF_WEBDAV_USER, SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT,
 };
-// The four per-kind credential pseudo-accounts are gone from this file. Nothing
-// here reads a credential by its legacy address any more: `stored_secret` knows
-// where it lives, and only the two OAuth dances still WRITE to one — they run
-// before there is an account row to write to.

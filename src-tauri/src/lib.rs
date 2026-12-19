@@ -860,10 +860,9 @@ pub fn run() {
             // Phase Sd (DESIGN.md §19): cross-device sync. The
             // orchestrator is registered in setup; these commands
             // are the user-facing surface.
-            commands::configure_sync_adapter,
+            commands::disconnect_sync,
             // The settings panel's verb: point this device at an account it
-            // already has. `configure_sync_adapter` still takes a form, for
-            // the first-launch wizard.
+            // already has.
             commands::select_sync_account,
             commands::preview_sync_account,
             // §19.5 for that path — the trust gesture for an account whose
@@ -876,12 +875,9 @@ pub fn run() {
             commands::get_sync_adapter_summary,
             commands::set_sync_interval,
             // Phase Sf (DESIGN.md §19.11): onboarding flow.
-            commands::preview_sync_target,
             commands::preview_sync_target_values,
             commands::accept_remote_dataset_values,
             commands::adopt_local_dataset_values,
-            commands::accept_remote_dataset,
-            commands::adopt_local_dataset,
             // §19.11: first-launch wizard gate (fresh-instance detection).
             commands::is_fresh_instance,
             // §19.7: rotate the dataset's E2E passphrase.
@@ -912,14 +908,8 @@ pub fn run() {
             // without authenticating; trust commits a user-
             // confirmed pin.
             commands::preview_sftp_host_key,
-            // §19.6 Dropbox OAuth dance.
-            commands::connect_dropbox_oauth,
-            commands::has_dropbox_refresh_token,
-            // §19.6 Google Drive OAuth dance.
-            commands::has_googledrive_refresh_token,
             commands::trust_sftp_host_key,
             commands::forget_sftp_host_key,
-            commands::get_pinned_sftp_host_key,
             // §19 device registry: what this device calls itself, and who else
             // the dataset still counts as a participant.
             commands::sync_device_name,
@@ -1058,7 +1048,7 @@ pub fn run() {
             // + listens on the kick `Notify` shared with the event-
             // log writer, so any local mutation triggers a debounced
             // push round. Registered into State so the
-            // `configure_sync_adapter` / `set_sync_interval` commands
+            // `select_sync_account` / `set_sync_interval` commands
             // can wake the loop without an indirection through a
             // global.
             let sync_scheduler = SyncScheduler::spawn(

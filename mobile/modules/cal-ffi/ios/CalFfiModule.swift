@@ -852,10 +852,6 @@ public class CalFfiModule: Module {
 
     // ─── Sync ───
 
-    AsyncFunction("configureSyncAdapterJson") { (configJson: String) in
-      try self.hostCoded { try self.host.configureSyncAdapterJson(configJson: configJson) }
-    }.runOnQueue(slowQueue)
-
     // The sync SCREEN's verb: point this device at an account it already has.
     // Probes the target before it commits, so it belongs on the slow queue with
     // the other network-touching calls.
@@ -1510,22 +1506,6 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(slowQueue)
 
-    // ─── OAuth (host-driven; mobile opens authorize_url in a native session) ──
-
-    AsyncFunction("beginOauthJson") { (pluginId: String, argsJson: String) -> String in
-      try self.hostCoded {
-        try self.host.beginOauthJson(pluginId: pluginId, argsJson: argsJson)
-      }
-    }
-
-    // ─── Sync-target OAuth (Dropbox / Google Drive) ───────────────────────────
-
-    AsyncFunction("completeSyncOauthJson") { (pluginId: String, requestJson: String) in
-      try self.hostCoded {
-        try self.host.completeSyncOauthJson(pluginId: pluginId, requestJson: requestJson)
-      }
-    }.runOnQueue(slowQueue)
-
     // ─── E2E sync encryption (§19.7) ──────────────────────────────────────────
 
     AsyncFunction("enableSyncEncryptionJson") { (passphrase: String) -> String in
@@ -1549,34 +1529,16 @@ public class CalFfiModule: Module {
 
     // ─── Onboarding: preview + join an existing dataset (§19.11) ──────────────
 
-    AsyncFunction("previewSyncTargetJson") { (configJson: String) -> String in
-      try self.hostCoded { try self.host.previewSyncTargetJson(configJson: configJson) }
-    }.runOnQueue(slowQueue)
-
     AsyncFunction("previewSyncTargetValuesJson") { (requestJson: String) -> String in
       try self.hostCoded {
         try self.host.previewSyncTargetValuesJson(requestJson: requestJson)
       }
     }.runOnQueue(slowQueue)
 
-    AsyncFunction("acceptRemoteDatasetJson") { (configJson: String, deviceName: String?, passphrase: String?) -> String in
-      try self.hostCoded {
-        try self.host.acceptRemoteDatasetJson(
-          configJson: configJson, deviceName: deviceName, passphrase: passphrase)
-      }
-    }.runOnQueue(slowQueue)
-
-    // adoptLocalDatasetJson initialises a FRESH dataset (the unified Connect
-    // button's empty-target path), optionally enabling E2E at creation.
-    AsyncFunction("adoptLocalDatasetJson") { (configJson: String, deviceName: String?, passphrase: String?) -> String in
-      try self.hostCoded {
-        try self.host.adoptLocalDatasetJson(
-          configJson: configJson, deviceName: deviceName, passphrase: passphrase)
-      }
-    }.runOnQueue(slowQueue)
-
-    // The same two answers, asked with the shared schema form's own values, and
-    // committing to an ACCOUNT ROW rather than to device-local preferences.
+    // Joining and starting fresh, asked with the shared schema form's own
+    // values and committing to an ACCOUNT ROW plus this device's pointer at it.
+    // adoptLocalDatasetValuesJson initialises a FRESH dataset (the unified
+    // Connect button's empty-target path), optionally enabling E2E at creation.
     AsyncFunction("acceptRemoteDatasetValuesJson") { (requestJson: String, deviceName: String?, passphrase: String?) -> String in
       try self.hostCoded {
         try self.host.acceptRemoteDatasetValuesJson(

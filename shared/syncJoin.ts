@@ -20,7 +20,7 @@ export type JoinPreview =
  * "Sync-Datensatz beitreten", "Sync-Konto wechseln fragt"):
  *
  * - `join`: the first-launch wizard's connect joins it, and this device takes
- *   over what it holds (`accept_remote_dataset`);
+ *   over what it holds (`accept_remote_dataset_values`);
  * - `merge`: choosing another sync account in Settings keeps the device's
  *   data, which the next round merges with the dataset there — the other
  *   devices get it too (Toni: "Zusammenführen erfragen").

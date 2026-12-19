@@ -24,10 +24,9 @@
 //! event-log writer's drain task advancing); account CRUD stays synchronous.
 //! Every LOCAL mutation (calendars, events, accounts) is logged to the shared
 //! event log so the next sync round carries it; account secrets also flow when
-//! E2E is enabled (the credential-sync gate). `configure_sync_adapter_json` +
-//! `sync_now_json` + `sync_status_json` + `push_now` make the Host a full sync
-//! peer (the local-filesystem target this slice; webdav/sftp/ftp + OAuth kinds
-//! follow).
+//! E2E is enabled (the credential-sync gate). `select_sync_account`, the
+//! `*_values_json` onboarding methods, `sync_now_json`, `sync_status_json` and
+//! `push_now` make the Host a full sync peer.
 //!
 //! Deferred (documented per method): the pre-persist credential smoke-test; the
 //! SWR read cache + cache-updated callback; colour resolution, overrides,
@@ -117,12 +116,11 @@ use host_core::sync_target::{
     PLUGIN_ID_WEBDAV, PREF_ADAPTER_KIND, PREF_DROPBOX_PATH, PREF_FTP_HOST, PREF_FTP_PATH,
     PREF_FTP_PORT, PREF_FTP_USER, PREF_GOOGLEDRIVE_FOLDER_NAME, PREF_LOCAL_PATH, PREF_SFTP_HOST,
     PREF_SFTP_PATH, PREF_SFTP_PORT, PREF_SFTP_USER, PREF_WEBDAV_URL, PREF_WEBDAV_USER,
-    SECRET_ACCOUNT_DROPBOX as DROPBOX_SECRET_ACCOUNT, SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT,
+    SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT,
 };
-// The four per-kind credential pseudo-accounts are gone from this file. Nothing
-// here reads a credential by its legacy address any more: `stored_secret` knows
-// where it lives, and only the OAuth completion still WRITES to one — it runs
-// before there is an account row to write to.
+// The per-kind credential pseudo-accounts are gone from this file. Nothing here
+// reads or writes a credential by its legacy address any more: `stored_secret`
+// knows where it lives.
 
 // Imported below with the other five rather than declared here. It was the
 // one this host still spelled out for itself — the same string today, and a
@@ -643,8 +641,9 @@ struct CreateEventRequest {
     use_calendar_defaults: bool,
 }
 
-/// Configure-sync request — a flattened mirror of the desktop `SyncAdapterConfig`
-/// enum. Each kind reads its own subset of the optional fields:
+/// Configure-sync request for [`Host::configure_sync_adapter_json`], the typed
+/// form the desktop no longer has (it goes with TODO B16, package C). Each kind
+/// reads its own subset of the optional fields:
 ///   - `local`  → `path` (filesystem path).
 ///   - `webdav` → `url` + `user` + `password` (password optional; omit/empty
 ///                reuses the stored keychain secret).
@@ -652,9 +651,9 @@ struct CreateEventRequest {
 ///                (same password-reuse contract).
 ///   - `dropbox` / `googledrive` → `client_id` (+ Google's `client_secret`) +
 ///                the dataset `path`/`folder_name`; the refresh token must
-///                already be in the keychain (run `complete_sync_oauth_json`
-///                after the native auth session first).
-/// SFTP (host-key trust flow) follows in its own phase.
+///                already be in the keychain.
+///   - `sftp`   → `host` + `port` + `user` + `path` + `auth_method` and its
+///                password or key fields.
 #[derive(serde::Deserialize)]
 struct ConfigureSyncRequest {
     kind: String,
@@ -722,8 +721,8 @@ pub struct Host {
     /// carries it. External-account mutations self-sync via the provider, so
     /// they are NOT logged here (mirrors the desktop `is_local` split).
     writer: Arc<EventLogWriter>,
-    /// Runs a sync round (push + fetch + apply). Unconfigured until
-    /// `configure_sync_adapter_json`; `sync_now` then errors "not configured".
+    /// Runs a sync round (push + fetch + apply). Unconfigured until a target is
+    /// selected, onboarded or restored; `sync_now` then errors "not configured".
     orchestrator: Arc<SyncOrchestrator>,
     /// The onboarding engine (snapshot consume/produce + meta heartbeats) —
     /// drives the E2E establishment (`enable_sync_encryption_json` adopts a fresh
@@ -1217,8 +1216,8 @@ impl Host {
     }
 
     /// E2E gate for a freshly-built sync adapter, run between `test_connection`
-    /// and `orchestrator.configure` in every configure arm (mirrors the desktop
-    /// `configure_sync_adapter`, src-tauri/src/commands/sync.rs). Inspect the
+    /// and `orchestrator.configure` in every configure arm (the desktop's
+    /// `probe_activate_and_persist` does the same, src-tauri/src/commands/sync.rs). Inspect the
     /// target's `meta.json`: when it's an end-to-end-encrypted dataset, wrap the
     /// adapter in `EncryptingAdapter` with this device's data key. We do NOT
     /// re-derive the key here (that needs the passphrase) — if the target is
@@ -1238,7 +1237,7 @@ impl Host {
             .map_err(sync_err)?;
         // Refuse a dataset that needs a newer Aperio than this build, before
         // anything is written. The desktop has always checked here; this host
-        // only checked on the JOIN path (`preview_sync_target`, which the form
+        // only checked on the JOIN path (`preview_sync_target_values`, which the form
         // reads as `app_too_old`), so SWAPPING to a too-new target was accepted
         // and only surfaced later, at round time, where nobody is looking.
         //
@@ -1273,16 +1272,12 @@ impl Host {
         }
     }
 
-    /// Build the PLAIN (unwrapped) sync adapter described by `req` — the mobile
-    /// twin of the desktop `build_adapter`. Validates the per-kind fields,
-    /// resolves credentials (a non-empty inline value wins, else the stored
-    /// keychain secret — the keychain-reuse contract), constructs the plugin
-    /// init config, and opens the matching statically-embedded sync plugin.
-    /// Does NOT probe, persist, or activate: the callers
-    /// ([`Self::configure_sync_adapter_json`], [`Self::preview_sync_target_json`],
-    /// [`Self::accept_remote_dataset_json`]) layer those on, so the one builder
-    /// is shared across the configure + onboarding flows (no drift in the
-    /// security-sensitive SFTP host-key gate).
+    /// Build the PLAIN (unwrapped) sync adapter described by `req`. Validates the
+    /// per-kind fields, resolves credentials (a non-empty inline value wins, else
+    /// the stored keychain secret — the keychain-reuse contract), constructs the
+    /// plugin init config, and opens the matching statically-embedded sync
+    /// plugin. Does NOT probe, persist, or activate: its one caller,
+    /// [`Self::configure_sync_adapter_json`], layers those on.
     fn build_plain_sync_adapter(
         &self,
         req: &ConfigureSyncRequest,
@@ -1326,7 +1321,7 @@ impl Host {
                 // Resolve the password: a non-empty request value wins (fresh
                 // connect / re-typed in Settings); otherwise reuse the stored
                 // keychain secret so URL-only edits don't require re-typing.
-                // Empty == "no auth" (the desktop `build_adapter` contract).
+                // Empty == "no auth".
                 let resolved_password = match req.password.as_deref().map(str::trim) {
                     Some(p) if !p.is_empty() => Some(p.to_string()),
                     _ => held("webdav", SecretSlot::Password),
@@ -1394,9 +1389,8 @@ impl Host {
                 }
                 let client_secret = req.client_secret.as_deref().unwrap_or_default().trim();
                 let path = req.path.as_deref().unwrap_or_default().trim();
-                // The refresh token must already be in the keychain from a prior
-                // `complete_sync_oauth_json` (the native auth session) — Dropbox
-                // sync owns one managed slot, divorced from any account row.
+                // The refresh token must already be stored for the target:
+                // `held` finds it in a legacy slot first, else on the row.
                 let refresh_token =
                     held("dropbox", SecretSlot::RefreshToken).ok_or_else(|| StoreError::Auth {
                         detail: "Dropbox sign-in required — no refresh token stored".to_string(),
@@ -1858,9 +1852,9 @@ fn local_task_capabilities() -> TaskCapabilities {
 }
 
 /// Open a statically-embedded sync-adapter plugin instance + wrap it as a
-/// `SyncAdapter` (the desktop `open_sync_plugin` pattern). Free fn so both
-/// `configure_sync_adapter_json` and the restore-on-open path (which runs
-/// before `Host` exists) can call it.
+/// `SyncAdapter` (the desktop `open_sync_plugin` pattern). Free fn so both the
+/// Host's own paths and the restore-on-open path (which runs before `Host`
+/// exists) can call it.
 fn open_sync_plugin(
     plugin_manager: &PluginManager,
     plugin_id: &str,
@@ -5030,7 +5024,7 @@ impl Host {
     /// the `meta.json` flip (mirrors the desktop `enable_sync_encryption`).
     /// Either way the data key is stored device-locally and `PREF_E2E_ENABLED`
     /// flips. Other devices must then JOIN with the passphrase
-    /// ([`Self::accept_remote_dataset_json`]) or adopt
+    /// ([`Self::accept_remote_dataset_values_json`]) or adopt
     /// ([`Self::adopt_remote_encryption_json`]). Returns a JSON report. Rejects an
     /// already-encrypted target + an empty passphrase.
     pub fn enable_sync_encryption_json(&self, passphrase: String) -> Result<String, StoreError> {
@@ -5275,30 +5269,14 @@ impl Host {
         }))
     }
 
-    /// Probe a sync target WITHOUT committing to it (§19.11 onboarding): build
-    /// the adapter from `config_json`, read its `meta.json`, and return a
-    /// `SyncPreview` JSON — `{"kind":"empty"}` for a fresh target, or
-    /// `{"kind":"existing", e2e_enabled, devices, …}` for one that already holds
-    /// a dataset. Side-effect-free (nothing is persisted or activated), so the UI
-    /// can offer "join this dataset" vs "start fresh (overwrites)" and let the
-    /// user back out. Mirrors the desktop `preview_sync_target`.
-    pub fn preview_sync_target_json(&self, config_json: String) -> Result<String, StoreError> {
-        let req: ConfigureSyncRequest = from_json("sync config", &config_json)?;
-        let adapter = self.build_plain_sync_adapter(&req)?;
-        let preview = self
-            .runtime
-            .block_on(async { self.onboarding.preview(adapter.as_ref()).await })
-            .map_err(sync_err)?;
-        to_json(&preview)
-    }
-
-    /// The same question, asked with an adapter kind and the shared schema
-    /// form's values — the mobile twin of the desktop
-    /// `preview_sync_target_values`.
-    ///
-    /// The safe one to move first: it reaches the target and reports what is
-    /// there, and commits nothing, so the two entry points cannot disagree
-    /// about anything that outlives the call.
+    /// Probe a sync target WITHOUT committing to it (§19.11 onboarding), asked
+    /// with an adapter kind and the shared schema form's values — the mobile
+    /// twin of the desktop `preview_sync_target_values`. Reads the target's
+    /// `meta.json` and returns a `SyncPreview` JSON — `{"kind":"empty"}` for a
+    /// fresh target, or `{"kind":"existing", e2e_enabled, devices, …}` for one
+    /// that already holds a dataset. Side-effect-free (nothing is persisted or
+    /// activated), so the UI can join a dataset that is there, start one on an
+    /// empty target, or let the user back out.
     ///
     /// Refuses with the host-key error for a target whose fingerprint this
     /// device has not confirmed. That is a step in the flow rather than a
@@ -5354,187 +5332,23 @@ impl Host {
         to_json(&report)
     }
 
-    /// Join an EXISTING remote dataset (§19.11 "Datensatz übernehmen"): build the
-    /// adapter and — when the target is end-to-end encrypted — derive the data
-    /// key from `passphrase` + the dataset's `meta.json` params BEFORE pulling
-    /// (the applier needs decrypted bytes), wrap the adapter, pull + apply the
-    /// remote snapshot + logs, register this device in `meta.json`, then activate
-    /// + persist the target (storing the derived E2E key device-locally). This is
-    /// how a SECOND device obtains the key for a foreign encrypted dataset —
-    /// [`Self::wrap_for_target`] deliberately REFUSES to configure one without it,
-    /// so this passphrase-join is the only way in. Mirrors the desktop
-    /// `accept_remote_dataset`. Returns the OnboardingReport JSON.
-    pub fn accept_remote_dataset_json(
-        &self,
-        config_json: String,
-        device_name: Option<String>,
-        passphrase: Option<String>,
-    ) -> Result<String, StoreError> {
-        let req: ConfigureSyncRequest = from_json("sync config", &config_json)?;
-        let plain = self.build_plain_sync_adapter(&req)?;
-        self.runtime
-            .block_on(async { plain.test_connection().await })
-            .map_err(sync_err)?;
-        // Peek at meta.json: an encrypted dataset needs its key derived from the
-        // passphrase + the dataset's params BEFORE accept_remote reads any
-        // snapshot/log (the applier needs plaintext bytes).
-        let meta = self
-            .runtime
-            .block_on(async { plain.fetch_meta().await })
-            .map_err(sync_err)?;
-        let e2e_active = meta.as_ref().map(|m| m.e2e_enabled).unwrap_or(false);
-        let key: Option<[u8; KEY_LEN]> = if e2e_active {
-            let pp = passphrase
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| StoreError::Auth {
-                    detail: "this dataset is encrypted; a passphrase is required".to_string(),
-                })?;
-            let params = meta
-                .as_ref()
-                .and_then(|m| m.e2e_params.clone())
-                .ok_or_else(|| StoreError::Storage {
-                    detail: "meta.json says e2e but carries no params".to_string(),
-                })?;
-            // resolve_data_key handles both v1 (the passphrase IS the DEK) and v2
-            // (a passphrase-derived KEK unwraps the stored DEK) layouts; a wrong
-            // passphrase surfaces here as an Auth error.
-            Some(resolve_data_key(pp, &params).map_err(sync_err)?)
-        } else {
-            None
-        };
-        let adapter = wrap_if_encrypted(plain, key);
-        let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        // Flip the local E2E flag BEFORE applying: the snapshot's credential
-        // restore is gated on PREF_E2E_ENABLED (never write synced secrets on a
-        // plaintext-mode device), so joining an E2E dataset must set it first or
-        // every account's password is silently dropped. Reverted on failure.
-        if e2e_active {
-            prefs
-                .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-                .map_err(storage_err)?;
-        }
-        let trimmed = device_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let report = match self.runtime.block_on(async {
-            self.onboarding
-                .accept_remote(adapter.as_ref(), trimmed)
-                .await
-        }) {
-            Ok(report) => report,
-            Err(err) => {
-                if e2e_active {
-                    let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-                }
-                return Err(sync_err(err));
-            }
-        };
-        // Commit the rest of the choice now that onboarding has succeeded.
-        self.orchestrator.configure(adapter);
-        self.persist_sync_config(&req)?;
-        if let Some(k) = key {
-            store_e2e_key(self.secret_store.as_ref(), &k)?;
-        } else {
-            // Joining a plaintext dataset clears any stale flag.
-            let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-        }
-        // Joining just materialised this device's external accounts. Register
-        // their adapters NOW — unconditionally, not gated on `report.applied`:
-        // a dataset that was compacted into a snapshot restores every account
-        // through the SNAPSHOT, which `applied` (a log-event counter) doesn't
-        // see. Self-gating: a no-op when nothing was missing.
-        self.register_synced_accounts();
-        to_json(&report)
-    }
-
-    /// "Start fresh" (§19.11) — overwrite the target's `meta.json` so it names
-    /// only THIS device, optionally minting end-to-end encryption from a
-    /// passphrase, then activate + persist the target. The mobile twin of the
-    /// desktop `adopt_local_dataset`; the unified Connect button uses it to
-    /// INITIALISE an empty target (and, behind a confirm, to overwrite an
-    /// existing one). Unlike `enable_sync_encryption_json` (which always enables
-    /// E2E), a blank/whitespace passphrase means a PLAINTEXT fresh dataset, not
-    /// an error — matching the desktop adopt semantics. Returns the
-    /// OnboardingReport JSON.
-    pub fn adopt_local_dataset_json(
-        &self,
-        config_json: String,
-        device_name: Option<String>,
-        passphrase: Option<String>,
-    ) -> Result<String, StoreError> {
-        let req: ConfigureSyncRequest = from_json("sync config", &config_json)?;
-        let plain = self.build_plain_sync_adapter(&req)?;
-        self.runtime
-            .block_on(async { plain.test_connection().await })
-            .map_err(sync_err)?;
-        // Mint v2 E2E material only when a passphrase is given (a fresh DEK + a
-        // KEK derived from the passphrase + fresh params; the wrapped DEK is
-        // recorded in the params written to meta.json) — mirrors
-        // enable_sync_encryption_json's fresh branch. A blank passphrase leaves
-        // the fresh dataset plaintext (the user can enable E2E afterwards).
-        let (key, e2e_params): (Option<[u8; KEY_LEN]>, Option<EncryptionParams>) = match passphrase
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(pp) => {
-                let mut params = EncryptionParams::fresh();
-                let kek = derive_key(pp, &params).map_err(sync_err)?;
-                let dek = fresh_data_key();
-                let wrapped = wrap_key(&kek, &dek).map_err(sync_err)?;
-                params.wrapped_data_key = Some(wrapped);
-                (Some(dek), Some(params))
-            }
-            None => (None, None),
-        };
-        let adapter = wrap_if_encrypted(plain, key);
-        let trimmed = device_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        // Crash-safest order (no concurrent scheduler on mobile): adopt_local
-        // writes the fresh meta.json + registers this device FIRST; only after it
-        // succeeds do we activate, persist, and store the key + flag — so a
-        // mid-failure leaves neither key nor flag set.
-        let report = self
-            .runtime
-            .block_on(async {
-                self.onboarding
-                    .adopt_local(adapter.as_ref(), trimmed, e2e_params)
-                    .await
-            })
-            .map_err(sync_err)?;
-        self.orchestrator.configure(adapter);
-        self.persist_sync_config(&req)?;
-        let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        if let Some(k) = key {
-            store_e2e_key(self.secret_store.as_ref(), &k)?;
-            prefs
-                .set(host_core::credential_sync::PREF_E2E_ENABLED, "true")
-                .map_err(storage_err)?;
-        } else {
-            // A plaintext fresh dataset clears any stale E2E flag.
-            let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
-        }
-        to_json(&report)
-    }
-
-    /// Join an existing dataset reached through the shared schema form's own
-    /// values — the mobile twin of the desktop `accept_remote_dataset_values`.
+    /// Join an EXISTING remote dataset (§19.11 "Datensatz übernehmen") reached
+    /// through the shared schema form's own values — the mobile twin of the
+    /// desktop `accept_remote_dataset_values`.
     ///
-    /// Everything [`Self::accept_remote_dataset_json`] does, except for what it
-    /// writes down at the end: this one commits through
-    /// [`host_core::sync_target::connect`], so the target becomes an ACCOUNT ROW
-    /// plus this device's pointer at it, rather than a set of `sync.adapter.*`
-    /// preferences only this device can see. A phone onboarded here is
-    /// afterwards indistinguishable from one that picked the account on the sync
-    /// screen — which is the point of the unification: the two entry points must
-    /// not leave the device in two different states.
+    /// When the target is end-to-end encrypted, derive the data key from
+    /// `passphrase` + the dataset's `meta.json` params BEFORE pulling (the
+    /// applier needs decrypted bytes), wrap the adapter, pull + apply the remote
+    /// snapshot + logs, register this device in `meta.json`, then activate and
+    /// commit (storing the derived E2E key device-locally). This is how a SECOND
+    /// device obtains the key for a foreign encrypted dataset —
+    /// [`Self::wrap_for_target`] deliberately REFUSES to configure one without
+    /// it, so this passphrase-join is the only way in.
+    ///
+    /// The commit goes through [`host_core::sync_target::connect`], so the
+    /// target becomes an ACCOUNT ROW plus this device's pointer at it. A phone
+    /// onboarded here is afterwards indistinguishable from one that picked the
+    /// account on the sync screen. Returns the OnboardingReport JSON.
     pub fn accept_remote_dataset_values_json(
         &self,
         request_json: String,
@@ -5631,14 +5445,18 @@ impl Host {
         to_json(&report)
     }
 
-    /// Start a fresh dataset on a target reached through the shared schema
+    /// "Start fresh" (§19.11) on a target reached through the shared schema
     /// form's values — the mobile twin of the desktop
-    /// `adopt_local_dataset_values`.
+    /// `adopt_local_dataset_values`. Overwrites the target's `meta.json` so it
+    /// names only THIS device, optionally minting end-to-end encryption from a
+    /// passphrase; the unified Connect button uses it to INITIALISE an empty
+    /// target.
     ///
-    /// Same body as [`Self::adopt_local_dataset_json`], same committing step as
-    /// [`Self::accept_remote_dataset_values_json`]: an account row plus a
-    /// pointer, not a preference. A blank passphrase means a PLAINTEXT fresh
-    /// dataset rather than an error — encryption can be turned on afterwards.
+    /// Same committing step as [`Self::accept_remote_dataset_values_json`]: an
+    /// account row plus a pointer, not a preference. Unlike
+    /// `enable_sync_encryption_json` (which always enables E2E), a blank
+    /// passphrase means a PLAINTEXT fresh dataset rather than an error —
+    /// encryption can be turned on afterwards.
     pub fn adopt_local_dataset_values_json(
         &self,
         request_json: String,
@@ -5854,75 +5672,6 @@ impl Host {
             &self.plugin_manager,
             self.secret_store.as_ref(),
         );
-        Ok(())
-    }
-
-    /// Complete a host-driven OAuth flow for a SYNC adapter (`plugin_id` =
-    /// `com.aperio.sync-adapter-dropbox` / `…-googledrive`): exchange the
-    /// redirect's `code` (+ the `pkce_verifier`/`state` from
-    /// [`Self::begin_oauth_json`]) for tokens via the plugin (`phase:"exchange"`,
-    /// the network step + CSRF check), then store the refresh token in the
-    /// adapter's keychain slot (a fixed pseudo-account, one per kind — NOT an
-    /// account row; sync credentials are managed independently). Unlike the
-    /// account OAuth this creates NO account + appends NO event; the caller
-    /// follows with [`Self::configure_sync_adapter_json`] to activate the target.
-    /// Mirrors the desktop `connect_dropbox_oauth` / `connect_googledrive_oauth`.
-    pub fn complete_sync_oauth_json(
-        &self,
-        plugin_id: String,
-        request_json: String,
-    ) -> Result<(), StoreError> {
-        // Drive is deliberately absent. It reaches Aperio as a Google ACCOUNT
-        // now, so its sign-in runs the account OAuth path and its refresh token
-        // lands in that account's keychain slot — not in a pseudo-account
-        // divorced from every row. The `sync.adapter.googledrive` slot is still
-        // READ, by the legacy pre-migration build path, and never written here.
-        let secret_account = match plugin_id.as_str() {
-            PLUGIN_ID_DROPBOX => DROPBOX_SECRET_ACCOUNT,
-            other => {
-                return Err(StoreError::InvalidField {
-                    field: "plugin_id".to_string(),
-                    detail: format!("'{other}' is not an OAuth sync adapter"),
-                });
-            }
-        };
-        let req: CompleteSyncOAuthRequest = from_json("sync oauth complete", &request_json)?;
-        let exchange_args = serde_json::json!({
-            "phase": "exchange",
-            "client_id": req.client_id,
-            "client_secret": req.client_secret,
-            "code": req.code,
-            "pkce_verifier": req.pkce_verifier,
-            "state": req.state,
-            "returned_state": req.returned_state,
-            "redirect_uri": req.redirect_uri,
-        });
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &exchange_args.to_string())
-                    .await
-            })
-            .map_err(|e| StoreError::Auth {
-                detail: e.to_string(),
-            })?;
-        let tokens: OAuthTokenJson =
-            serde_json::from_slice(&bytes).map_err(|e| StoreError::Protocol {
-                detail: format!("token blob: {e}"),
-            })?;
-        // The sync adapter re-mints access tokens from the refresh token, so the
-        // refresh token is the credential we persist; its absence means offline
-        // access wasn't granted and the target can't be kept alive.
-        let refresh = tokens.refresh_token.ok_or_else(|| StoreError::Protocol {
-            detail: "the provider returned no refresh token (offline access not granted)"
-                .to_string(),
-        })?;
-        self.secret_store
-            .store(secret_account, SecretSlot::RefreshToken, &refresh)
-            .map_err(|e| StoreError::Storage {
-                detail: format!("store refresh token: {e}"),
-            })?;
         Ok(())
     }
 
@@ -6215,16 +5964,18 @@ impl Host {
         Ok(())
     }
 
-    /// Configure the sync adapter from a JSON request (`local`/`webdav`/`ftp`/
-    /// `dropbox`/`googledrive`/`sftp`): build the plain adapter via
+    /// Configure the sync adapter from a typed JSON request (`local`/`webdav`/
+    /// `ftp`/`dropbox`/`googledrive`/`sftp`): build the plain adapter via
     /// [`Self::build_plain_sync_adapter`], probe it (`test_connection`), apply
     /// the E2E gate ([`Self::wrap_for_target`] — wrap an encrypted target with
     /// the device-local key or refuse), make it the orchestrator's active
-    /// adapter, then persist the choice ([`Self::persist_sync_config`] — the
-    /// `sync.adapter.*` prefs are device-local; the is_synced_key allowlist
-    /// excludes them, so they never propagate; secrets go to the keychain). This
-    /// is the "start fresh / overwrite" path; joining an existing dataset is
-    /// [`Self::accept_remote_dataset_json`].
+    /// adapter, then write the account row and the pointer
+    /// ([`Self::persist_sync_config`]).
+    ///
+    /// No bridge calls it since cleanup B: the app connects through
+    /// [`Self::select_sync_account`] and the `*_values_json` onboarding methods.
+    /// It stays as the set-up step of many tests here and goes with TODO B16,
+    /// package C.
     pub fn configure_sync_adapter_json(&self, config_json: String) -> Result<(), StoreError> {
         let req: ConfigureSyncRequest = from_json("sync config", &config_json)?;
         // A different backend invalidates every remote-missing sound verdict
@@ -6369,7 +6120,7 @@ impl Host {
     /// and it is why a disconnected phone came back up on the next launch
     /// uploading to the target it had been told to stop using. Reconnecting now
     /// means re-entering the target. Mirrors the desktop
-    /// `configure_sync_adapter({kind:"none"})`.
+    /// `disconnect_sync`.
     pub fn disconnect_sync(&self) -> Result<(), StoreError> {
         self.orchestrator.deconfigure();
         let shared = self.db.shared();
@@ -6493,7 +6244,7 @@ impl Host {
 
     /// Run one sync round (push local pending logs, fetch + apply foreign ones,
     /// compaction audit) and return the `SyncRoundReport` as JSON. Errors with
-    /// "not configured" until `configure_sync_adapter_json` has run. Records the
+    /// "not configured" until a sync target is configured. Records the
     /// round's outcome in the failure latch (success resets it) AND appends a
     /// `sync_log` row (the desktop scheduler's job; mobile has no scheduler, so
     /// the round records itself here). `trigger` is the wire SyncTrigger string
@@ -8871,58 +8622,6 @@ impl Host {
         self.adapter.delete_contact_list(&id).map_err(map_store_err)
     }
 
-    // ── OAuth (host-driven, for mobile native auth sessions) ──────────────────
-    //
-    // Desktop runs OAuth via the plugin's loopback+browser dance; mobile can't,
-    // so the host drives it in two phases around a native auth session. These
-    // call the statically-embedded plugin's `interactive_auth` with a `phase`
-    // discriminator (the auth-fn is carried by `register_static_with_auth`).
-    // `begin` is pure (builds the authorize URL + PKCE — no network); the mobile
-    // layer opens that URL, captures the `aperio://` redirect, and calls
-    // `complete` (the network token exchange). The host holds the
-    // pkce_verifier/state opaquely between the two calls. Wiring the returned
-    // tokens into an account row (AccountsRepo + keychain + AccountCreated) is
-    // the follow-on `complete_oauth_json` step.
-
-    /// Begin a host-driven OAuth flow for `plugin_id` (e.g.
-    /// `com.aperio.cal-adapter-google`). `args_json` carries the provider's
-    /// begin inputs — `{client_id, redirect_uri}` (Google) /
-    /// `{client_id, authority, redirect_uri}` (Microsoft); the `phase:"authorize"`
-    /// discriminator is injected here. Returns the plugin's
-    /// `{authorize_url, pkce_verifier, state}` JSON. The caller opens
-    /// `authorize_url` in a native auth session and keeps `pkce_verifier` +
-    /// `state` for the matching `complete` call.
-    pub fn begin_oauth_json(
-        &self,
-        plugin_id: String,
-        args_json: String,
-    ) -> Result<String, StoreError> {
-        let mut args: serde_json::Value = from_json("oauth begin", &args_json)?;
-        let obj = args
-            .as_object_mut()
-            .ok_or_else(|| StoreError::InvalidField {
-                field: "args".to_string(),
-                detail: "OAuth begin args must be a JSON object".to_string(),
-            })?;
-        obj.insert(
-            "phase".to_string(),
-            serde_json::Value::String("authorize".to_string()),
-        );
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &args.to_string())
-                    .await
-            })
-            .map_err(|e| StoreError::Auth {
-                detail: e.to_string(),
-            })?;
-        String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
-            detail: format!("authorize response was not UTF-8: {e}"),
-        })
-    }
-
     // ── File import (DESIGN-file-import.md) ─────────────────────────────────
 
     /// The formats the enabled plugins read, named in `lang`, as JSON
@@ -10386,23 +10085,6 @@ fn vc_err(err: vc_core::VcError) -> StoreError {
     }
 }
 
-/// The bits of the plugin's token response the host needs to persist.
-///
-/// Only the refresh token is read: the one remaining caller is the SYNC
-/// adapter path, which re-mints access tokens from it. The access token stays
-/// declared so a payload carrying one still deserialises, and named with a
-/// leading underscore so it is clear that is deliberate rather than forgotten.
-#[derive(serde::Deserialize)]
-struct OAuthTokenJson {
-    #[serde(rename = "access_token")]
-    _access_token: String,
-    #[serde(default)]
-    refresh_token: Option<String>,
-}
-
-/// Request body for [`Host::complete_sync_oauth_json`] — the token-exchange
-/// inputs forwarded to the sync plugin's `phase:"exchange"`. No account fields
-/// (sync OAuth stores only the refresh token in the adapter's keychain slot).
 /// What a re-sign-in sends back. No client fields: the account already holds
 /// them, and asking the caller to resend a client secret it had to read out of
 /// the keychain first is a round trip that can only go wrong.
@@ -10417,19 +10099,6 @@ struct AccountReconnectRequest {
     /// signature and therefore no binding changes.
     #[serde(default)]
     client_secret: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-struct CompleteSyncOAuthRequest {
-    client_id: String,
-    /// Dropbox: optional (PKCE public app). Google Drive: required.
-    #[serde(default)]
-    client_secret: Option<String>,
-    code: String,
-    pkce_verifier: String,
-    state: String,
-    returned_state: String,
-    redirect_uri: String,
 }
 
 /// Parse a full-round trigger wire string → `SyncTrigger`. Unknown ⇒ `Manual`
@@ -13909,9 +13578,17 @@ mod tests {
         )
         .unwrap();
 
+        // The wizard's question, asked with the built-in store's own field.
+        let form = serde_json::json!({
+            "adapter_kind": "local",
+            "values": { "remote_root": remote.path().to_string_lossy() },
+        })
+        .to_string();
+
         // A pristine target previews as Empty (no meta.json yet).
         let pv: serde_json::Value =
-            serde_json::from_str(&host.preview_sync_target_json(cfg.clone()).unwrap()).unwrap();
+            serde_json::from_str(&host.preview_sync_target_values_json(form.clone()).unwrap())
+                .unwrap();
         assert_eq!(pv["kind"], serde_json::json!("empty"));
 
         // Adopt a fresh E2E dataset, then push so meta.json lands.
@@ -13930,7 +13607,7 @@ mod tests {
 
         // Now it previews as Existing + encrypted (side-effect-free probe).
         let pv2: serde_json::Value =
-            serde_json::from_str(&host.preview_sync_target_json(cfg).unwrap()).unwrap();
+            serde_json::from_str(&host.preview_sync_target_values_json(form).unwrap()).unwrap();
         assert_eq!(pv2["kind"], serde_json::json!("existing"));
         assert_eq!(pv2["e2e_enabled"], serde_json::json!(true));
     }
@@ -13966,13 +13643,20 @@ mod tests {
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
 
+        // The joining devices answer the wizard's form for the same folder.
+        let form = serde_json::json!({
+            "adapter_kind": "local",
+            "values": { "remote_root": remote.path().to_string_lossy() },
+        })
+        .to_string();
+
         // A wrong passphrase is rejected before any data is applied.
         let dir_wrong = tempfile::tempdir().unwrap();
         let host_wrong = open_named(&dir_wrong, "wrong");
         assert!(
             host_wrong
-                .accept_remote_dataset_json(
-                    cfg.clone(),
+                .accept_remote_dataset_values_json(
+                    form.clone(),
                     Some("Wrong".to_string()),
                     Some("not the passphrase".to_string()),
                 )
@@ -13985,8 +13669,8 @@ mod tests {
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
         host_b
-            .accept_remote_dataset_json(
-                cfg,
+            .accept_remote_dataset_values_json(
+                form,
                 Some("Phone B".to_string()),
                 Some(PASSPHRASE.to_string()),
             )
@@ -14049,11 +13733,16 @@ mod tests {
         host_a.sync_now_json("manual".to_string()).unwrap();
 
         // The OLD passphrase no longer unwraps the (re-wrapped) key.
+        let form = serde_json::json!({
+            "adapter_kind": "local",
+            "values": { "remote_root": remote.path().to_string_lossy() },
+        })
+        .to_string();
         let dir_old = tempfile::tempdir().unwrap();
         let host_old = open_named(&dir_old, "old");
         assert!(
             host_old
-                .accept_remote_dataset_json(cfg.clone(), None, Some(OLD.to_string()))
+                .accept_remote_dataset_values_json(form.clone(), None, Some(OLD.to_string()))
                 .is_err(),
             "joining with the rotated-away passphrase must fail",
         );
@@ -14062,7 +13751,11 @@ mod tests {
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
         host_b
-            .accept_remote_dataset_json(cfg, Some("Phone B".to_string()), Some(NEW.to_string()))
+            .accept_remote_dataset_values_json(
+                form,
+                Some("Phone B".to_string()),
+                Some(NEW.to_string()),
+            )
             .unwrap();
         let events: serde_json::Value =
             serde_json::from_str(&host_b.get_events_json(covering_range(&cal)).unwrap()).unwrap();
@@ -15325,20 +15018,37 @@ mod tests {
         );
     }
 
-    #[test]
-    fn begin_google_oauth_returns_an_authorize_url() {
-        // End-to-end over the static embedding: the Host calls the bundled
-        // Google plugin's interactive_auth(phase=authorize) — which only works
-        // because register_static_with_auth carried the auth fn (8f313cb) — and
-        // gets back a real consent URL. No network (the authorize phase is pure).
-        let (_dir, host, _kc) = open_host();
-        let args = r#"{"client_id":"abc.apps.googleusercontent.com","redirect_uri":"aperio://oauth-callback"}"#;
-        let out = host
-            .begin_oauth_json(
-                "com.aperio.cal-adapter-google".to_string(),
-                args.to_string(),
+    /// The bundled plugin's authorize phase for `plugin_id`, called directly
+    /// with hand-written arguments (`phase:"authorize"`, pure, no network). The
+    /// live sign-ins build theirs with [`Host::auth_args`]; these tests cover the
+    /// plugins' half of it.
+    fn authorize_phase(host: &Host, plugin_id: &str, mut args: serde_json::Value) -> String {
+        args["phase"] = serde_json::json!("authorize");
+        let bytes = host
+            .runtime
+            .block_on(
+                host.plugin_manager
+                    .interactive_auth(plugin_id, &args.to_string()),
             )
             .unwrap();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn begin_google_oauth_returns_an_authorize_url() {
+        // Over the static embedding: the bundled Google plugin's
+        // interactive_auth(phase=authorize) — reachable only because
+        // register_static_with_auth carried the auth fn (8f313cb) — returns a
+        // real consent URL. No network (the authorize phase is pure).
+        let (_dir, host, _kc) = open_host();
+        let out = authorize_phase(
+            &host,
+            "com.aperio.cal-adapter-google",
+            serde_json::json!({
+                "client_id": "abc.apps.googleusercontent.com",
+                "redirect_uri": "aperio://oauth-callback",
+            }),
+        );
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         let url = v["authorize_url"].as_str().unwrap();
         assert!(url.contains("accounts.google.com"), "got: {url}");
@@ -15357,13 +15067,15 @@ mod tests {
         // plugin's authorize phase: a real v2.0 consent URL with the pinned
         // authority + the mobile redirect, no network.
         let (_dir, host, _kc) = open_host();
-        let args = r#"{"client_id":"11111111-2222-3333-4444-555555555555","authority":"common","redirect_uri":"aperio://oauth-callback"}"#;
-        let out = host
-            .begin_oauth_json(
-                "com.aperio.cal-adapter-microsoft-graph".to_string(),
-                args.to_string(),
-            )
-            .unwrap();
+        let out = authorize_phase(
+            &host,
+            "com.aperio.cal-adapter-microsoft-graph",
+            serde_json::json!({
+                "client_id": "11111111-2222-3333-4444-555555555555",
+                "authority": "common",
+                "redirect_uri": "aperio://oauth-callback",
+            }),
+        );
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         let url = v["authorize_url"].as_str().unwrap();
         assert!(
@@ -15385,16 +15097,17 @@ mod tests {
     #[test]
     fn begin_dropbox_oauth_returns_an_authorize_url() {
         // The sync-adapter plugins' interactive_auth is also wired into
-        // host-plugins, so begin_oauth_json drives the Dropbox plugin's authorize
-        // phase through the static embedding (no network).
+        // host-plugins, so the Dropbox plugin's authorize phase runs through the
+        // static embedding (no network).
         let (_dir, host, _kc) = open_host();
-        let args = r#"{"client_id":"dbx-client","redirect_uri":"aperio://oauth-callback"}"#;
-        let out = host
-            .begin_oauth_json(
-                "com.aperio.sync-adapter-dropbox".to_string(),
-                args.to_string(),
-            )
-            .unwrap();
+        let out = authorize_phase(
+            &host,
+            "com.aperio.sync-adapter-dropbox",
+            serde_json::json!({
+                "client_id": "dbx-client",
+                "redirect_uri": "aperio://oauth-callback",
+            }),
+        );
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         let url = v["authorize_url"].as_str().unwrap();
         assert!(url.contains("dropbox.com/oauth2/authorize"), "got: {url}");
@@ -15415,13 +15128,14 @@ mod tests {
     #[test]
     fn the_google_consent_asks_for_drive_as_well() {
         let (_dir, host, _kc) = open_host();
-        let args = r#"{"client_id":"gd-client","redirect_uri":"aperio://oauth-callback"}"#;
-        let out = host
-            .begin_oauth_json(
-                "com.aperio.cal-adapter-google".to_string(),
-                args.to_string(),
-            )
-            .unwrap();
+        let out = authorize_phase(
+            &host,
+            "com.aperio.cal-adapter-google",
+            serde_json::json!({
+                "client_id": "gd-client",
+                "redirect_uri": "aperio://oauth-callback",
+            }),
+        );
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         let url = v["authorize_url"].as_str().unwrap();
         assert!(
@@ -15527,35 +15241,38 @@ mod tests {
         }
     }
 
+    /// A sign-in whose redirect carries another `state` than the authorize
+    /// phase issued (CSRF) is refused before any token request, and leaves no
+    /// account behind. The check is the plugin's (`verify_oauth_state`), which
+    /// fails closed on an absent value as well as a different one. It was
+    /// tested through the sync-target sign-in until cleanup B removed that
+    /// path.
     #[test]
-    fn complete_sync_oauth_rejects_a_csrf_state_mismatch() {
-        // The Dropbox plugin's exchange phase runs the CSRF check before the
-        // network token POST, so a mismatched state aborts with no network (and
-        // no refresh token is stored, since the store runs only after exchange).
+    fn connect_refuses_a_sign_in_whose_state_does_not_match() {
         let (_dir, host, _kc) = open_host();
-        let req = r#"{"client_id":"dbx","code":"c","pkce_verifier":"v","state":"AAAA","returned_state":"BBBB","redirect_uri":"aperio://oauth-callback"}"#;
+        let before = host.accounts_json(None).unwrap();
         let err = host
-            .complete_sync_oauth_json(
-                "com.aperio.sync-adapter-dropbox".to_string(),
-                req.to_string(),
-            )
-            .unwrap_err();
-        assert!(matches!(err, StoreError::Auth { .. }), "got: {err:?}");
-    }
-
-    #[test]
-    fn complete_sync_oauth_rejects_a_non_oauth_plugin() {
-        let (_dir, host, _kc) = open_host();
-        let req = r#"{"client_id":"x","code":"c","pkce_verifier":"v","state":"s","returned_state":"s","redirect_uri":"aperio://oauth-callback"}"#;
-        let err = host
-            .complete_sync_oauth_json(
-                "com.aperio.sync-adapter-webdav".to_string(),
-                req.to_string(),
+            .connect_account_json(
+                serde_json::json!({
+                    "adapter_kind": "dropbox",
+                    "display_name": "Dropbox",
+                    "values": { "client_id": "dbx-client", "client_secret": "dbx-secret" },
+                    "code": "c",
+                    "pkce_verifier": "v",
+                    "state": "AAAA",
+                    "returned_state": "BBBB",
+                })
+                .to_string(),
             )
             .unwrap_err();
         assert!(
-            matches!(err, StoreError::InvalidField { ref field, .. } if field == "plugin_id"),
+            matches!(&err, StoreError::Auth { detail } if detail.contains("state mismatch")),
             "got: {err:?}"
+        );
+        assert_eq!(
+            host.accounts_json(None).unwrap(),
+            before,
+            "a refused sign-in creates no account"
         );
     }
 

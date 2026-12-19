@@ -90,7 +90,7 @@ pub fn backfill_local_task_events(db: &DbHandle, event_log: &EventLogWriter) {
 /// Force a one-time replay of local lists/tasks regardless of the
 /// `PREF_LOCAL_TASKS_BACKFILLED` gate.
 ///
-/// Called when a device becomes the sync origin (`adopt_local_dataset`):
+/// Called when a device becomes the sync origin (`adopt_local_dataset_values`):
 /// adopting must onboard the device's EXISTING local lists/tasks onto the
 /// fresh remote, but the startup backfill may already have run (e.g. on a
 /// clean install, before any list existed) and set the gate — so the gated

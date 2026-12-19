@@ -8,8 +8,8 @@ import {
   adoptRemoteEncryption,
   changeSyncPassphrase,
   compactNow,
-  configureSyncAdapter,
   disableSyncEncryption,
+  disconnectSync,
   enableSyncEncryption,
   getSyncAdapterSummary,
   isCommandError,
@@ -128,7 +128,7 @@ export function SyncPanel() {
   const onDisconnect = useCallback(async () => {
     setBusyDisconnect(true);
     try {
-      await configureSyncAdapter({ kind: 'none' });
+      await disconnectSync();
       setAdapterSummary(null);
       // The summary is only half of what this panel renders. "Encrypted
       // dataset", "Sync now" and "Compact now" all hang off the sync STATUS,
@@ -147,7 +147,7 @@ export function SyncPanel() {
       await refreshStatus();
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.warn('configure_sync_adapter(none) failed', err);
+      console.warn('disconnect_sync failed', err);
       announce(
         `${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`,
         'assertive',

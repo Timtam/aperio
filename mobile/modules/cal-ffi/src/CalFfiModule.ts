@@ -440,9 +440,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   ): Promise<void>;
 
   // ── Sync (full desktop peer: same engine, statically-embedded adapters) ──
-  /** Set the active sync target from a JSON `{kind, …}` (local: `{kind:"local",
-   *  path}`); persists + probes. Rejects on a bad target / unsupported kind. */
-  configureSyncAdapterJson(configJson: string): Promise<void>;
   /** Point this device at an account it ALREADY has, and sync through it — the
    *  sync screen's one verb. Nothing here carries a host, a path or a password;
    *  the account row holds them. Probes the target and clears the compatibility
@@ -910,28 +907,11 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     requestJson: string,
   ): Promise<string>;
 
-  // ── OAuth (host-driven; mobile opens authorize_url in a native session) ──
-  /** Begin OAuth for an account plugin (e.g. `com.aperio.cal-adapter-google`).
-   *  `argsJson` carries `{client_id, redirect_uri[, authority]}`. Returns the
-   *  plugin's `{authorize_url, pkce_verifier, state}` JSON — the pure authorize
-   *  phase (no network). The caller opens `authorize_url` in a native auth
-   *  session and keeps the verifier/state for the matching exchange. */
-  beginOauthJson(pluginId: string, argsJson: string): Promise<string>;
-    
-  // ── Sync-target OAuth (Dropbox / Google Drive) ──
-  /** Complete a host-driven OAuth flow for a SYNC adapter (`pluginId` =
-   *  `com.aperio.sync-adapter-dropbox` / `…-googledrive`): exchange the
-   *  redirect's code for tokens, then store the refresh token in the adapter's
-   *  keychain slot. `requestJson` carries `{client_id, client_secret?, code,
-   *  pkce_verifier, state, returned_state, redirect_uri}`. No account is created;
-   *  the caller follows with `configureSyncAdapterJson` to activate the target. */
-  completeSyncOauthJson(pluginId: string, requestJson: string): Promise<void>;
-
   // ── E2E sync encryption (§19.7) ──
   /** Enable end-to-end encryption on the configured sync target: mint a fresh
    *  passphrase-protected key, write the encrypted dataset (`adopt_local`), and
    *  encrypt every subsequent round. The key is device-local (never synced) — a
-   *  second device joins via {@link acceptRemoteDatasetJson} + the passphrase.
+   *  second device joins via {@link acceptRemoteDatasetValuesJson} + the passphrase.
    *  Returns the OnboardingReport JSON. */
   enableSyncEncryptionJson(passphrase: string): Promise<string>;
   /** Rotate the E2E passphrase: verify `oldPassphrase`, re-wrap the SAME data
@@ -955,21 +935,22 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   adoptRemoteEncryptionJson(passphrase: string): Promise<void>;
 
   // ── Onboarding: preview + join an existing dataset (§19.11) ──
-  /** Probe a sync target WITHOUT committing: build the adapter from `configJson`,
-   *  read its `meta.json`, and return a `SyncPreview` JSON — `{kind:"empty"}` for
-   *  a fresh target or `{kind:"existing", e2e_enabled, devices, …}` for one that
-   *  already holds a dataset. Side-effect-free; the caller offers join vs
-   *  overwrite. */
-  previewSyncTargetJson(configJson: string): Promise<string>;
-  /** The same question, asked with `{adapter_kind, values}` from the shared
-   *  account-schema form. Refuses with `host_key_not_trusted` for a target whose
-   *  fingerprint this device has not confirmed — a step in the flow, answered
-   *  with the fingerprint probe and the trust gesture, not a dead end. */
+  /** Probe a sync target WITHOUT committing, asked with `{adapter_kind, values}`
+   *  from the shared account-schema form: read its `meta.json` and return a
+   *  `SyncPreview` JSON — `{kind:"empty"}` for a fresh target or
+   *  `{kind:"existing", e2e_enabled, devices, …}` for one that already holds a
+   *  dataset. Side-effect-free; the caller joins an existing dataset or starts
+   *  one on an empty target. Refuses with `host_key_not_trusted` for a target
+   *  whose fingerprint this device has not confirmed — a step in the flow,
+   *  answered with the fingerprint probe and the trust gesture, not a dead end. */
   previewSyncTargetValuesJson(requestJson: string): Promise<string>;
-  /** Join an existing dataset reached through the schema form's values. Commits
-   *  the target as an ACCOUNT ROW plus this device's pointer at it, so a device
-   *  onboarded here is indistinguishable afterwards from one that picked the
-   *  account on the sync screen. Returns the OnboardingReport JSON. */
+  /** Join an existing dataset reached through the schema form's values: derive
+   *  the E2E key from `passphrase` + the dataset's meta params when it's
+   *  encrypted (the only way a second device obtains the key for a foreign
+   *  encrypted dataset), pull + apply the snapshot + logs, register this device,
+   *  then commit the target as an ACCOUNT ROW plus this device's pointer at it,
+   *  so a device onboarded here is indistinguishable afterwards from one that
+   *  picked the account on the sync screen. Returns the OnboardingReport JSON. */
   acceptRemoteDatasetValuesJson(
     requestJson: string,
     deviceName: string | null,
@@ -980,26 +961,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  dataset, not an error. Returns the OnboardingReport JSON. */
   adoptLocalDatasetValuesJson(
     requestJson: string,
-    deviceName: string | null,
-    passphrase: string | null,
-  ): Promise<string>;
-  /** Join an EXISTING remote dataset: build the adapter, derive the E2E key from
-   *  `passphrase` + the dataset's meta params when it's encrypted, pull + apply
-   *  the snapshot + logs, register this device, then activate + persist (storing
-   *  the derived key device-locally). The only way a second device obtains the
-   *  key for a foreign encrypted dataset. Returns the OnboardingReport JSON. */
-  acceptRemoteDatasetJson(
-    configJson: string,
-    deviceName: string | null,
-    passphrase: string | null,
-  ): Promise<string>;
-  /** "Start fresh" (§19.11): overwrite the target's meta.json so it names ONLY
-   *  this device, optionally minting E2E from `passphrase` (null/blank = a
-   *  plaintext fresh dataset), then activate + persist. The unified Connect
-   *  button uses it to INITIALISE an empty target. Returns the OnboardingReport
-   *  JSON. */
-  adoptLocalDatasetJson(
-    configJson: string,
     deviceName: string | null,
     passphrase: string | null,
   ): Promise<string>;

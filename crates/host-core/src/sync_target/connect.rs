@@ -470,8 +470,8 @@ pub fn connect(
 
     // What the form did not carry: a credential inherited from the legacy
     // pseudo-account, and the OAuth refresh token, which is not a schema FIELD
-    // at all. The sign-in runs before this and writes it under the kind's
-    // pseudo-account, because at that moment there is no row to write it to.
+    // at all. An older build's sync-target sign-in wrote it under the kind's
+    // pseudo-account, because at that moment there was no row to write it to.
     // Retiring that entry below without moving it first would take the one
     // credential the target cannot be opened without.
     let written: Vec<SecretSlot> = plan
@@ -598,18 +598,20 @@ pub fn disconnect(
 /// The credential this device already holds for `kind` in `slot`, wherever it
 /// still lives.
 ///
-/// What the hosts' builders call where they used to read a keychain
+/// What the typed builder calls where it used to read a keychain
 /// pseudo-account directly, so "edit the host without retyping the password"
-/// survives the move to accounts.
+/// survives the move to accounts. Since cleanup B that builder is cal-ffi's
+/// `build_plain_sync_adapter`, a test fixture; both go with TODO B16, package C.
 ///
 /// ## Why the legacy entry is preferred, and why that is not a second truth
 ///
 /// [`connect`] DELETES every legacy entry for the kind it writes. So an entry
-/// that is there was written since the last connect — by an OAuth sign-in,
-/// which has no row to write to yet, or on a device that has never connected
-/// through this path at all. Preferring the row would hand a target that was
-/// just re-authorised the refresh token it had only a moment ago replaced, and
-/// the probe would fail with a credential the user had already fixed.
+/// that is there was written since the last connect — by an older build's
+/// sync-target sign-in, which had no row to write to yet, or on a device that
+/// has never connected through this path at all. Preferring the row would hand
+/// a target that was just re-authorised the refresh token it had only a moment
+/// ago replaced, and the probe would fail with a credential the user had
+/// already fixed.
 pub fn stored_secret(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
@@ -1149,9 +1151,9 @@ mod tests {
         );
     }
 
-    /// The refresh token the sign-in wrote before there was a row to write it
-    /// to. Retiring the pseudo-account without carrying it across would take
-    /// the one credential a Dropbox target cannot be opened without.
+    /// The refresh token an older build's sign-in wrote before there was a row
+    /// to write it to. Retiring the pseudo-account without carrying it across
+    /// would take the one credential a Dropbox target cannot be opened without.
     #[test]
     fn an_oauth_refresh_token_moves_onto_the_row_it_could_not_be_written_to() {
         let f = Fixture::new();

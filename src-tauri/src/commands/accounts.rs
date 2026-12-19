@@ -212,7 +212,7 @@ pub async fn list_accounts(
 }
 
 /// §19.11 step 8 — list accounts whose keychain credentials are
-/// absent on this device. After `accept_remote_dataset` on a
+/// absent on this device. After `accept_remote_dataset_values` on a
 /// fresh device, the snapshot has populated the `accounts` table
 /// (config + adapter kind) but the OS keychain is empty for
 /// every entry — credentials never travel through the sync
