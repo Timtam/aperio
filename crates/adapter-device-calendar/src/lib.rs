@@ -679,7 +679,7 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
         // EventKit's recurrence rule, mapped to the structured (lossy) model.
         // Lets Aperio recognise a repeating reminder and offer a scoped delete;
         // the OS still owns the recurrence lifecycle (see the device-account skip
-        // in host update_task_json / the reminder enumerator).
+        // in host_core::task_write / the reminder enumerator).
         recurrence: d.recurrence.as_deref().and_then(rrule_to_task_recurrence),
         resurface_date: None,
         series_id: None,
