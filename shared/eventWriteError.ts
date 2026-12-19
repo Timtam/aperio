@@ -508,34 +508,81 @@ export function failureOfWrites(
 }
 
 /**
+ * Whether a write met a busy provider: turned away because it is busy
+ * ({@link saysBusy}), or saved in part because it turned a later request of
+ * the save away (`partly-saved: <step>` without a cause, decision 277).
+ */
+export function metBusyProvider(err: unknown): boolean {
+  if (saysBusy(err)) return true;
+  const leftover = eventWriteLeftover(err);
+  return leftover?.leftover === 'partly-saved' && leftover.cause == null;
+}
+
+/**
+ * The lane of a task in {@link writeAll}: its account, where its list is
+ * known, else its list. A busy provider holds back the rest of its account
+ * (one gate per account, `DESIGN-write-operations.md` §9.4.5a), never another
+ * account's tasks.
+ */
+export function taskLane(
+  accountOfList: (listId: string) => string | undefined,
+): (task: { list_id: string }) => string {
+  return (task) => {
+    const account = accountOfList(task.list_id);
+    return account == null ? `list:${task.list_id}` : `account:${account}`;
+  };
+}
+
+/**
+ * What a {@link writeAll} write gives back when it left its item alone: it
+ * wrote nothing, so the item counts neither as landed nor as failed, and a
+ * failure beside it never reads as "partly saved" on its account.
+ */
+export const LEFT_ALONE: unique symbol = Symbol('left alone');
+
+/**
  * The writes one action makes together (the day-start review's "all to
- * today"): every one is attempted, side by side or, with `oneAtATime`, one
- * after the other. What landed comes back, and the failure reads as
- * {@link failureOfWrites} says — never "nothing was changed" while another
- * write landed or may have. `null` when every write landed.
+ * today"): one after the other, never side by side, so that a long batch does
+ * not set off the provider's throttling by itself. Every write is attempted,
+ * except after a busy provider ({@link metBusyProvider}): it would turn the
+ * rest of its lane away as well, and each of them would keep it busy longer,
+ * so the rest of that lane is held back and counts as not written. Other
+ * lanes go on. Without `laneOf` every item is in one lane. A write that left
+ * its item alone says so ({@link LEFT_ALONE}). What landed comes back, and the failure reads as {@link failureOfWrites} says — never
+ * "nothing was changed" while another write landed or may have. Where the
+ * busy provider held writes back, its failure is said first: the rest was
+ * never tried, and "try again later" is what to say about it. `null` when
+ * every write landed.
  */
 export async function writeAll<T>(
   step: string,
   items: readonly T[],
   write: (item: T) => Promise<unknown>,
-  { oneAtATime = false }: { oneAtATime?: boolean } = {},
+  { laneOf = () => '' }: { laneOf?: (item: T) => string } = {},
 ): Promise<{ landed: T[]; failure: unknown }> {
-  let results: PromiseSettledResult<unknown>[];
-  if (oneAtATime) {
-    results = [];
-    for (const item of items) {
-      const [result] = await Promise.allSettled([write(item)]);
-      results.push(result);
+  const landed: T[] = [];
+  const failures: unknown[] = [];
+  // The busy failure that closed each lane.
+  const closed = new Map<string, unknown>();
+  let heldBack: { err: unknown } | null = null;
+  for (const item of items) {
+    const lane = laneOf(item);
+    if (closed.has(lane)) {
+      heldBack ??= { err: closed.get(lane) };
+      continue;
     }
-  } else {
-    results = await Promise.allSettled(items.map((item) => write(item)));
+    try {
+      if ((await write(item)) !== LEFT_ALONE) landed.push(item);
+    } catch (err) {
+      failures.push(err);
+      if (metBusyProvider(err)) closed.set(lane, err);
+    }
   }
-  const landed = items.filter((_, i) => results[i].status === 'fulfilled');
-  const failures = results
-    .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    .map((result) => result.reason as unknown);
   if (failures.length === 0) return { landed, failure: null };
-  return { landed, failure: failureOfWrites(step, failures, landed.length > 0) };
+  const lead = heldBack?.err;
+  const said =
+    heldBack == null ? failures : [lead, ...failures.filter((err) => err !== lead)];
+  return { landed, failure: failureOfWrites(step, said, landed.length > 0) };
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

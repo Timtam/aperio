@@ -27,6 +27,7 @@ import {
   priorityMarker,
   prioritySuffix,
   reminderCount,
+  taskLane,
   todayIsoKey,
   writeAfterLanded,
   writeAll,
@@ -34,7 +35,9 @@ import {
 import type { Task } from '@aperio/shared';
 
 import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
+import { FOCUS_SAY_DELAY_MS, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { newTapToken } from '../navigation/importRouteId';
 import { navigateNested } from '../navigation/navigationRef';
 import { refreshRemindersSoon } from '../reminders/scheduler';
 import { snoozeDayStartReview } from '../state/dayStartSnooze';
@@ -71,23 +74,40 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // the wrong tool. Every action announces its result; managed focus lands on the
 // next row so a screen-reader user keeps their place as rows resolve.
 
+/** How long the opening's sentence waits for the modal to show before it is
+ *  said anyway: a modal at the root that cannot present (iOS, over a page
+ *  sheet) never calls onShow. */
+const SHOW_LATE_MS = 1500;
+
 export interface DayStartReviewModalProps {
   visible: boolean;
   onClose: () => void;
   /** Opened by a tap on the day-start notification. Closing at once because
    *  nothing is left then says so: otherwise the tap seems to open nothing. */
   requested?: boolean;
+  /** What the morning's pass did before it opened the review (pinned,
+   *  reminded, carried): said with the review's own first announcement, as
+   *  one, once the review has loaded. Said before it, the hint the review
+   *  says on opening would cut it off. */
+  lead?: string | null;
 }
 
 export default function DayStartReviewModal({
   visible,
   onClose,
   requested = false,
+  lead = null,
 }: DayStartReviewModalProps) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { tasks, loading, taskListById, fetchedVersion } = useTasks();
+  // A busy provider holds back the rest of its account's writes in a bulk
+  // action, never another account's (`writeAll`) — as on the desktop.
+  const laneOf = useMemo(
+    () => taskLane((listId) => taskListById.get(listId)?.account_id),
+    [taskListById],
+  );
   const { invalidateData, dataVersion } = useTaskStore();
 
   const tr = useCallback(
@@ -108,6 +128,29 @@ export default function DayStartReviewModal({
   const announce = useCallback((message: string) => {
     AccessibilityInfo.announceForAccessibility(message);
   }, []);
+  // The pass's sentence, said once per opening (`takeLead`).
+  const leadSaid = useRef(false);
+  useEffect(() => {
+    if (!visible) leadSaid.current = false;
+  }, [visible]);
+  const takeLead = useCallback((): string | null => {
+    if (leadSaid.current || lead == null || lead === '') return null;
+    leadSaid.current = true;
+    return lead;
+  }, [lead]);
+  // The lead in the opening while its queue has not said it yet
+  // (`pendingLead`): a review that closes meanwhile says it with its own last
+  // sentence (`leadOnClose`), the only report of the pass's silent writes on
+  // the phone.
+  const pendingLead = useRef<string | null>(null);
+  const dropOpening = useRef<() => void>(() => {});
+  useEffect(() => () => dropOpening.current(), []);
+  const leadOnClose = useCallback((): string | null => {
+    const queued = pendingLead.current;
+    pendingLead.current = null;
+    dropOpening.current();
+    return takeLead() ?? queued;
+  }, [takeLead]);
 
   // The synced task-behaviour (cascade / carry-over defaults) drives the same
   // per-list cascade decisions the checker used. Loaded fresh each time the
@@ -122,7 +165,12 @@ export default function DayStartReviewModal({
   const [resolvedIds, setResolvedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!visible) return;
+    // Dropped on closing too: the next opening's first render must not take
+    // the last one's for its own (`settled` below).
+    if (!visible) {
+      setBehaviour(null);
+      return;
+    }
     setResolvedIds(new Set());
     setBehaviour(null);
     let cancelled = false;
@@ -233,10 +281,20 @@ export default function DayStartReviewModal({
   // (e.g. the Contacts tab), so the row would be a dead button there.
   const openTaskEditor = useCallback(
     (task: Task) => {
+      // The pass's sentence, where the opening has not said it: the editor
+      // says it once its title has the focus. A route of its own, as for a
+      // tapped reminder: an editor already up in the Tasks tab would be
+      // reused, its unsaved edits replaced and the sentence never read.
+      const opening = leadOnClose();
       onClose();
-      navigateNested('TasksTab', 'TaskEditor', { taskId: task.id, listId: task.list_id });
+      navigateNested('TasksTab', 'TaskEditor', {
+        taskId: task.id,
+        listId: task.list_id,
+        tapToken: newTapToken(),
+        ...(opening != null ? { say: opening } : {}),
+      });
     },
-    [onClose],
+    [leadOnClose, onClose],
   );
 
   const remainingOverdue = useMemo(
@@ -293,6 +351,30 @@ export default function DayStartReviewModal({
     const tag = findNodeHandle(titleRef.current);
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
   }, []);
+  // On screen, its title focused: the opening's sentence waits for it, or the
+  // title's read-out cuts it off. Or waited for long enough (`showLate`): on
+  // iOS a modal at the root cannot present over an open page sheet, and its
+  // onShow never comes.
+  const [shown, setShown] = useState(false);
+  const [showLate, setShowLate] = useState(false);
+  const onShown = useCallback(() => {
+    focusTitle();
+    setShown(true);
+  }, [focusTitle]);
+
+  // The data version the review opened at (`openReview` bumps it first). The
+  // modal stays mounted all session, its rows served from the cache while it
+  // re-reads: the opening is judged and said on a read taken since, never on
+  // rows from before the pass's writes. As the desktop's review does.
+  // Each opening starts unshown: an onShow that came after the last closing
+  // (its slide-in cut short) is not this one's.
+  const [opened, setOpened] = useState({ visible, at: dataVersion });
+  if (opened.visible !== visible) {
+    setOpened({ visible, at: dataVersion });
+    setShown(false);
+    setShowLate(false);
+  }
+  const readSinceOpening = visible && !loading && fetchedVersion >= opened.at;
 
   // The ordered visible row ids, for picking the next focus target.
   const orderedIds = useMemo(
@@ -375,69 +457,121 @@ export default function DayStartReviewModal({
   // BEFORE the modal opens, so closing here is FINAL for today: auto-dismissing
   // on the last "done" tap would silently eat reminders the user never read.
   // It falls through to the reminders-only state instead (announced below).
+  const settled = behaviour != null && readSinceOpening;
   useEffect(() => {
-    if (!visible || behaviour == null || loading) return;
+    if (!visible || !settled || shown) return;
+    const timer = setTimeout(() => setShowLate(true), SHOW_LATE_MS);
+    return () => clearTimeout(timer);
+  }, [visible, settled, shown]);
+  // The opening's sentence, once said or queued (`openingSaid`).
+  const openingSaid = useRef(false);
+  useEffect(() => {
+    if (!visible || !settled) return;
     if (totalRemaining > 0) return;
     if (hasReminders) return;
+    // The pass's sentence first, in the same announcement, where the review
+    // closes before it said it.
+    const opening = leadOnClose();
+    const withLead = (said: string) => (opening != null ? `${opening} ${said}` : said);
     // The action before failed — in part, as its re-read shows: its sentence
     // stays on screen with Close.
     const kept = lastFailure.current;
     lastFailure.current = null;
     if (kept != null && Date.now() < kept.until) {
-      setNotice(`${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`);
+      setNotice(withLead(`${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`));
       return;
     }
     if (resolvedIds.size > 0) {
-      announce(t('dialogs.dayStartReview.allHandled'));
+      announce(withLead(t('dialogs.dayStartReview.allHandled')));
       void snoozeDayStartReview(4);
       // Re-plan the pre-scheduled day-start notifications so none fires into
       // the fresh snooze window (the scheduler reads the snooze end).
       refreshRemindersSoon();
     } else if (requested) {
       // Asked for by a tap, and everything was handled earlier today.
-      announce(t('dialogs.dayStartReview.allHandled'));
+      announce(withLead(t('dialogs.dayStartReview.allHandled')));
+    } else if (opening != null) {
+      announce(opening);
     }
     onClose();
   }, [
     visible,
-    behaviour,
-    loading,
+    settled,
     totalRemaining,
     resolvedIds.size,
     hasReminders,
     requested,
     announce,
+    leadOnClose,
     t,
     onClose,
   ]);
 
   // Speak the switch INTO the reminders-only state: the intro copy and the
   // footer button's identity both change, and VoiceOver doesn't re-read an
-  // element whose label changed under it. Either the user cleared the last
-  // actionable row, or the rows were never really there (a stale read on the
-  // opening render) — the first wants "all handled", the second the new hint.
+  // element whose label changed under it. After the opening, the user cleared
+  // the last actionable row ("all handled"), or a later read took the rows
+  // away (the new hint). The opening's sentence waits for the review to have
+  // read since it opened and to be on screen: the pass's (`lead`) first, with
+  // the hint of a review of reminders only in the same announcement, queued
+  // behind the title's read-out. Said earlier, on the cached rows, the hint
+  // the fresh read brings would follow as a second announcement and cut the
+  // first off.
   const wasRemindersOnly = useRef(false);
   useEffect(() => {
     if (!visible) {
       wasRemindersOnly.current = false;
+      openingSaid.current = false;
+      pendingLead.current = null;
+      dropOpening.current();
       return;
     }
-    if (remindersOnly && !wasRemindersOnly.current) {
-      // The action before failed in part: its sentence first, in the same
-      // announcement. The reminders keep the review up.
+    // What the switch into reminders only says: the action before failed in
+    // part, its sentence first; the user handled the last rows, "all
+    // handled"; a read took them away, the new hint.
+    const remindersOnlySaid = () => {
       const kept = lastFailure.current;
       lastFailure.current = null;
       const failure = kept != null && Date.now() < kept.until ? kept.sentence : null;
-      announce(
-        failure != null
-          ? `${failure} ${t('dialogs.dayStartReview.allHandled')}`
-          : resolvedIds.size > 0
-            ? t('dialogs.dayStartReview.allHandled')
-            : t('dialogs.dayStartReview.hintRemindersOnly'),
-      );
+      return failure != null
+        ? `${failure} ${t('dialogs.dayStartReview.allHandled')}`
+        : resolvedIds.size > 0
+          ? t('dialogs.dayStartReview.allHandled')
+          : t('dialogs.dayStartReview.hintRemindersOnly');
+    };
+    if (!openingSaid.current) {
+      if (!settled || !(shown || showLate)) return;
+      openingSaid.current = true;
+      wasRemindersOnly.current = remindersOnly;
+      const lead = takeLead();
+      const said = [lead, remindersOnly ? remindersOnlySaid() : null]
+        .filter((part): part is string => part != null)
+        .join(' ');
+      pendingLead.current = lead;
+      const drop = sayAfterFocusMoveEverywhere(said);
+      const spoken = setTimeout(() => {
+        pendingLead.current = null;
+      }, FOCUS_SAY_DELAY_MS);
+      dropOpening.current = () => {
+        drop();
+        clearTimeout(spoken);
+      };
+      return;
     }
+    // The reminders keep the review up.
+    if (remindersOnly && !wasRemindersOnly.current) announce(remindersOnlySaid());
     wasRemindersOnly.current = remindersOnly;
-  }, [visible, remindersOnly, resolvedIds.size, announce, t]);
+  }, [
+    visible,
+    remindersOnly,
+    settled,
+    shown,
+    showLate,
+    resolvedIds.size,
+    announce,
+    takeLead,
+    t,
+  ]);
 
   // ── Deadline-section actions ────────────────────────────────────────────────
 
@@ -552,7 +686,8 @@ export default function DayStartReviewModal({
       const now = new Date().toISOString();
       // Bulk = a plain status flip (no cascade) — mirrors the desktop's
       // completeAllOverdue, which intentionally skips the per-row cascade here.
-      // Every write is attempted; what landed leaves the review.
+      // One write after the other; a busy provider holds back the rest of
+      // its account (`writeAll`). What landed leaves the review.
       const { landed, failure } = await writeAll(
         'batch',
         remainingOverdue,
@@ -562,7 +697,7 @@ export default function DayStartReviewModal({
             status: 'completed',
             completed_at: task.completed_at ?? now,
           }),
-        { oneAtATime: true },
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -581,7 +716,7 @@ export default function DayStartReviewModal({
     } finally {
       setBusy(false);
     }
-  }, [announce, failed, invalidateData, queueFocusAfter, remainingOverdue, t]);
+  }, [announce, failed, invalidateData, laneOf, queueFocusAfter, remainingOverdue, t]);
 
   // ── Carry-over section actions ──────────────────────────────────────────────
 
@@ -693,7 +828,7 @@ export default function DayStartReviewModal({
           'batch',
           targets,
           (task) => updateTask({ ...task, scheduled_date: newDate }),
-          { oneAtATime: true },
+          { laneOf },
         );
         setResolvedIds((s) => {
           const next = new Set(s);
@@ -714,6 +849,7 @@ export default function DayStartReviewModal({
       collectBulkCarryTargets,
       failed,
       invalidateData,
+      laneOf,
       queueFocusAfter,
       remainingSlipped,
       t,
@@ -799,19 +935,32 @@ export default function DayStartReviewModal({
   // ── Snooze ───────────────────────────────────────────────────────────────────
 
   const snoozeLater = useCallback(() => {
+    // The pass's sentence first, in the same announcement, where the opening
+    // has not said it.
+    const opening = leadOnClose();
     // Reachable as the hardware-back handler even while the behaviour read is
     // still in flight (the visible "Remind me later" button only renders once
     // loaded). Don't burn a 4-hour snooze before the user saw a single row —
     // the day is already marked reviewed, so a plain close suffices.
     if (behaviour != null) {
       void snoozeDayStartReview(4);
-      announce(t('dialogs.dayStartReview.snoozed'));
+      const snoozed = t('dialogs.dayStartReview.snoozed');
+      announce(opening != null ? `${opening} ${snoozed}` : snoozed);
       // Re-plan the pre-scheduled day-start notifications so none fires into
       // the fresh snooze window (the scheduler reads the snooze end).
       refreshRemindersSoon();
+    } else if (opening != null) {
+      announce(opening);
     }
     onClose();
-  }, [announce, behaviour, onClose, t]);
+  }, [announce, behaviour, leadOnClose, onClose, t]);
+  // Reminders only, read and put away: the pass's sentence, where the
+  // opening has not said it.
+  const acknowledge = useCallback(() => {
+    const opening = leadOnClose();
+    if (opening != null) announce(opening);
+    onClose();
+  }, [announce, leadOnClose, onClose]);
 
   // ── Render helpers ────────────────────────────────────────────────────────────
 
@@ -929,8 +1078,8 @@ export default function DayStartReviewModal({
     <Modal
       visible={visible}
       animationType="slide"
-      onRequestClose={remindersOnly ? onClose : snoozeLater}
-      onShow={focusTitle}
+      onRequestClose={remindersOnly ? acknowledge : snoozeLater}
+      onShow={onShown}
     >
       <View style={[styles.screen, { paddingTop: insets.top + 12 }]}>
         <Text ref={titleRef} accessibilityRole="header" style={styles.title}>
@@ -1117,7 +1266,7 @@ export default function DayStartReviewModal({
                   ? 'dialogs.dayStartReview.acknowledge'
                   : 'dialogs.dayStartReview.snooze',
               )}
-              onPress={remindersOnly ? onClose : snoozeLater}
+              onPress={remindersOnly ? acknowledge : snoozeLater}
               style={({ pressed }) => [
                 styles.snoozeButton,
                 remindersOnly && styles.acknowledgeButton,

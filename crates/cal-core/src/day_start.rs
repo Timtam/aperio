@@ -464,7 +464,10 @@ pub fn overdue(tasks: &[DayStartTask], today: &str, identities: &[DayStartIdenti
 }
 
 /// A plan strictly before `today`, still actionable, not overdue (the deadline
-/// section settles those), and not a task held only by others. In a list whose
+/// section settles those), and not a task held only by others. A task due
+/// today stays in: the pin moves it to today ([`deadline_pin_targets`]), and
+/// should that write not land, [`plan`] still carries it to today where its
+/// list carries silently, and an asking list still asks. In a list whose
 /// status coupling is on, a slipped task below a slipped ancestor is left out:
 /// the user decides at the root of the slipped subtree. Only the task's own
 /// list is asked; the ancestor may live anywhere.
@@ -581,13 +584,21 @@ pub fn moved_to_today(today: &str, scheduled_date: Option<&str>) -> DayStartMove
     }
 }
 
+/// Whether the pin owns `row` today: due today, still actionable, not a
+/// "project" parent, not a task held only by others — whether it is planned
+/// for today already or not. No silent batch writes such a task to the
+/// backlog ([`plan`]): the pin keeps it on today whatever its list carries
+/// over.
+fn pin_owns(tasks: &Tasks, row: &DayStartTask, today: &str, owners: &Owners) -> bool {
+    present(&row.deadline_date) == Some(today)
+        && !is_settled(row.status)
+        && !tasks.has_actionable_below(&row.id)
+        && owners.mine(row)
+}
+
 fn deadline_pin_targets_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize> {
     positions(tasks.rows, |row| {
-        present(&row.deadline_date) == Some(today)
-            && !is_settled(row.status)
-            && row.scheduled_date.as_deref() != Some(today)
-            && !tasks.has_actionable_below(&row.id)
-            && owners.mine(row)
+        row.scheduled_date.as_deref() != Some(today) && pin_owns(tasks, row, today, owners)
     })
 }
 
@@ -765,6 +776,13 @@ fn reminder_groups_in(
 /// it that are mine or nobody's; a slipped row one of them brings along is
 /// that root's and leaves its own part, unless no batch would write it then.
 /// Each row is written once.
+///
+/// No silent batch writes a task the pin owns to the backlog. A row due today
+/// in a list that carries to the backlog is carried to today, as the pin moves
+/// it; below a root carried to the backlog, such a task goes to today, with no
+/// row of its own, unless it is planned for today already. The hosts pin
+/// first and plan from what the pin wrote; should the pin's write not land,
+/// the batch still puts the task where the pin would have.
 pub fn plan(
     tasks: &[DayStartTask],
     today: &str,
@@ -778,8 +796,12 @@ pub fn plan(
         lists.iter().map(|l| (l.list_id.as_str(), l)).collect();
     let settings_of = |row: &DayStartTask| by_list.get(row.list_id.as_str()).copied();
     let couples = |row: &DayStartTask| settings_of(row).is_some_and(|l| l.cascade);
-    let carry = |row: &DayStartTask| {
-        settings_of(row).map_or(CarryOverDefault::Ask, |l| l.carry_over_default)
+    let pinned = |i: usize| pin_owns(&index, &tasks[i], today, &owners);
+    let carry = |i: usize| match settings_of(&tasks[i])
+        .map_or(CarryOverDefault::Ask, |l| l.carry_over_default)
+    {
+        CarryOverDefault::Backlog if pinned(i) => CarryOverDefault::Today,
+        default => default,
     };
 
     let overdue = overdue_in(&index, today, &owners);
@@ -794,7 +816,7 @@ pub fn plan(
     let below: HashMap<usize, Vec<usize>> = slipped
         .iter()
         .copied()
-        .filter(|&i| carry(&tasks[i]) != CarryOverDefault::Ask)
+        .filter(|&i| carry(i) != CarryOverDefault::Ask)
         .map(|i| {
             let brought = if couples(&tasks[i]) {
                 index.actionable_below(&tasks[i].id, &owners)
@@ -812,7 +834,7 @@ pub fn plan(
             if taken.contains(&i) {
                 continue;
             }
-            match carry(&tasks[i]) {
+            match carry(i) {
                 CarryOverDefault::Ask => parts.0.push(i),
                 CarryOverDefault::Today => parts.1.push(i),
                 CarryOverDefault::Backlog => parts.2.push(i),
@@ -833,6 +855,23 @@ pub fn plan(
         (ask, today_rows, backlog_rows) = split(&taken);
     }
 
+    // Below a root carried to the backlog, what the pin owns goes to today,
+    // the pin's own write ([`deadline_pin_targets`]).
+    let mut to_backlog: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut pinned_below = Vec::new();
+    for &root in &backlog_rows {
+        let (pins, rest): (Vec<usize>, Vec<usize>) =
+            below[&root].iter().copied().partition(|&i| pinned(i));
+        pinned_below.extend(
+            pins.into_iter()
+                .filter(|&i| tasks[i].scheduled_date.as_deref() != Some(today)),
+        );
+        to_backlog.insert(root, rest);
+    }
+    let mut today_targets = batch_targets(&today_rows, &below);
+    let mut seen: HashSet<usize> = today_targets.iter().copied().collect();
+    today_targets.extend(pinned_below.into_iter().filter(|&i| seen.insert(i)));
+
     let reminders = reminder_groups_in(&index, today, &owners, settings);
     let surfaced = overdue.len()
         + ask.len()
@@ -840,8 +879,8 @@ pub fn plan(
         + reminders.due_today.len()
         + reminders.countdown.len();
     DayStartPlan {
-        today_targets: batch_targets(&today_rows, &below),
-        backlog_targets: batch_targets(&backlog_rows, &below),
+        today_targets,
+        backlog_targets: batch_targets(&backlog_rows, &to_backlog),
         overdue,
         ask,
         today: today_rows,
@@ -1197,6 +1236,7 @@ mod contract {
                 "a-project-parent-with-a-lapsed-deadline-and-plan-is-carried-over",
                 "cascade-hides-a-grandchild-under-a-slipped-grandparent",
                 "cascade-is-decided-by-the-subtasks-own-list",
+                "a-task-due-today-stays-slipped",
             ],
             |tasks, case| {
                 let coupled: Vec<String> = case["input"]["cascadeLists"]
@@ -1519,6 +1559,9 @@ mod plan_contract {
             "a-carried-root-brings-an-uncoupled-row-and-what-lies-below-it",
             "a-colleagues-middle-task-is-walked-through",
             "the-scheduler-plans-a-future-morning",
+            "a-task-due-today-is-carried-to-today-not-the-backlog",
+            "a-coupled-root-leaves-a-subtask-due-today-to-the-pin",
+            "an-asking-list-still-asks-about-a-task-due-today",
         ] {
             assert!(
                 cases.iter().any(|c| c["name"] == name),

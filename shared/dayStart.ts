@@ -234,20 +234,54 @@ export function movedToToday<
  * "by"-deadline auto-pin. The scheduled-date check keeps the batch idempotent
  * across re-launches inside the same calendar day. Never a project parent (its
  * subtasks carry the day plan), never a task owned by a concrete OTHER user.
+ * `dayKey` is the day a morning's pass runs as (one day for all of it).
  */
 export function filterDeadlinePinTargets(
   tasks: Task[],
   meFor?: (listId: string) => TaskUser | null,
+  dayKey: string = todayIsoKey(),
 ): Task[] {
   return pick(
     tasks,
     ask<number[]>({
       rule: 'deadline_pin_targets',
       tasks: wire(tasks),
-      today: todayIsoKey(),
+      today: dayKey,
       identities: identities(tasks, meFor),
     }),
   );
+}
+
+/** One day, however an empty one is spelled (`null`, absent, `''`). */
+export function sameTaskDay(a: string | null | undefined, b: string | null | undefined): boolean {
+  return (a || null) === (b || null);
+}
+
+/**
+ * Whether a task still stands as a silent day-start batch (the carry-over,
+ * the deadline pin) planned it: the same day, deadline and status. The batch
+ * writes one task after the other, so a write can go out long after the plan;
+ * a day the user set, a task completed or a deadline moved meanwhile is the
+ * user's, and the batch leaves that task alone. Desktop and phone ask this
+ * before each write.
+ */
+export function standsAsPlanned(now: Task, planned: Task): boolean {
+  return (
+    sameTaskDay(now.scheduled_date, planned.scheduled_date) &&
+    sameTaskDay(now.deadline_date, planned.deadline_date) &&
+    now.status === planned.status
+  );
+}
+
+/**
+ * What a silent carry-over announces: how many of its slipped rows (`roots`)
+ * it wrote — what each brought along is not counted, and a row it left alone
+ * was not carried. Where it left every row alone but wrote what one brought
+ * along, those tasks are what moved, and they are counted.
+ */
+export function carriedCount(roots: readonly Task[], written: readonly Task[]): number {
+  const rootsWritten = roots.filter((root) => written.includes(root)).length;
+  return rootsWritten > 0 ? rootsWritten : written.length;
 }
 
 // ── Day-start TASK REMINDERS ────────────────────────────────────────────────
@@ -363,7 +397,9 @@ export interface DayStartPlan {
   todayRows: Task[];
   /** Slipped rows carried to the backlog, silently. */
   backlogRows: Task[];
-  /** What the today batch writes: each row, then what it brings along. */
+  /** What the today batch writes: each row, then what it brings along, and a
+   *  task due today below a row sent to the backlog, which goes to today with
+   *  no row of its own. */
   todayTargets: Task[];
   /** What the backlog batch writes. */
   backlogTargets: Task[];
@@ -422,6 +458,27 @@ export function planDayStart(
     },
     surfaced: plan.surfaced,
   };
+}
+
+/** One silent carry-over batch: where it carries, the rows it carries (what
+ *  its announcement counts, `carriedCount`), and what it writes. */
+export interface SilentCarryBatch {
+  action: 'today' | 'backlog';
+  roots: Task[];
+  targets: Task[];
+}
+
+/**
+ * The silent carry-over batches a day-start plan runs, today's first, on both
+ * hosts. A batch runs when it has something to write, also with no row of its
+ * own: a task due today below a row sent to the backlog goes to today alone.
+ */
+export function silentCarryBatches(plan: DayStartPlan): SilentCarryBatch[] {
+  const batches: SilentCarryBatch[] = [
+    { action: 'today', roots: plan.todayRows, targets: plan.todayTargets },
+    { action: 'backlog', roots: plan.backlogRows, targets: plan.backlogTargets },
+  ];
+  return batches.filter((batch) => batch.targets.length > 0);
 }
 
 /** The Settings → Tasks day-start-trigger pref: `'app-start'` or an `HH:MM`. */

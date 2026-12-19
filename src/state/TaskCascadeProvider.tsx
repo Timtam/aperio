@@ -169,8 +169,8 @@ export type { CarryOverDefault, EffectiveListSettings, ListOverrides } from '@ap
 export type CalendarDayViewMode = 'grid' | 'list';
 
 /**
- * When the three day-start checkers (CarryOver, MissedTasks,
- * DeadlinePin) should fire on a long-running app. One of five values:
+ * When the day-start pass (the deadline pin, then the review:
+ * `DayStartReviewChecker`) should fire on a long-running app. One of five values:
  *
  *   - `'app-start'`: legacy mount-once. Fires only on initial
  *     launch — historical behaviour, opt-in for users who don't

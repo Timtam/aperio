@@ -948,7 +948,11 @@ describe('ImportDialog → zones the calendar cannot take (K3)', () => {
     const onClose = await open({ read: withIds(ZONED) });
     fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
     expect(await screen.findByText('Schon in „Arbeit“: „Messe“. Abgewählt.')).toBeTruthy();
-    expect(announce).toHaveBeenCalledWith(`${SOME} Schon in „Arbeit“: „Messe“. Abgewählt.`);
+    // The note shows once the calendar answers; the announcement waits for
+    // whose the invitations are, too.
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(`${SOME} Schon in „Arbeit“: „Messe“. Abgewählt.`),
+    );
     // Held, so not to be written: nothing left out for its zone.
     pressImport('1 Termin importieren');
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));

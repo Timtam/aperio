@@ -21,6 +21,7 @@ import {
   occurrenceMoveTarget,
   priorityI18nKey,
   priorityMarker,
+  taskLane,
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
@@ -79,16 +80,62 @@ import { CloseOnlyNotice } from './CloseOnlyNotice';
 export interface DayStartReviewDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  /** What the morning's pass did before it opened the review (pinned,
+   *  reminded, carried): said with the review's own first announcement, as
+   *  one. Said before the dialog, the hint the dialog says on opening would
+   *  cut it off: the live region keeps the last of two in a frame. */
+  lead?: string;
+  /** The lead was said. The review unmounts under a dialog opened over it and
+   *  mounts again when that one closes: the host then passes no lead. */
+  onLeadSaid?: () => void;
 }
 
 export function DayStartReviewDialog({
   isOpen,
   onClose,
+  lead,
+  onLeadSaid,
 }: DayStartReviewDialogProps) {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  const { tasks, taskListById, loading: tasksLoading } = useTasks();
-  const { invalidateData, openTaskDialog } = useDialogState();
+  // The pass's sentence, said once per opening (`takeLead`). Read through a
+  // ref: the host passes none once it was said, and that must not run the
+  // effects that say things again.
+  const leadOf = useRef({ lead, onLeadSaid });
+  useEffect(() => {
+    leadOf.current = { lead, onLeadSaid };
+  }, [lead, onLeadSaid]);
+  const leadSaid = useRef(false);
+  useEffect(() => {
+    if (!isOpen) leadSaid.current = false;
+  }, [isOpen]);
+  const takeLead = useCallback((): string | null => {
+    const { lead: sentence, onLeadSaid: said } = leadOf.current;
+    if (leadSaid.current || sentence == null || sentence === '') return null;
+    leadSaid.current = true;
+    said?.();
+    return sentence;
+  }, []);
+  const {
+    tasks,
+    taskListById,
+    loading: tasksLoading,
+    fetchedVersion,
+  } = useTasks();
+  // A busy provider holds back the rest of its account's writes in a bulk
+  // action, never another account's (`writeAll`).
+  const laneOf = useMemo(
+    () => taskLane((listId) => taskListById.get(listId)?.account_id),
+    [taskListById],
+  );
+  const { invalidateData, openTaskDialog, dataVersion } = useDialogState();
+  // The data version the review opened at. The rows it mounts with come from
+  // the shared cache and may predate the pass's last write (its re-read is
+  // still on the way): the opening is judged and said on a read taken since,
+  // never on those. As the phone's review does.
+  const [opened, setOpened] = useState({ isOpen, at: dataVersion });
+  if (opened.isOpen !== isOpen) setOpened({ isOpen, at: dataVersion });
+  const readSinceOpening = isOpen && !tasksLoading && fetchedVersion >= opened.at;
   // Per-list cascade resolution: each row obeys its OWN list's
   // status-coupling preference. The filter below treats a slipped
   // subtask as hidden iff its own list has cascade on AND it has a
@@ -274,26 +321,41 @@ export function DayStartReviewDialog({
     const kept = lastFailure.current;
     lastFailure.current = null;
     if (kept != null && Date.now() < kept.until) {
-      setNotice(`${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`);
+      // The pass's sentence first, where the opening has not said it.
+      const opening = takeLead();
+      const failed = `${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`;
+      setNotice(opening != null ? `${opening} ${failed}` : failed);
       return;
     }
     if (resolvedIds.size === 0) {
       // Emptied by a read, not by this opening's actions, or opened with
       // nothing to show: closed quietly, here alone (the empty-state guard
-      // below only draws nothing).
-      if (!tasksLoading) onClose();
+      // below only draws nothing) — but for the pass's sentence. Judged on a
+      // read since the opening: the cached rows may not show what the pass
+      // pinned yet.
+      if (readSinceOpening) {
+        const opening = takeLead();
+        if (opening != null) announce(opening);
+        onClose();
+      }
       return;
     }
     snoozeDayStartReview(4);
-    announce(t('dialogs.dayStartReview.allHandled'));
+    // The last rows handled before the opening was said (its read still on
+    // the way): the pass's sentence first, in the same announcement, as on
+    // the phone.
+    const opening = takeLead();
+    const done = t('dialogs.dayStartReview.allHandled');
+    announce(opening != null ? `${opening} ${done}` : done);
     onClose();
   }, [
     isOpen,
     totalRemaining,
     resolvedIds.size,
     hasReminders,
-    tasksLoading,
+    readSinceOpening,
     announce,
+    takeLead,
     t,
     onClose,
   ]);
@@ -306,13 +368,25 @@ export function DayStartReviewDialog({
   // happened; the repark below then lands on the intro, which reads the new
   // hint), or the rows were never really there (a stale `tasks` read on the
   // mount render) — then focus is already parked on the intro and only the
-  // text changed, so the hint itself is what needs speaking.
+  // text changed, so the hint itself is what needs speaking. The pass's
+  // sentence (`lead`) comes first, on the opening, in the same announcement;
+  // with no hint to say, on its own. The opening waits for a read since the
+  // review opened: said on the cached rows, the lead would go alone and the
+  // hint the fresh read brings would follow as a second announcement, cutting
+  // it off.
   const wasRemindersOnly = useRef(false);
+  const openingSaid = useRef(false);
   useEffect(() => {
     if (!isOpen) {
       wasRemindersOnly.current = false;
+      openingSaid.current = false;
       return;
     }
+    if (!openingSaid.current) {
+      if (!readSinceOpening) return;
+      openingSaid.current = true;
+    }
+    const opening = takeLead();
     if (remindersOnly && !wasRemindersOnly.current) {
       // The action that cleared the last rows failed in part: its sentence
       // first, in the same announcement — the live region keeps only the
@@ -320,16 +394,26 @@ export function DayStartReviewDialog({
       const kept = lastFailure.current;
       lastFailure.current = null;
       const failure = kept != null && Date.now() < kept.until ? kept.sentence : null;
-      announce(
+      const said =
         failure != null
           ? `${failure} ${t('dialogs.dayStartReview.allHandled')}`
           : resolvedIds.size > 0
             ? t('dialogs.dayStartReview.allHandled')
-            : t('dialogs.dayStartReview.hintRemindersOnly'),
-      );
+            : t('dialogs.dayStartReview.hintRemindersOnly');
+      announce(opening != null ? `${opening} ${said}` : said);
+    } else if (opening != null) {
+      announce(opening);
     }
     wasRemindersOnly.current = remindersOnly;
-  }, [isOpen, remindersOnly, resolvedIds.size, announce, t]);
+  }, [
+    isOpen,
+    remindersOnly,
+    resolvedIds.size,
+    readSinceOpening,
+    announce,
+    takeLead,
+    t,
+  ]);
 
   // Each per-row action unmounts the very button that was pressed, dropping
   // focus to <body> — outside #app-root's role="application", so NVDA leaves
@@ -528,15 +612,19 @@ export function DayStartReviewDialog({
     setBusy(true);
     try {
       const now = new Date().toISOString();
-      const { landed, failure } = await writeAll('batch', remainingOverdue, (task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            status: 'completed',
-            completed_at: now,
-            updated_at: now,
-          },
-        }),
+      const { landed, failure } = await writeAll(
+        'batch',
+        remainingOverdue,
+        (task) =>
+          invoke<Task>('update_task', {
+            task: {
+              ...task,
+              status: 'completed',
+              completed_at: now,
+              updated_at: now,
+            },
+          }),
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -557,7 +645,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingOverdue, t, announce, invalidateData, sayFailure]);
+  }, [remainingOverdue, laneOf, t, announce, invalidateData, sayFailure]);
 
   // ── Carry-over section actions ──────────────────────────────────────
 
@@ -715,14 +803,18 @@ export function DayStartReviewDialog({
       const now = new Date().toISOString();
       const today = todayIsoKey();
       const targets = collectBulkCarryTargets();
-      const { landed, failure } = await writeAll('batch', targets, (task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            scheduled_date: today,
-            updated_at: now,
-          },
-        }),
+      const { landed, failure } = await writeAll(
+        'batch',
+        targets,
+        (task) =>
+          invoke<Task>('update_task', {
+            task: {
+              ...task,
+              scheduled_date: today,
+              updated_at: now,
+            },
+          }),
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -743,7 +835,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, t, announce, invalidateData, sayFailure]);
+  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, announce, invalidateData, sayFailure]);
 
   const allCarryToBacklog = useCallback(async () => {
     lastFailure.current = null;
@@ -751,14 +843,18 @@ export function DayStartReviewDialog({
     try {
       const now = new Date().toISOString();
       const targets = collectBulkCarryTargets();
-      const { landed, failure } = await writeAll('batch', targets, (task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            scheduled_date: null,
-            updated_at: now,
-          },
-        }),
+      const { landed, failure } = await writeAll(
+        'batch',
+        targets,
+        (task) =>
+          invoke<Task>('update_task', {
+            task: {
+              ...task,
+              scheduled_date: null,
+              updated_at: now,
+            },
+          }),
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -779,15 +875,25 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, t, announce, invalidateData, sayFailure]);
+  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, announce, invalidateData, sayFailure]);
 
   // ── Snooze + empty state ────────────────────────────────────────────
 
+  // Each close by the user says the pass's sentence first, in the same
+  // announcement, where the opening has not said it yet (its read still on
+  // the way), as on the phone.
   const snoozeLater = useCallback(() => {
     snoozeDayStartReview(4);
-    announce(t('dialogs.dayStartReview.snoozed'));
+    const opening = takeLead();
+    const snoozed = t('dialogs.dayStartReview.snoozed');
+    announce(opening != null ? `${opening} ${snoozed}` : snoozed);
     onClose();
-  }, [t, announce, onClose]);
+  }, [t, announce, takeLead, onClose]);
+  const acknowledge = useCallback(() => {
+    const opening = takeLead();
+    if (opening != null) announce(opening);
+    onClose();
+  }, [announce, takeLead, onClose]);
 
   // Defensive empty-state: caller opened us with nothing to show
   // (race between the checker and a refetch). Nothing is drawn, and the close
@@ -843,7 +949,7 @@ export function DayStartReviewDialog({
       isOpen={isOpen}
       // Escape / the × snooze a real review, but merely acknowledge a
       // reminders-only one (see `remindersOnly` above).
-      onClose={remindersOnly ? onClose : snoozeLater}
+      onClose={remindersOnly ? acknowledge : snoozeLater}
       title={t('dialogs.dayStartReview.title')}
       className="modal--form modal--day-start-review"
       initialFocusRef={introRef}
@@ -1109,7 +1215,7 @@ export function DayStartReviewDialog({
           <button
             type="button"
             className="form__action form__action--primary"
-            onClick={onClose}
+            onClick={acknowledge}
           >
             {t('dialogs.dayStartReview.acknowledge')}
           </button>

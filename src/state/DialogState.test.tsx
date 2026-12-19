@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 
-import type { CalendarEvent } from '../api/types';
+import type { CalendarEvent, Task } from '../api/types';
 
 const { invokeMock, store } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -89,6 +89,7 @@ function Probe() {
   return (
     <div>
       <span data-testid="kind">{m.kind}</span>
+      <span data-testid="lead">{m.kind === 'dayStartReview' ? (m.lead ?? '') : ''}</span>
       <span data-testid="scope">
         {m.kind === 'event' ? (m.initialScope ?? 'none') : ''}
       </span>
@@ -134,6 +135,9 @@ function Probe() {
       </button>
       <button type="button" onClick={() => d.openDayStartReview()}>
         open-review
+      </button>
+      <button type="button" onClick={() => d.openDayStartReview('the pass said')}>
+        open-review-lead
       </button>
       <button type="button" onClick={() => d.openTappedEvent(single)}>
         tap-single
@@ -438,6 +442,13 @@ describe('DialogState and a reminder that was clicked (TODO A5)', () => {
     expect(screen.getByTestId('shown').textContent).toBe('2026-07-20T08:30:00.000Z');
   });
 
+  it("gives the day-start review the pass's sentence", async () => {
+    renderProbe();
+    await click('open-review-lead');
+    expect(screen.getByTestId('kind').textContent).toBe('dayStartReview');
+    expect(screen.getByTestId('lead').textContent).toBe('the pass said');
+  });
+
   it('opens on top of the day-start review, which comes back when the editor closes', async () => {
     renderProbe();
     await click('open-review');
@@ -445,5 +456,46 @@ describe('DialogState and a reminder that was clicked (TODO A5)', () => {
     expect(screen.getByTestId('kind').textContent).toBe('event');
     await click('cancel');
     expect(screen.getByTestId('kind').textContent).toBe('dayStartReview');
+  });
+});
+
+/**
+ * Every open frame, not only the top one: the day-start pass leaves alone a
+ * task whose editor waits under a write's wait (`silentBatchReads`).
+ */
+describe('DialogState frames', () => {
+  it("names the editor under a write's wait too", async () => {
+    let dialog: ReturnType<typeof useDialogState> | null = null;
+    function Frames() {
+      dialog = useDialogState();
+      return (
+        <span data-testid="frames">
+          {(dialog.frames ?? []).map((frame) => frame.kind).join(',')}
+        </span>
+      );
+    }
+    render(
+      <DialogStateProvider>
+        <Frames />
+      </DialogStateProvider>,
+    );
+    act(() => dialog!.openTaskDialog({ id: 't1', list_id: 'l1' } as Task));
+    let release = () => {};
+    let waited: Promise<unknown> = Promise.resolve();
+    act(() => {
+      waited = dialog!.stepWriteWait(() => 'failed')(
+        true,
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(null);
+          }),
+      );
+    });
+    expect(screen.getByTestId('frames').textContent).toBe('task,stepWrite');
+    await act(async () => {
+      release();
+      await waited;
+    });
+    expect(screen.getByTestId('frames').textContent).toBe('task');
   });
 });

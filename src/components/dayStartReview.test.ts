@@ -5,12 +5,14 @@ import { isDayStartReviewSnoozed, snoozeDayStartReview } from './dayStartReview'
 import {
   actionableDescendants,
   buildReminderGroups,
+  carriedCount,
   daysUntilDeadline,
   filterCarriedOver,
   filterDeadlinePinTargets,
   filterOverdue,
   movedToToday,
   reminderCount,
+  silentCarryBatches,
   todayIsoKey,
 } from '@aperio/shared';
 
@@ -897,5 +899,64 @@ describe('day-key anchored groups (the mobile ahead-of-time scheduler)', () => {
     expect(
       buildReminderGroups(tasks, allRemindersOn).untimed.map((t) => t.id),
     ).toEqual(['now']);
+  });
+});
+
+describe('carriedCount', () => {
+  const row = (id: string) => ({ id, list_id: 'l1' }) as Task;
+  it('counts the rows the carry-over wrote, not what they brought along', () => {
+    const [a, b, sub] = [row('a'), row('b'), row('sub')];
+    expect(carriedCount([a, b], [a, sub])).toBe(1);
+  });
+
+  it('counts what moved where it wrote no row', () => {
+    // Every row was left alone (open or changed), or the plan had none: a
+    // task due today below a row sent to the backlog.
+    const [a, sub, c] = [row('a'), row('sub'), row('c')];
+    expect(carriedCount([a], [sub, c])).toBe(2);
+    expect(carriedCount([], [c])).toBe(1);
+  });
+});
+
+describe('silentCarryBatches', () => {
+  const row = (id: string) => ({ id, list_id: 'l1' }) as Task;
+  const plan = (parts: {
+    todayRows?: Task[];
+    todayTargets?: Task[];
+    backlogRows?: Task[];
+    backlogTargets?: Task[];
+  }) => ({
+    overdue: [],
+    askRows: [],
+    todayRows: parts.todayRows ?? [],
+    todayTargets: parts.todayTargets ?? [],
+    backlogRows: parts.backlogRows ?? [],
+    backlogTargets: parts.backlogTargets ?? [],
+    reminders: { untimed: [], dueToday: [], countdown: [] },
+    surfaced: 0,
+  });
+
+  it("runs today's batch first, each with its rows and what it writes", () => {
+    const [a, b, sub] = [row('a'), row('b'), row('sub')];
+    expect(
+      silentCarryBatches(
+        plan({ todayRows: [a], todayTargets: [a, sub], backlogRows: [b], backlogTargets: [b] }),
+      ),
+    ).toEqual([
+      { action: 'today', roots: [a], targets: [a, sub] },
+      { action: 'backlog', roots: [b], targets: [b] },
+    ]);
+  });
+
+  it('runs a batch with no row of its own, and none with nothing to write', () => {
+    // A task due today below a row sent to the backlog goes to today alone.
+    const [r, c] = [row('r'), row('c')];
+    expect(
+      silentCarryBatches(plan({ todayTargets: [c], backlogRows: [r], backlogTargets: [r] })),
+    ).toEqual([
+      { action: 'today', roots: [], targets: [c] },
+      { action: 'backlog', roots: [r], targets: [r] },
+    ]);
+    expect(silentCarryBatches(plan({}))).toEqual([]);
   });
 });

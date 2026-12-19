@@ -118,6 +118,14 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
   `on_action`, bringt aber notify-rust 4.18 und tauri-winrt-notification 0.8
   mit, deren 0.8.0 die Töne brach; Plan
   `C:/scripts/aperio-livetest/a5-plan-2026-11-08.md`, Option A2).
+- [ ] **Klick auf die Tageswechsel-Benachrichtigung am Desktop** (Prüfrunde 8
+  von #324, älter als #324): Ist nichts mehr offen, schließt die Übersicht
+  still, das Handy sagt „Alle Einträge bearbeitet.“; unter einem offenen
+  Dialog sagt der Desktop „Die Erinnerung öffnet sich, …“ statt die
+  Übersicht zu nennen wie das Handy (`tapWaitsTask`). In der Hilfe heißen
+  Benachrichtigung und Übersicht noch „Tagesstart-…“ (07-notifications)
+  oder „Tagesrückblick“ (06-views, DESIGN.md), und 07-notifications sagt
+  nicht, dass die Übersicht am Handy auf eine offene Aufgabe wartet.
 - [ ] **Beschäftigten Anbieter über Durchläufe hinweg pausieren** (bei 1
   Minute Intervall fragt Aperio einen Anbieter, der „zu viele Anfragen“
   meldet, jede Minute; heute pausiert nur innerhalb eines Durchlaufs). Erst
@@ -275,7 +283,7 @@ Siehe DESIGN §4.2.
         jetzt jeden Fehlschlag (Tagesstart-Knöpfe, Strg+D, Ziehen, Rückgängig
         im Hinweis). Still bleiben die Vorgänge ohne Knopfdruck: der
         automatische Übertrag des Tagesstarts (`DayStartReviewChecker`), das
-        Anheften einer fälligen Frist (`DeadlinePinChecker`) und die
+        Anheften einer fälligen Frist (`pinToToday`, im selben Durchgang) und die
         Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
         ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
         nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
@@ -314,7 +322,8 @@ Siehe DESIGN §4.2.
       Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
       - [ ] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
         des Anbieters reist bis in den Kern und wird beim Lesen und in den
-        Schrittläufen beachtet.
+        Schrittläufen beachtet. 1a (nacheinander schreiben) ist gebaut;
+        offen ist 1b, die Wartezeit.
       - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
         Schreibweg je Art in `host-core`, zuerst `update_task`.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
@@ -678,6 +687,26 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   mehr mit seinem alten Stand. Berührt `cal-core`, die Plugin-Schnittstelle,
   alle Adapter (Standard: den Parameter nicht beachten) und beide Hosts.
 
+  Bis dahin liest der stille Tagesstart (Übertrag, Anheften) jede Aufgabe
+  vor ihrem Schreiben frisch, am Desktop über das Backend (lokal aus der
+  Datenbank, sonst aus der Kopie ihrer Liste), am Handy über die Brücke, und
+  lässt sie liegen, wenn sich Tag, Frist oder Status seit dem
+  Plan geändert haben (#324). Eine andere Änderung, die zwischen diesem
+  Lesen und dem Schreiben gespeichert wird, kann er noch überschreiben. Bei
+  einer Liste eines Anbieters stößt das frische Lesen nach jedem Schreiben
+  ein Neuladen der ganzen Liste an, weil das Schreiben ihre Kopie ungültig
+  macht: eine Anfrage mehr je Aufgabe. Liest der Kern selbst (Stufe 2,
+  ein Schreibweg), liest er die Aufgabe aus der Kopie, ohne neu zu laden.
+  Dabei liest er eine Exchange-Aufgabe über ihre Kennung ohne ChangeKey:
+  Heute sucht das frische Lesen nach der ganzen Kennung (`item|ChangeKey`),
+  und hat jemand die Aufgabe inzwischen anderswo geändert (Outlook, OWA, das
+  Handy), hält die Kopie einen neuen ChangeKey; das Lesen findet sie nicht
+  und der Tagesstart lässt sie wortlos liegen, auf beiden Geräten. Ebenso
+  fragt das Rückgängig des Desktops nicht, ob ein Dialog die Aufgabe offen
+  hat; ein Editor, der sie vor dem Rückgängig geöffnet hat, setzt beim
+  Speichern den alten Tag wieder (wie bei jedem Schreiben im Hintergrund
+  unter einem offenen Editor).
+
   Die Plugin-Schnittstelle ist der eigentliche Weg. Die Hosts rufen nur die
   beiden eingebauten Aufgaben-Adapter direkt auf, den lokalen Speicher
   (`adapter-local`) und den Geräte-Adapter. Jeder andere Aufgaben-Adapter,
@@ -1014,14 +1043,6 @@ Vorschläge sind nicht aufgenommen.
       (nicht geladen)“ darin (Speichern behält ihn trotzdem). Dafür muss
       der Host sagen, dass das Lesen eines Behälters scheiterte. Aus
       Prüfrunde 14 von PR 7 (2026-10-25).
-- [ ] **Gleichzeitige Schreibvorgänge drosseln den Anbieter selbst.** Die
-      Sammelknöpfe des Tagesstarts (`writeAll`), sein automatischer Übertrag
-      (`DayStartReviewChecker`) und das Anheften fälliger Fristen
-      (`DeadlinePinChecker`, beide `Promise.all`) schreiben viele Aufgaben
-      auf einmal. Bei einem Konto mit vielen Aufgaben kann das allein die
-      Drosselung auslösen. Abhilfe: nacheinander oder in kleinen Gruppen
-      schreiben (`writeAll` mit `oneAtATime`). Aus der Planung von PR 7
-      (2026-10-23).
 - [ ] **Die Wartezeit des Anbieters bleibt ungenutzt.** Nennt ein
       ausgelasteter Anbieter, wie lange zu warten ist (`Retry-After`), steht
       das nur im Protokoll. Die Aktualisierung im Hintergrund hält an, bis
@@ -1101,7 +1122,7 @@ Vorschläge sind nicht aufgenommen.
       Aufgaben-Änderungen am Desktop, die eine Person auslöst, ihr Scheitern
       (Tagesstart, Ziehen, Abschnitte, Abschnitts- und Behälterfarbe, Liste
       umhängen und löschen) und lesen nach einem Teilerfolg neu; das
-      automatische Anheften einer Frist (`DeadlinePinChecker`) steht unter
+      automatische Anheften einer Frist (`pinToToday`) steht unter
       „Automatische Schreibvorgänge sagen ihr Scheitern nicht“. Offen ist
       nur, die Teilzählung des Desktops beim Abhaken
       (`views.tasks.cascadePartial`: „2 von 3 weiteren Aufgaben mit
@@ -2210,6 +2231,58 @@ Vorteil.
   Domänen-Kiste — auf eins käme man nur, wenn auch der reine HTTP-Client das
   FFI-SDK einbindet.
 #### A11 · Kern und Oberflächen trennen `[~]` — erledigte Punkte
+
+- [x] **Gleichzeitige Schreibvorgänge drosseln den Anbieter selbst.** Die
+      Sammelknöpfe des Tagesstarts (`writeAll`), sein automatischer Übertrag
+      (`DayStartReviewChecker`) und das Anheften fälliger Fristen
+      (`DeadlinePinChecker`) schrieben viele Aufgaben auf einmal; das konnte
+      allein die Drosselung auslösen. Aus der Planung von PR 7 (2026-10-23).
+      ↳ Erledigt mit Stufe 1a der ausstehenden Änderungen (2026-12-19):
+      Alle drei schreiben nacheinander über `writeAll`, am Desktop wie am
+      Handy; die Option `oneAtATime` gibt es nicht mehr. Meldet ein Anbieter
+      Auslastung (auch als „zum Teil gespeichert“ ohne andere Ursache), hält
+      er den Rest seines Kontos zurück, statt mit jedem weiteren Aufruf
+      länger beschäftigt zu werden; andere Konten schreiben weiter, ein
+      anderer Fehler hält nichts auf. Was zurückgehalten wurde, bleibt in
+      der Liste, und der Satz nennt zuerst die Auslastung. Übertrag und
+      Anheften von selbst sagen nur an, wenn kein Schreiben scheiterte, und
+      zählen nur, was sie schrieben; ein Fehler steht im Protokoll, und am
+      Handy öffnet die Übersicht trotzdem. Der Desktop heftet jetzt zuerst
+      an und plant dann, wie das Handy (`DeadlinePinChecker` ist in
+      `DayStartReviewChecker` aufgegangen): Vorher liefen beide gleichzeitig
+      und schrieben eine Aufgabe mit Frist heute einmal auf heute, einmal
+      ins Backlog. Eine Aufgabe, die das Anheften übernimmt, legt der
+      Übertrag nie ins Backlog, er trägt sie auf heute
+      (`cal_core::day_start`, DESIGN §9.2); eine Elternaufgabe mit offenen
+      Unteraufgaben wandert wie sonst. Scheitert das Anheften bei einer
+      liegengebliebenen Aufgabe, trägt der Übertrag sie auf heute, wo ihre
+      Liste still überträgt, auch unter einer Elternaufgabe, die ins Backlog
+      geht; eine Liste, die fragt, fragt nach ihr. Jedes stille Schreiben
+      liest die Aufgabe vorher frisch und lässt sie liegen, wenn sie weg,
+      verschoben, offen (Desktop: in irgendeinem Dialog; Handy: auf
+      irgendeinem Bildschirm) oder seit dem Plan geändert ist, oder wenn
+      ihr Tag schon stimmt. Am Desktop wartet der Durchgang, solange ein
+      Dialog offen ist; am Handy wartet das Anheften, solange eine seiner
+      Aufgaben auf einem Bildschirm offen ist, und die Übersicht, solange
+      eine Aufgabe des Übertrags offen ist, bis der Bildschirm zu ist. Den
+      Tag der Übersicht vermerken beide erst nach dem Anheften, und beide
+      heften nur in den angezeigten Listen an. Anheften, Erinnerungen und
+      Übertrag kommen in einer Ansage; öffnet der Durchgang die Übersicht,
+      sagt sie diese mit ihrer eigenen ersten, einmal, sobald sie frisch
+      gelesen hat (am Handy auch erst, wenn das Fenster steht, höchstens
+      1,5 Sekunden), und schließt du sie vorher, mit dem Schließen. Ein
+      Durchgang läuft als ein Tag, auch über Mitternacht (am Handy der Tag
+      nach dem Einschwingen der Konten). Die Hinweise mit Rückgängig
+      kommen am Desktop erst nach dem letzten Übertrag. Das Rückgängig des
+      Desktops liest unter der Kennung, die das Schreiben ergab (Exchange
+      vergibt bei jedem Speichern eine neue), lässt einen Tag stehen, den du
+      seitdem gesetzt hast, und eine Aufgabe mit Frist heute auf heute. Am
+      Handy sagt ein Tipp auf die Mitteilung, dass die Übersicht wartet,
+      solange eine Aufgabe offen ist; unter der App-Sperre sagt und öffnet
+      der Durchgang nichts, bis entsperrt ist. Die Kaskaden beim Abhaken
+      einer Familie schrieben schon vorher nacheinander. Eine Aufgabe, die
+      du am Handy aus der Übersicht öffnest, bekommt einen eigenen Editor,
+      wie ein Tipp auf eine Erinnerung. Prüfrunden 1 bis 11 von #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen
       stellen.** Toni beantwortete am 2026-12-19 alle 30 Fragen

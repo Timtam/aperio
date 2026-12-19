@@ -1519,6 +1519,7 @@
     "dayStartReview": {
       "title": "Day-start review",
       "checking": "Checking today's tasks …",
+      "tapWaitsTask": "The day-start review opens once you close the open task.",
       "hint": "Tasks that need a decision now that yesterday is over. Resolve them one by one or use the bulk actions per section.",
       "hintRemindersOnly": "Reminders for today — nothing needs a decision here. Close with OK when you are done reading.",
       "snooze": "Remind me later",
@@ -1579,6 +1580,7 @@
         "autoBacklogToast_other": "{{count}} tasks sent to backlog.",
         "undoAnnounce_one": "Undid carry-over for 1 task.",
         "undoAnnounce_other": "Undid carry-over for {{count}} tasks.",
+        "undoNothing": "Nothing to undo: these tasks were changed, moved or deleted since.",
         "announceAdvancedSeries": "Repeating: the series moved to its next turn instead of the chosen day — the source cannot move a single occurrence."
       },
       "reminders": {

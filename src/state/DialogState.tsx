@@ -231,7 +231,12 @@ export type DialogMode =
        *  affordances. Absent ⇒ the dialog falls back to search + roles. */
       capabilities?: TaskCapabilities;
     }
-  | { kind: 'dayStartReview' }
+  | {
+      kind: 'dayStartReview';
+      /** The morning pass's sentence, said with the review's first
+       *  announcement (`DayStartReviewDialog`). */
+      lead?: string;
+    }
   | {
       kind: 'contact';
       contact: Contact | null;
@@ -353,6 +358,10 @@ export interface OpenQuickAddOptions {
 
 export interface DialogStateValue {
   mode: DialogMode;
+  /** Every open dialog, the bottom one first: `mode` is the last. A frame
+   *  under the top one (an editor under a write's wait) is still open. Tests
+   *  that stub the context may leave it out; readers fall back to `[mode]`. */
+  frames?: readonly DialogMode[];
   openEventDialog: (
     event?: CalendarEvent | null,
     options?: OpenEventOptions,
@@ -449,9 +458,10 @@ export interface DialogStateValue {
   /**
    * Open the unified day-start review (DESIGN.md § 9.5). One dialog
    * with two sections — deadline overruns + schedule slips — replaces
-   * the old MissedTasksDialog + CarryOverDialog pair.
+   * the old MissedTasksDialog + CarryOverDialog pair. `lead` is what the
+   * morning's pass did, said with the review's first announcement.
    */
-  openDayStartReview: () => void;
+  openDayStartReview: (lead?: string) => void;
   /** Open the contact create/edit dialog. Pass `null` (or omit) for
    *  a fresh contact, an existing `Contact` to edit it. */
   openContactDialog: (
@@ -899,7 +909,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     [push],
   );
   const openDayStartReview = useCallback(
-    () => push({ kind: 'dayStartReview' }),
+    (lead?: string) => push({ kind: 'dayStartReview', lead }),
     [push],
   );
   const openContactDialog = useCallback(
@@ -1049,6 +1059,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DialogStateValue>(
     () => ({
       mode,
+      frames: stack,
       openEventDialog,
       openTappedEvent,
       chooseEventEditScope,
@@ -1084,6 +1095,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     }),
     [
       mode,
+      stack,
       openEventDialog,
       openTappedEvent,
       chooseEventEditScope,

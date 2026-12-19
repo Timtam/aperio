@@ -9,8 +9,11 @@ import {
   exceptionsLossOf,
   failureOfWrites,
   familyNotAllSentence,
+  metBusyProvider,
   removeOriginalAfterCopy,
   stepDetail,
+  taskLane,
+  LEFT_ALONE,
   writeAll,
   writeErrorMessage,
   refusedBesideMayStand,
@@ -859,35 +862,109 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
 describe('the writes of one action (decision 277)', () => {
   const busy = command('forbidden', 'provider-busy: http-429');
   const lost = command('network', 'connection reset');
-  const run = (answers: unknown[], oneAtATime = false) =>
-    writeAll(
+  const run = (answers: unknown[], lanes?: string[]) => {
+    const sent: number[] = [];
+    let running = 0;
+    let overlapped = false;
+    const done = writeAll(
       'cascade',
       answers.map((_, i) => i),
-      (i) => (answers[i] === 'ok' ? Promise.resolve() : Promise.reject(answers[i])),
-      { oneAtATime },
+      async (i) => {
+        sent.push(i);
+        running += 1;
+        overlapped ||= running > 1;
+        // A macrotask, as a real request is: a next write started a few
+        // microtasks later would still overlap this one.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        running -= 1;
+        if (answers[i] !== 'ok') throw answers[i];
+      },
+      lanes ? { laneOf: (i) => lanes[i] } : undefined,
     );
+    return done.then((result) => ({ ...result, sent, overlapped }));
+  };
 
-  it('says a busy refusal as nothing written when every write was turned away', async () => {
-    const { landed, failure } = await run([busy, busy]);
+  it('counts an item left alone as neither landed nor failed', async () => {
+    const { landed, failure } = await writeAll('undo', [0, 1], async (i) => {
+      if (i === 0) return LEFT_ALONE;
+      throw lost;
+    });
+    expect(landed).toEqual([]);
+    // Nothing landed beside the failure: never "partly saved".
+    expect(failure).toBe(lost);
+  });
+
+  it('writes one after the other, never side by side', async () => {
+    const { landed, failure, overlapped } = await run(['ok', 'ok', 'ok']);
+    expect(landed).toEqual([0, 1, 2]);
+    expect(failure).toBeNull();
+    expect(overlapped).toBe(false);
+  });
+
+  it('says a busy refusal as nothing written, and sends nothing after it', async () => {
+    const { landed, failure, sent } = await run([busy, 'ok', 'ok']);
+    expect(sent).toEqual([0]);
     expect(landed).toEqual([]);
     expect(failure).toBe(busy);
     expect(writeNeverLanded(failure)).toBe(true);
   });
 
+  it('goes on after any other failure', async () => {
+    const { landed, sent } = await run([lost, 'ok']);
+    expect(sent).toEqual([0, 1]);
+    expect(landed).toEqual([1]);
+  });
+
   it('never says nothing was changed while another write may have landed', async () => {
-    for (const oneAtATime of [false, true]) {
-      // The busy refusal comes first; the lost answer after it may stand.
-      const { landed, failure } = await run([busy, lost], oneAtATime);
-      expect(landed).toEqual([]);
-      expect(writeNeverLanded(failure)).toBe(false);
-      expect(eventWriteErrorMessage(failure, t)).not.toMatch(/Es wurde nichts geändert/);
-    }
+    // The lost answer comes first and may stand; the busy refusal after it
+    // ends the batch.
+    const { landed, failure } = await run([lost, busy]);
+    expect(landed).toEqual([]);
+    expect(writeNeverLanded(failure)).toBe(false);
+    expect(eventWriteErrorMessage(failure, t)).not.toMatch(/Es wurde nichts geändert/);
   });
 
   it('says the rest as partly saved where another write landed', async () => {
-    const { landed, failure } = await run(['ok', busy]);
+    const { landed, failure, sent } = await run(['ok', busy, 'ok']);
+    expect(sent).toEqual([0, 1]);
     expect(landed).toEqual([0]);
     expect(eventWriteLeftover(failure)?.leftover).toBe('partly-saved');
+  });
+
+  it("holds back only the busy provider's lane", async () => {
+    const { landed, failure, sent } = await run([busy, 'ok', 'ok', 'ok'], ['a', 'a', 'b', 'a']);
+    expect(sent).toEqual([0, 2]);
+    expect(landed).toEqual([2]);
+    // Another account's task landed: the rest stands in part, try later.
+    expect(eventWriteLeftover(failure)).toMatchObject({ leftover: 'partly-saved', cause: null });
+  });
+
+  it('holds back the lane of a save a busy provider left in part', async () => {
+    const partly = command('network', 'partly-saved: status');
+    expect(metBusyProvider(partly)).toBe(true);
+    expect(metBusyProvider(command('network', 'partly-saved: status not_found: gone'))).toBe(false);
+    const { sent } = await run([partly, 'ok', 'ok'], ['a', 'a', 'b']);
+    expect(sent).toEqual([0, 2]);
+  });
+
+  it('says the busy provider first where it held writes back', async () => {
+    const refused = command('forbidden', 'no access');
+    const { failure, sent } = await run([refused, busy, 'ok']);
+    expect(sent).toEqual([0, 1]);
+    expect(failure).toBe(busy);
+    expect(writeErrorMessage(failure, t)).toMatch(/später/);
+  });
+
+  it('keeps the first failure first where nothing was held back', async () => {
+    const refused = command('forbidden', 'no access');
+    const { failure } = await run([refused, busy]);
+    expect(failure).toBe(refused);
+  });
+
+  it('gives each task its account as its lane, else its list', () => {
+    const laneOf = taskLane((listId) => (listId === 'l1' ? 'acc' : undefined));
+    expect(laneOf({ list_id: 'l1' })).toBe('account:acc');
+    expect(laneOf({ list_id: 'l2' })).toBe('list:l2');
   });
 });
 
@@ -955,18 +1032,11 @@ describe('a refusal beside a write whose answer was lost (TODO B14, from round 2
     expect(refusedBesideMayStand(failureOfWrites('cascade', [bare, lost], false))).toBeNull();
   });
 
-  it('comes out of writeAll for the day-start review, one at a time or side by side', async () => {
-    for (const oneAtATime of [false, true]) {
-      for (const answers of [[refused, lost], [lost, refused]]) {
-        const { landed, failure } = await writeAll(
-          'batch',
-          [0, 1],
-          (i) => Promise.reject(answers[i]),
-          { oneAtATime },
-        );
-        expect(landed).toEqual([]);
-        expect(refusedBesideMayStand(failure)?.step).toBe('batch');
-      }
+  it('comes out of writeAll for the day-start review', async () => {
+    for (const answers of [[refused, lost], [lost, refused]]) {
+      const { landed, failure } = await writeAll('batch', [0, 1], (i) => Promise.reject(answers[i]));
+      expect(landed).toEqual([]);
+      expect(refusedBesideMayStand(failure)?.step).toBe('batch');
     }
   });
 });

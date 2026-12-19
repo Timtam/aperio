@@ -177,6 +177,21 @@ The task-view header has a **Group by** selector:
 > asks — and answering *Deadline today* there moves the planned day up as well,
 > so the task really is settled and does not stay behind in Overdue.
 
+> **What the day start does on its own.** First, every open task of yours or
+> nobody's in the lists you show whose **deadline is today** gets today as its
+> planned day, unless it
+> still has open subtasks. Then the lists that carry lapsed tasks over on their
+> own move them to today or to the backlog. A task the first step looks after
+> never goes to the backlog this way, not even along with its parent: it goes
+> to today. Should the first step fail for a lapsed task, the carry-over takes
+> it to today all the same, and a list that asks you asks about it. A task
+> that still has open subtasks moves as usual. If you choose **Today**,
+> **Tomorrow** or **Backlog** on a row yourself in the day-start review, all
+> its open subtasks go along when its list has **Couple parent and subtask
+> status** on (**Settings → Tasks**), someone else's and those planned for a
+> later day too; **All to today** and **All to backlog** take along only
+> subtasks that are yours or nobody's.
+
 - **List**: every open / in-progress task is grouped under **its own list** (and
   sections), regardless of whether it's scheduled, in the backlog, or deferred —
   one place per list. **Done** still sits separately at the bottom, exactly as in
@@ -216,14 +231,20 @@ When a task has its own **subtasks**, Aperio treats the parent as a **project**
 and shifts the day-to-day work onto the subtasks:
 
 - **The parent stops nagging.** As long as the project still has open subtasks,
-  the **day-start review never asks you about the parent** — you work the project
-  through its subtasks. The parent simply keeps its **deadline**, shown as a due
-  marker on its deadline day in the planner. It is never auto-pinned to today.
+  the **day-start review never asks you about the parent's missed deadline** —
+  you work the project through its subtasks. The parent simply keeps its
+  **deadline**, shown as a due marker on its deadline day in the planner. It is
+  never auto-pinned to today. Only a planned day you gave the parent itself
+  moves on, like any other task's, once it has passed. Where its list carries
+  lapsed tasks over on its own and has **Couple parent and subtask status** on,
+  its open subtasks that are yours or nobody's go along, even those with a day
+  of their own; where the list asks you, your choice on the parent's row works
+  as described under *What the day start does on its own* above.
 - **Plan the subtasks, not the parent.** Give each subtask its own day. A dated
   subtask now appears as its **own chip** in the week/month/day planner, marked
   with a leading **"↳"** and labelled with its parent ("subtask of …"); a subtask
   that carries its own deadline also shows in the backlog's **Deadline** column.
-  So the daily review only ever asks you about the **subtask due that day**, not
+  So the day-start review only ever asks you about the **subtask due that day**, not
   the whole project.
 - **Closing the project.** Once **every** subtask is done (or cancelled), the
   parent returns to the day-start review so you can close it out — Aperio does

@@ -191,14 +191,31 @@ Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:
   **Erledigt** und **Abgebrochen** (abgebrochene Aufgaben — aus den aktiven
   Gruppen heraus, ganz am Ende). Erledigt, Zukünftig und Abgebrochen starten
   zugeklappt.
-> **Überfällig und der Tagesrückblick.** In **Überfällig** landet eine Aufgabe
-> allein über ihren **geplanten Tag** — die Frist bringt sie nicht dorthin. Der
-> Rückblick zu Tagesbeginn fragt beides getrennt ab: zuerst verpasste
+> **Überfällig und die Tageswechsel-Übersicht.** In **Überfällig** landet eine Aufgabe
+> allein über ihren **geplanten Tag** — die Frist bringt sie nicht dorthin. Die
+> Tageswechsel-Übersicht fragt beides getrennt ab: zuerst verpasste
 > **Fristen**, dann **verrutschte** Planungen. Eine Aufgabe erscheint in genau
 > einem der beiden Abschnitte, nie in beiden. Sind beide Daten am selben Tag
 > verstrichen, fragt der **Fristen**-Abschnitt — und *Frist auf heute* zieht
 > dort den geplanten Tag gleich mit, damit die Aufgabe wirklich erledigt ist
 > und nicht in Überfällig zurückbleibt.
+
+> **Was der Tagesstart von selbst tut.** Zuerst bekommt jede offene Aufgabe in
+> den angezeigten Listen, die dir oder niemandem gehört und deren **Deadline
+> heute** ist, heute als
+> geplanten Tag, außer sie hat noch offene Unteraufgaben. Danach tragen die
+> Listen, die liegengebliebene Aufgaben von selbst übernehmen, diese auf heute
+> oder ins Backlog. Eine Aufgabe, um die sich der erste Schritt kümmert, kommt
+> so nie ins Backlog, auch nicht mit ihrer Elternaufgabe: Sie kommt auf heute.
+> Scheitert der erste Schritt bei einer liegengebliebenen Aufgabe, trägt die
+> Übernahme sie trotzdem auf heute, und eine Liste, die fragt, fragt nach ihr.
+> Eine Aufgabe mit offenen Unteraufgaben wandert wie sonst. Wählst du in der
+> **Tageswechsel-Übersicht** in einer Zeile selbst **Heute**, **Morgen** oder
+> **Backlog**, wandern alle ihre offenen Unteraufgaben mit, wenn ihre Liste
+> **Status von Eltern- und Unteraufgaben koppeln** an hat (**Einstellungen →
+> Aufgaben**), auch die anderer und die für einen späteren Tag geplanten;
+> **Alle auf heute** und **Alle in Backlog** nehmen nur Unteraufgaben mit, die
+> dir oder niemandem gehören.
 
 - **Liste**: jede offene / begonnene Aufgabe wird unter **ihrer Liste** (samt
   Abschnitten) gruppiert — egal ob geplant, im Backlog oder aufgeschoben, alles an
@@ -242,21 +259,28 @@ Hat eine Aufgabe eigene **Unteraufgaben**, behandelt Aperio die Elternaufgabe al
 **Projekt** und verlagert die tägliche Arbeit auf die Unteraufgaben:
 
 - **Die Elternaufgabe nervt nicht mehr.** Solange das Projekt noch offene
-  Unteraufgaben hat, **fragt dich der Tagesstart-Dialog nicht nach der
-  Elternaufgabe** — du arbeitest das Projekt über seine Unteraufgaben ab. Die
-  Elternaufgabe behält einfach ihre **Deadline**, sichtbar als Fälligkeitsmarker
-  an ihrem Deadline-Tag in der Planung. Sie wird auch nicht automatisch auf heute
-  gepinnt.
+  Unteraufgaben hat, **fragt dich die Tageswechsel-Übersicht nicht nach der
+  verpassten Deadline der Elternaufgabe** — du arbeitest das Projekt über seine
+  Unteraufgaben ab. Die Elternaufgabe behält einfach ihre **Deadline**, sichtbar
+  als Fälligkeitsmarker an ihrem Deadline-Tag in der Planung. Sie wird auch nicht
+  automatisch auf heute gepinnt. Nur einen geplanten Tag, den du der
+  Elternaufgabe selbst gegeben hast, trägt der Tagesstart weiter wie bei jeder
+  anderen Aufgabe, sobald er vorbei ist. Trägt ihre Liste Verpasstes von selbst
+  weiter und hat **Status von Eltern- und Unteraufgaben koppeln** an, wandern
+  ihre offenen Unteraufgaben, die dir oder niemandem gehören, dabei mit, auch
+  solche mit eigenem Tag; fragt dich die Liste, wirkt deine Wahl in der Zeile
+  der Elternaufgabe so, wie oben unter *Was der Tagesstart von selbst tut*
+  beschrieben.
 - **Plane die Unteraufgaben, nicht die Elternaufgabe.** Gib jeder Unteraufgabe
   ihren eigenen Tag. Eine datierte Unteraufgabe erscheint jetzt als **eigener
   Eintrag** in der Wochen-/Monats-/Tagesplanung, gekennzeichnet mit einem
   vorangestellten **„↳"** und ihrer Elternaufgabe („Unteraufgabe von …"); eine
   Unteraufgabe mit eigener Deadline taucht zusätzlich oben im **Deadline**-Teil
-  des Backlogs auf. So fragt dich das tägliche Review nur noch nach der **an
+  des Backlogs auf. So fragt dich die Tageswechsel-Übersicht nur noch nach der **an
   diesem Tag fälligen Unteraufgabe**, nicht nach dem ganzen Projekt.
 - **Projekt abschließen.** Sobald **alle** Unteraufgaben erledigt (oder
-  abgebrochen) sind, taucht die Elternaufgabe wieder im Tagesstart-Dialog auf,
-  damit du sie abschließen kannst — Aperio erledigt sie **nicht** automatisch.
+  abgebrochen) sind, taucht die Elternaufgabe wieder in der
+  Tageswechsel-Übersicht auf, damit du sie abschließen kannst — Aperio erledigt sie **nicht** automatisch.
 
 Eine Hausarbeit (Deadline in drei Wochen, eine wachsende Liste von Unteraufgaben
 über die Tage verteilt) plant sich damit über ihre Unteraufgaben, während die
@@ -427,7 +451,7 @@ Aperio die Zuordnung für dich pflegen. Mit **Einstellungen → Aufgaben →
   deinen Namen – die nächste Aufgabe erscheint wieder **ohne Zuweisung**.
 - Die Gruppe **Erledigt** zeigt dann eine geteilte Zahl, z. B. *„Erledigt –
   12 von mir, 3 von anderen"*, damit du siehst, was du selbst geschafft hast.
-- Der **Tagesbeginn-Überblick** schlägt dir nur Aufgaben vor, die **dir oder
+- Die **Tageswechsel-Übersicht** schlägt dir nur Aufgaben vor, die **dir oder
   niemandem** zugewiesen sind; eine Aufgabe einer anderen Person bleibt bei ihr.
   Übernimmt eine Liste liegengebliebene Aufgaben automatisch auf heute oder
   verschiebt sie ins Backlog, wandern nur Unteraufgaben mit, die **dir oder
