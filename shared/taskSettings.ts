@@ -16,13 +16,17 @@
 
 import type {
   CarryOverDefault,
+  DayWindowEdge,
+  DayWindowEdited,
   DayWindowMinutes,
+  DayWindowWrite,
   TaskListEffective,
   TaskListOverride,
   TaskListOverrideEntry,
   TaskSettingsQuestion,
   TaskSettingsRead,
 } from './types';
+import { clockText } from './reminderKinds';
 
 // ─────────────────────────────── The door ───────────────────────────────────
 
@@ -264,6 +268,75 @@ export function dayWindowToStore(
     end_min: finite(endMin),
   });
   return { startMin: w.start_min, endMin: w.end_min };
+}
+
+/** The visible day window after one edge was set, and the edge that moved. */
+export interface EditedDayWindow {
+  startMin: number;
+  endMin: number;
+  /** The other edge, when the one set reached it and pushed it on. */
+  moved: DayWindowEdge | null;
+}
+
+/** The visible day window after one edge was set: the value chosen stays, and
+ *  an edge set onto or past the other moves that one half an hour beyond it
+ *  (`moved` names it, for the surface to say where it went). */
+export function dayWindowEdit(
+  startMin: number,
+  endMin: number,
+  edge: DayWindowEdge,
+  value: number,
+): EditedDayWindow {
+  const w = ask<DayWindowEdited>({
+    rule: 'day_window_edit',
+    start_min: finite(startMin),
+    end_min: finite(endMin),
+    edge,
+    value: finite(value),
+  });
+  return { startMin: w.start_min, endMin: w.end_min, moved: w.moved };
+}
+
+/** Which of the day window's two keys to write when the window becomes
+ *  `startMin`..`endMin`, against the texts they hold (`null`: not stored;
+ *  `undefined`: the read failed), in the order to write them. A key is
+ *  written when its value moves or its stored text spells something else; a
+ *  key not stored only when its value moves; nothing at all where a read
+ *  failed. The edge that widens the window goes first, and a surface stops at
+ *  a write that fails, so every pair the store holds on the way reads as a
+ *  window. Both surfaces write what this answers. */
+export function dayWindowWrites(
+  stored: { start: string | null | undefined; end: string | null | undefined },
+  startMin: number,
+  endMin: number,
+): DayWindowWrite[] {
+  return ask<DayWindowWrite[]>({
+    rule: 'day_window_writes',
+    stored_start: stored.start ?? null,
+    stored_end: stored.end ?? null,
+    unread: stored.start === undefined || stored.end === undefined,
+    start_min: finite(startMin),
+    end_min: finite(endMin),
+  });
+}
+
+/** What both settings screens say after an edit moved the other edge ("End
+ *  time adjusted to 20:30"), or null when nothing moved. */
+export function dayWindowMovedSentence(
+  edited: EditedDayWindow,
+  t: (key: string, values?: Record<string, unknown>) => string,
+): string | null {
+  if (edited.moved === 'end') {
+    return t('dialogs.settings.calendars.dayWindow.endAdjusted', {
+      time: clockText(edited.endMin),
+    });
+  }
+  if (edited.moved === 'start') {
+    return t('dialogs.settings.calendars.dayWindow.startAdjusted', {
+      time: clockText(edited.startMin),
+    });
+  }
+  return null;
 }
 
 /** The override map with `listId` set to `override`: absent fields stripped,

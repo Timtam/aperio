@@ -57,6 +57,17 @@ export interface DayWindow {
 
 export const FULL_DAY_WINDOW: DayWindow = { startMin: 0, endMin: MINUTES_PER_DAY };
 
+/** The starts a day window offers, every half hour from 00:00 to 23:30 (24:00
+ *  is no start). */
+export const DAY_WINDOW_STARTS: readonly number[] = Array.from({ length: 48 }, (_, i) => i * 30);
+
+/** The ends a day window offers, every half hour from 00:30 to 24:00 (00:00 is
+ *  no end; 1440 reads as 24:00). */
+export const DAY_WINDOW_ENDS: readonly number[] = Array.from(
+  { length: 48 },
+  (_, i) => (i + 1) * 30,
+);
+
 /** Clamp a raw minute value into a valid in-day position. */
 function clampMinute(min: number): number {
   if (!Number.isFinite(min)) return 0;

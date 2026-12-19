@@ -1401,17 +1401,6 @@ Vorschläge sind nicht aufgenommen.
       Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
       Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
       2 der schreibgeschützten Kalender (2026-11-30).
-- [ ] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
-      Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
-      das Handy zeigt das Fenster, das von dort synchronisiert kommt, hat aber
-      keine eigene Auswahl. Die Schreib-Hälfte steht schon bereit
-      (`writeDayWindow` in mobile/src/state/taskBehaviour.ts, das das Paar über
-      `dayWindowToStore` aus @aperio/shared prüft); es fehlen zwei
-      Halbstunden-Auswahlen (Beginn, Ende) in den allgemeinen Einstellungen
-      des Handys neben der Tagesansicht (GeneralSettingsScreen). Danach den
-      Eintrag zu `writeDayWindow` aus `scripts/scout-unused.keep.json`
-      nehmen. Gefunden bei den behaltenen Funden der Aufräumrunde
-      (2026-12-19).
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 
@@ -5310,6 +5299,41 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   sagt sie nach 0,5 s „Lädt …“.
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
+
+- [x] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
+      Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
+      das Handy zeigte nur das Fenster, das von dort synchronisiert kam. Aus
+      den behaltenen Funden der Aufräumrunde (2026-12-19).
+      ↳ Gebaut 2026-12-19: zwei Halbstunden-Auswahlen (Anfang, Ende) unter
+      Einstellungen → Allgemein am Handy, nach der Tagesansicht. Welcher
+      Rand nachgibt, wenn ein gewählter Rand den anderen überholt, sagt der
+      Kern (`day_window_edit` in cal-core task_settings.rs, Zeilen in
+      `taskSettings.json`): der gewählte bleibt, der andere rückt eine halbe
+      Stunde dahinter bzw. davor, die Oberfläche sagt die neue Uhrzeit an.
+      Der Desktop fragt dieselbe Regel (vorher rechnete CalendarsPanel sie
+      selbst); beide bieten die Zeiten aus `DAY_WINDOW_STARTS`/`_ENDS` und
+      sagen denselben Satz (`dayWindowMovedSentence`). Das Handy liest das
+      Fenster vor jeder Änderung neu aus dem Speicher (`editDayWindow`).
+      Welche Schlüssel beide Geräte schreiben und in welcher Reihenfolge,
+      sagt ebenfalls der Kern (`day_window_writes`, eigene Tabelle
+      `dayWindowWrites`): nur einen Rand, der sich ändert, damit keine
+      Änderung eines anderen Geräts mit dem alten Wert überschrieben wird;
+      nie den Standardwert eines nicht gespeicherten Rands; gar nichts,
+      solange das Lesen eines Rands scheitert. Ein Paar, das zwei Geräte
+      Schlüssel für Schlüssel vertauscht zusammengeführt haben (liest sich
+      als ganzer Tag), heilt die nächste Änderung. Der erweiternde Rand
+      kommt zuerst, nach einem gescheiterten Schreiben hören beide auf. Der
+      Desktop schreibt das Paar nach der üblichen Ruhezeit gegen frisch
+      gelesene Schlüssel (`setDayWindow` in TaskCascadeProvider), so heilt
+      auch eine Wahl, die innerhalb der Ruhezeit zurückgenommen wird, und
+      eine Abgleich-Runde in der Ruhezeit verwirft die Wahl ganz statt halb.
+      Am Handy zeigt der Bildschirm nur die Antwort der letzten Wahl; was
+      der Speicher nicht nahm, zeigt er so, wie der Speicher es hält, ohne
+      Ansage; und er sagt die neue Uhrzeit des anderen Rands, wenn dieser
+      anders steht als vorher angezeigt.
+      Der Hinweistext unter „Sichtbare Stunden“ sagte noch, ein Beginn nach
+      dem Ende zeige den ganzen Tag; er nennt jetzt die Regel. Der Eintrag
+      zu `writeDayWindow` in `scripts/scout-unused.keep.json` ist weg.
 
 - [x] **„Zur aktuellen Aufgabe“ wählt in Woche und Monat nur den Tag.**
       In der Tagesansicht stand die Auswahl nach dem Sprung auf der echten

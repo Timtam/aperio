@@ -16,7 +16,7 @@ import { act, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { vi, type Mock } from 'vitest';
 
-import { getUserPref as desktopGetUserPref } from '../api/client';
+import { getUserPref as desktopGetUserPref, setUserPref as desktopSetUserPref } from '../api/client';
 import { TaskCascadeProvider, type TaskCascadeContextValue } from './TaskCascadeProvider';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 
@@ -77,7 +77,7 @@ export interface BySurface<T> {
 
 /** A number the fixture could not spell in JSON. */
 export type Num = number | 'NaN' | 'Infinity' | '-Infinity';
-const num = (v: Num): number => (typeof v === 'number' ? v : Number(v));
+export const num = (v: Num): number => (typeof v === 'number' ? v : Number(v));
 
 /** Only own properties survive, as they would in storage. */
 function plain<T>(value: T): T {
@@ -107,7 +107,7 @@ interface MobileBehaviourModule {
     listId: string,
     override: ListOverrides,
   ): Record<string, ListOverrides>;
-  writeDayWindow(startMin: number, endMin: number): Promise<void>;
+  writeDayWindow(startMin: number, endMin: number): Promise<boolean>;
   writeDeadlineCountdownDays(value: number): Promise<void>;
 }
 
@@ -287,14 +287,75 @@ export interface WindowWrite {
   end: string;
 }
 
+export interface WindowWritesInput {
+  storedStart: string | null;
+  storedEnd: string | null;
+  /** The edge whose read fails. */
+  failing?: 'start' | 'end';
+  start: Num;
+  end: Num;
+}
+
+/** The writes, in order, each `[edge, text]`. */
+export type WindowWrites = [string, string][];
+
+const EDGE_OF: Record<string, string> = { [KEYS.dayStartMin]: 'start', [KEYS.dayEndMin]: 'end' };
+
+/** What each surface writes when the day window becomes `start`..`end` over
+ *  the stored pair: the phone's `writeDayWindow`, and the desktop provider's
+ *  `setDayWindow` after its quiet period, both reading the keys fresh. */
+export async function answerDayWindowWrites(i: WindowWritesInput): Promise<BySurface<WindowWrites>> {
+  const prefs: RawPrefs = {};
+  if (i.storedStart != null) prefs[KEYS.dayStartMin] = i.storedStart;
+  if (i.storedEnd != null) prefs[KEYS.dayEndMin] = i.storedEnd;
+  const failing =
+    i.failing === 'start' ? KEYS.dayStartMin : i.failing === 'end' ? KEYS.dayEndMin : undefined;
+  const written = (calls: unknown[][]): WindowWrites =>
+    calls
+      .filter(([key]) => typeof key === 'string' && key in EDGE_OF)
+      .map(([key, text]) => [EDGE_OF[key as string], String(text)]);
+
+  const m = await mobileModules();
+  m.prefs.getUserPref.mockImplementation(answering(prefs, failing));
+  m.prefs.setUserPref.mockClear();
+  await m.behaviour.writeDayWindow(num(i.start), num(i.end));
+  const mobile = written(m.prefs.setUserPref.mock.calls);
+
+  const desktop = await mountDesktop(prefs, failing);
+  try {
+    vi.mocked(desktopSetUserPref).mockClear();
+    act(() => desktop.current().setDayWindow(num(i.start), num(i.end)));
+    // Past the provider's quiet period.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    return { mobile, desktop: written(vi.mocked(desktopSetUserPref).mock.calls) };
+  } finally {
+    desktop.unmount();
+  }
+}
+
 export async function answerDayWindowWrite(start: Num, end: Num): Promise<BySurface<WindowWrite>> {
   const { behaviour, prefs } = await mobileModules();
-  prefs.setUserPref.mockClear();
-  await behaviour.writeDayWindow(num(start), num(end));
-  const mobile = {
-    start: mobileWrote(prefs, KEYS.dayStartMin) ?? '(nothing written)',
-    end: mobileWrote(prefs, KEYS.dayEndMin) ?? '(nothing written)',
-  };
+  // From nothing stored. The phone writes only a key whose value changes, so
+  // an edge left at its default stays unstored and answers as it reads back.
+  const store = new Map<string, string>();
+  prefs.getUserPref.mockImplementation((key: string) => Promise.resolve(store.get(key) ?? null));
+  prefs.setUserPref.mockImplementation((key: string, value: string) => {
+    store.set(key, value);
+    return Promise.resolve();
+  });
+  let mobile: WindowWrite;
+  try {
+    await behaviour.writeDayWindow(num(start), num(end));
+    const back = await behaviour.readTaskBehaviour();
+    mobile = {
+      start: store.get(KEYS.dayStartMin) ?? String(back.dayStartMin),
+      end: store.get(KEYS.dayEndMin) ?? String(back.dayEndMin),
+    };
+  } finally {
+    prefs.setUserPref.mockImplementation(() => Promise.resolve());
+  }
   const desktop = await mountDesktop({});
   try {
     act(() => desktop.current().setDayWindow(num(start), num(end)));

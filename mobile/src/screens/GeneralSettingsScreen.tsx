@@ -2,6 +2,13 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  clockText,
+  DAY_WINDOW_ENDS,
+  DAY_WINDOW_STARTS,
+  dayWindowMovedSentence,
+  type DayWindowEdge,
+} from '@aperio/shared';
+import {
   AccessibilityInfo,
   AppState,
   Linking,
@@ -13,7 +20,9 @@ import {
   View,
 } from 'react-native';
 
+import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { RadioGroup } from '../components/RadioGroup';
+import { SelectFieldButton } from '../components/SelectFieldButton';
 import {
   setTimeStep,
   TIME_STEP_CHOICES,
@@ -58,7 +67,7 @@ import { setUserPref } from '../api/prefs';
 import { syncStatus } from '../api/sync';
 import { rearmPeriodicRound } from '../api/syncTriggers';
 import { useHapticsPref } from '../state/haptics';
-import { readTaskBehaviour, writeDayViewMode } from '../state/taskBehaviour';
+import { editDayWindow, readTaskBehaviour, writeDayViewMode } from '../state/taskBehaviour';
 import { useSoundPref } from '../state/useSoundPref';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useThemeModePref, type ThemeModeChoice } from '../theme/themeMode';
@@ -86,6 +95,16 @@ const PERMISSION_STATUS_KEY = {
 const REFRESH_INTERVAL_PREF = 'sync.intervalMinutes';
 const REFRESH_INTERVAL_PRESETS: readonly number[] = [1, 5, 15, 30, 60, 240];
 
+/** The day window's choices, every half hour, as the desktop offers them. */
+const DAY_WINDOW_START_OPTIONS = DAY_WINDOW_STARTS.map((min) => ({
+  value: min,
+  label: clockText(min),
+}));
+const DAY_WINDOW_END_OPTIONS = DAY_WINDOW_ENDS.map((min) => ({
+  value: min,
+  label: clockText(min),
+}));
+
 export default function GeneralSettingsScreen() {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -101,6 +120,32 @@ export default function GeneralSettingsScreen() {
   // like week-start, so it lives here (the mobile twin of the desktop Calendars
   // panel's setting), not under Tasks. Also switchable from the calendar toolbar.
   const [dayViewMode, setDayViewMode] = useState<'grid' | 'list'>('grid');
+  // The hours the calendar's hour grid shows (synced `calendar.dayStartMin` /
+  // `calendar.dayEndMin`), the twin of the desktop's "Visible hours". Null
+  // until read, so the pickers never show the default over a stored window.
+  const [dayWindow, setDayWindow] = useState<{ startMin: number; endMin: number } | null>(
+    null,
+  );
+  // The window as the screen shows it, for an answer to be measured against.
+  const dayWindowShown = useRef(dayWindow);
+  useEffect(() => {
+    dayWindowShown.current = dayWindow;
+  }, [dayWindow]);
+  // The latest pick: only its answer is shown, so an earlier edit's answer
+  // never overwrites a later pick or speaks after it.
+  const windowPick = useRef(0);
+  // A sentence about the edge that moved, waiting for the picker's focus
+  // return; dropped when the screen goes, and not queued after that.
+  const dropWindowSaid = useRef<() => void>(() => {});
+  // (Set again on mount: StrictMode unmounts and mounts once in development.)
+  const windowScreenGone = useRef(false);
+  useEffect(() => {
+    windowScreenGone.current = false;
+    return () => {
+      windowScreenGone.current = true;
+      dropWindowSaid.current();
+    };
+  }, []);
   // Synced: open every view on today at launch instead of the last-opened day
   // (default off). Takes effect on the NEXT launch (App.tsx reads it during the
   // nav-state restore), so toggling it doesn't move the current view.
@@ -361,7 +406,10 @@ export default function GeneralSettingsScreen() {
       void readLanguageChoice().then(setLanguage);
       void readWeekStart().then(setWeekStart);
       void readWeekNumbers().then(setWeekNumbers);
-      void readTaskBehaviour().then((b) => setDayViewMode(b.dayViewMode));
+      void readTaskBehaviour().then((b) => {
+        setDayViewMode(b.dayViewMode);
+        setDayWindow({ startMin: b.dayStartMin, endMin: b.dayEndMin });
+      });
       void readStartOnToday().then(setStartOnToday);
       void readShowCancelledEvents().then(setShowCancelled);
       void readShowHiddenCalendarTargets().then(setShowHiddenCalTargets);
@@ -403,6 +451,47 @@ export default function GeneralSettingsScreen() {
     setDayViewMode(next);
     void writeDayViewMode(next);
   }, []);
+
+  // The core keeps the time just chosen and moves the other edge when the
+  // window would close (`editDayWindow`, against the stored window, as the
+  // desktop asks it). The picked time shows at once, so the button the focus
+  // returns to reads it; the other edge follows when the store answers. Where
+  // that edge now reads otherwise than the screen showed it (pushed on by the
+  // pick, or moved on another device since the screen read it), the new time
+  // is said, after the picker hands the focus back, or its read-out would cut
+  // it off. An edit the store could not take shows what the store holds, like
+  // every other setting here, without a word.
+  const onDayWindowChange = useCallback(
+    (edge: DayWindowEdge, value: number) => {
+      const shown = dayWindowShown.current;
+      const pick = (windowPick.current += 1);
+      setDayWindow((w) =>
+        w == null ? w : edge === 'start' ? { ...w, startMin: value } : { ...w, endMin: value },
+      );
+      const latest = () => !windowScreenGone.current && pick === windowPick.current;
+      editDayWindow(edge, value)
+        .then((answer) => {
+          if (!latest()) return;
+          setDayWindow({ startMin: answer.startMin, endMin: answer.endMin });
+          dropWindowSaid.current();
+          dropWindowSaid.current = () => {};
+          if (!answer.saved || shown == null) return;
+          const other = edge === 'start' ? 'end' : 'start';
+          const moved =
+            other === 'end' ? answer.endMin !== shown.endMin : answer.startMin !== shown.startMin;
+          const said = dayWindowMovedSentence({ ...answer, moved: moved ? other : null }, t);
+          if (said != null) dropWindowSaid.current = sayAfterFocusMoveEverywhere(said);
+        })
+        .catch(() => {
+          // No answer from the store: show what it holds, as the next focus
+          // would.
+          void readTaskBehaviour().then((b) => {
+            if (latest()) setDayWindow({ startMin: b.dayStartMin, endMin: b.dayEndMin });
+          });
+        });
+    },
+    [t],
+  );
 
   // Localized full weekday names for the picker. 7 Jan 2024 is a Sunday (index
   // 0 = date-fns/`view.weekStart` value 0), so option d maps to that weekday.
@@ -502,6 +591,29 @@ export default function GeneralSettingsScreen() {
           {t('dialogs.settings.calendars.dayViewMode.hint')}
         </Text>
       </View>
+
+      {dayWindow != null && (
+        <View style={styles.section}>
+          <Text style={styles.heading} accessibilityRole="header">
+            {t('dialogs.settings.calendars.dayWindow.heading')}
+          </Text>
+          <Text style={styles.hint} accessibilityRole="text">
+            {t('dialogs.settings.calendars.dayWindow.hint')}
+          </Text>
+          <SelectFieldButton<number>
+            label={t('dialogs.settings.calendars.dayWindow.startLabel')}
+            value={dayWindow.startMin}
+            options={DAY_WINDOW_START_OPTIONS}
+            onChange={(min) => onDayWindowChange('start', min)}
+          />
+          <SelectFieldButton<number>
+            label={t('dialogs.settings.calendars.dayWindow.endLabel')}
+            value={dayWindow.endMin}
+            options={DAY_WINDOW_END_OPTIONS}
+            onChange={(min) => onDayWindowChange('end', min)}
+          />
+        </View>
+      )}
 
       <View style={styles.section}>
         <RadioGroup<ThemeModeChoice>

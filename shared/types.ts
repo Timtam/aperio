@@ -130,7 +130,10 @@ export type { DayStartListSettings } from './generated/DayStartListSettings';
 export type { DayStartPlan as DayStartPlanWire } from './generated/DayStartPlan';
 // The task settings, `cal_core::task_settings`. The shell in
 // `shared/taskSettings.ts` speaks these.
+export type { DayWindowEdge } from './generated/DayWindowEdge';
+export type { DayWindowEdited } from './generated/DayWindowEdited';
 export type { DayWindowMinutes } from './generated/DayWindowMinutes';
+export type { DayWindowWrite } from './generated/DayWindowWrite';
 export type { TaskListEffective } from './generated/TaskListEffective';
 export type { TaskListGlobals } from './generated/TaskListGlobals';
 export type { TaskListOverride } from './generated/TaskListOverride';

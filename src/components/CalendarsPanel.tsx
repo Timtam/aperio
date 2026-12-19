@@ -6,7 +6,16 @@ import { useTranslation } from 'react-i18next';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import type { CalendarDayViewMode } from '../state/TaskCascadeProvider';
-import { defaultsQuestion, isBirthdayCalendarId } from '@aperio/shared';
+import {
+  clockText,
+  DAY_WINDOW_ENDS,
+  DAY_WINDOW_STARTS,
+  dayWindowEdit,
+  dayWindowMovedSentence,
+  type DayWindowEdge,
+  defaultsQuestion,
+  isBirthdayCalendarId,
+} from '@aperio/shared';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { RemindersEditor } from './RemindersEditor';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -18,28 +27,6 @@ import { CalendarReplyToField } from './CalendarReplyToField';
 
 /** Calendar day/week layout choices, rendered as a radio group. */
 const DAY_VIEW_MODE_OPTIONS: readonly CalendarDayViewMode[] = ['grid', 'list'];
-
-/** Format a minutes-from-midnight value as a zero-padded "HH:MM" wall clock.
- *  1440 reads as "24:00" (the end-of-day sentinel). */
-function formatHhMm(minutes: number): string {
-  const hh = Math.floor(minutes / 60);
-  const mm = minutes % 60;
-  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-}
-
-/** Half-hour START options: 00:00 … 23:30 (minutes 0, 30, … 1410). The window
- *  start can't be the end-of-day sentinel, so 24:00 is excluded. */
-const DAY_START_OPTIONS: readonly number[] = Array.from(
-  { length: 48 },
-  (_, i) => i * 30,
-);
-
-/** Half-hour END options: 00:30 … 24:00 (minutes 30, 60, … 1440). The window
- *  end can't be midnight, so 00:00 is excluded; 1440 is the "24:00" sentinel. */
-const DAY_END_OPTIONS: readonly number[] = Array.from(
-  { length: 48 },
-  (_, i) => (i + 1) * 30,
-);
 
 /** Stable id accessor for the selector (module scope so its identity holds). */
 const calendarItemId = (c: { id: string }) => c.id;
@@ -145,36 +132,15 @@ export function CalendarsPanel() {
     return t('dialogs.settings.calendars.reminderSummaryOther', { count: n });
   };
 
-  // Picking start>=end (or end<=start) would otherwise snap BOTH selects to the
-  // full day, silently discarding the value the user just set. Instead honour
-  // the changed control and auto-nudge the OTHER edge to keep a valid window,
-  // announcing the adjustment (the focused select re-reads itself, but the
-  // auto-moved one would change unnoticed for a screen-reader user).
-  const onChangeStart = (next: number) => {
-    if (next >= dayEndMin) {
-      const end = Math.min(1440, next + 30);
-      announce(
-        t('dialogs.settings.calendars.dayWindow.endAdjusted', {
-          time: formatHhMm(end),
-        }),
-      );
-      setDayWindow(next, end);
-    } else {
-      setDayWindow(next, dayEndMin);
-    }
-  };
-  const onChangeEnd = (next: number) => {
-    if (next <= dayStartMin) {
-      const start = Math.max(0, next - 30);
-      announce(
-        t('dialogs.settings.calendars.dayWindow.startAdjusted', {
-          time: formatHhMm(start),
-        }),
-      );
-      setDayWindow(start, next);
-    } else {
-      setDayWindow(dayStartMin, next);
-    }
+  // The core keeps the value just set and moves the OTHER edge when the window
+  // would close (`dayWindowEdit`, the phone asks the same). The move is said:
+  // the focused select re-reads itself, but the other one would change
+  // unnoticed for a screen-reader user.
+  const onChangeEdge = (edge: DayWindowEdge, value: number) => {
+    const next = dayWindowEdit(dayStartMin, dayEndMin, edge, value);
+    const said = dayWindowMovedSentence(next, t);
+    if (said != null) announce(said);
+    setDayWindow(next.startMin, next.endMin);
   };
 
   return (
@@ -225,8 +191,8 @@ export function CalendarsPanel() {
       {/* Visible day window — the START + END of the calendar hour-grid. Two
           native <select>s of half-hour times (NOT a slider) so the primary
           (blind) user can operate it with a screen reader + keyboard. Each
-          change validates the pair via setDayWindow (snap to half-hour, clamp,
-          full-day fallback when start >= end). Synced like dayViewMode. */}
+          change asks the core which window it makes (dayWindowEdit), and
+          setDayWindow stores it. Synced like dayViewMode. */}
       <section
         className="calendars-panel__group"
         aria-label={t('dialogs.settings.calendars.dayWindow.heading')}
@@ -244,11 +210,11 @@ export function CalendarsPanel() {
           <select
             value={dayStartMin}
             aria-describedby={dayWindowHintId}
-            onChange={(e) => onChangeStart(Number(e.target.value))}
+            onChange={(e) => onChangeEdge('start', Number(e.target.value))}
           >
-            {DAY_START_OPTIONS.map((min) => (
+            {DAY_WINDOW_STARTS.map((min) => (
               <option key={min} value={min}>
-                {formatHhMm(min)}
+                {clockText(min)}
               </option>
             ))}
           </select>
@@ -260,11 +226,11 @@ export function CalendarsPanel() {
           <select
             value={dayEndMin}
             aria-describedby={dayWindowHintId}
-            onChange={(e) => onChangeEnd(Number(e.target.value))}
+            onChange={(e) => onChangeEdge('end', Number(e.target.value))}
           >
-            {DAY_END_OPTIONS.map((min) => (
+            {DAY_WINDOW_ENDS.map((min) => (
               <option key={min} value={min}>
-                {formatHhMm(min)}
+                {clockText(min)}
               </option>
             ))}
           </select>

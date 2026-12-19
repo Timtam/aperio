@@ -1,11 +1,14 @@
 import {
   countdownDaysToStore,
-  dayWindowToStore,
+  dayWindowEdit,
+  dayWindowWrites,
   effectiveListSettings,
   NOTHING_STORED,
   readTaskSettings,
   type CarryOverDefault,
   type DayStartTriggerSetting,
+  type DayWindowEdge,
+  type EditedDayWindow,
   type EffectiveListSettings,
   type ListOverrides,
   type PriorityScale,
@@ -205,19 +208,82 @@ export const writeDeadlineCountdownDays = (v: number): Promise<void> =>
   writeBest(DEADLINE_COUNTDOWN_DAYS_KEY, String(countdownDaysToStore(v)));
 export const writeDayViewMode = (m: 'grid' | 'list'): Promise<void> =>
   writeBest(CALENDAR_DAY_VIEW_MODE_KEY, m);
-/** Persist the visible day window. The pair is validated (snapped to the
- *  half-hour grid, clamped; full-day fallback when start >= end) so an invalid
- *  value can never reach storage; both keys are written. */
-export const writeDayWindow = async (
+/** The visible day window as stored: each key's text (null when it is not
+ *  stored, undefined when its read failed) and the window the pair reads as. */
+interface StoredDayWindow {
+  start: string | null | undefined;
+  end: string | null | undefined;
+  startMin: number;
+  endMin: number;
+}
+
+async function readDayWindow(): Promise<StoredDayWindow> {
+  const [start, end] = await Promise.all([
+    getUserPref(CALENDAR_DAY_START_MIN_KEY).catch(() => undefined),
+    getUserPref(CALENDAR_DAY_END_MIN_KEY).catch(() => undefined),
+  ]);
+  const read = readTaskSettings({
+    ...NOTHING_STORED,
+    dayStartMin: start ?? null,
+    dayEndMin: end ?? null,
+  });
+  return { start, end, startMin: read.dayStartMin, endMin: read.dayEndMin };
+}
+
+/** Persist the visible day window, against its two keys as stored (`was`,
+ *  when the caller has just read them): which key, and in which order, is the
+ *  core's (`dayWindowWrites`: a key whose value moves or whose stored text
+ *  spells something else, never the default of a key not stored, nothing
+ *  while a read fails), and a write that fails stops the rest, so every pair
+ *  the store holds on the way reads as a window. The desktop's
+ *  TaskCascadeProvider writes by the same answer. Answers whether the store
+ *  holds the window now. */
+export async function writeDayWindow(
   startMin: number,
   endMin: number,
-): Promise<void> => {
-  const win = dayWindowToStore(startMin, endMin);
-  await Promise.all([
-    writeBest(CALENDAR_DAY_START_MIN_KEY, String(win.startMin)),
-    writeBest(CALENDAR_DAY_END_MIN_KEY, String(win.endMin)),
-  ]);
-};
+  was?: StoredDayWindow,
+): Promise<boolean> {
+  const from = was ?? (await readDayWindow());
+  if (from.start === undefined || from.end === undefined) return false;
+  for (const write of dayWindowWrites({ start: from.start, end: from.end }, startMin, endMin)) {
+    const key = write.edge === 'start' ? CALENDAR_DAY_START_MIN_KEY : CALENDAR_DAY_END_MIN_KEY;
+    try {
+      await setUserPref(key, write.text);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The day window after an edit, as `editDayWindow` answers it. */
+export interface DayWindowEditAnswer extends EditedDayWindow {
+  /** Whether the store holds it. When it does not (a read or a write
+   *  failed), the window is what the store holds instead, and `moved` null. */
+  saved: boolean;
+}
+
+let dayWindowEdits: Promise<unknown> = Promise.resolve();
+
+/** Set one edge of the visible day window (Settings → General). Where the
+ *  other edge goes when this one reaches it is the core's (`dayWindowEdit`,
+ *  which the desktop asks too). The window is read from the store, not taken
+ *  from the screen: a sync round may have brought another device's change
+ *  since the screen read it. Edits run one after another, so a second pick
+ *  reads what the first wrote. Answers the new window and the edge that
+ *  moved, for the screen to show and say, or, where it could not be stored,
+ *  the window the store holds. */
+export function editDayWindow(edge: DayWindowEdge, value: number): Promise<DayWindowEditAnswer> {
+  const run = dayWindowEdits.then(async (): Promise<DayWindowEditAnswer> => {
+    const was = await readDayWindow();
+    const edited = dayWindowEdit(was.startMin, was.endMin, edge, value);
+    if (await writeDayWindow(edited.startMin, edited.endMin, was)) return { ...edited, saved: true };
+    const now = await readDayWindow();
+    return { startMin: now.startMin, endMin: now.endMin, moved: null, saved: false };
+  });
+  dayWindowEdits = run.catch(() => undefined);
+  return run;
+}
 export const writeCheckoffMode = (m: CheckoffMode): Promise<void> =>
   writeBest(CHECKOFF_KEY, m);
 export const writeCarryOverDefault = (v: CarryOverDefault): Promise<void> =>

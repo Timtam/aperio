@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -9,6 +10,7 @@ import {
 import {
   countdownDaysToStore,
   dayWindowToStore,
+  dayWindowWrites,
   effectiveListSettings,
   NOTHING_STORED,
   readTaskSettings,
@@ -19,7 +21,7 @@ import {
   type PriorityScale,
 } from '@aperio/shared';
 
-import { getUserPref } from '../api/client';
+import { getUserPref, setUserPref } from '../api/client';
 import { TaskCascadeContext } from './taskCascadeContext';
 import { useDebouncedPrefWrite } from './useDebouncedPrefWrite';
 import { useUserPrefsChanged } from './useUserPrefsChanged';
@@ -128,6 +130,26 @@ const OWNED_KEYS: readonly string[] = [
 ];
 
 const WRITE_DEBOUNCE_MS = 150;
+
+/** Write the visible day window as a pair, against its two keys read fresh:
+ *  which key, and in which order, is the core's (`dayWindowWrites`), and a
+ *  write that fails stops the rest, so every pair the store holds on the way
+ *  reads as a window. The phone writes by the same answer (`writeDayWindow`
+ *  in mobile/src/state/taskBehaviour.ts). */
+async function writeDayWindowPair(startMin: number, endMin: number): Promise<void> {
+  const [start, end] = await Promise.all([
+    getUserPref(CALENDAR_DAY_START_MIN_KEY).catch(() => undefined),
+    getUserPref(CALENDAR_DAY_END_MIN_KEY).catch(() => undefined),
+  ]);
+  for (const write of dayWindowWrites({ start, end }, startMin, endMin)) {
+    const key = write.edge === 'start' ? CALENDAR_DAY_START_MIN_KEY : CALENDAR_DAY_END_MIN_KEY;
+    try {
+      await setUserPref(key, write.text);
+    } catch {
+      return;
+    }
+  }
+}
 
 export type { CarryOverDefault, EffectiveListSettings, ListOverrides } from '@aperio/shared';
 
@@ -313,6 +335,10 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
     defaults.listOverrides,
   );
   const [hydrating, setHydrating] = useState(true);
+  /** The quiet period before the day window is written (`setDayWindow`). */
+  const dayWindowTimer = useRef<number | null>(null);
+  /** The day window's writes, one pair after the other. */
+  const dayWindowWriting = useRef<Promise<unknown>>(Promise.resolve());
 
   /**
    * A revision that increments whenever the values below came from STORAGE
@@ -407,6 +433,13 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
       setDayViewModeState(read.dayViewMode);
       setDayStartMinState(read.dayStartMin);
       setDayEndMinState(read.dayEndMin);
+      // A pick of the day window still in its quiet period is dropped, as
+      // `useDebouncedPrefWrite` drops every other key's: what storage holds
+      // now is newer than what the user was doing.
+      if (dayWindowTimer.current !== null) {
+        window.clearTimeout(dayWindowTimer.current);
+        dayWindowTimer.current = null;
+      }
       setCarryOverDefaultState(read.carryOverDefault);
       setDayStartTriggerState(read.dayStartTrigger);
       setCheckoffModeState(read.checkoffMode);
@@ -426,6 +459,13 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
     };
   }, [readAndApply]);
 
+  useEffect(
+    () => () => {
+      if (dayWindowTimer.current !== null) window.clearTimeout(dayWindowTimer.current);
+    },
+    [],
+  );
+
   // A sync round wrote one of our keys: read it back and adopt it. Without
   // this, a setting changed on another device sat in SQLite while this window
   // went on showing the old value until the next launch.
@@ -435,7 +475,8 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
 
   // ── Persistence: debounced, and only when something actually changed ──
   //
-  // One call per knob, all of them through `useDebouncedPrefWrite`, which
+  // One call per knob but the day window (`setDayWindow` writes it as a
+  // pair), all of them through `useDebouncedPrefWrite`, which
   // keeps a baseline of what storage holds and stays silent when the value
   // matches it. That silence is the point: these keys SYNC, `set_user_pref`
   // appends an event for every write without comparing values, and conflicts
@@ -516,23 +557,7 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
     WRITE_DEBOUNCE_MS,
     prefRevision,
   );
-  // The visible day window: state already holds validated, snapped minutes
-  // (the setter and the hydrate parse both guarantee it), so this is just the
-  // integer as a string.
-  useDebouncedPrefWrite(
-    CALENDAR_DAY_START_MIN_KEY,
-    String(dayStartMin),
-    hydrating,
-    WRITE_DEBOUNCE_MS,
-    prefRevision,
-  );
-  useDebouncedPrefWrite(
-    CALENDAR_DAY_END_MIN_KEY,
-    String(dayEndMin),
-    hydrating,
-    WRITE_DEBOUNCE_MS,
-    prefRevision,
-  );
+  // The visible day window is written by `setDayWindow`, as a pair.
   useDebouncedPrefWrite(
     CARRY_OVER_KEY,
     carryOverDefault,
@@ -601,10 +626,22 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
   const setDayWindow = useCallback((startMin: number, endMin: number) => {
     // Validate the pair on the way in (snap to half-hour, clamp, full-day
     // fallback when start >= end) so an invalid value can never reach state or
-    // the debounced persistence — defence in depth alongside the hydrate parse.
+    // storage — defence in depth alongside the hydrate parse.
     const win = dayWindowToStore(startMin, endMin);
     setDayStartMinState(win.startMin);
     setDayEndMinState(win.endMin);
+    // Written after the same quiet period as every other key, but as a pair
+    // and against the keys as they are stored then (`writeDayWindowPair`): a
+    // key is written when its value moves or its stored text spells something
+    // else, as a pair merged out of order from two devices' edits does, which
+    // reads as the whole day. A flurry of picks is one write, of the last.
+    if (dayWindowTimer.current !== null) window.clearTimeout(dayWindowTimer.current);
+    dayWindowTimer.current = window.setTimeout(() => {
+      dayWindowTimer.current = null;
+      dayWindowWriting.current = dayWindowWriting.current
+        .then(() => writeDayWindowPair(win.startMin, win.endMin))
+        .catch(() => undefined);
+    }, WRITE_DEBOUNCE_MS);
   }, []);
   const setCarryOverDefault = useCallback((value: CarryOverDefault) => {
     setCarryOverDefaultState(value);
