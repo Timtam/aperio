@@ -805,7 +805,10 @@ mod delta_tests {
         assert!(wait > std::time::Duration::from_secs(110), "{wait:?}");
         assert!(wait <= std::time::Duration::from_secs(120), "{wait:?}");
         let busy = to_core_error(api::answer_error(503, Some(wait), "later", false));
-        assert_eq!(busy.provider_wait().map(|w| w.as_secs()), Some(120));
+        // Whole seconds, rounded up: the date drops the fraction of a second,
+        // and the clock moves on between the two readings.
+        let named = busy.provider_wait().map(|w| w.as_secs());
+        assert!(matches!(named, Some(119..=120)), "{named:?}");
         let earlier = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc2822();
         for none_ahead in [earlier.as_str(), "0", "soon"] {
             headers.insert(reqwest::header::RETRY_AFTER, none_ahead.parse().unwrap());

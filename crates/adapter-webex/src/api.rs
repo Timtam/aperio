@@ -441,8 +441,9 @@ fn next_link(header: &str) -> Option<String> {
 fn rate_limited(body: &str, retry_after: Option<&str>) -> VcError {
     // Deliberately NOT slept through. A vtable call has no cancellation, so a
     // silent multi-minute sleep inside one is indistinguishable from a hang.
-    // The wait Webex asks for travels behind the busy word for the core to
-    // keep (DESIGN-write-operations.md §9.4.5a); the surfaces still say the
+    // The wait Webex asks for travels behind the busy word, for the account's
+    // gate to honour from stage 1b-1b on (DESIGN-write-operations.md
+    // §9.4.5a); the surfaces still say the
     // provider is busy and to try again later, never for how long (decision
     // 278), where this read out an English sentence with the seconds in it
     // (critique P18).
@@ -853,7 +854,7 @@ mod tests {
             .await
             .expect_err("must fail");
         // A busy provider (decision 270), the wait behind its word for the
-        // core to keep (§9.4.5a); no surface says it (278).
+        // account's gate (§9.4.5a); no surface says it (278).
         assert!(
             matches!(&err, VcError::Forbidden(m) if m == "provider-busy: http-429 wait=30"),
             "got {err}"

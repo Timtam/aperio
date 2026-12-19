@@ -1612,20 +1612,13 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
 
 /// Whether Exchange turned a request away because it is busy, and how
 /// (decision 270): `ErrorServerBusy` as a response code or as a fault sent
-/// with HTTP 500, or HTTP 429. Read from the answer's own code, never from
-/// text somebody wrote. Nothing was done, and trying later may work.
+/// with HTTP 500, or HTTP 429 (which the client answers as
+/// [`EwsError::Busy`]). Read from the answer's own code, never from text
+/// somebody wrote. Nothing was done, and trying later may work.
 pub(crate) fn busy_detail(err: &EwsError) -> Option<cal_core::BusyDetail> {
     let server_busy = |code: &str| code.rsplit(':').next() == Some("ErrorServerBusy");
     match err {
         EwsError::Busy { .. } => Some(cal_core::BusyDetail::TooManyRequests),
-        EwsError::Http { status, .. }
-            if matches!(
-                cal_core::WriteRefusal::turned_down_by_status(*status),
-                Some(cal_core::WriteRefusal::ProviderBusy)
-            ) =>
-        {
-            Some(cal_core::BusyDetail::TooManyRequests)
-        }
         EwsError::Http {
             status: 500,
             message,
@@ -1805,13 +1798,7 @@ mod create_error_tests {
         }
         for (err, word) in [
             (soap("ErrorServerBusy"), "server-busy"),
-            (
-                EwsError::Http {
-                    status: 429,
-                    message: "slow down".into(),
-                },
-                "http-429",
-            ),
+            (EwsError::Busy { wait: None }, "http-429"),
             (
                 EwsError::Http {
                     status: 500,
@@ -1875,11 +1862,7 @@ mod update_refusal_tests {
             "provider-busy: server-busy"
         );
         assert_eq!(
-            to_update_error(EwsError::Http {
-                status: 429,
-                message: "slow down".into(),
-            })
-            .message(),
+            to_update_error(EwsError::Busy { wait: None }).message(),
             "provider-busy: http-429"
         );
         match to_update_error(EwsError::Http {
@@ -5293,6 +5276,7 @@ mod sign_in_or_gone_tests {
             .collect();
         errors.extend([400, 401, 403, 404, 409, 429, 500, 503].map(http));
         errors.extend([
+            EwsError::Busy { wait: None },
             EwsError::Network("reset".into()),
             EwsError::Protocol("bad".into()),
             EwsError::Config("bad".into()),

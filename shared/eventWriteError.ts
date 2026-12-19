@@ -94,8 +94,9 @@ export const FAILED_WRITE_WATCH_MS = 15_000;
 
 /**
  * The word the core puts last behind a busy detail for the wait the provider
- * named (`cal_core::provider_wait`, `wait=<seconds>`). The hosts keep the wait
- * in the core; a surface only reads past it.
+ * named (`cal_core::provider_wait`, `wait=<seconds>`). It travels with the
+ * refusal, for the account's gate to honour from stage 1b-1b on; a surface
+ * only reads past it.
  */
 const WAIT_WORD = /^wait=\d+$/;
 

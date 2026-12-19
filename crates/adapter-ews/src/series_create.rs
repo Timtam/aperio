@@ -2540,14 +2540,8 @@ mod tests {
             Some(None)
         );
         assert_eq!(busy_of(&Err(EwsError::Network("reset".into()))), None);
-        // HTTP 429 names no back-off.
-        assert_eq!(
-            busy_of(&Err(EwsError::Http {
-                status: 429,
-                message: String::new(),
-            })),
-            Some(None)
-        );
+        // HTTP 429 without a `Retry-After` names no wait.
+        assert_eq!(busy_of(&Err(EwsError::Busy { wait: None })), Some(None));
         // A subject that names the code is no busy answer.
         let named = success(
             "GetItemResponse",

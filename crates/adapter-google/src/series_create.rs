@@ -455,8 +455,22 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
                     tokio::time::sleep(pause).await;
                 }
                 self.requests += 1;
-                let Ok(answer) = self.cal.send(Method::GET, path.clone(), None).await else {
-                    continue;
+                let answer = match self.cal.send(Method::GET, path.clone(), None).await {
+                    Ok(answer) => answer,
+                    // A busy token endpoint, renewing the sign-in on the way:
+                    // its wait counts as any other Google named.
+                    Err(GoogleError::Busy {
+                        retry_after: Some(asked),
+                        ..
+                    }) => {
+                        self.note_wait(asked);
+                        if asked > self.pacing.max_wait {
+                            break;
+                        }
+                        pause = asked;
+                        continue;
+                    }
+                    Err(_) => continue,
                 };
                 self.heard("read-back", &answer);
                 if !is_success(answer.status) {
@@ -2207,6 +2221,33 @@ mod tests {
             .unwrap();
         assert!(started.elapsed() >= Duration::from_millis(30));
         assert!(fake.requests(GetSeries).len() >= 2);
+    }
+
+    #[tokio::test]
+    async fn a_busy_token_endpoint_on_reading_back_is_not_read_through() {
+        // Renewing the sign-in for the read meets a busy token endpoint: its
+        // wait counts as Google's own.
+        let shape = mondays();
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Insert, 0, Fault::LostBefore),
+                (
+                    GetOccurrence,
+                    0,
+                    Fault::TokenBusy(Some(Duration::from_secs(5))),
+                ),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
+        assert!(!undone);
+        assert_eq!(
+            fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
+            1
+        );
+        let left = cal_core::named_wait(&detail).unwrap();
+        assert!(left > Duration::from_secs(3), "{detail}");
+        assert!(left <= Duration::from_secs(5), "{detail}");
     }
 
     #[tokio::test]

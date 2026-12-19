@@ -1125,7 +1125,8 @@ mod tests {
     }
 
     /// Only the `MessageXml` of the fault names the back-off: an item ahead
-    /// of it whose subject names the word never stands in for it.
+    /// of it whose subject, or a value of its own, names the word never
+    /// stands in for it.
     #[test]
     fn a_subject_naming_the_back_off_is_not_the_back_off() {
         let body = r#"<?xml version="1.0"?>
@@ -1137,7 +1138,7 @@ mod tests {
       <m:ResponseMessages>
         <m:GetItemResponseMessage ResponseClass="Success">
           <m:ResponseCode>NoError</m:ResponseCode>
-          <m:Items><t:CalendarItem><t:Subject>BackOffMilliseconds>5</t:Subject></t:CalendarItem></m:Items>
+          <m:Items><t:CalendarItem><t:Subject>BackOffMilliseconds>5</t:Subject><t:ExtendedProperty><t:Value Name="BackOffMilliseconds">7</t:Value></t:ExtendedProperty></t:CalendarItem></m:Items>
         </m:GetItemResponseMessage>
         <m:GetItemResponseMessage ResponseClass="Error">
           <m:MessageText>No.</m:MessageText>
