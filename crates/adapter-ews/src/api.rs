@@ -894,8 +894,9 @@ pub async fn update_event(
                 event_id = %event.id,
                 "the server answered without the occurrence's own copy; refusing to write",
             );
-            return Err(EwsError::Protocol(
-                cal_core::WriteRefusal::OccurrenceNotWritable.message("own-copy-unreadable"),
+            return Err(EwsError::refused(
+                cal_core::WriteRefusal::OccurrenceNotWritable,
+                "own-copy-unreadable",
             ));
         }
         Ok(found) => found,
@@ -943,8 +944,9 @@ pub async fn update_event(
         if let Some(err) = read_error.take_if(|err| keeps_its_own_error(err)) {
             return Err(err);
         }
-        return Err(EwsError::Protocol(
-            cal_core::WriteRefusal::CopyUnreadable.message(&why),
+        return Err(EwsError::refused(
+            cal_core::WriteRefusal::CopyUnreadable,
+            why,
         ));
     }
     let (before, stored, series) = match copy {
@@ -968,16 +970,24 @@ pub async fn update_event(
         target.kind,
         &chrono::Local,
     ) {
-        Err(EwsError::Protocol(message)) if before.is_some() && day_zone_unreadable(&message) => {
+        Err(
+            err @ EwsError::Refused {
+                refusal: cal_core::WriteRefusal::DayZoneUnreadable,
+                ..
+            },
+        ) if before.is_some() => {
             tracing::warn!(
                 target: "adapter_ews::write",
                 event_id = %event.id,
-                %message,
+                %err,
                 "a day counted on a zone Aperio cannot read (an all-day day, 237, or a cut's end, 256); nothing is written",
             );
-            return Err(EwsError::Protocol(message));
+            return Err(err);
         }
-        Err(EwsError::Protocol(message)) if day_zone_unreadable(&message) => {
+        Err(EwsError::Refused {
+            refusal: cal_core::WriteRefusal::DayZoneUnreadable,
+            ..
+        }) => {
             let why = read_error.as_ref().map_or_else(
                 || "the server answered without the item".into(),
                 ToString::to_string,
@@ -991,8 +1001,9 @@ pub async fn update_event(
             if let Some(err) = read_error.take_if(|err| keeps_its_own_error(err)) {
                 return Err(err);
             }
-            return Err(EwsError::Protocol(
-                cal_core::WriteRefusal::CopyUnreadable.message(&why),
+            return Err(EwsError::refused(
+                cal_core::WriteRefusal::CopyUnreadable,
+                why,
             ));
         }
         other => other?,
@@ -1044,9 +1055,9 @@ pub async fn update_event(
                     deleted = deleted_lost,
                     "the update would drop occurrences of the series; asking first",
                 );
-                return Err(EwsError::Protocol(
-                    cal_core::WriteRefusal::ExceptionsWouldBeLost
-                        .message(&rewrite.detail(shape.changed, deleted_lost)),
+                return Err(EwsError::refused(
+                    cal_core::WriteRefusal::ExceptionsWouldBeLost,
+                    rewrite.detail(shape.changed, deleted_lost),
                 ));
             }
             if placeable {
@@ -2094,14 +2105,6 @@ struct SeriesShape {
 /// already count as nothing written.
 fn keeps_its_own_error(err: &EwsError) -> bool {
     crate::names_sign_in_or_gone(err) || crate::busy_detail(err).is_some()
-}
-
-/// Whether a message is the refusal for a day in an unknown zone.
-fn day_zone_unreadable(message: &str) -> bool {
-    matches!(
-        cal_core::WriteRefusal::parse(message),
-        Some((cal_core::WriteRefusal::DayZoneUnreadable, _))
-    )
 }
 
 /// A series head's zones, as its exception is read and written in them: the
