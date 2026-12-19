@@ -1,6 +1,6 @@
 //! Container name override commands.
 //!
-//! Three verbs:
+//! Two verbs:
 //!
 //!   - `rename_container(id, kind, name)` — the **canonical** entry
 //!     point. Tries to push the new name to the source first (via
@@ -9,11 +9,6 @@
 //!     existing local override is cleared. On `Unsupported` (iCal
 //!     feeds, future read-only sources) the rename falls back to a
 //!     local override. Other adapter errors bubble up.
-//!
-//!   - `set_container_name_override(id, kind, name)` — power-user
-//!     escape hatch. Sets a local override regardless of whether the
-//!     adapter could have done the rename. Useful when the user
-//!     wants a display name that diverges from the server name.
 //!
 //!   - `clear_container_name_override(id, kind)` — drop the
 //!     override. The next read uses the source name.
@@ -30,19 +25,6 @@ use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::overrides::{ContainerKind, OverridesError, OverridesRepo};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
-
-#[tauri::command]
-pub async fn set_container_name_override(
-    db: State<'_, DbHandle>,
-    container_id: String,
-    kind: ContainerKind,
-    name: String,
-) -> CommandResult<()> {
-    let shared = db.shared();
-    let repo = OverridesRepo::new(&shared);
-    repo.set(&container_id, kind, &name)?;
-    Ok(())
-}
 
 #[tauri::command]
 pub async fn clear_container_name_override(

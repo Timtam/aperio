@@ -830,12 +830,6 @@ class CalFfiModule : Module() {
       }
     }
 
-    AsyncFunction("testAccountJson") { requestJson: String ->
-      hostCoded {
-        host.testAccountJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
     AsyncFunction("testAccountValuesJson") { requestJson: String ->
       hostCoded {
         host.testAccountValuesJson(requestJson)
@@ -1252,12 +1246,6 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("getOrCreateAdHocColorLabelJson") { hex: String ->
-      hostCoded {
-        host.getOrCreateAdHocColorLabelJson(hex)
-      }
-    }.runOnQueue(writeScope)
-
     AsyncFunction("updateColorLabelJson") { labelJson: String ->
       hostCoded {
         host.updateColorLabelJson(labelJson)
@@ -1316,20 +1304,6 @@ class CalFfiModule : Module() {
       calendarId: String, eventId: String, remindersJson: String, title: String, startsAt: String ->
       hostCoded {
         host.setEventLocalRemindersJson(calendarId, eventId, remindersJson, title, startsAt)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("healEventLocalReminders") {
-      calendarId: String, oldEventId: String, newEventId: String ->
-      hostCoded {
-        host.healEventLocalReminders(calendarId, oldEventId, newEventId)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("refreshEventLocalReminderSignature") {
-      calendarId: String, eventId: String, title: String, startsAt: String ->
-      hostCoded {
-        host.refreshEventLocalReminderSignature(calendarId, eventId, title, startsAt)
       }
     }.runOnQueue(writeScope)
 
@@ -1431,7 +1405,7 @@ class CalFfiModule : Module() {
     }.runOnQueue(writeScope)
   }
 
-  /** Lifted out of `definition()` — see the note there. OAuth, discovery, sync-target OAuth and end-to-end encryption. */
+  /** Lifted out of `definition()` — see the note there. OAuth, sync-target OAuth and end-to-end encryption. */
   private fun ModuleDefinitionBuilder.oauthFunctions() {
     // ─── OAuth (host-driven; mobile opens authorize_url in a native session) ──
     // beginOauthJson runs the pure authorize phase (no network) → returns
@@ -1443,19 +1417,6 @@ class CalFfiModule : Module() {
         host.beginOauthJson(pluginId, argsJson)
       }
     }
-
-
-
-    // ─── Discovery (EWS Autodiscover; host-driven, like the desktop) ──────────
-    // discoverJson runs a plugin's endpoint discovery (EWS: {email, password} →
-    // {ews_url, account_email}); the network call hits the provider, so a thrown
-    // StoreException rejects the JS promise with the plugin's actionable message.
-
-    AsyncFunction("discoverJson") { pluginId: String, argsJson: String ->
-      hostCoded {
-        host.discoverJson(pluginId, argsJson)
-      }
-    }.runOnQueue(slowScope)
 
     // ─── Sync-target OAuth (Dropbox / Google Drive) ───────────────────────────
     // completeSyncOauthJson exchanges the redirect's code for tokens (network)
@@ -1650,12 +1611,6 @@ class CalFfiModule : Module() {
     AsyncFunction("clearLogs") {
       hostCoded {
         host.clearLogs()
-      }
-    }
-
-    AsyncFunction("logsDirPath") {
-      hostCoded {
-        host.logsDirPath()
       }
     }
 
@@ -1950,12 +1905,6 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("eventMeetingJson") { eventId: String, calendarId: String? ->
-      hostCoded {
-        host.eventMeetingJson(eventId, calendarId)
-      }
-    }.runOnQueue(readScope)
-
     AsyncFunction("listAdapterKindsJson") { lang: String? ->
       hostCoded {
         host.listAdapterKindsJson(lang)
@@ -2040,8 +1989,8 @@ class CalFfiModule : Module() {
   private fun ModuleDefinitionBuilder.sftpFunctions() {
     // ─── SFTP host-key trust (§19.5 TOFU) ─────────────────────────────────────
     // previewSftpHostKeyJson probes the server's fingerprint (network) + compares
-    // it to the device pin store → {host_port, fingerprint, status}; trust/forget/
-    // pinned manage the pin (no network). The JS layer shows the trust dialog.
+    // it to the device pin store → {host_port, fingerprint, status}; trust/forget
+    // manage the pin (no network). The JS layer shows the trust dialog.
 
     AsyncFunction("previewSftpHostKeyJson") { argsJson: String ->
       hostCoded { host.previewSftpHostKeyJson(argsJson) }
@@ -2072,12 +2021,6 @@ class CalFfiModule : Module() {
     AsyncFunction("forgetSftpHostKey") { hostPort: String ->
       hostCoded {
         host.forgetSftpHostKey(hostPort)
-      }
-    }
-
-    AsyncFunction("pinnedSftpHostKey") { hostPort: String ->
-      hostCoded {
-        host.pinnedSftpHostKey(hostPort)
       }
     }
 

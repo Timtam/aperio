@@ -1,8 +1,10 @@
-// Meetings Aperio itself created — the mobile twin of the desktop
-// `attach_meeting` / `detach_meeting` / `event_meeting` commands.
+// The meetings on an event — the mobile twin of the desktop `attach_meeting` /
+// `detach_meeting` / `inspect_event_meeting` / `adopt_meeting` commands.
+// Attach and detach create or remove the meeting bound to the event (one Aperio
+// made or adopted); inspect finds a meeting by the event's join link, and adopt
+// records such a meeting as the event's own so detach can remove it.
 //
-// Joining works for ANY meeting through the shared conference detection; this
-// is about the ones Aperio owns and can therefore take back down.
+// Joining works for ANY meeting through the shared conference detection.
 
 import { noteSavedEvent } from '@aperio/shared';
 
@@ -72,17 +74,6 @@ export const detachMeeting = async (request: {
   noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved);
   return saved;
 };
-
-/** The meeting Aperio created for this event, if any. */
-export const eventMeeting = async (
-  eventId: string,
-  calendarId?: string,
-): Promise<EventMeetingBinding | null> =>
-  JSON.parse(
-    // The calendar lets a group answer: a meeting hangs on exactly one event,
-    // and which one is a coincidence of the moment it was attached.
-    await CalFfi.eventMeetingJson(eventId, calendarId ?? null),
-  ) as EventMeetingBinding | null;
 
 /** One person the provider lists on a meeting. */
 export interface MeetingInvitee {

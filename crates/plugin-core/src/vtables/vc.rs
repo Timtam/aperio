@@ -38,8 +38,8 @@ pub struct VcVtable {
     pub struct_size: u32,
 
     // ── VcAdapter methods ──────────────────────────────────────
-    /// `test_connection()` — adapter-specific probe. Drives
-    /// the AccountsDialog's "Test connection" button.
+    /// `test_connection()` — adapter-specific probe. No host calls it
+    /// today (TODO B16, package D).
     pub test_connection: Option<VtableMethodFn>,
 
     /// `create_meeting(NewMeeting) -> Meeting` — generate a
@@ -130,9 +130,8 @@ impl VcVtable {
     /// A vc adapter that can't even create a meeting is
     /// useless — fast-fail at load time rather than at the
     /// first "Generate meeting link" click. `test_connection`
-    /// is intentionally not required: some providers don't
-    /// have a cheap probe endpoint, in which case the
-    /// AccountsDialog's "Test" button just isn't surfaced.
+    /// is not required: no host calls it today (TODO B16,
+    /// package D).
     pub fn has_minimum_surface(&self) -> bool {
         self.create_meeting.is_some() && self.delete_meeting.is_some()
     }

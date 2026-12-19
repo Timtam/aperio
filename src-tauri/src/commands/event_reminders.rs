@@ -83,47 +83,6 @@ pub async fn set_event_local_reminders(
     Ok(row)
 }
 
-/// Point a row at the id its event carries now.
-///
-/// Deliberately NOT emitted and the row's timestamp deliberately not moved —
-/// see `EventRemindersRepo::heal` for why broadcasting a repair was harmful.
-/// Every device sees the same events and repairs its own copy.
-#[tauri::command]
-pub async fn heal_event_local_reminders(
-    db: State<'_, DbHandle>,
-    scheduler: State<'_, SchedulerHandle>,
-    calendar_id: String,
-    old_event_id: String,
-    new_event_id: String,
-) -> CommandResult<bool> {
-    let moved = EventRemindersRepo::new(&db.shared())
-        .heal(&calendar_id, &old_event_id, &new_event_id)
-        .map_err(map_err)?;
-    if moved {
-        // The row now names an event the scan can find, so what it asks for
-        // can fire again.
-        scheduler.invalidate_external_cache();
-        scheduler.invalidate();
-    }
-    Ok(moved)
-}
-
-/// Write down what the event looks like now, so the signature keeps matching
-/// after the user renames or moves the appointment. Local and silent, like the
-/// repair above.
-#[tauri::command]
-pub async fn refresh_event_local_reminder_signature(
-    db: State<'_, DbHandle>,
-    calendar_id: String,
-    event_id: String,
-    title: String,
-    starts_at: String,
-) -> CommandResult<()> {
-    EventRemindersRepo::new(&db.shared())
-        .refresh_signature(&calendar_id, &event_id, &title, &starts_at)
-        .map_err(map_err)
-}
-
 /// Carry an event's PRIVATE reminders (migration 0043) across a move.
 ///
 /// Keyed by (calendar, event), so a move has to take them along — and the

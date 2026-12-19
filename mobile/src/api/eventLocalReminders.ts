@@ -56,34 +56,3 @@ export const setEventLocalReminders = async (payload: {
   scheduleBackgroundPush();
   return row;
 };
-
-/** Point a row at the id its event carries now.
- *
- *  A repair of Aperio's own bookkeeping — the same appointment before and
- *  after — so it is applied silently by whichever view noticed and never
- *  announced as a change the user made. */
-export const healEventLocalReminders = (payload: {
-  calendar_id: string;
-  old_event_id: string;
-  new_event_id: string;
-}): Promise<boolean> =>
-  CalFfi.healEventLocalReminders(
-    payload.calendar_id,
-    payload.old_event_id,
-    payload.new_event_id,
-  );
-
-/** Write down what the event looks like now, so the signature keeps matching
- *  after the user renames or moves the appointment. Silent, like the repair. */
-export const refreshEventLocalReminderSignature = (payload: {
-  calendar_id: string;
-  event_id: string;
-  title: string;
-  starts_at: string;
-}): Promise<void> =>
-  CalFfi.refreshEventLocalReminderSignature(
-    payload.calendar_id,
-    payload.event_id,
-    payload.title,
-    payload.starts_at,
-  );

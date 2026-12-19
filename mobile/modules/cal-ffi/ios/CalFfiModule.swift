@@ -678,12 +678,6 @@ public class CalFfiModule: Module {
       }
     }
 
-    AsyncFunction("testAccountJson") { (requestJson: String) in
-      try self.hostCoded {
-        try self.host.testAccountJson(requestJson: requestJson)
-      }
-    }.runOnQueue(slowQueue)
-
     AsyncFunction("testAccountValuesJson") { (requestJson: String) in
       try self.hostCoded {
         try self.host.testAccountValuesJson(requestJson: requestJson)
@@ -1009,12 +1003,6 @@ public class CalFfiModule: Module {
       }
     }
 
-    AsyncFunction("logsDirPath") { () -> String in
-      try self.hostCoded {
-        try self.host.logsDirPath()
-      }
-    }
-
     // Feedback form (host_core::feedback): JSON of the generated types in and
     // out, like the desktop's commands.
     AsyncFunction("feedbackInfoJson") { (detailsJson: String) -> String in
@@ -1221,12 +1209,6 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("getOrCreateAdHocColorLabelJson") { (hex: String) -> String in
-      try self.hostCoded {
-        try self.host.getOrCreateAdHocColorLabelJson(hex: hex)
-      }
-    }.runOnQueue(writeQueue)
-
     AsyncFunction("updateColorLabelJson") { (labelJson: String) -> String in
       try self.hostCoded {
         try self.host.updateColorLabelJson(labelJson: labelJson)
@@ -1289,27 +1271,6 @@ public class CalFfiModule: Module {
           calendarId: calendarId,
           eventId: eventId,
           remindersJson: remindersJson,
-          title: title,
-          startsAt: startsAt)
-      }
-    }.runOnQueue(writeQueue)
-
-    AsyncFunction("healEventLocalReminders") {
-      (calendarId: String, oldEventId: String, newEventId: String) in
-      try self.hostCoded {
-        try self.host.healEventLocalReminders(
-          calendarId: calendarId,
-          oldEventId: oldEventId,
-          newEventId: newEventId)
-      }
-    }.runOnQueue(writeQueue)
-
-    AsyncFunction("refreshEventLocalReminderSignature") {
-      (calendarId: String, eventId: String, title: String, startsAt: String) in
-      try self.hostCoded {
-        try self.host.refreshEventLocalReminderSignature(
-          calendarId: calendarId,
-          eventId: eventId,
           title: title,
           startsAt: startsAt)
       }
@@ -1508,12 +1469,6 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("eventMeetingJson") { (eventId: String, calendarId: String?) -> String in
-      try self.hostCoded {
-        try self.host.eventMeetingJson(eventId: eventId, calendarId: calendarId)
-      }
-    }.runOnQueue(readQueue)
-
     AsyncFunction("listAdapterKindsJson") { (lang: String?) -> String in
       try self.hostCoded {
         try self.host.listAdapterKindsJson(lang: lang)
@@ -1562,16 +1517,6 @@ public class CalFfiModule: Module {
         try self.host.beginOauthJson(pluginId: pluginId, argsJson: argsJson)
       }
     }
-
-
-
-    // ─── Discovery (EWS Autodiscover; host-driven, like the desktop) ──────────
-
-    AsyncFunction("discoverJson") { (pluginId: String, argsJson: String) -> String in
-      try self.hostCoded {
-        try self.host.discoverJson(pluginId: pluginId, argsJson: argsJson)
-      }
-    }.runOnQueue(slowQueue)
 
     // ─── Sync-target OAuth (Dropbox / Google Drive) ───────────────────────────
 
@@ -1681,12 +1626,6 @@ public class CalFfiModule: Module {
     AsyncFunction("forgetSftpHostKey") { (hostPort: String) in
       try self.hostCoded {
         try self.host.forgetSftpHostKey(hostPort: hostPort)
-      }
-    }
-
-    AsyncFunction("pinnedSftpHostKey") { (hostPort: String) -> String? in
-      try self.hostCoded {
-        try self.host.pinnedSftpHostKey(hostPort: hostPort)
       }
     }
 

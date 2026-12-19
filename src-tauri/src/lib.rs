@@ -718,7 +718,6 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            app_info,
             autostart_is_enabled,
             autostart_set,
             frontend_log,
@@ -794,8 +793,6 @@ pub fn run() {
             // about (migration 0043).
             commands::list_event_local_reminders,
             commands::set_event_local_reminders,
-            commands::heal_event_local_reminders,
-            commands::refresh_event_local_reminder_signature,
             // §14.4 custom notification sounds: import a user audio
             // file into the content-addressed store, list/delete the
             // stored sounds, and preview one (the SoundPicker's Test
@@ -814,18 +811,11 @@ pub fn run() {
             commands::rename_account,
             commands::run_account_action,
             commands::test_account,
-            commands::test_caldav_connection,
-            commands::test_ical_feed,
-            commands::test_ews_connection,
-            commands::test_vikunja_connection,
-            commands::test_todoist_connection,
-            commands::discover_ews_endpoint,
             commands::connect_google_account,
             commands::connect_account,
             commands::account_form_spec,
             commands::list_adapter_kinds,
             commands::connect_microsoft_account,
-            commands::set_container_name_override,
             commands::clear_container_name_override,
             commands::set_container_color_label,
             commands::set_section_color,
@@ -941,20 +931,13 @@ pub fn run() {
             // history, `clear_sync_log` scrubs it.
             commands::list_sync_log_entries,
             commands::clear_sync_log,
-            // §11 Videoconference adapters. Per-account CRUD over
-            // the registered VcAdapter; the per-provider adapters
-            // are still stubs that return "unsupported" until the
-            // REST layers land.
-            commands::test_vc_connection,
-            commands::create_meeting,
+            // §11 Videoconference: the editor attaches, detaches, inspects
+            // and adopts an event's meeting.
             commands::attach_meeting,
             commands::detach_meeting,
-            commands::event_meeting,
             commands::tzdata_version,
             commands::inspect_event_meeting,
             commands::adopt_meeting,
-            commands::get_meeting,
-            commands::delete_meeting,
             // §20.10 Settings → Plugins panel. list_plugins
             // surfaces metadata + enabled state;
             // set_plugin_enabled persists the toggle + re-syncs
@@ -1193,14 +1176,6 @@ pub fn run() {
     });
 }
 
-#[tauri::command]
-fn app_info() -> AppInfo {
-    AppInfo {
-        name: env!("CARGO_PKG_NAME").to_string(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
-    }
-}
-
 /// §17.4 Autostart — is Aperio registered to launch at OS login? The OS
 /// registration (Windows Run key / macOS LaunchAgent / Linux `.desktop`
 /// autostart) is the single source of truth; the Settings toggle reads it here
@@ -1240,10 +1215,4 @@ fn frontend_log(level: String, message: String) {
         "warn" => tracing::warn!(target: "aperio::webview", "{message}"),
         other => tracing::info!(target: "aperio::webview", level = %other, "{message}"),
     }
-}
-
-#[derive(serde::Serialize)]
-struct AppInfo {
-    name: String,
-    version: String,
 }

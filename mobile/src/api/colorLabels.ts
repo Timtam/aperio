@@ -22,13 +22,6 @@ export const createColorLabel = async (
 ): Promise<ColorLabel> =>
   JSON.parse(await CalFfi.createColorLabelJson(name, hex)) as ColorLabel;
 
-/** Resolve a one-off `hex` to a hidden ad-hoc label (deduped by hex), creating
- *  one if needed. Used by the custom-colour picker for un-named colours. */
-export const getOrCreateAdHocColorLabel = async (
-  hex: string,
-): Promise<ColorLabel> =>
-  JSON.parse(await CalFfi.getOrCreateAdHocColorLabelJson(hex)) as ColorLabel;
-
 /** Update a colour label (rename / recolour); returns the updated label. */
 export const updateColorLabel = async (
   label: ColorLabel,
