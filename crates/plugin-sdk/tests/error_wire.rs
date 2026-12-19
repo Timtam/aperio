@@ -302,30 +302,58 @@ fn read(err: &cal_core::Error) -> String {
     format!("{err:?} / {err}")
 }
 
+/// The error objects of the shared outcome rows (`writeOutcome.json`): the
+/// facts a core error says beyond its kind.
+fn fact_samples() -> Vec<cal_core::WriteError> {
+    let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../cal-core/tests/fixtures/writeOutcome.json"
+    )))
+    .unwrap();
+    let mut samples = Vec::new();
+    for section in ["rows", "landed", "after_landed", "status_landed"] {
+        for row in rows[section].as_array().unwrap() {
+            if !row["error"].is_null() {
+                samples.push(serde_json::from_value(row["error"].clone()).unwrap());
+            }
+        }
+    }
+    assert!(samples.len() >= 40, "the fixture lost its objects");
+    samples
+}
+
 /// Every core error a plugin's calendar, tasks or contacts method answers
-/// with reaches the host as the same variant with the same text; an OS
-/// refusal as `Forbidden` with its token in front.
+/// with reaches the host as the same error: the same variant with the same
+/// text, an OS refusal as the refusal, and every fact it carries.
 #[tokio::test]
 async fn a_core_error_crosses_every_family_as_it_was_sent() {
     let manager = manager();
     let calendar = FfiCalendarAdapter::new(instance(&manager)).expect("calendar slot");
     let tasks = FfiTasksAdapter::new(instance(&manager)).expect("tasks slot");
     let contacts = FfiContactsAdapter::new(instance(&manager)).expect("contacts slot");
-    let mut samples = cal_samples();
-    samples.push(("access_not_granted".into(), "calendars: Denied".into()));
-    for (code, message) in samples {
-        let sent = || {
-            if code == "access_not_granted" {
+    let mut samples: Vec<(String, String, Option<cal_core::WriteError>)> = cal_samples()
+        .into_iter()
+        .map(|(code, message)| (code, message, None))
+        .collect();
+    samples.push((
+        "access_not_granted".into(),
+        "calendars: Denied".into(),
+        None,
+    ));
+    samples.extend(
+        fact_samples()
+            .into_iter()
+            .map(|object| ("facts".into(), object.to_string(), Some(object))),
+    );
+    for (code, message, object) in samples {
+        let sent = || match &object {
+            Some(object) => cal_core::Error::from(object.clone()),
+            None if code == "access_not_granted" => {
                 cal_core::Error::AccessNotGranted(message.clone())
-            } else {
-                from_code(&code, &message)
             }
+            None => from_code(&code, &message),
         };
-        let expected = if code == "access_not_granted" {
-            from_code("forbidden", &format!("access-not-granted: {message}"))
-        } else {
-            from_code(&code, &message)
-        };
+        let expected = sent();
         *CAL_NEXT.lock().unwrap() = Some(sent());
         let got = calendar.list_calendars().await.unwrap_err();
         assert_eq!(read(&got), read(&expected), "calendar {code}: {message:?}");

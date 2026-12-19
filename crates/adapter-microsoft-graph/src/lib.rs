@@ -666,7 +666,7 @@ fn to_core_error(err: GraphError) -> CoreError {
             retry_after,
         } => {
             tracing::debug!(detail = detail.word(), ?retry_after, "graph is busy");
-            CoreError::provider_busy_waiting(detail, retry_after)
+            CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Account, retry_after)
         }
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),

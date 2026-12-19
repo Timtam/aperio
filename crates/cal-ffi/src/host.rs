@@ -9552,7 +9552,10 @@ mod tests {
     #[test]
     fn a_busy_probe_keeps_its_token() {
         use host_core::registry::RegistryError as Re;
-        let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
+        let busy = cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        );
         match super::probe_outcome(Err(Re::Probe(busy))) {
             Err(StoreError::Forbidden { detail }) => assert_eq!(detail, "provider-busy: http-429"),
             other => panic!("{other:?}"),
@@ -10535,6 +10538,7 @@ mod tests {
         async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
             Err(cal_core::Error::provider_busy(
                 cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
             ))
         }
     }
@@ -10633,7 +10637,10 @@ mod tests {
             let mut left_out = Vec::new();
             let mut assignees = new.assignees;
             if self.1 {
-                let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
+                let busy = cal_core::Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                );
                 if !new.keep_what_landed {
                     return Err(busy.after_landed("assignees"));
                 }

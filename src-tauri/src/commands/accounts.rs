@@ -1506,7 +1506,10 @@ mod tests {
     /// `probe_failed`.
     #[test]
     fn a_busy_probe_keeps_its_token() {
-        let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
+        let busy = cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        );
         let err = probe_error(host_core::registry::RegistryError::Probe(busy));
         assert_eq!(err.code, "forbidden");
         assert_eq!(err.message, "provider-busy: http-429");

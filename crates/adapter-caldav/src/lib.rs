@@ -872,7 +872,11 @@ impl CaldavAdapter {
         )
         .await;
         if let Some((detail, wait)) = scheduling.busy {
-            return Err(CoreError::provider_busy_waiting(detail, wait));
+            return Err(CoreError::provider_busy_waiting(
+                detail,
+                cal_core::BusyReach::Family,
+                wait,
+            ));
         }
         if scheduling.failed {
             return Err(CoreError::Network(
@@ -1008,7 +1012,7 @@ fn to_core_error(err: CaldavError) -> CoreError {
             retry_after,
         } => {
             tracing::debug!(detail = detail.word(), ?retry_after, "the server is busy");
-            CoreError::provider_busy_waiting(detail, retry_after)
+            CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Family, retry_after)
         }
         CaldavError::Network(msg) => CoreError::Network(msg),
         CaldavError::Http { status, message } => match status {

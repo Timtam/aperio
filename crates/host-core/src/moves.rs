@@ -57,7 +57,10 @@ mod tests {
 
     #[test]
     fn only_a_busy_provider_keeps_the_original_said() {
-        let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
+        let busy = cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        );
         assert!(original_kept(&Err(busy)));
         assert!(!original_kept(&Ok(())));
         assert!(!original_kept(&Err(cal_core::Error::Network(

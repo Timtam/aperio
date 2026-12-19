@@ -153,7 +153,7 @@ pub fn provider_wait_in(message: &str) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BusyDetail, Error, WriteLeftover, WriteRefusal};
+    use crate::{BusyDetail, BusyReach, Error, WriteLeftover, WriteRefusal};
 
     const fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -306,7 +306,8 @@ mod tests {
     #[test]
     fn the_wait_is_read_from_busy_answers_and_step_outcomes_only() {
         let wait = Some(Duration::from_secs(600));
-        let busy = Error::provider_busy_waiting(BusyDetail::TooManyRequests, wait);
+        let busy =
+            Error::provider_busy_waiting(BusyDetail::TooManyRequests, BusyReach::Account, wait);
         assert_eq!(busy.message(), "provider-busy: http-429 wait=600");
         assert_eq!(provider_wait_in(busy.message()), wait);
         assert_eq!(busy.provider_wait(), wait);
@@ -328,15 +329,18 @@ mod tests {
         );
         assert_eq!(provider_wait_in("HTTP 429 wait=30"), None);
         assert_eq!(
-            Error::provider_busy(BusyDetail::TooManyRequests).provider_wait(),
+            Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account).provider_wait(),
             None
         );
     }
 
     #[test]
     fn a_wait_never_reaches_a_partly_saved_answer() {
-        let busy =
-            Error::provider_busy_waiting(BusyDetail::RateLimit, Some(Duration::from_secs(60)));
+        let busy = Error::provider_busy_waiting(
+            BusyDetail::RateLimit,
+            BusyReach::Family,
+            Some(Duration::from_secs(60)),
+        );
         let later = busy.after_landed("assignees");
         assert_eq!(
             later.message(),

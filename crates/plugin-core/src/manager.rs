@@ -1618,15 +1618,18 @@ fn plugin_auth_failure(status: i32, bytes: &[u8]) -> InteractiveAuthError {
 /// where it names no kind this host knows or sent no object, the status it
 /// gave (plugin ABI 6, [`crate::ffi::read_failure`]).
 fn hook_failure(status: c_int, payload: &[u8]) -> (c_int, String) {
-    let (class, detail) = crate::ffi::read_failure(status, payload);
-    (class.map_or(status, crate::ffi::status_of), detail)
+    let (class, error) = crate::ffi::read_failure(status, payload);
+    (
+        class.map_or(status, crate::ffi::status_of),
+        cal_core::Error::from(error).shell_text(),
+    )
 }
 
 /// Why an account did not open, in the plugin's words: the text of its
 /// error object (whose kind its lifecycle status already says), or the bare
 /// text a plugin that sent no object gave.
 fn open_failure_text(payload: &[u8]) -> String {
-    crate::ffi::failure_parts(payload).1
+    crate::ffi::failure_parts(payload).1.detail
 }
 
 /// Reasons [`PluginManager::unload_plugin`] can fail.

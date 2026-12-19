@@ -975,7 +975,11 @@ impl LeftOut {
     /// stands, so nothing waits for it, as for every busy answer swallowed
     /// where the result stands.
     pub fn new(part: TaskPart, err: &crate::Error) -> Self {
-        let text = err.shell_text();
+        let cause = crate::Error::from(crate::WriteError {
+            wait_ms: None,
+            ..err.to_write_error()
+        });
+        let text = cause.shell_text();
         let message = if crate::provider_wait_in(&text).is_some() {
             crate::without_wait(&text)
         } else {
@@ -984,7 +988,7 @@ impl LeftOut {
         Self {
             part,
             cause: Some(LeftOutCause {
-                code: err.code().to_string(),
+                code: cause.code().to_string(),
                 message: message.to_string(),
             }),
         }
@@ -1777,13 +1781,13 @@ mod left_out_tests {
     fn a_busy_cause_comes_without_its_wait() {
         let busy = crate::Error::provider_busy_waiting(
             crate::BusyDetail::TooManyRequests,
+            crate::BusyReach::Family,
             Some(std::time::Duration::from_secs(30)),
         );
         let left = LeftOut::new(TaskPart::Assignees, &busy);
         let cause = left.cause.expect("a cause");
         assert_eq!(cause.message, "provider-busy: http-429");
         assert_eq!(cause.code, busy.code());
-        assert!(crate::Error::Forbidden(cause.message).is_provider_busy());
     }
 
     /// An OS refusal keeps its token, as every host hands it on.

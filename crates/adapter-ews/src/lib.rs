@@ -1664,7 +1664,7 @@ fn to_core_error(err: EwsError) -> CoreError {
     if let Some(detail) = busy_detail(&err) {
         let wait = busy_wait(&err);
         tracing::debug!(detail = detail.word(), ?wait, %err, "Exchange is busy");
-        return CoreError::provider_busy_waiting(detail, wait);
+        return CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Account, wait);
     }
     match err {
         // A later step failed after an earlier one landed (decision 277):
@@ -1711,9 +1711,11 @@ fn to_core_error(err: EwsError) -> CoreError {
         }
         Soap { code, message, .. } => CoreError::Protocol(format!("EWS SOAP {code}: {message}")),
         // Read by `busy_detail` above; never reached.
-        Busy { wait } => {
-            CoreError::provider_busy_waiting(cal_core::BusyDetail::TooManyRequests, wait)
-        }
+        Busy { wait } => CoreError::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+            wait,
+        ),
         Protocol(m) => CoreError::Protocol(m),
         Config(m) => CoreError::InvalidInput(m),
         DiscoveryFailed(m) => CoreError::NotFound(m),
@@ -1993,8 +1995,14 @@ mod update_refusal_tests {
             to_create_error(fault_500("ErrorServerBusy")),
             to_core_error(fault_500("ErrorServerBusy")),
         ] {
-            assert!(matches!(core, CoreError::Forbidden(_)), "{core:?}");
-            assert_eq!(core.message(), "provider-busy: server-busy");
+            assert_eq!(
+                (core.code(), core.message()),
+                ("forbidden", "provider-busy: server-busy")
+            );
+            assert_eq!(
+                core.busy().map(|busy| busy.reach),
+                Some(cal_core::BusyReach::Account)
+            );
         }
         assert!(matches!(
             to_update_error(fault_500("ErrorInternalServerError")),

@@ -370,7 +370,10 @@ mod tests {
             (cal_core::Error::partly_saved("parent"), 1),
             (cal_core::Error::partly_saved(cal_core::STATUS_STEP), 0),
             (
-                cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                cal_core::Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                ),
                 0,
             ),
         ] {

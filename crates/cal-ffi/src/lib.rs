@@ -807,7 +807,10 @@ mod tests {
         use cal_core::Error;
         for (err, message) in [
             (
-                Error::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                ),
                 "partly-saved: event",
             ),
             (

@@ -115,12 +115,16 @@ pub(crate) fn decode_payload<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Re
 }
 
 /// The core error a calendar, tasks or contacts plugin failed with: the
-/// variant of its kind with its text, an OS refusal as the refusal it crossed
-/// as. A storage failure, which only a sync backend should have, says it came
-/// from the plugin's IO.
+/// variant of its kind with its text, or the facts it carries
+/// (`cal_core::Error::from`). A storage failure, which only a sync backend
+/// should have, is an internal error that says it came from the plugin's IO.
 pub(crate) fn cal_error(err: WriteError) -> cal_core::Error {
     match err.class {
-        ErrorClass::Io => cal_core::Error::Internal(format!("plugin IO: {}", err.detail)),
+        ErrorClass::Io => cal_core::Error::from(WriteError {
+            class: ErrorClass::Internal,
+            detail: format!("plugin IO: {}", err.detail),
+            ..err
+        }),
         _ => cal_core::Error::from(err),
     }
 }

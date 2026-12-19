@@ -850,7 +850,7 @@ fn to_core_error(err: GoogleError) -> CoreError {
             retry_after,
         } => {
             tracing::debug!(detail = detail.word(), ?retry_after, "google is busy");
-            CoreError::provider_busy_waiting(detail, retry_after)
+            CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Family, retry_after)
         }
         // A used-up limit: no sign-in helps (decision 275).
         UsageLimit { reason } => CoreError::Protocol(format!("google usage limit: {reason}")),
@@ -990,9 +990,13 @@ mod delta_tests {
             .await;
         let adapter = adapter_for(&server);
         let err = adapter.update_event(truncated_master()).await.unwrap_err();
-        assert!(
-            matches!(&err, CoreError::Forbidden(m) if m == "provider-busy: http-429 wait=600"),
-            "{err:?}"
+        assert_eq!(
+            (err.code(), err.message()),
+            ("forbidden", "provider-busy: http-429 wait=600")
+        );
+        assert_eq!(
+            err.busy().map(|busy| busy.reach),
+            Some(cal_core::BusyReach::Family)
         );
         assert_eq!(
             err.provider_wait(),
@@ -1033,9 +1037,13 @@ mod delta_tests {
                 .update_event(truncated_master())
                 .await
                 .unwrap_err();
-            assert!(
-                matches!(&err, CoreError::Forbidden(m) if m == &format!("provider-busy: {word} wait=30")),
-                "{reason} {err:?}"
+            assert_eq!(
+                (err.code(), err.message()),
+                (
+                    "forbidden",
+                    format!("provider-busy: {word} wait=30").as_str()
+                ),
+                "{reason}"
             );
         }
     }
@@ -1077,8 +1085,9 @@ mod delta_tests {
             let adapter = adapter_for(&server);
             let err = adapter.update_event(truncated_master()).await.unwrap_err();
             assert!(err.is_provider_busy(), "{status} {err:?}");
-            assert!(
-                matches!(&err, CoreError::Forbidden(m) if m == &format!("provider-busy: {word}"))
+            assert_eq!(
+                (err.code(), err.message()),
+                ("forbidden", format!("provider-busy: {word}").as_str())
             );
             let err = adapter.get_events("primary", range()).await.unwrap_err();
             assert!(err.is_provider_busy(), "{status} read {err:?}");
@@ -1272,10 +1281,8 @@ mod delta_tests {
                 .create_event("cal", weekly_from_2030(vec![]))
                 .await
                 .unwrap_err();
-            match &err {
-                CoreError::Forbidden(m) => assert!(m.starts_with(token), "{status} {m}"),
-                other => panic!("{status}: {other:?}"),
-            }
+            assert_eq!(err.code(), "forbidden", "{status}: {err:?}");
+            assert!(err.message().starts_with(token), "{status} {err:?}");
         }
     }
 

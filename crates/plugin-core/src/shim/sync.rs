@@ -135,7 +135,7 @@ impl FfiSyncAdapter {
 /// The sync error a plugin failed with, by its kind: folded where the sync
 /// error has no variant of its own, the words in front saying what it was.
 fn sync_error(err: WriteError) -> SyncError {
-    let WriteError { class, detail } = err;
+    let WriteError { class, detail, .. } = err;
     match class {
         ErrorClass::Unsupported => SyncError::Protocol(format!("plugin missing method: {detail}")),
         ErrorClass::InvalidInput => SyncError::Protocol(format!("plugin rejected args: {detail}")),

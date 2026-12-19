@@ -3125,7 +3125,10 @@ fn a_withheld_os_grant_is_one_fact_per_family_and_never_a_login_problem() {
 }
 
 fn busy() -> cal_core::Error {
-    cal_core::Error::provider_busy(cal_core::BusyDetail::RateLimit)
+    cal_core::Error::provider_busy(
+        cal_core::BusyDetail::RateLimit,
+        cal_core::BusyReach::Account,
+    )
 }
 
 /// How many failures the row of `scope`/`container` has counted.
@@ -3527,6 +3530,7 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
     let busy = |secs| {
         cal_core::Error::provider_busy_waiting(
             cal_core::BusyDetail::ServerBusy,
+            cal_core::BusyReach::Account,
             Some(std::time::Duration::from_secs(secs)),
         )
     };
@@ -3545,6 +3549,7 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
     assert!(!mark(&busy(25)));
     assert!(!mark(&cal_core::Error::provider_busy_waiting(
         cal_core::BusyDetail::ServerBusy,
+        cal_core::BusyReach::Account,
         None
     )));
     assert!(mark(&busy_otherwise()));
@@ -3554,6 +3559,7 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
 fn busy_otherwise() -> cal_core::Error {
     cal_core::Error::provider_busy_waiting(
         cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
         Some(std::time::Duration::from_secs(30)),
     )
 }

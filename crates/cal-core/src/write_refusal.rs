@@ -132,17 +132,24 @@ pub enum WriteRefusal {
 /// What a provider answered when it turned a request away for throttling, as
 /// the detail of [`WriteRefusal::ProviderBusy`]: a closed set of neutral
 /// words, so that none of them, on any host, reads as a sign-in failure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Named on the wire ([`crate::Busy`]) by the word its text shows
+/// ([`Self::word`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BusyDetail {
     /// HTTP 429, too many requests.
+    #[serde(rename = "http-429")]
     TooManyRequests,
     /// HTTP 503 with a wait to keep: a provider that throttles that way.
+    #[serde(rename = "http-503")]
     Unavailable,
     /// The provider's own answer that a rate limit was reached.
+    #[serde(rename = "rate-limit")]
     RateLimit,
     /// The provider's own answer that this user's rate limit was reached.
+    #[serde(rename = "user-rate-limit")]
     UserRateLimit,
     /// The provider's own answer that its server is busy.
+    #[serde(rename = "server-busy")]
     ServerBusy,
 }
 
@@ -216,6 +223,24 @@ impl SeriesRewrite {
 }
 
 impl WriteRefusal {
+    /// Every refusal, in the order a text is read for its token.
+    pub const ALL: [Self; 14] = [
+        Self::ReplyOnlyInvitation,
+        Self::ServerRefused,
+        Self::IdentityUnknown,
+        Self::OccurrenceNotWritable,
+        Self::UnsafeToWrite,
+        Self::AccessNotGranted,
+        Self::DayZoneUnreadable,
+        Self::CopyUnreadable,
+        Self::ExceptionsWouldBeLost,
+        Self::DeletionsNotKept,
+        Self::ProviderBusy,
+        Self::UidTaken,
+        Self::SeriesZoneNotStorable,
+        Self::SectionFull,
+    ];
+
     /// The token that starts the message.
     pub const fn token(self) -> &'static str {
         match self {
@@ -361,6 +386,21 @@ mod tests {
             .filter(|&status| WriteRefusal::refused_status(status))
             .collect();
         assert_eq!(refused, [400, 413, 415, 422, 429, 507]);
+    }
+
+    /// The name a busy word goes under on the wire is the word its text
+    /// shows, so a log and an error object say the same.
+    #[test]
+    fn a_busy_word_is_named_on_the_wire_as_its_text_shows_it() {
+        for detail in BusyDetail::ALL {
+            assert_eq!(
+                serde_json::to_value(detail).unwrap(),
+                serde_json::json!(detail.word())
+            );
+            let back: BusyDetail =
+                serde_json::from_value(serde_json::json!(detail.word())).unwrap();
+            assert_eq!(back, detail);
+        }
     }
 
     #[test]

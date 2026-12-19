@@ -121,7 +121,7 @@ impl FfiVcAdapter {
 /// the closest `VcError` variant, the words in front of some saying what the
 /// host made of it.
 fn vc_error(err: WriteError) -> VcError {
-    let WriteError { class, detail } = err;
+    let WriteError { class, detail, .. } = err;
     match class {
         ErrorClass::Unsupported => VcError::Unsupported(format!("plugin missing method: {detail}")),
         ErrorClass::InvalidInput => {

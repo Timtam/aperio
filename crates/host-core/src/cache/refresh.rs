@@ -1566,6 +1566,7 @@ mod tests {
             self.events_asked.fetch_add(1, Ordering::SeqCst);
             Err(cal_core::Error::provider_busy(
                 cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
             ))
         }
         async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
@@ -1630,6 +1631,7 @@ mod tests {
                 .unwrap();
             Err(cal_core::Error::provider_busy(
                 cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
             ))
         }
         async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<cal_core::Task>> {

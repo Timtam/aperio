@@ -887,7 +887,10 @@ mod tests {
     }
 
     fn busy() -> cal_core::Error {
-        cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests)
+        cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        )
     }
 
     /// How many times a read of cal-1 refreshed for `why`. The refresh runs

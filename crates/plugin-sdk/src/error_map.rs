@@ -120,8 +120,9 @@ mod tests {
     }
 
     /// Every core error crosses as its object under the status of its kind,
-    /// its text byte for byte, an OS refusal as forbidden with its token in
-    /// front; busy and partly saved keep their tokens.
+    /// and reads on the host as the same text byte for byte: an OS refusal
+    /// and a busy provider as forbidden with their facts, a save partly made
+    /// with its token.
     #[test]
     fn every_core_error_crosses_with_its_status_and_text() {
         for (err, status, class, message) in [
@@ -186,7 +187,10 @@ mod tests {
                 "access-not-granted: calendar",
             ),
             (
-                CalError::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                CalError::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                ),
                 PLUGIN_CALL_ERR_FORBIDDEN,
                 ErrorClass::Forbidden,
                 "provider-busy: http-429",
@@ -210,11 +214,11 @@ mod tests {
                 "created-may-stand: create-answer-lost",
             ),
         ] {
-            assert_eq!(
-                read(cal_error_to_response(err)),
-                (status, WriteError::new(class, message)),
-                "{message}"
-            );
+            let facts = err.has_facts();
+            let (read_status, object) = read(cal_error_to_response(err));
+            assert_eq!((read_status, object.class), (status, class), "{message}");
+            assert_eq!(object.has_facts(), facts, "{message}");
+            assert_eq!(CalError::from(object).shell_text(), message);
         }
     }
 
@@ -222,7 +226,10 @@ mod tests {
     /// named by its phase. Either way a refused sign-in.
     #[test]
     fn auth_error_keeps_a_token_first() {
-        let busy = CalError::provider_busy(cal_core::BusyDetail::RateLimit);
+        let busy = CalError::provider_busy(
+            cal_core::BusyDetail::RateLimit,
+            cal_core::BusyReach::Account,
+        );
         let said = auth_error("Google exchange", &busy);
         assert!(matches!(&said, CalError::Authentication(m) if m == "provider-busy: rate-limit"));
         let refused = CalError::Authentication("invalid_grant".into());
