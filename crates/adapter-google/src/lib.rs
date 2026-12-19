@@ -745,19 +745,27 @@ fn to_write_error(err: GoogleError) -> CoreError {
         // with Google's reason (decision 275).
         GoogleError::UsageLimit { reason } => {
             tracing::warn!(%reason, "Google refused the write: a usage limit is used up");
-            CoreError::Forbidden(cal_core::WriteRefusal::ServerRefused.message(&reason))
+            server_refused(reason)
         }
         GoogleError::Http { status, message } if cal_core::WriteRefusal::refused_status(status) => {
             tracing::warn!(status, %message, "Google refused the update");
-            CoreError::Forbidden(cal_core::WriteRefusal::ServerRefused.message(
-                &match server_reason(&message) {
-                    Some(reason) => format!("HTTP {status}: {reason}"),
-                    None => format!("HTTP {status}"),
-                },
-            ))
+            server_refused(match server_reason(&message) {
+                Some(reason) => format!("HTTP {status}: {reason}"),
+                None => format!("HTTP {status}"),
+            })
         }
         other => to_core_error(other),
     }
+}
+
+/// The server turned a write down whole, for `detail`: a status and its
+/// reason, or a used-up limit.
+fn server_refused(detail: String) -> CoreError {
+    CoreError::refused(
+        cal_core::ErrorClass::Forbidden,
+        cal_core::WriteRefusal::ServerRefused,
+        detail,
+    )
 }
 
 /// What a walk over the calendars or lists says when an answer for the whole
@@ -837,20 +845,30 @@ fn to_core_error(err: GoogleError) -> CoreError {
         Network(m) | Unreached(m) => CoreError::Network(m),
         NotKept {
             undone: true,
-            detail,
-        } => CoreError::Forbidden(cal_core::WriteRefusal::DeletionsNotKept.message(&detail)),
+            why,
+            invited,
+            wait,
+        } => CoreError::deletions_not_kept(&why, invited, wait),
         NotKept {
             undone: false,
-            detail,
-        } => CoreError::Network(cal_core::WriteLeftover::CreatedMayStand.message(&detail)),
+            why,
+            invited,
+            wait,
+        } => CoreError::created_may_stand(&why, invited, wait),
         // Throttling: nothing was done, try later (decision 270), and not
         // before the wait Google named (DESIGN-write-operations.md §9.4.5a).
         Busy {
             detail,
             retry_after,
+            reach,
         } => {
-            tracing::debug!(detail = detail.word(), ?retry_after, "google is busy");
-            CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Family, retry_after)
+            tracing::debug!(
+                detail = detail.word(),
+                ?retry_after,
+                ?reach,
+                "google is busy"
+            );
+            CoreError::provider_busy_waiting(detail, reach, retry_after)
         }
         // A used-up limit: no sign-in helps (decision 275).
         UsageLimit { reason } => CoreError::Protocol(format!("google usage limit: {reason}")),
@@ -867,6 +885,11 @@ fn to_core_error(err: GoogleError) -> CoreError {
             _ => CoreError::Protocol(format!("Google HTTP {status}: {message}")),
         },
         Protocol(m) => CoreError::Protocol(m),
+        Refused {
+            class,
+            refusal,
+            detail,
+        } => CoreError::refused(class, refusal, detail),
         AuthDenied(m) => CoreError::Authentication(format!("denied: {m}")),
         AuthTimeout => CoreError::Authentication("consent screen timed out".into()),
         Csrf => CoreError::Protocol("CSRF state mismatch on OAuth callback".into()),
@@ -953,12 +976,14 @@ mod delta_tests {
                 .await
                 .unwrap_err();
             // The server's own reason travels with the status.
-            match err {
-                CoreError::Forbidden(msg) => {
-                    assert_eq!(msg, format!("server-refused: HTTP {status}: no"))
-                }
-                other => panic!("{status}: {other:?}"),
-            }
+            assert_eq!(
+                (err.code(), err.message()),
+                (
+                    "forbidden",
+                    format!("server-refused: HTTP {status}: no").as_str()
+                )
+            );
+            assert_eq!(err.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
         }
     }
 
@@ -1114,10 +1139,15 @@ mod delta_tests {
             .create_async()
             .await;
         let adapter = adapter_for(&server);
-        match adapter.update_event(truncated_master()).await.unwrap_err() {
-            CoreError::Forbidden(m) => assert_eq!(m, "server-refused: quotaExceeded"),
-            other => panic!("{other:?}"),
-        }
+        let refused = adapter.update_event(truncated_master()).await.unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.message()),
+            ("forbidden", "server-refused: quotaExceeded")
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
         match adapter.get_events("primary", range()).await.unwrap_err() {
             CoreError::Protocol(m) => assert_eq!(m, "google usage limit: dailyLimitExceeded"),
             other => panic!("{other:?}"),
@@ -1255,14 +1285,18 @@ mod delta_tests {
             .with_body(r#"{"error":{"code":403,"errors":[{"reason":"quotaExceeded"}]}}"#)
             .create_async()
             .await;
-        match adapter_for(&server)
+        let refused = adapter_for(&server)
             .rename_calendar("work", "Arbeit")
             .await
-            .unwrap_err()
-        {
-            CoreError::Forbidden(m) => assert_eq!(m, "server-refused: quotaExceeded"),
-            other => panic!("{other:?}"),
-        }
+            .unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.message()),
+            ("forbidden", "server-refused: quotaExceeded")
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
     }
 
     /// A create Google turns down whole is a refusal like an update's
@@ -1311,24 +1345,33 @@ mod delta_tests {
             .await;
         let adapter = adapter_for(&server);
         let task = adapter.get_tasks("L").await.unwrap().remove(0);
-        match adapter.update_task(task).await.unwrap_err() {
-            CoreError::Forbidden(m) => assert_eq!(m, "server-refused: HTTP 400: bad due"),
-            other => panic!("{other:?}"),
-        }
+        let refused = adapter.update_task(task).await.unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.message()),
+            ("forbidden", "server-refused: HTTP 400: bad due")
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
         let new: NewContact = serde_json::from_value(serde_json::json!({
             "display_name": "Max",
             "emails": [],
             "phone_numbers": [],
         }))
         .unwrap();
-        match adapter
+        let refused = adapter
             .create_contact(contacts::GOOGLE_CONTACT_LIST_ID, new)
             .await
-            .unwrap_err()
-        {
-            CoreError::Forbidden(m) => assert_eq!(m, "server-refused: HTTP 400: bad name"),
-            other => panic!("{other:?}"),
-        }
+            .unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.message()),
+            ("forbidden", "server-refused: HTTP 400: bad name")
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
         let _people = server
             .mock("GET", Matcher::Regex(r"^/people/me/connections\?".into()))
             .with_status(200)
@@ -1364,10 +1407,15 @@ mod delta_tests {
             .await
             .unwrap()
             .remove(0);
-        match adapter.update_contact(contact).await.unwrap_err() {
-            CoreError::Forbidden(m) => assert_eq!(m, "server-refused: HTTP 400: bad date"),
-            other => panic!("{other:?}"),
-        }
+        let refused = adapter.update_contact(contact).await.unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.message()),
+            ("forbidden", "server-refused: HTTP 400: bad date")
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
     }
 
     /// A delete whose answer was lost on one calendar stays unsure, whatever
@@ -1490,14 +1538,18 @@ mod delta_tests {
             .expect(0)
             .create_async()
             .await;
-        match adapter_for(&server)
+        let refused = adapter_for(&server)
             .delete_event("ev1", false)
             .await
-            .unwrap_err()
-        {
-            CoreError::Forbidden(m) => assert_eq!(m, "server-refused: dailyLimitExceeded"),
-            other => panic!("{other:?}"),
-        }
+            .unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.message()),
+            ("forbidden", "server-refused: dailyLimitExceeded")
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
         home.assert_async().await;
         // The listing itself turned down: nothing was written.
         let mut server = Server::new_async().await;
@@ -1507,14 +1559,18 @@ mod delta_tests {
             .with_body(r#"{"error":{"code":403,"errors":[{"reason":"quotaExceeded"}]}}"#)
             .create_async()
             .await;
-        match adapter_for(&server)
+        let refused = adapter_for(&server)
             .delete_event("ev1", false)
             .await
-            .unwrap_err()
-        {
-            CoreError::Forbidden(m) => assert_eq!(m, "server-refused: quotaExceeded"),
-            other => panic!("{other:?}"),
-        }
+            .unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.message()),
+            ("forbidden", "server-refused: quotaExceeded")
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
     }
 
     /// A task delete whose list lost its answer stays unsure; one no list
@@ -1561,6 +1617,7 @@ mod delta_tests {
         let busy = GoogleError::Busy {
             detail: cal_core::BusyDetail::TooManyRequests,
             retry_after: None,
+            reach: cal_core::BusyReach::Family,
         };
         match to_write_error(in_part("members", busy)) {
             CoreError::Network(m) => assert_eq!(
@@ -1704,35 +1761,61 @@ mod delta_tests {
     #[test]
     fn a_series_not_kept_is_a_refusal_or_a_leftover() {
         // Deleted again: nothing stands, a refusal the shells read as such.
-        match to_core_error(GoogleError::NotKept {
+        let core = to_core_error(GoogleError::NotKept {
             undone: true,
-            detail: "invited time".into(),
-        }) {
-            CoreError::Forbidden(msg) => assert_eq!(
-                cal_core::WriteRefusal::parse(&msg),
-                Some((cal_core::WriteRefusal::DeletionsNotKept, "invited time"))
-            ),
-            other => panic!("expected a refusal, got {other:?}"),
-        }
-        // Not deleted again: it may stand, never a refusal.
-        match to_core_error(GoogleError::NotKept {
+            why: "time".into(),
+            invited: true,
+            wait: None,
+        });
+        assert_eq!(
+            (core.code(), core.message()),
+            ("forbidden", "deletions-not-kept: invited time")
+        );
+        assert_eq!(
+            core.refusal(),
+            Some(cal_core::WriteRefusal::DeletionsNotKept)
+        );
+        assert!(core.never_landed());
+        // Not deleted again: it may stand, never a refusal, with the wait
+        // Google named in whole seconds.
+        let core = to_core_error(GoogleError::NotKept {
             undone: false,
-            detail: "create-answer-lost".into(),
-        }) {
-            CoreError::Network(msg) => assert_eq!(
-                cal_core::WriteLeftover::parse(&msg),
-                Some((
-                    cal_core::WriteLeftover::CreatedMayStand,
-                    "create-answer-lost"
-                ))
-            ),
-            other => panic!("expected a leftover, got {other:?}"),
-        }
+            why: "create-answer-lost".into(),
+            invited: false,
+            wait: Some(std::time::Duration::from_millis(4_200)),
+        });
+        assert_eq!(
+            (core.code(), core.message()),
+            ("network", "created-may-stand: create-answer-lost wait=5")
+        );
+        assert_eq!(core.refusal(), None, "{core:?}");
+        assert_eq!(
+            core.facts().and_then(|facts| facts.leftover),
+            Some(cal_core::WriteLeftover::CreatedMayStand)
+        );
+        assert!(!core.never_landed());
         // A request that never left is a plain network error.
         assert!(matches!(
             to_core_error(GoogleError::Unreached("refused".into())),
             CoreError::Network(_)
         ));
+    }
+
+    /// A kept UID the calendar holds reaches the core as its facts, in the
+    /// words it always had: a conflict, never landed.
+    #[test]
+    fn a_uid_the_calendar_holds_reaches_the_core_as_its_facts() {
+        let core = to_create_error(GoogleError::Refused {
+            class: cal_core::ErrorClass::Conflict,
+            refusal: cal_core::WriteRefusal::UidTaken,
+            detail: "jf-1@example.net".into(),
+        });
+        assert_eq!(
+            (core.code(), core.message()),
+            ("conflict", "uid-taken: jf-1@example.net")
+        );
+        assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::UidTaken));
+        assert!(core.never_landed());
     }
 
     #[test]

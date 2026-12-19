@@ -1146,10 +1146,15 @@ mod tests {
             let busy = adapter_google::GoogleError::Busy {
                 detail: plugin_sdk::cal_core::BusyDetail::TooManyRequests,
                 retry_after,
+                reach: plugin_sdk::cal_core::BusyReach::Account,
             };
             let err = super::auth_failure("Google exchange", busy);
             assert!(err.is_provider_busy(), "{err:?}");
             assert_eq!(err.message(), said);
+            assert_eq!(
+                err.busy().map(|busy| busy.reach),
+                Some(plugin_sdk::cal_core::BusyReach::Account)
+            );
         }
         let other = adapter_google::GoogleError::Http {
             status: 400,

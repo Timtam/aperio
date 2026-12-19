@@ -151,7 +151,12 @@ impl ApiState {
         }
         let retry_after = retry_after_of(response.headers());
         let text = response.text().await.unwrap_or_default();
-        if let Some(turned_away) = throttled(status.as_u16(), retry_after, &text) {
+        if let Some(turned_away) = throttled(
+            status.as_u16(),
+            retry_after,
+            &text,
+            cal_core::BusyReach::Family,
+        ) {
             warn!(method = "DELETE", path, %turned_away, "google turned the request away");
             return Err(turned_away);
         }
@@ -340,17 +345,21 @@ const USAGE_LIMIT_REASONS: &[&str] = &[
 /// Whether Google turned a request away because it is busy (decision 270) or
 /// a usage limit is used up (275), read from the status and the whole answer:
 /// the error keeps only the start of a long one. `None` for any other answer,
-/// which keeps its [`GoogleError::Http`].
+/// which keeps its [`GoogleError::Http`]. `reach` is how far a busy answer
+/// goes: the API's throttle reaches every Google account of the device, the
+/// token endpoint's this account (G7).
 pub(crate) fn throttled(
     status: u16,
     retry_after: Option<std::time::Duration>,
     body: &str,
+    reach: cal_core::BusyReach,
 ) -> Option<GoogleError> {
     use cal_core::{BusyDetail, WriteRefusal};
     if WriteRefusal::turned_down_by_status(status) == Some(WriteRefusal::ProviderBusy) {
         return Some(GoogleError::Busy {
             detail: BusyDetail::TooManyRequests,
             retry_after,
+            reach,
         });
     }
     if status != 403 {
@@ -368,6 +377,7 @@ pub(crate) fn throttled(
     Some(GoogleError::Busy {
         detail,
         retry_after,
+        reach,
     })
 }
 
@@ -434,7 +444,12 @@ pub(crate) async fn decode_json<T: DeserializeOwned>(
     let path = response.url().path().to_string();
     let text = response.text().await.unwrap_or_default();
     if !status.is_success() {
-        if let Some(turned_away) = throttled(status.as_u16(), retry_after, &text) {
+        if let Some(turned_away) = throttled(
+            status.as_u16(),
+            retry_after,
+            &text,
+            cal_core::BusyReach::Family,
+        ) {
             warn!(%turned_away, "google turned the request away");
             return Err(turned_away);
         }
@@ -582,7 +597,12 @@ pub(crate) async fn delete_absolute(state: &ApiState, url: &str) -> GoogleResult
     }
     let retry_after = retry_after_of(response.headers());
     let text = response.text().await.unwrap_or_default();
-    if let Some(turned_away) = throttled(status.as_u16(), retry_after, &text) {
+    if let Some(turned_away) = throttled(
+        status.as_u16(),
+        retry_after,
+        &text,
+        cal_core::BusyReach::Family,
+    ) {
         warn!(method = "DELETE", url, %turned_away, "google turned the request away");
         return Err(turned_away);
     }
@@ -611,9 +631,12 @@ pub(crate) async fn get_absolute_bytes(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
     if !status.is_success() {
-        if let Some(turned_away) =
-            throttled(status.as_u16(), retry_after_of(response.headers()), "")
-        {
+        if let Some(turned_away) = throttled(
+            status.as_u16(),
+            retry_after_of(response.headers()),
+            "",
+            cal_core::BusyReach::Family,
+        ) {
             warn!(%turned_away, "google turned the photo fetch away");
             return Err(turned_away);
         }
@@ -903,9 +926,10 @@ async fn import_invitation(
                 ))
                 .await?;
             if !held.items.is_empty() {
-                return Err(GoogleError::Http {
-                    status: 409,
-                    message: cal_core::WriteRefusal::UidTaken.message(uid),
+                return Err(GoogleError::Refused {
+                    class: cal_core::ErrorClass::Conflict,
+                    refusal: cal_core::WriteRefusal::UidTaken,
+                    detail: uid.to_string(),
                 });
             }
             uid.to_string()
@@ -1770,7 +1794,10 @@ mod tests {
 
     #[test]
     fn throttling_is_read_from_the_status_and_the_whole_answer() {
-        use cal_core::BusyDetail;
+        use cal_core::{BusyDetail, BusyReach};
+        let throttled = |status: u16, wait: Option<std::time::Duration>, body: &str| {
+            super::throttled(status, wait, body, BusyReach::Family)
+        };
         let envelope = |reason: &str| {
             // Google's own message ahead of the reason, longer than an error keeps.
             let long = "x".repeat(400);
@@ -1801,7 +1828,7 @@ mod tests {
         assert!(!shown.contains("wait"), "{shown}");
         assert!(matches!(
             throttled(429, wait, ""),
-            Some(GoogleError::Busy { detail: BusyDetail::TooManyRequests, retry_after }) if retry_after == wait
+            Some(GoogleError::Busy { detail: BusyDetail::TooManyRequests, retry_after, reach: BusyReach::Family }) if retry_after == wait
         ));
         assert!(matches!(
             throttled(403, None, &envelope("rateLimitExceeded")),
@@ -1854,12 +1881,15 @@ mod tests {
             .await
             .unwrap_err();
         // Busy, not a request that may have run, naming the token endpoint's
-        // wait.
+        // wait; its throttle reaches this account alone (G7).
         assert!(
             matches!(
                 err,
-                GoogleError::Busy { retry_after: Some(wait), .. }
-                    if wait == std::time::Duration::from_secs(30)
+                GoogleError::Busy {
+                    retry_after: Some(wait),
+                    reach: cal_core::BusyReach::Account,
+                    ..
+                } if wait == std::time::Duration::from_secs(30)
             ),
             "{err:?}"
         );
@@ -2519,13 +2549,11 @@ mod tests {
         held.assert_async().await;
         import.assert_async().await;
         match err {
-            GoogleError::Http {
-                status: 409,
-                message,
-            } => assert_eq!(
-                cal_core::WriteRefusal::parse(&message).map(|(r, _)| r),
-                Some(cal_core::WriteRefusal::UidTaken)
-            ),
+            GoogleError::Refused {
+                class: cal_core::ErrorClass::Conflict,
+                refusal: cal_core::WriteRefusal::UidTaken,
+                detail,
+            } => assert_eq!(detail, "jf-1@example.net"),
             other => panic!("expected the uid-taken refusal, got {other:?}"),
         }
     }
