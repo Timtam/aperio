@@ -175,8 +175,10 @@ impl std::fmt::Debug for AdapterVtable {
 /// Today both ends are 6. Everything older stays out, and no length would
 /// let it in: revisions 1 and 2 predate [`AdapterVtable`], revision 3 wrote
 /// no `struct_size`, revision 4 still carried the slots revision 5
-/// removed — a removed slot moves every slot after it — and revision 5
-/// answers a failure with bare text where a 6 sends an error object.
+/// removed — a removed slot moves every slot after it — and revision 5 has
+/// this layout but answers a moved event's failed read back as a
+/// `code: text` string, which fails the whole answer of a move that landed
+/// where a 6 sends an error object.
 ///
 /// # Appending a slot
 ///
@@ -522,9 +524,9 @@ mod tests {
         // `plugin_type` tag this host no longer reads. Revision 3 wrote no
         // `struct_size`, and revision 4 still carried the slots revision 5
         // removed, so every slot after them sits one to three places further
-        // on. Revision 5 has this layout, but answers a failure with bare
-        // text, which this host would read as the message of whatever kind
-        // its status names.
+        // on. Revision 5 has this layout, but answers a moved event's failed
+        // read back as a `code: text` string, which would fail the whole
+        // answer of a move that landed.
         assert!(!vtable_layout_ok(0));
         assert!(!vtable_layout_ok(1));
         assert!(!vtable_layout_ok(2));

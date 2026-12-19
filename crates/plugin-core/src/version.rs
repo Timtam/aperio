@@ -287,8 +287,9 @@ mod tests {
         // Literals, not `ABI_VERSION_MIN - 1`: revision 4 still carried the
         // slots revision 5 removed, so reading one as a 5 calls the wrong
         // method through every slot after the first removed one; revision 5
-        // answers a failure with bare text, which a 6 would read as the
-        // message of whatever kind its status names.
+        // answers a moved event's failed read back as a `code: text` string,
+        // which would fail the whole answer of a move that landed (its
+        // failures alone a 6 would still read, as the text of their status).
         for older in [1, 2, 3, 4, 5] {
             assert!(
                 check_abi_version(older).is_err(),

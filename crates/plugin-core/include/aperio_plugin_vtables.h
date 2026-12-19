@@ -53,7 +53,8 @@
  * reordering or resizing a slot still needs a new revision, and the host
  * stops loading the older ones: revision 5 removed slots, so it reads
  * neither 3 nor 4. Changing what a payload means needs one too: revision 6
- * answers a failure with an error object, and reads no 5.
+ * answers a failure with an error object and names a moved event's failed
+ * read back as one, where a 5 sent a `code: text` string; a 6 reads no 5.
  *
  * Keep this file in sync with `crates/plugin-core/src/vtables/*.rs`
  * whenever a slot is added.

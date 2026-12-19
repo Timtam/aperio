@@ -122,7 +122,8 @@ failure the same way. In Rust the SDK writes the object for you:
 
 One success carries the object too: when `move_event` moved an event but
 could not read it back at its new place, its answer's `read_error` is the
-object of that read's failure.
+object of that read's failure. There a class the host does not know reads as
+`internal`, with its `detail`, and the move stands.
 
 ## Memory ownership
 
@@ -226,8 +227,8 @@ The rules:
   existing field, without a new ABI revision: the host reads slots by
   position, so a revision that moves one stops loading the plugins built before
   it. ABI 5 removed slots, which is why ABI 4 plugins no longer load; ABI 6
-  changed what a failure's payload is, which is why ABI 5 plugins no longer
-  load. New
+  made `move_event`'s `read_error` an error object, where a 5 sends a string,
+  which is why ABI 5 plugins no longer load. New
   methods are **appended** to the end, so existing offsets stay stable.
 - **Appending a slot to an existing vtable needs no ABI bump** (as of ABI 4).
   The host copies `struct_size` bytes of your vtable into a zeroed one of its

@@ -40,7 +40,6 @@
 use std::os::raw::c_int;
 
 use cal_core::{ErrorClass, WriteError};
-use serde::Deserialize;
 use tracing::warn;
 
 /// Status codes returned in the `status` field of
@@ -54,8 +53,9 @@ use tracing::warn;
 /// requires the header bump.
 pub const PLUGIN_CALL_OK: c_int = 0;
 /// Method isn't implemented on this adapter (cal_core's
-/// `Error::Unsupported` / sync_core has no direct mapping; treat
-/// as `Internal` with the payload's message).
+/// `Error::Unsupported`, vc_core's `VcError::Unsupported`; sync_core
+/// has no such variant, so the sync shim reads it as
+/// `SyncError::Protocol("plugin missing method: …")`).
 pub const PLUGIN_CALL_ERR_UNSUPPORTED: c_int = 1;
 /// Argument JSON couldn't be decoded by the plugin — usually a
 /// programmer error in the host. Surfaces as
@@ -118,27 +118,20 @@ pub const fn class_of(status: c_int) -> Option<ErrorClass> {
     })
 }
 
-/// What a failed call's payload says, as its parts: the kind its error
-/// object names, if this host knows that kind, and the object's text. An
-/// object of a kind this host does not know (a later revision's) still
-/// gives its text, and the call's status then names the kind. A payload
-/// that holds no object, from a plugin that sent bare text, gives no kind
-/// and its bytes as the text. Says nothing in the log: an account that
-/// fails to open reads its error here too, under a status of its own.
+/// What a failed call's payload says, as its parts
+/// ([`WriteError::parts_of`]): the kind its error object names, if this
+/// host knows that kind, and the object's text. An object of a kind this
+/// host does not know (a later revision's) still gives its text, and the
+/// call's status then names the kind. A payload that holds no object, from
+/// a plugin that sent bare text, gives no kind and its bytes as the text.
+/// Says nothing in the log: an account that fails to open reads its error
+/// here too, under a lifecycle status that is no call status.
 pub fn failure_parts(payload: &[u8]) -> (Option<ErrorClass>, String) {
-    let object = match serde_json::from_slice::<serde_json::Value>(payload) {
-        Ok(serde_json::Value::Object(object)) if object.contains_key("class") => object,
-        _ => return (None, String::from_utf8_lossy(payload).into_owned()),
-    };
-    let class = object
-        .get("class")
-        .and_then(|class| ErrorClass::deserialize(class).ok());
-    let detail = object
-        .get("detail")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    (class, detail)
+    serde_json::from_slice::<serde_json::Value>(payload)
+        .ok()
+        .as_ref()
+        .and_then(WriteError::parts_of)
+        .unwrap_or_else(|| (None, String::from_utf8_lossy(payload).into_owned()))
 }
 
 /// A failed call's payload as [`failure_parts`] reads it, under the call's
@@ -440,56 +433,6 @@ mod tests {
             decode_error(PLUGIN_CALL_ERR_NETWORK, &[0xff, b'x']),
             WriteError::new(ErrorClass::Network, "\u{fffd}x")
         );
-    }
-
-    /// Everything `run` logged, as text.
-    fn logged(run: impl FnOnce()) -> String {
-        use std::io::Write;
-        use std::sync::{Arc, Mutex};
-
-        #[derive(Clone, Default)]
-        struct Sink(Arc<Mutex<Vec<u8>>>);
-        impl Write for Sink {
-            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(buf);
-                Ok(buf.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-
-        let sink = Sink::default();
-        let writer = sink.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .finish();
-        tracing::subscriber::with_default(subscriber, run);
-        let bytes = sink.0.lock().unwrap().clone();
-        String::from_utf8(bytes).unwrap()
-    }
-
-    /// A kind that disagrees with its status is said in the log, once; a
-    /// kind that agrees, bare text, an unknown kind and an account's open
-    /// error are not.
-    #[test]
-    fn a_kind_against_its_status_is_logged_and_nothing_else() {
-        let forbidden = br#"{"class":"forbidden","detail":"x"}"#;
-        let log = logged(|| {
-            decode_error(PLUGIN_CALL_ERR_INTERNAL, forbidden);
-        });
-        assert_eq!(log.matches("names another kind").count(), 1, "{log}");
-        assert!(log.contains("status=10"), "{log}");
-        assert!(log.contains("class=\"forbidden\""), "{log}");
-        let quiet = logged(|| {
-            decode_error(PLUGIN_CALL_ERR_FORBIDDEN, forbidden);
-            decode_error(PLUGIN_CALL_ERR_INTERNAL, b"bare text");
-            decode_error(PLUGIN_CALL_ERR_INTERNAL, br#"{"class":"unreached"}"#);
-            failure_parts(forbidden);
-        });
-        assert_eq!(quiet, "");
     }
 
     #[test]

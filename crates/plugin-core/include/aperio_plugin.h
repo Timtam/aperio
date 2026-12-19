@@ -12,7 +12,7 @@
  * - This header is versioned by `APERIO_PLUGIN_ABI_VERSION`. Aperio
  *   loads a plugin whose `abi_version` is in the range the host
  *   supports — currently just 6, the low end being the oldest
- *   revision whose layout matches its own. Anything ABOVE the
+ *   revision whose layout and payloads it still reads. Anything ABOVE the
  *   host's own is refused, because a host cannot know whether a
  *   revision it has never seen merely added something or changed
  *   what an existing field means. If your plugin needs a newer
@@ -248,7 +248,8 @@ typedef struct AperioPluginBytes {
  * failure; the user then sees the bare text.
  *
  * One success carries the object too: `move_event`'s answer names
- * the failure of reading the moved event back as its `read_error`.
+ * the failure of reading the moved event back as its `read_error`;
+ * there a class the host does not know reads as "internal".
  */
 typedef struct PluginCallResult {
     int32_t            status;

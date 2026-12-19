@@ -88,7 +88,9 @@ pub fn ok_empty_response() -> PluginCallResult {
 
 /// A failed call's response: the error object, under the status of its
 /// kind (`plugin_core::ffi::status_of`). The one place a plugin built on
-/// this SDK writes an error, so every failure crosses in the same shape.
+/// this SDK writes a failed call's answer, so every failure crosses in the
+/// same shape; a failed `open_instance` carries the same object
+/// (`crate::error_result`).
 pub fn write_error_response(err: &WriteError) -> PluginCallResult {
     bytes_to_response(plugin_core::ffi::status_of(err.class), error_bytes(err))
 }

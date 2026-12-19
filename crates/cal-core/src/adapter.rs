@@ -255,7 +255,9 @@ pub struct MovedEvent {
     pub event: Option<Event>,
     /// Why the read back failed, as an object ([`crate::Error::to_write_error`]):
     /// logged, and said in words through [`crate::Error::read_back_failed`].
-    #[serde(default)]
+    /// Read as every reader of a plugin's answer reads one
+    /// ([`crate::WriteError::parts_of`]): a later revision's kind is internal.
+    #[serde(default, deserialize_with = "crate::write_error::read_error")]
     pub read_error: Option<crate::WriteError>,
 }
 

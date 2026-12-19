@@ -4993,7 +4993,6 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "ts-rs",
  "vc-core",
  "zip",
@@ -5011,6 +5010,7 @@ dependencies = [
  "sync-core",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "vc-core",
 ]
 

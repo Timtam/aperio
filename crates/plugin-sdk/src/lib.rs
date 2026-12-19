@@ -97,9 +97,10 @@
 //!   expects, including the error object on failure.
 //! - [`response`] — build [`plugin_core::PluginCallResult`]s
 //!   (ok / error / empty payloads) the host can decode.
-//! - [`error_map`] — translate `cal_core::Error` /
-//!   `sync_core::SyncError` variants into the matching
-//!   `PLUGIN_CALL_ERR_*` status codes.
+//! - [`error_map`] — write a `cal_core::Error`,
+//!   `sync_core::SyncError` or `vc_core::VcError` as the error
+//!   object of its kind, under that kind's `PLUGIN_CALL_ERR_*`
+//!   status (plugin ABI 6).
 //! - [`args`] — decode the host's JSON-encoded args pointer pair
 //!   into a typed value.
 //! - [`interactive_auth`] / [`discover`] / [`probe_host_key`] —

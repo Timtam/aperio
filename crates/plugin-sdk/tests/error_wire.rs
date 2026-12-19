@@ -27,28 +27,38 @@ static CONTACTS_NEXT: Mutex<Option<cal_core::Error>> = Mutex::new(None);
 static VC_NEXT: Mutex<Option<VcError>> = Mutex::new(None);
 static SYNC_NEXT: Mutex<Option<SyncError>> = Mutex::new(None);
 
-fn take<T>(slot: &Mutex<Option<T>>) -> T {
-    slot.lock().unwrap().take().expect("an error was set")
+/// The error set for a slot, taken; `None` where none was set.
+fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
+    slot.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+/// What a slot asked with no error set answers: a failure that names it, so
+/// the test fails on its own assertion. A panic in a slot would cross an
+/// `extern "C"` function and abort every test.
+fn unset() -> PluginCallResult {
+    plugin_sdk::bytes_to_response(10, b"no error was set".to_vec())
 }
 
 unsafe extern "C" fn cal_fails(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
-    plugin_sdk::cal_error_to_response(take(&CAL_NEXT))
+    take(&CAL_NEXT).map_or_else(unset, plugin_sdk::cal_error_to_response)
 }
 
 unsafe extern "C" fn tasks_fails(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
-    plugin_sdk::cal_error_to_response(take(&TASKS_NEXT))
+    take(&TASKS_NEXT).map_or_else(unset, plugin_sdk::cal_error_to_response)
 }
 
 unsafe extern "C" fn contacts_fails(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
-    plugin_sdk::cal_error_to_response(take(&CONTACTS_NEXT))
+    take(&CONTACTS_NEXT).map_or_else(unset, plugin_sdk::cal_error_to_response)
 }
 
 unsafe extern "C" fn vc_fails(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
-    plugin_sdk::vc_error_to_response(take(&VC_NEXT))
+    take(&VC_NEXT).map_or_else(unset, plugin_sdk::vc_error_to_response)
 }
 
 unsafe extern "C" fn sync_fails(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
-    plugin_sdk::sync_error_to_response(take(&SYNC_NEXT))
+    take(&SYNC_NEXT).map_or_else(unset, plugin_sdk::sync_error_to_response)
 }
 
 static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
@@ -136,22 +146,30 @@ static PROBE_NEXT: Mutex<Option<String>> = Mutex::new(None);
 static IMPORT_NEXT: Mutex<Option<String>> = Mutex::new(None);
 
 unsafe extern "C" fn auth_fails(args: *const u8, len: usize) -> PluginCallResult {
-    let message = take(&AUTH_NEXT);
+    let Some(message) = take(&AUTH_NEXT) else {
+        return unset();
+    };
     plugin_sdk::interactive_auth_with(args, len, |_| async move { Err(message.into()) })
 }
 
 unsafe extern "C" fn discover_fails(args: *const u8, len: usize) -> PluginCallResult {
-    let message = take(&DISCOVER_NEXT);
+    let Some(message) = take(&DISCOVER_NEXT) else {
+        return unset();
+    };
     plugin_sdk::discover_with(args, len, |_| async move { Err(message) })
 }
 
 unsafe extern "C" fn probe_fails(args: *const u8, len: usize) -> PluginCallResult {
-    let message = take(&PROBE_NEXT);
+    let Some(message) = take(&PROBE_NEXT) else {
+        return unset();
+    };
     plugin_sdk::probe_host_key_with(args, len, |_| async move { Err(message) })
 }
 
 unsafe extern "C" fn import_fails(args: *const u8, len: usize) -> PluginCallResult {
-    let message = take(&IMPORT_NEXT);
+    let Some(message) = take(&IMPORT_NEXT) else {
+        return unset();
+    };
     plugin_sdk::import_file_with(args, len, |_| Err(message))
 }
 

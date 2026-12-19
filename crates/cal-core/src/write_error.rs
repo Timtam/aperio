@@ -62,7 +62,9 @@ impl ErrorClass {
 ///
 /// On the wire: `{"class": "not_found", "detail": "event gone"}`. `detail`
 /// may be left out when it is empty; members a reader does not know are
-/// ignored, so a later stage can add some without a new ABI.
+/// ignored, so a later stage can add some without a new ABI. What crosses
+/// from a plugin is read with [`Self::parts_of`], which a later revision's
+/// kind does not fail; the derived reader is strict.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WriteError {
     pub class: ErrorClass,
@@ -79,6 +81,48 @@ impl WriteError {
             detail: detail.into(),
         }
     }
+
+    /// An error object as every reader of a plugin's answer takes it, so a
+    /// later revision's words never fail what carries them: the kind it
+    /// names, if this reader knows that kind, and its text (`""` where the
+    /// text is missing or no string). `None` for anything that is no error
+    /// object: a value that is no JSON object, or one without a `class`.
+    /// What stands in for a kind it does not know is the caller's: a failed
+    /// call's status, or internal ([`read_error`]).
+    pub fn parts_of(value: &serde_json::Value) -> Option<(Option<ErrorClass>, String)> {
+        let object = value
+            .as_object()
+            .filter(|object| object.contains_key("class"))?;
+        let class = object
+            .get("class")
+            .and_then(|class| ErrorClass::deserialize(class).ok());
+        let detail = object
+            .get("detail")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        Some((class, detail))
+    }
+}
+
+/// [`crate::MovedEvent::read_error`] as [`WriteError::parts_of`] reads it:
+/// a kind this reader does not know is internal, so a later revision's kind
+/// never turns a move that landed into a failure. A value that is no error
+/// object fails the answer, as the `code: text` string from before plugin
+/// ABI 6 does.
+pub(crate) fn read_error<'de, D>(deserializer: D) -> Result<Option<WriteError>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let Some(value) = Option::<serde_json::Value>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    let (class, detail) = WriteError::parts_of(&value)
+        .ok_or_else(|| serde::de::Error::custom("read_error is no error object"))?;
+    Ok(Some(WriteError::new(
+        class.unwrap_or(ErrorClass::Internal),
+        detail,
+    )))
 }
 
 /// `code: detail`, or the code alone where there is no detail: how a log
@@ -163,6 +207,92 @@ mod tests {
         assert!(read(r#"{"class":"busy","detail":"no"}"#).is_err());
         assert!(read(r#"{"error":"invalid_grant"}"#).is_err());
         assert!(read("invalid_grant").is_err());
+    }
+
+    /// A reader of a plugin's answer takes what it can: a kind it does not
+    /// know is no kind, a text that is no string is empty, and only an object
+    /// with a `class` is an error object.
+    #[test]
+    fn a_plugin_s_object_is_read_for_what_it_can_say() {
+        let parts = |text: &str| WriteError::parts_of(&serde_json::from_str(text).unwrap());
+        assert_eq!(
+            parts(r#"{"class":"not_found","detail":"gone","later":1}"#),
+            Some((Some(ErrorClass::NotFound), "gone".into()))
+        );
+        assert_eq!(
+            parts(r#"{"class":"unreached","detail":"queued"}"#),
+            Some((None, "queued".into()))
+        );
+        for text in [
+            r#"{"class":"auth"}"#,
+            r#"{"class":"auth","detail":null}"#,
+            r#"{"class":"auth","detail":5}"#,
+        ] {
+            assert_eq!(
+                parts(text),
+                Some((Some(ErrorClass::Auth), String::new())),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            parts(r#"{"class":7,"detail":"x"}"#),
+            Some((None, "x".into()))
+        );
+        for text in [
+            r#"{"detail":"no kind"}"#,
+            r#"["auth","an array"]"#,
+            r#""auth: text""#,
+            "null",
+        ] {
+            assert_eq!(parts(text), None, "{text}");
+        }
+    }
+
+    /// A moved event's read error: an object of a kind this reader does not
+    /// know is internal with its text; no read error is none; a string from
+    /// before plugin ABI 6 fails the answer.
+    #[test]
+    fn a_read_error_takes_any_object_and_no_string() {
+        let moved = |read_error: &str| {
+            serde_json::from_str::<crate::MovedEvent>(&format!(
+                r#"{{"id":"e","calendar_id":"c"{read_error}}}"#
+            ))
+        };
+        assert_eq!(moved("").unwrap().read_error, None);
+        assert_eq!(moved(r#","read_error":null"#).unwrap().read_error, None);
+        assert_eq!(
+            moved(r#","read_error":{"class":"not_found","detail":"gone"}"#)
+                .unwrap()
+                .read_error,
+            Some(WriteError::new(ErrorClass::NotFound, "gone"))
+        );
+        assert_eq!(
+            moved(r#","read_error":{"class":"unreached","detail":"queued"}"#)
+                .unwrap()
+                .read_error,
+            Some(WriteError::new(ErrorClass::Internal, "queued"))
+        );
+        assert_eq!(
+            moved(r#","read_error":{"class":"auth","detail":null}"#)
+                .unwrap()
+                .read_error,
+            Some(WriteError::new(ErrorClass::Auth, ""))
+        );
+        assert!(moved(r#","read_error":"not_found: gone""#).is_err());
+        let event = crate::MovedEvent {
+            id: "e".into(),
+            calendar_id: "c".into(),
+            event: None,
+            read_error: Some(WriteError::new(
+                ErrorClass::Forbidden,
+                "provider-busy: http-429",
+            )),
+        };
+        let wire = serde_json::to_string(&event).unwrap();
+        assert_eq!(
+            serde_json::from_str::<crate::MovedEvent>(&wire).unwrap(),
+            event
+        );
     }
 
     #[test]

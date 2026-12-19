@@ -18,7 +18,7 @@ use plugin_sdk::plugin_core::{
     FfiContactsAdapter, FfiSyncAdapter, FfiTasksAdapter, FfiVcAdapter, InteractiveAuthError,
     LoadedInstance, OpenInstanceResult, PluginCallResult, PluginError, PluginManager,
     PluginManifest, ProbeHostKeyError, SyncVtable, TasksVtable, VcVtable, ABI_VERSION,
-    PLUGIN_ERR_INVALID_CONFIG,
+    PLUGIN_ERR_INIT,
 };
 use plugin_sdk::sync_core::{SyncAdapter, SyncError};
 use plugin_sdk::vc_core::{VcAdapter, VcError};
@@ -38,13 +38,22 @@ static DISCOVER_NEXT: Answer = Mutex::new(None);
 static PROBE_NEXT: Answer = Mutex::new(None);
 static IMPORT_NEXT: Answer = Mutex::new(None);
 
+/// The answer set for a slot, taken. A slot asked with none set answers a
+/// failure that names it, so the test fails on its own assertion: a panic
+/// here would cross an `extern "C"` function and abort every test.
 fn answer(slot: &Answer) -> PluginCallResult {
-    let (status, bytes) = slot.lock().unwrap().take().expect("an answer was set");
+    let next = slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    let (status, bytes) = next.unwrap_or_else(|| (10, b"no answer was set".to_vec()));
     plugin_sdk::bytes_to_response(status, bytes)
 }
 
 fn set(slot: &Answer, status: c_int, bytes: &[u8]) {
-    *slot.lock().unwrap() = Some((status, bytes.to_vec()));
+    *slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((status, bytes.to_vec()));
 }
 
 unsafe extern "C" fn cal_answers(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
@@ -130,20 +139,20 @@ mod global {
     }
 }
 
-/// A plugin whose every account fails to open, with an error object of a
-/// kind this host does not know.
+/// A plugin whose every account fails to open, under a lifecycle status
+/// whose number a call status of another kind has.
 mod refusing {
     use super::*;
 
     pub unsafe extern "C" fn open_fails(_config: *const c_char) -> OpenInstanceResult {
         let error = plugin_sdk::bytes_to_response(
-            PLUGIN_ERR_INVALID_CONFIG,
-            br#"{"class":"unreached","detail":"no such server"}"#.to_vec(),
+            PLUGIN_ERR_INIT,
+            br#"{"class":"internal","detail":"no such server"}"#.to_vec(),
         )
         .payload;
         OpenInstanceResult {
             instance: std::ptr::null_mut(),
-            status: PLUGIN_ERR_INVALID_CONFIG,
+            status: PLUGIN_ERR_INIT,
             error,
         }
     }
@@ -377,15 +386,16 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     }
 }
 
-/// An account that fails to open with an object of a kind this host does
-/// not know still says why.
+/// An account that fails to open says why in its words, under the
+/// lifecycle status it gave. (That this says nothing in the log:
+/// `tests/mismatch_log.rs`.)
 #[test]
 fn an_instance_that_fails_to_open_keeps_its_words() {
     let manager = manager();
     let plugin = manager.get("test.hand-built-open").expect("registered");
     match manager.open_instance(plugin, "{}") {
         Err(PluginError::InstanceOpen { status, message }) => {
-            assert_eq!(status, PLUGIN_ERR_INVALID_CONFIG);
+            assert_eq!(status, PLUGIN_ERR_INIT);
             assert_eq!(message, "no such server");
         }
         Err(other) => panic!("open: {other:?}"),
@@ -394,9 +404,10 @@ fn an_instance_that_fails_to_open_keeps_its_words() {
 }
 
 /// A moved event whose read back failed arrives with that failure as the
-/// object it went as, and the host says it trimmed; a busy read as busy. A
-/// `read_error` still written as text, as before ABI 6, fails the whole
-/// answer: why a v5 plugin no longer loads.
+/// object it went as, and the host says it trimmed; a busy read as busy; a
+/// kind this host does not know as internal. A `read_error` still written
+/// as text, as before ABI 6, fails the whole answer: why a v5 plugin no
+/// longer loads.
 #[tokio::test]
 async fn a_moved_event_brings_its_read_error_as_an_object() {
     let manager = manager();
@@ -435,6 +446,33 @@ async fn a_moved_event_brings_its_read_error_as_an_object() {
         .expect("the move landed");
     let held = cal_core::Error::read_back_failed(moved.read_error.as_ref());
     assert_eq!(held.message(), "partly-saved: read-back");
+
+    // A later revision's kind, or a text that is no string, still lets the
+    // move stand.
+    set(
+        &MOVE_NEXT,
+        0,
+        br#"{"id":"ev-1","calendar_id":"cal-b","read_error":{"class":"unreached","detail":"queued"}}"#,
+    );
+    let moved = calendar
+        .move_event("ev-1", "cal-a", "cal-b")
+        .await
+        .expect("the move landed");
+    let held = cal_core::Error::read_back_failed(moved.read_error.as_ref());
+    assert_eq!(held.message(), "partly-saved: read-back internal: queued");
+    set(
+        &MOVE_NEXT,
+        0,
+        br#"{"id":"ev-1","calendar_id":"cal-b","read_error":{"class":"not_found","detail":null}}"#,
+    );
+    let moved = calendar
+        .move_event("ev-1", "cal-a", "cal-b")
+        .await
+        .expect("the move landed");
+    assert_eq!(
+        moved.read_error,
+        Some(WriteError::new(ErrorClass::NotFound, ""))
+    );
 
     set(
         &MOVE_NEXT,

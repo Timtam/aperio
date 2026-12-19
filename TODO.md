@@ -306,7 +306,7 @@ Siehe DESIGN §4.2.
       selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
       Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
       10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
-      melden können (`WriteError` mit ABI 6, bis dahin in der Marke
+      melden können (`WriteError` ab Stufe 2-2c, bis dahin in der Marke
       `provider-busy:`). Die Liste ist auf Desktop und Handy sichtbar
       („Ausstehende Änderungen“, am Desktop nur über die Einstellungen,
       Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den

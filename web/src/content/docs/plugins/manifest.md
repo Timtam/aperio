@@ -402,7 +402,9 @@ carry `"client_source": "builtin"` for the app's own, and no `client_source`
 for a client the user typed in. A plugin may ask for fewer scopes on the app's
 own registration. Google, for one, leaves out the Workspace directory there.
 
-A failed phase comes back to the host as text. Build it with
+A failed phase comes back to the host as an error object (see
+[When a call fails](/plugins/abi-reference/#when-a-call-fails)). In Rust, the
+handler returns a `plugin_sdk::AuthFailure`; build it with
 `plugin_sdk::auth_error(phase, &error)` from the `cal_core::Error` your adapter
 maps the failure to: a message that starts with a refusal or leftover token
 (a throttled token endpoint's `provider-busy`) keeps it first, so the host
