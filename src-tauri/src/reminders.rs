@@ -823,6 +823,18 @@ const OVERVIEW_FUTURE_DAYS: i64 = 90;
 /// `tauri::State`.
 pub type SchedulerHandle = Arc<ReminderScheduler>;
 
+/// After a task write (`host_core::task_write`), the scheduler reads a written
+/// external list's reminders again and scans at once.
+impl host_core::task_write::TaskWriteNotice for ReminderScheduler {
+    fn external_list_written(&self, list_id: &str) {
+        self.external_task_list_written(list_id);
+    }
+
+    fn changed(&self) {
+        self.invalidate();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

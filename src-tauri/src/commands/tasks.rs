@@ -728,249 +728,30 @@ pub async fn create_task(
     Ok(task)
 }
 
+/// Save an edited task, a move to another list included: the one write path
+/// both hosts share (`host_core::task_write::update_task`). The reminder
+/// scheduler hears of every written external list and scans again.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn update_task(
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
     cache: State<'_, Arc<CacheStore>>,
     scheduler: State<'_, SchedulerHandle>,
     event_log: State<'_, Arc<EventLogWriter>>,
-    mut task: Task,
+    db: State<'_, DbHandle>,
+    task: Task,
     previous_list_id: Option<String>,
 ) -> CommandResult<Task> {
-    // DESIGN §9.12: a task that gains on-demand recurrence via an edit (not
-    // just at creation) needs a stable series_id, or the idempotent spawner
-    // has nothing to dedup on and re-completing it spawns a duplicate. Mirror
-    // `create_task`'s assignment here so editing a task to "resurface in the
-    // backlog" is as safe as creating it that way. (Plain scheduled rules get
-    // none — the provider owns those; the local adapter assigns its own.)
-    if task.series_id.is_none()
-        && task
-            .recurrence
-            .as_ref()
-            .is_some_and(cal_core::recurrence_needs_extras)
-    {
-        task.series_id = Some(uuid::Uuid::new_v4().to_string());
-    }
-
-    let target_account = registry
-        .account_for_task_list(&task.list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-
-    // Cross-list move detection — same shape as `update_event`'s
-    // cross-calendar move guard. The TaskDialog's list picker
-    // doubles as a "move to another list" gesture; without this
-    // hint, a save against a different list would PATCH the
-    // wrong resource (CalDAV VTODO at the old URL → 412 with
-    // If-Match; Google Tasks `tasks.patch` against the wrong
-    // tasklist → 404; iCloud-shaped CalDAV → Conflict).
-    let is_move = previous_list_id
-        .as_deref()
-        .map(|prev| prev != task.list_id)
-        .unwrap_or(false);
-
-    if is_move {
-        let previous = previous_list_id.expect("checked above");
-        let source_account = registry
-            .account_for_task_list(&previous)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-
-        // Local ↔ Local: the LocalAdapter does the move via a
-        // single SQL UPDATE on the list_id column. No
-        // create+delete dance needed.
-        if source_account == LOCAL_ID && target_account == LOCAL_ID {
-            let updated = adapter.update_task(task).await?;
-            // Local↔Local task move = single SQL UPDATE on list_id.
-            // Emit one TaskUpdated with the full row.
-            if let Ok(fields) = serde_json::to_value(&updated) {
-                event_log.append(SyncEvent::TaskUpdated(EventPayload {
-                    id: updated.id.clone(),
-                    fields,
-                }));
-            }
-            scheduler.invalidate();
-            return Ok(updated);
-        }
-
-        // Cross-list move involving an external adapter — works
-        // across providers too (Google Tasks → Todoist, iCloud
-        // CalDAV-VTODO → Exchange, etc.). The new task
-        // gets a fresh adapter-assigned id; the frontend's
-        // dataVersion bump on dialog-close forces a refetch that
-        // surfaces the new id naturally without any caller
-        // having to translate the old id to the new one. Create
-        // BEFORE delete so a half-failed move never leaves the
-        // user with nothing. The people the editor picked from the target
-        // list's members ride along, and so does the target section; a copy
-        // that stands without some of its parts still finishes the move
-        // (`left_out` on the row, see `moved_task`).
-        let new_payload = host_core::moves::moved_task(&task);
-
-        let mut created = if target_account == LOCAL_ID {
-            adapter.create_task(&task.list_id, new_payload).await?
-        } else {
-            let Some(ext) = registry.task_adapter(&target_account) else {
-                return Err(CommandError {
-                    code: "not_found",
-                    message: format!("target task list '{}' is not routable", task.list_id,),
-                });
-            };
-            let created = ext.create_task(&task.list_id, new_payload).await;
-            if created.is_err() {
-                // The copy at the target may stand without one of its steps
-                // (decision 273): the next read shows what the provider holds.
-                let _ = cache.invalidate(&target_account, SyncScope::Tasks, &task.list_id);
-                scheduler.external_task_list_written(&task.list_id);
-                scheduler.invalidate();
-            }
-            created?
-        };
-
-        // Delete from source. Warn-but-continue on failure: the
-        // create at the target already succeeded, and a bubbled
-        // error here would tempt the user to retry, doubling
-        // the duplicate. A leftover row in the source list is
-        // the lesser evil.
-        let delete_result = if source_account == LOCAL_ID {
-            adapter.delete_task(&task.id).await
-        } else if let Some(ext) = registry.task_adapter(&source_account) {
-            ext.delete_task(&task.id).await
-        } else {
-            Ok(())
-        };
-        if let Err(err) = &delete_result {
-            tracing::warn!(
-                task_id = %task.id,
-                source = %previous,
-                target = %task.list_id,
-                %err,
-                "delete from source task list failed after move; duplicate may exist",
-            );
-        }
-        // A busy provider kept the original: the move stands, and the
-        // surfaces say to delete it (decision 277). Said on the row returned
-        // below, never in the sync event.
-        let kept = host_core::moves::original_kept(&delete_result);
-
-        // Sync-event emission: same shape as the event move —
-        // each LOCAL side emits its own event, external sides
-        // stay silent and rely on the provider's sync mesh.
-        if target_account == LOCAL_ID {
-            if let Ok(fields) = serde_json::to_value(&created) {
-                event_log.append(SyncEvent::TaskCreated(EventPayload {
-                    id: created.id.clone(),
-                    fields,
-                }));
-            }
-        }
-        if source_account == LOCAL_ID {
-            event_log.append(SyncEvent::TaskDeleted(IdPayload {
-                id: task.id.clone(),
-            }));
-        }
-
-        // The move's TARGET is a create → invalidate-only (same bare-uid vs
-        // composite-id mismatch as a plain create; write-through would plant
-        // a duplicate). The SOURCE loses the moved-away row via a removal
-        // write-through so the retained snapshot can't resurrect it.
-        if target_account != LOCAL_ID {
-            let _ = cache.invalidate(&target_account, SyncScope::Tasks, &task.list_id);
-            scheduler.external_task_list_written(&task.list_id);
-        }
-        if source_account != LOCAL_ID {
-            scheduler.external_task_list_written(&previous);
-            if kept {
-                // The original still stands: read the list again, never
-                // remove a row the provider still has.
-                let _ = cache.invalidate(&source_account, SyncScope::Tasks, &previous);
-            } else {
-                let _ = cache.write_through_task_removal(&source_account, &previous, &task.id);
-            }
-        }
-
-        scheduler.invalidate();
-        if kept {
-            created.original_left_in = Some(previous.clone());
-        }
-        return Ok(created);
-    }
-
-    // Plain in-place update.
-    if target_account == LOCAL_ID {
-        // The local adapter spawns the next on-demand instance itself AND
-        // returns it, so we can emit a `task.created` for the spawned row —
-        // without that, a recurrence completed here never reaches other
-        // devices until the next snapshot.
-        let (updated, spawned) = adapter.update_task_with_spawn(task)?;
-        if let Ok(fields) = serde_json::to_value(&updated) {
-            event_log.append(SyncEvent::TaskUpdated(EventPayload {
-                id: updated.id.clone(),
-                fields,
-            }));
-        }
-        // Emit AFTER the completion's TaskUpdated so receivers see "completed,
-        // then next instance appeared" in order.
-        if let Some(next) = spawned {
-            if let Ok(fields) = serde_json::to_value(&next) {
-                event_log.append(SyncEvent::TaskCreated(EventPayload {
-                    id: next.id.clone(),
-                    fields,
-                }));
-            }
-        }
-        scheduler.invalidate();
-        Ok(updated)
-    } else {
-        let Some(ext) = registry.task_adapter(&target_account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("task list '{}' is not routable", task.list_id),
-            });
-        };
-        // Capture the completion intent before the value is moved into the
-        // provider write — the Aperio-side spawn needs it.
-        let completed = task.clone();
-        let list_id = task.list_id.clone();
-        let updated = match ext.update_task(task).await {
-            Ok(updated) => updated,
-            Err(err) => {
-                // A completion that went out with the fields still recurs
-                // (decision 277), against the snapshot from before the save.
-                host_core::tasks::after_failed_external_update(
-                    ext.as_ref(),
-                    &cache,
-                    &target_account,
-                    &completed,
-                    &err,
-                )
-                .await;
-                // A save that failed may have landed in part (decision 273):
-                // the next read shows what the provider holds.
-                let _ = cache.invalidate(&target_account, SyncScope::Tasks, &list_id);
-                scheduler.external_task_list_written(&list_id);
-                scheduler.invalidate();
-                return Err(err.into());
-            }
-        };
-        // DESIGN §9.12: reconcile the provider's recurrence with Aperio's model
-        // — spawn the next instance for on-demand/backlog rules, or leave a
-        // completion record for a native rule the provider only advances.
-        host_core::tasks::record_external_recurrence_completion(
-            ext.as_ref(),
-            &cache,
-            &target_account,
-            &completed,
-        )
-        .await;
-        // Write-through: the retained snapshot must reflect the edit
-        // immediately — a completed check-off used to stay visibly open
-        // until the background refresh landed. Marks stale too, so a
-        // refresh reconciles provider-side effects beyond the returned row.
-        let _ = cache.write_through_task(&target_account, &updated.list_id, &updated);
-        scheduler.external_task_list_written(&updated.list_id);
-        scheduler.invalidate();
-        Ok(updated)
-    }
+    let host = host_core::task_write::TaskWriteHost {
+        local: &adapter,
+        registry: &registry,
+        cache: &cache,
+        event_log: &event_log,
+        db: &db,
+        notice: &**scheduler,
+    };
+    Ok(host_core::task_write::update_task(&host, task, previous_list_id).await?)
 }
 
 #[tauri::command]
