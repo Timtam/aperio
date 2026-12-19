@@ -95,6 +95,7 @@ pub mod windows_zone;
 // `zones` with cal-zone.
 #[cfg(feature = "zones")]
 pub mod wall_clock;
+pub mod write_error;
 pub mod write_leftover;
 pub mod write_refusal;
 // Which tzdata zone runs a clock a provider defines by its rules; it reads
@@ -283,6 +284,7 @@ pub use wall_clock::{
     instant_of, series_end_instant, series_end_on_clock, until_on, until_through, wall_clock,
     wall_clock_json, wall_of, WallClockAnswer, WallClockQuestion, WallReading,
 };
+pub use write_error::ErrorClass;
 pub use write_leftover::WriteLeftover;
 pub use write_refusal::{BusyDetail, SeriesRewrite, WriteRefusal};
 #[cfg(feature = "zones")]

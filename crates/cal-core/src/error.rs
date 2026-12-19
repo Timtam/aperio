@@ -119,12 +119,14 @@ impl Error {
     /// same (Toni, 2026-12-16), and the cause rides behind the step as its
     /// code and text — `partly-saved: assignees auth: …` — so a surface says
     /// why in words. In the text, because iOS loses an error's code on its
-    /// way to JavaScript. Built through [`Self::after_landed`].
+    /// way to JavaScript. The text a shell reads ([`Self::shell_text`]), so
+    /// an OS refusal keeps its token on every host. Built through
+    /// [`Self::after_landed`].
     pub fn partly_saved_because(step: &str, cause: &Self) -> Self {
         Self::Network(crate::WriteLeftover::PartlySaved.message(&format!(
             "{step} {}: {}",
             cause.code(),
-            cause.message()
+            cause.shell_text()
         )))
     }
 
@@ -236,19 +238,39 @@ impl Error {
         )
     }
 
+    /// The kind of this error, as a host hands it on: a host reads it here
+    /// and never names a variant. An OS refusal is `forbidden`, its token in
+    /// its text ([`Self::shell_text`]).
+    pub fn class(&self) -> crate::ErrorClass {
+        use crate::ErrorClass as C;
+        match self {
+            Self::Authentication(_) => C::Auth,
+            Self::Forbidden(_) | Self::AccessNotGranted(_) => C::Forbidden,
+            Self::NotFound(_) => C::NotFound,
+            Self::Conflict(_) => C::Conflict,
+            Self::Network(_) => C::Network,
+            Self::Protocol(_) => C::Protocol,
+            Self::InvalidInput(_) => C::InvalidInput,
+            Self::Unsupported(_) => C::Unsupported,
+            Self::Internal(_) => C::Internal,
+        }
+    }
+
     /// The code a host hands this error to a shell under: the desktop's
     /// `CommandError` and the phone's coded errors use these words.
     pub fn code(&self) -> &'static str {
+        self.class().code()
+    }
+
+    /// The text a host hands this error to a shell with, under
+    /// [`Self::code`]: [`Self::message`], except that an OS refusal carries
+    /// its token in front (`access-not-granted: …`). It crosses as
+    /// `forbidden`, and both shells read it as never landed by the token
+    /// (decision 273).
+    pub fn shell_text(&self) -> String {
         match self {
-            Self::Authentication(_) => "auth",
-            Self::Forbidden(_) | Self::AccessNotGranted(_) => "forbidden",
-            Self::NotFound(_) => "not_found",
-            Self::Conflict(_) => "conflict",
-            Self::Network(_) => "network",
-            Self::Protocol(_) => "protocol",
-            Self::InvalidInput(_) => "invalid_input",
-            Self::Unsupported(_) => "unsupported",
-            Self::Internal(_) => "internal",
+            Self::AccessNotGranted(m) => crate::WriteRefusal::AccessNotGranted.message(m),
+            other => other.message().to_string(),
         }
     }
 
@@ -415,7 +437,7 @@ mod tests {
             Error::Protocol("unreadable".into()),
             Error::Network("timed out".into()),
         ] {
-            let was = format!("{} {}: {}", "move", err.code(), err.message());
+            let was = format!("{} {}: {}", "move", err.code(), err.shell_text());
             let after = err.after_landed("move");
             assert!(matches!(&after, Error::Network(_)), "{was}: {after:?}");
             assert!(!after.never_landed(), "{was}");
@@ -427,6 +449,45 @@ mod tests {
                 Some((crate::WriteLeftover::PartlySaved, was.as_str())),
             );
         }
+    }
+
+    /// An OS refusal met after a landed step keeps its token in the cause,
+    /// as every host hands it on, so a shell says why in the refusal's own
+    /// words (stage 2-2a).
+    #[test]
+    fn an_os_refusal_after_a_landed_step_keeps_its_token() {
+        let after = Error::AccessNotGranted("calendar".into()).after_landed("move");
+        assert_eq!(
+            after.message(),
+            "partly-saved: move forbidden: access-not-granted: calendar"
+        );
+    }
+
+    /// A host hands every error on with its own text, an OS refusal with its
+    /// token in front: its kind alone says `forbidden`.
+    #[test]
+    fn the_shell_text_is_the_message_but_for_an_os_refusal() {
+        for err in [
+            Error::Authentication("a".into()),
+            Error::Forbidden("b".into()),
+            Error::NotFound("c".into()),
+            Error::Conflict("d".into()),
+            Error::Network("e".into()),
+            Error::Protocol("f".into()),
+            Error::InvalidInput("g".into()),
+            Error::Unsupported("h".into()),
+            Error::Internal("i".into()),
+        ] {
+            assert_eq!(err.shell_text(), err.message(), "{err:?}");
+            assert_eq!(err.class().code(), err.code(), "{err:?}");
+        }
+        let os = Error::AccessNotGranted("calendar".into());
+        assert_eq!(os.class(), crate::ErrorClass::Forbidden);
+        assert_eq!(os.shell_text(), "access-not-granted: calendar");
+        assert_eq!(
+            Error::AccessNotGranted(" ".into()).shell_text(),
+            "access-not-granted"
+        );
     }
 
     /// A moved event's failed read back says its own cause: busy as busy,
