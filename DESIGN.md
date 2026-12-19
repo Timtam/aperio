@@ -3905,7 +3905,7 @@ Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht*
 
 #### Konfliktauflösung beim Push
 
-Geplant für jeden Anbieter, der ein `ETag` kennt (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung.
+Geplant für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja, Todoist), liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung.
 
 ```
 1. Gerät A pusht Änderung → API akzeptiert, vergibt neue ETag
@@ -4562,7 +4562,7 @@ Dieser Ansatz wurde verworfen, weil er ein Problem löst, das bereits gelöst is
 
 #### Gewählter Ansatz: Direkte API-Synchronisation mit ETag-Konfliktschutz
 
-Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung (Abschnitt 18.2). Geplant ist sie für Google Kalender und Aufgaben und für Graph (`ETag`) sowie für Exchange (der `ChangeKey` der Basis); Vikunja und Todoist kennen keine, dort liest Aperio vor dem Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8).
+Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung (Abschnitt 18.2). Geplant ist sie für Google Kalender und Aufgaben und für Graph (`ETag`) sowie für Exchange (der `ChangeKey` der Basis); Vikunja und Todoist kennen keine, dort liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8).
 
 **Vorteile:**
 - Kein Single Point of Failure (Primary offline = kein Push)
