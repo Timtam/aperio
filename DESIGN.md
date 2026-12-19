@@ -1555,7 +1555,22 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     ist, ist keine Auslastung (275). Die Sätze sagen „Der Anbieter ist
     gerade ausgelastet. Versuche es später noch einmal.“, beim Schreiben mit
     „Es wurde nichts geändert“, beim Lesen nie, und nie, wie lange (272,
-    278); die Wartezeit des Anbieters steht nur im Protokoll.
+    278). Seit Stufe 1b-1a der ausstehenden Änderungen (2026-12-19) reist
+    eine Wartezeit, die der Anbieter nennt, im Fehler mit: Google,
+    Microsoft Graph, Exchange und Webex hängen sie als letztes Wort
+    `wait=<Sekunden, aufgerundet>` an (`Retry-After` als Sekunden oder
+    HTTP-Datum, Exchanges `BackOffMilliseconds`), hinter `provider-busy:`,
+    `deletions-not-kept:` und `created-may-stand:`, nie hinter
+    `partly-saved:`. `cal_core::provider_wait` schreibt und liest das Wort
+    (`with_wait`, `named_wait`, `provider_wait_in`, `retry_after`); wer das
+    Detail liest, überliest es (`step_detail_why`, TS `stepDetail`), und ein
+    Wartewort wie `wait=401` gilt nie als Anmeldefehler. Die Sätze nennen die
+    Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende
+    Änderungen“). Die Schrittläufe beim Anlegen einer Serie (Google,
+    Exchange) merken sich die längste genannte Zeit: Googles Nachlesen
+    wartet eine kurze ab und liest eine lange nicht durch, und was beim
+    Zurücknehmen davon übrig ist, steht im Detail. Das Konto bis dahin
+    anzuhalten (1b-1b) und CalDAV, Vikunja und Todoist (1b-2) folgen.
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein

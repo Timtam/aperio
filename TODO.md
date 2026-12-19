@@ -1027,6 +1027,13 @@ Vorschläge sind nicht aufgenommen.
       ein eigenes Schreiben sie freigibt, und die Runden fragen im üblichen
       Takt neu. Sie könnten bis zur genannten Zeit warten. Aus der Planung
       von PR 7 (2026-10-23).
+      ↳ Teil 1 gebaut (Stufe 1b-1a der ausstehenden Änderungen,
+      2026-12-19): Google, Microsoft Graph, Exchange und Webex hängen die
+      genannte Zeit als `wait=<Sekunden>` an die Marke, und die
+      Schrittläufe beim Anlegen einer Serie beachten sie (DESIGN.md,
+      „Ein ausgelasteter Anbieter“). Offen: das Konto bis dahin anhalten,
+      auch über die Plugin-Grenze (1b-1b), und CalDAV, Vikunja, Todoist
+      (1b-2).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
       sind die Zweige, die nach dem Code fragen, auf dem iPhone tot:

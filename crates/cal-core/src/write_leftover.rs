@@ -167,6 +167,11 @@ mod tests {
                 row["why"].as_str(),
                 "{message}"
             );
+            assert_eq!(
+                crate::provider_wait_in(message).map(|wait| wait.as_secs()),
+                row.get("wait").and_then(serde_json::Value::as_u64),
+                "{message}"
+            );
         }
     }
 }

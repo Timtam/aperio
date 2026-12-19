@@ -17,10 +17,10 @@
 //!
 //! **Rate limits.** Regular users may create 100 meetings per 24 hours and the
 //! whole API is throttled around 300 requests per minute. A 429 carries
-//! `Retry-After` in seconds; it goes to the log and the call says the provider
-//! is busy, rather than sleeping through it, because a plugin call has no
-//! cancellation and a silent multi-minute sleep inside one is
-//! indistinguishable from a hang.
+//! `Retry-After` in seconds; the call says the provider is busy and names that
+//! wait behind the word (`wait=`, DESIGN-write-operations.md §9.4.5a), rather
+//! than sleeping through it, because a plugin call has no cancellation and a
+//! silent multi-minute sleep inside one is indistinguishable from a hang.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -441,7 +441,8 @@ fn next_link(header: &str) -> Option<String> {
 fn rate_limited(body: &str, retry_after: Option<&str>) -> VcError {
     // Deliberately NOT slept through. A vtable call has no cancellation, so a
     // silent multi-minute sleep inside one is indistinguishable from a hang.
-    // The wait Webex asks for goes to the log only: the surfaces say the
+    // The wait Webex asks for travels behind the busy word for the core to
+    // keep (DESIGN-write-operations.md §9.4.5a); the surfaces still say the
     // provider is busy and to try again later, never for how long (decision
     // 278), where this read out an English sentence with the seconds in it
     // (critique P18).
@@ -450,14 +451,17 @@ fn rate_limited(body: &str, retry_after: Option<&str>) -> VcError {
         detail = %describe(body),
         "webex is rate-limiting this account",
     );
-    busy()
+    busy(retry_after)
 }
 
 /// The refusal a busy provider is said as (decision 270), with the token the
-/// surfaces translate: nothing was done, and trying later may work.
-pub(crate) fn busy() -> VcError {
+/// surfaces translate: nothing was done, and trying later may work. The wait
+/// a `Retry-After` names (seconds or an HTTP date) goes behind the word.
+pub(crate) fn busy(retry_after: Option<&str>) -> VcError {
+    let wait = retry_after.and_then(|value| cal_core::retry_after(value, Utc::now()));
     VcError::Forbidden(
-        cal_core::WriteRefusal::ProviderBusy.message(cal_core::BusyDetail::TooManyRequests.word()),
+        cal_core::WriteRefusal::ProviderBusy
+            .message(&cal_core::BusyDetail::TooManyRequests.detail(wait)),
     )
 }
 
@@ -630,15 +634,18 @@ mod tests {
         assert!(err.to_string().contains("MEETING-abc123"), "got {err}");
     }
 
-    /// A rate limit is a busy provider, said by its token and never with the
-    /// wait Webex asks for (decisions 270, 278); it is not slept through.
+    /// A rate limit is a busy provider, said by its token (decision 270), with
+    /// the wait Webex asks for behind it for the core to keep
+    /// (DESIGN-write-operations.md §9.4.5a); it is not slept through.
     #[test]
-    fn a_rate_limit_is_a_busy_provider_without_its_wait() {
-        for retry_after in [Some("42"), None] {
+    fn a_rate_limit_is_a_busy_provider_naming_its_wait() {
+        for (retry_after, said) in [
+            (Some("42"), "provider-busy: http-429 wait=42"),
+            (Some("soon"), "provider-busy: http-429"),
+            (None, "provider-busy: http-429"),
+        ] {
             match rate_limited(r#"{"message":"slow down"}"#, retry_after) {
-                VcError::Forbidden(message) => {
-                    assert_eq!(message, "provider-busy: http-429");
-                }
+                VcError::Forbidden(message) => assert_eq!(message, said),
                 other => panic!("{other:?}"),
             }
         }
@@ -844,9 +851,10 @@ mod tests {
             .get_json::<serde_json::Value>("/thing")
             .await
             .expect_err("must fail");
-        // A busy provider, never the wait (decisions 270, 278).
+        // A busy provider (decision 270), the wait behind its word for the
+        // core to keep (§9.4.5a); no surface says it (278).
         assert!(
-            matches!(&err, VcError::Forbidden(m) if m == "provider-busy: http-429"),
+            matches!(&err, VcError::Forbidden(m) if m == "provider-busy: http-429 wait=30"),
             "got {err}"
         );
         m.assert_async().await;

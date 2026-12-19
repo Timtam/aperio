@@ -843,13 +843,14 @@ fn to_core_error(err: GoogleError) -> CoreError {
             undone: false,
             detail,
         } => CoreError::Network(cal_core::WriteLeftover::CreatedMayStand.message(&detail)),
-        // Throttling: nothing was done, try later (decision 270).
+        // Throttling: nothing was done, try later (decision 270), and not
+        // before the wait Google named (DESIGN-write-operations.md §9.4.5a).
         Busy {
             detail,
             retry_after,
         } => {
             tracing::debug!(detail = detail.word(), ?retry_after, "google is busy");
-            CoreError::provider_busy(detail)
+            CoreError::provider_busy_waiting(detail, retry_after)
         }
         // A used-up limit: no sign-in helps (decision 275).
         UsageLimit { reason } => CoreError::Protocol(format!("google usage limit: {reason}")),
@@ -959,6 +960,50 @@ mod delta_tests {
                 other => panic!("{status}: {other:?}"),
             }
         }
+    }
+
+    /// The wait Google names travels with the busy refusal, as the last word
+    /// of its detail (DESIGN-write-operations.md §9.4.5a), on a write and on
+    /// a read.
+    #[tokio::test]
+    async fn a_busy_google_names_the_wait_it_asked_for() {
+        let mut server = Server::new_async().await;
+        let _patch = server
+            .mock(
+                "PATCH",
+                Matcher::Regex(r"^/calendars/primary/events/master-1".into()),
+            )
+            .with_status(429)
+            .with_header("retry-after", "600")
+            .with_body(r#"{"error":{"code":429}}"#)
+            .create_async()
+            .await;
+        let _list = server
+            .mock(
+                "GET",
+                Matcher::Regex(r"^/calendars/primary/events\?".into()),
+            )
+            .with_status(429)
+            .with_header("retry-after", "30")
+            .with_body(r#"{"error":{"code":429}}"#)
+            .create_async()
+            .await;
+        let adapter = adapter_for(&server);
+        let err = adapter.update_event(truncated_master()).await.unwrap_err();
+        assert!(
+            matches!(&err, CoreError::Forbidden(m) if m == "provider-busy: http-429 wait=600"),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.provider_wait(),
+            Some(std::time::Duration::from_secs(600))
+        );
+        let err = adapter.get_events("primary", range()).await.unwrap_err();
+        assert!(err.is_provider_busy(), "{err:?}");
+        assert_eq!(
+            err.provider_wait(),
+            Some(std::time::Duration::from_secs(30))
+        );
     }
 
     /// A write or a read Google turns away for throttling says the provider

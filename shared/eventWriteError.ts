@@ -93,13 +93,23 @@ const PROVIDER_BUSY = 'busy';
 export const FAILED_WRITE_WATCH_MS = 15_000;
 
 /**
+ * The word the core puts last behind a busy detail for the wait the provider
+ * named (`cal_core::provider_wait`, `wait=<seconds>`). The hosts keep the wait
+ * in the core; a surface only reads past it.
+ */
+const WAIT_WORD = /^wait=\d+$/;
+
+/**
  * The detail of a write that settles in steps (`cal_core::step_detail`): its
  * reason, a machine word for the log, and whether the invitees may have heard
  * of it — an invitation went out, so a take-back sent its cancellation too
  * (decisions 212, 264), or what may stand may stand in their calendars (228).
+ * The wait the provider named behind it (`cal_core::step_detail_waiting`) is
+ * no part of either.
  */
 export function stepDetail(detail: string): { invited: boolean; why: string } {
   const words = detail.trim().split(/\s+/).filter(Boolean);
+  if (words.length > 0 && WAIT_WORD.test(words[words.length - 1])) words.pop();
   const invited = words[0] === INVITED;
   return { invited, why: (invited ? words.slice(1) : words).join(' ') };
 }

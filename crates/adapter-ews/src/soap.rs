@@ -277,8 +277,43 @@ pub fn get_user_availability(emails: &[&str], start: DateTime<Utc>, end: DateTim
 /// Look for a SOAP fault in the response body and surface it as
 /// `EwsError::Soap` with the structured EWS code. Returns Ok(()) if
 /// the body is a non-fault response — the caller continues parsing
-/// the operation-specific payload.
+/// the operation-specific payload. An `ErrorServerBusy` carries the
+/// back-off it names ([`back_off_in`]).
 pub fn check_for_fault(body: &str) -> EwsResult<()> {
+    fault_in(body).map_err(|err| match err {
+        EwsError::Soap { code, message, .. } => {
+            let busy = code.rsplit(':').next() == Some("ErrorServerBusy");
+            EwsError::Soap {
+                back_off: busy.then(|| back_off_in(body)).flatten(),
+                code,
+                message,
+            }
+        }
+        other => other,
+    })
+}
+
+/// The `BackOffMilliseconds` an `ErrorServerBusy` names in its `MessageXml`
+/// (`<t:Value Name="BackOffMilliseconds">29845</t:Value>`), where it does and
+/// it is more than nothing. Read only once the answer's own code said busy:
+/// a subject or a description may name the word too.
+pub(crate) fn back_off_in(body: &str) -> Option<std::time::Duration> {
+    let at = body.find("BackOffMilliseconds")?;
+    let rest = &body[at..];
+    let value = &rest[rest.find('>')? + 1..];
+    let digits: String = value
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| *ms > 0)
+        .map(std::time::Duration::from_millis)
+}
+
+fn fault_in(body: &str) -> EwsResult<()> {
     // EWS faults come in three flavours:
     //   - `<soap:Fault>` for transport-level problems (auth failed,
     //     server error).
@@ -389,6 +424,7 @@ pub fn check_for_fault(body: &str) -> EwsResult<()> {
                             } else {
                                 error_text.clone()
                             },
+                            back_off: None,
                         });
                     }
                     inside_response_message = false;
@@ -409,6 +445,7 @@ pub fn check_for_fault(body: &str) -> EwsResult<()> {
                             } else {
                                 error_text.clone()
                             },
+                            back_off: None,
                         });
                     }
                     inside_response_wrapper_error = false;
@@ -448,6 +485,7 @@ pub fn check_for_fault(body: &str) -> EwsResult<()> {
             } else {
                 fault_string
             },
+            back_off: None,
         });
     }
     Ok(())
@@ -1007,12 +1045,57 @@ mod tests {
 </soap:Envelope>"#;
         let err = check_for_fault(body).unwrap_err();
         match err {
-            EwsError::Soap { code, message } => {
+            EwsError::Soap { code, message, .. } => {
                 assert!(code.contains("Client"));
                 assert!(message.contains("internal server error"));
             }
             other => panic!("expected Soap fault, got {other:?}"),
         }
+    }
+
+    /// An `ErrorServerBusy` carries the back-off it names
+    /// (DESIGN-write-operations.md §9.4.5a); another code never does, and
+    /// none or zero is no back-off.
+    #[test]
+    fn a_busy_answer_carries_its_back_off() {
+        let answer = |code: &str, xml: &str| {
+            format!(
+                r#"<?xml version="1.0"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
+               xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+               xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <soap:Body>
+    <m:FindItemResponse>
+      <m:ResponseMessages>
+        <m:FindItemResponseMessage ResponseClass="Error">
+          <m:MessageText>No.</m:MessageText>
+          <m:ResponseCode>{code}</m:ResponseCode>
+          <m:MessageXml>{xml}</m:MessageXml>
+        </m:FindItemResponseMessage>
+      </m:ResponseMessages>
+    </m:FindItemResponse>
+  </soap:Body>
+</soap:Envelope>"#
+            )
+        };
+        let back_off = |body: &str| match check_for_fault(body) {
+            Err(EwsError::Soap { back_off, .. }) => back_off,
+            other => panic!("{other:?}"),
+        };
+        let named = r#"<t:Value Name="BackOffMilliseconds">29845</t:Value>"#;
+        assert_eq!(
+            back_off(&answer("ErrorServerBusy", named)),
+            Some(std::time::Duration::from_millis(29845))
+        );
+        assert_eq!(back_off(&answer("ErrorServerBusy", "")), None);
+        assert_eq!(
+            back_off(&answer(
+                "ErrorServerBusy",
+                r#"<t:Value Name="BackOffMilliseconds">0</t:Value>"#
+            )),
+            None
+        );
+        assert_eq!(back_off(&answer("ErrorAccessDenied", named)), None);
     }
 
     #[test]
@@ -1033,7 +1116,7 @@ mod tests {
 </soap:Envelope>"#;
         let err = check_for_fault(body).unwrap_err();
         match err {
-            EwsError::Soap { code, message } => {
+            EwsError::Soap { code, message, .. } => {
                 assert_eq!(code, "ErrorAccessDenied");
                 assert_eq!(message, "Access is denied.");
             }
@@ -1064,7 +1147,7 @@ mod tests {
 </s:Envelope>"#;
         let err = check_for_fault(body).unwrap_err();
         match err {
-            EwsError::Soap { code, message } => {
+            EwsError::Soap { code, message, .. } => {
                 assert_eq!(code, "ErrorInvalidOperation");
                 assert!(message.contains("Distinguished Name"));
             }

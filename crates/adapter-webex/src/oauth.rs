@@ -407,14 +407,15 @@ async fn parse_token_response(
                 "Webex refused the token request ({posture}): {detail}"
             )),
             403 => VcError::Forbidden(format!("Webex refused the token request: {detail}")),
-            // A busy token endpoint: the token, never the wait (270, 278).
+            // A busy token endpoint: the token and the wait it names, which
+            // the core keeps and no surface says (270, 278, §9.4.5a).
             429 => {
                 tracing::info!(
                     retry_after = retry_after.as_deref(),
                     %detail,
                     "webex is rate-limiting the token endpoint"
                 );
-                crate::api::busy()
+                crate::api::busy(retry_after.as_deref())
             }
             // The server having a bad day, not a response we failed to
             // understand. `Network` is what the UI treats as transient and

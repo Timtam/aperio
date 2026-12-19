@@ -72,7 +72,24 @@ impl Error {
     /// request of a save with [`Self::after_landed`] before any refusal
     /// mapping, which turns a throttle there into [`Self::partly_saved`].
     pub fn provider_busy(detail: crate::BusyDetail) -> Self {
-        Self::Forbidden(crate::WriteRefusal::ProviderBusy.message(detail.word()))
+        Self::provider_busy_waiting(detail, None)
+    }
+
+    /// [`Self::provider_busy`] with the wait the provider named, carried as
+    /// the last word of the detail (`provider-busy: http-429 wait=600`,
+    /// [`crate::provider_wait`]): an older host reads the same refusal.
+    pub fn provider_busy_waiting(
+        detail: crate::BusyDetail,
+        wait: Option<std::time::Duration>,
+    ) -> Self {
+        Self::Forbidden(crate::WriteRefusal::ProviderBusy.message(&detail.detail(wait)))
+    }
+
+    /// The wait the provider named with this error: behind a busy refusal,
+    /// a series whose deletions were not kept, or a create that may stand
+    /// ([`crate::provider_wait_in`]). `None` where it named none.
+    pub fn provider_wait(&self) -> Option<std::time::Duration> {
+        crate::provider_wait_in(self.message())
     }
 
     /// Whether this error says the provider is busy (decision 270), whichever
@@ -261,9 +278,15 @@ impl Error {
 /// refresh as an authentication error, but some adapters and messages passed
 /// through verbatim carry it as "protocol error: … HTTP 400: …" — exactly the
 /// case where re-authenticating is the fix. A busy provider's text never
-/// matches (`BusyDetail` words, tested).
+/// matches (`BusyDetail` words, tested), and neither does the wait it named:
+/// `wait=401` is seconds, not a status ([`crate::provider_wait`]).
 pub fn is_auth_shaped(error: &str) -> bool {
-    let lower = error.to_lowercase();
+    let lower = error
+        .split_whitespace()
+        .filter(|word| !crate::provider_wait::is_wait_word(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     [
         "401",
         "403",
@@ -590,8 +613,21 @@ mod tests {
             let err = Error::provider_busy(detail);
             assert!(!is_auth_shaped(&err.to_string()), "{err}");
             assert!(!is_auth_shaped(err.message()), "{err}");
+            // The wait is seconds, never a status: not even 401 or 403.
+            for secs in [401, 403, 1403, 4030, 4011] {
+                let wait = Some(std::time::Duration::from_secs(secs));
+                let err = Error::provider_busy_waiting(detail, wait);
+                assert!(!is_auth_shaped(&err.to_string()), "{err}");
+                assert!(!is_auth_shaped(err.message()), "{err}");
+            }
+        }
+        for secs in ["401", "403"] {
+            let outcome =
+                crate::WriteRefusal::DeletionsNotKept.message(&format!("invited busy wait={secs}"));
+            assert!(!is_auth_shaped(&outcome), "{outcome}");
         }
         assert!(is_auth_shaped("HTTP 401 Unauthorized"));
+        assert!(is_auth_shaped("HTTP 403 wait=5"));
     }
 
     #[test]

@@ -296,41 +296,23 @@ pub(crate) fn probe_answer(xml: &str) -> Answer {
 
 /// Whether an answer says the server is busy (`ErrorServerBusy` as a
 /// response code or a fault, or HTTP 429, [`crate::busy_detail`]), and the
-/// back-off it names (`BackOffMilliseconds`), read from the raw body: a fault
-/// sent with HTTP 500 keeps its body as the error's message.
+/// wait it names ([`crate::busy_wait`]): `BackOffMilliseconds`, read from the
+/// raw body — a fault sent with HTTP 500 keeps its body as the error's
+/// message —, or `Retry-After` on HTTP 429.
 pub(crate) fn busy_of(answer: &EwsResult<String>) -> Option<Option<Duration>> {
     match answer {
         Ok(xml) => busy_in(xml),
-        Err(EwsError::Http {
-            status: 500,
-            message,
-        }) => busy_in(message),
-        // HTTP 429 names no back-off: the step backs off on its own clock.
-        Err(err) => crate::busy_detail(err).map(|_| None),
+        Err(err) => crate::busy_detail(err).map(|_| crate::busy_wait(err)),
     }
 }
 
-fn busy_in(body: &str) -> Option<Option<Duration>> {
+fn busy_in(xml: &str) -> Option<Option<Duration>> {
     // The answer's own code says so, never text somebody wrote: a subject, a
     // place or a description may name the code as well.
-    let busy = matches!(
-        crate::soap::check_for_fault(body),
-        Err(EwsError::Soap { code, .. }) if bare_code(&code) == "ErrorServerBusy"
-    );
-    if !busy {
-        return None;
+    match crate::soap::check_for_fault(xml) {
+        Err(err) => crate::busy_detail(&err).map(|_| crate::busy_wait(&err)),
+        Ok(()) => None,
     }
-    let back_off = body.find("BackOffMilliseconds").and_then(|at| {
-        let rest = &body[at..];
-        let value = &rest[rest.find('>')? + 1..];
-        let digits: String = value
-            .trim_start()
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        digits.parse::<u64>().ok().map(Duration::from_millis)
-    });
-    Some(back_off)
 }
 
 /// What a write's answer says: done only where a response message says
@@ -362,6 +344,7 @@ fn bare_code(code: &str) -> &str {
 fn why_of(err: &EwsError) -> String {
     match err {
         EwsError::Http { status, .. } => format!("http-{status}"),
+        EwsError::Busy { .. } => "http-429".to_string(),
         EwsError::Soap { code, .. } => format!("ews-{}", bare_code(code)),
         EwsError::Network(_) | EwsError::Unreached(_) => "network".to_string(),
         EwsError::Protocol(_) => "unreadable".to_string(),
@@ -452,6 +435,10 @@ struct Run<'a, M> {
     waited: Duration,
     /// The part of `waited` spent on answers that asked to wait (276).
     busy_waited: Duration,
+    /// The wait Exchange named last and when its answer came, kept as the
+    /// latest end of any wait it named (DESIGN-write-operations.md §9.4.5a):
+    /// what is left of it goes with the outcome, for the account's gate.
+    named: Option<(Instant, Duration)>,
     slowest: Duration,
     /// Whether an invitation may have gone out.
     invited: bool,
@@ -485,9 +472,25 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             retries: 0,
             waited: Duration::ZERO,
             busy_waited: Duration::ZERO,
+            named: None,
             slowest: Duration::ZERO,
             invited: false,
         }
+    }
+
+    /// Keep the wait a busy answer named: never shortened by a shorter one
+    /// (§9.4.5a).
+    fn note_wait(&mut self, asked: Duration) {
+        if self.wait_left().is_none_or(|left| asked >= left) {
+            self.named = Some((Instant::now(), asked));
+        }
+    }
+
+    /// What is left of the wait Exchange named, `None` once it has passed.
+    fn wait_left(&self) -> Option<Duration> {
+        self.named
+            .map(|(at, asked)| asked.saturating_sub(at.elapsed()))
+            .filter(|left| !left.is_zero())
     }
 
     /// The silent `CreateItem` (225), never cut short by the clock (226).
@@ -516,8 +519,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         };
         let response = match answer {
             Ok(response) => response,
-            // Nothing reached the server.
-            Err(err @ EwsError::Unreached(_)) => return Err(err),
+            // Nothing reached the server, or it was turned away busy.
+            Err(err @ (EwsError::Unreached(_) | EwsError::Busy { .. })) => return Err(err),
             // Turned down whole — a busy server or a refusal —, or the sign-in
             // or the folder failed: nothing was saved.
             Err(err @ EwsError::Http { status, .. })
@@ -698,6 +701,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             let Some(back_off) = busy_of(&answer) else {
                 return Ok(answer);
             };
+            if let Some(asked) = back_off {
+                self.note_wait(asked);
+            }
             let wait = back_off.unwrap_or_else(|| {
                 self.pacing
                     .first_wait
@@ -1019,7 +1025,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 }
             }
         }
-        let detail = cal_core::step_detail(&failure.why, self.invited);
+        let detail = cal_core::step_detail_waiting(&failure.why, self.invited, self.wait_left());
         tracing::warn!(
             target: "adapter_ews::write",
             asked = self.wanted.len(),
@@ -2209,7 +2215,15 @@ mod tests {
         let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
         // The provider was busy, not the run slow (276).
-        assert_eq!(detail, cal_core::PROVIDER_BUSY);
+        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
+        // What is left of the longest wait Exchange named goes along, for the
+        // account (DESIGN-write-operations.md §9.4.5a); the take-back's own
+        // shorter one never shortens it.
+        let left = cal_core::named_wait(&detail).expect(&detail);
+        assert!(
+            left > Duration::from_secs(55) && left <= Duration::from_secs(60),
+            "{detail}"
+        );
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
     }
@@ -2482,6 +2496,7 @@ mod tests {
             busy_of(&Err(EwsError::Soap {
                 code: "a:ErrorServerBusy".into(),
                 message: String::new(),
+                back_off: None,
             })),
             Some(None)
         );

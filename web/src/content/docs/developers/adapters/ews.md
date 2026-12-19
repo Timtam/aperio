@@ -28,7 +28,9 @@ The endpoint is discovered or user-supplied.
   with HTTP 500, and HTTP 429 are a busy provider (`busy_detail`, decision
   270): the request did nothing, and `cal_core::Error::provider_busy` says so
   on every path, reads included, where it was a refusal (`server-refused`) on
-  a write and a protocol error on a read. A read of the copy a write needs
+  a write and a protocol error on a read. The wait it names
+  (`BackOffMilliseconds`, a 429's `Retry-After`, `busy_wait`) goes behind the
+  busy word as `wait=<seconds>`. A read of the copy a write needs
   that is busy says busy, never `copy-unreadable`. Where a later request of a
   save is turned away after an earlier one landed, the change stands in part
   (`EwsError::PartlySaved`, 277): an exception detached as a single whose
@@ -208,8 +210,9 @@ The endpoint is discovered or user-supplied.
     invitee gets exactly one invitation; 60 deletions took 10.7 s in 123
     requests.
   - `ErrorServerBusy`, as a response code or an HTTP 500 fault, and HTTP 429
-    are waited out by the `BackOffMilliseconds` the answer names (429 names
-    none, so the step backs off on its own clock) while it fits (`cal_core::may_send` counts the
+    are waited out by the `BackOffMilliseconds` the answer names (or a 429's
+    `Retry-After`; where it names none, the step backs off on its own clock)
+    while it fits (`cal_core::may_send` counts the
     slowest request so far). A step that no longer fits right after such a
     wait, or once the waits took half the time to settle or more, fails as
     `busy`, not `time` (`cal_core::out_of_time_reason`, 276), and a series

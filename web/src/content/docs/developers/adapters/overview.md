@@ -369,9 +369,14 @@ them through `cal_core` and never writes the token text itself.
   `Retry-After` on a request that writes nothing. A write answered 503 may
   have been carried out, and a replayed write's answer may be about its first
   attempt: both stay unsure (a network error). A quota used up for hours is no
-  throttle. The wait the provider names goes to the log, never into the
-  message: one line at `info` per busy answer, with the `Retry-After` (or the
-  provider's own back-off) where it sends one.
+  throttle. Where the provider names how long to wait, pass it:
+  `Error::provider_busy_waiting(detail, Some(wait))` adds the word
+  `wait=<seconds, rounded up>` behind the detail (`cal_core::retry_after`
+  reads a `Retry-After` in seconds or as an HTTP date). The core keeps that
+  wait for the account; no sentence says it. Log one line at `info` per busy
+  answer as well, with the `Retry-After` (or the provider's own back-off).
+  A step run that gives up names what is left of the wait in its detail
+  (`cal_core::step_detail_waiting`).
 - **A status the server turned a write down with** is read through
   `WriteRefusal::turned_down_by_status`: `ProviderBusy` for 429,
   `ServerRefused` for 400, 413, 415, 422 and 507, `None` otherwise. Check it

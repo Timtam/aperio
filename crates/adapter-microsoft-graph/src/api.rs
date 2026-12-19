@@ -281,8 +281,9 @@ fn refresh_refused(err: GraphError) -> GraphError {
 /// What a failed answer says (decision 270): a busy Graph for 429, which did
 /// nothing, and for a 503 with `Retry-After` on a request that `writes`
 /// nothing — a write answered 503 may have been carried out, so it stays
-/// unsure (critique P23). The status otherwise. The wait it names is only
-/// logged (decision 278).
+/// unsure (critique P23). The status otherwise. The wait it names goes with
+/// the busy refusal to the account's gate (DESIGN-write-operations.md
+/// §9.4.5a), never into a sentence (decision 278).
 pub(crate) fn answer_error(
     status: u16,
     retry_after: Option<std::time::Duration>,
@@ -315,16 +316,11 @@ pub(crate) fn answer_error(
     }
 }
 
-/// The wait a `Retry-After` header names in seconds, where it does.
+/// The wait a `Retry-After` header names, in seconds or as an HTTP date
+/// ([`cal_core::retry_after`]), where it does.
 pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::time::Duration> {
-    headers
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()
-        .map(std::time::Duration::from_secs)
+    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    cal_core::retry_after(value, chrono::Utc::now())
 }
 
 async fn decode_json<T: DeserializeOwned>(

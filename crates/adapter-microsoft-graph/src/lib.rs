@@ -659,13 +659,14 @@ fn to_core_error(err: GraphError) -> CoreError {
     use GraphError::*;
     match err {
         Network(m) => CoreError::Network(m),
-        // Throttling: nothing was done, try later (decision 270).
+        // Throttling: nothing was done, try later (decision 270), and not
+        // before the wait Graph named (DESIGN-write-operations.md §9.4.5a).
         Busy {
             detail,
             retry_after,
         } => {
             tracing::debug!(detail = detail.word(), ?retry_after, "graph is busy");
-            CoreError::provider_busy(detail)
+            CoreError::provider_busy_waiting(detail, retry_after)
         }
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
@@ -788,7 +789,26 @@ mod delta_tests {
             .update_event(truncated_master())
             .await
             .unwrap_err();
-        assert_eq!(err.message(), "provider-busy: http-429");
+        // The wait Graph named goes with it (§9.4.5a).
+        assert_eq!(err.message(), "provider-busy: http-429 wait=7");
+        assert_eq!(err.provider_wait(), Some(std::time::Duration::from_secs(7)));
+    }
+
+    /// Graph may name the wait as an HTTP date; a date already past names
+    /// none, and then a 503 to a read is no busy Graph either.
+    #[test]
+    fn a_wait_named_as_a_date_is_read() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        let later = (chrono::Utc::now() + chrono::Duration::minutes(2)).to_rfc2822();
+        headers.insert(reqwest::header::RETRY_AFTER, later.parse().unwrap());
+        let wait = api::retry_after(&headers).unwrap();
+        assert!(wait > std::time::Duration::from_secs(110), "{wait:?}");
+        assert!(wait <= std::time::Duration::from_secs(120), "{wait:?}");
+        let busy = to_core_error(api::answer_error(503, Some(wait), "later", false));
+        assert_eq!(busy.provider_wait().map(|w| w.as_secs()), Some(120));
+        let earlier = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc2822();
+        headers.insert(reqwest::header::RETRY_AFTER, earlier.parse().unwrap());
+        assert_eq!(api::retry_after(&headers), None);
     }
 
     /// A busy Graph for the read before the update: nothing is sent, and the

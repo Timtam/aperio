@@ -126,6 +126,15 @@ impl EwsClient {
             "EWS response",
         );
         log_busy_answer(status.as_u16(), retry_after.as_deref(), &text);
+        if status.as_u16() == 429 {
+            // Throttled: nothing was done, and not before the wait it named
+            // (DESIGN-write-operations.md §9.4.5a).
+            return Err(EwsError::Busy {
+                wait: retry_after
+                    .as_deref()
+                    .and_then(|value| cal_core::retry_after(value, chrono::Utc::now())),
+            });
+        }
         if !status.is_success() {
             return Err(EwsError::Http {
                 status: status.as_u16(),
@@ -142,7 +151,8 @@ impl EwsClient {
 
 /// One line in the normal log for an answer that asks to slow down — HTTP
 /// 429, or `ErrorServerBusy` with the back-off Exchange names — so the wait
-/// the sentences never say (decision 278) is in the log.
+/// the sentences never say (decision 278) is in the log. The error carries it
+/// on to the core as well ([`crate::busy_wait`]).
 fn log_busy_answer(status: u16, retry_after: Option<&str>, body: &str) {
     let busy = status == 429
         || body.contains("ResponseCode>ErrorServerBusy<")
@@ -154,19 +164,9 @@ fn log_busy_answer(status: u16, retry_after: Option<&str>, body: &str) {
         target: "adapter_ews::soap",
         status,
         retry_after,
-        back_off_ms = back_off_ms(body),
+        back_off = ?crate::soap::back_off_in(body),
         "Exchange asks to slow down"
     );
-}
-
-/// The `BackOffMilliseconds` an `ErrorServerBusy` names in its
-/// `MessageXml`, where it does.
-fn back_off_ms(body: &str) -> Option<u64> {
-    let at = body.find("\"BackOffMilliseconds\"")?;
-    let rest = &body[at..];
-    let start = rest.find('>')? + 1;
-    let end = rest[start..].find('<')?;
-    rest[start..start + end].trim().parse().ok()
 }
 
 /// Enumerate every calendar folder reachable from the user's
@@ -2343,17 +2343,6 @@ mod tests {
         assert_eq!(saved_kind(Exception, Some(false)), Exception);
     }
 
-    /// The back-off an `ErrorServerBusy` names, for the log (decision 278).
-    #[test]
-    fn a_busy_server_names_its_back_off() {
-        let body = r#"<m:ResponseCode>ErrorServerBusy</m:ResponseCode><m:MessageXml><t:Value Name="BackOffMilliseconds">29845</t:Value></m:MessageXml>"#;
-        assert_eq!(super::back_off_ms(body), Some(29845));
-        assert_eq!(
-            super::back_off_ms("<m:ResponseCode>ErrorServerBusy</m:ResponseCode>"),
-            None
-        );
-    }
-
     use super::*;
     use mockito::Server;
 
@@ -2826,7 +2815,7 @@ mod tests {
             .await;
         let err = list_calendars(&client_for(&server)).await.unwrap_err();
         match err {
-            EwsError::Soap { code, message } => {
+            EwsError::Soap { code, message, .. } => {
                 assert!(code.contains("Client"));
                 assert!(message.contains("not authorized"));
             }

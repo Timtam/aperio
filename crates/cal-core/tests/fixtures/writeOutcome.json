@@ -1,5 +1,5 @@
 {
-  "_doc": "How a failed write's message reads on both sides: the refusal or the leftover its token names, whether its detail says the invitees may have heard of it (cal_core::step_write::INVITED), and the reason it names without that word. Read by crates/cal-core/src/write_leftover.rs and src/state/eventWriteError.test.ts.",
+  "_doc": "How a failed write's message reads on both sides: the refusal or the leftover its token names, whether its detail says the invitees may have heard of it (cal_core::step_write::INVITED), and the reason it names without that word and without the wait the provider named (`wait=<seconds>` as the last word, cal_core::provider_wait); `wait` is that wait in seconds where the core reads one (cal_core::provider_wait_in), absent where it reads none. Read by crates/cal-core/src/write_leftover.rs and src/state/eventWriteError.test.ts.",
   "rows": [
     {
       "message": "deletions-not-kept: no-occurrence",
@@ -98,6 +98,52 @@
       "leftover": null,
       "invited": true,
       "why": "busy"
+    },
+    {
+      "message": "provider-busy: http-429 wait=600",
+      "refusal": "provider-busy",
+      "leftover": null,
+      "invited": false,
+      "why": "http-429",
+      "wait": 600
+    },
+    {
+      "message": "provider-busy: wait=5",
+      "refusal": "provider-busy",
+      "leftover": null,
+      "invited": false,
+      "why": "",
+      "wait": 5
+    },
+    {
+      "message": "provider-busy: http-429 wait=0",
+      "refusal": "provider-busy",
+      "leftover": null,
+      "invited": false,
+      "why": "http-429"
+    },
+    {
+      "message": "deletions-not-kept: invited busy wait=42",
+      "refusal": "deletions-not-kept",
+      "leftover": null,
+      "invited": true,
+      "why": "busy",
+      "wait": 42
+    },
+    {
+      "message": "created-may-stand: busy wait=30",
+      "refusal": null,
+      "leftover": "created-may-stand",
+      "invited": false,
+      "why": "busy",
+      "wait": 30
+    },
+    {
+      "message": "server-refused: wait=30",
+      "refusal": "server-refused",
+      "leftover": null,
+      "invited": false,
+      "why": ""
     }
   ],
   "_doc_landed": "Whether a failed write certainly changed nothing (cal_core::Error::never_landed, shared/eventWriteError.ts writeNeverLanded), by the code a host gives it and its message: a leftover never, a refusal token always, else a refusing code.",
@@ -140,6 +186,11 @@
     {
       "code": "forbidden",
       "message": "provider-busy: rate-limit",
+      "never_landed": true
+    },
+    {
+      "code": "forbidden",
+      "message": "provider-busy: rate-limit wait=600",
       "never_landed": true
     },
     {
@@ -195,6 +246,15 @@
   ],
   "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; what already says something stands stays, as a network error; any other cause leaves it partly saved too, with the step, then the cause's code and text (Toni, 2026-12-16). The rows use a core step: a surface that wraps OTHER items' writes (`cascade`, `subtasks`) says another item's leftover under its own step (review round 2 of #309).",
   "after_landed": [
+    {
+      "code": "forbidden",
+      "message": "provider-busy: http-429 wait=600",
+      "step": "assignees",
+      "after": {
+        "code": "network",
+        "message": "partly-saved: assignees"
+      }
+    },
     {
       "code": "forbidden",
       "message": "provider-busy: http-429",

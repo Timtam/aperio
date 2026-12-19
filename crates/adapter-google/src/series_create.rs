@@ -251,6 +251,10 @@ struct Run<'a, C> {
     waited: Duration,
     /// The part of `waited` spent on answers that asked to slow down (276).
     busy_waited: Duration,
+    /// The wait Google named last and when its answer came, kept as the
+    /// latest end of any wait it named (DESIGN-write-operations.md §9.4.5a):
+    /// what is left of it goes with the outcome, for the account's gate.
+    named: Option<(Instant, Duration)>,
     slowest: Duration,
     /// Whether the invitees may have heard of the series: from a create sent
     /// with them on (204, 267).
@@ -288,9 +292,29 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             retries: 0,
             waited: Duration::ZERO,
             busy_waited: Duration::ZERO,
+            named: None,
             slowest: Duration::ZERO,
             invited: false,
         }
+    }
+
+    /// One line in the normal log for an answer that asks to slow down, and
+    /// the wait it names kept: never shortened by a shorter one (§9.4.5a).
+    fn heard(&mut self, step: &str, answer: &Answer) {
+        log_if_busy(step, answer);
+        let Some(asked) = answer.retry_after.filter(|_| rate_limited(answer)) else {
+            return;
+        };
+        if self.wait_left().is_none_or(|left| asked >= left) {
+            self.named = Some((Instant::now(), asked));
+        }
+    }
+
+    /// What is left of the wait Google named, `None` once it has passed.
+    fn wait_left(&self) -> Option<Duration> {
+        self.named
+            .map(|(at, asked)| asked.saturating_sub(at.elapsed()))
+            .filter(|left| !left.is_zero())
     }
 
     fn send_updates(&self, notify: bool) -> &'static str {
@@ -311,7 +335,7 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
         let body = serde_json::to_value(bare_series_body(self.event, None))?;
         self.requests += 1;
         let answer = self.cal.send(Method::POST, path, Some(body)).await?;
-        log_if_busy("create", &answer);
+        self.heard("create", &answer);
         if !is_success(answer.status) {
             return Err(answer_error(&answer));
         }
@@ -355,7 +379,7 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
                     _ => break self.read_back(own.as_deref()).await?,
                 }
             }
-            log_if_busy("create", &answer);
+            self.heard("create", &answer);
             if rate_limited(&answer) && busy + 1 < CREATE_BUSY_TRIES {
                 let wait = answer.retry_after.unwrap_or_else(|| self.back_off(busy));
                 // A longer wait is not slept through: the create made
@@ -413,21 +437,30 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
 
     /// The series a create whose answer was lost may have made, read by the
     /// id Aperio gave it: there, it was made; not found, it may still stand.
+    /// An answer asking to slow down is waited out before the second read
+    /// while its wait is short; a longer one is not read through (§9.4.5a).
     async fn read_back(&mut self, id: Option<&str>) -> GoogleResult<EventEntry> {
         // The invitees may have heard of it: the create was sent.
         self.invited = self.invite;
         if let Some(id) = id {
             let path = format!("/calendars/{}/events/{}", self.calendar, urlencoding(id));
+            let mut pause = self.pacing.first_wait;
             for attempt in 0..2 {
                 if attempt > 0 {
-                    tokio::time::sleep(self.pacing.first_wait).await;
+                    tokio::time::sleep(pause).await;
                 }
                 self.requests += 1;
                 let Ok(answer) = self.cal.send(Method::GET, path.clone(), None).await else {
                     continue;
                 };
-                log_if_busy("read-back", &answer);
+                self.heard("read-back", &answer);
                 if !is_success(answer.status) {
+                    if let Some(asked) = answer.retry_after.filter(|_| rate_limited(&answer)) {
+                        if asked > self.pacing.max_wait {
+                            break;
+                        }
+                        pause = asked;
+                    }
                     continue;
                 }
                 if let Ok(entry) = serde_json::from_str::<EventEntry>(&answer.body) {
@@ -440,7 +473,11 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
         self.log_lost("create-answer-lost");
         Err(GoogleError::NotKept {
             undone: false,
-            detail: cal_core::step_detail("create-answer-lost", self.invited),
+            detail: cal_core::step_detail_waiting(
+                "create-answer-lost",
+                self.invited,
+                self.wait_left(),
+            ),
         })
     }
 
@@ -786,7 +823,7 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             }
             let asked = answer.as_ref().ok().and_then(|a| a.retry_after);
             if let Ok(answer) = &answer {
-                log_if_busy(step, answer);
+                self.heard(step, answer);
             }
             let wait = asked.unwrap_or_else(|| self.back_off(attempt));
             attempt += 1;
@@ -916,7 +953,7 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
                 _ => break,
             }
         }
-        let detail = cal_core::step_detail(&failure.why, self.invited);
+        let detail = cal_core::step_detail_waiting(&failure.why, self.invited, self.wait_left());
         tracing::warn!(
             target: "adapter_google::write",
             asked = self.wanted.len(),
@@ -2044,10 +2081,79 @@ mod tests {
             started.elapsed()
         );
         assert!(undone);
-        // The provider was busy, not the run slow (276).
-        assert_eq!(detail, "invited busy");
+        // The provider was busy, not the run slow (276), and what is left of
+        // the wait it named goes with the outcome (§9.4.5a).
+        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
+        assert!(cal_core::step_detail_invited(&detail), "{detail}");
+        let left = cal_core::named_wait(&detail).unwrap();
+        assert!(left > Duration::from_secs(26), "{detail}");
+        assert!(left <= Duration::from_secs(30), "{detail}");
         // The take-back tells the invitees who heard of the series (212).
         assert!(fake.requests(Delete)[0].0.ends_with("sendUpdates=all"));
+    }
+
+    #[tokio::test]
+    async fn a_wait_already_waited_out_is_not_named() {
+        // Asked for 30 ms, waited, and the run went on: by the outcome it has
+        // passed, so the outcome names none.
+        let shape = mondays();
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Cancel, 0, Fault::Busy429(Some(Duration::from_millis(30)))),
+                (Cancel, 1, Fault::OtherSlot),
+            ],
+        );
+        let (_, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
+        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
+    }
+
+    #[tokio::test]
+    async fn a_long_wait_named_on_reading_back_is_not_read_through() {
+        let shape = mondays();
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Insert, 0, Fault::LostBefore),
+                // Nothing was made, so the fake files the read as an
+                // occurrence's.
+                (
+                    GetOccurrence,
+                    0,
+                    Fault::Busy429(Some(Duration::from_secs(5))),
+                ),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
+        assert!(!undone);
+        // One read only: the second would knock before the named time.
+        assert_eq!(
+            fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
+            1
+        );
+        assert_eq!(cal_core::step_detail_why(&detail), "create-answer-lost");
+        assert!(cal_core::step_detail_invited(&detail));
+        let left = cal_core::named_wait(&detail).unwrap();
+        assert!(left > Duration::from_secs(3), "{detail}");
+        assert!(left <= Duration::from_secs(5), "{detail}");
+        // A short one is waited out, then read again.
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Insert, 0, Fault::LostAfter),
+                (
+                    GetSeries,
+                    0,
+                    Fault::Busy429(Some(Duration::from_millis(30))),
+                ),
+            ],
+        );
+        let started = std::time::Instant::now();
+        run(&fake, series(vec![slot_at(&shape, 2)], false))
+            .await
+            .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(30));
+        assert!(fake.requests(GetSeries).len() >= 2);
     }
 
     #[tokio::test]

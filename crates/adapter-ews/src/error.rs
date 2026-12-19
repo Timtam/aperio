@@ -31,8 +31,22 @@ pub enum EwsError {
     /// SOAP-level fault. EWS encodes auth, permission, not-found and
     /// many other conditions in the fault body even though the HTTP
     /// status is 200 — so we surface the structured code separately.
+    /// `back_off` is the `BackOffMilliseconds` an `ErrorServerBusy` names in
+    /// its `MessageXml`, where it does: the wait that goes with the busy
+    /// refusal (DESIGN-write-operations.md §9.4.5a), never into a sentence
+    /// (decision 278).
     #[error("EWS SOAP fault {code}: {message}")]
-    Soap { code: String, message: String },
+    Soap {
+        code: String,
+        message: String,
+        back_off: Option<std::time::Duration>,
+    },
+
+    /// HTTP 429: Exchange turned the request away for throttling and did
+    /// nothing (decision 270). `wait` is what its `Retry-After` asked for,
+    /// where it said ([`cal_core::retry_after`]).
+    #[error("EWS returned HTTP 429: too many requests")]
+    Busy { wait: Option<std::time::Duration> },
 
     #[error("malformed response: {0}")]
     Protocol(String),

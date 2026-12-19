@@ -1129,17 +1129,24 @@ mod tests {
 
     /// A busy token endpoint keeps its token first in the auth failure the
     /// host carries, so the surfaces say the provider is busy, not "sign in
-    /// again" (decision 270); any other failure is named by its phase.
+    /// again" (decision 270), and the wait it named goes along
+    /// (DESIGN-write-operations.md §9.4.5a); any other failure is named by
+    /// its phase.
     #[test]
     fn a_busy_sign_in_keeps_its_token_first() {
-        let busy = adapter_google::GoogleError::Busy {
-            detail: plugin_sdk::cal_core::BusyDetail::TooManyRequests,
-            retry_after: None,
-        };
-        assert_eq!(
-            super::auth_failure("Google exchange", busy),
-            "provider-busy: http-429"
-        );
+        for (retry_after, said) in [
+            (None, "provider-busy: http-429"),
+            (
+                Some(std::time::Duration::from_secs(30)),
+                "provider-busy: http-429 wait=30",
+            ),
+        ] {
+            let busy = adapter_google::GoogleError::Busy {
+                detail: plugin_sdk::cal_core::BusyDetail::TooManyRequests,
+                retry_after,
+            };
+            assert_eq!(super::auth_failure("Google exchange", busy), said);
+        }
         let other = adapter_google::GoogleError::Http {
             status: 400,
             message: "invalid_grant".into(),
