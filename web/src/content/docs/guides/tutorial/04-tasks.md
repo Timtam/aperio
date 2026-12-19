@@ -177,6 +177,19 @@ The task-view header has a **Group by** selector:
 > asks — and answering *Deadline today* there moves the planned day up as well,
 > so the task really is settled and does not stay behind in Overdue.
 
+> **What the day start does on its own.** First, every open task of yours or
+> nobody's whose **deadline is today** gets today as its planned day, unless it
+> still has open subtasks. Then the lists that carry lapsed tasks over on their
+> own move them to today or to the backlog. A task the first step looks after
+> never goes to the backlog this way, not even along with its parent: it goes
+> to today. Should the first step fail for a lapsed task, the carry-over takes
+> it to today all the same, and a list that asks you asks about it. A task
+> that still has open subtasks moves as usual. If you choose **Backlog**
+> yourself in the day-start review, a row's subtasks go along when its list
+> has **Couple parent and subtask status** on (**Settings → Tasks**); **All to
+> backlog** then
+> takes along only subtasks that are yours or nobody's.
+
 - **List**: every open / in-progress task is grouped under **its own list** (and
   sections), regardless of whether it's scheduled, in the backlog, or deferred —
   one place per list. **Done** still sits separately at the bottom, exactly as in
@@ -383,12 +396,7 @@ on (the default):
   unassigned**; a task assigned to someone else is left for them to handle.
   When a list carries lapsed tasks to today or the backlog on its own, the
   subtasks that move along are likewise only yours or unassigned — a
-  colleague's subtask keeps its day. A task whose **deadline is today** is
-  never moved to the backlog by the automatic carry-over, not even along with
-  its parent: it goes to today. A task that still has open subtasks is the
-  exception: it moves as usual, and those of its subtasks whose deadline is
-  today stay on today. If you choose **Backlog** yourself in the day-start
-  review, everything below goes along.
+  colleague's subtask keeps its day.
 - The **calendar views** (day, week, month) likewise show only tasks that are
   **yours or unassigned** — a task assigned to someone else stays off your
   calendar.

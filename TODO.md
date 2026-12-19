@@ -275,7 +275,7 @@ Siehe DESIGN §4.2.
         jetzt jeden Fehlschlag (Tagesstart-Knöpfe, Strg+D, Ziehen, Rückgängig
         im Hinweis). Still bleiben die Vorgänge ohne Knopfdruck: der
         automatische Übertrag des Tagesstarts (`DayStartReviewChecker`), das
-        Anheften einer fälligen Frist (`DeadlinePinChecker`) und die
+        Anheften einer fälligen Frist (`pinToToday`, im selben Durchgang) und die
         Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
         ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
         nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
@@ -682,8 +682,9 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   alle Adapter (Standard: den Parameter nicht beachten) und beide Hosts.
 
   Bis dahin liest der stille Tagesstart (Übertrag, Anheften) jede Aufgabe
-  vor ihrem Schreiben frisch, am Desktop aus dem Speicher, am Handy über die
-  Brücke, und lässt sie liegen, wenn sich Tag, Frist oder Status seit dem
+  vor ihrem Schreiben frisch, am Desktop über das Backend (lokal aus der
+  Datenbank, sonst aus der Kopie ihrer Liste), am Handy über die Brücke, und
+  lässt sie liegen, wenn sich Tag, Frist oder Status seit dem
   Plan geändert haben (#324). Eine andere Änderung, die zwischen diesem
   Lesen und dem Schreiben gespeichert wird, kann er noch überschreiben.
 
@@ -1109,7 +1110,7 @@ Vorschläge sind nicht aufgenommen.
       Aufgaben-Änderungen am Desktop, die eine Person auslöst, ihr Scheitern
       (Tagesstart, Ziehen, Abschnitte, Abschnitts- und Behälterfarbe, Liste
       umhängen und löschen) und lesen nach einem Teilerfolg neu; das
-      automatische Anheften einer Frist (`DeadlinePinChecker`) steht unter
+      automatische Anheften einer Frist (`pinToToday`) steht unter
       „Automatische Schreibvorgänge sagen ihr Scheitern nicht“. Offen ist
       nur, die Teilzählung des Desktops beim Abhaken
       (`views.tasks.cascadePartial`: „2 von 3 weiteren Aufgaben mit
@@ -2245,17 +2246,26 @@ Vorteil.
       der Liste, und der Satz nennt zuerst die Auslastung. Übertrag und
       Anheften von selbst sagen nur an, wenn kein Schreiben scheiterte, und
       zählen nur, was sie schrieben; ein Fehler steht im Protokoll, und am
-      Handy öffnet die Übersicht trotzdem. Der Übertrag legt eine Aufgabe
-      mit Frist heute nie ins Backlog, er trägt sie auf heute wie das
-      Anheften (`cal_core::day_start`, DESIGN §9.2): Am Desktop liefen beide
-      gleichzeitig und schrieben sie einmal auf heute, einmal ins Backlog;
-      scheitert das Anheften, landet sie jetzt trotzdem auf heute. Jedes
-      stille Schreiben liest die Aufgabe vorher frisch und lässt sie liegen,
-      wenn sie weg, verschoben, offen (Desktop: in irgendeinem Dialog;
-      Handy: auf irgendeinem Bildschirm) oder seit dem Plan geändert ist;
-      das Rückgängig des Desktops lässt einen Tag stehen, den du seitdem
-      gesetzt hast. Die Kaskaden beim Abhaken einer Familie schrieben schon
-      vorher nacheinander. Prüfrunden 1 und 2 von #324.
+      Handy öffnet die Übersicht trotzdem. Der Desktop heftet jetzt zuerst
+      an und plant dann, wie das Handy (`DeadlinePinChecker` ist in
+      `DayStartReviewChecker` aufgegangen): Vorher liefen beide gleichzeitig
+      und schrieben eine Aufgabe mit Frist heute einmal auf heute, einmal
+      ins Backlog. Eine Aufgabe, die das Anheften übernimmt, legt der
+      Übertrag nie ins Backlog, er trägt sie auf heute
+      (`cal_core::day_start`, DESIGN §9.2); eine Elternaufgabe mit offenen
+      Unteraufgaben wandert wie sonst. Scheitert das Anheften bei einer
+      liegengebliebenen Aufgabe, trägt der Übertrag sie auf heute, wo ihre
+      Liste still überträgt, auch unter einer Elternaufgabe, die ins Backlog
+      geht; eine Liste, die fragt, fragt nach ihr. Jedes stille Schreiben
+      liest die Aufgabe vorher frisch und lässt sie liegen, wenn sie weg,
+      verschoben, offen (Desktop: in irgendeinem Dialog; Handy: auf
+      irgendeinem Bildschirm) oder seit dem Plan geändert ist; ist eine
+      Aufgabe, die es schreiben würde, schon vorher offen, wartet der ganze
+      Durchgang, am Handy bis ihr Bildschirm zu ist. Das Rückgängig des
+      Desktops lässt einen Tag stehen, den du seitdem gesetzt hast, und eine
+      Aufgabe mit Frist heute auf heute. Die Kaskaden beim Abhaken einer
+      Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 3 von
+      #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen
       stellen.** Toni beantwortete am 2026-12-19 alle 30 Fragen

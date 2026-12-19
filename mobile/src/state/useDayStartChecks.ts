@@ -8,6 +8,7 @@ import {
   planDayStart,
   reminderCount,
   shouldFireToday,
+  silentCarryBatches,
   taskLane,
   todayIsoKey,
 } from '@aperio/shared';
@@ -33,7 +34,7 @@ import { useTaskStore } from './taskStoreContext';
 import { writeSilentBatch, type SilentBatchDeps } from './silentTaskBatch';
 
 // The mobile day-start checks — the screen-reader-first twin of the desktop's
-// DeadlinePinChecker + DayStartReviewChecker. The desktop fires from a live
+// DayStartReviewChecker (the pin, then the review). The desktop fires from a live
 // minute-poller; iOS suspends background JS, so mobile runs the checks on launch
 // + every foreground-resume (the same model as the reminder rescheduler), gated
 // by the synced dayStartTrigger pref + a per-device per-slot fire-marker so a
@@ -61,17 +62,45 @@ async function taskLanes(): Promise<(task: Task) => string> {
   return taskLane((listId) => accountOf.get(listId));
 }
 
+/** Whether a screen anywhere in the navigation has the task open
+ *  (`taskOpenIn`), as the desktop asks its dialog frames; none before the
+ *  container is ready. */
+function taskOpenNow(task: Task): boolean {
+  return navigationRef.isReady() && taskOpenIn(navigationRef.getRootState(), task);
+}
+
 /** The silent batches' reads and writes: the bridge, the screens, the log. */
 async function silentBatchDeps(): Promise<SilentBatchDeps> {
   return {
     laneOf: await taskLanes(),
     current: (task) => getTaskById(task.id, task.list_id),
-    // A screen anywhere in the navigation (`taskOpenIn`), as the desktop
-    // asks its dialog frames; none before the container is ready.
-    isOpen: (task) => navigationRef.isReady() && taskOpenIn(navigationRef.getRootState(), task),
+    isOpen: taskOpenNow,
     write: updateTask,
     log: (level, line) => void logLine(level, line),
   };
+}
+
+/** The tasks of a silent batch open on a screen now. The desktop holds the
+ *  whole pass while a dialog is open; the phone holds it while a task it
+ *  would write is open, keeps the day's marker, and runs once the screens
+ *  have closed (`useDayStartChecks`): a task skipped then would wait a day. */
+function openOnScreen(what: string, targets: readonly Task[]): Task[] {
+  const open = targets.filter(taskOpenNow);
+  if (open.length > 0) {
+    void logLine(
+      'info',
+      `day-start: ${what} deferred, ${open.length} task(s) open on a screen — runs when they close`,
+    );
+  }
+  return open;
+}
+
+/** What the pin did: its sentence for the review's announcement (said only
+ *  when no write failed), and the tasks it waits for while a screen has them
+ *  open. */
+interface PinOutcome {
+  sentence: string | null;
+  waitsFor: Task[];
 }
 
 /** Resolve "me" per list for `tasks` (session-cached) as a sync lookup for the
@@ -101,11 +130,12 @@ async function runDeadlinePin(
   settleConfirmed: boolean,
   /** Live app-lock probe — see runDayStartReview. */
   isLocked: () => boolean,
-): Promise<void> {
+): Promise<PinOutcome> {
+  const none: PinOutcome = { sentence: null, waitsFor: [] };
   const behaviour = await readTaskBehaviour();
   const todayKey = todayIsoKey();
   const fired = await readFiredDayKey('deadlinePin');
-  if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return;
+  if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return none;
   const all = await loadAllTasks();
   const targets = filterDeadlinePinTargets(all, await meForTasks(all));
   // Re-probe the app lock AFTER the loads: the runs bail at entry too, but a
@@ -113,7 +143,7 @@ async function runDeadlinePin(
   // through the cover. No marker burned yet — the unlock re-run picks it up.
   if (isLocked()) {
     void logLine('info', 'day-start: pin deferred (app locked) — unlock re-runs');
-    return;
+    return none;
   }
   if (targets.length === 0) {
     if (!settleConfirmed) {
@@ -121,11 +151,13 @@ async function runDeadlinePin(
         'info',
         `day-start: pin found nothing on an UNSETTLED cache (tasks=${all.length}) — marker kept, next foreground retries`,
       );
-      return;
+      return none;
     }
     await writeFiredDayKey('deadlinePin', todayKey);
-    return;
+    return none;
   }
+  const waitsFor = openOnScreen('pin', targets);
+  if (waitsFor.length > 0) return { sentence: null, waitsFor };
   // Mark BEFORE applying (idempotent — a partial run isn't re-fired).
   await writeFiredDayKey('deadlinePin', todayKey);
   // Pin to today; leave scheduled_time untouched ("by 14:30" ≠ "at 14:30").
@@ -135,15 +167,15 @@ async function runDeadlinePin(
     (task) => ({ ...task, scheduled_date: todayKey }),
     await silentBatchDeps(),
   );
-  // Said only when no write failed, as on the desktop: a failure is in the
-  // log, and the review that follows carries the task to today.
-  if (failure === null && written.length > 0) {
-    void logLine('info', `day-start: pinned ${written.length} by-deadline task(s) to today`);
-    AccessibilityInfo.announceForAccessibility(
-      i18n.t('dialogs.deadlinePin.announce', { count: written.length }),
-    );
-  }
   if (written.length > 0) invalidateData();
+  // Said only when no write failed, as on the desktop, and with the review's
+  // announcement (`runDayStartReview`): a second one would cut this one off.
+  // A failure is in the log; a task the pin could not write is still slipped
+  // when the review plans, which carries it to today where its list carries
+  // silently (never to the backlog), and asks about it where its list asks.
+  if (failure !== null || written.length === 0) return none;
+  void logLine('info', `day-start: pinned ${written.length} by-deadline task(s) to today`);
+  return { sentence: i18n.t('dialogs.deadlinePin.announce', { count: written.length }), waitsFor: [] };
 }
 
 /**
@@ -190,7 +222,9 @@ async function runAutoCarryOverBatch(
  * there's still something to decide (an overdue row or a slipped row whose list
  * voted 'ask'). Gated by dayStartTrigger + the 'dayStartReview' fire-marker +
  * the 4-hour snooze. A snooze bail does NOT mark fired — the gate re-runs once
- * the snooze expires.
+ * the snooze expires. It says the pin's sentence (`lead`) with its own; it
+ * answers whether it did, and the tasks it waits for while a screen has them
+ * open.
  */
 async function runDayStartReview(
   selectedIds: string[],
@@ -207,17 +241,20 @@ async function runDayStartReview(
    *  surfaces (marker burn, announcements, the modal): the review is an RN
    *  Modal, which would present ABOVE the lock cover fully interactive. */
   isLocked: () => boolean,
-): Promise<void> {
+  /** The pin's sentence, said with the review's own. */
+  lead: string | null,
+): Promise<{ spoke: boolean; waitsFor: Task[] }> {
+  const quiet = { spoke: false, waitsFor: [] };
   const behaviour = await readTaskBehaviour();
   const todayKey = todayIsoKey();
   const fired = await readFiredDayKey('dayStartReview');
-  if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return;
+  if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return quiet;
   // Snooze respects the user's "remind me later" choice. Do NOT mark fired —
   // the next eligible tick should run the gate once the snooze expires. NB: this
   // bail also defers the day's TASK REMINDERS (announcement + notification +
   // modal) — they're computed below this gate, so a snooze suppresses them too,
   // and they re-surface together with the review once the snooze expires.
-  if (await isDayStartReviewSnoozed()) return;
+  if (await isDayStartReviewSnoozed()) return quiet;
   if (selectedIds.length === 0) {
     // An empty selection is USUALLY a transient dip — a shrunken catalog read
     // mid-refresh trims the reconciled selection until the lists reappear —
@@ -229,7 +266,7 @@ async function runDayStartReview(
       'info',
       'day-start: review skipped (empty selection) — marker kept, next foreground retries',
     );
-    return;
+    return quiet;
   }
 
   const all = await loadTasksForLists(selectedIds);
@@ -255,7 +292,7 @@ async function runDayStartReview(
     listSettings: (listId) => effectiveForList(behaviour, listId),
     meFor,
   });
-  const { overdue, askRows, todayRows, backlogRows } = plan;
+  const { overdue, askRows, todayTargets, backlogTargets } = plan;
   const reminders = plan.reminders;
   const reminderTotal = reminderCount(reminders);
 
@@ -264,41 +301,45 @@ async function runDayStartReview(
   // above it. Nothing surfaced yet — the unlock effect re-runs the whole pass.
   if (isLocked()) {
     void logLine('info', 'day-start: review deferred (app locked) — unlock re-runs');
-    return;
+    return quiet;
   }
 
   // ── The decision, and the ONLY honest places to burn the day marker ──────
-  // `surfaced` opens the modal; `autoRows` acts silently. A day with neither
+  // `surfaced` opens the modal; `autoTargets` acts silently — also a task due
+  // today below a row sent to the backlog, which goes to today with no row of
+  // its own (`cal_core::day_start::plan`). A day with neither
   // is only BELIEVED (and marked done) when the settle confirmed the caches
   // were warm — a zero verdict on cold/partial data used to burn the marker
   // and silence the review for the whole day, which is exactly the failure
   // a screen-reader user cannot see happening.
   const surfaced = plan.surfaced;
-  const autoRows = todayRows.length + backlogRows.length;
-  if (surfaced + autoRows === 0) {
+  const autoTargets = todayTargets.length + backlogTargets.length;
+  if (surfaced + autoTargets === 0) {
     if (!settleConfirmed) {
       void logLine(
         'info',
         `day-start: review found nothing on an UNSETTLED cache (tasks=${all.length}, selection=${selectedIds.length}) — marker kept, next foreground retries`,
       );
-      return;
+      return quiet;
     }
     await writeFiredDayKey('dayStartReview', todayKey);
     void logLine(
       'info',
       `day-start: review found nothing (tasks=${all.length}, selection=${selectedIds.length}) — day marked done`,
     );
-    return;
+    return quiet;
   }
+  const waitsFor = openOnScreen('review', [...todayTargets, ...backlogTargets]);
+  if (waitsFor.length > 0) return { spoke: false, waitsFor };
   // Something to say or to do: mark the day BEFORE announcing/acting, so a
   // partial failure below can't replay the silent batch or the announcements
   // on the next foreground.
   await writeFiredDayKey('dayStartReview', todayKey);
 
-  // Coalesce the per-group lines into ONE polite live announcement: three
-  // back-to-back `announceForAccessibility` calls would each interrupt the
-  // previous, so a screen-reader user would only ever hear the last group.
-  // Joined with ". " they read as a single utterance.
+  // Coalesce the pin's sentence and the per-group lines into ONE polite live
+  // announcement: back-to-back `announceForAccessibility` calls would each
+  // interrupt the previous, so a screen-reader user would only ever hear the
+  // last one. Joined they read as a single utterance.
   const reminderParts: string[] = [];
   if (reminders.untimed.length > 0) {
     reminderParts.push(
@@ -323,9 +364,8 @@ async function runDayStartReview(
       }),
     );
   }
-  if (reminderParts.length > 0) {
-    AccessibilityInfo.announceForAccessibility(reminderParts.join('. '));
-  }
+  const said = [lead, reminderParts.join('. ')].filter(Boolean).join(' ');
+  if (said !== '') AccessibilityInfo.announceForAccessibility(said);
   if (surfaced > 0 && !dayStartPreschedulesOsNotification(behaviour.dayStartTrigger)) {
     // One combined OS notification for the "you're not looking at Aperio"
     // reach — but ONLY for the modes the reminder scheduler does NOT
@@ -345,17 +385,15 @@ async function runDayStartReview(
     );
   }
 
-  if (todayRows.length > 0) {
-    await runAutoCarryOverBatch('today', todayRows, plan.todayTargets);
+  // A batch runs when it has something to write (`silentCarryBatches`).
+  for (const batch of silentCarryBatches(plan)) {
+    await runAutoCarryOverBatch(batch.action, batch.roots, batch.targets);
   }
-  if (backlogRows.length > 0) {
-    await runAutoCarryOverBatch('backlog', backlogRows, plan.backlogTargets);
-  }
-  if (autoRows > 0) invalidateData();
+  if (autoTargets > 0) invalidateData();
 
   void logLine(
     'info',
-    `day-start: review tasks=${all.length} overdue=${overdue.length} ask=${askRows.length} auto=${autoRows} reminders=${reminderTotal} -> ${surfaced > 0 ? 'open modal' : 'silent batch only'}`,
+    `day-start: review tasks=${all.length} overdue=${overdue.length} ask=${askRows.length} auto=${autoTargets} reminders=${reminderTotal} -> ${surfaced > 0 ? 'open modal' : 'silent batch only'}`,
   );
 
   // Open the modal iff there's still a decision to make OR a reminder to show
@@ -368,6 +406,7 @@ async function runDayStartReview(
     invalidateData();
     openReview();
   }
+  return { spoke: true, waitsFor: [] };
 }
 
 // One run at a time across launch + the foreground listener.
@@ -412,6 +451,9 @@ export function useDayStartChecks(): {
 
   const openReview = useCallback(() => setReviewOpen(true), []);
   const [reviewRequested, setReviewRequested] = useState(false);
+  // The tasks the pass waits for: open on a screen when it would have written
+  // them. Once none is open any more, the pass runs (the effect below).
+  const waitingFor = useRef<Task[]>([]);
   const closeReview = useCallback(() => {
     setReviewOpen(false);
     setReviewRequested(false);
@@ -487,24 +529,38 @@ export function useDayStartChecks(): {
         );
         const confirmed = settle === 'confirmed';
         const isLocked = () => appLockedRef.current;
-        await runDeadlinePin(invalidateData, confirmed, isLocked);
+        const pin = await runDeadlinePin(invalidateData, confirmed, isLocked);
+        // A task the pin would write is open on a screen: the whole pass
+        // waits, the review too, as the desktop's waits for a dialog.
+        if (pin.waitsFor.length > 0) {
+          waitingFor.current = pin.waitsFor;
+          return;
+        }
         // The review reads the SELECTED lists, so it must wait for the
         // store to hydrate (an empty pre-hydration selection would mark
         // the day fired with nothing to review). The catalog-ready
         // effect below re-runs us then.
+        let spoke = false;
         if (!loadingRef.current) {
-          await runDayStartReview(
+          const review = await runDayStartReview(
             [...selectionRef.current],
             invalidateData,
             openReview,
             confirmed,
             isLocked,
+            pin.sentence,
           );
+          spoke = review.spoke;
+          waitingFor.current = review.waitsFor;
         } else {
           void logLine(
             'info',
             'day-start: catalog still hydrating — review deferred to the catalog-ready effect',
           );
+        }
+        // The review did not run, or said nothing: the pin says its own.
+        if (!spoke && pin.sentence !== null) {
+          AccessibilityInfo.announceForAccessibility(pin.sentence);
         }
       } catch (err) {
         // Best-effort — a bridge hiccup must never crash launch/foreground.
@@ -593,6 +649,19 @@ export function useDayStartChecks(): {
   useEffect(() => {
     if (!appLocked) run();
   }, [appLocked, run]);
+
+  // A pass waited for tasks open on a screen: it runs once none of them is
+  // open any more.
+  useEffect(
+    () =>
+      navigationRef.addListener('state', () => {
+        if (waitingFor.current.length === 0) return;
+        if (waitingFor.current.some(taskOpenNow)) return;
+        waitingFor.current = [];
+        run();
+      }),
+    [run],
+  );
 
   return { reviewOpen, closeReview, reviewRequested };
 }

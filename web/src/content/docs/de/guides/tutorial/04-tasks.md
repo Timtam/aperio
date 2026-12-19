@@ -200,6 +200,20 @@ Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:
 > dort den geplanten Tag gleich mit, damit die Aufgabe wirklich erledigt ist
 > und nicht in Überfällig zurückbleibt.
 
+> **Was der Tagesstart von selbst tut.** Zuerst bekommt jede offene Aufgabe,
+> die dir oder niemandem gehört und deren **Deadline heute** ist, heute als
+> geplanten Tag, außer sie hat noch offene Unteraufgaben. Danach tragen die
+> Listen, die liegengebliebene Aufgaben von selbst übernehmen, diese auf heute
+> oder ins Backlog. Eine Aufgabe, um die sich der erste Schritt kümmert, kommt
+> so nie ins Backlog, auch nicht mit ihrer Elternaufgabe: Sie kommt auf heute.
+> Scheitert der erste Schritt bei einer liegengebliebenen Aufgabe, trägt die
+> Übernahme sie trotzdem auf heute, und eine Liste, die fragt, fragt nach ihr.
+> Eine Aufgabe mit offenen Unteraufgaben wandert wie sonst. Wählst du in der
+> **Tageswechsel-Übersicht** selbst **Backlog**, wandern die Unteraufgaben
+> einer Zeile mit, wenn ihre Liste **Status von Eltern- und Unteraufgaben
+> koppeln** an hat (**Einstellungen → Aufgaben**); **Alle in Backlog** nimmt dann nur
+> Unteraufgaben mit, die dir oder niemandem gehören.
+
 - **Liste**: jede offene / begonnene Aufgabe wird unter **ihrer Liste** (samt
   Abschnitten) gruppiert — egal ob geplant, im Backlog oder aufgeschoben, alles an
   einer Stelle pro Liste. **Erledigt** bleibt unten separat, genau wie in der
@@ -427,17 +441,11 @@ Aperio die Zuordnung für dich pflegen. Mit **Einstellungen → Aufgaben →
   deinen Namen – die nächste Aufgabe erscheint wieder **ohne Zuweisung**.
 - Die Gruppe **Erledigt** zeigt dann eine geteilte Zahl, z. B. *„Erledigt –
   12 von mir, 3 von anderen"*, damit du siehst, was du selbst geschafft hast.
-- Der **Tagesbeginn-Überblick** schlägt dir nur Aufgaben vor, die **dir oder
+- Die **Tageswechsel-Übersicht** schlägt dir nur Aufgaben vor, die **dir oder
   niemandem** zugewiesen sind; eine Aufgabe einer anderen Person bleibt bei ihr.
   Übernimmt eine Liste liegengebliebene Aufgaben automatisch auf heute oder
   verschiebt sie ins Backlog, wandern nur Unteraufgaben mit, die **dir oder
   niemandem** gehören – die Unteraufgabe einer anderen Person behält ihren Tag.
-  Eine Aufgabe, deren **Deadline heute** ist, legt die automatische Übernahme
-  nie ins Backlog, auch nicht mit ihrer Elternaufgabe: Sie kommt auf heute.
-  Ausgenommen ist eine Aufgabe, die selbst noch offene Unteraufgaben hat: Sie
-  wandert wie sonst, und ihre Unteraufgaben mit Deadline heute bleiben auf
-  heute. Wählst du in der Tagesstart-Übersicht selbst **Backlog**, wandert
-  alles darunter mit.
 - Die **Kalenderansichten** (Tag, Woche, Monat) zeigen ebenso nur Aufgaben, die
   **dir oder niemandem** zugewiesen sind – eine Aufgabe einer anderen Person
   erscheint nicht in deinem Kalender.

@@ -56,6 +56,7 @@ describe('dayStart contract', () => {
       'a-project-parent-with-a-lapsed-deadline-and-plan-is-carried-over',
       'cascade-hides-a-grandchild-under-a-slipped-grandparent',
       'cascade-is-decided-by-the-subtasks-own-list',
+      'a-task-due-today-stays-slipped',
     );
     named(contract.actionableDescendants, 'the-last-child-subtree-comes-first-below-the-root');
     named(contract.movedToToday, 'lifts-a-lapsed-plan-keeping-its-time');

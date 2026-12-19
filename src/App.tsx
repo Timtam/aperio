@@ -2,7 +2,6 @@ import { useTranslation } from 'react-i18next';
 
 import { AnnouncerProvider } from './a11y/Announcer';
 import { DayStartReviewChecker } from './components/DayStartReviewChecker';
-import { DeadlinePinChecker } from './components/DeadlinePinChecker';
 import { FirstLaunchWizardChecker } from './components/FirstLaunchWizardChecker';
 import { NotificationShortcutHintChecker } from './components/NotificationShortcutHintChecker';
 import { ReminderTapListener } from './components/ReminderTapListener';
@@ -85,23 +84,16 @@ export function App() {
                 <ToastProvider>
                   <Shell />
                   <DialogHost />
-                  {/* Mount-once gates that run the day-start review
-                      flows. Both render nothing themselves.
-
-                      The two:
-                        - DayStartReviewChecker runs
-                          the silent carry-over batch (if the user
-                          opted into auto-today / auto-backlog) and/or
-                          opens the unified review dialog when there
-                          are overdue deadlines or slipped schedules
-                          left to discuss.
-                        - DeadlinePinChecker silently pins every task with
-                          `deadline_date == today` to today. The day-start
-                          plan never carries those tasks to the backlog,
-                          only to today, so whatever runs first, they end
-                          on today. */}
+                  {/* Mount-once gate for the morning's pass. Renders
+                      nothing itself. First it silently pins every task
+                      with `deadline_date == today` to today; then it runs
+                      the silent carry-over batch (if the user opted into
+                      auto-today / auto-backlog) and/or opens the unified
+                      review dialog when there are overdue deadlines or
+                      slipped schedules left to discuss. In that order, as
+                      on the phone: the review plans from what the pin
+                      wrote. */}
                   <DayStartReviewChecker />
-                  <DeadlinePinChecker />
                   {/* §19.11 first-launch wizard gate. On a genuinely fresh
                       instance (no account / no sync / empty store) it opens the
                       wizard once; otherwise it's a no-op. Renders nothing. */}

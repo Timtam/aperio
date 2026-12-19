@@ -466,8 +466,8 @@ pub fn overdue(tasks: &[DayStartTask], today: &str, identities: &[DayStartIdenti
 /// A plan strictly before `today`, still actionable, not overdue (the deadline
 /// section settles those), and not a task held only by others. A task due
 /// today stays in: the pin moves it to today ([`deadline_pin_targets`]), and
-/// should that write not land, [`plan`] still carries it to today, and an
-/// asking list still asks. In a list whose
+/// should that write not land, [`plan`] still carries it to today where its
+/// list carries silently, and an asking list still asks. In a list whose
 /// status coupling is on, a slipped task below a slipped ancestor is left out:
 /// the user decides at the root of the slipped subtree. Only the task's own
 /// list is asked; the ancestor may live anywhere.
@@ -779,9 +779,10 @@ fn reminder_groups_in(
 ///
 /// No silent batch writes a task the pin owns to the backlog. A row due today
 /// in a list that carries to the backlog is carried to today, as the pin moves
-/// it; below a root carried to the backlog, such a task goes to today unless
-/// it is planned for today already. Should the pin's write not land, the batch
-/// still puts the task where the pin would have.
+/// it; below a root carried to the backlog, such a task goes to today, with no
+/// row of its own, unless it is planned for today already. The hosts pin
+/// first and plan from what the pin wrote; should the pin's write not land,
+/// the batch still puts the task where the pin would have.
 pub fn plan(
     tasks: &[DayStartTask],
     today: &str,
@@ -1235,6 +1236,7 @@ mod contract {
                 "a-project-parent-with-a-lapsed-deadline-and-plan-is-carried-over",
                 "cascade-hides-a-grandchild-under-a-slipped-grandparent",
                 "cascade-is-decided-by-the-subtasks-own-list",
+                "a-task-due-today-stays-slipped",
             ],
             |tasks, case| {
                 let coupled: Vec<String> = case["input"]["cascadeLists"]
@@ -1557,6 +1559,9 @@ mod plan_contract {
             "a-carried-root-brings-an-uncoupled-row-and-what-lies-below-it",
             "a-colleagues-middle-task-is-walked-through",
             "the-scheduler-plans-a-future-morning",
+            "a-task-due-today-is-carried-to-today-not-the-backlog",
+            "a-coupled-root-leaves-a-subtask-due-today-to-the-pin",
+            "an-asking-list-still-asks-about-a-task-due-today",
         ] {
             assert!(
                 cases.iter().any(|c| c["name"] == name),

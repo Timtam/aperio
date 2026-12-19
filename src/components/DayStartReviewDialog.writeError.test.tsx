@@ -63,6 +63,9 @@ const TASKS = { rows: [] as Task[] };
 const LISTS = new Map([
   ['L1', { id: 'L1', name: 'Haushalt', account_id: 'a', task_capabilities: {} }],
   ['L2', { id: 'L2', name: 'Arbeit', account_id: 'b', task_capabilities: {} }],
+  // A second list on L1's account: a busy provider holds back its account,
+  // not only its list.
+  ['L3', { id: 'L3', name: 'Garten', account_id: 'a', task_capabilities: {} }],
 ]);
 vi.mock('../state/useTasks', () => ({
   useTasks: () => ({ tasks: TASKS.rows, taskListById: LISTS, loading: false }),
@@ -171,12 +174,13 @@ describe('DayStartReviewDialog → a write that failed', () => {
     );
     await open([
       slipped('t1', 'Einkaufen'),
-      slipped('t2', 'Putzen'),
+      slipped('t2', 'Putzen', 'L3'),
       slipped('t3', 'Bericht', 'L2'),
     ]);
     fireEvent.click(await screen.findByRole('button', { name: 'Alle auf heute' }));
     await waitFor(() => expect(announce).toHaveBeenCalledWith(PARTLY));
-    // t2 shares t1's busy account and waits; t3 is another account's.
+    // t2 shares t1's busy account, in another list, and waits; t3 is another
+    // account's.
     expect(invokeMock.mock.calls.map(([, args]) => (args as { task: Task }).task.id)).toEqual([
       't1',
       't3',
