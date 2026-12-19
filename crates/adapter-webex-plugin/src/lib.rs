@@ -364,17 +364,24 @@ plugin_sdk::declare_lifecycle! {
 mod tests {
     /// A busy token endpoint keeps its token first in the auth failure the
     /// host carries, so the surfaces say the provider is busy, not "sign in
-    /// again" (decision 270); any other failure is named by its phase.
+    /// again" (decision 270), and the wait it named goes along
+    /// (DESIGN-write-operations.md §9.4.5a); any other failure is named by
+    /// its phase.
     #[test]
     fn a_busy_sign_in_keeps_its_token_first() {
-        let busy = plugin_sdk::vc_core::VcError::Forbidden(
-            plugin_sdk::cal_core::WriteRefusal::ProviderBusy
-                .message(plugin_sdk::cal_core::BusyDetail::TooManyRequests.word()),
-        );
-        assert_eq!(
-            super::auth_failure("Webex OAuth", busy),
-            "provider-busy: http-429"
-        );
+        for (wait, said) in [
+            (None, "provider-busy: http-429"),
+            (
+                Some(std::time::Duration::from_secs(30)),
+                "provider-busy: http-429 wait=30",
+            ),
+        ] {
+            let busy = plugin_sdk::vc_core::VcError::Forbidden(
+                plugin_sdk::cal_core::WriteRefusal::ProviderBusy
+                    .message(&plugin_sdk::cal_core::BusyDetail::TooManyRequests.detail(wait)),
+            );
+            assert_eq!(super::auth_failure("Webex OAuth", busy), said);
+        }
         let other = plugin_sdk::vc_core::VcError::Network("reset".into());
         assert!(super::auth_failure("Webex OAuth", other).starts_with("Webex OAuth: "));
     }

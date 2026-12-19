@@ -322,8 +322,10 @@ Siehe DESIGN §4.2.
       Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
       - [ ] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
         des Anbieters reist bis in den Kern und wird beim Lesen und in den
-        Schrittläufen beachtet. 1a (nacheinander schreiben) ist gebaut;
-        offen ist 1b, die Wartezeit.
+        Schrittläufen beachtet. 1a (nacheinander schreiben) und 1b-1a (die
+        Wartezeit als `wait=` in der Marke, Google, Graph, Exchange, Webex)
+        sind gebaut; offen sind 1b-1b (Plugin-Grenze und Sperre je Konto im
+        Host, vorher Fragen an Toni) und 1b-2 (CalDAV, Vikunja, Todoist).
       - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
         Schreibweg je Art in `host-core`, zuerst `update_task`.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
@@ -1049,6 +1051,13 @@ Vorschläge sind nicht aufgenommen.
       ein eigenes Schreiben sie freigibt, und die Runden fragen im üblichen
       Takt neu. Sie könnten bis zur genannten Zeit warten. Aus der Planung
       von PR 7 (2026-10-23).
+      ↳ Teil 1 gebaut (Stufe 1b-1a der ausstehenden Änderungen,
+      2026-12-19): Google, Microsoft Graph, Exchange und Webex hängen die
+      genannte Zeit als `wait=<Sekunden>` an die Marke, und die
+      Schrittläufe beim Anlegen einer Serie beachten sie (DESIGN.md,
+      „Ein ausgelasteter Anbieter“). Offen: das Konto bis dahin anhalten,
+      auch über die Plugin-Grenze (1b-1b), und CalDAV, Vikunja, Todoist
+      (1b-2).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
       sind die Zweige, die nach dem Code fragen, auf dem iPhone tot:

@@ -3522,6 +3522,43 @@ fn a_failure_is_news_once() {
 }
 
 #[test]
+fn a_busy_provider_naming_another_wait_is_no_news() {
+    let store = setup();
+    let busy = |secs| {
+        cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::ServerBusy,
+            Some(std::time::Duration::from_secs(secs)),
+        )
+    };
+    let mark = |err: &cal_core::Error| {
+        store
+            .mark_failure(
+                ACC,
+                SyncScope::Events,
+                CAL,
+                err,
+                Attempt::Read { generation: 0 },
+            )
+            .unwrap()
+    };
+    assert!(mark(&busy(30)));
+    assert!(!mark(&busy(25)));
+    assert!(!mark(&cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::ServerBusy,
+        None
+    )));
+    assert!(mark(&busy_otherwise()));
+}
+
+/// Busy for another reason than the rows before.
+fn busy_otherwise() -> cal_core::Error {
+    cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        Some(std::time::Duration::from_secs(30)),
+    )
+}
+
+#[test]
 fn a_full_resync_keeps_the_last_success_of_an_address_book() {
     let store = setup();
     store

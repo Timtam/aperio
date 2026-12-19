@@ -31,8 +31,22 @@ pub enum EwsError {
     /// SOAP-level fault. EWS encodes auth, permission, not-found and
     /// many other conditions in the fault body even though the HTTP
     /// status is 200 — so we surface the structured code separately.
+    /// `back_off` is the `BackOffMilliseconds` an `ErrorServerBusy` names in
+    /// its `MessageXml`, where it does: the wait that goes with the busy
+    /// refusal (DESIGN-write-operations.md §9.4.5a), never into a sentence
+    /// (decision 278).
     #[error("EWS SOAP fault {code}: {message}")]
-    Soap { code: String, message: String },
+    Soap {
+        code: String,
+        message: String,
+        back_off: Option<std::time::Duration>,
+    },
+
+    /// HTTP 429: Exchange turned the request away for throttling and did
+    /// nothing (decision 270). `wait` is what its `Retry-After` asked for,
+    /// where it said ([`cal_core::retry_after`]).
+    #[error("EWS returned HTTP 429: too many requests")]
+    Busy { wait: Option<std::time::Duration> },
 
     #[error("malformed response: {0}")]
     Protocol(String),
@@ -50,8 +64,10 @@ pub enum EwsError {
     /// A new series was created, its deleted occurrences could not all be
     /// deleted again (decisions 202, 203), and it was deleted again
     /// (`undone`) or could not be (`!undone`, it may stand). `detail` is
-    /// [`cal_core::step_detail`]. Mapped to a refusal or a leftover, never to
-    /// an error a caller reads as "never landed" when something may stand.
+    /// [`cal_core::step_detail_waiting`]: a step detail, with what is left
+    /// of the wait Exchange named that ends last, if any. Mapped to a
+    /// refusal or a leftover, never to an error a caller reads as "never
+    /// landed" when something may stand.
     #[error("the new series kept not its deleted occurrences ({detail})")]
     NotKept { undone: bool, detail: String },
 

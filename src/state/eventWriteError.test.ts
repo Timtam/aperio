@@ -452,6 +452,23 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     }
   });
 
+  it('reads past the wait the provider named, which travels with the refusal', () => {
+    expect(stepDetail('invited busy wait=30')).toEqual({ invited: true, why: 'busy' });
+    expect(stepDetail('invited wait=30')).toEqual({ invited: true, why: '' });
+    expect(stepDetail('busy wait=x')).toEqual({ invited: false, why: 'busy wait=x' });
+    const waiting = command('forbidden', 'deletions-not-kept: busy wait=30');
+    expect(metBusyProvider(waiting)).toBe(true);
+    expect(metBusyProvider(command('forbidden', 'provider-busy: http-429 wait=600'))).toBe(true);
+    for (const t of [de, en]) {
+      expect(eventWriteErrorMessage(waiting, t)).toBe(
+        eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: busy'), t),
+      );
+      expect(writeErrorMessage(command('forbidden', 'provider-busy: http-429 wait=600'), t)).toBe(
+        writeErrorMessage(command('forbidden', 'provider-busy: http-429'), t),
+      );
+    }
+  });
+
   it('decides what never landed as the core does, by code and message', () => {
     expect(outcome.landed.length).toBeGreaterThanOrEqual(12);
     for (const row of outcome.landed) {

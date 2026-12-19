@@ -659,13 +659,14 @@ fn to_core_error(err: GraphError) -> CoreError {
     use GraphError::*;
     match err {
         Network(m) => CoreError::Network(m),
-        // Throttling: nothing was done, try later (decision 270).
+        // Throttling: nothing was done, try later (decision 270), and not
+        // before the wait Graph named (DESIGN-write-operations.md §9.4.5a).
         Busy {
             detail,
             retry_after,
         } => {
             tracing::debug!(detail = detail.word(), ?retry_after, "graph is busy");
-            CoreError::provider_busy(detail)
+            CoreError::provider_busy_waiting(detail, retry_after)
         }
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
@@ -788,7 +789,36 @@ mod delta_tests {
             .update_event(truncated_master())
             .await
             .unwrap_err();
-        assert_eq!(err.message(), "provider-busy: http-429");
+        // The wait Graph named goes with it (§9.4.5a).
+        assert_eq!(err.message(), "provider-busy: http-429 wait=7");
+        assert_eq!(err.provider_wait(), Some(std::time::Duration::from_secs(7)));
+    }
+
+    /// Graph may name the wait as an HTTP date; a date already past, or `0`,
+    /// names none, yet a 503 to a read with it is still a busy Graph.
+    #[test]
+    fn a_wait_named_as_a_date_is_read() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        let later = (chrono::Utc::now() + chrono::Duration::minutes(2)).to_rfc2822();
+        headers.insert(reqwest::header::RETRY_AFTER, later.parse().unwrap());
+        let wait = api::retry_after(&headers).unwrap();
+        assert!(wait > std::time::Duration::from_secs(110), "{wait:?}");
+        assert!(wait <= std::time::Duration::from_secs(120), "{wait:?}");
+        let busy = to_core_error(api::answer_error(503, Some(wait), "later", false));
+        // Whole seconds, rounded up: the date drops the fraction of a second,
+        // and the clock moves on between the two readings.
+        let named = busy.provider_wait().map(|w| w.as_secs());
+        assert!(matches!(named, Some(119..=120)), "{named:?}");
+        let earlier = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc2822();
+        for none_ahead in [earlier.as_str(), "0", "soon"] {
+            headers.insert(reqwest::header::RETRY_AFTER, none_ahead.parse().unwrap());
+            let wait = api::retry_after(&headers);
+            assert_eq!(wait, Some(std::time::Duration::ZERO), "{none_ahead}");
+            let busy = to_core_error(api::answer_error(503, wait, "later", false));
+            assert!(busy.is_provider_busy(), "{none_ahead}: {busy:?}");
+            assert_eq!(busy.provider_wait(), None, "{none_ahead}");
+        }
+        assert_eq!(api::retry_after(&reqwest::header::HeaderMap::new()), None);
     }
 
     /// A busy Graph for the read before the update: nothing is sent, and the
@@ -899,10 +929,17 @@ mod delta_tests {
         let _token = server
             .mock("POST", "/token")
             .with_status(429)
+            .with_header("retry-after", "30")
             .create_async()
             .await;
         let err = adapter_for(&server).list_calendars().await.unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        // The token endpoint's wait goes with the busy refusal (§9.4.5a).
+        assert_eq!(
+            err.provider_wait(),
+            Some(std::time::Duration::from_secs(30)),
+            "{err:?}"
+        );
     }
 
     /// The error keeps only the first 300 characters of an answer, so a

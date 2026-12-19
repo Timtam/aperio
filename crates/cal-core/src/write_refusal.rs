@@ -90,14 +90,20 @@ pub enum WriteRefusal {
     /// (the provider kept asking it to wait, decision 276), `invitation`,
     /// `network`, `http-<status>` or a code of the provider's own,
     /// `<provider>-<code>`. `time` and `busy` choose what the surfaces say (too
-    /// slow; busy, try again later); the others are for the log.
+    /// slow; busy, try again later); the others are for the log. A wait the
+    /// provider named and that has not passed follows as `wait=<seconds>`
+    /// ([`crate::step_write::step_detail_waiting`]).
     DeletionsNotKept,
     /// The provider turned the request away because it is throttling, and the
     /// request wrote nothing (decision 270): try again later. Reads carry it
     /// too, as for [`Self::AccessNotGranted`]. The detail is a
     /// [`BusyDetail`] word for the log: never a status or a word an older
-    /// host's text heuristic takes for a sign-in failure. A throttle after a
-    /// request of the same save had landed is no refusal but
+    /// host's text heuristic takes for a sign-in failure. Where the provider
+    /// named how long to wait, `wait=<seconds>` follows the word
+    /// ([`BusyDetail::detail`], [`crate::provider_wait`]); no surface says
+    /// it (278); it travels with the refusal, for the account's gate to honour
+    /// from stage 1b-1b on (DESIGN-write-operations.md §9.4.5a). A
+    /// throttle after a request of the same save had landed is no refusal but
     /// [`crate::WriteLeftover::PartlySaved`] (277).
     ProviderBusy,
     /// The calendar already holds an appointment with the iCalendar UID the
@@ -149,6 +155,12 @@ impl BusyDetail {
         Self::UserRateLimit,
         Self::ServerBusy,
     ];
+
+    /// The detail a busy refusal carries: the word, and the wait the
+    /// provider named behind it ([`crate::provider_wait`]), when it named one.
+    pub fn detail(self, wait: Option<std::time::Duration>) -> String {
+        crate::provider_wait::with_wait(self.word(), wait)
+    }
 
     /// The word the detail is written as.
     pub const fn word(self) -> &'static str {
@@ -358,6 +370,22 @@ mod tests {
             let msg = WriteRefusal::ProviderBusy.message(detail.word());
             assert!(!crate::is_auth_shaped(&msg), "{msg}");
         }
+    }
+
+    #[test]
+    fn a_busy_detail_names_the_wait_behind_its_word() {
+        let wait = Some(std::time::Duration::from_secs(600));
+        assert_eq!(
+            BusyDetail::TooManyRequests.detail(wait),
+            "http-429 wait=600"
+        );
+        assert_eq!(BusyDetail::ServerBusy.detail(None), "server-busy");
+        let msg = WriteRefusal::ProviderBusy.message(&BusyDetail::RateLimit.detail(wait));
+        assert_eq!(
+            WriteRefusal::parse(&msg),
+            Some((WriteRefusal::ProviderBusy, "rate-limit wait=600"))
+        );
+        assert!(!crate::is_auth_shaped(&msg), "{msg}");
     }
 
     #[test]

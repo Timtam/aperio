@@ -299,8 +299,8 @@ impl ApiState {
 #[derive(Debug, Clone)]
 pub(crate) struct Answer {
     pub status: u16,
-    /// What Google asked to wait before the next request, in seconds; a
-    /// date in that header is not read.
+    /// What Google asked to wait before the next request: its `Retry-After`
+    /// in seconds or as an HTTP date ([`retry_after_of`]).
     pub retry_after: Option<std::time::Duration>,
     pub body: String,
 }
@@ -321,13 +321,12 @@ pub(crate) fn error_reason(body: &str) -> Option<String> {
 }
 
 /// What Google asked to wait before the next request (`Retry-After`, in
-/// seconds; a date there is not read).
+/// seconds or as an HTTP date, [`cal_core::retry_after`]).
 pub(crate) fn retry_after_of(headers: &reqwest::header::HeaderMap) -> Option<std::time::Duration> {
     headers
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .map(std::time::Duration::from_secs)
+        .and_then(|value| cal_core::retry_after(value, Utc::now()))
 }
 
 /// The usage-limit reasons a 403 names when a limit is used up for a while
@@ -1780,6 +1779,20 @@ mod tests {
             )
         };
         let wait = Some(std::time::Duration::from_secs(7));
+        // Google may name the wait as an HTTP date too.
+        let mut headers = reqwest::header::HeaderMap::new();
+        let later = (Utc::now() + Duration::minutes(10)).to_rfc2822();
+        headers.insert(reqwest::header::RETRY_AFTER, later.parse().unwrap());
+        let named = retry_after_of(&headers).unwrap();
+        assert!(named > std::time::Duration::from_secs(590), "{named:?}");
+        assert!(named <= std::time::Duration::from_secs(600), "{named:?}");
+        headers.insert(reqwest::header::RETRY_AFTER, "120".parse().unwrap());
+        assert_eq!(
+            retry_after_of(&headers),
+            Some(std::time::Duration::from_secs(120))
+        );
+        headers.insert(reqwest::header::RETRY_AFTER, "soon".parse().unwrap());
+        assert_eq!(retry_after_of(&headers), None);
         // The wait reaches the log lines that show the error, never a
         // sentence (decision 278).
         let shown = throttled(429, wait, "").unwrap().to_string();
@@ -1831,6 +1844,7 @@ mod tests {
         let _token = server
             .mock("POST", "/token")
             .with_status(429)
+            .with_header("retry-after", "30")
             .with_body(r#"{"error":"rate_limit_exceeded"}"#)
             .create_async()
             .await;
@@ -1839,8 +1853,16 @@ mod tests {
             .send_raw(reqwest::Method::GET, "/calendars/cal/events/s1", None)
             .await
             .unwrap_err();
-        // Busy, not a request that may have run.
-        assert!(matches!(err, GoogleError::Busy { .. }), "{err:?}");
+        // Busy, not a request that may have run, naming the token endpoint's
+        // wait.
+        assert!(
+            matches!(
+                err,
+                GoogleError::Busy { retry_after: Some(wait), .. }
+                    if wait == std::time::Duration::from_secs(30)
+            ),
+            "{err:?}"
+        );
     }
 
     #[test]

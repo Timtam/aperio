@@ -296,41 +296,23 @@ pub(crate) fn probe_answer(xml: &str) -> Answer {
 
 /// Whether an answer says the server is busy (`ErrorServerBusy` as a
 /// response code or a fault, or HTTP 429, [`crate::busy_detail`]), and the
-/// back-off it names (`BackOffMilliseconds`), read from the raw body: a fault
-/// sent with HTTP 500 keeps its body as the error's message.
+/// wait it names ([`crate::busy_wait`]): `BackOffMilliseconds`, read from the
+/// raw body — a fault sent with HTTP 500 keeps its body as the error's
+/// message —, or `Retry-After` on HTTP 429.
 pub(crate) fn busy_of(answer: &EwsResult<String>) -> Option<Option<Duration>> {
     match answer {
         Ok(xml) => busy_in(xml),
-        Err(EwsError::Http {
-            status: 500,
-            message,
-        }) => busy_in(message),
-        // HTTP 429 names no back-off: the step backs off on its own clock.
-        Err(err) => crate::busy_detail(err).map(|_| None),
+        Err(err) => crate::busy_detail(err).map(|_| crate::busy_wait(err)),
     }
 }
 
-fn busy_in(body: &str) -> Option<Option<Duration>> {
+fn busy_in(xml: &str) -> Option<Option<Duration>> {
     // The answer's own code says so, never text somebody wrote: a subject, a
     // place or a description may name the code as well.
-    let busy = matches!(
-        crate::soap::check_for_fault(body),
-        Err(EwsError::Soap { code, .. }) if bare_code(&code) == "ErrorServerBusy"
-    );
-    if !busy {
-        return None;
+    match crate::soap::check_for_fault(xml) {
+        Err(err) => crate::busy_detail(&err).map(|_| crate::busy_wait(&err)),
+        Ok(()) => None,
     }
-    let back_off = body.find("BackOffMilliseconds").and_then(|at| {
-        let rest = &body[at..];
-        let value = &rest[rest.find('>')? + 1..];
-        let digits: String = value
-            .trim_start()
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        digits.parse::<u64>().ok().map(Duration::from_millis)
-    });
-    Some(back_off)
 }
 
 /// What a write's answer says: done only where a response message says
@@ -362,6 +344,7 @@ fn bare_code(code: &str) -> &str {
 fn why_of(err: &EwsError) -> String {
     match err {
         EwsError::Http { status, .. } => format!("http-{status}"),
+        EwsError::Busy { .. } => "http-429".to_string(),
         EwsError::Soap { code, .. } => format!("ews-{}", bare_code(code)),
         EwsError::Network(_) | EwsError::Unreached(_) => "network".to_string(),
         EwsError::Protocol(_) => "unreadable".to_string(),
@@ -452,6 +435,11 @@ struct Run<'a, M> {
     waited: Duration,
     /// The part of `waited` spent on answers that asked to wait (276).
     busy_waited: Duration,
+    /// The wait Exchange named, kept as the latest end of any wait it named
+    /// (DESIGN-write-operations.md §9.4.5a, `cal_core::NamedWait`): what is
+    /// left of it goes with the outcome, for the account's gate to honour
+    /// from stage 1b-1b on.
+    named: cal_core::NamedWait,
     slowest: Duration,
     /// Whether an invitation may have gone out.
     invited: bool,
@@ -485,9 +473,21 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             retries: 0,
             waited: Duration::ZERO,
             busy_waited: Duration::ZERO,
+            named: cal_core::NamedWait::default(),
             slowest: Duration::ZERO,
             invited: false,
         }
+    }
+
+    /// Keep the wait a busy answer named: never shortened by a shorter one
+    /// (§9.4.5a).
+    fn note_wait(&mut self, asked: Duration) {
+        self.named.note(asked, self.started.elapsed());
+    }
+
+    /// What is left of the wait Exchange named, `None` once it has passed.
+    fn wait_left(&self) -> Option<Duration> {
+        self.named.left(self.started.elapsed())
     }
 
     /// The silent `CreateItem` (225), never cut short by the clock (226).
@@ -516,8 +516,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         };
         let response = match answer {
             Ok(response) => response,
-            // Nothing reached the server.
-            Err(err @ EwsError::Unreached(_)) => return Err(err),
+            // Nothing reached the server, or it was turned away busy.
+            Err(err @ (EwsError::Unreached(_) | EwsError::Busy { .. })) => return Err(err),
             // Turned down whole — a busy server or a refusal —, or the sign-in
             // or the folder failed: nothing was saved.
             Err(err @ EwsError::Http { status, .. })
@@ -698,6 +698,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             let Some(back_off) = busy_of(&answer) else {
                 return Ok(answer);
             };
+            if let Some(asked) = back_off {
+                self.note_wait(asked);
+            }
             let wait = back_off.unwrap_or_else(|| {
                 self.pacing
                     .first_wait
@@ -1019,7 +1022,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 }
             }
         }
-        let detail = cal_core::step_detail(&failure.why, self.invited);
+        let detail = cal_core::step_detail_waiting(&failure.why, self.invited, self.wait_left());
         tracing::warn!(
             target: "adapter_ews::write",
             asked = self.wanted.len(),
@@ -1263,6 +1266,9 @@ mod tests {
         Busy(Option<u64>),
         /// The same, as a SOAP fault sent with HTTP 500.
         BusyAs500(Option<u64>),
+        /// Answer HTTP 429, with this `Retry-After` in ms: the client turns
+        /// it into [`EwsError::Busy`] before the step sees it.
+        TooMany(Option<u64>),
         /// Make the change, then lose the answer.
         LostAfter,
         /// Never reach the server.
@@ -1615,6 +1621,12 @@ mod tests {
                         Err(EwsError::Http {
                             status: 500,
                             message: busy_fault(ms),
+                        }),
+                        None,
+                    ),
+                    Some(Fault::TooMany(ms)) => (
+                        Err(EwsError::Busy {
+                            wait: ms.map(Duration::from_millis),
                         }),
                         None,
                     ),
@@ -2186,7 +2198,7 @@ mod tests {
     async fn a_429_is_waited_out_as_a_busy_server() {
         let shape = mondays();
         let second = shape.slots[1];
-        let fake = Fake::new(shape, vec![(DeleteOccurrence, 0, Fault::Http(429))]);
+        let fake = Fake::new(shape, vec![(DeleteOccurrence, 0, Fault::TooMany(Some(5)))]);
         run(&fake, series(vec![second], false)).await.unwrap();
         assert_eq!(fake.deleted(), vec![2]);
         assert_eq!(fake.bodies(DeleteOccurrence).len(), 2);
@@ -2209,9 +2221,61 @@ mod tests {
         let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
         // The provider was busy, not the run slow (276).
-        assert_eq!(detail, cal_core::PROVIDER_BUSY);
+        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
+        // What is left of the longest wait Exchange named goes along, for the
+        // account (DESIGN-write-operations.md §9.4.5a); the take-back's own
+        // shorter one never shortens it.
+        let left = cal_core::named_wait(&detail).expect(&detail);
+        assert!(
+            left > Duration::from_secs(55) && left <= Duration::from_secs(60),
+            "{detail}"
+        );
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
+    }
+
+    /// The same with HTTP 429 and the `Retry-After` it names: the wait goes
+    /// along, and the take-back's own 429 is waited out, never read as lost.
+    #[tokio::test]
+    async fn a_429_beyond_the_budget_takes_back_naming_its_wait() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::TooMany(Some(60_000))),
+                (DeleteSeries, 0, Fault::TooMany(Some(5))),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(undone);
+        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
+        let left = cal_core::named_wait(&detail).expect(&detail);
+        assert!(
+            left > Duration::from_secs(55) && left <= Duration::from_secs(60),
+            "{detail}"
+        );
+        assert_eq!(fake.bodies(DeleteSeries).len(), 2);
+        assert!(!fake.exists());
+    }
+
+    /// A wait Exchange named that the run waited out is not named with the
+    /// outcome: by then it has passed.
+    #[tokio::test]
+    async fn a_wait_already_waited_out_is_not_named() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(30))),
+                (DeleteOccurrence, 0, Fault::Pretend),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(undone);
+        assert_eq!(detail, "after-control");
+        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
     }
 
     #[tokio::test]
@@ -2245,7 +2309,8 @@ mod tests {
         // Never sent, or turned down before saving: that error, nothing stands.
         for fault in [
             Fault::Unreached,
-            Fault::Http(429),
+            Fault::TooMany(Some(5)),
+            Fault::Http(422),
             Fault::Soap("ErrorQuotaExceeded"),
         ] {
             let fake = Fake::new(shape.clone(), vec![(Create, 0, fault.clone())]);
@@ -2253,7 +2318,10 @@ mod tests {
             assert!(
                 matches!(
                     result,
-                    Err(EwsError::Unreached(_) | EwsError::Http { .. } | EwsError::Soap { .. })
+                    Err(EwsError::Unreached(_)
+                        | EwsError::Busy { .. }
+                        | EwsError::Http { .. }
+                        | EwsError::Soap { .. })
                 ),
                 "{fault:?}: {result:?}"
             );
@@ -2319,6 +2387,31 @@ mod tests {
         assert_eq!(detail, cal_core::OUT_OF_TIME);
         assert!(!fake.kinds().contains(&Invite));
         assert!(fake.bodies(DeleteSeries)[0].contains(r#"SendMeetingCancellations="SendToNone""#));
+    }
+
+    /// A take-back turned away busy for longer than it may wait: the series
+    /// may stand, and the outcome names what is left of the longest wait
+    /// Exchange named, the take-back's own included (§9.4.5a).
+    #[tokio::test]
+    async fn a_take_back_turned_away_busy_names_its_wait_where_the_series_may_stand() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(60_000))),
+                (DeleteSeries, 0, Fault::Busy(Some(600_000))),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(!undone, "{detail}");
+        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
+        let left = cal_core::named_wait(&detail).expect(&detail);
+        assert!(
+            left > Duration::from_secs(590) && left <= Duration::from_secs(600),
+            "{detail}"
+        );
+        assert!(fake.exists());
     }
 
     #[tokio::test]
@@ -2482,18 +2575,13 @@ mod tests {
             busy_of(&Err(EwsError::Soap {
                 code: "a:ErrorServerBusy".into(),
                 message: String::new(),
+                back_off: None,
             })),
             Some(None)
         );
         assert_eq!(busy_of(&Err(EwsError::Network("reset".into()))), None);
-        // HTTP 429 names no back-off.
-        assert_eq!(
-            busy_of(&Err(EwsError::Http {
-                status: 429,
-                message: String::new(),
-            })),
-            Some(None)
-        );
+        // HTTP 429 without a `Retry-After` names no wait.
+        assert_eq!(busy_of(&Err(EwsError::Busy { wait: None })), Some(None));
         // A subject that names the code is no busy answer.
         let named = success(
             "GetItemResponse",

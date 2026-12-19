@@ -261,12 +261,21 @@ async fn list_suggested_people(state: &ApiState) -> GraphResult<Vec<Contact>> {
         .collect())
 }
 
+/// The wait a busy answer named, `None` for any other error.
+fn busy_wait(err: &GraphError) -> Option<std::time::Duration> {
+    match err {
+        GraphError::Busy { retry_after, .. } => *retry_after,
+        _ => None,
+    }
+}
+
 /// Server-side typeahead. Fans out across personal contacts
 /// (`/me/contacts?$search=`) and Suggested People (`/me/people?
 /// $search=`) in parallel; results are deduped by id and the
 /// fan-out swallows per-source errors so a transient 5xx on one
 /// path doesn't sink the other. Where neither answered and one was
-/// busy, the search says the provider is busy instead of finding nobody.
+/// busy, the search says the provider is busy instead of finding nobody,
+/// with the longer wait where both were.
 ///
 /// Graph requires `$search` queries to be wrapped in double
 /// quotes — we add them here so callers can pass plain strings.
@@ -282,7 +291,11 @@ pub async fn search_contacts(state: &ApiState, query: &str) -> GraphResult<Vec<C
 
     // A busy Graph is said only where no source answered (decision 270):
     // what one source found is worth more than the other's throttle.
+    // Both busy: the longer wait one named is the account's (§9.4.5a).
     let batches = match (personal, people) {
+        (Err(a @ GraphError::Busy { .. }), Err(b @ GraphError::Busy { .. })) => {
+            return Err(if busy_wait(&b) > busy_wait(&a) { b } else { a });
+        }
         (Err(err @ GraphError::Busy { .. }), Err(_))
         | (Err(_), Err(err @ GraphError::Busy { .. })) => return Err(err),
         (personal, people) => [personal, people],
@@ -1445,6 +1458,34 @@ mod busy_search_tests {
             .await
             .unwrap_err();
         assert!(matches!(err, GraphError::Busy { .. }), "{err:?}");
+    }
+
+    /// Both sources busy, each naming a wait: the search keeps the longer.
+    #[tokio::test]
+    async fn a_search_where_both_sources_are_busy_keeps_the_longer_wait() {
+        for (personal, people) in [("5", "120"), ("120", "5")] {
+            let mut server = mockito::Server::new_async().await;
+            server
+                .mock("GET", mockito::Matcher::Regex("^/me/contacts".into()))
+                .with_status(429)
+                .with_header("retry-after", personal)
+                .create_async()
+                .await;
+            server
+                .mock("GET", mockito::Matcher::Regex("^/me/people".into()))
+                .with_status(429)
+                .with_header("retry-after", people)
+                .create_async()
+                .await;
+            match search_contacts(&state_for(&server), "ann").await {
+                Err(GraphError::Busy { retry_after, .. }) => assert_eq!(
+                    retry_after,
+                    Some(std::time::Duration::from_secs(120)),
+                    "{personal} {people}"
+                ),
+                other => panic!("{personal} {people}: {other:?}"),
+            }
+        }
     }
 
     /// One source answered: what it found counts, the other's throttle not.

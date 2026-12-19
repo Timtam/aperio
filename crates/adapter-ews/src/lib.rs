@@ -1453,7 +1453,9 @@ fn to_update_error(err: EwsError) -> CoreError {
             status: 500,
             message,
         } => match soap::check_for_fault(&message) {
-            Err(EwsError::Soap { code, message: why }) if refused_update_code(&code).is_some() => {
+            Err(EwsError::Soap {
+                code, message: why, ..
+            }) if refused_update_code(&code).is_some() => {
                 let code = refused_update_code(&code).unwrap_or_default();
                 tracing::warn!(%code, %why, "Exchange refused the update");
                 CoreError::Forbidden(cal_core::WriteRefusal::ServerRefused.message(code))
@@ -1463,7 +1465,7 @@ fn to_update_error(err: EwsError) -> CoreError {
                 message,
             }),
         },
-        EwsError::Soap { code, message } if refused_update_code(&code).is_some() => {
+        EwsError::Soap { code, message, .. } if refused_update_code(&code).is_some() => {
             let code = refused_update_code(&code).unwrap_or_default();
             tracing::warn!(%code, %message, "Exchange refused the update");
             CoreError::Forbidden(cal_core::WriteRefusal::ServerRefused.message(code))
@@ -1522,6 +1524,7 @@ fn to_create_error(err: EwsError) -> CoreError {
 /// HTTP 500.
 pub(crate) fn turned_down_whole(err: &EwsError) -> bool {
     match err {
+        EwsError::Busy { .. } => true,
         EwsError::Http { status, .. } if cal_core::WriteRefusal::refused_status(*status) => true,
         EwsError::Http {
             status: 500,
@@ -1596,7 +1599,8 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
             SIGN_IN_SOAP_CODES.contains(&code.as_str()) || GONE_SOAP_CODES.contains(&code.as_str())
         }
         EwsError::DiscoveryFailed(_) => true,
-        EwsError::Network(_)
+        EwsError::Busy { .. }
+        | EwsError::Network(_)
         | EwsError::Unreached(_)
         | EwsError::Protocol(_)
         | EwsError::Config(_)
@@ -1608,19 +1612,13 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
 
 /// Whether Exchange turned a request away because it is busy, and how
 /// (decision 270): `ErrorServerBusy` as a response code or as a fault sent
-/// with HTTP 500, or HTTP 429. Read from the answer's own code, never from
-/// text somebody wrote. Nothing was done, and trying later may work.
+/// with HTTP 500, or HTTP 429 (which the client answers as
+/// [`EwsError::Busy`]). Read from the answer's own code, never from text
+/// somebody wrote. Nothing was done, and trying later may work.
 pub(crate) fn busy_detail(err: &EwsError) -> Option<cal_core::BusyDetail> {
     let server_busy = |code: &str| code.rsplit(':').next() == Some("ErrorServerBusy");
     match err {
-        EwsError::Http { status, .. }
-            if matches!(
-                cal_core::WriteRefusal::turned_down_by_status(*status),
-                Some(cal_core::WriteRefusal::ProviderBusy)
-            ) =>
-        {
-            Some(cal_core::BusyDetail::TooManyRequests)
-        }
+        EwsError::Busy { .. } => Some(cal_core::BusyDetail::TooManyRequests),
         EwsError::Http {
             status: 500,
             message,
@@ -1630,6 +1628,26 @@ pub(crate) fn busy_detail(err: &EwsError) -> Option<cal_core::BusyDetail> {
         )
         .then_some(cal_core::BusyDetail::ServerBusy),
         EwsError::Soap { code, .. } if server_busy(code) => Some(cal_core::BusyDetail::ServerBusy),
+        _ => None,
+    }
+}
+
+/// The wait a busy Exchange named ([`busy_detail`]): `Retry-After` on HTTP
+/// 429, `BackOffMilliseconds` with `ErrorServerBusy` in an answer or in a
+/// fault sent with HTTP 500 (DESIGN-write-operations.md §9.4.5a). `None`
+/// where it named none, or was not busy.
+pub(crate) fn busy_wait(err: &EwsError) -> Option<std::time::Duration> {
+    busy_detail(err)?;
+    match err {
+        EwsError::Busy { wait } => *wait,
+        EwsError::Soap { back_off, .. } => *back_off,
+        EwsError::Http {
+            status: 500,
+            message,
+        } => match soap::check_for_fault(message) {
+            Err(EwsError::Soap { back_off, .. }) => back_off,
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -1644,8 +1662,9 @@ fn to_core_error(err: EwsError) -> CoreError {
     use EwsError::*;
     // Throttling: nothing was done, try later (decision 270).
     if let Some(detail) = busy_detail(&err) {
-        tracing::debug!(detail = detail.word(), %err, "Exchange is busy");
-        return CoreError::provider_busy(detail);
+        let wait = busy_wait(&err);
+        tracing::debug!(detail = detail.word(), ?wait, %err, "Exchange is busy");
+        return CoreError::provider_busy_waiting(detail, wait);
     }
     match err {
         // A later step failed after an earlier one landed (decision 277):
@@ -1684,13 +1703,17 @@ fn to_core_error(err: EwsError) -> CoreError {
         // the HTTP status is 200. Route the familiar codes into the matching
         // cal-core variants so the UI can present "wrong password"
         // specifically rather than a generic protocol error.
-        Soap { code, message } if SIGN_IN_SOAP_CODES.contains(&code.as_str()) => {
+        Soap { code, message, .. } if SIGN_IN_SOAP_CODES.contains(&code.as_str()) => {
             CoreError::Authentication(message)
         }
-        Soap { code, message } if GONE_SOAP_CODES.contains(&code.as_str()) => {
+        Soap { code, message, .. } if GONE_SOAP_CODES.contains(&code.as_str()) => {
             CoreError::NotFound(message)
         }
-        Soap { code, message } => CoreError::Protocol(format!("EWS SOAP {code}: {message}")),
+        Soap { code, message, .. } => CoreError::Protocol(format!("EWS SOAP {code}: {message}")),
+        // Read by `busy_detail` above; never reached.
+        Busy { wait } => {
+            CoreError::provider_busy_waiting(cal_core::BusyDetail::TooManyRequests, wait)
+        }
         Protocol(m) => CoreError::Protocol(m),
         Config(m) => CoreError::InvalidInput(m),
         DiscoveryFailed(m) => CoreError::NotFound(m),
@@ -1706,6 +1729,7 @@ mod create_error_tests {
         EwsError::Soap {
             code: code.into(),
             message: "no".into(),
+            back_off: None,
         }
     }
 
@@ -1774,13 +1798,7 @@ mod create_error_tests {
         }
         for (err, word) in [
             (soap("ErrorServerBusy"), "server-busy"),
-            (
-                EwsError::Http {
-                    status: 429,
-                    message: "slow down".into(),
-                },
-                "http-429",
-            ),
+            (EwsError::Busy { wait: None }, "http-429"),
             (
                 EwsError::Http {
                     status: 500,
@@ -1820,6 +1838,7 @@ mod update_refusal_tests {
         EwsError::Soap {
             code: code.into(),
             message: "no".into(),
+            back_off: None,
         }
     }
 
@@ -1843,11 +1862,7 @@ mod update_refusal_tests {
             "provider-busy: server-busy"
         );
         assert_eq!(
-            to_update_error(EwsError::Http {
-                status: 429,
-                message: "slow down".into(),
-            })
-            .message(),
+            to_update_error(EwsError::Busy { wait: None }).message(),
             "provider-busy: http-429"
         );
         match to_update_error(EwsError::Http {
@@ -1898,6 +1913,57 @@ mod update_refusal_tests {
             }),
             CoreError::Protocol(_)
         ));
+    }
+
+    /// The wait a busy Exchange named goes behind the busy word
+    /// (DESIGN-write-operations.md §9.4.5a): `BackOffMilliseconds` in an
+    /// answer or in a fault sent with HTTP 500, `Retry-After` on HTTP 429,
+    /// rounded up to whole seconds. A busy answer naming none carries no
+    /// wait, and a refusal never does.
+    #[test]
+    fn a_busy_exchange_names_the_wait_it_asked_for() {
+        let fault = |back_off: &str| EwsError::Http {
+            status: 500,
+            message: format!(
+                r#"<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode xmlns:a="http://schemas.microsoft.com/exchange/services/2006/types">a:ErrorServerBusy</faultcode><faultstring>busy</faultstring><detail><e:ResponseCode xmlns:e="http://schemas.microsoft.com/exchange/services/2006/errors">ErrorServerBusy</e:ResponseCode><e:MessageXml xmlns:e="http://schemas.microsoft.com/exchange/services/2006/errors"><t:Value xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types" Name="BackOffMilliseconds">{back_off}</t:Value></e:MessageXml></detail></s:Fault></s:Body></s:Envelope>"#
+            ),
+        };
+        assert_eq!(
+            to_update_error(fault("29845")).message(),
+            "provider-busy: server-busy wait=30"
+        );
+        assert_eq!(
+            to_create_error(fault("1000")).message(),
+            "provider-busy: server-busy wait=1"
+        );
+        assert_eq!(
+            to_core_error(fault("0")).message(),
+            "provider-busy: server-busy"
+        );
+        let answered = EwsError::Soap {
+            code: "ErrorServerBusy".into(),
+            message: "busy".into(),
+            back_off: Some(Duration::from_millis(5_001)),
+        };
+        assert_eq!(
+            to_update_error(answered).message(),
+            "provider-busy: server-busy wait=6"
+        );
+        for (wait, said) in [
+            (
+                Some(Duration::from_secs(120)),
+                "provider-busy: http-429 wait=120",
+            ),
+            (None, "provider-busy: http-429"),
+        ] {
+            assert_eq!(to_update_error(EwsError::Busy { wait }).message(), said);
+        }
+        let refused = EwsError::Soap {
+            code: "ErrorAccessDenied".into(),
+            message: "no".into(),
+            back_off: Some(Duration::from_secs(5)),
+        };
+        assert_eq!(busy_wait(&refused), None);
     }
 
     fn fault_500(code: &str) -> EwsError {
@@ -5065,6 +5131,30 @@ mod server_zone_tests {
         );
     }
 
+    /// A 429 that names how long to wait carries it behind the busy word
+    /// (DESIGN-write-operations.md §9.4.5a), as an HTTP date too.
+    #[tokio::test]
+    async fn a_busy_answer_names_its_retry_after() {
+        let later = (Utc::now() + chrono::Duration::seconds(600))
+            .format("%a, %d %b %Y %H:%M:%S GMT")
+            .to_string();
+        for (header, low, high) in [("120", 120, 120), (later.as_str(), 595, 601)] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/")
+                .with_status(429)
+                .with_header("retry-after", header)
+                .with_body("Too Many Requests")
+                .create_async()
+                .await;
+            let adapter = EwsAdapter::new(server.url(), alice());
+            let err = adapter.update_event(moved_to_tuesday()).await.unwrap_err();
+            assert!(err.is_provider_busy(), "{err:?}");
+            let wait = err.provider_wait().expect("a wait").as_secs();
+            assert!((low..=high).contains(&wait), "{header}: {err:?}");
+        }
+    }
+
     /// A copy a busy server would not hand out is said as busy, where a series
     /// head and an all-day day read it (decision 270): trying later helps,
     /// which `copy-unreadable` does not say. Nothing is sent.
@@ -5172,6 +5262,7 @@ mod sign_in_or_gone_tests {
         let soap = |code: &str| EwsError::Soap {
             code: code.into(),
             message: "no".into(),
+            back_off: None,
         };
         let http = |status: u16| EwsError::Http {
             status,
@@ -5185,6 +5276,7 @@ mod sign_in_or_gone_tests {
             .collect();
         errors.extend([400, 401, 403, 404, 409, 429, 500, 503].map(http));
         errors.extend([
+            EwsError::Busy { wait: None },
             EwsError::Network("reset".into()),
             EwsError::Protocol("bad".into()),
             EwsError::Config("bad".into()),
