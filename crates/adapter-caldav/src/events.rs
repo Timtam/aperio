@@ -223,9 +223,10 @@ pub async fn create_event(
     } else if !minted_resource && answer.response.status() == StatusCode::PRECONDITION_FAILED {
         // The resource a kept UID names is there already, so the calendar
         // holds this appointment.
-        return Err(CaldavError::Http {
-            status: StatusCode::PRECONDITION_FAILED.as_u16(),
-            message: cal_core::WriteRefusal::UidTaken.message(&uid),
+        return Err(CaldavError::Refused {
+            class: cal_core::ErrorClass::Conflict,
+            refusal: WriteRefusal::UidTaken,
+            detail: uid,
         });
     } else {
         check_write(answer.settled(resource.as_str()).await?).await?
@@ -516,7 +517,7 @@ async fn update_master(
     // (decision 144), so it travels as one, not as a protocol error.
     let refused = |token: &str, why: &str| {
         tracing::warn!(event_id = %event.id, why, "refusing to write the event; nothing was saved");
-        CaldavError::Forbidden(WriteRefusal::UnsafeToWrite.message(token))
+        CaldavError::refused(WriteRefusal::UnsafeToWrite, token)
     };
     let own = ctx.identity.clone().unwrap_or_default();
     let blocks = vevent_blocks(&body, cal_url.as_str(), &own).ok_or_else(|| {
@@ -797,8 +798,9 @@ async fn write_attendee_copy(
     let same_version = edit.etag.is_some() && edit.etag == server_etag;
     match reply_only_verdict(&edit, fresh, same_version) {
         ReplyOnlyVerdict::Refused(field) => {
-            return Err(CaldavError::Forbidden(
-                WriteRefusal::ReplyOnlyInvitation.message(field.token()),
+            return Err(CaldavError::refused(
+                WriteRefusal::ReplyOnlyInvitation,
+                field.token(),
             ));
         }
         ReplyOnlyVerdict::Stale => {
@@ -1107,8 +1109,7 @@ async fn mint_override(
     credentials: &Credentials,
     ctx: &WriteCtx,
 ) -> CaldavResult<Event> {
-    let refused =
-        |why: &str| CaldavError::Forbidden(WriteRefusal::OccurrenceNotWritable.message(why));
+    let refused = |why: &str| CaldavError::refused(WriteRefusal::OccurrenceNotWritable, why);
     let master = blocks
         .iter()
         .find(|b| {
@@ -1135,8 +1136,9 @@ async fn mint_override(
     // Someone else's meeting: RFC 6638 takes only this account's own reply and
     // alarms (decision 77a), and an exception is neither.
     if ctx.schedules && attendee_copy(master_block, ctx)? {
-        return Err(CaldavError::Forbidden(
-            WriteRefusal::ReplyOnlyInvitation.message("occurrence"),
+        return Err(CaldavError::refused(
+            WriteRefusal::ReplyOnlyInvitation,
+            "occurrence",
         ));
     }
     let plan = plan_block(master_block, &event, ctx)?;
@@ -2361,28 +2363,28 @@ async fn check_write(response: reqwest::Response) -> CaldavResult<Option<String>
     let body = response.text().await.unwrap_or_default();
     if status == StatusCode::FORBIDDEN {
         let body: String = body.chars().take(4096).collect();
-        return Err(CaldavError::Forbidden(
-            match crate::xml::dav_error_condition(&body) {
-                Some(condition) if condition == "allowed-attendee-scheduling-object-change" => {
-                    format!("reply-only-invitation: {condition}")
-                }
-                // RFC 4791 §5.3.2.1: another resource in the calendar holds
-                // the UID a create asked to keep (an import).
-                Some(condition) if condition == "no-uid-conflict" => {
-                    cal_core::WriteRefusal::UidTaken.message(&condition)
-                }
-                Some(condition) => format!("server-refused: {condition}"),
-                None => "server-refused: HTTP 403".to_string(),
-            },
-        ));
+        let (refusal, condition) = match crate::xml::dav_error_condition(&body) {
+            Some(condition) if condition == "allowed-attendee-scheduling-object-change" => {
+                (WriteRefusal::ReplyOnlyInvitation, condition)
+            }
+            // RFC 4791 §5.3.2.1: another resource in the calendar holds the
+            // UID a create asked to keep (an import).
+            Some(condition) if condition == "no-uid-conflict" => {
+                (WriteRefusal::UidTaken, condition)
+            }
+            Some(condition) => (WriteRefusal::ServerRefused, condition),
+            None => (WriteRefusal::ServerRefused, "HTTP 403".to_string()),
+        };
+        return Err(CaldavError::refused(refusal, condition));
     }
     // The same precondition answered as 409, which RFC 4791 allows too.
     if status == StatusCode::CONFLICT {
         let head: String = body.chars().take(4096).collect();
         if crate::xml::dav_error_condition(&head).as_deref() == Some("no-uid-conflict") {
-            return Err(CaldavError::Http {
-                status: status.as_u16(),
-                message: cal_core::WriteRefusal::UidTaken.message("no-uid-conflict"),
+            return Err(CaldavError::Refused {
+                class: cal_core::ErrorClass::Conflict,
+                refusal: WriteRefusal::UidTaken,
+                detail: "no-uid-conflict".into(),
             });
         }
     }
@@ -2405,6 +2407,18 @@ mod tests {
     use cal_core::EventRecurrence;
     use chrono::{Local, TimeZone};
     use mockito::Server;
+
+    /// What the shells read of a CalDAV error: its core kind and text. A
+    /// refusal reaches the core as its facts (stage 2-2c): the refusal they
+    /// name is the one the text shows, and a text without one names none.
+    fn said(err: CaldavError) -> (&'static str, String) {
+        let core = crate::to_core_error(err);
+        let shown = WriteRefusal::ALL
+            .into_iter()
+            .find(|refusal| core.message().starts_with(&format!("{}:", refusal.token())));
+        assert_eq!(core.refusal(), shown, "{core:?}");
+        (core.code(), core.message().to_string())
+    }
 
     #[test]
     fn set_self_partstat_updates_only_the_matching_attendee() {
@@ -2678,11 +2692,12 @@ END:VCALENDAR</c:calendar-data>
             )
             .await
             .unwrap_err();
-            let message = match &err {
-                CaldavError::Http { message, .. } | CaldavError::Forbidden(message) => message,
-                other => panic!("{status}: {other:?}"),
+            let expected = match status {
+                403 => ("forbidden", "uid-taken: no-uid-conflict".to_string()),
+                412 => ("conflict", format!("uid-taken: {uid}")),
+                _ => ("conflict", "uid-taken: no-uid-conflict".to_string()),
             };
-            assert!(message.starts_with("uid-taken"), "{status}: {message}");
+            assert_eq!(said(err), expected, "{status}");
         }
     }
 
@@ -2997,13 +3012,10 @@ END:VCALENDAR</c:calendar-data>
         )
         .await
         .expect_err("the calendar may hold this UID");
-        match err {
-            CaldavError::Http {
-                status: 412,
-                message,
-            } => assert!(message.starts_with("uid-taken"), "{message}"),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(
+            said(err),
+            ("conflict", "uid-taken: jf-1@example.net".into())
+        );
     }
 
     /// A guarded PUT whose first attempt may have landed: the replay's 412 is
@@ -3520,10 +3532,10 @@ ORGANIZER:mailto:bob@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         )
         .await
         .unwrap_err();
-        match err {
-            CaldavError::Forbidden(msg) => assert_eq!(msg, "unsafe-to-write: mixed-organizers"),
-            other => panic!("expected a refusal, got {other:?}"),
-        }
+        assert_eq!(
+            said(err),
+            ("forbidden", "unsafe-to-write: mixed-organizers".into())
+        );
         put.assert_async().await;
     }
 
@@ -4582,12 +4594,10 @@ RRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Weekly sync\r\nEND:VEVENT\r\nEND:VCALENDAR
             .await
             .unwrap_err();
         put.assert_async().await;
-        match err {
-            CaldavError::Forbidden(message) => {
-                assert_eq!(message, "reply-only-invitation: title");
-            }
-            other => panic!("expected a refusal, got {other:?}"),
-        }
+        assert_eq!(
+            said(err),
+            ("forbidden", "reply-only-invitation: title".into())
+        );
     }
 
     /// The same for a series the user tried to end early.
@@ -4606,9 +4616,9 @@ RRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Weekly sync\r\nEND:VEVENT\r\nEND:VCALENDAR
             .await
             .unwrap_err();
         put.assert_async().await;
-        assert!(
-            matches!(&err, CaldavError::Forbidden(m) if m == "reply-only-invitation: recurrence"),
-            "{err:?}"
+        assert_eq!(
+            said(err),
+            ("forbidden", "reply-only-invitation: recurrence".into())
         );
     }
 
@@ -4870,13 +4880,13 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         )
         .await
         .unwrap_err();
-        match err {
-            CaldavError::Forbidden(msg) => assert_eq!(
-                msg,
-                "reply-only-invitation: allowed-attendee-scheduling-object-change"
-            ),
-            other => panic!("expected Forbidden, got {other:?}"),
-        }
+        assert_eq!(
+            said(err),
+            (
+                "forbidden",
+                "reply-only-invitation: allowed-attendee-scheduling-object-change".into()
+            )
+        );
     }
 
     /// A new event names its guests only as a meeting the server schedules:
@@ -5037,9 +5047,11 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
             .create_async()
             .await;
         let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-        let refused = |err: CaldavError| match err {
-            CaldavError::Forbidden(msg) => assert_eq!(msg, "server-refused: need-privileges"),
-            other => panic!("expected Forbidden, got {other:?}"),
+        let refused = |err: CaldavError| {
+            assert_eq!(
+                said(err),
+                ("forbidden", "server-refused: need-privileges".into())
+            )
         };
         refused(
             delete_event(
@@ -5890,10 +5902,9 @@ END:VEVENT\r\nEND:VCALENDAR\r\n",
             )
             .await
             .unwrap_err();
-            let message = err.to_string();
-            assert!(
-                message.contains("occurrence-not-writable") && message.contains(why),
-                "{why}: {message}"
+            assert_eq!(
+                said(err),
+                ("forbidden", format!("occurrence-not-writable: {why}")),
             );
             // Refused means refused: nothing was written, and the surfaces are
             // told rather than quietly given a carve-out (decision 92).
@@ -6328,9 +6339,9 @@ END:VCALENDAR\r\n";
         .await
         .unwrap_err();
         put.assert_async().await;
-        assert!(
-            matches!(&err, CaldavError::Forbidden(m) if m.contains("override-slot")),
-            "{err:?}"
+        assert_eq!(
+            said(err),
+            ("forbidden", "unsafe-to-write: override-slot".into())
         );
     }
 
@@ -6355,9 +6366,9 @@ END:VCALENDAR\r\n";
         .await
         .unwrap_err();
         put.assert_async().await;
-        assert!(
-            matches!(&err, CaldavError::Forbidden(m) if m.contains("override-slot")),
-            "{err:?}"
+        assert_eq!(
+            said(err),
+            ("forbidden", "unsafe-to-write: override-slot".into())
         );
     }
 

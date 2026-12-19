@@ -133,11 +133,12 @@ pub fn attendee_copy(server_block: &str, ctx: &WriteCtx) -> CaldavResult<bool> {
 /// Without the account's own addresses nothing can be decided about a
 /// meeting, and a guess would cancel it for its guests.
 fn identity_unknown() -> CaldavError {
-    CaldavError::Network(
-        WriteRefusal::IdentityUnknown.message(
-            "the account's own addresses on this server could not be read; nothing was saved",
-        ),
-    )
+    CaldavError::Refused {
+        class: cal_core::ErrorClass::Network,
+        refusal: WriteRefusal::IdentityUnknown,
+        detail: "the account's own addresses on this server could not be read; nothing was saved"
+            .into(),
+    }
 }
 
 /// Plan the meeting lines of `server_block`, the server's current copy of the
@@ -187,8 +188,9 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
             // Only reachable on a server that does not schedule: where it
             // does, `attendee_copy` sends the write down the attendee path
             // before any invitee decision (77a).
-            return Err(CaldavError::Forbidden(
-                WriteRefusal::ReplyOnlyInvitation.message(EventField::Attendees.token()),
+            return Err(CaldavError::refused(
+                WriteRefusal::ReplyOnlyInvitation,
+                EventField::Attendees.token(),
             ));
         }
         let mut text = verbatim(&[organizer]);
@@ -681,7 +683,12 @@ mod tests {
         );
         edit.attendees.push("eve@example.net".into());
         let err = plan_block(master_block(), &edit, &other).unwrap_err();
-        assert!(matches!(err, CaldavError::Forbidden(_)), "{err:?}");
+        let core = crate::to_core_error(err);
+        assert_eq!(
+            (core.code(), core.message()),
+            ("forbidden", "reply-only-invitation: attendees")
+        );
+        assert_eq!(core.refusal(), Some(WriteRefusal::ReplyOnlyInvitation));
     }
 
     #[test]
@@ -696,7 +703,15 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert!(matches!(err, CaldavError::Network(_)), "{err:?}");
+        let core = crate::to_core_error(err);
+        assert_eq!(
+            (core.code(), core.message()),
+            (
+                "network",
+                "identity-unknown: the account's own addresses on this server could not be read; nothing was saved"
+            )
+        );
+        assert_eq!(core.refusal(), Some(WriteRefusal::IdentityUnknown));
     }
 
     #[test]
