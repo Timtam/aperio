@@ -1579,7 +1579,7 @@
         "autoBacklogToast_other": "{{count}} tasks sent to backlog.",
         "undoAnnounce_one": "Undid carry-over for 1 task.",
         "undoAnnounce_other": "Undid carry-over for {{count}} tasks.",
-        "undoNothing": "Nothing to undo: these tasks have another day by now.",
+        "undoNothing": "Nothing to undo: these tasks were changed, moved or deleted since.",
         "announceAdvancedSeries": "Repeating: the series moved to its next turn instead of the chosen day — the source cannot move a single occurrence."
       },
       "reminders": {

@@ -13,6 +13,7 @@ import {
   removeOriginalAfterCopy,
   stepDetail,
   taskLane,
+  LEFT_ALONE,
   writeAll,
   writeErrorMessage,
   refusedBesideMayStand,
@@ -899,6 +900,16 @@ describe('the writes of one action (decision 277)', () => {
     );
     return done.then((result) => ({ ...result, sent, overlapped }));
   };
+
+  it('counts an item left alone as neither landed nor failed', async () => {
+    const { landed, failure } = await writeAll('undo', [0, 1], async (i) => {
+      if (i === 0) return LEFT_ALONE;
+      throw lost;
+    });
+    expect(landed).toEqual([]);
+    // Nothing landed beside the failure: never "partly saved".
+    expect(failure).toBe(lost);
+  });
 
   it('writes one after the other, never side by side', async () => {
     const { landed, failure, overlapped } = await run(['ok', 'ok', 'ok']);

@@ -544,14 +544,21 @@ export function taskLane(
 }
 
 /**
+ * What a {@link writeAll} write gives back when it left its item alone: it
+ * wrote nothing, so the item counts neither as landed nor as failed, and a
+ * failure beside it never reads as "partly saved" on its account.
+ */
+export const LEFT_ALONE: unique symbol = Symbol('left alone');
+
+/**
  * The writes one action makes together (the day-start review's "all to
  * today"): one after the other, never side by side, so that a long batch does
  * not set off the provider's throttling by itself. Every write is attempted,
  * except after a busy provider ({@link metBusyProvider}): it would turn the
  * rest of its lane away as well, and each of them would keep it busy longer,
  * so the rest of that lane is held back and counts as not written. Other
- * lanes go on. Without `laneOf` every item is in one lane. What landed comes
- * back, and the failure reads as {@link failureOfWrites} says — never
+ * lanes go on. Without `laneOf` every item is in one lane. A write that left
+ * its item alone says so ({@link LEFT_ALONE}). What landed comes back, and the failure reads as {@link failureOfWrites} says — never
  * "nothing was changed" while another write landed or may have. Where the
  * busy provider held writes back, its failure is said first: the rest was
  * never tried, and "try again later" is what to say about it. `null` when
@@ -575,8 +582,7 @@ export async function writeAll<T>(
       continue;
     }
     try {
-      await write(item);
-      landed.push(item);
+      if ((await write(item)) !== LEFT_ALONE) landed.push(item);
     } catch (err) {
       failures.push(err);
       if (metBusyProvider(err)) closed.set(lane, err);

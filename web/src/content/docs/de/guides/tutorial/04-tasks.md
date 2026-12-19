@@ -200,8 +200,9 @@ Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:
 > dort den geplanten Tag gleich mit, damit die Aufgabe wirklich erledigt ist
 > und nicht in Überfällig zurückbleibt.
 
-> **Was der Tagesstart von selbst tut.** Zuerst bekommt jede offene Aufgabe,
-> die dir oder niemandem gehört und deren **Deadline heute** ist, heute als
+> **Was der Tagesstart von selbst tut.** Zuerst bekommt jede offene Aufgabe in
+> den angezeigten Listen, die dir oder niemandem gehört und deren **Deadline
+> heute** ist, heute als
 > geplanten Tag, außer sie hat noch offene Unteraufgaben. Danach tragen die
 > Listen, die liegengebliebene Aufgaben von selbst übernehmen, diese auf heute
 > oder ins Backlog. Eine Aufgabe, um die sich der erste Schritt kümmert, kommt
@@ -256,11 +257,13 @@ Hat eine Aufgabe eigene **Unteraufgaben**, behandelt Aperio die Elternaufgabe al
 **Projekt** und verlagert die tägliche Arbeit auf die Unteraufgaben:
 
 - **Die Elternaufgabe nervt nicht mehr.** Solange das Projekt noch offene
-  Unteraufgaben hat, **fragt dich der Tagesstart-Dialog nicht nach der
-  Elternaufgabe** — du arbeitest das Projekt über seine Unteraufgaben ab. Die
-  Elternaufgabe behält einfach ihre **Deadline**, sichtbar als Fälligkeitsmarker
-  an ihrem Deadline-Tag in der Planung. Sie wird auch nicht automatisch auf heute
-  gepinnt.
+  Unteraufgaben hat, **fragt dich die Tageswechsel-Übersicht nicht nach der
+  verpassten Deadline der Elternaufgabe** — du arbeitest das Projekt über seine
+  Unteraufgaben ab. Die Elternaufgabe behält einfach ihre **Deadline**, sichtbar
+  als Fälligkeitsmarker an ihrem Deadline-Tag in der Planung. Sie wird auch nicht
+  automatisch auf heute gepinnt. Nur einen geplanten Tag, den du der
+  Elternaufgabe selbst gegeben hast, trägt der Tagesstart weiter wie bei jeder
+  anderen Aufgabe, sobald er vorbei ist.
 - **Plane die Unteraufgaben, nicht die Elternaufgabe.** Gib jeder Unteraufgabe
   ihren eigenen Tag. Eine datierte Unteraufgabe erscheint jetzt als **eigener
   Eintrag** in der Wochen-/Monats-/Tagesplanung, gekennzeichnet mit einem
@@ -269,8 +272,8 @@ Hat eine Aufgabe eigene **Unteraufgaben**, behandelt Aperio die Elternaufgabe al
   des Backlogs auf. So fragt dich das tägliche Review nur noch nach der **an
   diesem Tag fälligen Unteraufgabe**, nicht nach dem ganzen Projekt.
 - **Projekt abschließen.** Sobald **alle** Unteraufgaben erledigt (oder
-  abgebrochen) sind, taucht die Elternaufgabe wieder im Tagesstart-Dialog auf,
-  damit du sie abschließen kannst — Aperio erledigt sie **nicht** automatisch.
+  abgebrochen) sind, taucht die Elternaufgabe wieder in der
+  Tageswechsel-Übersicht auf, damit du sie abschließen kannst — Aperio erledigt sie **nicht** automatisch.
 
 Eine Hausarbeit (Deadline in drei Wochen, eine wachsende Liste von Unteraufgaben
 über die Tage verteilt) plant sich damit über ihre Unteraufgaben, während die

@@ -47,6 +47,15 @@ const h = vi.hoisted(() => {
       invalidateData: vi.fn(),
     },
     said: [] as string[],
+    // What the review plans, past the defaults (`planDayStart`).
+    plan: null as null | Record<string, unknown>,
+    // The day markers written, in order.
+    fired: [] as string[],
+    // The task as the host saves it: the copy sent, unless a test says.
+    saveAs: null as null | ((task: Row) => Row),
+    // Reads of a list's tasks held until the test lets them go.
+    holdReads: false,
+    releases: [] as (() => void)[],
     snoozed: false,
     // Local tasks: a read by id finds them, in whichever list they are now.
     local: false,
@@ -58,15 +67,21 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (cmd !== 'update_task') return Promise.resolve(null);
     h.sent.push(args.task);
     return new Promise((resolve, reject) =>
-      h.answers.push((err) => (err === undefined ? resolve({}) : reject(err))),
+      // The task as saved, as the host answers.
+      h.answers.push((err) =>
+        err === undefined ? resolve(h.saveAs ? h.saveAs(args.task) : args.task) : reject(err),
+      ),
     );
   },
 }));
 vi.mock('../api/client', () => ({
   getTaskById: (id: string) =>
     Promise.resolve(h.local ? (h.store.find((task) => task.id === id) ?? null) : null),
-  getTasks: (listId: string) =>
-    Promise.resolve(h.store.filter((task) => task.list_id === listId)),
+  getTasks: (listId: string) => {
+    const read = () => h.store.filter((task) => task.list_id === listId);
+    if (!h.holdReads) return Promise.resolve(read());
+    return new Promise((resolve) => h.releases.push(() => resolve(read())));
+  },
 }));
 vi.mock('@aperio/shared', async () => ({
   ...(await vi.importActual<typeof import('@aperio/shared')>('@aperio/shared')),
@@ -83,6 +98,7 @@ vi.mock('@aperio/shared', async () => ({
       backlogTargets: [],
       reminders: { untimed: [], dueToday: [], countdown: [] },
       surfaced: 0,
+      ...h.plan,
     };
   },
 }));
@@ -109,7 +125,7 @@ vi.mock('../hooks/useCurrentDayKey', () => ({
   readFiredDayKey: () => null,
   shouldFireToday: (_trigger: unknown, fired: string | null, today: string) => fired !== today,
   useCurrentDayKey: () => '2026-10-18',
-  writeFiredDayKey: () => {},
+  writeFiredDayKey: (key: string) => h.fired.push(key),
 }));
 vi.mock('../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({
@@ -142,6 +158,11 @@ afterEach(() => {
   h.said.length = 0;
   h.snoozed = false;
   h.local = false;
+  h.plan = null;
+  h.fired.length = 0;
+  h.saveAs = null;
+  h.holdReads = false;
+  h.releases.length = 0;
 });
 
 /** Let every read and write in flight move on. */
@@ -285,6 +306,91 @@ describe('the silent deadline pin', () => {
     ]);
   });
 
+  it('says the pin, the reminders and the carry-over in one sentence', async () => {
+    // A slipped task its list carries to today, and one reminder line.
+    const slipped = {
+      id: 't9',
+      list_id: 'l1',
+      deadline_date: '2026-10-30',
+      scheduled_date: '2026-10-17',
+    };
+    h.store.push(slipped);
+    h.plan = {
+      todayRows: [slipped],
+      todayTargets: [slipped],
+      reminders: { untimed: [slipped], dueToday: [], countdown: [] },
+    };
+    render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    await answer();
+    await answer();
+    expect(h.said).toEqual([]);
+    await answer();
+    // One announcement once the carry-over is done: a second would cut the
+    // first off.
+    expect(h.said).toEqual([
+      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1 dialogs.dayStartReview.carryOver.autoToday 1',
+    ]);
+  });
+
+  it('plans from a pinned task under the id its write came back with', async () => {
+    // Exchange gives a task a new id on every save.
+    h.saveAs = (task) => ({ ...task, id: `${task.id}-v2` });
+    render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    await answer();
+    await answer();
+    expect(h.plannedFrom?.map((task) => [task.id, task.scheduled_date])).toEqual([
+      ['t1-v2', '2026-10-18'],
+      ['t2-v2', '2026-10-18'],
+      ['t3-v2', '2026-10-18'],
+    ]);
+  });
+
+  it("marks the review's day only once the pin is done", async () => {
+    render(<DayStartReviewChecker />);
+    await settle();
+    // A pass cut short now leaves the review to the next start.
+    expect(h.fired).toEqual(['deadlinePin']);
+    await answer();
+    await answer();
+    await answer();
+    expect(h.fired).toEqual(['deadlinePin', 'dayStartReview']);
+  });
+
+  it('starts no second pass while one runs', async () => {
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    // The tasks change while the pin writes (each landed write reads them
+    // again): the review is still due, but the pass already runs.
+    h.targets = h.fresh();
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    expect(h.plannedFrom).toBeNull();
+    expect(ids()).toEqual(['t1']);
+  });
+
+  it('leaves a task alone that a dialog opened while its read was out', async () => {
+    h.holdReads = true;
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    // t1's read is out; the user opens t1 meanwhile.
+    h.dialog.mode = { kind: 'task', task: h.store[0] };
+    h.dialog.frames = [h.dialog.mode];
+    view.rerender(<DayStartReviewChecker />);
+    await act(async () => {
+      h.releases.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      h.releases.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(ids()).toEqual(['t2']);
+  });
+
   it('pins while the review is snoozed, and says so alone', async () => {
     h.snoozed = true;
     render(<DayStartReviewChecker />);
@@ -294,5 +400,21 @@ describe('the silent deadline pin', () => {
     await answer();
     expect(h.plannedFrom).toBeNull();
     expect(h.said).toEqual(['dialogs.deadlinePin.announce 3']);
+  });
+
+  it("keeps the review's day while it is snoozed, and runs it once the snooze lifts", async () => {
+    h.snoozed = true;
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    await answer();
+    await answer();
+    expect(h.fired).toEqual(['deadlinePin']);
+    h.snoozed = false;
+    h.targets = h.fresh();
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    expect(h.plannedFrom).not.toBeNull();
+    expect(h.fired).toEqual(['deadlinePin', 'dayStartReview']);
   });
 });

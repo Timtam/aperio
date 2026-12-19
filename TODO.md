@@ -686,7 +686,11 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   Datenbank, sonst aus der Kopie ihrer Liste), am Handy über die Brücke, und
   lässt sie liegen, wenn sich Tag, Frist oder Status seit dem
   Plan geändert haben (#324). Eine andere Änderung, die zwischen diesem
-  Lesen und dem Schreiben gespeichert wird, kann er noch überschreiben.
+  Lesen und dem Schreiben gespeichert wird, kann er noch überschreiben. Bei
+  einer Liste eines Anbieters stößt das frische Lesen nach jedem Schreiben
+  ein Neuladen der ganzen Liste an, weil das Schreiben ihre Kopie ungültig
+  macht: eine Anfrage mehr je Aufgabe. Liest der Kern selbst (Stufe 2,
+  ein Schreibweg), liest er die Aufgabe aus der Kopie, ohne neu zu laden.
 
   Die Plugin-Schnittstelle ist der eigentliche Weg. Die Hosts rufen nur die
   beiden eingebauten Aufgaben-Adapter direkt auf, den lokalen Speicher
@@ -2259,13 +2263,19 @@ Vorteil.
       geht; eine Liste, die fragt, fragt nach ihr. Jedes stille Schreiben
       liest die Aufgabe vorher frisch und lässt sie liegen, wenn sie weg,
       verschoben, offen (Desktop: in irgendeinem Dialog; Handy: auf
-      irgendeinem Bildschirm) oder seit dem Plan geändert ist; ist eine
-      Aufgabe, die es schreiben würde, schon vorher offen, wartet der ganze
-      Durchgang, am Handy bis ihr Bildschirm zu ist. Das Rückgängig des
-      Desktops lässt einen Tag stehen, den du seitdem gesetzt hast, und eine
-      Aufgabe mit Frist heute auf heute. Die Kaskaden beim Abhaken einer
-      Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 3 von
-      #324.
+      irgendeinem Bildschirm) oder seit dem Plan geändert ist, oder wenn
+      ihr Tag schon stimmt. Am Desktop wartet der Durchgang, solange ein
+      Dialog offen ist; am Handy wartet das Anheften, solange eine seiner
+      Aufgaben auf einem Bildschirm offen ist, und die Übersicht, solange
+      eine Aufgabe des Übertrags offen ist, bis der Bildschirm zu ist. Den
+      Tag der Übersicht vermerken beide erst nach dem Anheften, und beide
+      heften nur in den angezeigten Listen an. Anheften, Erinnerungen und
+      Übertrag kommen in einer Ansage. Das Rückgängig des Desktops liest
+      unter der Kennung, die das Schreiben ergab (Exchange vergibt bei jedem
+      Speichern eine neue), lässt einen Tag stehen, den du seitdem gesetzt
+      hast, und eine Aufgabe mit Frist heute auf heute. Die Kaskaden beim
+      Abhaken einer Familie schrieben schon vorher nacheinander. Prüfrunden
+      1 bis 4 von #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen
       stellen.** Toni beantwortete am 2026-12-19 alle 30 Fragen

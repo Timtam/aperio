@@ -67,8 +67,15 @@ const { announced, dialog, gate, pinned, planned, gated, invokeMock, lists, stor
   };
   });
 
+// `update_task` answers with the task as saved, as the host does: a test
+// answering `{}` gets the copy it was sent.
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: (cmd: string, args: unknown) => invokeMock.fn(cmd, args),
+  invoke: (cmd: string, args: unknown) =>
+    invokeMock.fn(cmd, args).then((answer) =>
+      cmd === 'update_task' && answer != null && !(answer as { id?: string }).id
+        ? (args as { task: unknown }).task
+        : answer,
+    ),
 }));
 // A fresh read (`readTaskNow`) finds the store's copy.
 vi.mock('../api/client', () => ({
@@ -441,6 +448,76 @@ describe('the undo of a silent carry-over', () => {
       (err: unknown) => err,
     );
     expect(refusedBesideMayStand(failure)?.step).toBe('undo');
+  });
+
+  it('counts the rows it took back, not the ones the batch carried', async () => {
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    const t2 = { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' };
+    // d comes along below t1, its list coupling.
+    const d = { id: 'd', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [t1, t2, d];
+    planned.roots = [t1, t2];
+    invokeMock.fn = () => Promise.resolve({});
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    expect(toast.last?.message).toBe(
+      i18n.t('dialogs.dayStartReview.carryOver.autoTodayToast', { count: 2 }),
+    );
+    // The user plans t2 for another day before undoing.
+    store.tasks = [
+      { ...t1, scheduled_date: '2026-10-18' },
+      { ...t2, scheduled_date: '2026-10-25' },
+      { ...d, scheduled_date: '2026-10-18' },
+    ];
+    view.rerender(<DayStartReviewChecker />);
+    announced.length = 0;
+    await Promise.resolve(toast.last?.undo?.action());
+    // t1 and d went back: one row.
+    expect(announced).toEqual([
+      i18n.t('dialogs.dayStartReview.carryOver.undoAnnounce', { count: 1 }),
+    ]);
+  });
+
+  it('reads each task back under the id its write came back with', async () => {
+    // Exchange gives a task a new id on every save.
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [t1];
+    const sent: { id: string; scheduled_date: string | null }[] = [];
+    invokeMock.fn = (_cmd, args) => {
+      const task = (args as { task: (typeof sent)[number] }).task;
+      sent.push(task);
+      return Promise.resolve({ ...task, id: `${task.id}-v2` });
+    };
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    store.tasks = [{ ...t1, id: 't1-v2', scheduled_date: '2026-10-18' }];
+    view.rerender(<DayStartReviewChecker />);
+    sent.length = 0;
+    await Promise.resolve(toast.last?.undo?.action());
+    expect(sent).toEqual([
+      expect.objectContaining({ id: 't1-v2', scheduled_date: '2026-10-17' }),
+    ]);
+  });
+
+  it('writes nothing for a task already on the day, and takes nothing back for it', async () => {
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    // c comes along below t1, already planned for today.
+    const c = { id: 'c', list_id: 'l1', scheduled_date: '2026-10-18' };
+    planned.todayTargets = [t1, c];
+    planned.roots = [t1];
+    const sent: string[] = [];
+    invokeMock.fn = (_cmd, args) => {
+      sent.push((args as { task: { id: string } }).task.id);
+      return Promise.resolve({});
+    };
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    expect(sent).toEqual(['t1']);
+    store.tasks = [{ ...t1, scheduled_date: '2026-10-18' }, c];
+    view.rerender(<DayStartReviewChecker />);
+    sent.length = 0;
+    await Promise.resolve(toast.last?.undo?.action());
+    expect(sent).toEqual(['t1']);
   });
 
   it('keeps a day the user set since, and writes back onto a fresh read', async () => {
