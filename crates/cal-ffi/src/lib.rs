@@ -771,27 +771,6 @@ fn map_store_err(e: cal_core::Error) -> StoreError {
     }
 }
 
-/// What a host error becomes when it met a later step of a save whose earlier
-/// request landed (decision 277): the core's rule
-/// (`cal_core::Error::after_landed`), read back from the error it crossed as —
-/// a busy answer leaves the save partly saved, never "nothing was changed".
-/// Mirrors the desktop's `CommandError::after_landed`.
-fn store_after_landed(err: StoreError, step: &str) -> StoreError {
-    use cal_core::Error as E;
-    let core = match err {
-        StoreError::Auth { detail } => E::Authentication(detail),
-        StoreError::Forbidden { detail } => E::Forbidden(detail),
-        StoreError::NotFound => E::NotFound(String::new()),
-        StoreError::Conflict { detail } => E::Conflict(detail),
-        StoreError::Network { detail } => E::Network(detail),
-        StoreError::Protocol { detail } => E::Protocol(detail),
-        StoreError::Unsupported { detail } => E::Unsupported(detail),
-        StoreError::InvalidField { field, detail } => E::InvalidInput(format!("{field}: {detail}")),
-        other => E::Internal(other.to_string()),
-    };
-    map_store_err(core.after_landed(step))
-}
-
 // ── JSON boundary ───────────────────────────────────────────────────────────
 //
 // Values cross as the `cal_core` serde shape — the same payloads the desktop
@@ -815,14 +794,10 @@ fn from_json<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
-    /// What a meeting flow hands the shell when a core error met the event's
-    /// save after the meeting was made (decision 277).
-    fn after_landed_event(err: cal_core::Error) -> super::StoreError {
-        super::store_after_landed(super::map_store_err(err), "event")
-    }
-
-    /// Each cause reads as the core reads it, its code and text behind the
-    /// step; busy alone has none. Mirrors the desktop
+    /// What a meeting command says once its meeting stands
+    /// (`after_meeting_landed`): each cause as the core reads it, its code
+    /// and text behind the step; busy alone has none, and nothing of a store
+    /// error's own wording. Mirrors the desktop
     /// (`a_core_error_after_a_landed_event_keeps_its_cause`).
     #[test]
     fn a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it() {
@@ -838,15 +813,15 @@ mod tests {
             ),
             (
                 Error::NotFound("gone".into()),
-                "partly-saved: event not_found:",
+                "partly-saved: event not_found: gone",
             ),
             (
                 Error::InvalidInput("bad".into()),
-                "partly-saved: event invalid_input: input: bad",
+                "partly-saved: event invalid_input: bad",
             ),
             (
                 Error::Internal("oops".into()),
-                "partly-saved: event internal: storage error: oops",
+                "partly-saved: event internal: oops",
             ),
             (
                 Error::AccessNotGranted("calendar".into()),
@@ -854,7 +829,7 @@ mod tests {
             ),
         ] {
             let was = format!("{err:?}");
-            let after = after_landed_event(err);
+            let after = crate::host::after_meeting_landed(err);
             assert!(
                 matches!(&after, super::StoreError::Network { detail } if detail == message),
                 "{was}: {after:?}"
@@ -917,37 +892,6 @@ mod tests {
         }
     }
 
-    /// A host error met after an earlier request landed reads as the core
-    /// reads it: partly saved, with no cause when busy and with its code and
-    /// text otherwise (decision 277, Toni 2026-12-16). Mirrors the desktop.
-    #[test]
-    fn a_store_error_after_a_landed_step_never_reads_as_never_landed() {
-        let busy = super::store_after_landed(
-            super::StoreError::Forbidden {
-                detail: "provider-busy: http-429".into(),
-            },
-            "event",
-        );
-        assert!(
-            matches!(&busy, super::StoreError::Network { detail } if detail == "partly-saved: event"),
-            "{busy:?}"
-        );
-        let lost = super::store_after_landed(
-            super::StoreError::Network {
-                detail: "reset".into(),
-            },
-            "event",
-        );
-        assert!(
-            matches!(&lost, super::StoreError::Network { detail } if detail == "partly-saved: event network: reset"),
-            "{lost:?}"
-        );
-        let gone = super::store_after_landed(super::StoreError::NotFound, "event");
-        assert!(
-            matches!(&gone, super::StoreError::Network { detail } if detail.starts_with("partly-saved: event not_found")),
-            "{gone:?}"
-        );
-    }
     use super::*;
 
     #[test]

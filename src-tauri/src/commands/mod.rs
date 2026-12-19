@@ -90,29 +90,6 @@ impl From<cal_core::Error> for CommandError {
     }
 }
 
-impl CommandError {
-    /// What this error becomes when it met a later step of a save whose
-    /// earlier request landed (decision 277): the core's rule
-    /// ([`cal_core::Error::after_landed`]), read back from the code it
-    /// crossed with — a busy answer leaves the save partly saved, never
-    /// "nothing was changed".
-    pub fn after_landed(self, step: &str) -> Self {
-        use cal_core::Error::*;
-        let core = match self.code {
-            "auth" => Authentication(self.message),
-            "forbidden" => Forbidden(self.message),
-            "not_found" => NotFound(self.message),
-            "conflict" => Conflict(self.message),
-            "network" => Network(self.message),
-            "protocol" => Protocol(self.message),
-            "invalid_input" => InvalidInput(self.message),
-            "unsupported" => Unsupported(self.message),
-            _ => Internal(self.message),
-        };
-        core.after_landed(step).into()
-    }
-}
-
 impl From<crate::DbError> for CommandError {
     fn from(err: crate::DbError) -> Self {
         Self {
@@ -268,15 +245,10 @@ pub fn probe_host_key_error_to_command(err: ProbeHostKeyError) -> CommandError {
 
 #[cfg(test)]
 mod tests {
-    /// What a meeting flow hands the shell when a core error met the event's
-    /// save after the meeting was made (decision 277).
-    fn after_landed_event(err: cal_core::Error) -> super::CommandError {
-        super::CommandError::from(err).after_landed("event")
-    }
-
-    /// Each cause reads as the core reads it, its code and text behind the
-    /// step; busy alone has none. The phone says the same
-    /// (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
+    /// What a meeting command says once its meeting stands
+    /// (`after_meeting_landed`): each cause as the core reads it, its code
+    /// and text behind the step; busy alone has none. The phone says the
+    /// same (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
     #[test]
     fn a_core_error_after_a_landed_event_keeps_its_cause() {
         use cal_core::Error;
@@ -307,7 +279,7 @@ mod tests {
             ),
         ] {
             let was = format!("{err:?}");
-            let after = after_landed_event(err);
+            let after = super::videoconference::after_meeting_landed(err);
             assert_eq!(
                 (after.code, after.message.as_str()),
                 ("network", message),
@@ -340,39 +312,5 @@ mod tests {
             let shell = super::CommandError::from(err);
             assert_eq!((shell.code, shell.message.as_str()), (code, message));
         }
-    }
-
-    /// A host error met after an earlier request landed reads as the core
-    /// reads it: busy is partly saved, a lost answer stays, anything else may
-    /// have landed (decision 277).
-    #[test]
-    fn a_command_error_after_a_landed_step_never_reads_as_never_landed() {
-        let busy = super::CommandError {
-            code: "forbidden",
-            message: "provider-busy: http-429".into(),
-        }
-        .after_landed("event");
-        assert_eq!(
-            (busy.code, busy.message.as_str()),
-            ("network", "partly-saved: event")
-        );
-        let lost = super::CommandError {
-            code: "network",
-            message: "reset".into(),
-        }
-        .after_landed("event");
-        assert_eq!(
-            (lost.code, lost.message.as_str()),
-            ("network", "partly-saved: event network: reset")
-        );
-        let gone = super::CommandError {
-            code: "not_found",
-            message: "gone".into(),
-        }
-        .after_landed("event");
-        assert_eq!(
-            (gone.code, gone.message.as_str()),
-            ("network", "partly-saved: event not_found: gone")
-        );
     }
 }
