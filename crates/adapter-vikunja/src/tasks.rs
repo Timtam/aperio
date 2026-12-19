@@ -1083,9 +1083,10 @@ pub async fn list_task_list_members(
         Ok((users, _)) => Ok(users.into_iter().map(map_user).collect()),
         Err(VikunjaError::Http { status: 401, .. }) => {
             warn!(%path, "vikunja refused the token for a list's assignee pool (401)");
-            Err(VikunjaError::Refused(
-                cal_core::ReadRefusal::TokenRefused.message(permission),
-            ))
+            Err(VikunjaError::Refused {
+                refusal: cal_core::ReadRefusal::TokenRefused,
+                detail: permission.to_string(),
+            })
         }
         Err(err) => {
             warn!(%path, %err, "vikunja could not list a list's assignee pool");
@@ -4123,16 +4124,28 @@ mod tests {
             .create_async()
             .await;
         let client = fixture_client_v2(&server.url());
-        match list_task_list_members(&client, "7").await {
-            Err(VikunjaError::Refused(message)) => {
-                assert_eq!(message, "token-refused: users search (projects)")
-            }
-            other => panic!("expected a refusal, got {other:?}"),
-        }
-        assert!(matches!(
-            crate::to_core_error(VikunjaError::Refused("token-refused: x".into())),
-            cal_core::Error::Forbidden(m) if m == "token-refused: x"
-        ));
+        let err = list_task_list_members(&client, "7").await.unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                VikunjaError::Refused {
+                    refusal: cal_core::ReadRefusal::TokenRefused,
+                    detail,
+                } if detail == "users search (projects)"
+            ),
+            "{err:?}"
+        );
+        // The core reads it as the refusal it is, in the words it always had.
+        let core = crate::to_core_error(err);
+        assert_eq!(
+            (core.code(), core.message()),
+            ("forbidden", "token-refused: users search (projects)")
+        );
+        assert_eq!(
+            core.facts().and_then(|facts| facts.read_refusal),
+            Some(cal_core::ReadRefusal::TokenRefused)
+        );
+        assert!(core.never_landed());
     }
 
     /// Any other failure is an error too, not "nobody to assign".
@@ -4609,9 +4622,10 @@ mod tests {
         let core = crate::to_core_error_for_tests(err);
         assert!(core.never_landed(), "{core:?}");
         assert_eq!(
-            cal_core::WriteRefusal::parse(core.message()),
-            Some((cal_core::WriteRefusal::SectionFull, "vikunja-10004")),
+            (core.code(), core.message()),
+            ("forbidden", "section-full: vikunja-10004")
         );
+        assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::SectionFull));
     }
 
     /// A kanban view a busy server would not list is no answer about it:

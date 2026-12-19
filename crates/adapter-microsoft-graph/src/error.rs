@@ -22,6 +22,16 @@ pub enum GraphError {
     #[error("malformed response: {0}")]
     Protocol(String),
 
+    /// Aperio turned the write down before sending anything, for a reason
+    /// the core names: a series cut on a wall clock it cannot read. It
+    /// reaches the core as these facts, never as a text to read back
+    /// (DESIGN-write-operations.md §9.5, stage 2-2c).
+    #[error("refused ({}): {detail}", .refusal.token())]
+    Refused {
+        refusal: cal_core::WriteRefusal,
+        detail: String,
+    },
+
     /// OAuth consent screen returned an `error` query parameter
     /// (user denied access, app not approved by the tenant admin,
     /// etc.).

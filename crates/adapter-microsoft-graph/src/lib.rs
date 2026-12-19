@@ -600,12 +600,14 @@ fn to_update_error(err: GraphError) -> CoreError {
             ) =>
         {
             tracing::warn!(status, %message, "Graph refused the update");
-            CoreError::Forbidden(cal_core::WriteRefusal::ServerRefused.message(
-                &match server_reason(&message) {
+            CoreError::refused(
+                cal_core::ErrorClass::Forbidden,
+                cal_core::WriteRefusal::ServerRefused,
+                match server_reason(&message) {
                     Some(reason) => format!("HTTP {status}: {reason}"),
                     None => format!("HTTP {status}"),
                 },
-            ))
+            )
         }
         other => to_core_error(other),
     }
@@ -675,6 +677,11 @@ fn to_core_error(err: GraphError) -> CoreError {
             _ => CoreError::Protocol(format!("Graph HTTP {status}: {message}")),
         },
         Protocol(m) => CoreError::Protocol(m),
+        // Turned down before anything was sent, a protocol error as the text
+        // it was before stage 2-2c.
+        Refused { refusal, detail } => {
+            CoreError::refused(cal_core::ErrorClass::Protocol, refusal, detail)
+        }
         AuthDenied(m) => CoreError::Authentication(format!("denied: {m}")),
         AuthTimeout => CoreError::Authentication("consent screen timed out".into()),
         Csrf => CoreError::Protocol("CSRF state mismatch on OAuth callback".into()),
@@ -687,6 +694,26 @@ fn to_core_error(err: GraphError) -> CoreError {
 mod delta_tests {
     //! `get_events_delta` against a mocked Graph `calendarView/delta`.
     use super::*;
+
+    /// A series cut Aperio turned down before sending reaches the core as
+    /// its facts (stage 2-2c), in the words it always had: a protocol error,
+    /// never landed.
+    #[test]
+    fn a_refusal_before_sending_reaches_the_core_as_its_facts() {
+        let core = to_core_error(GraphError::Refused {
+            refusal: cal_core::WriteRefusal::DayZoneUnreadable,
+            detail: "no-wall".into(),
+        });
+        assert_eq!(
+            (core.code(), core.message()),
+            ("protocol", "day-zone-unreadable: no-wall")
+        );
+        assert_eq!(
+            core.refusal(),
+            Some(cal_core::WriteRefusal::DayZoneUnreadable)
+        );
+        assert!(core.never_landed());
+    }
     use chrono::TimeZone;
     use mockito::{Matcher, Server};
 
@@ -762,10 +789,11 @@ mod delta_tests {
             .await
             .unwrap_err();
         // An answer without a message of its own gives the status alone.
-        match err {
-            CoreError::Forbidden(msg) => assert_eq!(msg, "server-refused: HTTP 400"),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(
+            (err.code(), err.message()),
+            ("forbidden", "server-refused: HTTP 400")
+        );
+        assert_eq!(err.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
     }
 
     /// A 429 is a busy Graph, never the server refusing the change: trying
