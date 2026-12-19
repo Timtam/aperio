@@ -19,8 +19,8 @@
 //! One of three, all of which end in `catch_unwind`:
 //!
 //! - a `*_dispatch` / `*_dispatch_unit` helper — the async vtable slots;
-//! - `plugin_sdk::guarded` — the synchronous slots that marshal their own
-//!   result (`capabilities`, `calendar_color`, `fetch_sound_asset`);
+//! - `plugin_sdk::guarded` — the slots that marshal their own result, such
+//!   as `fetch_sound_asset`;
 //! - `plugin_sdk::guarded_void` — the ones with no channel to answer through.
 //!
 //! Or the body delegates to an SDK helper that is itself guarded

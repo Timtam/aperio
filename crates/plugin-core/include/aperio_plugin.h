@@ -11,8 +11,8 @@
  * ───────────────
  * - This header is versioned by `APERIO_PLUGIN_ABI_VERSION`. Aperio
  *   loads a plugin whose `abi_version` is in the range the host
- *   supports — currently 3 to 4, the low end being the oldest
- *   revision it still has a description of. Anything ABOVE the
+ *   supports — currently just 5, the low end being the oldest
+ *   revision whose layout matches its own. Anything ABOVE the
  *   host's own is refused, because a host cannot know whether a
  *   revision it has never seen merely added something or changed
  *   what an existing field means. If your plugin needs a newer
@@ -111,12 +111,15 @@ extern "C" {
  *       object instead of a bare id.
  * - v4: every vtable carries its own `struct_size`, in the padding
  *       that already followed `vtable_version` on 64-bit targets.
- *       Nothing was appended and nothing moved. This is the
- *       revision that makes the NEXT append free — see the
- *       stability rules above. A v3 plugin still loads: the host
- *       remembers how big v3's structs were.
+ *       This is the revision that makes appending free — see the
+ *       stability rules above.
+ * - v5: slots the host never called are gone: `authenticate` and
+ *       `capabilities` from the calendar, tasks and contacts
+ *       vtables, `calendar_color` from the calendar vtable and
+ *       `test_connection` from AperioVcVtable. Every slot after a
+ *       removed one moved, so v3 and v4 plugins no longer load.
  */
-#define APERIO_PLUGIN_ABI_VERSION 4u
+#define APERIO_PLUGIN_ABI_VERSION 5u
 
 /*
  * Lifecycle return codes.
@@ -253,7 +256,7 @@ typedef struct OpenInstanceResult {
  */
 typedef struct AperioPlugin {
     /* ABI version emitted by the plugin. The host accepts the range
-       it supports (3 to 4 today) and refuses anything above
+       it supports (just 5 today) and refuses anything above
        APERIO_PLUGIN_ABI_VERSION. MUST equal the `abi_version` in
        your plugin.json — the host cross-checks the two. */
     uint32_t abi_version;

@@ -8,19 +8,16 @@
 //! a normal `impl CalendarFeature for MyAdapter { … }` block
 //! into a loadable plugin with minimal boilerplate.
 //!
-//! ## Anatomy of a plugin (ABI v2)
+//! ## Anatomy of a plugin
 //!
 //! A typical Rust plugin (single-feature calendar adapter):
 //!
 //! ```ignore
 //! use async_trait::async_trait;
-//! use cal_core::{Adapter, CalendarFeature, /* … */};
+//! use cal_core::{CalendarFeature, /* … */};
 //! use plugin_sdk::{declare_lifecycle, response, PluginInstance};
 //!
 //! struct MyAdapter { /* state */ }
-//!
-//! #[async_trait]
-//! impl Adapter for MyAdapter { /* … */ }
 //!
 //! #[async_trait]
 //! impl CalendarFeature for MyAdapter { /* … */ }
@@ -70,12 +67,19 @@
 //!     ..plugin_core::CalendarVtable::empty()
 //! };
 //!
+//! // The descriptor always points at the outer vtable, one pointer per
+//! // family the plugin serves.
+//! static ADAPTER_VTABLE: plugin_core::AdapterVtable = plugin_core::AdapterVtable {
+//!     calendar: &CALENDAR_VTABLE,
+//!     ..plugin_core::AdapterVtable::empty()
+//! };
+//!
 //! declare_lifecycle! {
 //!     id: "com.example.mycal",
 //!     name: "My Calendar",
 //!     version: "1.0.0",
-//!     plugin_type: "calendar-adapter",
-//!     vtable: CALENDAR_VTABLE,
+//!     plugin_type: "adapter",
+//!     vtable: ADAPTER_VTABLE,
 //!     open_instance: plugin_open_instance,
 //!     close_instance: plugin_close_instance,
 //! }

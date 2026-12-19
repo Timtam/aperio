@@ -35,7 +35,6 @@ pub struct FfiVcAdapter {
 
 #[derive(Clone, Copy)]
 struct VtableSnapshot {
-    test_connection: Option<crate::vtables::VtableMethodFn>,
     create_meeting: Option<crate::vtables::VtableMethodFn>,
     get_meeting: Option<crate::vtables::VtableMethodFn>,
     delete_meeting: Option<crate::vtables::VtableMethodFn>,
@@ -101,7 +100,6 @@ impl FfiVcAdapter {
             return None;
         }
         let snapshot = VtableSnapshot {
-            test_connection: vtable_ref.test_connection,
             create_meeting: vtable_ref.create_meeting,
             get_meeting: vtable_ref.get_meeting,
             delete_meeting: vtable_ref.delete_meeting,
@@ -177,11 +175,6 @@ async fn call_for_unit<A: Serialize>(
 
 #[async_trait]
 impl VcAdapter for FfiVcAdapter {
-    async fn test_connection(&self) -> VcResult<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.test_connection, self.handle_addr, &()).await
-    }
-
     async fn create_meeting(&self, spec: NewMeeting) -> VcResult<Meeting> {
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         call_then_decode(self.vtable.create_meeting, self.handle_addr, &spec).await

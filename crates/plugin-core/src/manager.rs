@@ -66,7 +66,6 @@ use crate::abi::{
 use crate::error::{PluginError, PluginResult};
 use crate::ffi::{PluginCallResult, PLUGIN_CALL_OK};
 use crate::manifest::{resolve_kind_name, AdapterKindInfo, PluginManifest, MANIFEST_FILENAME};
-use crate::plugin_type::PluginType;
 use crate::strings::StringCatalogue;
 use crate::version::check_abi_version;
 
@@ -320,19 +319,6 @@ impl LoadedPlugin {
     /// `as *const CalendarVtable`).
     pub fn vtable_ptr(&self) -> *mut c_void {
         self.descriptor().vtable
-    }
-
-    /// Convenience accessor — same string the manifest carries
-    /// in `id`. Returned from the C-ABI descriptor so a buggy
-    /// plugin that mismatches its manifest id and runtime id
-    /// can still be diagnosed.
-    pub fn runtime_id(&self) -> &str {
-        let d = self.descriptor();
-        // SAFETY: d.id MUST be a NUL-terminated UTF-8 string per the
-        // ABI contract. Malformed plugins are caught at load time.
-        unsafe { CStr::from_ptr(d.id) }
-            .to_str()
-            .unwrap_or("<non-utf8 id>")
     }
 
     /// `true` iff the plugin exported an
@@ -1422,15 +1408,6 @@ impl PluginManager {
         }
     }
 
-    /// All plugins of a given type. The host registry cutover
-    /// calls this once per call to build its per-type collections.
-    pub fn by_type(&self, plugin_type: &PluginType) -> Vec<Arc<LoadedPlugin>> {
-        self.all()
-            .into_iter()
-            .filter(|p| &p.manifest.plugin_type == plugin_type)
-            .collect()
-    }
-
     /// Tear a loaded plugin out of the manager so its
     /// underlying [`libloading::Library`] can `dlclose`. The
     /// caller MUST have dropped every shim's
@@ -2064,6 +2041,7 @@ pub mod test_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin_type::PluginType;
     use tempfile::tempdir;
 
     /// A busy token endpoint's failure reaches the shells with its token
@@ -2134,14 +2112,6 @@ mod tests {
     fn get_unknown_id_returns_none() {
         let mgr = PluginManager::new("0.1.0");
         assert!(mgr.get("nope").is_none());
-    }
-
-    /// by_type() on an empty manager returns an empty Vec.
-    #[test]
-    fn by_type_empty_when_no_plugins() {
-        let mgr = PluginManager::new("0.1.0");
-        assert!(mgr.by_type(&PluginType::Adapter).is_empty());
-        assert!(mgr.by_type(&PluginType::Notification).is_empty());
     }
 
     /// A `strings` export that answers German only, and overrides one key the

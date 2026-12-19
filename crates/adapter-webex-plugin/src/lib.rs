@@ -119,14 +119,6 @@ pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
     })
 }
 
-unsafe extern "C" fn ffi_test_connection(
-    h: *mut c_void,
-    _a: *const u8,
-    _l: usize,
-) -> PluginCallResult {
-    dispatch_unit(h, |p| async move { p.test_connection().await })
-}
-
 unsafe extern "C" fn ffi_create_meeting(
     h: *mut c_void,
     a: *const u8,
@@ -197,7 +189,6 @@ struct ListMeetingsArgs {
 }
 
 pub static VC_VTABLE: VcVtable = VcVtable {
-    test_connection: Some(ffi_test_connection),
     create_meeting: Some(ffi_create_meeting),
     get_meeting: Some(ffi_get_meeting),
     delete_meeting: Some(ffi_delete_meeting),

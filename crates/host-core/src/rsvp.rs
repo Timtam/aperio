@@ -34,9 +34,7 @@ pub async fn respond(
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use cal_core::{
-        Adapter, AuthToken, Calendar, Capability, Credentials, DateRange, Event, FreeBusy, NewEvent,
-    };
+    use cal_core::{Calendar, DateRange, Event, FreeBusy, NewEvent};
     use chrono::{DateTime, Utc};
     use std::sync::Mutex;
 
@@ -47,16 +45,6 @@ mod tests {
         occurrences: bool,
         whole: Mutex<Vec<String>>,
         single: Mutex<Vec<(String, DateTime<Utc>)>>,
-    }
-
-    #[async_trait]
-    impl Adapter for Answers {
-        async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
     }
 
     #[async_trait]
@@ -78,9 +66,6 @@ mod tests {
         }
         async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
             unreachable!()
-        }
-        fn calendar_color(&self, _: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
         async fn respond_to_event(
             &self,

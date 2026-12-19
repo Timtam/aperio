@@ -15,8 +15,6 @@
 //! v1 focuses on the verbs the UI needs to drive the
 //! "Meeting beitreten" affordance described in §11.2:
 //!
-//!   - [`VcAdapter::test_connection`] — credential / network
-//!     smoke-test; no host calls it today (TODO B16, package D).
 //!   - [`VcAdapter::create_meeting`] — generate a fresh
 //!     meeting + return its join URL so the calendar layer can
 //!     embed it in the event description.
@@ -31,8 +29,9 @@
 //! Room booking (§11.2's "Auswahl verfügbarer Konferenzräume")
 //! lands later as an optional capability — Zoom Rooms and
 //! Microsoft Teams have it natively; Meet and basic WebEx
-//! don't. Capability discovery follows the cal-core
-//! `Capability` pattern.
+//! don't. Capability discovery goes through the plugin manifest
+//! (`plugin_core::Capability` and its capability blocks), not a
+//! trait method.
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -370,13 +369,6 @@ pub type VcResult<T> = Result<T, VcError>;
 /// by `plugin-sdk`) drives them inside the FFI fn bodies.
 #[async_trait]
 pub trait VcAdapter: Send + Sync {
-    /// Smoke-test the configured credentials + network reach.
-    /// No host calls it today (TODO B16, package D, decides whether the
-    /// slot stays). Implementations typically issue a lightweight
-    /// `GET /users/me` or equivalent so the round-trip stays
-    /// cheap.
-    async fn test_connection(&self) -> VcResult<()>;
-
     /// Create a fresh meeting on the provider side and return
     /// the populated [`Meeting`]. The host stores the returned
     /// `id` against the event so a later `delete_meeting` /

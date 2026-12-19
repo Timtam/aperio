@@ -49,9 +49,10 @@
  * could load again.
  *
  * Revision 4 is the one that added the field, into the alignment padding
- * that already followed `vtable_version` on 64-bit targets. Nothing moved
- * and nothing grew. A plugin declaring revision 3 still loads: the host
- * knows that layout and supplies the length it did not carry.
+ * that already followed `vtable_version` on 64-bit targets. Removing,
+ * reordering or resizing a slot still needs a new revision, and the host
+ * stops loading the older ones: revision 5 removed slots, so it reads
+ * neither 3 nor 4.
  *
  * Keep this file in sync with `crates/plugin-core/src/vtables/*.rs`
  * whenever a slot is added.
@@ -87,7 +88,6 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   list_calendars → Vec<Calendar>; get_events → Vec<Event>;
  *   create_event/update_event → Event; delete_event/add_event_exdate/
  *   rename_calendar → null; get_free_busy → Vec<FreeBusy>;
- *   calendar_color → Option<ContainerColor> (synchronous);
  *   get_events_delta → ChangeSet<Event>;
  *   current_user_email → Option<String>; respond_to_event → null;
  *   get_series_rows → Vec<Event> (args { "master": Event });
@@ -108,10 +108,6 @@ typedef struct AperioCalendarVtable {
      * than the two-uint32 header is a plugin the host refuses. */
     uint32_t struct_size;
 
-    /* Base Adapter methods. */
-    AperioVtableMethodFn authenticate; /* Credentials -> AuthToken */
-    AperioVtableMethodFn capabilities; /* () -> Vec<Capability> */
-
     /* CalendarFeature methods. */
     AperioVtableMethodFn list_calendars;
     AperioVtableMethodFn get_events;
@@ -119,7 +115,6 @@ typedef struct AperioCalendarVtable {
     AperioVtableMethodFn update_event;
     AperioVtableMethodFn delete_event;
     AperioVtableMethodFn get_free_busy;
-    AperioVtableMethodFn calendar_color;   /* synchronous */
     AperioVtableMethodFn add_event_exdate; /* default-Unsupported */
     AperioVtableMethodFn rename_calendar;  /* default-Unsupported */
     /* get_events_delta(calendar_id, range, since_token) ->
@@ -174,9 +169,6 @@ typedef struct AperioTasksVtable {
      * not stop your plugin from loading. Set it; anything smaller
      * than the two-uint32 header is a plugin the host refuses. */
     uint32_t struct_size;
-
-    AperioVtableMethodFn authenticate;
-    AperioVtableMethodFn capabilities;
 
     AperioVtableMethodFn list_task_lists;
     AperioVtableMethodFn get_tasks;
@@ -233,9 +225,6 @@ typedef struct AperioContactsVtable {
      * not stop your plugin from loading. Set it; anything smaller
      * than the two-uint32 header is a plugin the host refuses. */
     uint32_t struct_size;
-
-    AperioVtableMethodFn authenticate;
-    AperioVtableMethodFn capabilities;
 
     AperioVtableMethodFn list_contact_lists;
     AperioVtableMethodFn get_contacts;
@@ -297,7 +286,6 @@ typedef struct AperioVcVtable {
      * than the two-uint32 header is a plugin the host refuses. */
     uint32_t struct_size;
 
-    AperioVtableMethodFn test_connection;
     AperioVtableMethodFn create_meeting; /* NewMeeting -> Meeting */
     AperioVtableMethodFn get_meeting;    /* MeetingId -> Option<Meeting> */
     AperioVtableMethodFn delete_meeting; /* {id,notify_attendees} -> () */

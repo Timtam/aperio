@@ -1,10 +1,8 @@
 //! Capability tag — DESIGN.md §10.2 + §20.4.
 //!
-//! Standalone here rather than re-exported from `cal-core` so that
-//! plugin-core stays at the bottom of the dependency stack — every
-//! adapter crate depends on plugin-core, and cal-core itself will
-//! soon depend on plugin-core (via the sdk macros). Pulling
-//! cal-core in here would close the loop.
+//! The only capability tag: cal-core has none since ABI 5. What a
+//! plugin serves comes from the `capabilities` list in its manifest,
+//! not from a trait method.
 //!
 //! Wire strings:
 //!   - `"calendar"`
@@ -25,9 +23,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Capability {
-    /// Calendar events. Pairs with the `CalendarFeature` trait
-    /// once cal-core's traits are mapped into the plugin vtable
-    /// in the next phase.
+    /// Calendar events. Pairs with cal-core's `CalendarFeature`
+    /// trait and the calendar vtable.
     Calendar,
     /// Task lists + tasks (Vikunja, Todoist, Google Tasks, …).
     Tasks,

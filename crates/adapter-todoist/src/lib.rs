@@ -1,7 +1,7 @@
 //! Todoist tasks adapter — Phase 6h.
 //!
 //! Todoist is a hosted SaaS task manager with a REST API. The
-//! adapter declares only `Capability::Tasks` and authenticates with
+//! adapter serves only tasks and authenticates with
 //! a personal API token the user mints in Todoist's UI under
 //! Settings → Integrations → Developer. No OAuth dance: Todoist's
 //! personal tokens are long-lived until revoked, exactly the shape
@@ -32,9 +32,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cal_core::{
-    Adapter, AuthToken, Capability, Credentials as CoreCredentials, Error as CoreError,
-    MemberRight, NewTask, Result as CoreResult, Section, Task, TaskList, TaskListShare, TaskUser,
-    TasksFeature,
+    Error as CoreError, MemberRight, NewTask, Result as CoreResult, Section, Task, TaskList,
+    TaskListShare, TaskUser, TasksFeature,
 };
 use tokio::sync::Mutex;
 
@@ -44,7 +43,6 @@ pub use error::{TodoistError, TodoistResult};
 #[derive(Debug)]
 pub struct TodoistAdapter {
     client: TodoistClient,
-    capabilities: Vec<Capability>,
     /// 5-minute listing-cache, same shape as the other adapters.
     task_lists_cache: Mutex<Option<(Vec<TaskList>, chrono::DateTime<chrono::Utc>)>>,
     listing_ttl: chrono::Duration,
@@ -61,7 +59,6 @@ impl TodoistAdapter {
             .expect("reqwest client");
         Self {
             client: TodoistClient::new(token, http),
-            capabilities: vec![Capability::Tasks],
             task_lists_cache: Mutex::new(None),
             listing_ttl: chrono::Duration::minutes(5),
         }
@@ -76,20 +73,6 @@ impl TodoistAdapter {
         } else {
             None
         }
-    }
-}
-
-#[async_trait]
-impl Adapter for TodoistAdapter {
-    async fn authenticate(&self, _credentials: CoreCredentials) -> CoreResult<AuthToken> {
-        // Same story as Vikunja: the token was already in hand at
-        // construction time and lives inside the `TodoistClient`.
-        // Nothing to do here.
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
     }
 }
 

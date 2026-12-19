@@ -1030,7 +1030,7 @@ fn invalidate_forces_next_read_cold() {
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use cal_core::{Adapter, AuthToken, Capability, Credentials, NewTask, TasksFeature};
+use cal_core::{NewTask, TasksFeature};
 
 /// A fake tasks adapter whose `get_tasks` invalidates the list MID-FETCH —
 /// simulating a local mutation (e.g. completing a task in the day-start review)
@@ -1039,16 +1039,6 @@ use cal_core::{Adapter, AuthToken, Capability, Credentials, NewTask, TasksFeatur
 struct MidFetchInvalidator {
     cache: Arc<CacheStore>,
     tasks: Vec<Task>,
-}
-
-#[async_trait]
-impl Adapter for MidFetchInvalidator {
-    async fn authenticate(&self, _credentials: Credentials) -> cal_core::Result<AuthToken> {
-        Err(cal_core::Error::Unsupported("test fake".into()))
-    }
-    fn capabilities(&self) -> &[Capability] {
-        &[]
-    }
 }
 
 #[async_trait]
@@ -1122,16 +1112,6 @@ struct SectionAdapter {
 }
 
 #[async_trait]
-impl Adapter for SectionAdapter {
-    async fn authenticate(&self, _credentials: Credentials) -> cal_core::Result<AuthToken> {
-        Err(cal_core::Error::Unsupported("test fake".into()))
-    }
-    fn capabilities(&self) -> &[Capability] {
-        &[]
-    }
-}
-
-#[async_trait]
 impl TasksFeature for SectionAdapter {
     async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
         Ok(vec![])
@@ -1199,15 +1179,6 @@ async fn refresh_sections_drops_a_write_whose_fetch_predates_an_invalidate() {
     struct MidFetchSectionInvalidator {
         cache: Arc<CacheStore>,
         sections: Vec<Section>,
-    }
-    #[async_trait]
-    impl Adapter for MidFetchSectionInvalidator {
-        async fn authenticate(&self, _c: Credentials) -> cal_core::Result<AuthToken> {
-            Err(cal_core::Error::Unsupported("test fake".into()))
-        }
-        fn capabilities(&self) -> &[Capability] {
-            &[]
-        }
     }
     #[async_trait]
     impl TasksFeature for MidFetchSectionInvalidator {
@@ -2517,16 +2488,6 @@ struct PartialBootstrapAdapter {
 }
 
 #[async_trait]
-impl Adapter for PartialBootstrapAdapter {
-    async fn authenticate(&self, _c: Credentials) -> cal_core::Result<AuthToken> {
-        Err(cal_core::Error::Unsupported("test fake".into()))
-    }
-    fn capabilities(&self) -> &[Capability] {
-        &[]
-    }
-}
-
-#[async_trait]
 impl cal_core::CalendarFeature for PartialBootstrapAdapter {
     async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
         Ok(vec![])
@@ -2578,9 +2539,6 @@ impl cal_core::CalendarFeature for PartialBootstrapAdapter {
         _range: DateRange,
     ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
         unreachable!()
-    }
-    fn calendar_color(&self, _calendar_id: &str) -> Option<cal_core::ContainerColor> {
-        None
     }
     async fn add_event_exdate(
         &self,
@@ -3643,16 +3601,6 @@ fn a_full_resync_keeps_the_last_success() {
 
 /// A contacts adapter the tests below only register, never call.
 struct RegisteredContacts;
-
-#[async_trait]
-impl Adapter for RegisteredContacts {
-    async fn authenticate(&self, _c: Credentials) -> cal_core::Result<AuthToken> {
-        Err(cal_core::Error::Unsupported("test fake".into()))
-    }
-    fn capabilities(&self) -> &[Capability] {
-        &[]
-    }
-}
 
 #[async_trait]
 impl cal_core::ContactsFeature for RegisteredContacts {

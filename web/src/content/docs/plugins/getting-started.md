@@ -36,27 +36,15 @@ serde_json = "1"
 
 ## 3. Implement the adapter trait(s)
 
-Write ordinary Rust. Implement `Adapter` (base) plus the feature traits you
-support — here just a minimal `CalendarFeature` that returns no calendars:
+Write ordinary Rust. Implement the feature traits you support
+(`CalendarFeature`, `TasksFeature`, `ContactsFeature`) — here just a minimal
+`CalendarFeature` that returns no calendars:
 
 ```rust
 use async_trait::async_trait;
-use plugin_sdk::cal_core::{
-    Adapter, AuthToken, Calendar, CalendarFeature, Capability,
-    Credentials, Result,
-};
+use plugin_sdk::cal_core::{Calendar, CalendarFeature, Result};
 
 pub struct MyAdapter;
-
-#[async_trait]
-impl Adapter for MyAdapter {
-    async fn authenticate(&self, _c: Credentials) -> Result<AuthToken> {
-        Ok(AuthToken::default())
-    }
-    fn capabilities(&self) -> &[Capability] {
-        &[Capability::Calendar]
-    }
-}
 
 #[async_trait]
 impl CalendarFeature for MyAdapter {
@@ -83,7 +71,7 @@ generated with `cal_dispatch_helpers!`, and the static `*_VTABLE`).
   "version": "0.1.0",
   "plugin_type": "adapter",
   "capabilities": ["calendar"],
-  "abi_version": 4,
+  "abi_version": 5,
   "min_app_version": "0.1.0",
   "author": "You",
   "description": "A minimal example calendar adapter.",

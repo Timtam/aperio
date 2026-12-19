@@ -68,18 +68,6 @@ pub enum Compatibility {
     SchemaAhead { remote: u32, local: u32 },
 }
 
-impl Compatibility {
-    /// `true` for everything except `Ok`.
-    pub fn is_incompatible(&self) -> bool {
-        !matches!(self, Compatibility::Ok)
-    }
-
-    /// `true` only for the hard-blocking case.
-    pub fn is_blocking(&self) -> bool {
-        matches!(self, Compatibility::AppTooOld { .. })
-    }
-}
-
 /// Compare the running app version against the dataset's
 /// requirements. Returns `Compatibility::Ok` when everything
 /// lines up, the right warning variant otherwise.
@@ -222,8 +210,6 @@ mod tests {
                 running: "1.0.0".into(),
             },
         );
-        assert!(c.is_blocking());
-        assert!(c.is_incompatible());
     }
 
     #[test]
@@ -239,8 +225,6 @@ mod tests {
                 local: 1,
             },
         );
-        assert!(!c.is_blocking());
-        assert!(c.is_incompatible());
     }
 
     #[test]

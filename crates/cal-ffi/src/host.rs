@@ -10673,19 +10673,6 @@ mod tests {
     struct FailingCreates(fn() -> cal_core::Error);
 
     #[async_trait::async_trait]
-    impl cal_core::Adapter for FailingCreates {
-        async fn authenticate(
-            &self,
-            _credentials: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!("never signed in")
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[cal_core::Capability::Calendar]
-        }
-    }
-
-    #[async_trait::async_trait]
     impl CalendarFeature for FailingCreates {
         async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
             Ok(Vec::new())
@@ -10717,27 +10704,11 @@ mod tests {
         ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
             Ok(Vec::new())
         }
-        fn calendar_color(&self, _calendar_id: &str) -> Option<cal_core::ContainerColor> {
-            None
-        }
     }
 
     /// A task account whose lists L1 and L2 take a create, and whose delete
     /// the provider turns away busy.
     struct BusyDeletes;
-
-    #[async_trait::async_trait]
-    impl cal_core::Adapter for BusyDeletes {
-        async fn authenticate(
-            &self,
-            _: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[]
-        }
-    }
 
     #[async_trait::async_trait]
     impl cal_core::TasksFeature for BusyDeletes {
@@ -10870,19 +10841,6 @@ mod tests {
     /// Vikunja does after the create stood.
     #[derive(Default)]
     struct TakesPeople(std::sync::Mutex<Vec<cal_core::TaskUser>>, bool);
-
-    #[async_trait::async_trait]
-    impl cal_core::Adapter for TakesPeople {
-        async fn authenticate(
-            &self,
-            _: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[]
-        }
-    }
 
     #[async_trait::async_trait]
     impl cal_core::TasksFeature for TakesPeople {
@@ -11087,19 +11045,6 @@ mod tests {
     struct PartlySavedTasks;
 
     #[async_trait::async_trait]
-    impl cal_core::Adapter for PartlySavedTasks {
-        async fn authenticate(
-            &self,
-            _: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!()
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[]
-        }
-    }
-
-    #[async_trait::async_trait]
     impl cal_core::TasksFeature for PartlySavedTasks {
         async fn list_task_lists(&self) -> cal_core::Result<Vec<cal_core::TaskList>> {
             Ok(Vec::new())
@@ -11253,19 +11198,6 @@ mod tests {
     struct LostDeletes;
 
     #[async_trait::async_trait]
-    impl cal_core::Adapter for LostDeletes {
-        async fn authenticate(
-            &self,
-            _credentials: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!("never signed in")
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[cal_core::Capability::Calendar]
-        }
-    }
-
-    #[async_trait::async_trait]
     impl CalendarFeature for LostDeletes {
         async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
             Ok(Vec::new())
@@ -11304,9 +11236,6 @@ mod tests {
             _range: DateRange,
         ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
             Ok(Vec::new())
-        }
-        fn calendar_color(&self, _calendar_id: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
     }
 
@@ -11351,19 +11280,6 @@ mod tests {
     struct MovesThrough;
 
     #[async_trait::async_trait]
-    impl cal_core::Adapter for MovesThrough {
-        async fn authenticate(
-            &self,
-            _credentials: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!("never signed in")
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[cal_core::Capability::Calendar]
-        }
-    }
-
-    #[async_trait::async_trait]
     impl CalendarFeature for MovesThrough {
         async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
             Ok(Vec::new())
@@ -11402,9 +11318,6 @@ mod tests {
             _range: DateRange,
         ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
             Ok(Vec::new())
-        }
-        fn calendar_color(&self, _calendar_id: &str) -> Option<cal_core::ContainerColor> {
-            None
         }
     }
 
@@ -11479,19 +11392,6 @@ mod tests {
     /// A contacts account whose deletes and photo writes lose their answer:
     /// they may have landed.
     struct LostContactWrites;
-
-    #[async_trait::async_trait]
-    impl cal_core::Adapter for LostContactWrites {
-        async fn authenticate(
-            &self,
-            _credentials: cal_core::Credentials,
-        ) -> cal_core::Result<cal_core::AuthToken> {
-            unreachable!("never signed in")
-        }
-        fn capabilities(&self) -> &[cal_core::Capability] {
-            &[cal_core::Capability::Contacts]
-        }
-    }
 
     #[async_trait::async_trait]
     impl cal_core::ContactsFeature for LostContactWrites {

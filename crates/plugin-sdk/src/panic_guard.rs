@@ -17,12 +17,11 @@ use crate::response::error_response;
 /// Run one plugin call, and let a panic in it cost the CALL rather than the app.
 ///
 /// Exported for the vtable slots a plugin writes by hand. Most go through
-/// [`crate::dispatch`], which already wraps them; the synchronous ones
-/// (`capabilities`, `calendar_color`, `fetch_sound_asset`) marshal their own
-/// result and so have to say it themselves:
+/// [`crate::dispatch`], which already wraps them; one that marshals its own
+/// result, such as a sync backend's `fetch_sound_asset`, has to say it itself:
 ///
 /// ```ignore
-/// unsafe extern "C" fn ffi_capabilities(h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
+/// unsafe extern "C" fn ffi_fetch_sound_asset(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
 ///     plugin_sdk::guarded(|| { /* … */ })
 /// }
 /// ```

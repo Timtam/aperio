@@ -15,7 +15,6 @@ affordances a backend can't fulfil.
 
 | Trait | Provides |
 |---|---|
-| `Adapter` | base: `authenticate`, `capabilities` |
 | `CalendarFeature` | calendars + events |
 | `TasksFeature` | task lists + tasks (+ optional sections, assignees, membership) |
 | `ContactsFeature` | address books + contacts |

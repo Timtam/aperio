@@ -36,9 +36,7 @@
 //! meeting it creates.
 
 use async_trait::async_trait;
-use cal_core::{
-    Calendar, CalendarFeature, ContainerColor, DateRange, Error, Event, FreeBusy, NewEvent, Result,
-};
+use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, NewEvent, Result};
 use std::sync::Arc;
 use vc_core::{Meeting, VcAdapter};
 
@@ -163,22 +161,6 @@ impl VcCalendar {
 }
 
 #[async_trait]
-impl cal_core::Adapter for VcCalendar {
-    async fn authenticate(
-        &self,
-        _credentials: cal_core::Credentials,
-    ) -> Result<cal_core::AuthToken> {
-        // The videoconference account behind this calendar is already
-        // authenticated; there is no second credential to present.
-        Err(read_only())
-    }
-
-    fn capabilities(&self) -> &[cal_core::Capability] {
-        &[cal_core::Capability::Calendar]
-    }
-}
-
-#[async_trait]
 impl CalendarFeature for VcCalendar {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
         Ok(vec![Calendar {
@@ -236,10 +218,6 @@ impl CalendarFeature for VcCalendar {
     async fn get_free_busy(&self, _emails: &[&str], _range: DateRange) -> Result<Vec<FreeBusy>> {
         Ok(Vec::new())
     }
-
-    fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
-        None
-    }
 }
 
 /// The refusal every write gets.
@@ -270,9 +248,6 @@ mod tests {
 
     #[async_trait]
     impl VcAdapter for FakeVc {
-        async fn test_connection(&self) -> vc_core::VcResult<()> {
-            Ok(())
-        }
         async fn create_meeting(&self, _spec: vc_core::NewMeeting) -> vc_core::VcResult<Meeting> {
             unreachable!("read path only")
         }

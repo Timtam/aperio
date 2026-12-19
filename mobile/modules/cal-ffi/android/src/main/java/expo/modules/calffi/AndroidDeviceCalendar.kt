@@ -22,8 +22,9 @@ import uniffi.cal_ffi.DeviceEventStoreBridge
  * Android implementation of the Rust [DeviceEventStoreBridge] foreign trait —
  * the platform half of the device-local calendar adapter, over the system
  * CalendarProvider. Calendar-only: Android has no system Reminders app, so
- * [supportsReminders] is `false` and the reminder methods are inert (the Rust
- * adapter then declares only `Capability::Calendar`).
+ * [supportsReminders] is `false` and the reminder methods are inert (the host
+ * then registers no task surface for the account, see `register_device_adapter`
+ * in crates/cal-ffi).
  *
  * It emits the same small intermediate shape the iOS bridge does
  * (`id`/`name`/`read_only`/`color_hex`/`end_zone`/`zone_names` for calendars; `id`/`calendar_id`/`title`/

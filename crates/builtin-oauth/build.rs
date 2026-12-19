@@ -49,7 +49,6 @@ fn main() {
 
     let from_file = read_file(&file_path);
 
-    let mut baked = 0usize;
     for var in VARS {
         // Environment beats file, so a CI run cannot be shadowed by a stray
         // checked-out file and a developer can override one value ad hoc.
@@ -65,13 +64,8 @@ fn main() {
                 continue;
             }
             println!("cargo:rustc-env={var}={value}");
-            baked += 1;
         }
     }
-
-    // Deliberately counts, never names or echoes a value: build logs are
-    // routinely pasted into issues.
-    println!("cargo:rustc-env=APERIO_OAUTH_BAKED_COUNT={baked}");
 }
 
 fn resolve_file_path() -> PathBuf {

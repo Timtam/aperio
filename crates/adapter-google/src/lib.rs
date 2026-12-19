@@ -26,9 +26,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cal_core::{
-    Adapter, AttendeeStatus, AuthToken, Calendar, CalendarFeature, Capability, ChangeSet, Contact,
-    ContactList, ContactPhoto, ContactsFeature, ContainerColor, Credentials as CoreCredentials,
-    DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask,
+    AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactPhoto,
+    ContactsFeature, DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask,
     Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use tokio::sync::Mutex;
@@ -41,7 +40,6 @@ use crate::api::ApiState;
 #[derive(Debug)]
 pub struct GoogleAdapter {
     state: ApiState,
-    capabilities: Vec<Capability>,
     /// Listing cache mirrors the CalDAV adapter — list_calendars is
     /// expensive (~300 ms over HTTPS to Google) and the sidebar
     /// calls it from several refresh paths.
@@ -76,16 +74,6 @@ impl GoogleAdapter {
             .expect("reqwest client");
         Self {
             state: ApiState::new(tokens, client_id, client_secret, http),
-            // Phase 6d.3 added Tasks; Phase 10h adds Contacts.
-            // Declaring all three capabilities lets the registry
-            // route every feature surface through this one
-            // adapter instance so the shared OAuth token state +
-            // listing caches stay coherent.
-            capabilities: vec![
-                Capability::Calendar,
-                Capability::Tasks,
-                Capability::Contacts,
-            ],
             calendars_cache: Mutex::new(None),
             task_lists_cache: Mutex::new(None),
             contacts_cache: Mutex::new(HashMap::new()),
@@ -294,22 +282,6 @@ impl GoogleAdapter {
 }
 
 #[async_trait]
-impl Adapter for GoogleAdapter {
-    async fn authenticate(&self, _credentials: CoreCredentials) -> CoreResult<AuthToken> {
-        // Google's auth happens before adapter construction (the
-        // OAuth dance runs in `authenticate_interactive` and stores
-        // tokens in keychain). Once the adapter exists, tokens are
-        // already in hand and the trait method is a no-op stub —
-        // refreshing happens lazily inside the API client on 401.
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
-}
-
-#[async_trait]
 impl CalendarFeature for GoogleAdapter {
     async fn list_calendars(&self) -> CoreResult<Vec<Calendar>> {
         self.calendars().await.map_err(to_core_error)
@@ -459,13 +431,6 @@ impl CalendarFeature for GoogleAdapter {
         )
         .await
         .map_err(to_core_error)
-    }
-
-    fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
-        // Colour is read together with the listing; consumers should
-        // use the value on the Calendar struct rather than asking
-        // the adapter again.
-        None
     }
 
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {

@@ -5997,8 +5997,7 @@ mod tests {
         use crate::db::DbHandle;
         use async_trait::async_trait;
         use cal_core::{
-            Adapter, AuthToken, Calendar, CalendarFeature, Capability, ContainerColor, Credentials,
-            FreeBusy, NewEvent, NewTask, TaskList, TasksFeature,
+            Calendar, CalendarFeature, FreeBusy, NewEvent, NewTask, TaskList, TasksFeature,
         };
         use std::sync::atomic::{AtomicU32, Ordering};
         use std::sync::Mutex as StdMutex;
@@ -6026,16 +6025,6 @@ mod tests {
                     list_listings: AtomicU32::new(0),
                     reads: StdMutex::new(Vec::new()),
                 }
-            }
-        }
-
-        #[async_trait]
-        impl Adapter for Account {
-            async fn authenticate(&self, _: Credentials) -> cal_core::Result<AuthToken> {
-                unreachable!()
-            }
-            fn capabilities(&self) -> &[Capability] {
-                &[]
             }
         }
 
@@ -6094,9 +6083,6 @@ mod tests {
                 _: DateRange,
             ) -> cal_core::Result<Vec<FreeBusy>> {
                 unreachable!()
-            }
-            fn calendar_color(&self, _: &str) -> Option<ContainerColor> {
-                None
             }
         }
 

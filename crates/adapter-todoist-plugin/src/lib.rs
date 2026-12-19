@@ -24,13 +24,12 @@ pub const MANIFEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "
 use std::os::raw::{c_char, c_void};
 
 use adapter_todoist::TodoistAdapter;
-use plugin_sdk::cal_core::adapter::{Capability, Credentials as CalCredentials};
 use plugin_sdk::cal_core::types::{MemberRight, NewTask};
 use plugin_sdk::cal_core::TasksFeature;
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
 use plugin_sdk::plugin_core::vtables::{AdapterVtable, TasksVtable};
-use plugin_sdk::{decode_args, ok_response, open_instance_with, PluginInstance};
+use plugin_sdk::{decode_args, open_instance_with, PluginInstance};
 use serde::Deserialize;
 
 plugin_sdk::cal_dispatch_helpers!(TodoistAdapter);
@@ -59,34 +58,6 @@ pub unsafe extern "C" fn plugin_open_instance(config_json: *const c_char) -> Ope
 pub unsafe extern "C" fn plugin_close_instance(handle: *mut c_void) {
     plugin_sdk::guarded_void("close_instance", || {
         PluginInstance::<TodoistAdapter>::drop_handle(handle);
-    })
-}
-
-// ── Adapter base ───────────────────────────────────────────
-
-unsafe extern "C" fn ffi_authenticate(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
-    let creds: CalCredentials = match decode_args(a, l) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    dispatch(h, move |p| async move {
-        plugin_sdk::cal_core::Adapter::authenticate(p, creds).await
-    })
-}
-
-unsafe extern "C" fn ffi_capabilities(
-    h: *mut c_void,
-    _a: *const u8,
-    _l: usize,
-) -> PluginCallResult {
-    plugin_sdk::guarded(|| {
-        let inst = match instance(h) {
-            Ok(i) => i,
-            Err(r) => return r,
-        };
-        let caps: Vec<Capability> =
-            plugin_sdk::cal_core::Adapter::capabilities(inst.plugin()).to_vec();
-        ok_response(&caps)
     })
 }
 
@@ -345,8 +316,6 @@ unsafe extern "C" fn ffi_remove_task_list_member(
 }
 
 pub static TASKS_VTABLE: TasksVtable = TasksVtable {
-    authenticate: Some(ffi_authenticate),
-    capabilities: Some(ffi_capabilities),
     list_task_lists: Some(ffi_list_task_lists),
     get_tasks: Some(ffi_get_tasks),
     create_task: Some(ffi_create_task),

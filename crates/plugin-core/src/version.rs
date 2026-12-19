@@ -37,106 +37,50 @@ use crate::error::{PluginError, PluginResult};
 ///   The change unblocks DESIGN.md §6.4 (multiple accounts per
 ///   adapter type) — a single loaded library can now back N
 ///   independent adapter instances.
-/// - **v3** — videoconference reach. `VcVtable` gained two appended
-///   slots, `resolve_meeting` (find a meeting by its join link, the
-///   only identifier that reaches a calendar event) and
-///   `list_meetings` (surface meetings that have no calendar entry
-///   at all). Appending to an EXISTING vtable is what forced this
-///   bump: the host had no per-vtable length yet, so a plugin built
-///   against the shorter layout would have been read past its end.
-///   See **4** — that is no longer what an append costs. In the same revision
-///   the `delete_meeting` slot's argument changed shape in place,
-///   from a bare `MeetingId` string to `{id, notify_attendees}` —
-///   taking a meeting down is also a question about the people
-///   invited to it. **UNRELEASED at the time of writing**, which is
-///   the only reason an in-place wire change was permissible: no
-///   plugin exists that speaks the earlier v3. Once v3 ships, the
-///   next wire change to an existing slot takes v4.
+/// - **v3** — one outer vtable and videoconference reach.
+///   [`crate::vtables::AdapterVtable`] carries one pointer per feature
+///   family (calendar, tasks, contacts, sync, videoconference) and null
+///   for the rest, replacing the cast that depended on `plugin_type`. The
+///   four per-surface `plugin_type` tags collapsed into `"adapter"`; what
+///   a plugin does is its `capabilities` list, cross-checked against the
+///   non-null pointers at load time
+///   ([`crate::vtables::check_declared_surfaces`]). `VcVtable` gained
+///   `resolve_meeting` and `list_meetings`, and `delete_meeting` now takes
+///   `{id, notify_attendees}`. `vtable_version` is READ before the rest of a
+///   vtable is trusted ([`crate::vtables::vtable_layout_ok`]).
+/// - **v4** — every vtable gained `struct_size`, in the four bytes of
+///   padding that already followed `vtable_version` on every 64-bit target.
+///   With a length the host copies the plugin's own bytes into a zeroed
+///   struct of its own and finds `None` in whatever the plugin did not
+///   have, so appending a slot stops being an ABI break. ONE direction
+///   only: a newer host reads an older plugin, never the reverse, because
+///   a version number cannot tell "appended a method" from "changed what
+///   an existing slot means". [`check_min_app_version`] is the lever for a
+///   plugin that needs a newer Aperio.
+/// - **v5** — slots nobody called are gone. `authenticate` and
+///   `capabilities` left the calendar, tasks and contacts vtables,
+///   `calendar_color` left the calendar vtable, and `test_connection` left
+///   `VcVtable`. The host never called any of them: a plugin signs in when
+///   its instance opens, and its capabilities are the manifest's. Removing
+///   a slot moves every slot after it, so this one could not be an append,
+///   and [`ABI_VERSION_MIN`] rose with it.
 ///
-///   Also in v3, and this one touches every plugin: there is now ONE
-///   outer vtable, [`crate::vtables::AdapterVtable`], with a pointer
-///   per feature family (calendar, tasks, contacts, sync,
-///   videoconference) and null for the rest. It replaces the old
-///   arrangement where the cast depended on `plugin_type` — a
-///   three-pointer wrapper for a calendar adapter, a bare
-///   `SyncVtable` for a sync adapter, a bare `VcVtable` for a
-///   videoconference one. That made the type tag load-bearing for
-///   memory safety, and it made "this provider is a calendar AND a
-///   place to sync into" unrepresentable, since a plugin has exactly
-///   one vtable slot. The four per-surface `plugin_type` tags
-///   collapsed into `"adapter"` in the same move: what a plugin does
-///   is its `capabilities` list, which the host now cross-checks
-///   against the non-null pointers at load time
-///   ([`crate::vtables::check_declared_surfaces`]).
+///   Named exports (`aperio_plugin_set_host_channel`,
+///   `aperio_plugin_strings`) never move this number: the host looks them
+///   up by symbol and asks a plugin that lacks one to do less.
 ///
-///   And, none of it breaking: `vtable_version` is now
-///   actually READ before the rest of a vtable is trusted
-///   ([`crate::vtables::vtable_layout_ok`]); the manifest gained the
-///   optional `adapter_kind`, `account` and `strings` blocks; the
-///   videoconference payloads gained `#[serde(default)]` fields
-///   (`NewMeeting`: `use_personal_room`, `attendees`,
-///   `notify_attendees`; `Meeting`: `invitees`, `join_details`).
-///
-///   Two optional named exports also arrived in the same development
-///   cycle — `aperio_plugin_set_host_channel` and
-///   `aperio_plugin_strings` — but neither is gated on v3, and
-///   `set_host_channel` in fact landed while the ABI was still 2. A
-///   named export never moves this number: the host looks it up by
-///   symbol and asks a plugin that lacks it to do less.
-///
-/// - **4** — the revision that appends NOTHING.
-///
-///   Every vtable gained a `struct_size` field, in the four bytes of padding
-///   that already followed `vtable_version` on every 64-bit target. No slot
-///   moved, no vtable grew, and no method was added: revision 4 exists only so
-///   that revision 5 can add one without locking every existing plugin out.
-///
-///   That was the cost until now. `vtable_layout_ok` demanded exact equality,
-///   because a host with no per-vtable length cannot tell a shorter struct from
-///   a longer one, and guessing means calling whatever `.rodata` follows it. So
-///   appending a single slot meant every plugin in the world had to be rebuilt
-///   before it could load again — for a method it does not implement.
-///
-///   With a length, the host copies the plugin's own bytes into a zeroed struct
-///   of its own and finds `None` in whatever the plugin did not have.
-///   Appending a slot stops being an ABI break.
-///
-///   ONE direction, and only one is possible. A newer host reads an older
-///   plugin; the reverse stays refused, here and in
-///   [`crate::vtables::vtable_layout_ok`]. A version number alone cannot
-///   distinguish "revision 5 appended a method", which a prefix read survives,
-///   from "revision 5 changed what an existing slot means", which it does not —
-///   and a host that never heard of revision 5 cannot tell which it is holding.
-///   [`check_min_app_version`] is the lever for a plugin that needs a newer
-///   Aperio: it turns the refusal into "update Aperio" rather than "wrong ABI".
-///
-///   A plugin declaring **3** still loads, and keeps loading after a slot is
-///   appended. Revision 3 states no length, so the host supplies one — not its
-///   OWN current size, which would grow with the next append and run off the
-///   end of a revision-3 struct, but the size that revision actually shipped,
-///   recorded per vtable as
-///   [`crate::vtables::ForeignVtable::REVISION_3_SIZE`].
-///
-/// The plugin-facing mirror of this list is
-/// `web/src/content/docs/plugins/abi-versions.md`. THIS is the
-/// authoritative copy; if the two disagree, the page is the bug.
-pub const ABI_VERSION: u32 = 4;
-
-/// The first revision whose vtables carry a trustworthy
-/// [`crate::vtables::AdapterVtable::struct_size`].
-///
-/// Below it those bytes are padding, and padding is indeterminate — a value
-/// read from there could be anything, and a large one would send the host past
-/// the end of the plugin's struct.
-pub const ABI_VERSION_STRUCT_SIZE: u32 = 4;
+/// `web/src/content/docs/plugins/abi-versions.md` is the plugin-facing page
+/// for the current revision. THIS list is the authoritative copy; if the two
+/// disagree, the page is the bug.
+pub const ABI_VERSION: u32 = 5;
 
 /// The oldest revision this host will load.
 ///
 /// Not a promise to support every past revision forever: it is the range over
-/// which the host knows each layout well enough to read it safely. Revision 3
-/// qualifies because 4 added no slot to it — the structs are the same shape,
-/// and the host can supply the length that revision did not carry.
-pub const ABI_VERSION_MIN: u32 = 3;
+/// which the host knows each layout well enough to read it safely. A later
+/// revision that only APPENDS keeps it where it is; one that removes,
+/// reorders or resizes a slot raises it to itself, as revision 5 did.
+pub const ABI_VERSION_MIN: u32 = 5;
 
 /// Three-component semantic version. Only the (major, minor, patch)
 /// tuple is preserved — pre-release / build metadata gets dropped
@@ -218,19 +162,17 @@ pub fn check_min_app_version(min_app_version: &str, app_version: &str) -> Plugin
 }
 
 /// Check that the manifest's ABI version is one this host can read:
-/// `ABI_VERSION_MIN..=ABI_VERSION`, currently 3 to 4.
+/// `ABI_VERSION_MIN..=ABI_VERSION`, currently just 5.
 ///
-/// A RANGE, not equality — equality was the rule until ABI 4, and it was the
-/// only safe answer while the host had no way to tell how long a plugin's
-/// vtable really was. It can now, so refusing an older plugin outright would be
-/// a rule with no reason left behind it.
+/// A RANGE, not equality, so that a later revision which only appends a slot
+/// can keep loading the plugins built before it.
 ///
 /// The range is a statement about safety, not politeness. Its floor is the
-/// oldest revision whose layout this host still has a description of (see
-/// [`crate::vtables::ForeignVtable::REVISION_3_SIZE`]); dropping the floor
-/// lower would admit revisions 1 and 2, whose vtable shape depended on a
-/// `plugin_type` tag this host no longer reads. Its ceiling is this host's own
-/// revision, and it does not move: a host cannot tell a later revision that
+/// oldest revision whose layout matches this host's slot for slot; dropping it
+/// lower would admit revision 4, whose slots after a removed one sit one to
+/// three places further on, and older ones whose vtable shape this host no
+/// longer describes at all. Its ceiling is this host's own revision, and it
+/// does not move: a host cannot tell a later revision that
 /// merely appended a slot from one that changed what an existing slot means, so
 /// it must refuse both. [`check_min_app_version`] is the lever for a plugin
 /// that needs a newer Aperio — the user is told to update the app rather than
@@ -325,6 +267,19 @@ mod tests {
     #[test]
     fn abi_check_accepts_current_version() {
         check_abi_version(ABI_VERSION).expect("matches");
+    }
+
+    #[test]
+    fn abi_check_refuses_the_revisions_before_the_slots_were_removed() {
+        // Literals, not `ABI_VERSION_MIN - 1`: revision 4 still carried the
+        // slots revision 5 removed, so reading one as a 5 calls the wrong
+        // method through every slot after the first removed one.
+        for older in [1, 2, 3, 4] {
+            assert!(
+                check_abi_version(older).is_err(),
+                "revision {older} must be refused"
+            );
+        }
     }
 
     #[test]

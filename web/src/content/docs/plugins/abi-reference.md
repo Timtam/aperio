@@ -137,8 +137,9 @@ with a message. The host is built for that — the account shows an error and
 everything else keeps working.
 
 **Rust plugins get this for free.** Every entry point `plugin-sdk` emits or
-wraps catches: the async vtable slots through its dispatch helpers, the
-synchronous ones through `plugin_sdk::guarded`, `open_instance` /
+wraps catches: the async vtable slots through its dispatch helpers, a slot
+that marshals its own result (such as a sync backend's `fetch_sound_asset`)
+through `plugin_sdk::guarded`, `open_instance` /
 `close_instance` / `discover` / `interactive_auth` / `probe_host_key` /
 `strings` inside the SDK, and `aperio_plugin_create` / `destroy` / `set_log` /
 `set_host_channel` in the macro that emits them. A panic comes back as
@@ -173,15 +174,16 @@ lets a newer host read your vtable without assuming it is as long as its own.
 The rules:
 
 - **Never reorder or remove** a vtable slot, and never change the size of an
-  existing field. New methods are **appended** to the end, so existing offsets
-  stay stable.
+  existing field, without a new ABI revision: the host reads slots by
+  position, so a revision that moves one stops loading the plugins built before
+  it. ABI 5 removed slots, which is why ABI 4 plugins no longer load. New
+  methods are **appended** to the end, so existing offsets stay stable.
 - **Appending a slot to an existing vtable needs no ABI bump** (as of ABI 4).
   The host copies `struct_size` bytes of your vtable into a zeroed one of its
   own, so a slot appended after you built arrives as `None` and is reported as
   unsupported — the same as a slot you deliberately left `NULL`. Your plugin
   keeps loading. Before ABI 4 the host had no per-vtable length and had to
-  refuse anything whose revision did not match exactly, which is why the ABI 3
-  notes still describe an append as a breaking change: it was one, then.
+  refuse anything whose revision did not match exactly.
 - Adding a whole **new** vtable for a **new** plugin type needs no bump:
   nothing reads it unless that type exists.
 - Because data is serde JSON, adding a `#[serde(default)]` field to a
@@ -194,12 +196,21 @@ The rules:
 `plugin-core` has a compile-time assertion that the vtable struct sizes
 match the C header, so the Rust and C views can't drift.
 
-See [ABI versions and how to migrate](/plugins/abi-versions/) for what each
-revision contains and what moving between them costs.
+See [ABI versions and how to migrate](/plugins/abi-versions/) for what the
+current revision changed and what moving to it costs; the doc comment on
+`ABI_VERSION` in `crates/plugin-core/src/version.rs` lists every revision.
 
 ## Other surfaces
 
 Sync backends and videoconference providers use the same lifecycle, the same
 JSON-over-FFI mechanics and the same outer vtable — they fill `sync` or
-`videoconference` instead of `calendar`. The patterns below generalise, and
+`videoconference` instead of `calendar`. The patterns above generalise, and
 one plugin may fill several.
+
+Two points of the videoconference table are easy to miss. `delete_meeting`
+takes an object, `{id, notify_attendees}`, not a bare meeting id: taking a
+meeting down is also a question about the people who were invited.
+`resolve_meeting` (by join link) and `list_meetings` (by time range) may be
+`NULL`; the host then leaves out what needs them instead of failing. The slot
+shapes are spelled out in `aperio_plugin_vtables.h` and in the `vc-core`
+rustdoc.

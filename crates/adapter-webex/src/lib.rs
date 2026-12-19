@@ -195,7 +195,7 @@ impl WebexAdapter {
         let state = self.state().await?;
         let resolved = self
             .site
-            .get_or_try_init(|| async { meetings::test_connection(state).await })
+            .get_or_try_init(|| async { meetings::default_site(state).await })
             .await?;
         Ok(resolved.clone())
     }
@@ -225,12 +225,6 @@ impl WebexAdapter {
 
 #[async_trait]
 impl VcAdapter for WebexAdapter {
-    async fn test_connection(&self) -> VcResult<()> {
-        let state = self.state().await?;
-        meetings::test_connection(state).await?;
-        Ok(())
-    }
-
     async fn create_meeting(&self, spec: NewMeeting) -> VcResult<Meeting> {
         if self.config.use_personal_room {
             return self.personal_room().await;
@@ -321,7 +315,7 @@ mod tests {
             },
             "   ",
         )
-        .test_connection()
+        .get_meeting(&"m1".to_string())
         .await
         .expect_err("must fail");
         assert!(matches!(err, VcError::Authentication(_)), "got {err:?}");
@@ -330,7 +324,7 @@ mod tests {
     #[tokio::test]
     async fn an_account_without_a_client_id_is_a_configuration_error() {
         let err = adapter(WebexAccountConfig::default(), "RT")
-            .test_connection()
+            .get_meeting(&"m1".to_string())
             .await
             .expect_err("must fail");
         assert!(matches!(err, VcError::InvalidInput(_)), "got {err:?}");

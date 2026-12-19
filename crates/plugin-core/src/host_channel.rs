@@ -40,8 +40,8 @@ use serde::Deserialize;
 use tracing::{debug, warn};
 
 use crate::abi::{
-    HOST_CHANNEL_ACCEPTED, HOST_CHANNEL_ENVELOPE_V1, HOST_CHANNEL_MALFORMED,
-    HOST_CHANNEL_MAX_PAYLOAD, HOST_CHANNEL_UNKNOWN_KIND, HOST_CHANNEL_UNKNOWN_SCOPE,
+    HOST_CHANNEL_ENVELOPE_V1, HOST_CHANNEL_MALFORMED, HOST_CHANNEL_MAX_PAYLOAD,
+    HOST_CHANNEL_UNKNOWN_SCOPE,
 };
 
 /// How many recently-closed scopes stay resolvable.
@@ -112,12 +112,6 @@ pub fn install_handler(handler: Arc<dyn HostChannelHandler>) {
         warn!("replacing the plugin host-channel handler");
     }
     *slot = Some(handler);
-}
-
-/// Whether a handler is installed. A plugin reporting before one exists gets
-/// `FAILED`, not silence.
-pub fn handler_installed() -> bool {
-    handler_slot().read().map(|h| h.is_some()).unwrap_or(false)
 }
 
 /// A minted capability, held by whatever owns the instance.
@@ -272,19 +266,10 @@ pub unsafe extern "C" fn forward_host_event(json_ptr: *const u8, json_len: usize
     }
 }
 
-/// Status for a `kind` this host does not know, for handlers to return.
-pub const fn unknown_kind() -> c_int {
-    HOST_CHANNEL_UNKNOWN_KIND
-}
-
-/// Status for a report the host took durable responsibility for.
-pub const fn accepted() -> c_int {
-    HOST_CHANNEL_ACCEPTED
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::abi::HOST_CHANNEL_ACCEPTED;
     use std::sync::Mutex;
 
     /// The handler is process-wide by design — one host, one handler — so the

@@ -26,10 +26,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine;
-use cal_core::{
-    Adapter, AuthToken, Calendar, CalendarFeature, Capability, ContainerColor,
-    Credentials as CoreCredentials, DateRange, Error, Event, FreeBusy, NewEvent, Result,
-};
+use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, NewEvent, Result};
 use ical_mapping::mapping;
 use reqwest::header::{
     HeaderValue, ACCEPT, AUTHORIZATION, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
@@ -112,7 +109,6 @@ pub struct IcalAdapter {
     /// enough to absorb a typical view-switch storm, short enough
     /// that a feed update is picked up within a coffee sip.
     cache_ttl: chrono::Duration,
-    capabilities: Vec<Capability>,
 }
 
 #[derive(Debug, Clone)]
@@ -146,7 +142,6 @@ impl IcalAdapter {
             http,
             cache: Mutex::new(None),
             cache_ttl: chrono::Duration::seconds(30),
-            capabilities: vec![Capability::Calendar],
         })
     }
 
@@ -330,21 +325,6 @@ impl IcalAdapter {
 }
 
 #[async_trait]
-impl Adapter for IcalAdapter {
-    async fn authenticate(&self, _credentials: CoreCredentials) -> Result<AuthToken> {
-        // iCal feeds have no per-call token concept. The configured
-        // Basic-auth credentials (if any) are applied on every fetch
-        // inside `fetch_body`; this trait method exists only so the
-        // registry can talk to every adapter through the same trait.
-        Ok(AuthToken::default())
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
-    }
-}
-
-#[async_trait]
 impl CalendarFeature for IcalAdapter {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
         let body = self.fetch_body().await.map_err(to_core_error)?;
@@ -430,10 +410,6 @@ impl CalendarFeature for IcalAdapter {
         // Unsupported so the aggregating free/busy command can still
         // merge results across accounts.
         Ok(Vec::new())
-    }
-
-    fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
-        None
     }
 
     async fn add_event_exdate(

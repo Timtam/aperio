@@ -11,8 +11,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use cal_core::adapter::{Adapter, AuthToken, CalendarFeature, Capability, ChangeSet, Credentials};
-use cal_core::color::ContainerColor;
+use cal_core::adapter::{CalendarFeature, ChangeSet};
 use cal_core::error::{Error, Result};
 use cal_core::types::{AttendeeStatus, Calendar, DateRange, Event, FreeBusy, NewEvent};
 use serde::Serialize;
@@ -22,7 +21,7 @@ use crate::ffi::*;
 use crate::manager::{InFlightGuard, LoadedInstance};
 use crate::vtables::CalendarVtable;
 
-use super::call::{call_method, call_method_sync, decode_payload, encode_args, CallOutcome};
+use super::call::{call_method, decode_payload, encode_args, CallOutcome};
 
 /// Holds a loaded calendar-adapter plugin instance + a snapshot
 /// of the methods we expect on its vtable. The vtable pointer is
@@ -50,11 +49,6 @@ pub struct FfiCalendarAdapter {
     /// closures — those need `'static` so the borrow has to
     /// disappear before the closure runs.
     vtable: VtableSnapshot,
-    /// Statically-cached capability list, derived once at
-    /// construction time from the plugin's manifest. Used by the
-    /// `Adapter::capabilities()` trait method, which is sync
-    /// and can't go through the FFI itself.
-    capabilities: Vec<Capability>,
     /// In-flight counter handle shared with the
     /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
     /// trait method brackets its body with an [`InFlightGuard`]
@@ -69,14 +63,12 @@ pub struct FfiCalendarAdapter {
 /// to hold a reference back into the manager.
 #[derive(Clone, Copy)]
 struct VtableSnapshot {
-    authenticate: Option<crate::vtables::VtableMethodFn>,
     list_calendars: Option<crate::vtables::VtableMethodFn>,
     get_events: Option<crate::vtables::VtableMethodFn>,
     create_event: Option<crate::vtables::VtableMethodFn>,
     update_event: Option<crate::vtables::VtableMethodFn>,
     delete_event: Option<crate::vtables::VtableMethodFn>,
     get_free_busy: Option<crate::vtables::VtableMethodFn>,
-    calendar_color: Option<crate::vtables::VtableMethodFn>,
     add_event_exdate: Option<crate::vtables::VtableMethodFn>,
     rename_calendar: Option<crate::vtables::VtableMethodFn>,
     get_events_delta: Option<crate::vtables::VtableMethodFn>,
@@ -152,14 +144,12 @@ impl FfiCalendarAdapter {
             return None;
         }
         let snapshot = VtableSnapshot {
-            authenticate: vtable_ref.authenticate,
             list_calendars: vtable_ref.list_calendars,
             get_events: vtable_ref.get_events,
             create_event: vtable_ref.create_event,
             update_event: vtable_ref.update_event,
             delete_event: vtable_ref.delete_event,
             get_free_busy: vtable_ref.get_free_busy,
-            calendar_color: vtable_ref.calendar_color,
             add_event_exdate: vtable_ref.add_event_exdate,
             rename_calendar: vtable_ref.rename_calendar,
             get_events_delta: vtable_ref.get_events_delta,
@@ -171,7 +161,6 @@ impl FfiCalendarAdapter {
             respond_to_occurrence: vtable_ref.respond_to_occurrence,
         };
 
-        let capabilities = super::manifest_capabilities(&plugin.manifest.capabilities);
         let handle_addr = instance.handle() as usize;
         let in_flight = Arc::clone(plugin.in_flight_handle());
 
@@ -179,7 +168,6 @@ impl FfiCalendarAdapter {
             _instance: instance,
             handle_addr,
             vtable: snapshot,
-            capabilities,
             in_flight,
         })
     }
@@ -239,18 +227,6 @@ fn status_to_cal_error(outcome: CallOutcome) -> Error {
         PLUGIN_CALL_ERR_IO => Error::Internal(format!("plugin IO: {msg}")),
         PLUGIN_CALL_ERR_INTERNAL => Error::Internal(msg),
         other => Error::Internal(format!("plugin status {other}: {msg}")),
-    }
-}
-
-#[async_trait]
-impl Adapter for FfiCalendarAdapter {
-    async fn authenticate(&self, credentials: Credentials) -> Result<AuthToken> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.authenticate, self.handle_addr, &credentials).await
-    }
-
-    fn capabilities(&self) -> &[Capability] {
-        &self.capabilities
     }
 }
 
@@ -377,38 +353,6 @@ impl CalendarFeature for FfiCalendarAdapter {
             range,
         };
         call_then_decode(self.vtable.get_free_busy, self.handle_addr, &args).await
-    }
-
-    /// Synchronous slot in the trait. We dispatch to the plugin
-    /// directly (no `spawn_blocking`) because we're already off
-    /// the runtime here — the trait method is non-async and the
-    /// plugin's implementation is expected to answer from
-    /// in-memory state without IO.
-    fn calendar_color(&self, calendar_id: &str) -> Option<ContainerColor> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        let method = self.vtable.calendar_color?;
-        let args = match encode_args(&calendar_id) {
-            Ok(b) => b,
-            Err(err) => {
-                warn!(?err, "calendar_color encode args");
-                return None;
-            }
-        };
-        let outcome = call_method_sync(Some(method), self.handle_addr, args);
-        if !outcome.is_ok() {
-            warn!(
-                status = outcome.status,
-                msg = %outcome.message(),
-                "calendar_color plugin returned non-OK status",
-            );
-            return None;
-        }
-        decode_payload::<Option<ContainerColor>>(&outcome.bytes)
-            .map_err(|err| {
-                warn!(?err, "calendar_color decode failed");
-            })
-            .ok()
-            .flatten()
     }
 
     async fn add_event_exdate(
@@ -634,9 +578,10 @@ mod tests {
         }
     }
 
-    // For an error-path test: returns auth-error with a custom
-    // message that the shim translates into Error::Authentication.
-    extern "C" fn fake_authenticate(
+    // For an error-path test: a `list_calendars` that answers with an
+    // auth error and a custom message, which the shim translates into
+    // Error::Authentication.
+    extern "C" fn fake_auth_error(
         _instance: *mut c_void,
         _args_ptr: *const u8,
         _args_len: usize,
@@ -802,11 +747,9 @@ mod tests {
     // Synthetic LoadedInstance + FfiCalendarAdapter for tests.
     fn make_fake_adapter(
         list_calendars: Option<crate::vtables::VtableMethodFn>,
-        authenticate: Option<crate::vtables::VtableMethodFn>,
     ) -> FfiCalendarAdapter {
         make_adapter_from(CalendarVtable {
             list_calendars,
-            authenticate,
             ..CalendarVtable::empty()
         })
     }
@@ -872,7 +815,7 @@ mod tests {
     #[tokio::test]
     async fn list_calendars_round_trips_through_ffi() {
         *LIST_CALENDARS_CALLED.lock().unwrap() = 0;
-        let adapter = make_fake_adapter(Some(fake_list_calendars), None);
+        let adapter = make_fake_adapter(Some(fake_list_calendars));
         let cals = adapter.list_calendars().await.expect("ok");
         assert_eq!(cals.len(), 2);
         assert_eq!(cals[0].id, "cal-1");
@@ -882,11 +825,8 @@ mod tests {
 
     #[tokio::test]
     async fn auth_error_maps_to_cal_core_authentication() {
-        let adapter = make_fake_adapter(Some(fake_list_calendars), Some(fake_authenticate));
-        let err = adapter
-            .authenticate(Credentials::default())
-            .await
-            .unwrap_err();
+        let adapter = make_fake_adapter(Some(fake_auth_error));
+        let err = adapter.list_calendars().await.unwrap_err();
         match err {
             Error::Authentication(msg) => assert_eq!(msg, "creds rejected"),
             other => panic!("expected Authentication, got {other:?}"),
@@ -895,7 +835,7 @@ mod tests {
 
     #[tokio::test]
     async fn missing_method_yields_unsupported() {
-        let adapter = make_fake_adapter(Some(fake_list_calendars), None);
+        let adapter = make_fake_adapter(Some(fake_list_calendars));
         let err = adapter.delete_event("ignored", false).await.unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)));
     }
@@ -924,7 +864,7 @@ mod tests {
         });
         let rows = adapter.get_series_rows(&master).await.expect("ok");
         assert_eq!(rows, vec![master.clone()]);
-        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let without = make_fake_adapter(Some(fake_list_calendars));
         let err = without.get_series_rows(&master).await.unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
     }
@@ -945,7 +885,7 @@ mod tests {
         assert_eq!(moved.id, "ev-1@cal-a");
         assert_eq!(moved.calendar_id, "cal-b");
         assert_eq!(moved.event.expect("read back").title, "Jour fixe");
-        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let without = make_fake_adapter(Some(fake_list_calendars));
         let err = without
             .move_event("ev-1", "cal-a", "cal-b")
             .await
@@ -992,7 +932,7 @@ mod tests {
             .await
             .expect("ok");
         assert!(!whole, "no occurrence travels as none");
-        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let without = make_fake_adapter(Some(fake_list_calendars));
         let err = without
             .record_guest_answer(&meeting, "lea@example.org", AttendeeStatus::Accepted, None)
             .await
@@ -1020,17 +960,11 @@ mod tests {
             .respond_to_occurrence("series-1", other, AttendeeStatus::Declined, true)
             .await
             .is_err());
-        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let without = make_fake_adapter(Some(fake_list_calendars));
         let err = without
             .respond_to_occurrence("series-1", slot, AttendeeStatus::Declined, true)
             .await
             .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
-    }
-
-    #[test]
-    fn capabilities_reflect_manifest() {
-        let adapter = make_fake_adapter(Some(fake_list_calendars), None);
-        assert_eq!(adapter.capabilities(), &[Capability::Calendar]);
     }
 }

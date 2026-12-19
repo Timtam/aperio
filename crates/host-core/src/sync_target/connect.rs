@@ -60,7 +60,7 @@ use crate::user_prefs::UserPrefsRepo;
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
     /// A kind the connect form does not write a row for (see
-    /// [`super::kinds`]). Refused before anything is written.
+    /// `sync_target::kinds`). Refused before anything is written.
     #[error("unknown sync adapter kind: {0}")]
     UnknownKind(String),
     /// No loaded plugin declares the kind, so nothing can say which of the
@@ -196,7 +196,7 @@ pub fn preview_adapter(
 /// `values` is the connect form, keyed by the plugin's own field names
 /// (`remote_root`, `url`, `host`, `password`, …): both hosts' schema forms
 /// send exactly those. `kind` is the account kind, and only the kinds in
-/// [`super::kinds`] are accepted.
+/// `sync_target::kinds` are accepted.
 ///
 /// ## The order of the writes, and why it is that order
 ///
@@ -463,7 +463,7 @@ pub fn connect(
 
 /// Stop syncing through the account this device points at.
 ///
-/// The row is let go by the rule in [`removed_on_release`]: a row that holds
+/// The row is let go by the rule in `removed_on_release`: a row that holds
 /// the target and nothing else is deleted with its credentials and its
 /// device-local half; any other row is left exactly as it is. That covers the
 /// built-in store, whose folder stays for the next time it is chosen, and an

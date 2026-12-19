@@ -42,7 +42,9 @@ Gewählt (einstimmig von den Gutachten): **Adapter erklären Vorgänge aus Schri
 - `next_action`, `backoff` (30 s, verdoppelt, höchstens 1 h; eine Wartezeit des Anbieters gewinnt immer), `fold_or_chain`, `rebase` (Termine über `event_diff`; `task_diff` und `contact_diff` neu), `pending_mark` (nach TypeScript erzeugt).
 - **WriteError** ersetzt die Wort-Marken am Anfang einer Meldung: Klasse, `landed: never | maybe | partly{row}`, Ablehnung, Rest, Wartezeit, Reichweite der Auslastung, Schritt, eingeladen, Detail. `WriteRefusal` und `WriteLeftover` aus PR 7 bleiben als Aufzählungen; „nie losgeschickt“ (`Unreached`) wird eine eigene Klasse.
 
-### 3.2 Plugin-Grenze (ABI-Revision 5, Mindest-ABI 5)
+### 3.2 Plugin-Grenze (ABI-Revision 6, Mindest-ABI 6)
+
+Revision 5 ging an das Entfernen ungenutzter Plätze in der Aufräumrunde (Paket D, Dezember 2026); dieser Plan braucht darum die nächste.
 
 - Die Fehler-Nutzlast jeder Schnittstelle ist das `WriteError`-JSON. Es geht unverändert durch `CommandError` (Desktop) und `StoreError` (Handy); das schließt B9, braucht aber eigene Swift- und Kotlin-Arbeit und einen Gerätetest.
 - Lesen über die Kennung kommt dazu: `get_event(id)`, `get_task(list, id)`, `get_contact(id)` (auch für den Host-eigenen lokalen Adapter und den Gerätekalender).
@@ -117,7 +119,7 @@ Verschieben über Kalender und Listen (heute doppelt in Desktop und Handy, mit s
 
 ## 5. Der Bogen (vorläufig, wird zu Beginn mit §4 neu geschnitten)
 
-- **O1** Schreib-Ergebnisse als Daten (`WriteError`, ABI 5), alle Adapter melden Folgeschritte nach einem Anlegen als `partly{row}`, Desktop- und Handy-Oberflächen lesen sie; hier sollte „Editor bleibt auf dem Angelegten“ für abgelehnte oder verlorene Folgeschritte kommen. Überholt: Toni entschied am 2026-12-16 („Wie Auslastung“), dass jeder Fehler eines Folgeschritts nach dem Anlegen als „nur zum Teil gespeichert“ gilt, mit dem Schritt, an dem es abbrach, und dem Grund in Worten; der Editor schließt (DESIGN.md, „Jeder spätere Fehler zählt als ‚zum Teil gespeichert‘“). O1 trägt dann nur Schritt und Grund als Daten statt im Text. Laut Kritik mehrere PRs.
+- **O1** Schreib-Ergebnisse als Daten (`WriteError`, ABI 6), alle Adapter melden Folgeschritte nach einem Anlegen als `partly{row}`, Desktop- und Handy-Oberflächen lesen sie; hier sollte „Editor bleibt auf dem Angelegten“ für abgelehnte oder verlorene Folgeschritte kommen. Überholt: Toni entschied am 2026-12-16 („Wie Auslastung“), dass jeder Fehler eines Folgeschritts nach dem Anlegen als „nur zum Teil gespeichert“ gilt, mit dem Schritt, an dem es abbrach, und dem Grund in Worten; der Editor schließt (DESIGN.md, „Jeder spätere Fehler zählt als ‚zum Teil gespeichert‘“). O1 trägt dann nur Schritt und Grund als Daten statt im Text. Laut Kritik mehrere PRs.
 - **O2** Ein Lesepfad in `host-core` (Überlagerungs-Haken, noch leer).
 - **O3** Ehrliches Verschieben, einmal im Kern; Tagesstart-Sammelaktionen mit Satz.
 - **O4** Wartende Änderungen für Aufgaben: Journal, Ablaufplaner, Überlagerung, Liste „Wartende Änderungen“. Erster spürbarer Gewinn. Laut Kritik zwei PRs.

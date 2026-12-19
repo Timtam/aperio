@@ -13,9 +13,9 @@ with the SDK glue from [The Rust SDK](/plugins/rust-sdk/).
 ```rust
 use async_trait::async_trait;
 use cal_core::{
-    Adapter, AuthToken, Calendar, CalendarFeature, Capability, Contact,
-    ContactList, ContactsFeature, Credentials, DateRange, Event, NewContact,
-    NewEvent, NewTask, Result, Section, Task, TaskList, TasksFeature,
+    Calendar, CalendarFeature, Contact, ContactList, ContactsFeature, DateRange,
+    Event, NewContact, NewEvent, NewTask, Result, Section, Task, TaskList,
+    TasksFeature,
 };
 
 pub struct MyAdapter {
@@ -38,19 +38,6 @@ impl MyAdapter {
     #[doc(hidden)]
     pub fn with_base_url_for_tests(token: String, base_url: String) -> Self {
         Self { http: reqwest::Client::new(), token, base_url }
-    }
-}
-
-#[async_trait]
-impl Adapter for MyAdapter {
-    async fn authenticate(&self, _c: Credentials) -> Result<AuthToken> {
-        // The token is already in hand (from open_instance config); nothing
-        // to do. OAuth providers do the dance host-side and pass the token.
-        Ok(AuthToken::default())
-    }
-    fn capabilities(&self) -> &[Capability] {
-        // Declare every surface you implement below.
-        &[Capability::Calendar, Capability::Tasks, Capability::Contacts]
     }
 }
 
