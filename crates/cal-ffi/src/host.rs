@@ -3742,8 +3742,9 @@ impl Host {
     // `Unsupported`); the reminder-scheduler kick is the desktop worker's job
     // (mobile reschedules via its own JS scheduler). An edit, a move included,
     // runs the one write path both hosts share (`host_core::task_write`); a new
-    // recurring task on an external list still gets no series id here, unlike
-    // the desktop (TODO.md). External mutations invalidate the SWR cache
+    // task on an external list with a repeat the provider cannot hold (on
+    // demand, from the backlog) still gets no series id here, unlike the
+    // desktop (TODO.md). External mutations invalidate the SWR cache
     // (`invalidate_*_cache`).
 
     /// All task lists (local + external) as a JSON [`TaskListRow`][host_core::wire::TaskListRow]

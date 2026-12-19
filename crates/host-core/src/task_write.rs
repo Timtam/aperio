@@ -26,7 +26,10 @@ pub trait TaskWriteNotice: Send + Sync {
     /// An external task list was written, or may have been: its reminders
     /// are read again at the next scan, not when their cache runs out.
     fn external_list_written(&self, list_id: &str);
-    /// The write is over, however it ended: the next reminder scan runs now.
+    /// The write reached the local store or the provider and is over,
+    /// succeeded or not: the next reminder scan runs now. A write the local
+    /// store refused, or one to a list no adapter serves, returns without it,
+    /// as the desktop always did.
     fn changed(&self);
 }
 
@@ -56,9 +59,10 @@ impl TaskWriteHost<'_> {
             .unwrap_or_else(|| LOCAL_ID.to_string())
     }
 
-    /// The adapter of an external account, or the error both hosts give for a
-    /// list no live adapter serves (an account removed while the editor was
-    /// open).
+    /// The adapter of an external account, or the error for a list no live
+    /// adapter serves (an account removed while the editor was open). The
+    /// desktop hands its words on; the phone's `StoreError::NotFound` keeps
+    /// only the kind until stage 2-3.
     fn external(&self, account: &str, list_id: &str) -> cal_core::Result<Arc<dyn TasksFeature>> {
         self.registry.task_adapter(account).ok_or_else(|| {
             cal_core::Error::NotFound(format!("task list '{list_id}' is not routable"))
@@ -201,6 +205,8 @@ async fn move_across(
         Ok(())
     };
     if let Err(err) = &deleted {
+        // No task or list ids: the log a user sends names none (user help,
+        // "Protokoll").
         tracing::warn!(%err, "a moved task's original could not be deleted; it may still stand");
     }
 

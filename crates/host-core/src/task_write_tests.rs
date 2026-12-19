@@ -306,6 +306,7 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
             .unwrap();
         let mut moved = task("t-old", "L1");
         moved.list_id = "L2".into();
+        let read_before = f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
 
         let saved = update_task(&f.host(), moved, Some("L1".into()))
             .await
@@ -318,6 +319,10 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
             cached.iter().any(|t| t.id == "t-old"),
             cached_after,
             "left in {left_in:?}: {cached:?}"
+        );
+        assert!(
+            f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1") > read_before,
+            "the source list is read again, left in {left_in:?}"
         );
         assert_eq!(f.heard(), ["written L2", "written L1", "changed"]);
         assert_eq!(f.logged().await, "", "an external move logs nothing");
@@ -383,8 +388,8 @@ async fn the_phone_reminder_store_gets_no_recurrence_step() {
 }
 
 /// A list no live adapter serves — its account removed while the editor was
-/// open — is not found, with the same words on both hosts, for an edit and
-/// for a move to it.
+/// open — is not found, for an edit and for a move to it, in words the
+/// desktop hands on (the phone keeps only the kind until stage 2-3).
 #[tokio::test]
 async fn a_list_no_adapter_serves_is_not_found() {
     let f = Fixture::new();
