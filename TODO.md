@@ -330,10 +330,14 @@ Siehe DESIGN §4.2.
         je Konto im Host; Fragen G1-G8 beantwortet 2026-12-19, kommt nach
         Stufe 2).
       - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
-        Schreibweg je Art in `host-core`, zuerst `update_task`. Drei PRs
+        Schreibweg je Art in `host-core`, zuerst `update_task`. Sechs PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
         (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
-        und über die Plugin-Grenze, 2-3 die Oberflächen lesen ihn.
+        und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:
+        die Geräte reichen den Fehler des Kerns, wie er ist; offen 2-2b ABI 6
+        mit JSON, 2-2c Ablehnungen, Auslastung und Wartezeiten als Daten,
+        2-2d „zum Teil gespeichert“ als Daten), 2-3 die Oberflächen lesen
+        ihn.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne

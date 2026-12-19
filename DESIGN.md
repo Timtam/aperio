@@ -2366,6 +2366,13 @@ Ohne Rückfrage festgelegt:
   Weg zu JavaScript verliert. Ohne Ursache heißt wie seit 277: ausgelastet.
   Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
   `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
+  Als Text der Ursache steht dort, was ein Gerät einer Oberfläche reicht
+  (`Error::shell_text`): Eine Ablehnung des Betriebssystems behält ihr
+  Zeichen (`access-not-granted: …`). Die Besprechungs-Befehle lesen den
+  Fehler des Termins, nachdem ihre Besprechung steht oder schon weg ist,
+  als Fehler des Kerns (`after_meeting_landed`, Stufe 2-2a); bis dahin baute
+  jedes Gerät ihn aus Code und Text zurück, und das Handy sagte dabei eigene
+  Worte („storage error: …“, „input: …“).
   Ausnahme in shared/ (Prüfrunde 2): Schreibt eine Oberfläche nach dem
   Speichern ANDERE Elemente mit — die Familie beim Abhaken (`cascade`), die
   Unteraufgaben nach ihrer Mutter (`subtasks`), mehrere Aufgaben beim
