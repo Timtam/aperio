@@ -4,7 +4,8 @@
 //! traits crosses the plugin boundary as a synchronous function
 //! call that takes JSON-encoded arguments and returns a
 //! [`PluginCallResult`] — a status code plus a JSON-encoded
-//! payload (either the response or an error message).
+//! payload: the response, or, since ABI 6, one error object
+//! (`cal_core::WriteError`, see [`decode_error`]).
 //!
 //! ## Why JSON
 //!
@@ -38,13 +39,15 @@
 
 use std::os::raw::c_int;
 
+use cal_core::{ErrorClass, WriteError};
+use tracing::warn;
+
 /// Status codes returned in the `status` field of
-/// [`PluginCallResult`]. Mapped one-to-one onto `cal_core::Error`
-/// / `sync_core::SyncError` by the shim wrappers — so a plugin
-/// that wants to surface "auth failed" just sets
-/// `status = PLUGIN_CALL_ERR_AUTH` and the host's
-/// `FfiCalendarAdapter` translates that back into
-/// `Error::Authentication(<payload>)` for the rest of the app.
+/// [`PluginCallResult`]. Since ABI 6 a failed call's payload is one
+/// error object, `{"class": "auth", "detail": "token refused"}`,
+/// and its class is what the host reads ([`decode_error`]); the
+/// status names the same kind ([`status_of`]), so a host that only
+/// looks at the status still knows a failure from a success.
 ///
 /// Values stay in sync with the C header — adding a new code
 /// requires the header bump.
@@ -79,6 +82,72 @@ pub const PLUGIN_CALL_ERR_CONFLICT: c_int = 8;
 pub const PLUGIN_CALL_ERR_FORBIDDEN: c_int = 9;
 /// Catch-all internal failure. Payload carries the message.
 pub const PLUGIN_CALL_ERR_INTERNAL: c_int = 10;
+
+/// The status a plugin answers a failed call of this kind with.
+pub const fn status_of(class: ErrorClass) -> c_int {
+    match class {
+        ErrorClass::Unsupported => PLUGIN_CALL_ERR_UNSUPPORTED,
+        ErrorClass::InvalidInput => PLUGIN_CALL_ERR_INVALID,
+        ErrorClass::Auth => PLUGIN_CALL_ERR_AUTH,
+        ErrorClass::Network => PLUGIN_CALL_ERR_NETWORK,
+        ErrorClass::NotFound => PLUGIN_CALL_ERR_NOT_FOUND,
+        ErrorClass::Protocol => PLUGIN_CALL_ERR_PROTOCOL,
+        ErrorClass::Io => PLUGIN_CALL_ERR_IO,
+        ErrorClass::Conflict => PLUGIN_CALL_ERR_CONFLICT,
+        ErrorClass::Forbidden => PLUGIN_CALL_ERR_FORBIDDEN,
+        ErrorClass::Internal => PLUGIN_CALL_ERR_INTERNAL,
+    }
+}
+
+/// The kind a failed call's status names; `None` for a success and for a
+/// status this host does not know.
+pub const fn class_of(status: c_int) -> Option<ErrorClass> {
+    Some(match status {
+        PLUGIN_CALL_ERR_UNSUPPORTED => ErrorClass::Unsupported,
+        PLUGIN_CALL_ERR_INVALID => ErrorClass::InvalidInput,
+        PLUGIN_CALL_ERR_AUTH => ErrorClass::Auth,
+        PLUGIN_CALL_ERR_NETWORK => ErrorClass::Network,
+        PLUGIN_CALL_ERR_NOT_FOUND => ErrorClass::NotFound,
+        PLUGIN_CALL_ERR_PROTOCOL => ErrorClass::Protocol,
+        PLUGIN_CALL_ERR_IO => ErrorClass::Io,
+        PLUGIN_CALL_ERR_CONFLICT => ErrorClass::Conflict,
+        PLUGIN_CALL_ERR_FORBIDDEN => ErrorClass::Forbidden,
+        PLUGIN_CALL_ERR_INTERNAL => ErrorClass::Internal,
+        _ => return None,
+    })
+}
+
+/// The error object a failed call's payload holds, if it holds one: a
+/// payload that is not one is `None`. Where its class and the call's status
+/// disagree, the class wins, and the host says so in its log.
+pub fn error_object(status: c_int, payload: &[u8]) -> Option<WriteError> {
+    let err: WriteError = serde_json::from_slice(payload).ok()?;
+    if status_of(err.class) != status {
+        warn!(
+            status,
+            class = err.class.code(),
+            "a plugin's error names another kind than its status; the kind it names wins"
+        );
+    }
+    Some(err)
+}
+
+/// The error a failed call answered with: its error object
+/// ([`error_object`]), or, from a plugin that sent none, its payload as the
+/// text of an error of the kind its status names. A status this host does
+/// not know is an internal error that names it.
+pub fn decode_error(status: c_int, payload: &[u8]) -> WriteError {
+    error_object(status, payload).unwrap_or_else(|| {
+        let text = String::from_utf8_lossy(payload).into_owned();
+        match class_of(status) {
+            Some(class) => WriteError::new(class, text),
+            None => WriteError::new(
+                ErrorClass::Internal,
+                format!("plugin status {status}: {text}"),
+            ),
+        }
+    })
+}
 
 /// Plugin-owned byte buffer crossing the FFI boundary.
 ///
@@ -226,6 +295,91 @@ mod tests {
                 assert_ne!(a, b, "duplicate status codes");
             }
         }
+    }
+
+    const CLASSES: [ErrorClass; 10] = [
+        ErrorClass::Unsupported,
+        ErrorClass::InvalidInput,
+        ErrorClass::Auth,
+        ErrorClass::Network,
+        ErrorClass::NotFound,
+        ErrorClass::Protocol,
+        ErrorClass::Io,
+        ErrorClass::Conflict,
+        ErrorClass::Forbidden,
+        ErrorClass::Internal,
+    ];
+
+    /// Every kind has its own status, the one it always had, and reads back
+    /// from it; a success and an unknown status name no kind.
+    #[test]
+    fn every_kind_has_its_status_and_back() {
+        let expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        for (class, status) in CLASSES.into_iter().zip(expected) {
+            assert_eq!(status_of(class), status, "{class:?}");
+            assert_eq!(class_of(status), Some(class), "{class:?}");
+        }
+        assert_eq!(class_of(PLUGIN_CALL_OK), None);
+        assert_eq!(class_of(11), None);
+        assert_eq!(class_of(-1), None);
+    }
+
+    /// An error object is read as it went, whatever text it carries.
+    #[test]
+    fn an_error_object_is_read_as_it_went() {
+        for class in CLASSES {
+            for detail in ["", "provider-busy: http-429 wait=120", "Kalender „Büro“"] {
+                let err = WriteError::new(class, detail);
+                let wire = serde_json::to_vec(&err).unwrap();
+                assert_eq!(decode_error(status_of(class), &wire), err);
+                assert_eq!(error_object(status_of(class), &wire), Some(err));
+            }
+        }
+    }
+
+    /// Where the status and the object disagree, the object's kind wins.
+    #[test]
+    fn the_kind_the_object_names_wins_over_the_status() {
+        let wire = br#"{"class":"forbidden","detail":"provider-busy: rate-limit"}"#;
+        assert_eq!(
+            decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
+            WriteError::new(ErrorClass::Forbidden, "provider-busy: rate-limit")
+        );
+    }
+
+    /// A plugin that sends no error object is still read: its payload is the
+    /// text, its status the kind, an unknown status an internal error that
+    /// names it. A body that only looks like JSON stays text, byte for byte.
+    #[test]
+    fn a_payload_without_an_object_is_the_text_of_its_status() {
+        for class in CLASSES {
+            assert_eq!(
+                decode_error(status_of(class), b"token refused"),
+                WriteError::new(class, "token refused"),
+                "{class:?}"
+            );
+        }
+        assert_eq!(
+            decode_error(42, b"odd"),
+            WriteError::new(ErrorClass::Internal, "plugin status 42: odd")
+        );
+        for body in [
+            r#"{"error":"invalid_grant"}"#,
+            r#"{"detail":"no kind"}"#,
+            r#"{"class":"busy","detail":"an unknown kind"}"#,
+            "",
+        ] {
+            assert_eq!(
+                decode_error(PLUGIN_CALL_ERR_AUTH, body.as_bytes()),
+                WriteError::new(ErrorClass::Auth, body),
+                "{body}"
+            );
+            assert_eq!(error_object(PLUGIN_CALL_ERR_AUTH, body.as_bytes()), None);
+        }
+        assert_eq!(
+            decode_error(PLUGIN_CALL_ERR_NETWORK, &[0xff, b'x']),
+            WriteError::new(ErrorClass::Network, "\u{fffd}x")
+        );
     }
 
     #[test]

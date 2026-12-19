@@ -2,46 +2,27 @@
 //!
 //! - [`encode_args`]: serialise typed args to JSON bytes.
 //! - [`call_method`]: dispatch one vtable call through
-//!   `spawn_blocking`, return the raw payload + status as a
-//!   [`CallOutcome`].
+//!   `spawn_blocking`, return the payload of a success or the
+//!   error object of a failure ([`crate::ffi::decode_error`]).
 //! - [`decode_payload`]: deserialise bytes into the typed
 //!   response.
 //!
-//! The shims themselves handle the typed-trait-method side
-//! (turning a [`CallOutcome`] into a `cal_core::Error` variant
-//! etc.) so this module stays type-agnostic + reusable by all 4
-//! shim families.
+//! The shims themselves turn the error object into their family's
+//! error (`cal_core::Error`, `VcError`, `SyncError`), so this
+//! module stays type-agnostic + reusable by every shim family.
 
 use std::os::raw::c_void;
 
+use cal_core::{ErrorClass, WriteError};
 use serde::Serialize;
 use tracing::warn;
 
 use crate::ffi::PLUGIN_CALL_OK;
 use crate::vtables::VtableMethodFn;
 
-/// Internal representation of a finished FFI call. The shim
-/// converts this into its typed error before handing it back
-/// to the host.
-pub(crate) struct CallOutcome {
-    pub status: i32,
-    /// JSON bytes — response on `status == 0`, UTF-8 error
-    /// message otherwise. May be empty in either case.
-    pub bytes: Vec<u8>,
-}
-
-impl CallOutcome {
-    /// True iff the call succeeded.
-    pub fn is_ok(&self) -> bool {
-        self.status == PLUGIN_CALL_OK
-    }
-
-    /// Best-effort UTF-8 view of the bytes — used to surface the
-    /// plugin's error message in the typed error variant.
-    pub fn message(&self) -> String {
-        String::from_utf8_lossy(&self.bytes).into_owned()
-    }
-}
+/// A finished FFI call: the payload of a success (JSON, may be empty) or the
+/// error it failed with.
+pub(crate) type CallOutcome = Result<Vec<u8>, WriteError>;
 
 /// Serialise `args` to JSON bytes. The shim feeds the resulting
 /// `Vec<u8>` straight into [`call_method`].
@@ -62,20 +43,19 @@ pub(crate) fn encode_args<T: Serialize>(args: &T) -> Result<Vec<u8>, String> {
 /// it crosses the await boundary cleanly (raw pointers are not
 /// `Send`). May be `0` for process-global plugins. `method` is
 /// the `Option<VtableMethodFn>` slot from the relevant vtable
-/// struct — a `None` slot returns a synthetic
-/// `PLUGIN_CALL_ERR_UNSUPPORTED` outcome so the shim's status-
-/// to-error mapping does the right thing without bespoke
-/// branching at each call site.
+/// struct — a `None` slot fails as unsupported, so the shim's
+/// error mapping does the right thing without bespoke branching
+/// at each call site.
 pub(crate) async fn call_method(
     method: Option<VtableMethodFn>,
     instance_addr: usize,
     args: Vec<u8>,
 ) -> CallOutcome {
     let Some(method) = method else {
-        return CallOutcome {
-            status: crate::ffi::PLUGIN_CALL_ERR_UNSUPPORTED,
-            bytes: b"method not implemented by plugin".to_vec(),
-        };
+        return Err(WriteError::new(
+            ErrorClass::Unsupported,
+            "method not implemented by plugin",
+        ));
     };
 
     // Move the args into the blocking closure so the lifetime
@@ -109,13 +89,14 @@ pub(crate) async fn call_method(
     .await;
 
     match join {
-        Ok((status, bytes)) => CallOutcome { status, bytes },
+        Ok((PLUGIN_CALL_OK, bytes)) => Ok(bytes),
+        Ok((status, bytes)) => Err(crate::ffi::decode_error(status, &bytes)),
         Err(join_err) => {
             warn!(?join_err, "plugin call panicked or was cancelled");
-            CallOutcome {
-                status: crate::ffi::PLUGIN_CALL_ERR_INTERNAL,
-                bytes: format!("plugin task: {join_err}").into_bytes(),
-            }
+            Err(WriteError::new(
+                ErrorClass::Internal,
+                format!("plugin task: {join_err}"),
+            ))
         }
     }
 }
@@ -131,4 +112,15 @@ pub(crate) fn decode_payload<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Re
             .map_err(|e| format!("decode empty payload: {e}"));
     }
     serde_json::from_slice(bytes).map_err(|e| format!("decode payload: {e}"))
+}
+
+/// The core error a calendar, tasks or contacts plugin failed with: the
+/// variant of its kind with its text, an OS refusal as the refusal it crossed
+/// as. A storage failure, which only a sync backend should have, says it came
+/// from the plugin's IO.
+pub(crate) fn cal_error(err: WriteError) -> cal_core::Error {
+    match err.class {
+        ErrorClass::Io => cal_core::Error::Internal(format!("plugin IO: {}", err.detail)),
+        _ => cal_core::Error::from(err),
+    }
 }

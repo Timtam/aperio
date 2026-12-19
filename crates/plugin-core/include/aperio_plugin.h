@@ -57,7 +57,8 @@
  * open, at a moment your own code chose.
  *
  * Report a failure as a status code instead: a non-zero
- * `APERIO_PLUGIN_CALL_ERR_*` with a message. That is a state the
+ * `APERIO_PLUGIN_CALL_ERR_*` with an error object (see
+ * `PluginCallResult`). That is a state the
  * host is built for — the account shows an error, and everything
  * else keeps working.
  *
@@ -118,8 +119,13 @@ extern "C" {
  *       vtables, `calendar_color` from the calendar vtable and
  *       `test_connection` from AperioVcVtable. Every slot after a
  *       removed one moved, so v3 and v4 plugins no longer load.
+ * - v6: a failed call answers with one JSON error object instead of
+ *       bare text (see `PluginCallResult`), and so does the `error`
+ *       of a failed `open_instance`. No slot moved, but the payload
+ *       of every failure means something else, so v5 plugins no
+ *       longer load.
  */
-#define APERIO_PLUGIN_ABI_VERSION 5u
+#define APERIO_PLUGIN_ABI_VERSION 6u
 
 /*
  * Lifecycle return codes.
@@ -207,8 +213,8 @@ typedef struct AperioPluginBytes {
 /*
  * Return value of `AperioPlugin.open_instance`. Either carries a
  * non-NULL `instance` handle with `status == APERIO_PLUGIN_OK`,
- * or a NULL handle with a non-OK status + an optional UTF-8
- * error message in `error`.
+ * or a NULL handle with a non-OK status + an optional JSON
+ * error object in `error`.
  *
  * The plugin owns the bytes in `error` and the host releases
  * them via `error.free` after copying the message out.
@@ -220,7 +226,22 @@ typedef struct AperioPluginBytes {
  * `status` is one of the `APERIO_PLUGIN_CALL_*` codes above.
  * On `APERIO_PLUGIN_CALL_OK` the payload is the JSON-encoded
  * response (empty for void-returning methods). On any non-zero
- * status the payload is a UTF-8 error message.
+ * status the payload is one JSON error object:
+ *
+ *   { "class": "not_found", "detail": "event e-1 is gone" }
+ *
+ * `class` is required and names the kind, one word per status:
+ * "unsupported" (1), "invalid_input" (2), "auth" (3), "network" (4),
+ * "not_found" (5), "protocol" (6), "io" (7), "conflict" (8),
+ * "forbidden" (9), "internal" (10). Send the status of the class
+ * you name; where the two disagree the host reads the class.
+ * `detail` is the text the user may see, UTF-8, and may be left
+ * out when empty. Members the host does not know are ignored.
+ *
+ * A payload that is not such an object is read as the text of an
+ * error of the kind the status names, so a plugin that cannot
+ * build one still reports a failure; the user then sees the bare
+ * text.
  */
 typedef struct PluginCallResult {
     int32_t            status;
@@ -236,8 +257,12 @@ typedef struct OpenInstanceResult {
     /* APERIO_PLUGIN_OK on success, or one of the APERIO_PLUGIN_ERR_*
        codes on failure. */
     int32_t            status;
-    /* Optional plugin-owned UTF-8 error detail. Empty on success.
-       Released by the host after extraction. */
+    /* Optional plugin-owned error, empty on success: the same JSON
+       error object a failed call answers with (see
+       `PluginCallResult`), its class "invalid_input" for
+       APERIO_PLUGIN_ERR_INVALID_CONFIG and "internal" otherwise.
+       The host shows its `detail`. Released by the host after
+       extraction. */
     AperioPluginBytes  error;
 } OpenInstanceResult;
 
@@ -455,8 +480,8 @@ void aperio_plugin_set_host_channel(AperioHostChannelFn sink);
  * and threads it back into `open_instance` later.
  *
  * Returning `APERIO_PLUGIN_CALL_ERR_AUTH` (or any other non-OK
- * status) surfaces the plugin's payload bytes verbatim to the
- * user as the error message, so OAuth-specific errors
+ * status) with an error object (see `PluginCallResult`) surfaces
+ * its `detail` to the user as the error message, so OAuth-specific errors
  * (revoked consent, timeout, network) keep their actionable
  * text.
  *
@@ -489,7 +514,7 @@ PluginCallResult aperio_plugin_interactive_auth(
  * the JSON into its UI-facing shape.
  *
  * Returning `APERIO_PLUGIN_CALL_ERR_NOT_FOUND` (or any other
- * non-OK status) surfaces the plugin's payload bytes verbatim
+ * non-OK status) with an error object surfaces its `detail`
  * as the error message, so discovery-specific errors keep their
  * actionable text ("no endpoint for hs-anhalt.de",
  * "Autodiscover HTTP 401", …).
@@ -527,7 +552,7 @@ PluginCallResult aperio_plugin_discover(
  * dialog accordingly.
  *
  * Returning `APERIO_PLUGIN_CALL_ERR_NETWORK` (or any other
- * non-OK status) surfaces the plugin's payload bytes verbatim
+ * non-OK status) with an error object surfaces its `detail`
  * as the error message ("connection refused", "host
  * unreachable", …).
  *

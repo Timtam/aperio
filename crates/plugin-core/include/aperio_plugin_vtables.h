@@ -25,8 +25,8 @@
  * names. The method returns a `PluginCallResult`: on
  * `APERIO_PLUGIN_CALL_OK` the payload is the JSON-encoded return value
  * (empty for void-returning methods); on any non-zero status the payload
- * is a UTF-8 error message. See `aperio_plugin.h` for the buffer
- * ownership + threading rules.
+ * is one JSON error object. See `aperio_plugin.h` for its shape and for
+ * the buffer ownership + threading rules.
  *
  * ── Stability ─────────────────────────────────────────────────────────
  * Every struct here is `#[repr(C)]` on the Rust side; field order and
@@ -52,7 +52,8 @@
  * that already followed `vtable_version` on 64-bit targets. Removing,
  * reordering or resizing a slot still needs a new revision, and the host
  * stops loading the older ones: revision 5 removed slots, so it reads
- * neither 3 nor 4.
+ * neither 3 nor 4. Changing what a payload means needs one too: revision 6
+ * answers a failure with an error object, and reads no 5.
  *
  * Keep this file in sync with `crates/plugin-core/src/vtables/*.rs`
  * whenever a slot is added.

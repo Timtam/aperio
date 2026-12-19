@@ -50,11 +50,11 @@ pub use archive::{inspect_archive, install_archive, pack_archive, InstalledArchi
 pub use capability::Capability;
 pub use error::{PluginError, PluginResult};
 pub use ffi::{
-    PluginBytes, PluginCallResult, PLUGIN_CALL_ERR_AUTH, PLUGIN_CALL_ERR_CONFLICT,
-    PLUGIN_CALL_ERR_FORBIDDEN, PLUGIN_CALL_ERR_INTERNAL as PLUGIN_CALL_ERR_INTERNAL_FFI,
-    PLUGIN_CALL_ERR_INVALID, PLUGIN_CALL_ERR_IO, PLUGIN_CALL_ERR_NETWORK,
-    PLUGIN_CALL_ERR_NOT_FOUND, PLUGIN_CALL_ERR_PROTOCOL, PLUGIN_CALL_ERR_UNSUPPORTED,
-    PLUGIN_CALL_OK,
+    class_of, decode_error, error_object, status_of, PluginBytes, PluginCallResult,
+    PLUGIN_CALL_ERR_AUTH, PLUGIN_CALL_ERR_CONFLICT, PLUGIN_CALL_ERR_FORBIDDEN,
+    PLUGIN_CALL_ERR_INTERNAL as PLUGIN_CALL_ERR_INTERNAL_FFI, PLUGIN_CALL_ERR_INVALID,
+    PLUGIN_CALL_ERR_IO, PLUGIN_CALL_ERR_NETWORK, PLUGIN_CALL_ERR_NOT_FOUND,
+    PLUGIN_CALL_ERR_PROTOCOL, PLUGIN_CALL_ERR_UNSUPPORTED, PLUGIN_CALL_OK,
 };
 pub use manager::{
     DiscoverError, DiscoverFn, FailedLoadReason, FailedPluginLoad, InFlightGuard,

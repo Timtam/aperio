@@ -17,11 +17,10 @@ use cal_core::types::{AttendeeStatus, Calendar, DateRange, Event, FreeBusy, NewE
 use serde::Serialize;
 use tracing::warn;
 
-use crate::ffi::*;
 use crate::manager::{InFlightGuard, LoadedInstance};
 use crate::vtables::CalendarVtable;
 
-use super::call::{call_method, decode_payload, encode_args, CallOutcome};
+use super::call::{cal_error, call_method, decode_payload, encode_args};
 
 /// Holds a loaded calendar-adapter plugin instance + a snapshot
 /// of the methods we expect on its vtable. The vtable pointer is
@@ -185,13 +184,10 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    let outcome = call_method(method, instance_addr, bytes).await;
-    if outcome.is_ok() {
-        decode_payload(&outcome.bytes)
-            .map_err(|e| Error::Protocol(format!("decode plugin response: {e}")))
-    } else {
-        Err(status_to_cal_error(outcome))
-    }
+    let bytes = call_method(method, instance_addr, bytes)
+        .await
+        .map_err(cal_error)?;
+    decode_payload(&bytes).map_err(|e| Error::Protocol(format!("decode plugin response: {e}")))
 }
 
 /// Same shape as [`call_then_decode`] but for trait methods that
@@ -203,31 +199,10 @@ async fn call_for_unit<A: Serialize>(
     args: &A,
 ) -> Result<()> {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    let outcome = call_method(method, instance_addr, bytes).await;
-    if outcome.is_ok() {
-        Ok(())
-    } else {
-        Err(status_to_cal_error(outcome))
-    }
-}
-
-/// Plugin status → `cal_core::Error` variant. Same shape as the
-/// status-code constants documented in `crate::ffi`.
-fn status_to_cal_error(outcome: CallOutcome) -> Error {
-    let msg = outcome.message();
-    match outcome.status {
-        PLUGIN_CALL_ERR_UNSUPPORTED => Error::Unsupported(msg),
-        PLUGIN_CALL_ERR_INVALID => Error::InvalidInput(msg),
-        PLUGIN_CALL_ERR_AUTH => Error::Authentication(msg),
-        PLUGIN_CALL_ERR_NETWORK => Error::Network(msg),
-        PLUGIN_CALL_ERR_NOT_FOUND => Error::NotFound(msg),
-        PLUGIN_CALL_ERR_PROTOCOL => Error::Protocol(msg),
-        PLUGIN_CALL_ERR_CONFLICT => Error::Conflict(msg),
-        PLUGIN_CALL_ERR_FORBIDDEN => Error::Forbidden(msg),
-        PLUGIN_CALL_ERR_IO => Error::Internal(format!("plugin IO: {msg}")),
-        PLUGIN_CALL_ERR_INTERNAL => Error::Internal(msg),
-        other => Error::Internal(format!("plugin status {other}: {msg}")),
-    }
+    call_method(method, instance_addr, bytes)
+        .await
+        .map_err(cal_error)?;
+    Ok(())
 }
 
 // JSON-shape helpers — one struct per method that carries multiple
@@ -496,6 +471,7 @@ impl CalendarFeature for FfiCalendarAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi::*;
     use crate::manifest::PluginManifest;
     use crate::vtables::CalendarVtable;
     use std::os::raw::c_void;
