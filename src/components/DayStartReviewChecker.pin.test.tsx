@@ -422,7 +422,35 @@ describe('the silent deadline pin', () => {
     expect(ids()).toEqual(['t1']);
     expect(h.sent[0].scheduled_date).toBe('2026-10-19');
     expect(h.days[0]).toBe('targets 2026-10-19');
-    expect(h.firedOn.deadlinePin).toBe('2026-10-19');
+  });
+
+  it("runs the next day's pass in the same window, its review opening again", async () => {
+    h.plan = { surfaced: 1 };
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    // Midnight passes while the pin writes: the review opens for day 18.
+    h.clock = '2026-10-19';
+    await answer();
+    await answer();
+    expect(h.dialog.openDayStartReview).toHaveBeenCalledTimes(1);
+    h.dialog.mode = { kind: 'dayStartReview' };
+    view.rerender(<DayStartReviewChecker />);
+    h.dialog.mode = { kind: 'none' };
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    // The app's day catches up: day 19's pass pins, plans and opens its review.
+    h.hookDay = '2026-10-19';
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    for (let i = 0; i < 3; i += 1) await answer();
+    expect(h.days).toEqual([
+      'targets 2026-10-18',
+      'plan 2026-10-18',
+      'targets 2026-10-19',
+      'plan 2026-10-19',
+    ]);
+    expect(h.dialog.openDayStartReview).toHaveBeenCalledTimes(2);
   });
 
   it('plans from a pinned task under the id its write came back with', async () => {

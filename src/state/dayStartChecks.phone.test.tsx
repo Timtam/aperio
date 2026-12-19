@@ -55,6 +55,8 @@ const h = vi.hoisted(() => ({
   // The next read of a day marker held until the test lets it go.
   holdFiredRead: false,
   heldFiredRead: null as null | (() => void),
+  // How the settle of the accounts' caches ends.
+  settleAnswer: 'confirmed' as 'confirmed' | 'capped',
 }));
 
 // React Native under both spellings: where mobile/node_modules is installed
@@ -150,10 +152,10 @@ vi.mock('../../mobile/src/state/appLockContext', () => ({
 }));
 vi.mock('../../mobile/src/state/cacheSettle', () => ({
   settleExternalCaches: () => {
-    if (!h.holdSettle) return Promise.resolve('confirmed');
+    if (!h.holdSettle) return Promise.resolve(h.settleAnswer);
     h.holdSettle = false;
     return new Promise((resolve) => {
-      h.heldSettle = () => resolve('confirmed');
+      h.heldSettle = () => resolve(h.settleAnswer);
     });
   },
 }));
@@ -289,6 +291,7 @@ afterEach(async () => {
   h.heldSettle = null;
   h.holdFiredRead = false;
   h.heldFiredRead = null;
+  h.settleAnswer = 'confirmed';
   invalidateData.mockClear();
 });
 
@@ -491,6 +494,30 @@ describe("the phone's morning pass", () => {
     expect(view.result.current.reviewOpen).toBe(false);
   });
 
+  it('tells a tap that came while the pass ran of the wait once, also where the next pass waits again', async () => {
+    h.open.add('p1');
+    h.open.add('s1');
+    h.holdNextRead = true;
+    await mount();
+    await settle();
+    await act(async () => {
+      h.tap?.();
+    });
+    await act(async () => {
+      h.heldRead?.();
+    });
+    await settle();
+    expect(h.said.filter((line) => line !== CHECKING)).toEqual([TAP_WAITS]);
+    // p1's screen closes: the pin writes, the carry-over waits for s1.
+    h.open.delete('p1');
+    await act(async () => {
+      h.navigated?.();
+    });
+    await settle();
+    expect(h.written).toEqual(['p1']);
+    expect(h.said.filter((line) => line !== CHECKING)).toEqual([TAP_WAITS, PIN]);
+  });
+
   it('tells a tap nothing of a wait where no task is open', async () => {
     h.holdNextRead = true;
     const view = await mount();
@@ -505,6 +532,30 @@ describe("the phone's morning pass", () => {
     expect(h.said).not.toContain(TAP_WAITS);
     expect(view.result.current.reviewOpen).toBe(true);
     expect(view.result.current.reviewLead).toBe(`${PIN} ${CARRIED}`);
+  });
+
+  it("uses a tap's opening up: a later pass does not open the review again", async () => {
+    h.holdNextRead = true;
+    const view = await mount();
+    await settle();
+    await act(async () => {
+      h.tap?.();
+    });
+    await act(async () => {
+      h.heldRead?.();
+    });
+    await settle();
+    expect(view.result.current.reviewOpen).toBe(true);
+    await act(async () => {
+      view.result.current.closeReview();
+    });
+    // The next pass (an unlock) finds the day done.
+    h.locked = true;
+    view.rerender();
+    h.locked = false;
+    view.rerender();
+    await settle();
+    expect(view.result.current.reviewOpen).toBe(false);
   });
 
   it('reads afresh for a review a tap opens', async () => {
@@ -703,6 +754,41 @@ describe("the phone's morning pass", () => {
     });
     await settle();
     expect(h.said).toEqual([CHECKING, CHECKING]);
+    expect(view.result.current.reviewOpen).toBe(false);
+  });
+
+  it('drops an opening the lock held back where midnight passed while the caches settled', async () => {
+    // The caches stay unsure: the pin, finding nothing, keeps its marker.
+    h.settleAnswer = 'capped';
+    h.pinTargets = [];
+    h.surfaced = 1;
+    h.holdWriteOf = 's1';
+    const view = await mount();
+    await settle();
+    // The lock comes down while the carry-over writes: the review's opening
+    // is held for day 18.
+    h.locked = true;
+    view.rerender();
+    await act(async () => {
+      h.heldWrite?.();
+    });
+    await settle();
+    expect(h.fired.dayStartReview).toBe('2026-10-18');
+    expect(view.result.current.reviewOpen).toBe(false);
+    // Unlocked on day 18 (the pin still due); the settle ends on day 19,
+    // which has nothing to show.
+    h.holdSettle = true;
+    h.locked = false;
+    view.rerender();
+    await settle();
+    h.today = '2026-10-19';
+    h.todayTargets = [];
+    h.surfaced = 0;
+    await act(async () => {
+      h.heldSettle?.();
+    });
+    await settle();
+    expect(h.days.at(-1)).toBe('plan 2026-10-19');
     expect(view.result.current.reviewOpen).toBe(false);
   });
 
