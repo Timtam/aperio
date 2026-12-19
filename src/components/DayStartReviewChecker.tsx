@@ -289,8 +289,9 @@ export function DayStartReviewChecker() {
         // write, carried there in its stead.
         const stays = batches.length > 0 ? filterDeadlinePinTargets(planned, meFor) : [];
         const carried: string[] = [];
+        const toasts: Array<() => void> = [];
         for (const batch of batches) {
-          const sentence = await runAutoCarryOverBatch({
+          const done = await runAutoCarryOverBatch({
             ...batch,
             reads,
             stays,
@@ -299,20 +300,30 @@ export function DayStartReviewChecker() {
             invalidateData,
             showToast,
           });
-          if (sentence !== null) carried.push(sentence);
+          if (done !== null) {
+            carried.push(done.sentence);
+            toasts.push(done.toast);
+          }
         }
+        // Each batch's toast, with its Undo, once every batch is done: an undo
+        // never writes beside a batch, nor says its own before the pass's.
+        for (const toast of toasts) toast();
         const said = [pin.sentence, reminderParts.join('. '), ...carried]
           .filter(Boolean)
           .join(' ');
-        if (said !== '') announce(said);
         // Dialog opens iff there's still something to talk about —
         // an overdue row, a slipped row whose list voted 'ask', or any
         // reminder (the reminders section is informational but still a
         // reason to surface the dialog). Not on top of a dialog that opened
         // meanwhile — a write's wait, a sync prompt —: then once it closes.
-        if (surfaced > 0 && !reviewShown.current) {
-          if (dialogKind.current === 'none') openDayStartReview();
-          else reviewWaits.current = true;
+        // The review says the pass's sentence with its own first one: said
+        // here, the hint it says on opening would cut it off.
+        const opens = surfaced > 0 && !reviewShown.current;
+        if (opens && dialogKind.current === 'none') {
+          openDayStartReview(said === '' ? undefined : said);
+        } else {
+          if (said !== '') announce(said);
+          if (opens) reviewWaits.current = true;
         }
       } finally {
         passRunning.current = false;
@@ -373,8 +384,9 @@ function withCopies(
  * Single-action per call — the caller splits rows by action and
  * runs us twice when the user has mixed today/backlog defaults
  * across lists. The sentence comes back for the pass to say with its own
- * (one announcement: a second would cut the first off); `null` when the
- * batch wrote nothing or a write failed.
+ * (one announcement: a second would cut the first off), and the toast for
+ * the pass to show once every batch is done; `null` when the batch wrote
+ * nothing or a write failed.
  */
 async function runAutoCarryOverBatch(args: {
   action: Exclude<CarryOverDefault, 'ask'>;
@@ -396,7 +408,7 @@ async function runAutoCarryOverBatch(args: {
     undo?: { label?: string; action: () => Promise<void> | void };
     durationMs?: number;
   }) => string;
-}): Promise<string | null> {
+}): Promise<{ sentence: string; toast: () => void } | null> {
   const { action, targets } = args;
   if (targets.length === 0) return null;
 
@@ -441,9 +453,9 @@ async function runAutoCarryOverBatch(args: {
 
   // Surface a visible Undo handle. The pass's announcement tells
   // assistive tech what happened; the toast provides the matching
-  // visual channel + an actionable button. The toast's own `role="status" aria-live="polite"`
-  // means SR users hear the toast text too, but the announcer's
-  // shorter message is what hits first.
+  // visual channel + an actionable button. The toast's own
+  // `role="status" aria-live="polite"` means SR users hear the toast text
+  // too: it shows once every batch is done, with the pass's announcement.
   const toastKey =
     action === 'today'
       ? 'dialogs.dayStartReview.carryOver.autoTodayToast'
@@ -458,58 +470,60 @@ async function runAutoCarryOverBatch(args: {
     .map((entry) => ({ ...entry, saved: sent[written.indexOf(entry.task)] }));
   const message = args.t(toastKey, { count: roots });
   if (restore.length === 0) {
-    args.showToast({ message });
-    return sentence;
-  }
-  args.showToast({
-    message,
-    undo: {
-      action: async () => {
-        // Replay the snapshot, one write after the other, onto the
-        // store's copy of each task. We restore only the single
-        // `scheduled_date` field; anything else the user may have
-        // edited in the meantime stays as-is. Every write is tried; a
-        // busy provider holds back the rest of its account. One that
-        // fails after others landed leaves the undo partly saved,
-        // never "nothing was changed" (277), and what landed shows
-        // either way.
-        const undoNow = new Date().toISOString();
-        const undone: Task[] = [];
-        const { failure: undoFailure } = await writeAll(
-          'undo',
-          restore,
-          async ({ task, saved, previousScheduledDate }) => {
-            const now = await args.reads.current(saved);
-            if (
-              now == null ||
-              now.list_id !== task.list_id ||
-              !(
-                sameTaskDay(now.scheduled_date, newDate) ||
-                sameTaskDay(now.scheduled_date, previousScheduledDate)
-              )
-            ) {
-              return LEFT_ALONE;
-            }
-            await invoke<Task>('update_task', {
-              task: { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
-            });
-            undone.push(task);
-          },
-          { laneOf: ({ task }) => args.reads.laneOf(task) },
-        );
-        args.invalidateData();
-        if (undoFailure != null) throw undoFailure;
-        // What the undo took back, counted as the batch counted (`carriedCount`):
-        // a task given another day, moved or gone since was left alone.
-        args.announce(
-          undone.length > 0
-            ? args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
-                count: carriedCount(args.roots, undone),
-              })
-            : args.t('dialogs.dayStartReview.carryOver.undoNothing'),
-        );
+    return {
+      sentence,
+      toast: () => {
+        args.showToast({ message });
       },
+    };
+  }
+  const undo = async () => {
+    // Replay the snapshot, one write after the other, onto a fresh read of
+    // each task. We restore only the single `scheduled_date` field; anything
+    // else the user may have edited in the meantime stays as-is. Every write
+    // is tried; a busy provider holds back the rest of its account. One that
+    // fails after others landed leaves the undo partly saved, never "nothing
+    // was changed" (277), and what landed shows either way.
+    const undoNow = new Date().toISOString();
+    const undone: Task[] = [];
+    const { failure: undoFailure } = await writeAll(
+      'undo',
+      restore,
+      async ({ task, saved, previousScheduledDate }) => {
+        const now = await args.reads.current(saved);
+        if (
+          now == null ||
+          now.list_id !== task.list_id ||
+          !(
+            sameTaskDay(now.scheduled_date, newDate) ||
+            sameTaskDay(now.scheduled_date, previousScheduledDate)
+          )
+        ) {
+          return LEFT_ALONE;
+        }
+        await invoke<Task>('update_task', {
+          task: { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
+        });
+        undone.push(task);
+      },
+      { laneOf: ({ task }) => args.reads.laneOf(task) },
+    );
+    args.invalidateData();
+    if (undoFailure != null) throw undoFailure;
+    // What the undo took back, counted as the batch counted (`carriedCount`):
+    // a task given another day, moved or gone since was left alone.
+    args.announce(
+      undone.length > 0
+        ? args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
+            count: carriedCount(args.roots, undone),
+          })
+        : args.t('dialogs.dayStartReview.carryOver.undoNothing'),
+    );
+  };
+  return {
+    sentence,
+    toast: () => {
+      args.showToast({ message, undo: { action: undo } });
     },
-  });
-  return sentence;
+  };
 }

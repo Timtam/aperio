@@ -1516,6 +1516,7 @@
     "dayStartReview": {
       "title": "Tageswechsel-Übersicht",
       "checking": "Prüfe die Aufgaben des Tages …",
+      "tapWaitsTask": "Die Tageswechsel-Übersicht öffnet sich, sobald du die offene Aufgabe schließt.",
       "hint": "Aufgaben, die nach gestern noch eine Entscheidung brauchen. Pro Eintrag entscheiden oder die Sammelaktionen je Abschnitt nutzen.",
       "hintRemindersOnly": "Erinnerungen für heute — hier ist nichts zu entscheiden. Nach dem Lesen mit OK schließen.",
       "snooze": "Später erinnern",

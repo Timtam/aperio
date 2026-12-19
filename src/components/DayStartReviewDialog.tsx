@@ -80,14 +80,30 @@ import { CloseOnlyNotice } from './CloseOnlyNotice';
 export interface DayStartReviewDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  /** What the morning's pass did before it opened the review (pinned,
+   *  reminded, carried): said with the review's own first announcement, as
+   *  one. Said before the dialog, the hint the dialog says on opening would
+   *  cut it off: the live region keeps the last of two in a frame. */
+  lead?: string;
 }
 
 export function DayStartReviewDialog({
   isOpen,
   onClose,
+  lead,
 }: DayStartReviewDialogProps) {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
+  // The pass's sentence, said once per opening (`takeLead`).
+  const leadSaid = useRef(false);
+  useEffect(() => {
+    if (!isOpen) leadSaid.current = false;
+  }, [isOpen]);
+  const takeLead = useCallback((): string | null => {
+    if (leadSaid.current || lead == null || lead === '') return null;
+    leadSaid.current = true;
+    return lead;
+  }, [lead]);
   const { tasks, taskListById, loading: tasksLoading } = useTasks();
   // A busy provider holds back the rest of its account's writes in a bulk
   // action, never another account's (`writeAll`).
@@ -287,8 +303,12 @@ export function DayStartReviewDialog({
     if (resolvedIds.size === 0) {
       // Emptied by a read, not by this opening's actions, or opened with
       // nothing to show: closed quietly, here alone (the empty-state guard
-      // below only draws nothing).
-      if (!tasksLoading) onClose();
+      // below only draws nothing) — but for the pass's sentence.
+      if (!tasksLoading) {
+        const opening = takeLead();
+        if (opening != null) announce(opening);
+        onClose();
+      }
       return;
     }
     snoozeDayStartReview(4);
@@ -301,6 +321,7 @@ export function DayStartReviewDialog({
     hasReminders,
     tasksLoading,
     announce,
+    takeLead,
     t,
     onClose,
   ]);
@@ -313,13 +334,16 @@ export function DayStartReviewDialog({
   // happened; the repark below then lands on the intro, which reads the new
   // hint), or the rows were never really there (a stale `tasks` read on the
   // mount render) — then focus is already parked on the intro and only the
-  // text changed, so the hint itself is what needs speaking.
+  // text changed, so the hint itself is what needs speaking. The pass's
+  // sentence (`lead`) comes first, on the opening, in the same announcement;
+  // with no hint to say, on its own.
   const wasRemindersOnly = useRef(false);
   useEffect(() => {
     if (!isOpen) {
       wasRemindersOnly.current = false;
       return;
     }
+    const opening = takeLead();
     if (remindersOnly && !wasRemindersOnly.current) {
       // The action that cleared the last rows failed in part: its sentence
       // first, in the same announcement — the live region keeps only the
@@ -327,16 +351,18 @@ export function DayStartReviewDialog({
       const kept = lastFailure.current;
       lastFailure.current = null;
       const failure = kept != null && Date.now() < kept.until ? kept.sentence : null;
-      announce(
+      const said =
         failure != null
           ? `${failure} ${t('dialogs.dayStartReview.allHandled')}`
           : resolvedIds.size > 0
             ? t('dialogs.dayStartReview.allHandled')
-            : t('dialogs.dayStartReview.hintRemindersOnly'),
-      );
+            : t('dialogs.dayStartReview.hintRemindersOnly');
+      announce(opening != null ? `${opening} ${said}` : said);
+    } else if (opening != null) {
+      announce(opening);
     }
     wasRemindersOnly.current = remindersOnly;
-  }, [isOpen, remindersOnly, resolvedIds.size, announce, t]);
+  }, [isOpen, remindersOnly, resolvedIds.size, announce, takeLead, t]);
 
   // Each per-row action unmounts the very button that was pressed, dropping
   // focus to <body> — outside #app-root's role="application", so NVDA leaves

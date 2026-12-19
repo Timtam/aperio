@@ -334,6 +334,37 @@ describe('the silent deadline pin', () => {
     ]);
   });
 
+  it('hands the review it opens the whole sentence, and marks its day before the carry-over', async () => {
+    const slipped = {
+      id: 't9',
+      list_id: 'l1',
+      deadline_date: '2026-10-30',
+      scheduled_date: '2026-10-17',
+    };
+    h.store.push(slipped);
+    h.plan = {
+      todayRows: [slipped],
+      todayTargets: [slipped],
+      reminders: { untimed: [slipped], dueToday: [], countdown: [] },
+      surfaced: 1,
+    };
+    render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    await answer();
+    await answer();
+    // The carry-over writes now: the review's day is already marked, so a
+    // pass cut short here never writes and says the carry-over again.
+    expect(ids()).toEqual(['t1', 't2', 't3', 't9']);
+    expect(h.fired).toEqual(['deadlinePin', 'dayStartReview']);
+    await answer();
+    // Said by the review with its own first announcement.
+    expect(h.said).toEqual([]);
+    expect(h.dialog.openDayStartReview).toHaveBeenCalledWith(
+      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1 dialogs.dayStartReview.carryOver.autoToday 1',
+    );
+  });
+
   it('plans from a pinned task under the id its write came back with', async () => {
     // Exchange gives a task a new id on every save.
     h.saveAs = (task) => ({ ...task, id: `${task.id}-v2` });

@@ -78,12 +78,18 @@ export interface DayStartReviewModalProps {
   /** Opened by a tap on the day-start notification. Closing at once because
    *  nothing is left then says so: otherwise the tap seems to open nothing. */
   requested?: boolean;
+  /** What the morning's pass did before it opened the review (pinned,
+   *  reminded, carried): said with the review's own first announcement, as
+   *  one, once the review has loaded. Said before it, the hint the review
+   *  says on opening would cut it off. */
+  lead?: string | null;
 }
 
 export default function DayStartReviewModal({
   visible,
   onClose,
   requested = false,
+  lead = null,
 }: DayStartReviewModalProps) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -115,6 +121,16 @@ export default function DayStartReviewModal({
   const announce = useCallback((message: string) => {
     AccessibilityInfo.announceForAccessibility(message);
   }, []);
+  // The pass's sentence, said once per opening (`takeLead`).
+  const leadSaid = useRef(false);
+  useEffect(() => {
+    if (!visible) leadSaid.current = false;
+  }, [visible]);
+  const takeLead = useCallback((): string | null => {
+    if (leadSaid.current || lead == null || lead === '') return null;
+    leadSaid.current = true;
+    return lead;
+  }, [lead]);
 
   // The synced task-behaviour (cascade / carry-over defaults) drives the same
   // per-list cascade decisions the checker used. Loaded fresh each time the
@@ -394,15 +410,21 @@ export default function DayStartReviewModal({
       setNotice(`${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`);
       return;
     }
+    // The pass's sentence first, in the same announcement, where the review
+    // closes before it said it.
+    const opening = takeLead();
+    const withLead = (said: string) => (opening != null ? `${opening} ${said}` : said);
     if (resolvedIds.size > 0) {
-      announce(t('dialogs.dayStartReview.allHandled'));
+      announce(withLead(t('dialogs.dayStartReview.allHandled')));
       void snoozeDayStartReview(4);
       // Re-plan the pre-scheduled day-start notifications so none fires into
       // the fresh snooze window (the scheduler reads the snooze end).
       refreshRemindersSoon();
     } else if (requested) {
       // Asked for by a tap, and everything was handled earlier today.
-      announce(t('dialogs.dayStartReview.allHandled'));
+      announce(withLead(t('dialogs.dayStartReview.allHandled')));
+    } else if (opening != null) {
+      announce(opening);
     }
     onClose();
   }, [
@@ -414,6 +436,7 @@ export default function DayStartReviewModal({
     hasReminders,
     requested,
     announce,
+    takeLead,
     t,
     onClose,
   ]);
@@ -423,28 +446,35 @@ export default function DayStartReviewModal({
   // element whose label changed under it. Either the user cleared the last
   // actionable row, or the rows were never really there (a stale read on the
   // opening render) — the first wants "all handled", the second the new hint.
+  // The pass's sentence (`lead`) comes first, in the same announcement; with
+  // no hint to say, on its own once the review has loaded.
   const wasRemindersOnly = useRef(false);
+  const settled = behaviour != null && !loading;
   useEffect(() => {
     if (!visible) {
       wasRemindersOnly.current = false;
       return;
     }
-    if (remindersOnly && !wasRemindersOnly.current) {
+    const switching = remindersOnly && !wasRemindersOnly.current;
+    const opening = switching || settled ? takeLead() : null;
+    if (switching) {
       // The action before failed in part: its sentence first, in the same
       // announcement. The reminders keep the review up.
       const kept = lastFailure.current;
       lastFailure.current = null;
       const failure = kept != null && Date.now() < kept.until ? kept.sentence : null;
-      announce(
+      const said =
         failure != null
           ? `${failure} ${t('dialogs.dayStartReview.allHandled')}`
           : resolvedIds.size > 0
             ? t('dialogs.dayStartReview.allHandled')
-            : t('dialogs.dayStartReview.hintRemindersOnly'),
-      );
+            : t('dialogs.dayStartReview.hintRemindersOnly');
+      announce(opening != null ? `${opening} ${said}` : said);
+    } else if (opening != null) {
+      announce(opening);
     }
     wasRemindersOnly.current = remindersOnly;
-  }, [visible, remindersOnly, resolvedIds.size, announce, t]);
+  }, [visible, remindersOnly, settled, resolvedIds.size, announce, takeLead, t]);
 
   // ── Deadline-section actions ────────────────────────────────────────────────
 

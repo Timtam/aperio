@@ -231,7 +231,12 @@ export type DialogMode =
        *  affordances. Absent ⇒ the dialog falls back to search + roles. */
       capabilities?: TaskCapabilities;
     }
-  | { kind: 'dayStartReview' }
+  | {
+      kind: 'dayStartReview';
+      /** The morning pass's sentence, said with the review's first
+       *  announcement (`DayStartReviewDialog`). */
+      lead?: string;
+    }
   | {
       kind: 'contact';
       contact: Contact | null;
@@ -453,9 +458,10 @@ export interface DialogStateValue {
   /**
    * Open the unified day-start review (DESIGN.md § 9.5). One dialog
    * with two sections — deadline overruns + schedule slips — replaces
-   * the old MissedTasksDialog + CarryOverDialog pair.
+   * the old MissedTasksDialog + CarryOverDialog pair. `lead` is what the
+   * morning's pass did, said with the review's first announcement.
    */
-  openDayStartReview: () => void;
+  openDayStartReview: (lead?: string) => void;
   /** Open the contact create/edit dialog. Pass `null` (or omit) for
    *  a fresh contact, an existing `Contact` to edit it. */
   openContactDialog: (
@@ -903,7 +909,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     [push],
   );
   const openDayStartReview = useCallback(
-    () => push({ kind: 'dayStartReview' }),
+    (lead?: string) => push({ kind: 'dayStartReview', lead }),
     [push],
   );
   const openContactDialog = useCallback(
