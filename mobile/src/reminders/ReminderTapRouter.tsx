@@ -7,22 +7,13 @@ import { Platform } from 'react-native';
 import CalFfi from '../../modules/cal-ffi';
 import { getEventById, listCalendars } from '../api/calendar';
 import { logLine } from '../api/logs';
+import { newTapToken } from '../navigation/importRouteId';
 import { navigateNested, whenNavigationReady } from '../navigation/navigationRef';
 import { useAppLockLocked } from '../state/appLockContext';
 import i18n from '../../i18n';
 import { announceAround } from '../a11y/speechHold';
 import { closeDayStartReview, requestDayStartReview } from '../state/dayStartRequest';
 import { eventEditorParams } from './tapParams';
-
-let tapCount = 0;
-
-/** A route of its own for every tap: navigating to an editor of the same name
- *  otherwise reuses the one that is up and replaces its params under state
- *  seeded from the old ones — unsaved edits gone, the old scope kept. */
-function newTapToken(): string {
-  tapCount += 1;
-  return `tap:${Date.now()}:${tapCount}`;
-}
 
 /**
  * Open what a tapped notification is about. `'locked'` when the lock came up

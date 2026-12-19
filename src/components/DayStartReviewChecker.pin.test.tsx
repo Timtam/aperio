@@ -51,6 +51,8 @@ const h = vi.hoisted(() => {
     plan: null as null | Record<string, unknown>,
     // The day markers written, in order.
     fired: [] as string[],
+    // The day each marker was written with.
+    firedOn: {} as Record<string, string>,
     // The task as the host saves it: the copy sent, unless a test says.
     saveAs: null as null | ((task: Row) => Row),
     // Reads of a list's tasks held until the test lets them go.
@@ -59,8 +61,10 @@ const h = vi.hoisted(() => {
     snoozed: false,
     // Local tasks: a read by id finds them, in whichever list they are now.
     local: false,
-    // The device's day, and the day each planner was asked for.
+    // The device's day, the day the app's hook names, and the day each
+    // planner was asked for.
     clock: '2026-10-18',
+    hookDay: '2026-10-18',
     days: [] as string[],
   };
 });
@@ -130,8 +134,11 @@ vi.mock('./dayStartReview', () => ({ isDayStartReviewSnoozed: () => h.snoozed })
 vi.mock('../hooks/useCurrentDayKey', () => ({
   readFiredDayKey: () => null,
   shouldFireToday: (_trigger: unknown, fired: string | null, today: string) => fired !== today,
-  useCurrentDayKey: () => '2026-10-18',
-  writeFiredDayKey: (key: string) => h.fired.push(key),
+  useCurrentDayKey: () => h.hookDay,
+  writeFiredDayKey: (key: string, day: string) => {
+    h.fired.push(key);
+    h.firedOn[key] = day;
+  },
 }));
 vi.mock('../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({
@@ -166,10 +173,12 @@ afterEach(() => {
   h.local = false;
   h.plan = null;
   h.fired.length = 0;
+  h.firedOn = {};
   h.saveAs = null;
   h.holdReads = false;
   h.releases.length = 0;
   h.clock = '2026-10-18';
+  h.hookDay = '2026-10-18';
   h.days.length = 0;
 });
 
@@ -338,7 +347,7 @@ describe('the silent deadline pin', () => {
     // One announcement once the carry-over is done: a second would cut the
     // first off.
     expect(h.said).toEqual([
-      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1 dialogs.dayStartReview.carryOver.autoToday 1',
+      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1. dialogs.dayStartReview.carryOver.autoToday 1',
     ]);
   });
 
@@ -369,7 +378,7 @@ describe('the silent deadline pin', () => {
     // Said by the review with its own first announcement.
     expect(h.said).toEqual([]);
     expect(h.dialog.openDayStartReview).toHaveBeenCalledWith(
-      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1 dialogs.dayStartReview.carryOver.autoToday 1',
+      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1. dialogs.dayStartReview.carryOver.autoToday 1',
     );
   });
 
@@ -396,6 +405,52 @@ describe('the silent deadline pin', () => {
     ]);
     // Its plans too: the pin's targets, the review, and what an undo leaves.
     expect(h.days).toEqual(['targets 2026-10-18', 'plan 2026-10-18', 'targets 2026-10-18']);
+    // And its markers: the next day's pass follows once it is due.
+    expect(h.firedOn).toEqual({ deadlinePin: '2026-10-18', dayStartReview: '2026-10-18' });
+  });
+
+  it("waits for the app's day where it lags the clock", async () => {
+    // Woken after midnight: the hook still names the day before.
+    h.clock = '2026-10-19';
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    expect(h.sent).toEqual([]);
+    expect(h.fired).toEqual([]);
+    h.hookDay = '2026-10-19';
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    expect(ids()).toEqual(['t1']);
+    expect(h.sent[0].scheduled_date).toBe('2026-10-19');
+    expect(h.days[0]).toBe('targets 2026-10-19');
+  });
+
+  it("runs the next day's pass in the same window, its review opening again", async () => {
+    h.plan = { surfaced: 1 };
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    // Midnight passes while the pin writes: the review opens for day 18.
+    h.clock = '2026-10-19';
+    await answer();
+    await answer();
+    expect(h.dialog.openDayStartReview).toHaveBeenCalledTimes(1);
+    h.dialog.mode = { kind: 'dayStartReview' };
+    view.rerender(<DayStartReviewChecker />);
+    h.dialog.mode = { kind: 'none' };
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    // The app's day catches up: day 19's pass pins, plans and opens its review.
+    h.hookDay = '2026-10-19';
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    for (let i = 0; i < 3; i += 1) await answer();
+    expect(h.days).toEqual([
+      'targets 2026-10-18',
+      'plan 2026-10-18',
+      'targets 2026-10-19',
+      'plan 2026-10-19',
+    ]);
+    expect(h.dialog.openDayStartReview).toHaveBeenCalledTimes(2);
   });
 
   it('plans from a pinned task under the id its write came back with', async () => {
