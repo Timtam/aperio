@@ -325,9 +325,10 @@ Siehe DESIGN §4.2.
         Schrittläufen beachtet. 1a (nacheinander schreiben) und 1b-1a (die
         Wartezeit als `wait=` in der Marke, Google, Graph, Exchange, Webex)
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
-        offen ist 1b-1b (Plugin-Grenze und Sperre je Konto im Host; Fragen
-        G1-G8 beantwortet 2026-12-19, kommt nach Stufe 2) und die iCal-Abos
-        (G6: 429 und 503 mit Wartezeit gelten als ausgelastet).
+        die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
+        ausgelastet) sind es auch; offen ist 1b-1b (Plugin-Grenze und Sperre
+        je Konto im Host; Fragen G1-G8 beantwortet 2026-12-19, kommt nach
+        Stufe 2).
       - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
         Schreibweg je Art in `host-core`, zuerst `update_task`. Drei PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`,
@@ -1061,9 +1062,9 @@ Vorschläge sind nicht aufgenommen.
       genannte Zeit als `wait=<Sekunden>` an die Marke, und die
       Schrittläufe beim Anlegen einer Serie beachten sie (DESIGN.md,
       „Ein ausgelasteter Anbieter“). Teil 2 gebaut (Stufe 1b-2,
-      2026-12-19): CalDAV, Vikunja und Todoist hängen sie ebenso an. Offen:
-      das Konto bis dahin anhalten, auch über die Plugin-Grenze (1b-1b,
-      nach Stufe 2), und die iCal-Abos (G6).
+      2026-12-19): CalDAV, Vikunja und Todoist hängen sie ebenso an, die
+      iCal-Abos auch (G6). Offen: das Konto bis dahin anhalten, auch über
+      die Plugin-Grenze (1b-1b, nach Stufe 2).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
       sind die Zweige, die nach dem Code fragen, auf dem iPhone tot:

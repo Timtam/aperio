@@ -14,7 +14,10 @@
 //!   - returns `Error::Unsupported` from every write operation
 //!     (RFC 5545 iCal feeds are a one-way distribution channel; to
 //!     edit events the user needs a CalDAV account or the local
-//!     adapter).
+//!     adapter),
+//!   - reads a server that asks to slow down — a 429, or a 503 with
+//!     `Retry-After` — as a busy provider with the wait it names
+//!     (`DESIGN-write-operations.md` §9.4.5a, G6).
 //!
 //! Parsing reuses [`ical_mapping::mapping::parse_calendar_data`]
 //! — the iCal feed body and a CalDAV REPORT's CALDATA blob are the
@@ -30,8 +33,9 @@ use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, New
 use ical_mapping::mapping;
 use reqwest::header::{
     HeaderValue, ACCEPT, AUTHORIZATION, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
+    RETRY_AFTER,
 };
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tracing::warn;
@@ -54,6 +58,16 @@ pub mod error {
         Server(u16),
         #[error("parse error: {0}")]
         Parse(String),
+        /// The feed's server turned the GET away for throttling (G6,
+        /// decision 270): a 429, or a 503 with `Retry-After`. A feed is only
+        /// read, so nothing was done either way.
+        #[error("the feed's server is busy ({})", .detail.word())]
+        Busy {
+            detail: cal_core::BusyDetail,
+            /// The wait its `Retry-After` named (§9.4.5a): `None` where it
+            /// named none Aperio can keep.
+            retry_after: Option<std::time::Duration>,
+        },
     }
 
     pub type IcalResult<T> = std::result::Result<T, IcalError>;
@@ -244,6 +258,9 @@ impl IcalAdapter {
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             return Err(IcalError::Auth(status.as_u16()));
         }
+        if let Some(busy) = busy_answer(&response) {
+            return Err(busy);
+        }
         if !status.is_success() {
             return Err(IcalError::Server(status.as_u16()));
         }
@@ -424,9 +441,47 @@ impl CalendarFeature for IcalAdapter {
     }
 }
 
+/// A feed server's answer that asks to slow down (G6, decision 270): a 429,
+/// or a 503 with `Retry-After` (any value), with the wait its `Retry-After`
+/// names, measured against the device clock (`cal_core::retry_after`). A feed
+/// is only read, so either answer did nothing. Logs one line at `info` with
+/// the header as sent: the sentences never say how long (decision 278), the
+/// log does.
+fn busy_answer(response: &Response) -> Option<IcalError> {
+    let status = response.status();
+    let detail = if status == StatusCode::TOO_MANY_REQUESTS {
+        cal_core::BusyDetail::TooManyRequests
+    } else if status == StatusCode::SERVICE_UNAVAILABLE
+        && response.headers().contains_key(RETRY_AFTER)
+    {
+        cal_core::BusyDetail::Unavailable
+    } else {
+        return None;
+    };
+    let retry_after = response
+        .headers()
+        .get(RETRY_AFTER)
+        .and_then(|v| v.to_str().ok());
+    tracing::info!(
+        status = status.as_u16(),
+        retry_after,
+        "the iCal feed's server asks to slow down"
+    );
+    Some(IcalError::Busy {
+        detail,
+        retry_after: retry_after.and_then(|v| cal_core::retry_after(v, chrono::Utc::now())),
+    })
+}
+
 fn to_core_error(err: IcalError) -> Error {
     use IcalError::*;
     match err {
+        // Throttling: nothing was done, try later (G6, decision 270), with
+        // the wait the server named (§9.4.5a).
+        Busy {
+            detail,
+            retry_after,
+        } => Error::provider_busy_waiting(detail, retry_after),
         Auth(_) => Error::Authentication(err.to_string()),
         Url(_) | Config(_) => Error::InvalidInput(err.to_string()),
         Parse(_) => Error::Protocol(err.to_string()),
@@ -674,6 +729,61 @@ mod tests {
         let adapter = IcalAdapter::new(cfg(&format!("{}/cal.ics", server.url()))).unwrap();
         let err = adapter.list_calendars().await.unwrap_err();
         assert!(matches!(err, Error::Authentication(_)));
+    }
+
+    /// A feed server that asks to slow down is a busy provider with the wait
+    /// its `Retry-After` names (G6): a 429 with or without one, a 503 only
+    /// with one, also where its value reads as no wait. A 503 without it and
+    /// any other failure stay a network error, the wait word unread.
+    #[tokio::test]
+    async fn a_throttling_answer_is_a_busy_provider_with_its_wait() {
+        use cal_core::BusyDetail::{TooManyRequests, Unavailable};
+        for (status, retry_after, busy, wait) in [
+            (429, Some("120"), Some(TooManyRequests), Some(120)),
+            (429, None, Some(TooManyRequests), None),
+            (503, Some("30"), Some(Unavailable), Some(30)),
+            (503, Some("soon"), Some(Unavailable), None),
+            (503, None, None, None),
+            (500, Some("30"), None, None),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            let mut mock = server.mock("GET", "/cal.ics").with_status(status);
+            if let Some(value) = retry_after {
+                mock = mock.with_header("retry-after", value);
+            }
+            let _mock = mock.create_async().await;
+            let adapter = IcalAdapter::new(cfg(&format!("{}/cal.ics", server.url()))).unwrap();
+            let range = DateRange {
+                start: chrono::Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap(),
+                end: chrono::Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
+            };
+            let calendar_id = adapter.calendar_id();
+            for err in [
+                adapter.list_calendars().await.unwrap_err(),
+                adapter.get_events(&calendar_id, range).await.unwrap_err(),
+            ] {
+                let case = format!("{status} {retry_after:?}: {err:?}");
+                match busy {
+                    Some(detail) => {
+                        let expected = Error::provider_busy_waiting(
+                            detail,
+                            wait.map(std::time::Duration::from_secs),
+                        );
+                        assert_eq!(err.to_string(), expected.to_string(), "{case}");
+                        assert!(err.is_provider_busy(), "{case}");
+                    }
+                    None => {
+                        assert!(matches!(err, Error::Network(_)), "{case}");
+                        assert!(!err.is_provider_busy(), "{case}");
+                    }
+                }
+                assert_eq!(
+                    err.provider_wait(),
+                    wait.map(std::time::Duration::from_secs),
+                    "{case}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

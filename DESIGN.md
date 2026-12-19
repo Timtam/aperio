@@ -1563,7 +1563,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     CalDAV (`Retry-After` bei 429 und bei der 503 eines Lesens), Vikunja
     (bei 429 die spätere von `Retry-After` und `x-ratelimit-reset`) und
     Todoist (bei 429 die längere von `Retry-After` und
-    `error_extra.retry_after`), hinter `provider-busy:`,
+    `error_extra.retry_after`) und die iCal-Abos (`Retry-After` bei 429
+    und bei einer 503, G6), hinter `provider-busy:`,
     `deletions-not-kept:` und `created-may-stand:`, nie hinter
     `partly-saved:`. `cal_core::provider_wait` schreibt und liest das Wort
     (`with_wait`, `named_wait`, `provider_wait_in`, `retry_after`); wer das
