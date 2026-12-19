@@ -144,6 +144,36 @@ describe('the review after a silent carry-over', () => {
 });
 
 /**
+ * The silent batch writes its tasks one after the other, as the phone does:
+ * side by side, a long batch sets off the provider's throttling by itself.
+ */
+describe('the silent carry-over batch', () => {
+  it('writes one task after the other', async () => {
+    planned.todayTargets = [
+      { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
+    ];
+    const sent: string[] = [];
+    const answers: (() => void)[] = [];
+    invokeMock.fn = (cmd, args) => {
+      if (cmd !== 'update_task') return Promise.resolve({});
+      sent.push((args as { task: { id: string } }).task.id);
+      return new Promise((resolve) => answers.push(() => resolve({})));
+    };
+    render(<DayStartReviewChecker />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(sent).toEqual(['t1']);
+    await act(async () => {
+      answers.shift()?.();
+      await Promise.resolve();
+    });
+    expect(sent).toEqual(['t1', 't2']);
+  });
+});
+
+/**
  * The carry-over's Undo, which writes every task back (decisions 273, 277):
  * one turned away after others landed leaves the undo partly saved, never
  * "nothing was changed", and the rows read again.

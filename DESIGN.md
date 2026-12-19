@@ -2348,7 +2348,7 @@ Ohne Rückfrage festgelegt:
   Speichern eines anderen Elements und behält den Schritt.
   Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
   Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
-  mehrere Elemente nebeneinander (`failureOfWrites`, über `writeAll` beim
+  mehrere Elemente nacheinander (`failureOfWrites`, über `writeAll` beim
   Tagesstart, direkt beim Abhaken einer Familie), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
   an, sagt sich der Fehler selbst, und zwar der erste, der angekommen sein
   kann (`failureOfWrites`, Prüfrunde 1 von #309): Ein einzelnes Abhaken,

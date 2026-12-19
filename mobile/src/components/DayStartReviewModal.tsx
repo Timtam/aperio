@@ -552,7 +552,8 @@ export default function DayStartReviewModal({
       const now = new Date().toISOString();
       // Bulk = a plain status flip (no cascade) — mirrors the desktop's
       // completeAllOverdue, which intentionally skips the per-row cascade here.
-      // Every write is attempted; what landed leaves the review.
+      // One write after the other until a busy provider stops the rest
+      // (`writeAll`); what landed leaves the review.
       const { landed, failure } = await writeAll(
         'batch',
         remainingOverdue,
@@ -562,7 +563,6 @@ export default function DayStartReviewModal({
             status: 'completed',
             completed_at: task.completed_at ?? now,
           }),
-        { oneAtATime: true },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -693,7 +693,6 @@ export default function DayStartReviewModal({
           'batch',
           targets,
           (task) => updateTask({ ...task, scheduled_date: newDate }),
-          { oneAtATime: true },
         );
         setResolvedIds((s) => {
           const next = new Set(s);

@@ -509,8 +509,11 @@ export function failureOfWrites(
 
 /**
  * The writes one action makes together (the day-start review's "all to
- * today"): every one is attempted, side by side or, with `oneAtATime`, one
- * after the other. What landed comes back, and the failure reads as
+ * today"): one after the other, never side by side, so that a long batch does
+ * not set off the provider's throttling by itself. Every write is attempted,
+ * except after a busy provider: it would turn the rest away as well, and each
+ * of them would keep it busy longer, so the batch ends there and the rest
+ * count as not written. What landed comes back, and the failure reads as
  * {@link failureOfWrites} says — never "nothing was changed" while another
  * write landed or may have. `null` when every write landed.
  */
@@ -518,22 +521,18 @@ export async function writeAll<T>(
   step: string,
   items: readonly T[],
   write: (item: T) => Promise<unknown>,
-  { oneAtATime = false }: { oneAtATime?: boolean } = {},
 ): Promise<{ landed: T[]; failure: unknown }> {
-  let results: PromiseSettledResult<unknown>[];
-  if (oneAtATime) {
-    results = [];
-    for (const item of items) {
-      const [result] = await Promise.allSettled([write(item)]);
-      results.push(result);
+  const landed: T[] = [];
+  const failures: unknown[] = [];
+  for (const item of items) {
+    try {
+      await write(item);
+      landed.push(item);
+    } catch (err) {
+      failures.push(err);
+      if (isProviderBusy(err)) break;
     }
-  } else {
-    results = await Promise.allSettled(items.map((item) => write(item)));
   }
-  const landed = items.filter((_, i) => results[i].status === 'fulfilled');
-  const failures = results
-    .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    .map((result) => result.reason as unknown);
   if (failures.length === 0) return { landed, failure: null };
   return { landed, failure: failureOfWrites(step, failures, landed.length > 0) };
 }

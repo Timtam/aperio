@@ -336,17 +336,18 @@ async function runAutoCarryOverBatch(args: {
     previousScheduledDate: task.scheduled_date ?? null,
   }));
   try {
-    await Promise.all(
-      targets.map((task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            scheduled_date: newDate,
-            updated_at: now,
-          },
-        }),
-      ),
-    );
+    // One after the other, stopping at the first failure, as the phone
+    // does: side by side, a long batch sets off the provider's throttling
+    // by itself.
+    for (const task of targets) {
+      await invoke<Task>('update_task', {
+        task: {
+          ...task,
+          scheduled_date: newDate,
+          updated_at: now,
+        },
+      });
+    }
     // The count we announce is the number of *root* rows — descendants
     // under coupling are implementation detail and shouldn't pad the
     // human-facing count.
@@ -371,12 +372,13 @@ async function runAutoCarryOverBatch(args: {
       message: args.t(toastKey, { count: roots }),
       undo: {
         action: async () => {
-          // Replay the snapshot in parallel. We restore only the
-          // single `scheduled_date` field; anything else the user
-          // may have edited in the meantime stays as-is. Every write is
-          // tried; one that fails after others landed leaves the undo
-          // partly saved, never "nothing was changed" (277), and what
-          // landed shows either way.
+          // Replay the snapshot, one write after the other. We restore
+          // only the single `scheduled_date` field; anything else the
+          // user may have edited in the meantime stays as-is. Every
+          // write is tried until a busy provider stops the rest; one
+          // that fails after others landed leaves the undo partly
+          // saved, never "nothing was changed" (277), and what landed
+          // shows either way.
           const undoNow = new Date().toISOString();
           const { failure } = await writeAll(
             'undo',

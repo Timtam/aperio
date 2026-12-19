@@ -314,7 +314,8 @@ Siehe DESIGN §4.2.
       Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
       - [ ] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
         des Anbieters reist bis in den Kern und wird beim Lesen und in den
-        Schrittläufen beachtet.
+        Schrittläufen beachtet. 1a (nacheinander schreiben) ist gebaut;
+        offen ist 1b, die Wartezeit.
       - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
         Schreibweg je Art in `host-core`, zuerst `update_task`.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
@@ -1014,14 +1015,6 @@ Vorschläge sind nicht aufgenommen.
       (nicht geladen)“ darin (Speichern behält ihn trotzdem). Dafür muss
       der Host sagen, dass das Lesen eines Behälters scheiterte. Aus
       Prüfrunde 14 von PR 7 (2026-10-25).
-- [ ] **Gleichzeitige Schreibvorgänge drosseln den Anbieter selbst.** Die
-      Sammelknöpfe des Tagesstarts (`writeAll`), sein automatischer Übertrag
-      (`DayStartReviewChecker`) und das Anheften fälliger Fristen
-      (`DeadlinePinChecker`, beide `Promise.all`) schreiben viele Aufgaben
-      auf einmal. Bei einem Konto mit vielen Aufgaben kann das allein die
-      Drosselung auslösen. Abhilfe: nacheinander oder in kleinen Gruppen
-      schreiben (`writeAll` mit `oneAtATime`). Aus der Planung von PR 7
-      (2026-10-23).
 - [ ] **Die Wartezeit des Anbieters bleibt ungenutzt.** Nennt ein
       ausgelasteter Anbieter, wie lange zu warten ist (`Retry-After`), steht
       das nur im Protokoll. Die Aktualisierung im Hintergrund hält an, bis
@@ -2221,6 +2214,20 @@ Vorteil.
   Domänen-Kiste — auf eins käme man nur, wenn auch der reine HTTP-Client das
   FFI-SDK einbindet.
 #### A11 · Kern und Oberflächen trennen `[~]` — erledigte Punkte
+
+- [x] **Gleichzeitige Schreibvorgänge drosseln den Anbieter selbst.** Die
+      Sammelknöpfe des Tagesstarts (`writeAll`), sein automatischer Übertrag
+      (`DayStartReviewChecker`) und das Anheften fälliger Fristen
+      (`DeadlinePinChecker`) schrieben viele Aufgaben auf einmal; das konnte
+      allein die Drosselung auslösen. Aus der Planung von PR 7 (2026-10-23).
+      ↳ Erledigt mit Stufe 1a der ausstehenden Änderungen (2026-12-19):
+      Alle drei schreiben nacheinander, am Desktop wie am Handy; die Option
+      `oneAtATime` gibt es nicht mehr. Meldet der Anbieter Auslastung, hören
+      die Sammelknöpfe dort auf, und der Rest bleibt in der Liste, statt den
+      Anbieter mit jedem weiteren Aufruf länger zu beschäftigen. Ein anderer
+      Fehler hält die übrigen nicht auf. Übertrag und Anheften von selbst
+      hören wie am Handy beim ersten Fehler auf. Die Kaskaden beim Abhaken
+      einer Familie schrieben schon vorher nacheinander.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen
       stellen.** Toni beantwortete am 2026-12-19 alle 30 Fragen

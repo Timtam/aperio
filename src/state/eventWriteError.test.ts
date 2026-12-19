@@ -859,33 +859,58 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
 describe('the writes of one action (decision 277)', () => {
   const busy = command('forbidden', 'provider-busy: http-429');
   const lost = command('network', 'connection reset');
-  const run = (answers: unknown[], oneAtATime = false) =>
-    writeAll(
+  const run = (answers: unknown[]) => {
+    const sent: number[] = [];
+    let running = 0;
+    let overlapped = false;
+    const done = writeAll(
       'cascade',
       answers.map((_, i) => i),
-      (i) => (answers[i] === 'ok' ? Promise.resolve() : Promise.reject(answers[i])),
-      { oneAtATime },
+      async (i) => {
+        sent.push(i);
+        running += 1;
+        overlapped ||= running > 1;
+        await Promise.resolve();
+        running -= 1;
+        if (answers[i] !== 'ok') throw answers[i];
+      },
     );
+    return done.then((result) => ({ ...result, sent, overlapped }));
+  };
 
-  it('says a busy refusal as nothing written when every write was turned away', async () => {
-    const { landed, failure } = await run([busy, busy]);
+  it('writes one after the other, never side by side', async () => {
+    const { landed, failure, overlapped } = await run(['ok', 'ok', 'ok']);
+    expect(landed).toEqual([0, 1, 2]);
+    expect(failure).toBeNull();
+    expect(overlapped).toBe(false);
+  });
+
+  it('says a busy refusal as nothing written, and sends nothing after it', async () => {
+    const { landed, failure, sent } = await run([busy, 'ok', 'ok']);
+    expect(sent).toEqual([0]);
     expect(landed).toEqual([]);
     expect(failure).toBe(busy);
     expect(writeNeverLanded(failure)).toBe(true);
   });
 
+  it('goes on after any other failure', async () => {
+    const { landed, sent } = await run([lost, 'ok']);
+    expect(sent).toEqual([0, 1]);
+    expect(landed).toEqual([1]);
+  });
+
   it('never says nothing was changed while another write may have landed', async () => {
-    for (const oneAtATime of [false, true]) {
-      // The busy refusal comes first; the lost answer after it may stand.
-      const { landed, failure } = await run([busy, lost], oneAtATime);
-      expect(landed).toEqual([]);
-      expect(writeNeverLanded(failure)).toBe(false);
-      expect(eventWriteErrorMessage(failure, t)).not.toMatch(/Es wurde nichts geändert/);
-    }
+    // The lost answer comes first and may stand; the busy refusal after it
+    // ends the batch.
+    const { landed, failure } = await run([lost, busy]);
+    expect(landed).toEqual([]);
+    expect(writeNeverLanded(failure)).toBe(false);
+    expect(eventWriteErrorMessage(failure, t)).not.toMatch(/Es wurde nichts geändert/);
   });
 
   it('says the rest as partly saved where another write landed', async () => {
-    const { landed, failure } = await run(['ok', busy]);
+    const { landed, failure, sent } = await run(['ok', busy, 'ok']);
+    expect(sent).toEqual([0, 1]);
     expect(landed).toEqual([0]);
     expect(eventWriteLeftover(failure)?.leftover).toBe('partly-saved');
   });
@@ -955,18 +980,11 @@ describe('a refusal beside a write whose answer was lost (TODO B14, from round 2
     expect(refusedBesideMayStand(failureOfWrites('cascade', [bare, lost], false))).toBeNull();
   });
 
-  it('comes out of writeAll for the day-start review, one at a time or side by side', async () => {
-    for (const oneAtATime of [false, true]) {
-      for (const answers of [[refused, lost], [lost, refused]]) {
-        const { landed, failure } = await writeAll(
-          'batch',
-          [0, 1],
-          (i) => Promise.reject(answers[i]),
-          { oneAtATime },
-        );
-        expect(landed).toEqual([]);
-        expect(refusedBesideMayStand(failure)?.step).toBe('batch');
-      }
+  it('comes out of writeAll for the day-start review', async () => {
+    for (const answers of [[refused, lost], [lost, refused]]) {
+      const { landed, failure } = await writeAll('batch', [0, 1], (i) => Promise.reject(answers[i]));
+      expect(landed).toEqual([]);
+      expect(refusedBesideMayStand(failure)?.step).toBe('batch');
     }
   });
 });

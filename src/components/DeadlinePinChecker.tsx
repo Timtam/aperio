@@ -106,17 +106,18 @@ async function pinToToday(
   const today = todayIsoKey();
   const now = new Date().toISOString();
   try {
-    await Promise.all(
-      targets.map((task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            scheduled_date: today,
-            updated_at: now,
-          },
-        }),
-      ),
-    );
+    // One after the other, stopping at the first failure, as the phone
+    // does: side by side, many pinned tasks set off the provider's
+    // throttling by themselves.
+    for (const task of targets) {
+      await invoke<Task>('update_task', {
+        task: {
+          ...task,
+          scheduled_date: today,
+          updated_at: now,
+        },
+      });
+    }
     announce(
       t('dialogs.deadlinePin.announce', { count: targets.length }),
     );
