@@ -231,7 +231,7 @@ export function DialogHost() {
         />
       );
     case 'dayStartReview':
-      return <DayStartReviewDialog isOpen onClose={close} />;
+      return <DayStartReviewDialog isOpen onClose={close} lead={mode.lead} />;
     case 'contact':
       return (
         <ContactDialog

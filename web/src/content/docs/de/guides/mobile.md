@@ -154,7 +154,9 @@ Einladung eines anderen öffnet sich schreibgeschützt, wie aus dem Kalender, mi
 den Zeiten dieses Vorkommens, ebenso ein Termin aus einem Kalender, den Aperio
 nicht beschreiben kann. Ein
 Tipp auf die Benachrichtigung **Tageswechsel-Erinnerungen** öffnet die
-**Tageswechsel-Übersicht**, auch wenn sie heute schon lief. Ist die App-Sperre
+**Tageswechsel-Übersicht**, auch wenn sie heute schon lief. Wartet die Prüfung
+des Tages noch auf eine Aufgabe, die du offen hast, sagt Aperio das, und die
+Übersicht öffnet sich, sobald du die Aufgabe schließt. Ist die App-Sperre
 an, wartet all das, bis du entsperrt hast.
 
 Unter **Einstellungen, Allgemein, Benachrichtigungstöne** sagt eine Zeile, ob

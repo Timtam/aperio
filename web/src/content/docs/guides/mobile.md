@@ -139,8 +139,9 @@ occurrence the reminder was for, without asking first; the editor's **Apply to**
 field still lets you change the whole series instead. Someone else's meeting
 opens read-only, as from the calendar, at the times of that occurrence, and so does an
 appointment on a calendar Aperio cannot write to. Tapping the **Day-start reminders**
-notification opens the **Day-start review**, even if it already ran today. When the app lock is
-on, all of this waits until you have unlocked.
+notification opens the **Day-start review**, even if it already ran today. While today's check
+still waits for a task you have open, Aperio says so, and the review opens once you close the
+task. When the app lock is on, all of this waits until you have unlocked.
 
 Under **Settings, General, Notification sounds** a line says whether the
 phone allows Aperio's notifications: allowed; not allowed yet; not allowed,

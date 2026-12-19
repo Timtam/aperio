@@ -191,9 +191,9 @@ Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:
   **Erledigt** und **Abgebrochen** (abgebrochene Aufgaben — aus den aktiven
   Gruppen heraus, ganz am Ende). Erledigt, Zukünftig und Abgebrochen starten
   zugeklappt.
-> **Überfällig und der Tagesrückblick.** In **Überfällig** landet eine Aufgabe
-> allein über ihren **geplanten Tag** — die Frist bringt sie nicht dorthin. Der
-> Rückblick zu Tagesbeginn fragt beides getrennt ab: zuerst verpasste
+> **Überfällig und die Tageswechsel-Übersicht.** In **Überfällig** landet eine Aufgabe
+> allein über ihren **geplanten Tag** — die Frist bringt sie nicht dorthin. Die
+> Tageswechsel-Übersicht fragt beides getrennt ab: zuerst verpasste
 > **Fristen**, dann **verrutschte** Planungen. Eine Aufgabe erscheint in genau
 > einem der beiden Abschnitte, nie in beiden. Sind beide Daten am selben Tag
 > verstrichen, fragt der **Fristen**-Abschnitt — und *Frist auf heute* zieht
@@ -263,13 +263,15 @@ Hat eine Aufgabe eigene **Unteraufgaben**, behandelt Aperio die Elternaufgabe al
   als Fälligkeitsmarker an ihrem Deadline-Tag in der Planung. Sie wird auch nicht
   automatisch auf heute gepinnt. Nur einen geplanten Tag, den du der
   Elternaufgabe selbst gegeben hast, trägt der Tagesstart weiter wie bei jeder
-  anderen Aufgabe, sobald er vorbei ist.
+  anderen Aufgabe, sobald er vorbei ist. Hat ihre Liste **Status von Eltern- und
+  Unteraufgaben koppeln** an, wandern ihre offenen Unteraufgaben, die dir oder
+  niemandem gehören, dabei mit, auch solche mit eigenem Tag.
 - **Plane die Unteraufgaben, nicht die Elternaufgabe.** Gib jeder Unteraufgabe
   ihren eigenen Tag. Eine datierte Unteraufgabe erscheint jetzt als **eigener
   Eintrag** in der Wochen-/Monats-/Tagesplanung, gekennzeichnet mit einem
   vorangestellten **„↳"** und ihrer Elternaufgabe („Unteraufgabe von …"); eine
   Unteraufgabe mit eigener Deadline taucht zusätzlich oben im **Deadline**-Teil
-  des Backlogs auf. So fragt dich das tägliche Review nur noch nach der **an
+  des Backlogs auf. So fragt dich die Tageswechsel-Übersicht nur noch nach der **an
   diesem Tag fälligen Unteraufgabe**, nicht nach dem ganzen Projekt.
 - **Projekt abschließen.** Sobald **alle** Unteraufgaben erledigt (oder
   abgebrochen) sind, taucht die Elternaufgabe wieder in der

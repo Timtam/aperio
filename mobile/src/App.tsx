@@ -594,9 +594,14 @@ export default function App() {
  *  TaskStoreProvider) and renders the review modal when the gate opens it. The
  *  modal overlays whatever tab is focused — it's app-global, not per-stack. */
 function DayStartChecks() {
-  const { reviewOpen, closeReview, reviewRequested } = useDayStartChecks();
+  const { reviewOpen, closeReview, reviewRequested, reviewLead } = useDayStartChecks();
   return (
-    <DayStartReviewModal visible={reviewOpen} onClose={closeReview} requested={reviewRequested} />
+    <DayStartReviewModal
+      visible={reviewOpen}
+      onClose={closeReview}
+      requested={reviewRequested}
+      lead={reviewLead}
+    />
   );
 }
 
