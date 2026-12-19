@@ -1344,6 +1344,14 @@ Vorschläge sind nicht aufgenommen.
       Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
       Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
       2 der schreibgeschützten Kalender (2026-11-30).
+- [ ] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
+      Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
+      das Handy zeigt das Fenster, das von dort synchronisiert kommt, hat aber
+      keinen eigenen Schalter. Die Schreib-Hälfte steht schon bereit
+      (`writeDayWindow` in mobile/src/state/taskBehaviour.ts, samt
+      `validateDayWindow`); es fehlt die Auswahl in den Kalender-Einstellungen
+      des Handys, zwei Halbstunden-Auswahlen wie am Desktop. Gefunden bei der
+      Keep-Liste der Aufräumrunde (2026-12-19).
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 
@@ -1404,10 +1412,6 @@ Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
 gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
 (siehe Erledigt).
 
-- [ ] **Behaltene Funde festhalten.** Nach Paket D die Suche laufen lassen
-      und, was sie dann noch meldet und bewusst bleibt, als
-      `scripts/scout-unused.keep.json` einchecken; die nächste Runde sieht
-      dann nur Neues.
 - [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
       Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
       scripts/scout-unused.keep.json`, die neuen Kandidaten mit einem kleinen
@@ -6469,6 +6473,22 @@ Entschieden (Toni, 2026-11-01):
   Standard-Seite für das erste Anlegen. C-Header, Plugin-Doku, DESIGN (samt
   dem Plan für Schreib-Vorgänge, der jetzt Revision 6 braucht) und die 14
   `plugin.json` sagen 5.
+- [x] **Behaltene Funde festhalten.**
+  ↳ Erledigt 2026-12-19 (chore/cleanup-scout-keep, auf D gestapelt). Nach
+  Paket D meldete die Suche 85 Kandidaten; ein Prüf-Workflow
+  (wf_c1f39fd5-ad5, vier Prüfer und Gegenprüfer für jeden „tot“) nannte 74
+  davon bewusst behalten oder nur scheinbar ungenutzt: Schlüssel, die der
+  Code zusammensetzt, Pakete, die als Werkzeug, Typen oder ESLint-Regeln
+  laufen, die Getter des rrule-Forks, Test-Rücksetzer, die nur das Modul
+  selbst anbieten kann. Sie stehen in `scripts/scout-unused.keep.json`. Weg
+  sind die elf, die wirklich niemand brauchte: im Cache des Kerns
+  `event_window`, `upsert_event`, `remove_event`, `upsert_task_list`,
+  `remove_task_list`, `set_sync_state` und `prune_events_outside` (die Tests
+  füllen den Cache jetzt über eigene Helfer oder die echten Schreibwege),
+  die drei einzelnen Webex-Scope-Konstanten (`SCOPES` nennt sie) und `sharp`
+  in der Webseite, das Astro selbst als optionale Abhängigkeit mitbringt.
+  `writeDayWindow` am Handy bleibt: Es ist die Schreib-Hälfte des fehlenden
+  Handy-Schalters fürs Tagesfenster (B14).
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature
