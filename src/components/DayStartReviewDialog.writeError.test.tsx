@@ -68,10 +68,15 @@ const LISTS = new Map([
   ['L3', { id: 'L3', name: 'Garten', account_id: 'a', task_capabilities: {} }],
 ]);
 vi.mock('../state/useTasks', () => ({
-  useTasks: () => ({ tasks: TASKS.rows, taskListById: LISTS, loading: false }),
+  useTasks: () => ({
+    tasks: TASKS.rows,
+    taskListById: LISTS,
+    loading: false,
+    fetchedVersion: 0,
+  }),
 }));
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ invalidateData, openTaskDialog: () => {} }),
+  useDialogState: () => ({ invalidateData, openTaskDialog: () => {}, dataVersion: 0 }),
 }));
 const CASCADE = {
   effectiveForList: () => ({ cascade: false, autoDate: false }),

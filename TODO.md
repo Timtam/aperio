@@ -2280,7 +2280,8 @@ Vorteil.
       Tag der Übersicht vermerken beide erst nach dem Anheften, und beide
       heften nur in den angezeigten Listen an. Anheften, Erinnerungen und
       Übertrag kommen in einer Ansage; öffnet der Durchgang die Übersicht,
-      sagt sie diese mit ihrer eigenen ersten. Die Hinweise mit Rückgängig
+      sagt sie diese mit ihrer eigenen ersten, einmal, sobald sie frisch
+      gelesen hat (am Handy auch erst, wenn das Fenster steht). Die Hinweise mit Rückgängig
       kommen am Desktop erst nach dem letzten Übertrag. Das Rückgängig des
       Desktops liest unter der Kennung, die das Schreiben ergab (Exchange
       vergibt bei jedem Speichern eine neue), lässt einen Tag stehen, den du
@@ -2288,7 +2289,7 @@ Vorteil.
       Handy sagt ein Tipp auf die Mitteilung, dass die Übersicht wartet,
       solange eine Aufgabe offen ist; unter der App-Sperre sagt und öffnet
       der Durchgang nichts, bis entsperrt ist. Die Kaskaden beim Abhaken
-      einer Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 5
+      einer Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 6
       von #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen

@@ -40,6 +40,11 @@ function frameKey(frame: object): number {
   return key;
 }
 
+/** The day-start review frames whose pass sentence (`lead`) was said. Only
+ *  the top frame renders: a dialog opened over the review unmounts it, and
+ *  its return must not say the morning's sentence again. */
+const leadsSaid = new WeakSet<object>();
+
 /**
  * Single host component that renders whichever dialog is currently
  * active. Sits at the app root so dialogs survive view switches and
@@ -231,7 +236,14 @@ export function DialogHost() {
         />
       );
     case 'dayStartReview':
-      return <DayStartReviewDialog isOpen onClose={close} lead={mode.lead} />;
+      return (
+        <DayStartReviewDialog
+          isOpen
+          onClose={close}
+          lead={leadsSaid.has(mode) ? undefined : mode.lead}
+          onLeadSaid={() => leadsSaid.add(mode)}
+        />
+      );
     case 'contact':
       return (
         <ContactDialog
