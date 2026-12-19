@@ -488,17 +488,6 @@ export function WeekView() {
     [tasks],
   );
 
-  // One dispatcher for every task context-menu site: a real task gets the full
-  // menu, a projection gets the two things it can honour — edit the series,
-  // and jump this view to the day the current (real) row sits on.
-  const openAnyTaskMenu = useCallback(
-    (task: Task, position?: { x: number; y: number }, onAfter?: () => void) =>
-      isRecurringProjection(task)
-        ? openTaskProjectionMenu(seriesTaskOf(task), setAnchor, position, onAfter)
-        : openTaskMenu(task, position, onAfter),
-    [openTaskMenu, openTaskProjectionMenu, seriesTaskOf, setAnchor],
-  );
-
   // Pre-merge each day's events + timed tasks into a single time-sorted
   // list, then split that list back into timed and untimed buckets.
   // The exact same `timed` array drives:
@@ -759,6 +748,7 @@ export function WeekView() {
     eventIndex,
     clear: clearEventIndex,
     handleTab,
+    selectOnDay,
   } = useEventTabNavigation<DayItem>({
     buckets,
     dayIndex: focusIndex,
@@ -767,6 +757,31 @@ export function WeekView() {
     // ↑/↓ step a week and keep the index: the day key resets the item.
     dayKey: keyOf(days[focusIndex] ?? days[0]),
   });
+
+  // One dispatcher for every task context-menu site: a real task gets the full
+  // menu, a projection gets the two things it can honour — edit the series,
+  // and jump this view to the day the current (real) row sits on, with that
+  // row selected, so Delete, Enter and Space act on it at once. Below the
+  // navigation hook, whose `selectOnDay` it needs.
+  const openAnyTaskMenu = useCallback(
+    (task: Task, position?: { x: number; y: number }, onAfter?: () => void) => {
+      if (!isRecurringProjection(task)) return openTaskMenu(task, position, onAfter);
+      const seriesTask = seriesTaskOf(task);
+      return openTaskProjectionMenu(
+        seriesTask,
+        (day) => {
+          selectOnDay(
+            keyOf(day),
+            (item) => item.kind === 'task' && item.task.id === seriesTask.id,
+          );
+          setAnchor(day);
+        },
+        position,
+        onAfter,
+      );
+    },
+    [openTaskMenu, openTaskProjectionMenu, seriesTaskOf, selectOnDay, setAnchor],
+  );
 
   // The currently focused event (if any) drives the lane bar's
   // focused-state styling: when a per-day chip of a multi-day event

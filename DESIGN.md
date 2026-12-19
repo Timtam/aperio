@@ -1516,7 +1516,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `reply-only-invitation:`, `server-refused:`, `identity-unknown:`,
     `occurrence-not-writable:`, `unsafe-to-write:`, `access-not-granted:`,
     `day-zone-unreadable:`, `copy-unreadable:`, `exceptions-would-be-lost:`,
-    `deletions-not-kept:`, `provider-busy:`), und beide Oberflächen sagen daraus einen Satz in
+    `deletions-not-kept:`, `provider-busy:`, `uid-taken:`,
+    `series-zone-not-storable:`, `section-full:`), und beide Oberflächen sagen daraus einen Satz in
     der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
     Schreiben über `writeErrorMessage`). `access-not-granted` kommt vom
     Gerätekonto ohne vollen Zugriff (`cal_core::Error::AccessNotGranted`) und
@@ -1793,7 +1794,7 @@ Ein Abschnitt ist sein Leben lang lokal **oder** extern (das Konto seiner Liste 
 
 - **Lokal:** direkt (`section_id`-Spalte).
 - **Todoist:** über die Sync-API (`item_move` — REST v2 ignoriert Abschnittswechsel im Update; nur bei tatsächlicher Änderung gefeuert, sonst keine Umsortierung).
-- **Vikunja (≥0.24):** Buckets hängen an einer per-Projekt-Kanban-*View*, nicht mehr am Task. **Lesen:** `?expand=buckets` liefert die per-View-Bucket-Mitgliedschaft, die wir auf die Kanban-View des Projekts matchen (`bucket_id` am Task ist seit 0.24 leer). **Schreiben:** der dedizierte Endpunkt `POST /projects/{p}/views/{v}/buckets/{bucket}/tasks`; vorher wird der aktuelle Bucket gelesen und **nur bei echter Änderung** verschoben (kein Reordering bei unbeteiligten Edits; kann der aktuelle Bucket nicht gelesen werden, wird gar nicht verschoben). „Kein Abschnitt" → `default_bucket_id` der View (sonst linkester Bucket), da Vikunja-Kanban keinen bucket-losen Zustand kennt. Alles best-effort: ältere Server ohne View-Endpunkte überspringen den Move, ohne den Edit zu verlieren.
+- **Vikunja (≥0.24):** Buckets hängen an einer per-Projekt-Kanban-*View*, nicht mehr am Task. **Lesen:** `?expand=buckets` liefert die per-View-Bucket-Mitgliedschaft, die wir auf die Kanban-View des Projekts matchen (`bucket_id` am Task ist seit 0.24 leer). **Schreiben:** der dedizierte Endpunkt `POST /projects/{p}/views/{v}/buckets/{bucket}/tasks`; vorher wird der aktuelle Bucket gelesen und **nur bei echter Änderung** verschoben (kein Reordering bei unbeteiligten Edits; kann der aktuelle Bucket nicht gelesen werden, wird gar nicht verschoben). „Kein Abschnitt" → `default_bucket_id` der View (sonst linkester Bucket), da Vikunja-Kanban keinen bucket-losen Zustand kennt. Still übersprungen wird der Move nur, wo der Kern den Bucket nicht bestimmen kann: ältere Server ohne View-Endpunkte oder ein unlesbarer aktueller Bucket. Scheitert der Move selbst, steht der Edit beim Bearbeiten zum Teil, mit Grund (siehe „Jeder spätere Fehler zählt als „zum Teil gespeichert““); eine volle Spalte (Vikunja-Code 10004) heißt `section-full`. Nur ein gewöhnliches Anlegen legt einen gescheiterten Move weiter bloß ins Protokoll.
 
 ### 8.3 Anwendung & Barrierefreiheit
 
@@ -2236,7 +2237,50 @@ Unteraufgabe, deren eigene Unteraufgaben schon alle mitkamen: Welches
 Original noch etwas hält, weiß die Oberfläche nicht, und ein überzähliges
 Original ist harmloser als gelöschte Unteraufgaben.
 
+Bricht das Verschieben bei den Unteraufgaben ab, weil der Anbieter ausgelastet
+ist (`partly-saved: subtasks` ohne Ursache), sagt ein eigener Satz das einmal
+(`moveStoppedSentence`, Toni 2026-12-17: „Anleitung im Satz“): welche
+Unteraufgaben fehlen (der Fehler trägt ihre Titel, `withMovedRows(…,
+missing)`, die Editoren zählen sie in `subtasksLeft` mit), welche Originale
+„deshalb“ blieben (weiter nie „Lösche es dort selbst“), dass die fehlenden
+noch unter dem Original der Aufgabe stehen, wenn es blieb, und was zu tun ist:
+die Aufgabe in der Zielliste öffnen, die fehlenden unter „Unteraufgaben“ neu
+anlegen und erst danach das Original mit allem darunter löschen. Blieb das
+Original der Aufgabe nicht, heißt es „Steht sie danach noch in der alten
+Liste, lösche sie dort“: Ob ein Anbieter Unteraufgaben mit ihrer Mutter
+löscht, ist nicht bei allen gemessen. Kein anderer Weg bringt sie unter die
+Kopie: Eine Unteraufgabe allein zu verschieben nimmt die Kennung ihrer alten
+Mutter mit (`moved_task`), und keine Oberfläche hängt eine Aufgabe unter eine
+andere. Vorher stand die Auslastung zweimal da, einmal im Satz zum Original und
+einmal in „nur zum Teil gespeichert … versuche den Rest später noch einmal“,
+ohne einen Weg dorthin (Prüfrunde 2 von #308). Jede andere Ursache bleibt beim
+bisherigen Satz mit „Grund: …“.
+
 Ohne Rückfrage festgelegt:
+
+- Beim Abbruch an den Unteraufgaben nennt der Satz die fehlenden mit Titel,
+  wie schon die Entwürfe, die nicht angelegt wurden (`draftsFailed`), und die
+  Zielliste mit Namen statt „Zielliste“, denn Original und Kopie heißen
+  gleich. Die Auslastung steht im ersten Satz; die folgenden verweisen mit
+  „deshalb“ darauf, und eine Kopie ohne einen Teil sagt sie nicht noch
+  einmal. Keine Rückfrage: Es ist ein Ergebnis, und der Hinweis lässt sich
+  nur schließen.
+- Die Anleitung gilt nur, wenn jede fehlende Unteraufgabe noch unter der
+  Aufgabe oder unter einer ebenfalls fehlenden steht (`stoppedFamily`,
+  Prüfrunde 1 von #311). Die Editoren verschieben Kinder vor Enkeln: Bricht
+  es bei einem späteren Kind ab, ist ein Enkel unter einem schon
+  verschobenen Kind übrig, dessen Original vielleicht schon fort ist. Dann
+  bleibt es beim bisherigen Satz „nur zum Teil gespeichert“, statt den Enkel
+  falsch unter die Aufgabe zu schicken.
+- Sollten die Unteraufgaben einen neuen Status übernehmen (die Aufgabe wurde
+  erledigt oder abgesagt, die Kopplung ist an, Prüfrunde 2), sagt der Satz,
+  dass sie ihn deshalb nicht übernommen haben: Der Abgleich der Familie
+  läuft erst nach den Unteraufgaben, und der alte Satz „versuche den Rest
+  später“ deckte das ab. Er steht gleich nach dem Satz zur Auslastung, auf
+  die sein „deshalb“ zeigt (Prüfrunde 3). Eine Aufgabe über der
+  verschobenen gibt es nie, denn nur eine Aufgabe ohne Mutter zieht mit
+  ihrer Familie um. Eine Kopie ohne einen Teil heißt „die Kopie
+  außerdem“ nur, wenn ihr eigenes Original blieb, sonst steht ihr Titel da.
 
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
   allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
@@ -2324,6 +2368,18 @@ Ohne Rückfrage festgelegt:
   dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
   ausgelasteter erster Fehler neben einem, der angekommen sein kann, heißt
   wie seit 277 „zum Teil gespeichert … später“, nie „nichts geändert“.
+  Wurde dabei ein Schreiben sicher abgelehnt (nicht wegen Auslastung) und
+  kann ein anderes angekommen sein, nennt der Satz beides
+  (`refusedBesideMayStand`, Folgeaufgabe aus Prüfrunde 2 von #309,
+  2026-12-17): den Grund der Ablehnung und dass offen ist, ob das andere
+  ankam, nie „nichts geändert“. Beim Abhaken zählt nur die Ablehnung der
+  Aufgabe selbst (die Kaskade schreibt sie zuerst); ist ihre eigene Antwort
+  die verlorene, bleibt es bei Prüfrunde 1. Beim Tagesstart (`batch`,
+  `undo`), wo keine Aufgabe vorn steht, zählt jede Ablehnung. Wickelt ein
+  Speichern, dessen erster Teil ankam, das Ergebnis ein (`afterLanded`), ist
+  die Ablehnung der Grund. Am iPhone geht der Code verloren: Eine Ablehnung
+  ohne Wort im Text (etwa ein nacktes „forbidden“) liest sich dort als
+  „kann angekommen sein“, und der Satz nennt sie nicht mit.
 - Der Schritt ist das erste Wort (`partly_saved_step`); daran liest
   `status_landed` (Rust) bzw. `writeStatusLanded` (TS), ob der Status mit
   den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund
@@ -2395,11 +2451,32 @@ Ohne Rückfrage festgelegt:
   Unteraufgabe, sagt er zuerst den Satz zum Verschieben (`makeDrafts`
   bekommt ihn mit); am Handy auch, wenn nach dem Speichern ein späterer
   Schritt scheitert.
-- Nicht geändert: Vikunjas Abschnitt und übergeordnete Aufgabe beim
-  Bearbeiten bleiben nach bestem Können und scheitern bei anderer Ursache
-  als Auslastung stumm (nur protokolliert, die Zeile zeigt den echten
-  Stand). Das ist kein Fehler, der zurückkommt, sondern keiner; offen in
-  TODO B14.
+- Vikunjas Abschnitt und übergeordnete Aufgabe beim Bearbeiten
+  (2026-12-17, TODO B14): Scheitert der Umzug in den Abschnitt, aus welchem
+  Grund auch immer, steht das Speichern zum Teil (`after_landed(section)`),
+  wie bei den Personen; vorher sagte der Editor „gespeichert“, und die
+  Aufgabe blieb im alten Abschnitt. Die übergeordnete Aufgabe ebenso, aber
+  nur, wenn danach eine andere gilt als die gewünschte
+  (`after_landed(parent)`); eine alte zweite Eltern-Beziehung hinter der
+  gewünschten, die sich nicht lösen lässt, bleibt im Protokoll, denn die
+  Zeile zeigt das Richtige. Still bleiben Lesungen, die nichts entscheiden
+  können: keine Kanban-Ansicht, ein unlesbarer aktueller Eimer, unlesbare
+  Eltern. Nach einem gescheiterten Abschnitt läuft der Eltern-Schritt nicht
+  mehr („was nach dem Schritt kam, fehlt auch“).
+- Eine volle Spalte ist eine eigene Ablehnung: `section-full`
+  (`WriteRefusal::SectionFull`), am Vikunja-Code 10004
+  (`ErrCodeBucketLimitExceeded`, HTTP 412) erkannt, nicht am Status, und als
+  `forbidden` getragen. Vorher hieß sie „der Stand auf dem Server hat sich
+  inzwischen geändert“. Beim Bearbeiten: „… Sie brach bei der Zuordnung zum
+  Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine
+  weitere Aufgabe zu.“; beim ersten Schreiben (Anlegen in einen vollen
+  Standard-Eimer) „… Es wurde nichts geändert.“ Ohne Rückfrage festgelegt:
+  eine Marke im Kern statt eines Vikunja-Worts (keine Adapter-Details im
+  Kern), und der allgemeine Satz statt eines eigenen für das Ziehen auf einen
+  vollen Abschnitt, wie seit #309 bei Auslastung. Ein gewöhnliches Anlegen
+  (Schnell-Hinzufügen, Kopieren, Unteraufgabe) bleibt beim Abschnitt und den
+  Eltern nach bestem Können; jeder andere 412/422 heißt weiter Konflikt
+  (beides offen in TODO B14).
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 
@@ -3432,6 +3509,38 @@ Ohne Rückfrage festgelegt:
   ersten Knopf zu landen.
 - Das Handy übergibt den Tag aus dem Kalender schon (`useNewTaskOnDay`);
   nur der Desktop zieht nach.
+
+**„Zur aktuellen Aufgabe“ wählt die Aufgabe aus (Toni, 2026-12-17).**
+Der Sprung von der Vorschau einer wiederkehrenden Aufgabe landet jetzt in
+jeder Ansicht auf der echten Aufgabe, nicht nur auf ihrem Tag. Vorher stand
+nur die Tagesansicht auf ihr; in Wochen- und Monatsansicht musste man mit
+`Tab` suchen, bevor `Entf` oder das Kontextmenü auf ihr wirkten. Am Desktop
+wartet die Auswahl auf die Zeile (`selectOnDay`: Tag und Treffer, bis die
+Zeile geladen ist), am Telefon wandert der Fokus des Screenreaders auf die
+Zeile und sie rollt ins Bild (`jumpFocus.ts`).
+
+Ohne Rückfrage festgelegt:
+
+- Die Woche wird nur genannt, wenn der Sprung in einer anderen Woche landet
+  und die Ansicht Kalenderwochen zeigt („Zeigt jetzt <Tag>,
+  Kalenderwoche 52“); sonst nur der Tag, wie bisher.
+- Am Telefon sagt beim Sprung in einen anderen Zeitraum einmal nichts, wer
+  sonst den Zeitraum ansagt (`skipNextPeriodAnnounce`): unter VoiceOver der
+  Pager, sonst der Bildschirm selbst (Prüfrunde 1 von #311). Die Ansage käme
+  unterbrechend und schnitte das Vorlesen der Zeile ab, und der Satz zum
+  Sprung nennt den Tag schon. Der Satz kommt nach dem Vorlesen der Zeile.
+- Der Fokus geht erst auf die Zeile, wenn die Termine des neuen Zeitraums da
+  sind (`jumpStep`, Prüfrunde 1): Die Aufgabenzeile steht schon vorher, doch
+  die Termine darüber kämen erst danach und schöben sie aus dem Bild.
+- Die Auswahl hält in allen drei Ansichten, bis du dich bewegst, der Tag
+  wechselt oder die gefundene Aufgabe den Tag verlässt: Ein Tag aus dem
+  Zwischenspeicher gilt sofort als geladen, und das Nachladen dahinter kann
+  noch einen Termin über der Aufgabe einfügen. Am Telefon endet der Sprung,
+  wenn du vom Tag wegblätterst, bevor er landete, und nach zehn Sekunden
+  läuft er ein letztes Mal (Prüfrunde 2).
+- Kommt die Zeile nicht (die Aufgabe ist inzwischen woanders, der Tag ist
+  geladen), sagt der Sprung nur den Tag; nach zehn Sekunden gibt er auf
+  (`JUMP_GIVE_UP_MS`). Blättert man vorher weg, verfällt er still.
 
 #### Plattform-Anpassungen
 

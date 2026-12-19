@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 
+import { refusedBesideMayStand } from '@aperio/shared';
+
 /**
  * The review a silent carry-over batch opens once it is done: not on top of a
  * dialog that opened while the batch ran — a write's wait, a sync prompt —,
@@ -171,5 +173,34 @@ describe('the undo of a silent carry-over', () => {
       message: 'partly-saved: undo',
     });
     expect(dialog.invalidateData).toHaveBeenCalled();
+  });
+
+  it('names a refused undo beside one whose answer was lost (TODO B14)', async () => {
+    planned.todayTargets = [
+      { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
+    ];
+    // The carry lands; the undo of t1 is turned down, the undo of t2's
+    // answer is lost: t2 may be back, so never "nothing was changed".
+    invokeMock.fn = (_cmd, args) => {
+      const task = (args as { task: { id: string; scheduled_date: string } }).task;
+      if (task.scheduled_date !== '2026-10-17') return Promise.resolve({});
+      return Promise.reject(
+        task.id === 't1'
+          ? { code: 'forbidden', message: 'no access' }
+          : { code: 'network', message: 'connection reset' },
+      );
+    };
+    render(<DayStartReviewChecker />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const undo = toast.last?.undo;
+    expect(undo).toBeTruthy();
+    const failure = await Promise.resolve(undo!.action()).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(refusedBesideMayStand(failure)?.step).toBe('undo');
   });
 });

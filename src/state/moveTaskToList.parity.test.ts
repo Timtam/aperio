@@ -69,8 +69,10 @@ describe('moveTaskToList: a subtask turned away after its parent moved (277)', (
     await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual({
       code: 'network',
       message: 'partly-saved: subtasks',
-      // The parent's row goes along, for the surface to say (B14).
+      // The parent's row goes along, for the surface to say (B14), and the
+      // subtask still in the old list, for the sentence to name.
       moved: [expect.objectContaining({ id: 'p-new' })],
+      missing: ['c'],
     });
   });
 
@@ -79,8 +81,10 @@ describe('moveTaskToList: a subtask turned away after its parent moved (277)', (
     await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual({
       code: 'network',
       message: 'partly-saved: subtasks not_found: gone',
-      // The parent's row goes along, for the surface to say (B14).
+      // The parent's row goes along, for the surface to say (B14), and the
+      // subtask still in the old list, for the sentence to name.
       moved: [expect.objectContaining({ id: 'p-new' })],
+      missing: ['c'],
     });
   });
 

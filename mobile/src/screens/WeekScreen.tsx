@@ -14,6 +14,7 @@ import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
 import { CalendarDayList } from '../components/CalendarDayList';
 import { CalendarPager } from '../components/CalendarPager';
+import { takePeriodAnnounceSkip } from '../components/periodAnnounce';
 import { useCalendarPagerOwnsHeading } from '../components/useCalendarPagerOwnsHeading';
 import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { JumpToDateButton } from '../components/JumpToDateButton';
@@ -161,7 +162,8 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
     lastAnchor.current = anchor.getTime();
     lastWeekStart.current = weekStart;
     if (pagerOwnsHeading) return;
-    if (anchorChanged && weekChanged) announce(weekSpoken);
+    // A jump to the current task says the week itself (periodAnnounce).
+    if (anchorChanged && weekChanged && !takePeriodAnnounceSkip()) announce(weekSpoken);
   }, [anchor, days, weekSpoken, announce, pagerOwnsHeading]);
 
   const goToday = useCallback(() => setAnchor(localMidnight(new Date())), []);
@@ -250,6 +252,7 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
           // "Go to the current task" on a recurring-task projection: move the
           // week window to the day the real row lives on.
           onJumpToDay={(day) => setAnchor(localMidnight(day))}
+          jumpWeekStart={weekNumbers ? weekStart : undefined}
         />
       </CalendarPager>
     </MagicTapView>

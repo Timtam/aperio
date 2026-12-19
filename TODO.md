@@ -190,11 +190,11 @@ zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
   ohne die App nicht mitlaufen lässt; erst entscheiden, ob es das wert ist.
 
 ### A6 · Offline-Queue für externe APIs (§18.2)
-- [ ] SQLite-Queue, die Mutationen an externe Kalender/Aufgaben (create/update/delete event+task) offline puffert
-- [~] Retry bei Reconnect inkl. ETag-Prüfung  
-  ↳ Die ETag-Hälfte existiert überall (bedingte Writes, 412-Erkennung). Es fehlt nur der Puffer aus Punkt 1 — ohne Queue gibt es nichts zum Nachspielen.
-- Hinweis: Der **lokale** Sync-Log existiert; gemeint ist die Pufferung von Schreibzugriffen auf **externe** Provider.
-- Einstieg: neue Migration + die Mutationspfade in `src-tauri/src/commands/`.
+- Aufgegangen in „Wartende Änderungen: takten, anhalten, weitermachen“
+  (2026-12-17, beim Bogen „Vorgänge mit Schritten“,
+  `DESIGN-write-operations.md` §9). Der alte Stand hier war veraltet: Der
+  Einstieg ist nicht nur der Desktop, und bedingte Schreibvorgänge schicken
+  heute nur CalDAV, CardDAV und Google People.
 
 ### A10 · Adapter in eigene Repositories herauslösen (§20) `[~]`
 
@@ -290,6 +290,23 @@ Siehe DESIGN §4.2.
       PRs (Bogen O1-O13), Grenzen und 28 Korrekturen aus der Kritik in
       `DESIGN-write-operations.md`. Toni 2026-10-23: als eigener Bogen nach
       PR 7, 9 und 10. Zu Beginn die 15 offenen Fragen aus §8 stellen.
+    - [ ] 🚩 **Wartende Änderungen: takten, anhalten, weitermachen** (Toni,
+      2026-12-17): Viele Vorgänge brechen ab, wenn der Anbieter mittendrin
+      nicht mehr antwortet. Eine haltbare Liste soll Aufrufe je Konto
+      verzögern und staffeln, an der Fehlerstelle anhalten und später von
+      selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
+      Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
+      10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
+      melden können (`WriteError`, bis ABI 5 in der Marke `provider-busy:`).
+      Die Liste ist auf Desktop und Handy sichtbar („Wartende Änderungen“,
+      Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
+      Geräteabgleich gilt: Das Journal bleibt auf dem Gerät, kein Vorgang
+      läuft auf zwei Geräten, kein später Schritt überschreibt still eine
+      Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
+      Schritten“ (Eintrag darüber) und ist kein eigener Bau. Entwurf, Stufen
+      0-10, betroffene TODO-Punkte und die Fragen E1-E15:
+      `DESIGN-write-operations.md` §9 (Kartierung `wf_b492ad03-37b`). Zu
+      Beginn die Fragen aus §8 und §9.6 stellen. Ersetzt A6.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -845,30 +862,70 @@ Vorschläge sind nicht aufgenommen.
       steht die Aufgabe dann an erster Stelle ihrer Geschwister, der
       Kommentar in `update_task` sagt „ans Ende“. Gefunden beim Umbau der
       mehrstufigen Speicherungen in PR 7 (2026-10-19), älter.
-- [ ] **Verschieben, das an einer Unteraufgabe wegen Auslastung abbricht,
-      sagt die Auslastung zweimal.** Hielt der Anbieter auch das Original
-      fest, sagt der Satz „weil der Anbieter gerade ausgelastet ist“ zweimal,
-      und „Verschiebe es nicht noch einmal“ steht neben „versuche den Rest
-      später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
-      einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
-      sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
-- [ ] **Abhaken: abgelehnte Aufgabe neben verlorener Antwort verliert den
-      Ablehnungsgrund.** Lehnt der Anbieter das Abhaken einer Aufgabe ab
-      (etwa fehlende Rechte) und geht bei einer mitgeschriebenen Aufgabe der
-      Familie die Antwort verloren, sagt `failureOfWrites` den verlorenen
-      Fehler („die Verbindung zum Anbieter ist gescheitert“), nicht die
-      Ablehnung: „nichts geändert“ darf es nicht heißen, weil die andere
-      Aufgabe angekommen sein kann. Ein Satz, der beides nennt, fehlt.
-      Gefunden in Prüfrunde 2 von #309.
-- [ ] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
-      Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
-      ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
-      das aus anderem Grund als Auslastung (eine volle Spalte, 412, oder ein
-      Fehler des Servers), wird es nur protokolliert, und die Zeile zeigt den
-      alten Stand ohne ein Wort. Zu entscheiden: ob auch das „nur zum Teil
-      gespeichert, ohne den Abschnitt“ sagt. Dabei: Eine volle Spalte (412)
-      liest sich heute als Konflikt („der Stand auf dem Server hat sich
-      inzwischen geändert“). Aus Prüfrunde 2 von #308 (2026-12-16).
+- [ ] **Abgelehnte Aufgabe neben einer, die zum Teil steht.** Lehnt der
+      Anbieter das Abhaken der Aufgabe selbst ab (oder beim Tagesstart eine
+      der Aufgaben) und steht daneben eine andere nur zum Teil (ein früherer
+      Teil ihres Speicherns kam an), sagt der Satz „nur zum Teil gespeichert“
+      unter `cascade`, `batch` oder `undo` und nennt die Ablehnung nicht; war
+      die andere ausgelastet, kommt „versuche den Rest später“ dazu, was der
+      abgelehnten nicht hilft. Ehrlich ist es, weil sicher etwas steht; ein
+      Satz, der beides nennt, fehlt. Aus der Kartierung der Folgeaufgaben von
+      #307 bis #310 (2026-12-17).
+- [ ] **Rat nach abgebrochenem Verschieben in eine Liste ohne
+      Unteraufgaben.** Bricht das Verschieben in eine Liste ab, die keine
+      Unteraufgaben kennt (Exchange, `task_capabilities.subtasks: false`),
+      rät der Satz, die fehlenden „unter „Unteraufgaben““ neu anzulegen — den
+      Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
+      mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
+      `moveStoppedSentence` (2026-12-17).
+- [ ] **Enkel beim Verschieben.** Die Editoren verschieben die ganze
+      Familie, `moveTaskToList` (Ziehen, „Verschieben“) nur die direkten
+      Kinder: Enkel bleiben dort stumm zurück. Die Editoren ziehen Kinder vor
+      Enkeln um und löschen das Original eines Kindes, bevor dessen Enkel
+      umgezogen sind; bricht es dazwischen ab, sagt der Satz seit #311 nur
+      „zum Teil gespeichert“ (`stoppedFamily`), und ob der Enkel mit dem
+      Original seiner Mutter ging, ist offen. Stehen fehlende Enkel unter
+      einem ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt
+      unter „Unteraufgaben“ der Aufgabe neu anzulegen. Aus dem Bau von
+      `moveStoppedSentence` (2026-12-17) und Prüfrunde 1 von #311.
+- [ ] **Löscht ein Anbieter Unteraufgaben mit ihrer Mutter?** Ging das
+      Original der Aufgabe, aber nicht alle Unteraufgaben, sagt der Satz nur
+      „Steht sie danach noch in der alten Liste, lösche sie dort“, weil es
+      nicht gemessen ist: Todoist löscht sie laut Doku mit, Google, Vikunja
+      und CalDAV sind ungeprüft. Messen und den Satz danach genauer fassen.
+      Aus dem Bau von `moveStoppedSentence` (2026-12-17).
+- [ ] **Status-Mitziehen im Editor sagt die Auslastung zweimal.** Scheitert
+      nach einem Listenwechsel mit behaltenem Original das Mitziehen des
+      Status an der Auslastung (`partly-saved: cascade`), steht „Verschiebe
+      es nicht noch einmal“ neben „versuche den Rest später noch einmal“ —
+      derselbe Doppelsatz, den `moveStoppedSentence` für die Unteraufgaben
+      behebt. Aus dem Bau (2026-12-17).
+- [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
+      Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
+      Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
+      an jeder Zeile. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
+      an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
+      (2026-12-17).
+- [ ] **Vikunja: gewöhnliches Anlegen meldet Abschnitt und Eltern nicht.**
+      Schnell-Hinzufügen, Anlegen im Editor, eine neue Unteraufgabe, die
+      Kopie bei „Kopieren“ und die nächste Runde einer Wiederholung legen den
+      Eimer-Umzug und die Eltern-Beziehung weiter nach bestem Können an: ein
+      Fehler außer Auslastung kommt nur ins Protokoll. Beim Kopieren legt die
+      Oberfläche die Eltern zuerst an und bräche sonst vor den Unteraufgaben
+      ab; das braucht ein „Kopieren abschließen“ wie `keep_what_landed` beim
+      Verschieben. Aus dem Bau der Vikunja-Folgeaufgabe (2026-12-17).
+- [ ] **Vikunja: andere 412/422 heißen weiter Konflikt.** Außer der vollen
+      Spalte (Code 10004, jetzt `section-full`) liest sich jede
+      Prüfungs-Ablehnung von Vikunja als „der Stand auf dem Server hat sich
+      inzwischen geändert“, obwohl Vikunja keine ETags schickt. Die Codes
+      messen und in Worten sagen, etwa als „der Anbieter hat einen Wert
+      nicht angenommen“. Aus dem Bau (2026-12-17).
+- [ ] **Abschnitts-Auswahl zeigt volle Spalten nicht an.** Vikunja liest die
+      Höchstzahl eines Eimers (`limit`) schon, `cal_core::Section` trägt sie
+      aber nicht. Eine volle Spalte könnte in der Auswahl vorher heißen
+      „voll“, statt erst beim Speichern abgelehnt zu werden (vorhersagbar
+      statt geraten). Ob Vikunjas Eimer eine Anzahl mitliefert, ist
+      ungeprüft. Aus dem Bau (2026-12-17).
 - [ ] **Exchange: eine schon geänderte Ausnahme über einen Nachbarn
       verschoben, Löschen ausgelastet.** Exchange lehnt das Verschieben
       eines Serientermins auf oder über einen Nachbarn ab
@@ -5270,6 +5327,77 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **„Zur aktuellen Aufgabe“ wählt in Woche und Monat nur den Tag.**
+      In der Tagesansicht stand die Auswahl nach dem Sprung auf der echten
+      Aufgabe, in Wochen- und Monatsansicht nur auf ihrem Tag; `Entf` und das
+      Kontextmenü wirkten erst nach `Tab`-Suchen auf ihr. Am Telefon landete
+      der Fokus gar nicht auf ihr. Aus #310 (2026-12-16).
+      ↳ Gebaut 2026-12-17 (Desktop: `selectOnDay` in
+      `useEventTabNavigation` wartet auf die Zeile, die Tagesansicht auf
+      Tag und Ladeende; Telefon: `jumpFocus.ts`, Fokus des Screenreaders auf
+      die Zeile, sie rollt ins Bild, der Pager schweigt einmal; die Woche wird
+      genannt, wenn der Sprung in einer anderen landet und Kalenderwochen
+      angezeigt werden. DESIGN §15.7.)
+- [x] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
+      Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
+      ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
+      das aus anderem Grund als Auslastung (eine volle Spalte, 412, oder ein
+      Fehler des Servers), wird es nur protokolliert, und die Zeile zeigt den
+      alten Stand ohne ein Wort. Zu entscheiden: ob auch das „nur zum Teil
+      gespeichert, ohne den Abschnitt“ sagt. Dabei: Eine volle Spalte (412)
+      liest sich heute als Konflikt („der Stand auf dem Server hat sich
+      inzwischen geändert“). Aus Prüfrunde 2 von #308 (2026-12-16).
+      ↳ Gebaut 2026-12-17 (`update_task` verschiebt den Eimer jetzt
+      `strict`: jeder gescheiterte Umzug steht zum Teil, mit Grund;
+      `reconcile_parent` gibt den ersten Fehler zurück, wenn danach eine
+      andere Eltern-Aufgabe gilt als gewünscht, eine alte zweite hinter der
+      richtigen bleibt im Protokoll. Eine volle Spalte ist am Vikunja-Code
+      10004 erkannt (`VikunjaError::BucketFull`) und heißt
+      `WriteRefusal::SectionFull` („der Abschnitt ist voll, der Anbieter
+      lässt dort keine weitere Aufgabe zu“), nicht mehr Konflikt. Tests in
+      `tasks.rs`, `api.rs`, `write_refusal.rs`, `writeOutcome.json`,
+      `eventWriteError.test.ts`, `movedOriginals.test.ts`,
+      `TaskDialog.writeError.test.tsx`; DESIGN, Vikunja-Entwicklerseite,
+      Hilfe „Eine Änderung wurde nur zum Teil gespeichert“ und Tutorial
+      Abschnitte.)
+- [x] **Verschieben, das an einer Unteraufgabe wegen Auslastung abbricht,
+      sagt die Auslastung zweimal.** Hielt der Anbieter auch das Original
+      fest, sagt der Satz „weil der Anbieter gerade ausgelastet ist“ zweimal,
+      und „Verschiebe es nicht noch einmal“ steht neben „versuche den Rest
+      später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
+      einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
+      sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
+      ↳ Gebaut 2026-12-17 (`moveStoppedSentence` in
+      `shared/movedOriginals.ts`: ein Satz sagt die Auslastung einmal, nennt
+      die fehlenden Unteraufgaben mit Titel und sagt, was zu tun ist — die
+      Aufgabe in der Zielliste öffnen, die fehlenden unter „Unteraufgaben“
+      neu anlegen, erst danach das Original löschen; Toni: „Anleitung im
+      Satz“. Der Fehler trägt die Titel (`withMovedRows(…, missing)`), beide
+      Editoren zählen sie in `subtasksLeft` mit. Tests in
+      `movedOriginals.test.ts`, `moveActions.parity.test.ts`,
+      `TaskDialog.assignees.test.tsx`; DESIGN „Verschieben abschließen“,
+      Hilfe „Nach dem Verschieben steht das Original noch da“.)
+- [x] **Abhaken: abgelehnte Aufgabe neben verlorener Antwort verliert den
+      Ablehnungsgrund.** Lehnt der Anbieter das Abhaken einer Aufgabe ab
+      (etwa fehlende Rechte) und geht bei einer mitgeschriebenen Aufgabe der
+      Familie die Antwort verloren, sagt `failureOfWrites` den verlorenen
+      Fehler („die Verbindung zum Anbieter ist gescheitert“), nicht die
+      Ablehnung: „nichts geändert“ darf es nicht heißen, weil die andere
+      Aufgabe angekommen sein kann. Ein Satz, der beides nennt, fehlt.
+      Gefunden in Prüfrunde 2 von #309.
+      ↳ Gebaut 2026-12-17: `failureOfWrites` gibt für eine Ablehnung neben
+      einem Schreiben, das angekommen sein kann, beides zurück
+      (`refusedBesideMayStand`); Code und Text sind die des verlorenen, so
+      liest jeder Leser „kann angekommen sein“, und die Sätze nennen beides
+      („Diese Änderung ist nicht angekommen, denn … Ob eine andere Aufgabe
+      darüber oder darunter den neuen Status übernommen hat, ist unklar,
+      denn … Prüfe, was angekommen ist.“). Beim Abhaken nur die Ablehnung
+      der Aufgabe selbst, beim Tagesstart (`batch`, `undo`) jede. Desktop
+      und Handy über shared/. Tests `eventWriteError.test.ts`,
+      `errors.test.ts`, `useTaskStatusToggle.sentence.test.tsx`,
+      `taskToggle.phone.test.ts`, `DayStartReviewDialog.writeError.test.tsx`,
+      `DayStartReviewChecker.test.tsx`; DESIGN „Jeder spätere Fehler zählt
+      als zum Teil gespeichert“, Hilfe Fehlerbehebung.
 - [x] **Neue Aufgabe aus dem Kalender auf dem gewählten Tag; `Entf` auf
       Aufgaben in den Kalenderansichten.** Toni-Wunsch: `Alt+N`,
       `Alt+Umschalt+N` und der Knopf „Neue Aufgabe“ sollen aus der

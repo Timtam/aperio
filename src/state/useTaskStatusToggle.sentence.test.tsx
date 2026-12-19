@@ -90,4 +90,23 @@ describe('a check-off whose related task failed, as said', () => {
     expect(said).toContain('ausgelastet');
     expect(said).toMatch(/später noch einmal/);
   });
+
+  it('names the refusal and that a relative may have changed when its answer was lost (TODO B14)', async () => {
+    announce.mockClear();
+    vi.mocked(invoke)
+      .mockRejectedValueOnce({ code: 'forbidden', message: 'no access' })
+      .mockRejectedValueOnce({ code: 'network', message: 'connection reset' });
+    const { result } = renderHook(() => useTaskStatusActions());
+    let done: boolean | undefined;
+    await act(async () => {
+      done = await result.current.set(TASKS[0], 'completed');
+    });
+    expect(done).toBe(false);
+    expect(announce.mock.calls.map(([said]) => said)).toEqual([
+      '„Umzug" konnte nicht geändert werden: Diese Änderung ist nicht angekommen, denn der ' +
+        'Anbieter erlaubt es nicht (no access). Ob eine andere Aufgabe darüber oder darunter den ' +
+        'neuen Status übernommen hat, ist unklar, denn die Verbindung zum Anbieter ist gescheitert ' +
+        '(connection reset). Prüfe, was angekommen ist.',
+    ]);
+  });
 });

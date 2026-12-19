@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   errorMessage,
+  failureOfWrites,
   meetingFailureSentence,
   readErrorMessage,
   readFailureReason,
@@ -98,6 +99,19 @@ describe('writeFailureSentence', () => {
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.',
       );
     }
+  });
+
+  it('names a refused undo and that another may have landed (TODO B14)', () => {
+    const failure = failureOfWrites(
+      'undo',
+      [{ code: 'forbidden', message: 'no access' }, { code: 'network', message: 'connection reset' }],
+      false,
+    );
+    expect(writeFailureSentence('toast.undoFailed', failure, t)).toBe(
+      'Das ließ sich nicht rückgängig machen: der Anbieter erlaubt es nicht (no access); ob ein ' +
+        'anderer Teil angekommen ist, ist unklar, denn die Verbindung zum Anbieter ist gescheitert ' +
+        '(connection reset)',
+    );
   });
 });
 

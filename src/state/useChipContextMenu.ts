@@ -1,12 +1,15 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 
 import {
+  calendarWeekName,
+  calendarWeekOf,
   detectConference,
   eventWriteErrorMessage,
   invitationLocked,
   isRecurringProjection,
+  localDateKey,
   parseDefaultDate,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -45,6 +48,7 @@ import { surfaceTaskNow } from './moveActions';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { useTaskPriorityAction } from './useTaskPriority';
 import { useTaskStatusActions } from './useTaskStatusToggle';
+import { ViewStateContext } from './viewStateContext';
 
 /**
  * Native context menu for event chips and task rows. Mirrors the
@@ -117,8 +121,11 @@ export interface ChipContextMenuActions {
    * occurrence in a calendar view). The full task menu would promise verbs a
    * projection cannot honour, so this one offers exactly what it can: edit
    * the underlying series, and jump the view to the day the CURRENT (real)
-   * row sits on — `goToDay` is the caller's anchor setter, since every view
-   * owns its own.
+   * row sits on. `goToDay` is the caller's jump, since every view owns its
+   * own: it moves the view to the day AND puts the view's selection on the
+   * current row there (DayView's pending row, Week/Month `selectOnDay`), so
+   * Delete, Enter and Space act on it at once. The jump says the day, with
+   * the calendar week when it lands in another one and week numbers are on.
    */
   openForTaskProjection: (
     seriesTask: Task,
@@ -140,6 +147,10 @@ export function useChipContextMenu(
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const dateFormat = useDateFormat();
+  // Read without the throwing hook: the task view and the backlog open
+  // menus outside a calendar too, and a jump needs the view state only to
+  // say the week.
+  const viewState = useContext(ViewStateContext);
   const {
     openEventDialog,
     openTaskDialog,
@@ -601,16 +612,31 @@ export function useChipContextMenu(
       if (selected === 'edit') {
         openTaskDialog(seriesTask);
       } else if (selected === 'goToCurrent' && currentDay != null) {
+        // The week, read before the jump moves the view: the selection now
+        // sits on the task, whose name says no week, where the day cell the
+        // jump used to land on said it.
+        const targetWeek = viewState?.weekNumbers
+          ? calendarWeekOf(localDateKey(currentDay), viewState.weekStartsOn)
+          : null;
+        const otherWeek =
+          viewState != null &&
+          targetWeek != null &&
+          calendarWeekOf(localDateKey(viewState.anchor), viewState.weekStartsOn).firstDay !==
+            targetWeek.firstDay;
         goToDay(currentDay);
+        const date = dateFormat.format(currentDay, 'PPPP');
         announce(
-          t('views.tasks.jumpedToCurrent', {
-            date: dateFormat.format(currentDay, 'PPPP'),
-          }),
+          otherWeek && targetWeek
+            ? t('views.tasks.jumpedToCurrentWeek', {
+                date,
+                week: calendarWeekName(t, targetWeek),
+              })
+            : t('views.tasks.jumpedToCurrent', { date }),
         );
       }
       onAfter?.();
     },
-    [t, announce, openTaskDialog, dateFormat],
+    [t, announce, openTaskDialog, dateFormat, viewState],
   );
 
   return { openForEvent, openForTask, openForTaskProjection };

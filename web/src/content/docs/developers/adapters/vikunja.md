@@ -67,7 +67,10 @@ differences the adapter bridges:
   `position` and WIP `limit` sent along (a bucket the read-back can't
   find is an error — replacing blind would zero both).
 - **Errors** are RFC 9457 problem+json; validation failures report 422
-  where v1 used 412 (both map to `Conflict`).
+  where v1 used 412 (both map to `Conflict`). Vikunja's own error code is
+  read first, on either surface: 10004 (a kanban bucket at its task limit,
+  sent with 412) becomes `VikunjaError::BucketFull` and then
+  `WriteRefusal::SectionFull`, carried as `Forbidden`.
 
 ## Data model mapping
 
@@ -108,9 +111,13 @@ their own, its assignees, its bucket (the kanban view and the current bucket
 are read first) and its parent relation. Once the task landed, a busy answer
 to any of them leaves the save in part (`VikunjaError::PartlySaved`, 277), and
 an assignee write's failure of any kind does too, with its cause: creating the
-task again would make a second one. Other failures of the bucket and the parent
-stay best-effort on a plain create or update; a move's copy names them as
-left out. A busy server is no answer about a project's kanban
+task again would make a second one. On an update, a failed bucket move of any
+cause leaves the save in part too, and so does a failed parent step where the
+parent in effect afterwards is not the one asked for; a stale second parent
+behind the right one that will not unlink is only logged. Reads that cannot
+decide anything (no kanban view, an unreadable current bucket or parents) stay
+silent. Other failures of the bucket and the parent stay best-effort on a
+plain create; a move's copy names them as left out. A busy server is no answer about a project's kanban
 view or its members: the task read and the share list fail instead of
 returning tasks without their sections or nobody. How Vikunja throttles is not
 measured.

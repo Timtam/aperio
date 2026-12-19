@@ -45,6 +45,7 @@ import {
   isImportantPriority,
   joinNames,
   movedSentence,
+  moveStoppedSentence,
   normalPriority,
   offerOptions,
   offerUsable,
@@ -60,6 +61,7 @@ import {
   statusI18nKey,
   statusMarker,
   type StatusWrite,
+  stoppedFamily,
   TASK_RECURRENCE_DEFAULT,
   taskAssignmentMode,
   taskPrefillFrom,
@@ -1573,10 +1575,13 @@ export function TaskDialog({
       // save stood in part with its status: said after the root's sentence.
       let familyFailed = '';
       // The rows a list change moved, for a failure after them to say what
-      // they need said (an original kept, a copy short of a part); and
-      // whether it stopped before every subtask went.
+      // they need said (an original kept, a copy short of a part); and the
+      // subtasks still to go, named when it stops before every one went.
       const movedSoFar: Task[] = [];
-      let subtasksLeft = false;
+      let subtasksLeft: Task[] = [];
+      // Whether the subtasks were to take a new status after the move: a
+      // stop before that says so (review rounds 1 and 2).
+      let statusLeft = false;
       setSubmitting(true);
       try {
         if (isEdit && task) {
@@ -1655,6 +1660,7 @@ export function TaskDialog({
                 ...(autoDate ? { todayKey: todayIsoKey() } : {}),
               }).filter((w) => w.taskId !== task.id)
             : [];
+          statusLeft = cascadeWrites.length > 0;
           // Pass the *original* list_id as the move hint so the
           // backend can tell an in-place edit (list picker
           // untouched) apart from a cross-list move (picker
@@ -1702,7 +1708,7 @@ export function TaskDialog({
             // subtask goes under its parent's new one, as `moveTaskToList`
             // does. Parents come before their subtasks here.
             const newIds = new Map([[task.id, saved.id]]);
-            subtasksLeft = true;
+            subtasksLeft = descendants;
             for (const child of descendants) {
               // Each descendant's *previous* list is wherever it
               // already lives (task.list_id, captured before the
@@ -1731,8 +1737,9 @@ export function TaskDialog({
               moved.push(row);
               movedRows.set(child.id, row);
               newIds.set(child.id, row.id);
+              subtasksLeft = subtasksLeft.slice(1);
             }
-            subtasksLeft = false;
+            subtasksLeft = [];
           }
           if (statusChanged) {
             await writeAfterLanded('cascade', () =>
@@ -1796,16 +1803,16 @@ export function TaskDialog({
         // subtasks were never made, and are named so nothing goes unsaid.
         // A list change that failed after its task moved says first what
         // the rows that came back need said: an original kept, a copy short
-        // of a part.
-        const movedSaid = movedSentence(
+        // of a part. One stopped at a subtask by a busy provider says busy
+        // once and what to do about the subtasks that did not go.
+        const failure = moveStoppedSentence(
           movedSoFar,
+          err,
+          writeErrorMessage(err, t),
           (id) => taskLists.find((l) => l.id === id)?.name,
           t,
-          { unfinished: subtasksLeft },
+          stoppedFamily(subtasksLeft, task?.id ?? '', statusLeft),
         );
-        const failure = movedSaid
-          ? `${movedSaid} ${writeErrorMessage(err, t)}`
-          : writeErrorMessage(err, t);
         if (eventWriteLeftover(err)) {
           invalidateData();
           // Drafts exist only for a task this editor creates, or created.

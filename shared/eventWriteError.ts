@@ -33,6 +33,7 @@ const REFUSAL_KEYS: Record<WriteRefusal, string> = {
   'provider-busy': 'dialogs.event.writeError.providerBusy',
   'uid-taken': 'dialogs.event.writeError.uidTaken',
   'series-zone-not-storable': 'dialogs.event.writeError.seriesZoneNotStorable',
+  'section-full': 'dialogs.event.writeError.sectionFull',
 };
 
 const TOKENS = Object.keys(REFUSAL_KEYS) as WriteRefusal[];
@@ -53,6 +54,7 @@ const REFUSAL_REASON_KEYS: Record<WriteRefusal, string> = {
   'provider-busy': 'dialogs.event.writeError.reason.providerBusy',
   'uid-taken': 'dialogs.event.writeError.reason.uidTaken',
   'series-zone-not-storable': 'dialogs.event.writeError.reason.seriesZoneNotStorable',
+  'section-full': 'dialogs.event.writeError.reason.sectionFull',
 };
 
 /** The sentence each leftover reads as (`cal_core::WriteLeftover`): something
@@ -337,6 +339,11 @@ export function writeNeverLanded(err: unknown): boolean {
  * text alone.
  */
 export function afterLanded(err: unknown, step: string): CodedError {
+  // A refusal beside a write that may have landed: an earlier part of this
+  // save stands, so the change stands in part, and the refusal is its
+  // certain reason ("Prüfe, was angekommen ist" covers the other).
+  const both = refusedBesideMayStand(err);
+  if (both) return afterLanded(both.refused, step);
   if (isProviderBusy(err)) return { code: 'network', message: partlySavedAt(step, null) };
   const message = errorMessageText(err);
   const leftover = eventWriteLeftover(err);
@@ -360,6 +367,53 @@ export function afterLanded(err: unknown, step: string): CodedError {
  * leftover's step, and the shared rows use a step of its own.
  */
 const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks', 'batch', 'undo']);
+
+/**
+ * The steps whose writes stand side by side, with no item of the action's own
+ * in front: the day-start review's (`batch`, and `undo` taking them back). A
+ * check-off (`cascade`) writes the checked task first, so only ITS refusal is
+ * the action's.
+ */
+const ROOTLESS_STEPS = new Set(['batch', 'undo']);
+
+/** A write turned down as a whole, for a reason other than a busy provider. */
+function isRefusal(err: unknown): boolean {
+  return writeNeverLanded(err) && !isProviderBusy(err);
+}
+
+/** What {@link failureOfWrites} gives for a refusal beside a write that may
+ *  have landed: both, under the action's step. */
+export interface RefusedBesideMayStand {
+  readonly step: string;
+  readonly refused: unknown;
+  readonly mayStand: unknown;
+}
+
+/**
+ * The refusal and the write that may have landed, where `err` is
+ * {@link failureOfWrites}' result for both; else `null`. A plain object
+ * rather than a class, so it reads the same through any copy of this module.
+ */
+export function refusedBesideMayStand(err: unknown): RefusedBesideMayStand | null {
+  if (err == null || typeof err !== 'object') return null;
+  const both = (err as { refusedBesideMayStand?: unknown }).refusedBesideMayStand;
+  return both != null && typeof both === 'object' ? (both as RefusedBesideMayStand) : null;
+}
+
+/**
+ * Both, as one error: its code and text are those of the write that may have
+ * landed, so every reader that knows only those (`writeNeverLanded`,
+ * `writeStatusLanded`, `isProviderBusy`) reads "something may stand", never
+ * "nothing was changed"; the sentences read both (TODO B14, from review
+ * round 2 of #309).
+ */
+function besideMayStand(step: string, refused: unknown, mayStand: unknown): CodedError {
+  const both: RefusedBesideMayStand = { step, refused, mayStand };
+  return Object.assign(
+    { code: 'network', message: errorMessageText(mayStand) },
+    { refusedBesideMayStand: both },
+  );
+}
 
 /** Another item's save made in part, said under `step` with its cause when
  *  `step` carries other items' writes; else `null`. */
@@ -424,9 +478,14 @@ export async function removeOriginalAfterCopy(
  * itself, never as "partly saved" while nothing surely stands (review round 1
  * of #309: one check-off whose answer was lost) — unless it is another item's
  * save made in part, said under this step as {@link afterLanded} says it
- * (review round 3). Where every write certainly changed nothing, the first
- * failure as itself. The Rust walks keep an answer that may have landed over
- * a later busy one for the same reason.
+ * (review round 3). A refusal beside it — the checked task's own, first in a
+ * check-off, or any in the day-start review's writes ({@link ROOTLESS_STEPS})
+ * — is said with it ({@link refusedBesideMayStand}): why it was turned down,
+ * and that the other may have landed; never "nothing was changed". Where the
+ * checked task's own answer was lost, it is that alone, as round 1 decided.
+ * Where every write certainly changed nothing, the first failure as itself.
+ * The Rust walks keep an answer that may have landed over a later busy one
+ * for the same reason.
  */
 export function failureOfWrites(
   step: string,
@@ -439,7 +498,13 @@ export function failureOfWrites(
   if (mayStand == null) return first;
   if (isProviderBusy(first)) return afterLanded(first, step);
   const leftover = eventWriteLeftover(mayStand);
-  return (leftover && otherItemsPartlySaved(leftover, step)) ?? mayStand;
+  if (leftover) return otherItemsPartlySaved(leftover, step) ?? mayStand;
+  const refused = ROOTLESS_STEPS.has(step)
+    ? failures.find(isRefusal)
+    : isRefusal(first)
+      ? first
+      : undefined;
+  return refused == null ? mayStand : besideMayStand(step, refused, mayStand);
 }
 
 /**
@@ -484,6 +549,15 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * swallowed.
  */
 export function eventWriteErrorMessage(err: unknown, t: Translate): string {
+  // A refusal beside a write that may have landed: both, never "nothing was
+  // changed".
+  const both = refusedBesideMayStand(err);
+  if (both) {
+    return t(REFUSED_BESIDE_KEYS[both.step] ?? 'dialogs.event.writeError.refusedBesideMayStand.other', {
+      reason: eventWriteFailureReason(both.refused, t),
+      lost: eventWriteFailureReason(both.mayStand, t),
+    });
+  }
   // A save that would drop occurrences of a series, on a path that does not
   // ask: what it would rewrite and lose, and that nothing happened.
   const loss = exceptionsLossOf(err);
@@ -520,6 +594,13 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
  * the sentence that says so must not say the opposite in the middle.
  */
 export function eventWriteFailureReason(err: unknown, t: Translate): string {
+  const both = refusedBesideMayStand(err);
+  if (both) {
+    return t('dialogs.event.writeError.reason.refusedBesideMayStand', {
+      reason: eventWriteFailureReason(both.refused, t),
+      lost: eventWriteFailureReason(both.mayStand, t),
+    });
+  }
   const leftover = eventWriteLeftover(err);
   if (leftover?.cause) {
     return t('dialogs.event.writeError.reason.partlySavedBecause', {
@@ -557,6 +638,15 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   }
   return eventWriteErrorMessage(err, t);
 }
+
+/** The sentence for a refusal beside a write that may have landed, by the
+ *  action's step: a check-off names the family, the day-start review its
+ *  tasks; any other step a part. */
+const REFUSED_BESIDE_KEYS: Record<string, string> = {
+  cascade: 'dialogs.event.writeError.refusedBesideMayStand.family',
+  batch: 'dialogs.event.writeError.refusedBesideMayStand.tasks',
+  undo: 'dialogs.event.writeError.refusedBesideMayStand.tasks',
+};
 
 /** The kinds of error a reason says in words of their own, beyond the
  *  refusals above (`cal_core::Error::code`). */

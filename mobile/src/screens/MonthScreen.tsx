@@ -8,6 +8,7 @@ import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
 import { CalendarDayList } from '../components/CalendarDayList';
 import { CalendarPager } from '../components/CalendarPager';
+import { takePeriodAnnounceSkip } from '../components/periodAnnounce';
 import { useCalendarPagerOwnsHeading } from '../components/useCalendarPagerOwnsHeading';
 import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { JumpToDateButton } from '../components/JumpToDateButton';
@@ -99,6 +100,8 @@ export default function MonthScreen({ navigation, route }: RootStackScreenProps<
       return;
     }
     if (pagerOwnsHeading) return;
+    // A jump to the current task says the day itself (periodAnnounce).
+    if (takePeriodAnnounceSkip()) return;
     announce(monthLabel);
   }, [monthLabel, announce, pagerOwnsHeading]);
 
@@ -183,6 +186,7 @@ export default function MonthScreen({ navigation, route }: RootStackScreenProps<
           // "Go to the current task" on a recurring-task projection: move the
           // month window to the day the real row lives on.
           onJumpToDay={(day) => setAnchor(localMidnight(day))}
+          jumpWeekStart={weekNumbers ? weekStart : undefined}
         />
       </CalendarPager>
     </MagicTapView>

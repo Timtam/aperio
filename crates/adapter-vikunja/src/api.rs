@@ -302,10 +302,7 @@ impl VikunjaClient {
             return Ok(());
         }
         let text = response.text().await.unwrap_or_default();
-        Err(VikunjaError::Http {
-            status: status.as_u16(),
-            message: trim_message(&text),
-        })
+        Err(answer_error(status.as_u16(), &text))
     }
 
     /// Underlying request driver. Kept private so the
@@ -373,10 +370,32 @@ pub(crate) async fn decode_json<T: serde::de::DeserializeOwned>(
         });
     }
     let text = response.text().await.unwrap_or_default();
-    Err(VikunjaError::Http {
-        status: status.as_u16(),
-        message: trim_message(&text),
-    })
+    Err(answer_error(status.as_u16(), &text))
+}
+
+/// Vikunja's error code for a kanban bucket at its task limit
+/// (`ErrCodeBucketLimitExceeded` in its `pkg/models/error.go`, sent with
+/// HTTP 412).
+pub(crate) const BUCKET_LIMIT_EXCEEDED: i64 = 10004;
+
+/// The error a non-2xx answer stands for. Told apart by Vikunja's own code,
+/// not the status, so an answer of either surface that carries it is read.
+fn answer_error(status: u16, text: &str) -> VikunjaError {
+    if vikunja_code(text) == Some(BUCKET_LIMIT_EXCEEDED) {
+        return VikunjaError::BucketFull(trim_message(text));
+    }
+    VikunjaError::Http {
+        status,
+        message: trim_message(text),
+    }
+}
+
+/// The top-level `code` of an error body, where it has one.
+fn vikunja_code(text: &str) -> Option<i64> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()?
+        .get("code")?
+        .as_i64()
 }
 
 fn trim_message(text: &str) -> String {
@@ -527,6 +546,36 @@ mod tests {
             trim_message("<html>proxy login</html>"),
             "<html>proxy login</html>"
         );
+    }
+
+    /// A full kanban bucket is its own error, told apart by Vikunja's code;
+    /// any other code or body stays an HTTP error with its status.
+    #[test]
+    fn a_full_bucket_answer_is_its_own_error() {
+        let full = r#"{"code":10004,"message":"You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold."}"#;
+        match answer_error(412, full) {
+            VikunjaError::BucketFull(message) => assert_eq!(
+                message,
+                "You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold.",
+            ),
+            other => panic!("{other:?}"),
+        }
+        match answer_error(
+            409,
+            r#"{"code":4009,"message":"The task relation already exists."}"#,
+        ) {
+            VikunjaError::Http {
+                status: 409,
+                message,
+            } => {
+                assert_eq!(message, "The task relation already exists.")
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            answer_error(412, "<html>proxy</html>"),
+            VikunjaError::Http { status: 412, .. }
+        ));
     }
 
     // ── API-version detection ──────────────────────────────────

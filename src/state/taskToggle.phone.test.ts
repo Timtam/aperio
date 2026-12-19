@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedBesideMayStand } from '@aperio/shared';
 import type { StatusWrite, Task } from '@aperio/shared';
 
 /**
@@ -145,6 +146,27 @@ describe('the phone check-off of a task saved in part with its status', () => {
     const said = phoneModule.checkOffErrorMessage(failure, (key) => key);
     expect(said).toContain('dialogs.event.writeError.partlySaved');
     expect(said).not.toContain('dialogs.task.subtasks.familyNotAll');
+  });
+
+  it('names the refusal and that a relative may have changed when its answer was lost (TODO B14)', async () => {
+    // As on the desktop: the checked task turned down, a relative's answer
+    // lost. The relative may have taken the status, so never "nothing was
+    // changed", and the refusal is said with it.
+    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
+    updateTask
+      .mockRejectedValueOnce({ code: 'forbidden', message: 'no access' })
+      .mockRejectedValueOnce({ code: 'network', message: 'connection reset' });
+    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
+      setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<number>;
+      checkOffErrorMessage: (err: unknown, t: (key: string) => string) => string;
+    };
+    const failure = await phoneModule
+      .setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid])
+      .then(() => null, (err: unknown) => err);
+    expect(refusedBesideMayStand(failure)?.step).toBe('cascade');
+    const said = phoneModule.checkOffErrorMessage(failure, (key) => key);
+    expect(said).toContain('dialogs.event.writeError.refusedBesideMayStand.family');
+    expect(said).not.toContain('dialogs.event.writeError.forbidden');
   });
 });
 
