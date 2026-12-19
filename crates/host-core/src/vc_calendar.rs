@@ -478,5 +478,23 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code(), "auth", "{err:?}");
+        // A plain refusal stays a plain refusal, with its text.
+        let locked = VcCalendar::new(
+            "acc-1",
+            "Webex (work)",
+            Arc::new(FakeVc {
+                meetings: Vec::new(),
+                listed: Mutex::new(Vec::new()),
+                fails: Mutex::new(Some(vc_core::VcError::Forbidden("room locked".into()))),
+            }),
+        );
+        let err = locked
+            .get_events(&calendar_id_for("acc-1"), window())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, cal_core::Error::Forbidden(text) if text == "room locked"),
+            "{err:?}"
+        );
     }
 }

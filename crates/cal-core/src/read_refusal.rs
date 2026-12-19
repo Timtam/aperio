@@ -30,6 +30,9 @@ pub enum ReadRefusal {
 }
 
 impl ReadRefusal {
+    /// Every read refusal, once.
+    pub const ALL: [Self; 1] = [Self::TokenRefused];
+
     /// The token that starts the message.
     pub const fn token(self) -> &'static str {
         match self {

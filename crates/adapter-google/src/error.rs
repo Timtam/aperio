@@ -27,8 +27,8 @@ pub enum GoogleError {
 
     /// Google turned the request away for throttling and did nothing: 429,
     /// or 403 for a rate limit (decision 270). `retry_after` is what it asked
-    /// to wait, where it said; `reach` how far the throttle goes (G7): every
-    /// Google account of the device for the API, this account for the token
+    /// to wait, where it said; `reach` how far the throttle goes (G7): only
+    /// the kind of data of the call for an API, this account for the token
     /// endpoint.
     #[error("google is busy ({}){}", detail.word(), wait_note(retry_after))]
     Busy {

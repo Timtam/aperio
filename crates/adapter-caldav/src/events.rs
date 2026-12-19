@@ -3218,6 +3218,26 @@ END:VCALENDAR</c:calendar-data>
         ));
     }
 
+    /// A refusal beside a replayed 404 is named in the unsure answer as the
+    /// core renders it, the words it had before 2-2c.
+    #[test]
+    fn a_refusal_beside_a_replayed_404_is_named_in_its_words() {
+        let mut walk = DeleteWalk::default();
+        walk.step(Ok(DeleteOutcome::GoneOnReplay));
+        walk.step(Err(CaldavError::refused(
+            cal_core::WriteRefusal::ServerRefused,
+            "need-privileges",
+        )));
+        let Err(CaldavError::Network(text)) = walk.finish("nowhere".into()) else {
+            panic!("a refusal beside a replayed 404 is unsure");
+        };
+        assert_eq!(
+            text,
+            "nowhere: a replayed delete may have removed it; another calendar refused: \
+             refused: server-refused: need-privileges"
+        );
+    }
+
     /// A plain event's copy on the server, with `summary` as its title.
     fn standup_body(summary: &str) -> String {
         format!(

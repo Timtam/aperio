@@ -399,6 +399,57 @@ mod tests {
         }
     }
 
+    /// Every variant serde knows for `T`, from its answer to a name it does
+    /// not know ("expected one of `a`, `b`"): the derive lists them all.
+    fn serde_names<T: serde::de::DeserializeOwned + std::fmt::Debug>() -> Vec<String> {
+        let err = serde_json::from_str::<T>("\"-\"").unwrap_err().to_string();
+        let (_, expected) = err
+            .split_once("expected")
+            .unwrap_or_else(|| panic!("{err}"));
+        let mut names: Vec<String> = expected
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect();
+        assert!(!names.is_empty(), "{err}");
+        names.sort_unstable();
+        names
+    }
+
+    /// The names a hand-kept list says on the wire, sorted.
+    fn listed<T: Serialize>(all: &[T]) -> Vec<String> {
+        let mut names: Vec<String> = all
+            .iter()
+            .map(|value| {
+                serde_json::to_value(value)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// The `ALL` lists are kept by hand, and the guard against marker text
+    /// and the renderer's frozen table read them: a variant missing there
+    /// fails here, since serde's derive names every one.
+    #[test]
+    fn every_list_names_each_variant_once() {
+        assert_eq!(listed(&WriteRefusal::ALL), serde_names::<WriteRefusal>());
+        assert_eq!(listed(&BusyDetail::ALL), serde_names::<BusyDetail>());
+        assert_eq!(
+            listed(&crate::ReadRefusal::ALL),
+            serde_names::<crate::ReadRefusal>()
+        );
+        assert_eq!(
+            listed(&crate::WriteLeftover::ALL),
+            serde_names::<crate::WriteLeftover>()
+        );
+    }
+
     #[test]
     fn a_refusing_status_is_one_that_wrote_nothing() {
         for status in [400, 413, 415, 422, 429, 507] {

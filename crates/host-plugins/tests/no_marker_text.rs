@@ -23,19 +23,10 @@ use syn::visit::Visit;
 
 /// The words a refusal, a leftover or a read refusal starts its text with.
 fn tokens() -> Vec<&'static str> {
-    let mut tokens: Vec<&str> = cal_core::WriteRefusal::ALL
-        .iter()
-        .map(|refusal| refusal.token())
-        .collect();
-    tokens.extend(
-        [
-            cal_core::WriteLeftover::CreatedMayStand,
-            cal_core::WriteLeftover::PartlySaved,
-        ]
-        .map(cal_core::WriteLeftover::token),
-    );
-    tokens.push(cal_core::ReadRefusal::TokenRefused.token());
-    tokens
+    let refusals = cal_core::WriteRefusal::ALL.map(cal_core::WriteRefusal::token);
+    let leftovers = cal_core::WriteLeftover::ALL.map(cal_core::WriteLeftover::token);
+    let reads = cal_core::ReadRefusal::ALL.map(cal_core::ReadRefusal::token);
+    refusals.into_iter().chain(leftovers).chain(reads).collect()
 }
 
 /// Whether a literal reads as marker text: a token followed by `:` or by

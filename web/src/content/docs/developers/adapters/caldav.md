@@ -64,7 +64,8 @@ Apple's well-known endpoints.
   its wait (whole seconds, rounded up); a replay's answer and a write's 503
   carry none (`http::write_failure`). A busy answer reaches only the kind of
   data of the call that met it (`BusyReach::Family`): calendars and contacts
-  may sit on servers of their own. A walk over every calendar or address
+  may sit on servers of their own. Calendars and task lists share one, so a
+  busy answer for one of them is met again by the other's first call. A walk over every calendar or address
   book (delete, EXDATE) stops at the first busy answer and keeps its wait;
   one server answers them all, so no later answer is waited for. A delete
   walk that met a replayed 404 before it is

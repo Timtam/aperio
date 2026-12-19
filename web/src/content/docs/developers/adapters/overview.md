@@ -364,7 +364,9 @@ The surfaces translate a few error shapes into sentences; an adapter produces
 them through `cal_core` and never writes the token text itself. Each shape is
 a fact of the error (`cal_core::WriteError`: its refusal, a busy answer's word
 and reach, the wait, a step run's reason and invitees, a leftover), built by
-the core's constructors and read by the core from there, never from the text.
+the core's constructors and read by the core from there, never from the text;
+only a save that stands in part is still read from its text, until a later
+stage makes it a fact too.
 The core alone writes the text the surfaces read from those facts. A guard
 test (`crates/host-plugins/tests/no_marker_text.rs`) fails on any production
 string literal outside `cal-core/src`, attribute arguments included, that
@@ -374,8 +376,11 @@ starts with a token or names a wait; text built from pieces it cannot see.
   a `forbidden` whose text starts with `provider-busy:`. The reach says what
   else the throttle turns away: `Account` for a provider that throttles the
   whole account or mailbox (and every adapter that serves one kind of data),
-  `Family` where calendars, tasks and contacts sit on servers or limits of
-  their own (CalDAV, Google's APIs). Use it only for a
+  `Family` where kinds of data sit on limits or servers of their own:
+  Google's APIs (Calendar, Tasks and People are limited apart) and CalDAV,
+  whose address books may sit on a server of their own (its calendars and
+  task lists share one: a busy answer for one of them is met again by the
+  other's first call). Use it only for a
   request that did nothing — HTTP 429, a provider's own throttling answer
   (Google's `rateLimitExceeded`, Exchange's `ErrorServerBusy`), or a 503 with
   `Retry-After` on a request that writes nothing. A write answered 503 may

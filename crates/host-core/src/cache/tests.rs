@@ -3124,6 +3124,27 @@ fn a_withheld_os_grant_is_one_fact_per_family_and_never_a_login_problem() {
     assert_eq!(shown, vec![("calendars", ""), ("task_lists", "")]);
 }
 
+/// A plugin's error that carries facts reads by them and by its kind: a
+/// refused token (a read refusal under auth) is a login problem, an access
+/// refusal under any kind a withheld grant.
+#[test]
+fn a_carried_error_reads_as_its_refusal_and_its_kind_say() {
+    let token = cal_core::Error::read_refused(
+        cal_core::ErrorClass::Auth,
+        cal_core::ReadRefusal::TokenRefused,
+        "tasks:read",
+    );
+    assert!(matches!(token, cal_core::Error::Write(_)), "{token:?}");
+    assert_eq!(super::failure_kind(&token), Some(super::FAILURE_AUTH));
+    let access = cal_core::Error::refused(
+        cal_core::ErrorClass::Auth,
+        cal_core::WriteRefusal::AccessNotGranted,
+        "calendars",
+    );
+    assert!(matches!(access, cal_core::Error::Write(_)), "{access:?}");
+    assert_eq!(super::failure_kind(&access), Some(super::FAILURE_ACCESS));
+}
+
 fn busy() -> cal_core::Error {
     cal_core::Error::provider_busy(
         cal_core::BusyDetail::RateLimit,

@@ -163,7 +163,9 @@ linked build registers the hook with `register!(your_crate, import_file)`.
   (`Error::provider_busy_waiting`, `Error::after_landed`, `Error::refused`,
   with `WriteRefusal::turned_down_by_status` naming the refusal a status
   means); the surfaces translate what they build — see [When a provider is busy, or a save lands in part](/developers/adapters/overview/#when-a-provider-is-busy-or-a-save-lands-in-part).
-  The host reads those facts, never a text that spells them.
+  The host reads those facts, never a text that spells them; only a save
+  that stands in part is still read from its text, until a later revision
+  makes it a fact too.
   An `interactive_auth` handler returns
   `Result<Vec<u8>, plugin_sdk::AuthFailure>`: a text converts into a refused
   sign-in, so `?` on text errors works, and a phase says its failure through

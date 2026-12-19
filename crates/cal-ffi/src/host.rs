@@ -10823,6 +10823,10 @@ mod tests {
             StoreError::Forbidden { detail } if detail == "provider-busy: http-429"
         ));
         assert!(matches!(
+            vc_err(vc_core::VcError::Forbidden("room locked".into())),
+            StoreError::Forbidden { detail } if detail == "room locked"
+        ));
+        assert!(matches!(
             vc_err(vc_core::VcError::Network("reset".into())),
             StoreError::Network { .. }
         ));

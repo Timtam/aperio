@@ -94,8 +94,10 @@ pub enum BusyReach {
     #[default]
     Account,
     /// Only the kind of data of the call that met it (calendars, tasks or
-    /// contacts): a provider whose kinds sit on servers or limits of their
-    /// own (CalDAV, Google's APIs).
+    /// contacts): Google's APIs, whose kinds are limited apart, and CalDAV,
+    /// whose address books may sit on a server of their own. CalDAV's
+    /// calendars and task lists share one, so a busy answer for one of them
+    /// is met again by the other's first call rather than held back for it.
     Family,
 }
 

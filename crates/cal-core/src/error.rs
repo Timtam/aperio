@@ -499,10 +499,11 @@ pub fn partly_saved_step(detail: &str) -> &str {
 /// The core error an error object names, read through
 /// [`crate::WriteError::normalized`]: one that says nothing beyond its kind
 /// is the plain variant of its kind with its text, so every fallback that
-/// matches a variant (an adapter's `Unsupported`) keeps matching; an OS
-/// refusal is [`Error::AccessNotGranted`]; any other fact makes it
-/// [`Error::Write`], its text rendered once. A sync backend's storage
-/// failure is an internal error.
+/// matches a variant (an adapter's `Unsupported`) keeps matching; a
+/// forbidden OS refusal is [`Error::AccessNotGranted`]; any other fact, an
+/// OS refusal under another kind included, makes it [`Error::Write`], its
+/// text rendered once. A sync backend's storage failure is an internal
+/// error.
 impl From<crate::WriteError> for Error {
     fn from(err: crate::WriteError) -> Self {
         use crate::ErrorClass as C;

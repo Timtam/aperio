@@ -45,7 +45,9 @@ pub enum CaldavError {
     /// as a text to read back (DESIGN-write-operations.md §9.5, stage 2-2c);
     /// `class` is the kind the shells read it as. A 403 on a read or during
     /// discovery stays [`CaldavError::Http`]: there it means the credentials.
-    #[error("refused ({}): {detail}", .refusal.token())]
+    /// Its own text names the refusal as the core renders it, behind
+    /// "refused:", as it read before 2-2c.
+    #[error("refused: {}", refused_text(.class, .refusal, .detail))]
     Refused {
         class: cal_core::ErrorClass,
         refusal: cal_core::WriteRefusal,
@@ -63,6 +65,19 @@ pub enum CaldavError {
         /// none Aperio can keep.
         retry_after: Option<std::time::Duration>,
     },
+}
+
+/// A refusal's text as the core renders it (`server-refused: <detail>`).
+fn refused_text(
+    class: &cal_core::ErrorClass,
+    refusal: &cal_core::WriteRefusal,
+    detail: &str,
+) -> String {
+    cal_core::WriteError {
+        refusal: Some(*refusal),
+        ..cal_core::WriteError::new(*class, detail)
+    }
+    .text()
 }
 
 impl CaldavError {

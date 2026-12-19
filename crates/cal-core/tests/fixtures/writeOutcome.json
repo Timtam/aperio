@@ -278,7 +278,7 @@
       "wait": 120
     }
   ],
-  "_doc_landed": "Whether a failed write certainly changed nothing (cal_core::Error::never_landed, shared/eventWriteError.ts writeNeverLanded), by the code a host gives it and its message: a leftover never, a refusal token always, else a refusing code. `error`, as in `rows`, is the error object the core reads the same answer from.",
+  "_doc_landed": "Whether a failed write certainly changed nothing (cal_core::Error::never_landed, shared/eventWriteError.ts writeNeverLanded), by the code a host gives it and its message: a leftover never, a refusal token always, a read refusal (`token-refused`) by its code, else a refusing code. `error`, as in `rows`, is the error object the core reads the same answer from.",
   "landed": [
     {
       "code": "network",
@@ -459,6 +459,26 @@
       "error": {
         "class": "unsupported",
         "detail": "no"
+      },
+      "never_landed": true
+    },
+    {
+      "code": "network",
+      "message": "token-refused: x",
+      "error": {
+        "class": "network",
+        "read_refusal": "token-refused",
+        "detail": "x"
+      },
+      "never_landed": false
+    },
+    {
+      "code": "forbidden",
+      "message": "token-refused: x",
+      "error": {
+        "class": "forbidden",
+        "read_refusal": "token-refused",
+        "detail": "x"
       },
       "never_landed": true
     }

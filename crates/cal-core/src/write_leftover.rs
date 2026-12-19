@@ -48,6 +48,9 @@ pub enum WriteLeftover {
 }
 
 impl WriteLeftover {
+    /// Every leftover, once.
+    pub const ALL: [Self; 2] = [Self::CreatedMayStand, Self::PartlySaved];
+
     /// The token that starts the message.
     pub const fn token(self) -> &'static str {
         match self {

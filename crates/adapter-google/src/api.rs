@@ -346,8 +346,8 @@ const USAGE_LIMIT_REASONS: &[&str] = &[
 /// a usage limit is used up (275), read from the status and the whole answer:
 /// the error keeps only the start of a long one. `None` for any other answer,
 /// which keeps its [`GoogleError::Http`]. `reach` is how far a busy answer
-/// goes: the API's throttle reaches every Google account of the device, the
-/// token endpoint's this account (G7).
+/// goes (G7): an API's throttle only the kind of data of the call (Calendar,
+/// Tasks and People are limited apart), the token endpoint's this account.
 pub(crate) fn throttled(
     status: u16,
     retry_after: Option<std::time::Duration>,
