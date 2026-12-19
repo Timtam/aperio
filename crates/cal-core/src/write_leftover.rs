@@ -56,8 +56,10 @@ impl WriteLeftover {
         }
     }
 
-    /// The message: the token, and the detail behind a colon when there is one.
-    pub fn message(self, detail: &str) -> String {
+    /// The message: the token, and the detail behind a colon when there is
+    /// one. Only the core writes it, for a save that stands in part until
+    /// stage 2-2d and in its own tests.
+    pub(crate) fn message(self, detail: &str) -> String {
         let detail = detail.trim();
         if detail.is_empty() {
             self.token().to_string()

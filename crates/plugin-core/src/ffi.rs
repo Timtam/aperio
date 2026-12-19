@@ -374,14 +374,14 @@ mod tests {
     /// Where the status and the object disagree, the object's kind wins.
     #[test]
     fn the_kind_the_object_names_wins_over_the_status() {
-        let wire = br#"{"class":"forbidden","detail":"provider-busy: rate-limit"}"#;
+        let wire = br#"{"class":"forbidden","detail":"no access"}"#;
         assert_eq!(
             decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
-            WriteError::new(ErrorClass::Forbidden, "provider-busy: rate-limit")
+            WriteError::new(ErrorClass::Forbidden, "no access")
         );
         assert_eq!(
             decode_error(42, wire),
-            WriteError::new(ErrorClass::Forbidden, "provider-busy: rate-limit")
+            WriteError::new(ErrorClass::Forbidden, "no access")
         );
     }
 

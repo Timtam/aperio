@@ -2371,7 +2371,14 @@ mod tests {
                 .await
                 .unwrap_err();
             match said {
-                Some(said) => assert_eq!(err.message(), said, "{status} {header:?}"),
+                Some(said) => {
+                    assert_eq!(err.message(), said, "{status} {header:?}");
+                    // Calendars and contacts may sit on servers of their own.
+                    assert_eq!(
+                        err.busy().map(|busy| busy.reach),
+                        Some(cal_core::BusyReach::Family)
+                    );
+                }
                 None => {
                     assert!(!err.is_provider_busy(), "{status} {header:?}: {err:?}");
                     assert_eq!(err.provider_wait(), None);
