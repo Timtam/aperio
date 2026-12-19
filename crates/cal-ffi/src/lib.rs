@@ -746,30 +746,28 @@ pub enum StoreError {
 
 /// Map a core error from the adapter to the FFI store error, preserving every
 /// distinction the desktop's `CommandError` keeps (the UI branches on these —
-/// re-auth, conflict-retry, network banner). Exhaustive on purpose: a new
-/// `cal_core::Error` variant forces a compile error here rather than silently
-/// collapsing into `Storage`.
+/// re-auth, conflict-retry, network banner): by its kind
+/// ([`cal_core::Error::class`]), with the text the core hands on with it
+/// ([`cal_core::Error::shell_text`]), so an OS refusal is `Forbidden` with
+/// its token in front and `hostCoded` hands it to JavaScript as `forbidden`
+/// (decision 273). Exhaustive on purpose: a new kind forces a compile error
+/// here rather than silently collapsing into `Storage`.
 fn map_store_err(e: cal_core::Error) -> StoreError {
-    use cal_core::Error as E;
-    match e {
-        E::NotFound(_) => StoreError::NotFound,
-        E::InvalidInput(detail) => StoreError::InvalidField {
+    use cal_core::ErrorClass as C;
+    let detail = e.shell_text();
+    match e.class() {
+        C::NotFound => StoreError::NotFound,
+        C::InvalidInput => StoreError::InvalidField {
             field: "input".to_string(),
             detail,
         },
-        E::Authentication(detail) => StoreError::Auth { detail },
-        E::Forbidden(detail) => StoreError::Forbidden { detail },
-        E::Conflict(detail) => StoreError::Conflict { detail },
-        E::Network(detail) => StoreError::Network { detail },
-        E::Protocol(detail) => StoreError::Protocol { detail },
-        E::Unsupported(detail) => StoreError::Unsupported { detail },
-        E::Internal(detail) => StoreError::Storage { detail },
-        // A refusal by the OS travels as Forbidden with its token in front:
-        // both shells read it as never landed, and `hostCoded` hands it to
-        // JavaScript as `forbidden` (decision 273).
-        E::AccessNotGranted(detail) => StoreError::Forbidden {
-            detail: cal_core::WriteRefusal::AccessNotGranted.message(&detail),
-        },
+        C::Auth => StoreError::Auth { detail },
+        C::Forbidden => StoreError::Forbidden { detail },
+        C::Conflict => StoreError::Conflict { detail },
+        C::Network => StoreError::Network { detail },
+        C::Protocol => StoreError::Protocol { detail },
+        C::Unsupported => StoreError::Unsupported { detail },
+        C::Internal => StoreError::Storage { detail },
     }
 }
 

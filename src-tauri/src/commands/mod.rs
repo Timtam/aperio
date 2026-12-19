@@ -78,26 +78,15 @@ pub struct CommandError {
     pub message: String,
 }
 
+/// The core's error as the shell reads it: its kind's code and the text the
+/// core hands on with it ([`cal_core::Error::shell_text`]). The phone's
+/// `map_store_err` reads the same two.
 impl From<cal_core::Error> for CommandError {
     fn from(err: cal_core::Error) -> Self {
-        use cal_core::Error::*;
-        let (code, message) = match err {
-            Authentication(m) => ("auth", m),
-            Forbidden(m) => ("forbidden", m),
-            NotFound(m) => ("not_found", m),
-            Conflict(m) => ("conflict", m),
-            Network(m) => ("network", m),
-            Protocol(m) => ("protocol", m),
-            InvalidInput(m) => ("invalid_input", m),
-            Unsupported(m) => ("unsupported", m),
-            Internal(m) => ("internal", m),
-            // The desktop has no device store; carried like the phone's.
-            AccessNotGranted(m) => (
-                "forbidden",
-                cal_core::WriteRefusal::AccessNotGranted.message(&m),
-            ),
-        };
-        Self { code, message }
+        Self {
+            code: err.code(),
+            message: err.shell_text(),
+        }
     }
 }
 
