@@ -91,3 +91,32 @@ fn manifest_capabilities_match_vtable() {
     assert!(!m.has_capability(&Capability::Tasks));
     assert!(!m.has_capability(&Capability::Contacts));
 }
+
+/// A feed server that asks to slow down reaches the host through the plugin
+/// as the busy provider the adapter read, with the wait it named: what the
+/// host decides on (a refusal it holds back, the wait it keeps) never depends
+/// on how the plugin boundary carries it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_feed_reaches_the_host_with_its_wait() {
+    use plugin_sdk::cal_core::CalendarFeature;
+    let mut server = mockito::Server::new_async().await;
+    let _mock = server
+        .mock("GET", "/cal.ics")
+        .with_status(429)
+        .with_header("retry-after", "120")
+        .create_async()
+        .await;
+    let manager = register();
+    let inst = open_one(&manager, &format!("{}/cal.ics", server.url()));
+    let adapter = FfiCalendarAdapter::new(inst).expect("calendar slot present");
+    let err = adapter.list_calendars().await.unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "access denied: provider-busy: http-429 wait=120"
+    );
+    assert!(err.is_provider_busy());
+    assert_eq!(
+        err.provider_wait(),
+        Some(std::time::Duration::from_secs(120))
+    );
+}

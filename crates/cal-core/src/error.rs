@@ -490,6 +490,52 @@ mod tests {
         );
     }
 
+    /// What every error reads as in a log and wherever a host shows it as a
+    /// sentence: the words in front are its kind, the rest its text, tokens
+    /// and all. Whatever carries an error between plugin and host, this text
+    /// stays.
+    #[test]
+    fn every_error_reads_as_it_always_has() {
+        for (err, text) in [
+            (
+                Error::Authentication("token refused".into()),
+                "authentication failed: token refused",
+            ),
+            (
+                Error::Forbidden("provider-busy: http-429 wait=120".into()),
+                "access denied: provider-busy: http-429 wait=120",
+            ),
+            (
+                Error::NotFound("event e-1".into()),
+                "resource not found: event e-1",
+            ),
+            (
+                Error::Conflict("etag".into()),
+                "conflict (ETag / precondition failed): etag",
+            ),
+            (
+                Error::Network("partly-saved: assignees auth: token refused".into()),
+                "network error: partly-saved: assignees auth: token refused",
+            ),
+            (
+                Error::Protocol("unreadable answer".into()),
+                "protocol error: unreadable answer",
+            ),
+            (Error::InvalidInput("".into()), "invalid input: "),
+            (
+                Error::Unsupported("no tasks".into()),
+                "operation not supported by adapter: no tasks",
+            ),
+            (Error::Internal("oops".into()), "internal error: oops"),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                "access not granted by the operating system: calendar",
+            ),
+        ] {
+            assert_eq!(err.to_string(), text, "{err:?}");
+        }
+    }
+
     /// A moved event's failed read back says its own cause: busy as busy,
     /// any other with its code, never the adapter's text alone, never busy
     /// without a cause (review rounds 2 and 3 of #309).
