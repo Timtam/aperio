@@ -198,6 +198,7 @@ function task(id: string, extra: Partial<Task> = {}): Task {
 }
 
 type Checks = {
+  closeReview: () => void;
   reviewOpen: boolean;
   reviewRequested: boolean;
   reviewLead: string | null;
@@ -487,7 +488,8 @@ describe("the phone's morning pass", () => {
     // carries again, with the review open.
     h.today = '2026-10-19';
     h.pinTargets = h.tasks.filter((now) => now.id === 'p1');
-    h.todayTargets = h.tasks.filter((now) => now.id === 's1');
+    // Nothing to carry today: its sentence differs from yesterday's lead.
+    h.todayTargets = [];
     h.said.length = 0;
     await act(async () => {
       view.rerender();
@@ -497,8 +499,94 @@ describe("the phone's morning pass", () => {
     h.locked = false;
     view.rerender();
     await settle();
-    expect(h.said).toEqual([CHECKING, `${PIN} ${CARRIED}`]);
+    expect(h.said).toEqual([CHECKING, PIN]);
     expect(view.result.current.reviewLead).toBe(`${PIN} ${CARRIED}`);
+  });
+
+  it('opens the review again once it was closed', async () => {
+    h.surfaced = 1;
+    const view = await mount();
+    await settle();
+    expect(view.result.current.reviewOpen).toBe(true);
+    await act(async () => {
+      view.result.current.closeReview();
+    });
+    expect(view.result.current.reviewOpen).toBe(false);
+    // The next morning's pass opens it anew, its sentence handed over.
+    h.today = '2026-10-19';
+    h.pinTargets = h.tasks.filter((now) => now.id === 'p1');
+    h.todayTargets = h.tasks.filter((now) => now.id === 's1');
+    h.said.length = 0;
+    h.locked = true;
+    view.rerender();
+    h.locked = false;
+    view.rerender();
+    await settle();
+    expect(h.said).toEqual([CHECKING]);
+    expect(view.result.current.reviewOpen).toBe(true);
+    expect(view.result.current.reviewLead).toBe(`${PIN} ${CARRIED}`);
+  });
+
+  it("tells a tap during the pass that the carry-over waits, with the pin's sentence", async () => {
+    h.open.add('s1');
+    h.holdNextRead = true;
+    const view = await mount();
+    await settle();
+    await act(async () => {
+      h.tap?.();
+    });
+    await settle();
+    await act(async () => {
+      h.heldRead?.();
+    });
+    await settle();
+    // The pin wrote; the carry-over waits for s1's screen.
+    expect(h.written).toEqual(['p1']);
+    expect(h.fired.dayStartReview).toBeUndefined();
+    expect(h.said.filter((line) => line !== CHECKING)).toEqual([`${PIN} ${TAP_WAITS}`]);
+    expect(view.result.current.reviewOpen).toBe(false);
+    h.open.clear();
+    await act(async () => {
+      h.navigated?.();
+    });
+    await settle();
+    expect(h.written).toEqual(['p1', 's1']);
+    expect(view.result.current.reviewOpen).toBe(true);
+    expect(view.result.current.reviewLead).toBe(CARRIED);
+  });
+
+  it('tells a tap of the wait once, also where the pass waits again', async () => {
+    h.open.add('p1');
+    h.open.add('s1');
+    const view = await mount();
+    await settle();
+    await act(async () => {
+      h.tap?.();
+    });
+    await settle();
+    // p1's screen closes: the pin writes, the carry-over waits for s1.
+    h.open.delete('p1');
+    await act(async () => {
+      h.navigated?.();
+    });
+    await settle();
+    expect(h.written).toEqual(['p1']);
+    expect(h.said.filter((line) => line !== CHECKING)).toEqual([TAP_WAITS, PIN]);
+    expect(view.result.current.reviewOpen).toBe(false);
+  });
+
+  it('keeps the day it began on when it runs past midnight', async () => {
+    h.holdNextRead = true;
+    await mount();
+    await settle();
+    // Midnight passes while the pin reads.
+    h.today = '2026-10-19';
+    await act(async () => {
+      h.heldRead?.();
+    });
+    await settle();
+    expect(h.written).toEqual(['p1', 's1']);
+    expect(h.fired).toEqual({ deadlinePin: '2026-10-18', dayStartReview: '2026-10-18' });
   });
 
   it('drops what the lock held back once the day has changed', async () => {

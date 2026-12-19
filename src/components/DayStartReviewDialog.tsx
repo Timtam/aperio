@@ -338,7 +338,12 @@ export function DayStartReviewDialog({
       return;
     }
     snoozeDayStartReview(4);
-    announce(t('dialogs.dayStartReview.allHandled'));
+    // The last rows handled before the opening was said (its read still on
+    // the way): the pass's sentence first, in the same announcement, as on
+    // the phone.
+    const opening = takeLead();
+    const done = t('dialogs.dayStartReview.allHandled');
+    announce(opening != null ? `${opening} ${done}` : done);
     onClose();
   }, [
     isOpen,
