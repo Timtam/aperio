@@ -62,9 +62,9 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
   beim Anbieter. Ist sie nur ein künftiges Vorkommen einer wiederkehrenden
   Aufgabe, löscht Aperio ebenfalls nichts: Die Aufgabe selbst löschst du in
   ihrem Editor, oder du springst mit **Zur aktuellen Aufgabe** im Kontextmenü
-  auf den Tag der echten Aufgabe und drückst dort auf ihr `Entf`. In der
-  Tagesansicht steht die Auswahl nach dem Sprung schon auf ihr, in der
-  Wochen- und Monatsansicht drückst du `Tab`, bis du auf ihr stehst.
+  auf den Tag der echten Aufgabe und drückst dort auf ihr `Entf`. Nach dem
+  Sprung ist sie in jeder Ansicht schon ausgewählt, am Telefon steht der
+  Fokus auf ihr.
 
 > **Status & Priorität schnell ändern:** Rechtsklick auf eine Aufgabe – oder
 > die Menü-Taste (`Umschalt+F10`) – öffnet ein Kontextmenü mit den
@@ -143,7 +143,9 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > oder löst sie mit **Kein Abschnitt** ganz heraus. Das funktioniert bei
 > lokalen Listen, bei Todoist und bei Vikunja (ab 0.24); bei „Kein
 > Abschnitt" landet eine Vikunja-Aufgabe im Standard-Bucket, da Vikunja
-> jede Kanban-Aufgabe in einem Bucket führt.
+> jede Kanban-Aufgabe in einem Bucket führt. Hat eine Vikunja-Spalte eine
+> Höchstzahl und ist voll, nimmt Vikunja dort keine weitere Aufgabe an;
+> Aperio sagt das, und die Aufgabe bleibt, wo sie war.
 
 > **Wo Abschnitte erscheinen:** In der **Aufgaben-Ansicht** erscheinen Liste
 > und Abschnitt als **eigene, anspringbare Zeilen** der Baumansicht
@@ -298,7 +300,9 @@ Aperio automatisch die nächste Fälligkeit.
 > solche Vorschau über die aktuelle Instanz — deren Abschluss rückt die ganze
 > Serie weiter. Dorthin führt **Zur aktuellen Aufgabe** (Rechtsklick oder
 > Umschalt+F10 am Desktop; die Rotor-Aktionen oder langes Drücken am Telefon) —
-> der Kalender springt auf den Tag, an dem die echte Aufgabe liegt. Das gilt
+> der Kalender springt auf den Tag, an dem die echte Aufgabe liegt, und wählt
+> sie aus (am Telefon steht der Fokus auf ihr). Liegt der Tag in einer anderen
+> Woche und zeigst du Kalenderwochen an, nennt Aperio die Woche mit. Das gilt
 > für **geplante** Wiederholungen, die **vom Datum der
 > Aufgabe** zählen; *ab Abschluss* und *im Backlog wiedervorlegen* lassen sich
 > nicht vorausberechnen und erscheinen weiter nur an ihrem nächsten Tag.

@@ -66,7 +66,9 @@ async function tryStatusWrites(
   // nothing the user could see. Every write is attempted; the first error is
   // kept and thrown at the end, so each caller's existing `catch` still
   // announces exactly as before — but where another write landed, it never
-  // says "nothing was changed" (decision 277). Mirrors the desktop.
+  // says "nothing was changed" (decision 277); the checked task's refusal
+  // beside a relative whose answer was lost names both
+  // (`refusedBesideMayStand`). Mirrors the desktop.
   for (const w of writes) {
     const target = since.get(w.taskId) ?? byId.get(w.taskId);
     if (target == null) continue;
@@ -222,6 +224,20 @@ export async function cascadeEditorStatus(
     snapshot,
   );
   await applyStatusWrites(writes, snapshot, autoSelfAssign, since);
+}
+
+/** Whether the editor's status change passes anything on to the family:
+ *  the writes [`cascadeEditorStatus`] would make, counted. A move that stops
+ *  before them says so only when there were any (review round 2 of #311). */
+export async function editorStatusFollows(
+  taskId: string,
+  newStatus: TaskStatus,
+  listId: string,
+  list: TaskList | undefined,
+  snapshot: Task[],
+): Promise<boolean> {
+  const { writes } = await planEditorStatus(taskId, newStatus, listId, list, snapshot);
+  return writes.length > 0;
 }
 
 /**

@@ -478,17 +478,16 @@ async fn current_bucket(
         .map(|b| b.id))
 }
 
-/// Best-effort: place `task` in its target kanban bucket on Vikunja
-/// ≥0.24, where the bucket lives on a per-project kanban *view* and is
-/// set via a dedicated endpoint (the task body's `bucket_id` is ignored).
+/// Place `task` in its target kanban bucket on Vikunja ≥0.24, where the
+/// bucket lives on a per-project kanban *view* and is set via a dedicated
+/// endpoint (the task body's `bucket_id` is ignored).
 ///
 /// It first reads the task's current bucket and moves **only when it
 /// actually changed**, so an unrelated edit never reorders the card. A
 /// `section_id` of `None` maps to the view's default (then leftmost)
 /// bucket, since Vikunja kanban has no "ungrouped" state. Degrades
-/// silently — a server without the view/bucket endpoints, or an
-/// unreadable current bucket, skips the move — and never fails the
-/// surrounding task edit.
+/// silently where it cannot tell what to do — a server without the
+/// view/bucket endpoints, or an unreadable current bucket, skips the move.
 ///
 /// Returns the bucket the task is in **after** the call (so the caller
 /// reports the real section, not an optimistic guess): the target on a
@@ -497,8 +496,9 @@ async fn current_bucket(
 /// kanban view, or the current bucket couldn't be read). A busy server, for
 /// the move or the reads before it, is the one error it returns (decision
 /// 270): the caller says the save stands in part. With `strict`, a failed
-/// move itself is returned whatever its cause, for a caller that names it
-/// (a move's copy, [`NewTask::keep_what_landed`]).
+/// move itself is returned whatever its cause, for a caller that names it:
+/// an update, and a move's copy ([`NewTask::keep_what_landed`]). Only a
+/// plain create keeps a failed move to the log.
 async fn move_task_bucket(
     client: &VikunjaClient,
     task: &Task,
@@ -807,8 +807,11 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
         .await
         .map_err(|err| err.after_landed(cal_core::ASSIGNEES_STEP))?;
     // Apply a section (kanban bucket) change via the dedicated per-view
-    // endpoint — the task body's `bucket_id` is ignored on ≥0.24. This is
-    // a best-effort follow-up (like assignees) that never fails the edit.
+    // endpoint — the task body's `bucket_id` is ignored on ≥0.24. A move
+    // that fails, a full column included, leaves the save in part like the
+    // assignees (TODO B14): otherwise the editor said "saved" and the task
+    // stayed in its old section. Only a bucket it cannot determine (no kanban
+    // view, an unreadable current bucket) skips the move without a word.
     //
     // EXCEPT when we're completing the task: Vikunja files a done task into
     // its kanban "done bucket", so `current_bucket` reads it there. Since
@@ -820,7 +823,7 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
     let effective_section = if matches!(task.status, TaskStatus::Completed) {
         None
     } else {
-        move_task_bucket(client, task, task_id, false)
+        move_task_bucket(client, task, task_id, true)
             .await
             .map_err(|err| err.after_landed(cal_core::SECTION_STEP))?
     };
@@ -838,8 +841,9 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
     // field). The update response can't drive this — like the per-view
     // bucket above, Vikunja populates `related_tasks` only on reads, never
     // on the POST echo — so `reconcile_parent` fetches the authoritative
-    // state itself. Best-effort like the other follow-ups; the returned
-    // value is the parent actually in effect afterwards.
+    // state itself. A parent in effect afterwards other than the one asked
+    // for leaves the save in part, like the section; the returned value is
+    // the parent actually in effect.
     mapped.parent_id = reconcile_parent(client, task_id, task.parent_id.as_deref())
         .await
         .map_err(|err| err.after_landed(cal_core::PARENT_STEP))?;
@@ -876,12 +880,14 @@ async fn current_parents(client: &VikunjaClient, task_id: i64) -> VikunjaResult<
 ///
 /// Vikunja doesn't enforce a single parent (its own UI can attach
 /// several `parenttask` relations), so every stale parent is unlinked,
-/// not just the first. Every step is best-effort: a failed call is
-/// warned about and reflected in the return value rather than failing
-/// the surrounding edit, and when the authoritative state can't even be
-/// read the relations are left untouched and the caller's intent is
-/// reported (the overwhelmingly common edit doesn't change the parent). A
-/// busy server is the one error it returns (decision 270).
+/// not just the first. Every step is tried; a failed one is returned
+/// when it leaves a parent in effect other than `desired` (TODO B14), so
+/// the editor never says "saved" over the old parent. A stale extra
+/// parent behind the desired one that will not unlink is only logged:
+/// the row reads right. When the authoritative state can't even be read
+/// the relations are left untouched and the caller's intent is reported
+/// (the overwhelmingly common edit doesn't change the parent). A busy
+/// server is returned at once (decision 270).
 async fn reconcile_parent(
     client: &VikunjaClient,
     task_id: i64,
@@ -908,6 +914,8 @@ async fn reconcile_parent(
         return Ok(desired.map(str::to_string));
     };
     let mut remaining = current.clone();
+    // The first failure, returned when it leaves the wrong parent in effect.
+    let mut failed: Option<VikunjaError> = None;
     for old in current {
         if Some(old) == desired_id {
             continue;
@@ -915,10 +923,13 @@ async fn reconcile_parent(
         match remove_parent_relation(client, task_id, old).await {
             Ok(()) => remaining.retain(|&p| p != old),
             Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
-            Err(err) => tracing::warn!(
-                error = %err,
-                "Vikunja adapter could not unlink the task's old parent",
-            ),
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "Vikunja adapter could not unlink the task's old parent",
+                );
+                failed.get_or_insert(err);
+            }
         }
     }
     if let Some(new_parent) = desired_id {
@@ -926,11 +937,20 @@ async fn reconcile_parent(
             match set_parent_relation(client, task_id, new_parent).await {
                 Ok(()) => remaining.push(new_parent),
                 Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
-                Err(err) => tracing::warn!(
-                    error = %err,
-                    "Vikunja adapter could not link the task to its new parent",
-                ),
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        "Vikunja adapter could not link the task to its new parent",
+                    );
+                    failed.get_or_insert(err);
+                }
             }
+        }
+    }
+    let in_effect = remaining.first().copied();
+    if in_effect != desired_id {
+        if let Some(err) = failed {
+            return Err(err);
         }
     }
     // Report what the NEXT READ will report: `map_task` takes the first
@@ -939,7 +959,7 @@ async fn reconcile_parent(
     // a stale parent survived a failed unlink, IT is reported — not the
     // desired one — and the editor stays consistent with the next
     // refresh instead of silently flipping back.
-    Ok(remaining.first().map(|p| p.to_string()))
+    Ok(in_effect.map(|p| p.to_string()))
 }
 
 /// `PUT /tasks/{child}/relations` — link `child` under `parent` via the
@@ -3698,23 +3718,35 @@ mod tests {
         assert_eq!(result.parent_id.as_deref(), Some("9"));
     }
 
+    /// The core error of a failed update, checked to stand in part at
+    /// `step`; its detail is returned.
+    fn partly_saved_at(err: VikunjaError, step: &str) -> String {
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_partly_saved(), "{core:?}");
+        assert!(!core.never_landed(), "{core:?}");
+        assert!(core.status_landed(), "{core:?}");
+        let (_, detail) = cal_core::WriteLeftover::parse(core.message()).unwrap();
+        assert_eq!(cal_core::partly_saved_step(detail), step, "{detail}");
+        detail.to_string()
+    }
+
     #[tokio::test]
-    async fn update_task_reports_the_surviving_parent_when_unlink_fails() {
+    async fn a_parent_left_unchanged_after_an_update_is_partly_saved() {
         let mut server = Server::new_async().await;
         mount_update_scaffolding(&mut server).await;
         mount_current_parents(&mut server, r#"[{"id":5}]"#).await;
         // The unlink of the old parent genuinely fails while the link of
         // the new one succeeds — the server now has BOTH relations, and
         // the next read (map_task takes the FIRST parenttask entry) will
-        // report the surviving old parent. The update result must say the
-        // same, not claim the reparent succeeded and then "revert".
+        // report the surviving old parent. The editor used to say "saved"
+        // over it (TODO B14); now the save stands in part, with the cause.
         server
             .mock("DELETE", "/api/v1/tasks/7/relations/parenttask/5")
             .with_status(500)
             .with_body(r#"{"message":"boom"}"#)
             .create_async()
             .await;
-        server
+        let link = server
             .mock("PUT", "/api/v1/tasks/7/relations")
             .with_status(200)
             .with_body("{}")
@@ -3723,8 +3755,53 @@ mod tests {
         let client = fixture_client(&server.url());
         let mut task = task_fixture("7", "3", None);
         task.parent_id = Some("8".into());
+        let err = update_task(&client, &task).await.unwrap_err();
+        // Both steps were tried.
+        link.assert_async().await;
+        let detail = partly_saved_at(err, cal_core::PARENT_STEP);
+        assert!(detail.starts_with("parent protocol: "), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_link_after_an_update_is_partly_saved() {
+        let mut server = Server::new_async().await;
+        mount_update_scaffolding(&mut server).await;
+        mount_current_parents(&mut server, "[]").await;
+        server
+            .mock("PUT", "/api/v1/tasks/7/relations")
+            .with_status(403)
+            .with_body(r#"{"message":"forbidden"}"#)
+            .create_async()
+            .await;
+        let client = fixture_client(&server.url());
+        let mut task = task_fixture("7", "3", None);
+        task.parent_id = Some("8".into());
+        let err = update_task(&client, &task).await.unwrap_err();
+        let detail = partly_saved_at(err, cal_core::PARENT_STEP);
+        assert!(detail.starts_with("parent auth: "), "{detail}");
+    }
+
+    /// A stale second parent behind the one asked for that will not unlink
+    /// is only logged: the row reads the parent asked for, and every edit of
+    /// such a task would otherwise say "only partly saved" with nothing
+    /// visibly wrong.
+    #[tokio::test]
+    async fn a_stale_second_parent_that_will_not_unlink_stays_quiet() {
+        let mut server = Server::new_async().await;
+        mount_update_scaffolding(&mut server).await;
+        mount_current_parents(&mut server, r#"[{"id":8},{"id":5}]"#).await;
+        let unlink = server
+            .mock("DELETE", "/api/v1/tasks/7/relations/parenttask/5")
+            .with_status(500)
+            .with_body(r#"{"message":"boom"}"#)
+            .create_async()
+            .await;
+        let client = fixture_client(&server.url());
+        let mut task = task_fixture("7", "3", None);
+        task.parent_id = Some("8".into());
         let result = update_task(&client, &task).await.unwrap();
-        assert_eq!(result.parent_id.as_deref(), Some("5"));
+        unlink.assert_async().await;
+        assert_eq!(result.parent_id.as_deref(), Some("8"));
     }
 
     #[tokio::test]
@@ -4394,11 +4471,19 @@ mod tests {
         assert!(core.status_landed(), "{core:?}");
     }
 
-    /// The fields landed; the bucket move met a busy server: partly saved.
-    /// Any other move failure stays best-effort, as before.
+    /// The fields landed; the bucket move failed: partly saved, whatever
+    /// the cause, a full column as its own refusal (TODO B14). The parent
+    /// step after it does not run.
     #[tokio::test]
-    async fn a_busy_bucket_move_after_an_update_is_partly_saved() {
-        for (status, partly) in [(429, true), (500, false)] {
+    async fn a_failed_bucket_move_after_an_update_is_partly_saved() {
+        let full = r#"{"code":10004,"message":"You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold."}"#;
+        // A busy move is the bare step, its busy meaning kept (review
+        // round 1); any other cause follows the step.
+        for (status, body, expected) in [
+            (429, "{}", "section"),
+            (500, r#"{"message":"boom"}"#, "section protocol: "),
+            (412, full, "section forbidden: section-full: vikunja-10004"),
+        ] {
             let mut server = Server::new_async().await;
             mount_update_prelude(&mut server).await;
             server
@@ -4416,26 +4501,52 @@ mod tests {
             server
                 .mock("POST", "/api/v1/projects/3/views/11/buckets/12/tasks")
                 .with_status(status)
+                .with_body(body)
                 .create_async()
                 .await;
-            server
+            let parent = server
                 .mock("GET", "/api/v1/tasks/7")
                 .with_status(200)
                 .with_body(r#"{"id":7}"#)
+                .expect(0)
                 .create_async()
                 .await;
-            let result = update_task(
+            let err = update_task(
                 &fixture_client(&server.url()),
                 &task_fixture("7", "3", Some("12")),
             )
-            .await;
-            if partly {
-                let core = crate::to_core_error_for_tests(result.unwrap_err());
-                assert!(core.is_partly_saved(), "{status}: {core:?}");
+            .await
+            .unwrap_err();
+            let detail = partly_saved_at(err, cal_core::SECTION_STEP);
+            if status == 429 {
+                assert_eq!(detail, expected, "{status}: {detail}");
             } else {
-                assert!(result.is_ok(), "{status}: {result:?}");
+                assert!(detail.starts_with(expected), "{status}: {detail}");
             }
+            parent.assert_async().await;
         }
+    }
+
+    /// Vikunja refuses a create into a full default bucket on the first
+    /// request: nothing was written, and it says so as a full section.
+    #[tokio::test]
+    async fn a_full_default_bucket_refuses_a_create() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("PUT", "/api/v1/projects/5/tasks")
+            .with_status(412)
+            .with_body(r#"{"code":10004,"message":"You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold."}"#)
+            .create_async()
+            .await;
+        let err = create_task(&fixture_client(&server.url()), "5", new_task_min("Play"))
+            .await
+            .unwrap_err();
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.never_landed(), "{core:?}");
+        assert_eq!(
+            cal_core::WriteRefusal::parse(core.message()),
+            Some((cal_core::WriteRefusal::SectionFull, "vikunja-10004")),
+        );
     }
 
     /// A kanban view a busy server would not list is no answer about it:
@@ -4559,9 +4670,13 @@ mod tests {
     /// without one. A plain create keeps the move best-effort, as before.
     #[tokio::test]
     async fn a_moves_copy_names_a_section_it_could_not_be_filed_in() {
-        for (views_status, move_status, keep) in
-            [(200, 412, true), (200, 412, false), (500, 200, true)]
-        {
+        let full = r#"{"code":10004,"message":"You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold."}"#;
+        for (views_status, move_status, keep, body) in [
+            (200, 412, true, r#"{"message":"limit"}"#),
+            (200, 412, true, full),
+            (200, 412, false, full),
+            (500, 200, true, r#"{"message":"limit"}"#),
+        ] {
             let mut server = Server::new_async().await;
             server
                 .mock("PUT", "/api/v1/projects/5/tasks")
@@ -4584,7 +4699,7 @@ mod tests {
             server
                 .mock("POST", "/api/v1/projects/5/views/11/buckets/12/tasks")
                 .with_status(move_status)
-                .with_body(r#"{"message":"limit"}"#)
+                .with_body(body)
                 .create_async()
                 .await;
             let mut new = new_task_min("Play");
@@ -4593,7 +4708,7 @@ mod tests {
             let row = create_task(&fixture_client(&server.url()), "5", new)
                 .await
                 .unwrap();
-            let case = (views_status, move_status, keep);
+            let case = (views_status, move_status, keep, body);
             if !keep {
                 assert!(row.left_out.is_empty(), "{case:?}: {:?}", row.left_out);
                 continue;
@@ -4601,7 +4716,15 @@ mod tests {
             assert_eq!(row.left_out.len(), 1, "{case:?}: {:?}", row.left_out);
             assert_eq!(row.left_out[0].part, TaskPart::Section);
             assert_ne!(row.section_id.as_deref(), Some("12"));
-            if move_status == 412 {
+            if move_status == 412 && body == full {
+                // A full column is its own refusal, never a conflict.
+                let cause = row.left_out[0].cause.as_ref().unwrap();
+                assert_eq!(cause.code, "forbidden", "{cause:?}");
+                assert_eq!(
+                    cal_core::WriteRefusal::parse(&cause.message),
+                    Some((cal_core::WriteRefusal::SectionFull, "vikunja-10004")),
+                );
+            } else if move_status == 412 {
                 let cause = row.left_out[0].cause.as_ref().unwrap();
                 assert_eq!(cause.code, "conflict", "{cause:?}");
             } else {

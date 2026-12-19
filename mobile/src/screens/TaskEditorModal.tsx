@@ -13,6 +13,8 @@ import {
   familyNotAllSentence,
   joinNames,
   movedSentence,
+  moveStoppedSentence,
+  stoppedFamily,
   readErrorMessage,
   withLaterForBusy,
   writeAfterLanded,
@@ -110,6 +112,7 @@ import { useSoundPref } from '../state/useSoundPref';
 import { useTaskStore } from '../state/taskStoreContext';
 import {
   cascadeEditorStatus,
+  editorStatusFollows,
   followEditorStatus,
   collectDescendants,
   recomputeAncestors,
@@ -1027,10 +1030,14 @@ export default function TaskEditorModal({
     // stood in part with its status: said after the root's sentence.
     let familyFailed = '';
     // The rows a list change moved, for a failure after them to say what
-    // they need said (an original kept, a copy short of a part); and whether
-    // it stopped before every subtask went. Mirrors the desktop.
+    // they need said (an original kept, a copy short of a part); and the
+    // subtasks still to go, named when it stops before every one went.
+    // Mirrors the desktop.
     const movedSoFar: Task[] = [];
-    let subtasksLeft = false;
+    let subtasksLeft: Task[] = [];
+    // Whether the subtasks were to take a new status after the move: a stop
+    // before that says so. Mirrors the desktop.
+    let statusLeft = false;
     // The staged subtasks, made under `parent` once it stands (they default
     // to open/medium and inherit its section, matching the edit-mode add),
     // then the parent's derived status recomputed. A parent in a terminal
@@ -1219,6 +1226,21 @@ export default function TaskEditorModal({
         const statusChanged = form.status !== loaded.status;
         const familyTasks =
           listChanged || statusChanged ? await getTasks(loaded.list_id) : [];
+        // Only a status the subtasks take is one a stop can leave behind
+        // (review round 2): the writes this editor's cascade would make, as
+        // the desktop counts its own.
+        statusLeft =
+          listChanged &&
+          statusChanged &&
+          (await editorStatusFollows(
+            loaded.id,
+            form.status,
+            form.listId,
+            taskLists.find((l) => l.id === form.listId),
+            familyTasks.map((row) =>
+              row.id === loaded.id ? { ...row, status: form.status } : row,
+            ),
+          ));
         // Editor self-assign (shared lists): a status change here applies the
         // check-off rule to the ROOT too — assign me on →in_progress/→completed
         // of an unassigned task, drop only me on →open. Gated on a real status
@@ -1325,8 +1347,9 @@ export default function TaskEditorModal({
           // Each subtask goes under its parent's new id, as on the desktop;
           // parents come before their subtasks here.
           const newIds = new Map([[loaded.id, saved.id]]);
-          subtasksLeft = true;
-          for (const child of collectDescendants(loaded.id, familyTasks)) {
+          const descendants = collectDescendants(loaded.id, familyTasks);
+          subtasksLeft = descendants;
+          for (const child of descendants) {
             // The task itself was saved: a later write's failure never reads
             // as "nothing was changed" (decision 277). Mirrors the desktop.
             const row = await writeAfterLanded('subtasks', () =>
@@ -1348,8 +1371,9 @@ export default function TaskEditorModal({
             movedRows.push(row);
             movedById.set(child.id, row);
             newIds.set(child.id, row.id);
+            subtasksLeft = subtasksLeft.slice(1);
           }
-          subtasksLeft = false;
+          subtasksLeft = [];
         }
         if (statusChanged) {
           const moved = new Set(
@@ -1406,16 +1430,16 @@ export default function TaskEditorModal({
       // which only closes. A new task's staged subtasks were never made, and
       // are named so nothing goes unsaid.
       // A list change that failed after its task moved says first what the
-      // rows that came back need said, as on the desktop.
-      const movedSaid = movedSentence(
+      // rows that came back need said, as on the desktop; one stopped at a
+      // subtask by a busy provider says busy once.
+      const failure = moveStoppedSentence(
         movedSoFar,
+        err,
+        writeErrorMessage(err, t),
         (id) => taskLists.find((l) => l.id === id)?.name,
         t,
-        { unfinished: subtasksLeft },
+        stoppedFamily(subtasksLeft, loaded?.id ?? '', statusLeft),
       );
-      const failure = movedSaid
-        ? `${movedSaid} ${writeErrorMessage(err, t)}`
-        : writeErrorMessage(err, t);
       if (eventWriteLeftover(err)) {
         const sentence = `${failure}${familyFailed}`;
         showNotice(

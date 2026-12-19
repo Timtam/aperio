@@ -54,12 +54,12 @@ export interface UseEventTabNavigationOptions<T = CalendarEvent> {
    * moving `dayIndex`: the week view's ↓ goes to the same weekday of the next
    * week, the same index. A change drops the item selection like a day
    * change does, so the step lands on the day cell, whose name says the new
-   * week.
+   * week. Needed for {@link UseEventTabNavigationResult.selectOnDay}.
    */
   dayKey?: string;
 }
 
-export interface UseEventTabNavigationResult {
+export interface UseEventTabNavigationResult<T = CalendarEvent> {
   /** Currently focused event in the focused day, or null = day cell. */
   eventIndex: number | null;
   /** Manually clear (e.g. when the user presses Escape). */
@@ -74,20 +74,60 @@ export interface UseEventTabNavigationResult {
    * used by click handlers or programmatic focus.
    */
   setEventIndex: (next: number | null) => void;
+  /**
+   * Select the entry `match` finds on `day` (a `dayKey`), once the host
+   * stands there: called with the host's own move to that day, the frame
+   * that moves it already selects the entry, never the day cell. The
+   * selection follows the entry, not its place, while the day's rows
+   * arrive, until the user moves (Tab, Escape, `setEventIndex`, another
+   * day). An entry that leaves the day then reads as a plain index there,
+   * as after deleting an entry Tab selected.
+   */
+  selectOnDay: (day: string, match: (item: T) => boolean) => void;
 }
 
 /** The entry selected in a day, and the day it was selected in. `dayKey`
  *  null: selected by Tab for the day it moves to, whose key the host has not
- *  rendered yet. */
-interface Selection {
+ *  rendered yet. `follow`: the entry {@link
+ *  UseEventTabNavigationResult.selectOnDay} looks for on its day. */
+interface Selection<T> {
   index: number | null;
   dayIndex: number;
   dayKey: string | null | undefined;
+  follow?: { day: string; match: (item: T) => boolean };
+}
+
+/** The selection while one is followed, or a plain one once it ends.
+ *  The same object when nothing changed: a new one every render would
+ *  set state again during render without end. */
+function following<T>(
+  current: Selection<T> & { follow: NonNullable<Selection<T>['follow']> },
+  items: readonly T[] | undefined,
+  dayIndex: number,
+  dayKey: string | undefined,
+): Selection<T> {
+  const { follow } = current;
+  const same = (index: number | null) =>
+    current.index === index && current.dayIndex === dayIndex && current.dayKey === dayKey;
+  if (dayKey !== follow.day) {
+    // It stood on the day and the host moved on: the user's move ends it.
+    // Not there yet: wait.
+    return current.dayKey === follow.day ? { index: null, dayIndex, dayKey } : current;
+  }
+  const found = items?.findIndex(follow.match) ?? -1;
+  if (found >= 0) return same(found) ? current : { index: found, dayIndex, dayKey, follow };
+  // Found before and gone now (deleted, done and hidden): a plain index,
+  // clamped below, as after deleting an entry Tab selected.
+  if (current.index !== null && current.dayKey === dayKey) {
+    return { index: current.index, dayIndex, dayKey };
+  }
+  // Not among the day's rows yet: the day cell, until they arrive.
+  return same(null) ? current : { index: null, dayIndex, dayKey, follow };
 }
 
 export function useEventTabNavigation<T = CalendarEvent>(
   opts: UseEventTabNavigationOptions<T>,
-): UseEventTabNavigationResult {
+): UseEventTabNavigationResult<T> {
   const { buckets, dayIndex, setDayIndex, onDayChange, dayKey } = opts;
 
   // Total item count across the visible period — drives wrap-around.
@@ -104,13 +144,23 @@ export function useEventTabNavigation<T = CalendarEvent>(
   // of the old index, which may not exist on the new day, and a page turn's
   // announcement judged that frame as nothing renamed. Tab moves the day
   // AND selects an entry on it, so its selection is marked for its target.
-  const [selection, setSelection] = useState<Selection>({
+  // A selection that follows an entry (`selectOnDay`) is judged by the entry
+  // first: it holds while the host has not reached the day, and moves with
+  // the entry while the day's rows arrive.
+  const [selection, setSelection] = useState<Selection<T>>({
     index: null,
     dayIndex,
     dayKey,
   });
   let current = selection;
-  if (current.dayIndex !== dayIndex) {
+  if (current.follow) {
+    current = following(
+      current as Selection<T> & { follow: NonNullable<Selection<T>['follow']> },
+      buckets[dayIndex]?.items,
+      dayIndex,
+      dayKey,
+    );
+  } else if (current.dayIndex !== dayIndex) {
     current = { index: null, dayIndex, dayKey };
   } else if (current.dayKey === null) {
     current = { ...current, dayKey };
@@ -251,5 +301,11 @@ export function useEventTabNavigation<T = CalendarEvent>(
 
   const clear = useCallback(() => setEventIndex(null), [setEventIndex]);
 
-  return { eventIndex, clear, handleTab, setEventIndex };
+  const selectOnDay = useCallback(
+    (day: string, match: (item: T) => boolean) =>
+      setSelection({ index: null, dayIndex, dayKey, follow: { day, match } }),
+    [dayIndex, dayKey],
+  );
+
+  return { eventIndex, clear, handleTab, setEventIndex, selectOnDay };
 }

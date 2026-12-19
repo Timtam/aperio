@@ -58,8 +58,8 @@ your day or week, and work through them.
   future occurrence of a repeating task, Aperio deletes nothing either:
   delete the task itself in its editor, or use **Go to the current task** in
   the context menu to jump to the real task's day and press `Delete` on it
-  there. In the day view the jump already selects it; in the week and month
-  views, press `Tab` until you reach it.
+  there. After the jump it is already selected in every view; on the phone
+  the focus is on it.
 
 > **Quick status & priority:** Right-click a task — or press the Menu key
 > (`Shift+F10`) — for a context menu with **Status** and **Priority**
@@ -129,7 +129,8 @@ your day or week, and work through them.
 > to pull it out entirely. This works for local lists, for Todoist, and
 > for Vikunja (0.24+); picking **No section** on Vikunja files the task
 > into the default bucket, since Vikunja keeps every kanban task in a
-> bucket.
+> bucket. When a Vikunja column has a task limit and is full, Vikunja takes
+> no more tasks there; Aperio says so, and the task stays where it was.
 
 > **Where sections show:** In the **task view**, the list and section appear
 > as their **own, focusable rows** in the tree (Backlog → list → section) —
@@ -264,7 +265,9 @@ check off a recurring task, Aperio automatically creates the next due date.
 > current instance — completing that advances the whole series. To get there
 > from a preview, use **Go to the current task** (right-click or Shift+F10 on
 > the desktop; the rotor actions or a long-press on the phone) — the calendar
-> jumps to the day the real task sits on. This applies to
+> jumps to the day the real task sits on and selects it (on the phone the
+> focus is on it). If that day is in another week and you show calendar
+> weeks, Aperio names the week too. This applies to
 > **scheduled** recurrences that count **from the task's date**; *from
 > completion* and *resurface-in-backlog* recurrences can't be projected ahead,
 > so they still show only on their next day.

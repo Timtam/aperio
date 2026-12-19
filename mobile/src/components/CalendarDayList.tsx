@@ -1,5 +1,11 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { readErrorMessage, sendsByFile, writeErrorMessage } from '@aperio/shared';
+import {
+  calendarWeekName,
+  calendarWeekOf,
+  readErrorMessage,
+  sendsByFile,
+  writeErrorMessage,
+} from '@aperio/shared';
 import {
   useCallback,
   useEffect,
@@ -13,8 +19,8 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   Alert,
+  findNodeHandle,
   PixelRatio,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -24,6 +30,7 @@ import {
   type StyleProp,
   type ViewStyle,
   type ScrollViewInstance,
+  type ViewInstance,
 } from 'react-native';
 
 import type {
@@ -97,7 +104,6 @@ import {
   listTaskLists,
 } from '../api/client';
 import { listColorLabels } from '../api/colorLabels';
-import { useScreenReaderEnabled } from '../a11y/useScreenReaderEnabled';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { joinAction, openConference } from '../intl/conferencing';
 import { resolveEventColor } from '../intl/eventColor';
@@ -109,7 +115,10 @@ import {
   groupSuggestionDeclines,
 } from '../api/eventGroups';
 import { ActionsMenu, type MenuAction } from './ActionsMenu';
-import { overrideNextPeriodAnnounce } from './periodAnnounce';
+import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
+import { skipNextPeriodAnnounce } from './periodAnnounce';
+import { sayAfterFocusMoveEverywhere } from '../a11y/said';
+import type { WeekStart } from '../settings/weekStart';
 import { GroupSuggestionNotice } from './GroupSuggestionNotice';
 import { useCacheReload } from '../state/cacheObserver';
 import { useDayMarkersChanged } from '../state/dayMarkersChanged';
@@ -402,8 +411,16 @@ export interface CalendarDayListProps {
    * calendar screens to their anchor setter; a recurring-task PROJECTION uses
    * it to offer "go to the current task" (the real row lives on another day,
    * and without this the only way there was paging the calendar by hand).
+   * The list then moves the screen reader's focus onto the real row, so its
+   * actions act on it at once.
    */
   onJumpToDay?: (day: Date) => void;
+  /**
+   * The screen's week start when it names calendar weeks: a jump into another
+   * week then says the week with the day, as on the desktop. Unset, a jump
+   * says the day alone.
+   */
+  jumpWeekStart?: WeekStart;
   /**
    * Days whose header names their calendar week, by `YYYY-MM-DD` key: seen as
    * "KW 45" beside the date, spoken as "Kalenderwoche 45" between the date and
@@ -424,11 +441,11 @@ export function CalendarDayList({
   showDayHeaders = true,
   dayLayout,
   onJumpToDay,
+  jumpWeekStart,
   headerWeeks,
 }: CalendarDayListProps) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const screenReader = useScreenReaderEnabled();
   const { hidden: hiddenCalendars } = useCalendarVisibility();
 
   // Seed the mount from the window's last loaded snapshot (see
@@ -711,6 +728,12 @@ export function CalendarDayList({
   // the old window is dropped (`reqToken`): its rows would land under the new
   // days.
   const windowKey = `${range.start.toISOString()}|${range.end.toISOString()}`;
+  // The window the events in state were seeded for. The re-seed below is a
+  // state update, so the commit that first shows the new days still holds
+  // the old window's events, and its passive effects run before the re-seed
+  // renders: "Go to the current task" waits for this, or it would scroll the
+  // row into view above events about to land (review round 1).
+  const [seededWindowKey, setSeededWindowKey] = useState(windowKey);
   useEffect(() => {
     setWriteError(null);
   }, [windowKey]);
@@ -718,6 +741,7 @@ export function CalendarDayList({
   useLayoutEffect(() => {
     if (seededWindowKeyRef.current === windowKey) return;
     seededWindowKeyRef.current = windowKey;
+    setSeededWindowKey(windowKey);
     reqToken.current += 1;
     const snap = windowSnapshotCache.get(windowKey);
     const covering = snap ? null : coveringSnapshot(windowKey);
@@ -1201,6 +1225,119 @@ export function CalendarDayList({
   const totalItems = useMemo(
     () => buckets.reduce((sum, b) => sum + b.count, 0),
     [buckets],
+  );
+
+  // ── "Go to the current task" (TODO B14, from #310) ─────────────────────────
+  // Once the list shows the day of the real row and the row is mounted, the
+  // screen reader's focus goes onto it and it scrolls into view, so its
+  // Delete action acts on it at once; the day is said after the row's
+  // read-out (sayAfterFocusMoveEverywhere), not cut off by it. A day settled
+  // without the row says the day alone.
+  /** The mounted task rows, by `jumpRowKey`, and stable ref callbacks for them. */
+  const taskRowNodes = useRef(new Map<string, ViewInstance>());
+  const taskRowRefs = useRef(new Map<string, (node: ViewInstance | null) => void>());
+  const taskRowRef = (rowKey: string) => {
+    let ref = taskRowRefs.current.get(rowKey);
+    if (ref == null) {
+      ref = (node: ViewInstance | null) => {
+        if (node != null) {
+          taskRowNodes.current.set(rowKey, node);
+        } else {
+          taskRowNodes.current.delete(rowKey);
+          taskRowRefs.current.delete(rowKey);
+        }
+      };
+      taskRowRefs.current.set(rowKey, ref);
+    }
+    return ref;
+  };
+  const pendingJump = useRef<{
+    rowKey: string;
+    dayKey: string;
+    message: string;
+    at: number;
+    /** The list showed the target day once: leaving it drops the jump. */
+    arrived: boolean;
+  } | null>(null);
+  /** Runs the step once more at the give-up time (review round 2). */
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Sighted users see the row: scrolled near the top, as the grid scrolls. */
+  const scrollRowIntoView = useCallback(
+    (node: ViewInstance, dayKey: string) => {
+      const scroll = scrollRef.current;
+      const inner = scroll?.getInnerViewRef();
+      if (scroll == null || inner == null) return;
+      // The grid scrolls once per day on layout; this scroll stands instead.
+      if (dayLayout === 'grid') scrolledDayKeyRef.current = dayKey;
+      try {
+        node.measureLayout(
+          inner,
+          (_x, y) => scroll.scrollTo({ y: Math.max(0, y - GRID_SCROLL_PAD_PX), animated: false }),
+          () => {},
+        );
+      } catch {
+        // A row that cannot be measured stays where it is; the focus moved.
+      }
+    },
+    [dayLayout],
+  );
+  /** The pending jump's step for the days shown now. */
+  const runPendingJump = useCallback(
+    (shownDays: readonly string[], settled: boolean) => {
+      const jump = pendingJump.current;
+      if (jump == null) return;
+      const node = taskRowNodes.current.get(jump.rowKey);
+      const step = jumpStep({
+        dayKeys: shownDays,
+        targetDay: jump.dayKey,
+        rowMounted: node != null,
+        settled,
+        ageMs: Date.now() - jump.at,
+        arrived: jump.arrived,
+      });
+      if (step === 'wait') {
+        if (shownDays.includes(jump.dayKey)) jump.arrived = true;
+        return;
+      }
+      pendingJump.current = null;
+      if (jumpTimer.current != null) {
+        clearTimeout(jumpTimer.current);
+        jumpTimer.current = null;
+      }
+      if (step === 'drop') return;
+      if (step === 'giveUp' || node == null) {
+        announce(jump.message);
+        return;
+      }
+      const tag = findNodeHandle(node);
+      if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+      scrollRowIntoView(node, jump.dayKey);
+      sayAfterFocusMoveEverywhere(jump.message);
+    },
+    [announce, scrollRowIntoView],
+  );
+  // The window's rows are all in: none still loading, none of another window.
+  const jumpSettled = !loading && !eventsPending && seededWindowKey === windowKey;
+  useEffect(() => {
+    runPendingJump(dayKeys, jumpSettled);
+  }, [buckets, dayKeys, jumpSettled, runPendingJump]);
+  // What the give-up timer reads: the days and the settling of the render it
+  // fires after, not of the render that set it.
+  const jumpNow = useRef({ dayKeys, settled: jumpSettled, run: runPendingJump });
+  jumpNow.current = { dayKeys, settled: jumpSettled, run: runPendingJump };
+  const armJumpTimer = useCallback(() => {
+    if (jumpTimer.current != null) clearTimeout(jumpTimer.current);
+    jumpTimer.current = setTimeout(() => {
+      jumpTimer.current = null;
+      const now = jumpNow.current;
+      now.run(now.dayKeys, now.settled);
+    }, JUMP_GIVE_UP_MS + 50);
+  }, []);
+  useEffect(
+    () => () => {
+      if (jumpTimer.current != null) clearTimeout(jumpTimer.current);
+    },
+    [],
   );
 
   const editEvent = useCallback(
@@ -1795,24 +1932,45 @@ export function CalendarDayList({
         ];
     const runAction = (name: string) => {
       if (projection) {
-        if (name === 'goToCurrent' && onJumpToDay != null && seriesDay != null) {
-          const message = t('views.tasks.jumpedToCurrent', {
-            date: fmtFullDate(seriesDay),
-          });
-          if (
-            Platform.OS === 'ios' &&
-            screenReader &&
-            !dayKeys.includes(localDateKey(seriesDay))
-          ) {
-            // Cross-period jump under VoiceOver: the pager announces the new
-            // period INTERRUPTINGLY on the next commit, which would cut this
-            // message off mid-word. Hand it the message instead, so the one
-            // utterance that survives is the one naming the target day.
-            overrideNextPeriodAnnounce(message);
-          } else {
-            announce(message);
-          }
+        if (
+          name === 'goToCurrent' &&
+          onJumpToDay != null &&
+          seriesDay != null &&
+          seriesTask != null
+        ) {
+          const targetDay = localDateKey(seriesDay);
+          const date = fmtFullDate(seriesDay);
+          // The week too when the jump lands in another one, as the desktop
+          // says it: the focus lands on the row, whose name says no week.
+          const targetWeek =
+            jumpWeekStart != null ? calendarWeekOf(targetDay, jumpWeekStart) : null;
+          const otherWeek =
+            jumpWeekStart != null &&
+            targetWeek != null &&
+            calendarWeekOf(key, jumpWeekStart).firstDay !== targetWeek.firstDay;
+          const message =
+            otherWeek && targetWeek != null
+              ? t('views.tasks.jumpedToCurrentWeek', {
+                  date,
+                  week: calendarWeekName(t, targetWeek),
+                })
+              : t('views.tasks.jumpedToCurrent', { date });
+          // Into another period: the pager (iOS) or the screen (Android)
+          // names it INTERRUPTINGLY on the next commit, which would cut off
+          // the row's read-out and this sentence. The sentence names the
+          // day, so that announcement skips once.
+          if (!dayKeys.includes(targetDay)) skipNextPeriodAnnounce();
+          pendingJump.current = {
+            rowKey: jumpRowKey(seriesTask.id, targetDay),
+            dayKey: targetDay,
+            message,
+            at: Date.now(),
+            arrived: false,
+          };
+          armJumpTimer();
           onJumpToDay(seriesDay);
+          // The row may be on screen already (the same week or month).
+          runPendingJump(dayKeys, jumpSettled);
           return;
         }
         openTask(task);
@@ -1827,6 +1985,7 @@ export function CalendarDayList({
     return (
       <View
         key={`t-${task.id}@${key}`}
+        ref={taskRowRef(jumpRowKey(task.id, key))}
         accessible
         accessibilityRole="button"
         accessibilityLabel={taskLabel(entry, key, resolved.labelName)}

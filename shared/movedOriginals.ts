@@ -6,7 +6,12 @@
 // original is still in. The person deletes it there; moving it again would
 // make a second copy at the target.
 
-import { eventWriteFailureReason, isProviderBusy } from './eventWriteError';
+import {
+  eventWriteFailureReason,
+  eventWriteLeftover,
+  eventWriteRefusal,
+  isProviderBusy,
+} from './eventWriteError';
 import type { LeftOut } from './generated/LeftOut';
 import type { TaskPart } from './generated/TaskPart';
 import { joinNames } from './listWords';
@@ -16,6 +21,8 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 /** A row a move returned, as both shells' Event and Task carry it. */
 export interface MovedRow {
   title: string;
+  /** The list a task's copy stands in (the move's target); events have none. */
+  list_id?: string | null;
   original_left_in?: string | null;
   /** A task's copy that stands without some of its parts (`Task::left_out`). */
   left_out?: LeftOut[] | null;
@@ -62,6 +69,7 @@ export function leftOutSentence(
   rows: readonly MovedRow[],
   t: Translate,
   kept: readonly MovedRow[] = [],
+  { busySaid = kept.length > 0 }: { busySaid?: boolean } = {},
 ): string | null {
   const short = rows.filter((row) => (row.left_out ?? []).length > 0);
   if (short.length === 0) return null;
@@ -87,17 +95,30 @@ export function leftOutSentence(
     );
     said.push(t(kept.length > 0 ? 'actions.leftOutManyAlso' : 'actions.leftOutMany', { rows: each }));
   }
-  const reasoned = lefts.find((left) => left.cause);
+  // A full section is the reason said when there is one: the advice to make
+  // room there leans on it (review round 2).
+  const isFull = (left: LeftOut) =>
+    left.cause != null && eventWriteRefusal(left.cause)?.refusal === 'section-full';
+  const reasoned = lefts.find(isFull) ?? lefts.find((left) => left.cause);
   const reason = reasoned ? leftOutReason(reasoned, t) : null;
-  if (reason && !(kept.length > 0 && reasoned?.cause && isProviderBusy(reasoned.cause))) {
+  if (reason && !(busySaid && reasoned?.cause && isProviderBusy(reasoned.cause))) {
     said.push(t('actions.leftOutReason', { reason }));
   }
   // "Later" only for a part to be set again whose provider was busy: a busy
-  // parent link, which no editor sets, does not put off the section.
+  // parent link, which no editor sets, does not put off the section. A full
+  // section turns the same request away until there is room (review round 1).
   const settable = lefts.filter((left) => SETTABLE[left.part]);
   if (settable.length > 0) {
+    const full = settable.some(isFull);
     const busy = settable.some((left) => left.cause && isProviderBusy(left.cause));
-    said.push(t(busy ? 'actions.leftOutSetAgainLater' : 'actions.leftOutSetAgain'));
+    const key = full
+      ? busy
+        ? 'actions.leftOutSetAgainAfterRoomLater'
+        : 'actions.leftOutSetAgainAfterRoom'
+      : busy
+        ? 'actions.leftOutSetAgainLater'
+        : 'actions.leftOutSetAgain';
+    said.push(t(key));
   }
   const flat = short.filter((row) => leftOf(row).some((left) => left.part === 'parent'));
   if (flat.length > 0) {
@@ -134,12 +155,28 @@ export function movedSentence(
   return said.length > 0 ? said.join(' ') : null;
 }
 
-/** A move's failure after some of its rows came back, carrying those rows. */
-export type MovedInPart<E> = E & { moved: readonly MovedRow[] };
+/** A move's failure after some of its rows came back, carrying those rows
+ *  and the titles of the subtasks that did not go. */
+export type MovedInPart<E> = E & { moved: readonly MovedRow[]; missing: readonly string[] };
 
-/** `err`, carrying the rows of the move that came back before it failed. */
-export function withMovedRows<E extends object>(err: E, moved: readonly MovedRow[]): MovedInPart<E> {
-  return { ...err, moved };
+/** `err`, carrying the rows of the move that came back before it failed, and
+ *  the titles of the subtasks it did not move (the failing one and every one
+ *  after it). */
+export function withMovedRows<E extends object>(
+  err: E,
+  moved: readonly MovedRow[],
+  missing: readonly string[] = [],
+): MovedInPart<E> {
+  return { ...err, moved, missing };
+}
+
+/** The titles of the subtasks a failed move did not move ({@link withMovedRows}),
+ *  or none. */
+export function missingOf(err: unknown): readonly string[] {
+  const missing = (err as { missing?: unknown } | null)?.missing;
+  return Array.isArray(missing)
+    ? missing.filter((title): title is string => typeof title === 'string')
+    : [];
 }
 
 /** The rows a failed move carries ({@link withMovedRows}), or none. */
@@ -160,8 +197,142 @@ export function movedThenFailedSentence(
   containerName: (id: string) => string | undefined,
   t: Translate,
 ): string {
-  const said = movedSentence(movedRowsOf(err), containerName, t, { unfinished: true });
+  return moveStoppedSentence(movedRowsOf(err), err, failure, containerName, t, {
+    missing: missingOf(err),
+    unfinished: true,
+  });
+}
+
+/** What an editor's move of a whole family hands {@link moveStoppedSentence}
+ *  when it stopped: the subtasks still to go (`left`), the moved task's id,
+ *  and whether the subtasks were to take a new status after the move (it
+ *  never ran). `detached`: one still to go whose parent went
+ *  already — it is no longer under the moved task's original, and that
+ *  parent's original may be gone (review round 1). One under a subtask also
+ *  still to go stays where it was. */
+export function stoppedFamily(
+  left: readonly { id: string; title: string; parent_id: string | null }[],
+  rootId: string,
+  statusLeft: boolean,
+): { missing: string[]; detached: boolean; statusLeft: boolean } {
+  const ids = new Set(left.map((row) => row.id));
+  return {
+    missing: left.map((row) => row.title),
+    detached: left.some(
+      (row) => row.parent_id !== rootId && !(row.parent_id != null && ids.has(row.parent_id)),
+    ),
+    statusLeft,
+  };
+}
+
+/** A move that stopped at its subtasks because the provider was busy: the
+ *  step without a cause (`afterLanded`). */
+function busyAtSubtasks(err: unknown): boolean {
+  const leftover = eventWriteLeftover(err);
+  return leftover?.leftover === 'partly-saved' && leftover.step === 'subtasks' && leftover.cause == null;
+}
+
+/**
+ * What a move of tasks says when it stopped part way: `rows` came back,
+ * `missing` are the titles of the subtasks it did not move, `failure` is the
+ * failure's own sentence. A busy stop at the subtasks is one sentence group
+ * that says the busy provider once (TODO B14, from review round 2 of #308):
+ * which subtasks are missing, which originals stayed for the same reason, and
+ * what to do — open the moved task at the target, add the missing subtasks
+ * again under its subtasks, and only then delete the original with what is
+ * under it (Toni, 2026-12-17: "Anleitung im Satz"). No other way puts them
+ * under the copy: a subtask moved on its own takes its old parent along, and
+ * no surface hangs a task under another. Any other stop says the rows, then
+ * `failure`, as before; so does a stop with a subtask still to go whose
+ * parent went already (`detached`, see {@link stoppedFamily}): the
+ * instructions would put it at the wrong place (review round 1).
+ * `statusLeft`: the save changed a status the subtasks were to take after
+ * the move, which never ran — only when there was one to take (review
+ * round 2: an open or in-progress task, or coupling off, passes none).
+ */
+export function moveStoppedSentence(
+  rows: readonly MovedRow[],
+  err: unknown,
+  failure: string,
+  containerName: (id: string) => string | undefined,
+  t: Translate,
+  {
+    missing = [],
+    unfinished = missing.length > 0,
+    detached = false,
+    statusLeft = false,
+  }: {
+    missing?: readonly string[];
+    unfinished?: boolean;
+    detached?: boolean;
+    statusLeft?: boolean;
+  } = {},
+): string {
+  const [task] = rows;
+  if (task && missing.length > 0 && !detached && busyAtSubtasks(err)) {
+    return subtasksStoppedSentence(rows, missing, containerName, t, statusLeft);
+  }
+  const said = movedSentence(rows, containerName, t, { unfinished });
   return said ? `${said} ${failure}` : failure;
+}
+
+function subtasksStoppedSentence(
+  rows: readonly MovedRow[],
+  missing: readonly string[],
+  containerName: (id: string) => string | undefined,
+  t: Translate,
+  statusLeft: boolean,
+): string {
+  const [task] = rows;
+  const quoted = (titles: readonly string[]) =>
+    joinNames(
+      titles.map((title) => t('actions.quotedTitle', { title })),
+      t,
+    );
+  const name = (id: string | null | undefined) => (id ? (containerName(id) ?? id) : '');
+  const target = name(task.list_id);
+  const kept = rows.filter((row) => row.original_left_in);
+  const source = name(kept[0]?.original_left_in);
+  const count = missing.length;
+  const said = [t('actions.subtasksStopped', { title: task.title, missing: quoted(missing), count })];
+  // Right after the busy stop it follows from: its "for the same reason"
+  // must not lean on a later sentence's cause (review round 3). Every
+  // subtask missed it, the moved ones and the missing ones alike.
+  if (statusLeft) {
+    said.push(
+      t('actions.subtasksStoppedStatusLeft', {
+        title: task.title,
+        count: rows.length - 1 + missing.length,
+      }),
+    );
+  }
+  if (kept.length > 0) {
+    said.push(
+      t('actions.subtasksStoppedKept', {
+        count: kept.length,
+        titles: quoted(kept.map((row) => row.title)),
+        source,
+        target,
+      }),
+    );
+  }
+  const taskKept = Boolean(task.original_left_in);
+  if (taskKept) said.push(t('actions.subtasksStoppedStillUnder', { title: task.title, count }));
+  // A copy short of a part reads "the copy also …" when its own original
+  // was the one kept, by its title otherwise (review round 1), and never
+  // says the busy provider again.
+  const short = leftOutSentence(rows, t, kept, { busySaid: true });
+  if (short) said.push(short);
+  said.push(
+    t(taskKept ? 'actions.subtasksStoppedAddAgainThenDelete' : 'actions.subtasksStoppedAddAgain', {
+      title: task.title,
+      target,
+      source,
+      section: t('dialogs.task.subtasks.heading'),
+      count,
+    }),
+  );
+  return said.join(' ');
 }
 
 /**

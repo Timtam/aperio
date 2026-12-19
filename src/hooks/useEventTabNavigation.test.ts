@@ -182,3 +182,121 @@ describe('useEventTabNavigation', () => {
     );
   });
 });
+
+/**
+ * "Zur aktuellen Aufgabe" in the week and month views (TODO B14, from #310):
+ * the jump selects the real task, which then takes Delete, Enter and Space.
+ * The selection follows the entry, not its place, while the day's rows
+ * arrive, until the user moves.
+ */
+describe('useEventTabNavigation: selectOnDay', () => {
+  interface Props {
+    buckets: { items: CalendarEvent[] }[];
+    dayIndex: number;
+    dayKey: string;
+  }
+  const isTask = (item: CalendarEvent) => item.id === 'task';
+  const days = (...lists: CalendarEvent[][]) => lists.map((items) => ({ items }));
+
+  function host(initial: Props) {
+    const seen: { dayKey: string; eventIndex: number | null }[] = [];
+    const result = renderHook(
+      (props: Props) => {
+        const nav = useEventTabNavigation({
+          buckets: props.buckets,
+          dayIndex: props.dayIndex,
+          setDayIndex: () => {},
+          dayKey: props.dayKey,
+        });
+        seen.push({ dayKey: props.dayKey, eventIndex: nav.eventIndex });
+        return nav;
+      },
+      { initialProps: initial },
+    );
+    return { ...result, seen };
+  }
+
+  it('selects the entry in the very render that moves the day, never the day cell', () => {
+    const buckets = days([ev('a')], [ev('x'), ev('task')]);
+    const { result, rerender, seen } = host({ buckets, dayIndex: 0, dayKey: 'd0' });
+    act(() => {
+      result.current.selectOnDay('d1', isTask);
+      rerender({ buckets, dayIndex: 1, dayKey: 'd1' });
+    });
+    const onTarget = seen.filter((render) => render.dayKey === 'd1');
+    expect(onTarget.length).toBeGreaterThan(0);
+    expect(onTarget.every((render) => render.eventIndex === 1)).toBe(true);
+  });
+
+  it('follows the entry while rows arrive before it', () => {
+    const { result, rerender } = host({ buckets: days([], [ev('task')]), dayIndex: 0, dayKey: 'd0' });
+    act(() => {
+      result.current.selectOnDay('d1', isTask);
+      rerender({ buckets: days([], [ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    });
+    expect(result.current.eventIndex).toBe(0);
+    rerender({ buckets: days([], [ev('m1'), ev('m2'), ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    expect(result.current.eventIndex).toBe(2);
+  });
+
+  it('waits on the day cell until the entry arrives', () => {
+    const { result, rerender } = host({ buckets: days([], [ev('m1')]), dayIndex: 0, dayKey: 'd0' });
+    act(() => {
+      result.current.selectOnDay('d1', isTask);
+      rerender({ buckets: days([], [ev('m1')]), dayIndex: 1, dayKey: 'd1' });
+    });
+    expect(result.current.eventIndex).toBeNull();
+    rerender({ buckets: days([], [ev('m1'), ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    expect(result.current.eventIndex).toBe(1);
+  });
+
+  it('stops following once the user moves', () => {
+    const { result, rerender } = host({ buckets: days([], [ev('task')]), dayIndex: 0, dayKey: 'd0' });
+    act(() => {
+      result.current.selectOnDay('d1', isTask);
+      rerender({ buckets: days([], [ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    });
+    act(() => {
+      result.current.handleTab(false);
+    });
+    // Tab wraps to the only entry: the same one, now held by its place.
+    expect(result.current.eventIndex).toBe(0);
+    rerender({ buckets: days([], [ev('m1'), ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    expect(result.current.eventIndex).toBe(0);
+    act(() => result.current.clear());
+    rerender({ buckets: days([], [ev('m0'), ev('m1'), ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    expect(result.current.eventIndex).toBeNull();
+  });
+
+  it('drops the selection on another day and does not pick it up on the way back', () => {
+    const buckets = days([ev('a')], [ev('task')]);
+    const { result, rerender } = host({ buckets, dayIndex: 0, dayKey: 'd0' });
+    act(() => {
+      result.current.selectOnDay('d1', isTask);
+      rerender({ buckets, dayIndex: 1, dayKey: 'd1' });
+    });
+    expect(result.current.eventIndex).toBe(0);
+    rerender({ buckets, dayIndex: 0, dayKey: 'd0' });
+    expect(result.current.eventIndex).toBeNull();
+    rerender({ buckets, dayIndex: 1, dayKey: 'd1' });
+    expect(result.current.eventIndex).toBeNull();
+  });
+
+  it('keeps a plain place when the entry leaves the day, as after deleting one Tab selected', () => {
+    const { result, rerender } = host({
+      buckets: days([], [ev('m1'), ev('task')]),
+      dayIndex: 0,
+      dayKey: 'd0',
+    });
+    act(() => {
+      result.current.selectOnDay('d1', isTask);
+      rerender({ buckets: days([], [ev('m1'), ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    });
+    expect(result.current.eventIndex).toBe(1);
+    rerender({ buckets: days([], [ev('m1')]), dayIndex: 1, dayKey: 'd1' });
+    expect(result.current.eventIndex).toBe(0);
+    // Plain now: the entry coming back does not pull it.
+    rerender({ buckets: days([], [ev('m1'), ev('m2'), ev('task')]), dayIndex: 1, dayKey: 'd1' });
+    expect(result.current.eventIndex).toBe(0);
+  });
+});

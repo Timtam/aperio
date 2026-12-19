@@ -552,11 +552,28 @@ still take the new status, as when you check it off; if one does not, the
 message says so after its own sentence. If the status itself did not get
 through, the editor leaves them as they were; a check-off still writes each of
 them, so some may have taken the new status while the task kept its old one.
+If the provider turns the check-off itself away, say because you lack a right
+there, and the answer for a task above or below it was lost, the message says
+both: why it was turned away, and that it is unclear whether that task took the
+new status. The same goes for the day-start review's buttons that change all
+tasks at once, and, on the desktop, for undoing the automatic carry-over. On
+the iPhone this does not always work yet: the kind of error is lost on the way
+there, and the message then names only one of the two.
+
+In Vikunja a column can have a task limit. When the section is full, an edit
+keeps the rest, and Aperio says the save stopped while updating the task's
+section because it is full; the task stays in its old section. Vikunja files a
+new task that is not done into the project's default column first. If that one is full,
+nothing is created, and Aperio says so. If only the section you picked is full,
+the new task lands in the default column, and Aperio does not say so yet; file
+it again in the editor once there is room.
 
 What you can do: open the item again, check what got through and add what is
 missing; if the provider was busy, wait a moment first. If the provider turned
 the step away, say because you lack a right there, saving again will not help;
-sort that out with the provider first.
+sort that out with the provider first. If a section is full, first move
+another task out of it or raise the column's limit in Vikunja, then file the
+task again.
 
 ## After a move, the original is still there
 
@@ -568,6 +585,17 @@ original stays where it was. Aperio names the list or calendar it is still in.
 
 What you can do: delete the original there yourself. Do not move it again,
 because that would create a second copy at the target.
+
+When a task's move stops at its subtasks because the provider is busy, Aperio
+names the subtasks that did not come along. If the original stayed too, it
+still holds them: do not delete it yet and do not move it again. Instead,
+later open the moved task in the target list, add the missing ones again under
+**Subtasks**, and then delete the original and what is under it. If you also
+completed or cancelled the task and its subtasks were to follow, Aperio says
+that they did not take the new status. If one of the subtasks left belonged
+under a subtask that already moved, Aperio says none of this and only that the
+change was saved in part: check in both lists what got through. Moving a
+subtask on its own does not put it under the moved task.
 
 ## Reporting a bug
 

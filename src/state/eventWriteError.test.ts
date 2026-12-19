@@ -13,6 +13,7 @@ import {
   stepDetail,
   writeAll,
   writeErrorMessage,
+  refusedBesideMayStand,
   writeNeverLanded,
   writeStatusLanded,
 } from '@aperio/shared';
@@ -302,6 +303,59 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
   });
 });
 
+describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
+  const en = (key: string, values?: Record<string, unknown>): string =>
+    i18n.getFixedT('en')(key, values as never) as unknown as string;
+  const full = command('forbidden', 'section-full: vikunja-10004');
+
+  it('says a first request into a full section changed nothing, never a conflict', () => {
+    expect(eventWriteRefusal(full)?.refusal).toBe('section-full');
+    // A first request is a create, a move's copy or a reopen: Vikunja files
+    // those into the default column first, which need not be the section
+    // the user picked (review round 1).
+    expect(writeErrorMessage(full, t)).toBe(
+      'Der Abschnitt, in den der Anbieter die Aufgabe zuerst legt, ist voll; dort nimmt er keine weitere an. Es wurde nichts geändert.',
+    );
+    expect(writeErrorMessage(full, en)).toBe(
+      'The section the provider files the task into first is full, and it takes no more tasks there. Nothing was changed.',
+    );
+    expect(writeNeverLanded(full)).toBe(true);
+  });
+
+  it('says an edit that stopped at a full section stands in part, the same on every surface', () => {
+    const desktop = afterLanded(full, 'section');
+    const ios = new Error(
+      "Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: partly-saved: section forbidden: section-full: vikunja-10004",
+    );
+    const android = {
+      code: 'network',
+      message:
+        "Call to function 'CalFfi.updateTaskJson' has been rejected.\n\u2192 Caused by: partly-saved: section forbidden: section-full: vikunja-10004",
+    };
+    const said =
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zum Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Prüfe, was angekommen ist.';
+    for (const err of [desktop, ios, android]) {
+      expect(writeErrorMessage(err, t)).toBe(said);
+      expect(writeNeverLanded(err)).toBe(false);
+    }
+    expect(writeErrorMessage(desktop, en)).toBe(
+      "The change was only partly saved: it stopped while updating the task's section. Reason: the section is full, and the provider takes no more tasks there. Check what got through.",
+    );
+    expect(writeErrorMessage(desktop, t)).not.toMatch(/Stand auf dem Server|vikunja-10004|section-full/);
+  });
+
+  it('has every sentence in both languages', () => {
+    for (const key of [
+      'dialogs.event.writeError.sectionFull',
+      'dialogs.event.writeError.reason.sectionFull',
+    ]) {
+      expect(i18n.exists(key, { lng: 'de' }), key).toBe(true);
+      expect(i18n.exists(key, { lng: 'en' }), key).toBe(true);
+      expect(t(key)).not.toBe(en(key));
+    }
+  });
+});
+
 describe('a save that would drop occurrences of a series', () => {
   it('reads as its own refusal, behind the wrapper too, says what and how many, and as nothing written', () => {
     // Decisions 243-253: Exchange drops a series' changed and deleted
@@ -564,8 +618,16 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     const refused = command('forbidden', 'no access');
     const busy = command('forbidden', 'provider-busy: http-429');
     expect(failureOfWrites('cascade', [lost], false)).toBe(lost);
-    expect(failureOfWrites('cascade', [refused, lost], false)).toBe(lost);
+    // The checked task's own answer was lost: that alone, whatever a
+    // relative said (round 1).
+    expect(failureOfWrites('cascade', [lost, refused], false)).toBe(lost);
     expect(failureOfWrites('cascade', [lost, busy], false)).toBe(lost);
+    // The checked task was turned down beside a relative that may have
+    // taken the status: both (TODO B14, from round 2).
+    const both = failureOfWrites('cascade', [refused, lost], false);
+    expect(refusedBesideMayStand(both)).toEqual({ step: 'cascade', refused, mayStand: lost });
+    expect(writeNeverLanded(both)).toBe(false);
+    expect(eventWriteLeftover(both)).toBeNull();
     // A busy first failure beside one that may have landed stays partly
     // saved, as 277 decided: never "nothing was changed".
     expect(failureOfWrites('cascade', [busy, lost], false)).toEqual({
@@ -747,6 +809,9 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
       'dialogs.event.thisAndFutureUpdatedMaybeTwice',
       'dialogs.task.subtasks.draftMayStand',
       'dialogs.task.subtasks.draftMayStandThenRest',
+      'dialogs.event.writeError.refusedBesideMayStand.family',
+      'dialogs.event.writeError.refusedBesideMayStand.tasks',
+      'dialogs.event.writeError.refusedBesideMayStand.other',
     ];
     for (const lng of ['de', 'en']) {
       const fixed = (key: string, values?: Record<string, unknown>): string =>
@@ -756,6 +821,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
       for (const frame of frames) {
         const sentence = fixed(frame, {
           reason,
+          lost: reason,
           detail: reason,
           title: 'Team',
           draft: '„Milch“',
@@ -772,6 +838,10 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
 
   it('has every sentence in both languages', () => {
     for (const key of [
+      'dialogs.event.writeError.refusedBesideMayStand.family',
+      'dialogs.event.writeError.refusedBesideMayStand.tasks',
+      'dialogs.event.writeError.refusedBesideMayStand.other',
+      'dialogs.event.writeError.reason.refusedBesideMayStand',
       'dialogs.event.writeError.providerBusy',
       'dialogs.event.writeError.deletionsNotKeptBusy',
       'dialogs.event.writeError.partlySaved',
@@ -818,6 +888,86 @@ describe('the writes of one action (decision 277)', () => {
     const { landed, failure } = await run(['ok', busy]);
     expect(landed).toEqual([0]);
     expect(eventWriteLeftover(failure)?.leftover).toBe('partly-saved');
+  });
+});
+
+describe('a refusal beside a write whose answer was lost (TODO B14, from round 2 of #309)', () => {
+  const refused = command('forbidden', 'no access');
+  const lost = command('network', 'connection reset');
+  const en = (key: string, values?: Record<string, unknown>): string =>
+    i18n.getFixedT('en')(key, values as never) as unknown as string;
+
+  it('names both, never "nothing was changed"', () => {
+    const family = failureOfWrites('cascade', [refused, lost], false);
+    expect(writeErrorMessage(family, t)).toBe(
+      'Diese Änderung ist nicht angekommen, denn der Anbieter erlaubt es nicht (no access). ' +
+        'Ob eine andere Aufgabe darüber oder darunter den neuen Status übernommen hat, ist unklar, ' +
+        'denn die Verbindung zum Anbieter ist gescheitert (connection reset). Prüfe, was angekommen ist.',
+    );
+    expect(writeErrorMessage(family, t)).toBe(eventWriteErrorMessage(family, t));
+    expect(writeErrorMessage(family, en)).toBe(
+      'This change did not get through, because the provider does not allow it (no access). ' +
+        'Whether another task above or below it took the new status is unclear, ' +
+        'because the connection to the provider failed (connection reset). Check what got through.',
+    );
+    // The day-start review's writes have no first task of their own: any
+    // refusal counts, in either order.
+    for (const failures of [[refused, lost], [lost, refused]]) {
+      const tasks = failureOfWrites('batch', failures, false);
+      expect(refusedBesideMayStand(tasks)?.step).toBe('batch');
+      expect(writeErrorMessage(tasks, t)).toBe(
+        'Bei einer der Aufgaben ist die Änderung nicht angekommen, denn der Anbieter erlaubt es nicht (no access). ' +
+          'Ob die Änderung bei einer anderen angekommen ist, ist unklar, ' +
+          'denn die Verbindung zum Anbieter ist gescheitert (connection reset). Prüfe, was angekommen ist.',
+      );
+    }
+    for (const said of [
+      writeErrorMessage(family, t),
+      writeErrorMessage(failureOfWrites('undo', [lost, refused], false), t),
+      writeErrorMessage(family, en),
+    ]) {
+      expect(said).not.toMatch(/nichts geändert|Nothing was changed/);
+    }
+  });
+
+  it('gives both as a reason for a frame of the caller\'s', () => {
+    expect(eventWriteFailureReason(failureOfWrites('undo', [refused, lost], false), t)).toBe(
+      'der Anbieter erlaubt es nicht (no access); ob ein anderer Teil angekommen ist, ist unklar, ' +
+        'denn die Verbindung zum Anbieter ist gescheitert (connection reset)',
+    );
+  });
+
+  it('reads as the refusal where an earlier part of the save landed', () => {
+    expect(afterLanded(failureOfWrites('cascade', [refused, lost], false), 'cascade')).toEqual({
+      code: 'network',
+      message: 'partly-saved: cascade forbidden: no access',
+    });
+  });
+
+  it('reads a refusal by its token behind Expo\'s wrapper, not a bare text without a code', () => {
+    const wrapped = new Error(
+      "Calling the 'updateTaskJson' function has failed\n→ Caused by: server-refused: 403",
+    );
+    expect(refusedBesideMayStand(failureOfWrites('cascade', [wrapped, lost], false))).not.toBeNull();
+    // iOS loses the code: a text alone is no refusal, so the lost answer is
+    // said by itself (TODO "iPhone: verliert Expo den Fehlercode?").
+    const bare = new Error('no access');
+    expect(refusedBesideMayStand(failureOfWrites('cascade', [bare, lost], false))).toBeNull();
+  });
+
+  it('comes out of writeAll for the day-start review, one at a time or side by side', async () => {
+    for (const oneAtATime of [false, true]) {
+      for (const answers of [[refused, lost], [lost, refused]]) {
+        const { landed, failure } = await writeAll(
+          'batch',
+          [0, 1],
+          (i) => Promise.reject(answers[i]),
+          { oneAtATime },
+        );
+        expect(landed).toEqual([]);
+        expect(refusedBesideMayStand(failure)?.step).toBe('batch');
+      }
+    }
   });
 });
 
@@ -868,6 +1018,7 @@ describe('the reasons a frame about anything embeds (decision 273)', () => {
     'code.invalidInput',
     'code.internal',
     'partlySavedBecause',
+    'refusedBesideMayStand',
   ];
 
   it('names nothing the frame does not', () => {
@@ -875,6 +1026,7 @@ describe('the reasons a frame about anything embeds (decision 273)', () => {
       const reason = de(`dialogs.event.writeError.reason.${key}`, {
         detail: '403',
         reason: 'der Anbieter fand es nicht',
+        lost: 'die Verbindung zum Anbieter ist gescheitert',
       }) as string;
       expect(reason, key).not.toMatch(/(^| )(sie|ihn|ihm|ihr|ihre|ihren|ihrer)( |,|$)/i);
       expect(reason, key).not.toContain('{{');

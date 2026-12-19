@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   IntoCalendarRefusedError,
+  missingOf,
   movedRowsOf,
   type StepWriteOptions,
   type StepWriteWait,
@@ -565,6 +566,35 @@ describe('a task moved to another list leaves its people behind, on the desktop 
       expect(movedRowsOf(err)).toEqual([
         expect.objectContaining({ id: 't1-new', original_left_in: 'L1' }),
       ]);
+    }
+  });
+
+  it('a busy stop at the subtasks names the failing one and every one after it, on both', async () => {
+    // TODO B14: the sentence names the subtasks that did not go, so the
+    // failure carries their titles; one that went before is not among them.
+    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const milch = { ...child, title: 'Milch' } as Task;
+    const brot = { ...child, id: 't3', title: 'Brot' } as Task;
+    const hafer = { ...child, id: 't4', title: 'Hafer' } as Task;
+    const stopAt = (failing: string) => (row: Task) =>
+      row.id === failing
+        ? Promise.reject(busy)
+        : Promise.resolve({ ...row, id: `${row.id}-new` });
+    for (const move of [desktopMoveTaskToList, phoneMoveTask]) {
+      invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => stopAt('t2')(args.task));
+      phone.updateTask.mockImplementation(stopAt('t2'));
+      const first = await move(task, 'L2', [milch, brot], null).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(missingOf(first)).toEqual(['Milch', 'Brot']);
+      invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => stopAt('t3')(args.task));
+      phone.updateTask.mockImplementation(stopAt('t3'));
+      const later = await move(task, 'L2', [milch, brot, hafer], null).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(missingOf(later)).toEqual(['Brot', 'Hafer']);
     }
   });
 });
