@@ -83,9 +83,11 @@ pub fn sync_error_to_response(err: SyncError) -> PluginCallResult {
 
 /// Map a `vc_core::VcError` into a [`PluginCallResult`]. One-to-
 /// one mapping — the VC trait error enum was modelled on the
-/// same variant set, so each maps cleanly to a kind.
+/// same variant set, so each maps cleanly to a kind; a provider's error
+/// that says more crosses as the core error it carries, facts and all.
 pub fn vc_error_to_response(err: VcError) -> PluginCallResult {
     let (class, detail) = match err {
+        VcError::Provider(core) => return write_error_response(&core.to_write_error()),
         VcError::Authentication(m) => (ErrorClass::Auth, m),
         VcError::Forbidden(m) => (ErrorClass::Forbidden, m),
         VcError::NotFound(m) => (ErrorClass::NotFound, m),

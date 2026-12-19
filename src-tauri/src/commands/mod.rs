@@ -103,6 +103,7 @@ impl From<vc_core::VcError> for CommandError {
     fn from(err: vc_core::VcError) -> Self {
         use vc_core::VcError::*;
         let (code, message) = match err {
+            Provider(core) => return Self::from(core),
             Authentication(m) => ("auth", m),
             Forbidden(m) => ("forbidden", m),
             NotFound(m) => ("not_found", m),

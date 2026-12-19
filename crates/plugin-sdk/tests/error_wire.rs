@@ -417,6 +417,21 @@ async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
         let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
         assert_eq!(format!("{got:?}"), format!("{expected:?}"), "{was}");
     }
+    // A busy provider crosses as the core error it carries, facts and all.
+    let busy = || {
+        VcError::from_core(cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+            Some(std::time::Duration::from_secs(30)),
+        ))
+    };
+    *VC_NEXT.lock().unwrap() = Some(busy());
+    let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
+    assert_eq!(format!("{got:?}"), format!("{:?}", busy()));
+    assert_eq!(
+        got.to_string(),
+        "forbidden: provider-busy: http-429 wait=30"
+    );
 }
 
 /// A sync backend's error reaches the host as the variant of its status,

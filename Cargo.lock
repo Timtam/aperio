@@ -7913,6 +7913,7 @@ name = "vc-core"
 version = "0.3.0"
 dependencies = [
  "async-trait",
+ "cal-core",
  "chrono",
  "serde",
  "thiserror 1.0.69",

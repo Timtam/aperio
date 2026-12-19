@@ -117,10 +117,16 @@ impl FfiVcAdapter {
     }
 }
 
-/// The meeting error a plugin failed with, by its kind: each kind lands in
-/// the closest `VcError` variant, the words in front of some saying what the
-/// host made of it.
+/// The meeting error a plugin failed with: one that says more than its kind
+/// (a busy provider) as the core error it is, facts and all
+/// (`VcError::Provider`); any other by its kind, each kind in the closest
+/// `VcError` variant, the words in front of some saying what the host made
+/// of it.
 fn vc_error(err: WriteError) -> VcError {
+    let err = err.normalized();
+    if err.has_facts() {
+        return VcError::Provider(cal_core::Error::from(err));
+    }
     let WriteError { class, detail, .. } = err;
     match class {
         ErrorClass::Unsupported => VcError::Unsupported(format!("plugin missing method: {detail}")),

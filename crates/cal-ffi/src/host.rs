@@ -9290,7 +9290,8 @@ fn meetings_err(err: host_core::meetings::MeetingsError) -> StoreError {
 
 /// A meeting adapter's error under the code the desktop gives it
 /// (`CommandError`'s `From<VcError>`), so both shells read a refusal token
-/// and a lost answer alike.
+/// and a lost answer alike; one that carries a core error, facts and all,
+/// as every core error ([`crate::map_store_err`]).
 fn vc_err(err: vc_core::VcError) -> StoreError {
     match err {
         vc_core::VcError::Authentication(detail) => StoreError::Auth { detail },
@@ -9304,6 +9305,7 @@ fn vc_err(err: vc_core::VcError) -> StoreError {
         vc_core::VcError::Protocol(detail) => StoreError::Protocol { detail },
         vc_core::VcError::Unsupported(detail) => StoreError::Unsupported { detail },
         vc_core::VcError::Internal(detail) => StoreError::Storage { detail },
+        vc_core::VcError::Provider(core) => crate::map_store_err(core),
     }
 }
 

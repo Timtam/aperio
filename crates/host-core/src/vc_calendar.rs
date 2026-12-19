@@ -41,10 +41,10 @@ use std::sync::Arc;
 use vc_core::{Meeting, VcAdapter};
 
 /// A meeting adapter's error as the calendar error of the same kind, its text
-/// kept: a refusal token stays first, so a busy provider reads as busy —
-/// paused, not counted, never "sign in again" (decisions 270, 271) — and a
-/// rejected sign-in as one. As one `Internal` text it read as an access
-/// problem by its words.
+/// kept, and one that says more than its kind as the core error it carries:
+/// a busy provider reads as busy by its facts — paused, not counted, never
+/// "sign in again" (decisions 270, 271) — and a rejected sign-in as one. As
+/// one `Internal` text it read as an access problem by its words.
 fn meeting_error(err: vc_core::VcError) -> Error {
     use vc_core::VcError;
     match err {
@@ -56,6 +56,7 @@ fn meeting_error(err: vc_core::VcError) -> Error {
         VcError::InvalidInput(message) => Error::InvalidInput(message),
         VcError::Unsupported(message) => Error::Unsupported(message),
         VcError::Internal(message) => Error::Internal(message),
+        VcError::Provider(core) => core,
     }
 }
 
