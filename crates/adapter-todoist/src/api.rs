@@ -210,8 +210,8 @@ fn body_wait(text: &str) -> Option<std::time::Duration> {
         .filter(|wait| !wait.is_zero())
 }
 
-/// Decode a 2xx JSON body or surface a non-2xx as
-/// `TodoistError::Http`.
+/// Decode a 2xx JSON body or surface a non-2xx through [`failure`]:
+/// `TodoistError::Busy` with its wait for a 429, else `TodoistError::Http`.
 pub(crate) async fn decode_json<T: serde::de::DeserializeOwned>(
     response: Response,
 ) -> TodoistResult<T> {

@@ -109,8 +109,9 @@ differences the adapter bridges:
 HTTP 429 is a busy provider (`VikunjaError::Busy`, decision 270): the request
 did nothing. It carries the wait Vikunja names (`api::failure`), as
 `wait=<seconds, rounded up>` behind the busy word: whichever ends later of
-`Retry-After` (in seconds or as an HTTP date; Vikunja sends none, a proxy in
-front may) and `x-ratelimit-reset`, the epoch second its rate limit resets,
+`Retry-After` (in seconds or as an HTTP date; Vikunja sends it itself from
+2.7.0 on, as the seconds until the reset plus one, older releases send none,
+and a proxy in front may) and `x-ratelimit-reset`, the epoch second its rate limit resets,
 measured against the answer's own `Date` where it has one, so a device clock
 that runs off does not move it. Only a 429 is read so: Vikunja's limiter sends
 the reset header on every answer. A 503 is no busy answer here (decision 274),

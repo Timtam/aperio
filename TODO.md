@@ -1541,7 +1541,9 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       `/api/v1` antwortet noch. Der Adapter spricht fest REST v2 und
       Sync v9 (`crates/adapter-todoist/src/api.rs`, `PRODUCTION_BASE_URL`,
       `PRODUCTION_SYNC_URL`). Jeder Aufruf scheitert also als Protokollfehler
-      („Todoist HTTP 410“). Umzug auf API v1: neue Basis-Adressen, Seiten
+      („Todoist HTTP 410“), bis auf das Lesen der Freigaben einer Liste:
+      `list_task_list_shares` verwirft jeden Fehler außer „ausgelastet“ und
+      meldet niemanden (beim Umzug prüfen, ob das so bleiben soll). Umzug auf API v1: neue Basis-Adressen, Seiten
       über `next_cursor` (`{results, next_cursor}`), Kennungen aus Buchstaben
       und Ziffern (alte Zahlen-Kennungen über `id_mappings`), Fehler überall
       als JSON. Gecachte Aufgaben tragen die alten Kennungen; ob sie beim

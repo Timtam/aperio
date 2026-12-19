@@ -3,7 +3,8 @@
 //! Same shape the Vikunja adapter uses — a crate-local enum mapped
 //! at the trait boundary. Todoist's REST surface has no special
 //! transport quirks (no SOAP fault, no OAuth-CSRF), so the variant
-//! list stays tight: network, HTTP, protocol, config.
+//! list stays tight: network, HTTP, busy (a 429), protocol, config,
+//! and partly saved.
 //!
 //! Todoist's error envelope is `{ "error_tag": "...", "error":
 //! "...", "http_code": <int>, "error_code": <int>, "error_extra": {...} }`.

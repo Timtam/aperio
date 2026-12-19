@@ -190,9 +190,10 @@ impl VikunjaClient {
         self.send(Method::GET, path, Option::<&()>::None).await
     }
 
-    /// `GET /api/v1{path}` and decode the JSON body. Returns
-    /// `VikunjaError::Http` on non-2xx with the response body
-    /// trimmed to 300 chars (enough to spot a Vikunja error
+    /// `GET /api/v1{path}` and decode the JSON body. A non-2xx goes
+    /// through [`failure`]: `VikunjaError::Busy` with its wait for a 429,
+    /// `BucketFull` for code 10004, else `VikunjaError::Http` with the
+    /// response body trimmed to 300 chars (enough to spot a Vikunja error
     /// envelope without overwhelming logs).
     pub async fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> VikunjaResult<T> {
         let response = self.send(Method::GET, path, Option::<&()>::None).await?;
@@ -342,8 +343,8 @@ fn log_busy_answer(response: &Response) {
     );
 }
 
-/// Decode a 2xx JSON body or surface a non-2xx as
-/// `VikunjaError::Http`.
+/// Decode a 2xx JSON body or surface a non-2xx through [`failure`]
+/// (`Busy` for a 429, `BucketFull` for code 10004, else `Http`).
 pub(crate) async fn decode_json<T: serde::de::DeserializeOwned>(
     response: Response,
 ) -> VikunjaResult<T> {
@@ -373,8 +374,9 @@ pub(crate) async fn failure(response: Response) -> VikunjaError {
 }
 
 /// The wait a 429 names (§9.4.5a), whichever ends later of `Retry-After` (in
-/// seconds or as an HTTP date against `now`, `cal_core::retry_after`; a proxy
-/// in front may send it) and when Vikunja's rate limit resets
+/// seconds or as an HTTP date against `now`, `cal_core::retry_after`; Vikunja
+/// sends it itself from 2.7.0 on, as seconds until the reset plus one, and a
+/// proxy in front may send it) and when Vikunja's rate limit resets
 /// (`x-ratelimit-reset`, epoch seconds on the server's clock, measured
 /// against the answer's own `Date` where it has one, else against `now`).
 /// `None` where neither names a wait to keep: absent, zero, past, or not a
