@@ -262,3 +262,41 @@ impl SyncAdapter for FfiSyncAdapter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every kind a sync plugin fails with lands in the closest sync error,
+    /// folded with its words where the sync error has no variant of its own.
+    #[test]
+    fn a_sync_plugin_error_is_the_sync_error_of_its_kind() {
+        for (class, expected) in [
+            (ErrorClass::Auth, SyncError::Auth("t".into())),
+            (ErrorClass::Forbidden, SyncError::Auth("t".into())),
+            (ErrorClass::NotFound, SyncError::NotFound("t".into())),
+            (
+                ErrorClass::Conflict,
+                SyncError::Protocol("conflict: t".into()),
+            ),
+            (ErrorClass::Network, SyncError::Network("t".into())),
+            (ErrorClass::Protocol, SyncError::Protocol("t".into())),
+            (
+                ErrorClass::InvalidInput,
+                SyncError::Protocol("plugin rejected args: t".into()),
+            ),
+            (
+                ErrorClass::Unsupported,
+                SyncError::Protocol("plugin missing method: t".into()),
+            ),
+            (ErrorClass::Internal, SyncError::Internal("t".into())),
+            (ErrorClass::Io, SyncError::Io("t".into())),
+        ] {
+            assert_eq!(
+                format!("{:?}", sync_error(WriteError::new(class, "t"))),
+                format!("{expected:?}"),
+                "{class:?}"
+            );
+        }
+    }
+}

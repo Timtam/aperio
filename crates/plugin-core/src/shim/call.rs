@@ -124,3 +124,34 @@ pub(crate) fn cal_error(err: WriteError) -> cal_core::Error {
         _ => cal_core::Error::from(err),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every kind a calendar, tasks or contacts plugin fails with is the
+    /// core error of that kind, its text unchanged; a storage failure says
+    /// it came from the plugin's IO.
+    #[test]
+    fn a_core_plugin_error_is_the_core_error_of_its_kind() {
+        use cal_core::Error as E;
+        for (class, expected) in [
+            (ErrorClass::Auth, E::Authentication("t".into())),
+            (ErrorClass::Forbidden, E::Forbidden("t".into())),
+            (ErrorClass::NotFound, E::NotFound("t".into())),
+            (ErrorClass::Conflict, E::Conflict("t".into())),
+            (ErrorClass::Network, E::Network("t".into())),
+            (ErrorClass::Protocol, E::Protocol("t".into())),
+            (ErrorClass::InvalidInput, E::InvalidInput("t".into())),
+            (ErrorClass::Unsupported, E::Unsupported("t".into())),
+            (ErrorClass::Internal, E::Internal("t".into())),
+            (ErrorClass::Io, E::Internal("plugin IO: t".into())),
+        ] {
+            assert_eq!(
+                format!("{:?}", cal_error(WriteError::new(class, "t"))),
+                format!("{expected:?}"),
+                "{class:?}"
+            );
+        }
+    }
+}

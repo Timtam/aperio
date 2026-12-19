@@ -211,3 +211,41 @@ impl VcAdapter for FfiVcAdapter {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every kind a meeting plugin fails with lands in the closest meeting
+    /// error, with the words the host has always put in front of some.
+    #[test]
+    fn a_meeting_plugin_error_is_the_meeting_error_of_its_kind() {
+        for (class, expected) in [
+            (ErrorClass::Auth, VcError::Authentication("t".into())),
+            (ErrorClass::Forbidden, VcError::Forbidden("t".into())),
+            (ErrorClass::NotFound, VcError::NotFound("t".into())),
+            (
+                ErrorClass::Conflict,
+                VcError::Protocol("conflict: t".into()),
+            ),
+            (ErrorClass::Network, VcError::Network("t".into())),
+            (ErrorClass::Protocol, VcError::Protocol("t".into())),
+            (
+                ErrorClass::InvalidInput,
+                VcError::InvalidInput("plugin rejected args: t".into()),
+            ),
+            (
+                ErrorClass::Unsupported,
+                VcError::Unsupported("plugin missing method: t".into()),
+            ),
+            (ErrorClass::Internal, VcError::Internal("t".into())),
+            (ErrorClass::Io, VcError::Network("io: t".into())),
+        ] {
+            assert_eq!(
+                format!("{:?}", vc_error(WriteError::new(class, "t"))),
+                format!("{expected:?}"),
+                "{class:?}"
+            );
+        }
+    }
+}
