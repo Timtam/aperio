@@ -116,7 +116,6 @@ export function expandEvent<E extends RecurringEventLike>(
   } catch (err) {
     // Bad rule string — fall back to showing the master at its stored start so
     // the user can still see and edit it.
-    // eslint-disable-next-line no-console
     console.warn('failed to expand RRULE', event.recurrence.rrule, err);
     return [event];
   }

@@ -8,8 +8,7 @@ name: Probe App Intents schema
 # cannot even be observed without an Apple Intelligence device.
 #
 # So instead of guessing: the SDK on this runner contains the declarations. Two
-# minutes of macOS time replaces a guessing loop, and the answer is durable —
-# paste the output into the TODO and the implementation is written from facts.
+# minutes of macOS time replace a guessing loop.
 #
 # ANSWERED. Round 2 (run 30996369787, Xcode 26.6 / iPhoneOS26.5.sdk) settled it:
 # there is NO calendar domain in the SDK. `.mail.createDraft` compiles in the

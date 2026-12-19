@@ -184,7 +184,6 @@ export function SyncTargetAccountPicker({
       setSyncKinds(kinds.filter((k) => k.can_sync));
       setLoadError(null);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('loading the sync-target accounts failed', err);
       // Through the shared mapping, like every other error path here: a Tauri
       // command rejects with a plain `{code, message}` object and NOT with an
@@ -276,7 +275,6 @@ export function SyncTargetAccountPicker({
    *  repairs it. */
   const failSelect = useCallback(
     (err: unknown, account: Account, passphrase?: string) => {
-      // eslint-disable-next-line no-console
       console.warn('select_sync_account failed', err);
       if (isCommandError(err) && err.code === 'host_key_not_trusted') {
         // Not a dead end: the account connect flow never probes, so this is
@@ -475,7 +473,6 @@ export function SyncTargetAccountPicker({
         }
         setTrustPreview(preview);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('preview_sync_account_host_key failed', err);
         showError(
           `${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`,
@@ -521,7 +518,6 @@ export function SyncTargetAccountPicker({
       try {
         await trustSftpHostKey(preview.host_port, fingerprint);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('trust_sftp_host_key failed', err);
         showError(
           `${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`,

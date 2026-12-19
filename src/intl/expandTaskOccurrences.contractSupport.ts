@@ -1,7 +1,6 @@
 // Test support for the expandTaskOccurrences contract: the three answers of
-// shared/expandTaskOccurrences.ts that move into the core, reduced to plain
-// data in and plain data out. Shared by the contract test and the one-off
-// measure test; nothing in the app imports this.
+// shared/expandTaskOccurrences.ts, which ask the core, reduced to plain data in
+// and plain data out for the contract test; nothing in the app imports this.
 import type { Task, TaskRecurrence } from '../api/types';
 import {
   expandScheduledRecurringTasks,

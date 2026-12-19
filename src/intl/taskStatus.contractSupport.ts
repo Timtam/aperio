@@ -1,7 +1,6 @@
-// Test support for the taskStatus contract: the two answers that move into
-// the core — the i18n KEY tables and the subtask progress — reduced from
-// today's TypeScript. Shared by the contract test and the one-off measure
-// test; nothing in the app imports this.
+// Test support for the taskStatus contract: the two answers the core gives —
+// the i18n KEY tables and the subtask progress — asked through this surface's
+// door, for the contract test; nothing in the app imports this.
 import type { Task, TaskEffort, TaskPriority, TaskStatus } from '../api/types';
 import {
   effortI18nKey,
@@ -16,7 +15,7 @@ const EFFORTS: TaskEffort[] = ['small', 'medium', 'large'];
 const PRIORITIES: TaskPriority[] = ['low', 'medium', 'high'];
 const SCALES: PriorityScale[] = ['three', 'two'];
 
-/** The i18n keys the core will publish, once, for every enum value. `null`
+/** The i18n keys the core publishes, once, for every enum value. `null`
  *  where there is nothing to announce. */
 export interface KeyTable {
   status: Record<TaskStatus, string>;

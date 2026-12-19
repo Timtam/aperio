@@ -264,7 +264,7 @@ jobs:
   # ── macOS universal (x86_64 + arm64) ─────────────────────
   # A universal artefact needs a fat binary AND fat copies of
   # every plugin cdylib. tauri's `--target universal-apple-
-  # darwin` only lipo's the app binary, not the 17 separate
+  # darwin` only lipo's the app binary, not the 12 separate
   # plugin crates — so we build the whole workspace for each
   # arch and lipo the binary plus every plugin ourselves.
   build-macos:

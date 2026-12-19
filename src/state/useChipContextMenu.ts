@@ -285,7 +285,6 @@ export function useChipContextMenu(
       try {
         selected = await showContextMenu(items, position);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('show_context_menu failed', err);
       }
       if (selected === 'join' && conference) {
@@ -509,7 +508,6 @@ export function useChipContextMenu(
       try {
         selected = await showContextMenu(items, position);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('show_context_menu failed', err);
       }
       if (selected === 'edit') {
@@ -606,7 +604,6 @@ export function useChipContextMenu(
       try {
         selected = await showContextMenu(items, position);
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('show_context_menu failed', err);
       }
       if (selected === 'edit') {

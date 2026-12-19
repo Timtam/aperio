@@ -11,7 +11,6 @@ export function traceFocus(label: string, ms: number): void {
   const started = performance.now();
   const say = (what: string, target: EventTarget | null) => {
     const at = Math.round(performance.now() - started);
-    // eslint-disable-next-line no-console
     console.info(
       `[focus ${label} +${at}ms] ${what}: ${describe(target)} hasFocus=${document.hasFocus()}`,
     );

@@ -48,7 +48,6 @@ export function useFileImport(): {
       if ('failed' in outcome) {
         // The sentence names the kind of failure; the plugin's own words, a
         // parser's English, belong in the log.
-        // eslint-disable-next-line no-console
         console.warn('reading a file for an import failed', outcome.failed);
       }
       openFileImport(fileName, outcome);
@@ -123,7 +122,6 @@ export async function withAnswers(read: FileImport): Promise<FileImportOutcome> 
   try {
     return { read, answered: await applyInvitationReplies(read.replies) };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('entering the answers of a reply file failed', err);
     return { read, answerFailed: err };
   }

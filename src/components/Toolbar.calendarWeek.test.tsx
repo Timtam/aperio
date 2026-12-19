@@ -5,8 +5,8 @@ import type { ViewId, WeekStart } from '../state/viewMath';
 
 /**
  * The toolbar's date names the calendar week of the day the views stand on
- * (TODO B15): "KW 45" for the eye, "Kalenderwoche 45" for the ear, which
- * would otherwise hear the letters spelled out. Switched off, the date
+ * (calendar-week TODO): "KW 45" for the eye, "Kalenderwoche 45" for the ear,
+ * which would otherwise hear the letters spelled out. Switched off, the date
  * stands alone.
  */
 

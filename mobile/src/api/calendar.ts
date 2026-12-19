@@ -189,12 +189,12 @@ export const deleteEvent = async (
 
 /** Exclude ONE occurrence of a recurring event — append `occurrence` (its
  *  RFC-3339 instant) to the series master's EXDATE so the expansion engine skips
- *  it (the "delete / edit this occurrence only" flow). `calendarId` routes
- *  (null → local). A local change syncs (EventUpdated). */
+ *  it (the "delete / edit this occurrence only" flow). `calendarId` routes (a
+ *  calendar no account claims is local). A local change syncs (EventUpdated). */
 export const addEventExdate = async (
   id: string,
   occurrence: string,
-  calendarId: string | null = null,
+  calendarId: string,
   sendCancellations = false,
 ): Promise<void> => {
   await CalFfi.addEventExdateJson(id, occurrence, calendarId, sendCancellations);

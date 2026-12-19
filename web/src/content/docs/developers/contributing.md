@@ -30,7 +30,7 @@ docs(dev): document the plugin ABI
 - Body explains *why*, not just *what*, when the change isn't obvious.
 - Dev-facing text (commits, code comments, READMEs, this book) is in
   **English**. User-facing UI strings are localised through the app's i18n
-  files (`src/locales/de` + `src/locales/en`) — never hard-code a visible
+  files (`locales/de` + `locales/en`) — never hard-code a visible
   string.
 
 ## Pull requests

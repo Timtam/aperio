@@ -86,10 +86,10 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
     return unsubscribe;
   }, [navigation]);
 
-  // Whether the last day change crossed into another calendar week (TODO B15
-  // step 3): then the announcement names it, "Montag, 9. November 2026,
-  // Kalenderwoche 46". The heading stays the date. A changed week start alone,
-  // with the day staying put, crosses nothing.
+  // Whether the last day change crossed into another calendar week
+  // (calendar-week TODO, step 3): then the announcement names it, "Montag, 9.
+  // November 2026, Kalenderwoche 46". The heading stays the date. A changed
+  // week start alone, with the day staying put, crosses nothing.
   const dayKey = localDateKey(day);
   const week = useMemo(() => calendarWeekOf(dayKey, weekStart), [dayKey, weekStart]);
   const [step, setStep] = useState({ dayKey, weekKey: week.firstDay, crossedWeek: false });

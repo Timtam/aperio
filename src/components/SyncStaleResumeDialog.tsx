@@ -72,7 +72,6 @@ export function SyncStaleResumeDialog({
       );
       onClose();
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('resume_stale_device failed', err);
       const message = isCommandError(err) ? err.message : String(err);
       setError(message);

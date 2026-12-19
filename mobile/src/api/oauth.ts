@@ -5,9 +5,10 @@
 // an ASWebAuthenticationSession (iOS) / Chrome Custom Tab (Android) and shuttles
 // the redirect's `code` + `state` between the two phases.
 //
-// BYO client-id: the user supplies their own OAuth client (Google Cloud Console
-// / Azure portal) at runtime — Aperio bundles no secrets. The redirect URI is a
-// custom scheme the user registers on that client.
+// Which OAuth client signs in, the one this build carries or one the user
+// enters on the connect form, the host decides. The redirect URI is the one the
+// adapter declares (by default the app's scheme, `aperio://oauth-callback`);
+// the native session waits for `OAUTH_REDIRECT_URI`, so the two must agree.
 
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -27,9 +28,10 @@ import {
  *  providers require the exchange redirect to equal the authorize one. */
 export const OAUTH_REDIRECT_URI = 'aperio://oauth-callback';
 
-/** Outcome of {@link connectOAuthAccount}. `cancelled` is the user dismissing the
- *  browser (not an error); failures (bad code, exchange/registration error)
- *  reject so the caller surfaces the message. */
+/** Outcome of {@link reconnectOAuthAccount} and {@link connectSchemaAccount}.
+ *  `cancelled` is the user dismissing the browser (not an error); failures (bad
+ *  code, exchange/registration error) reject so the caller surfaces the
+ *  message. */
 export type OAuthConnectResult =
   | { kind: 'connected'; account: Account }
   | { kind: 'cancelled' };
@@ -136,8 +138,8 @@ export async function connectSchemaAccount(input: {
   const params = Linking.parse(result.url).queryParams ?? {};
   const errorParam = firstString(params.error);
   if (errorParam != null) {
-    // Declining consent is a cancellation, not a failure — the same reading the
-    // Google/Microsoft flow above gives it.
+    // Declining consent is a cancellation, not a failure — the same reading
+    // `reconnectOAuthAccount` above gives it.
     if (errorParam === 'access_denied' || errorParam === 'user_cancelled') {
       return { kind: 'cancelled' };
     }

@@ -10,13 +10,12 @@ import {
 } from './signatures.contractSupport';
 
 /**
- * The signature block, pinned as a table before it moves.
+ * The signature block, through this surface's door into the core.
  *
  * `signatureIn` reads the block, `stripSignature` removes it, `applySignature`
- * writes one (replacing, never stacking). Today that is TypeScript, run by
- * both editors on both surfaces; it is going to be asked of `cal-core`
- * instead, and the Rust answer has to be the same bytes. This file replays
- * every case through the TypeScript — the Rust side reads the same file.
+ * writes one (replacing, never stacking); both editors on both surfaces ask
+ * `cal-core`. This file replays every case through the door — the core's own
+ * contract test reads the same file.
  *
  * What stays out, and why, is written in the fixture's `notInThisTable`.
  */

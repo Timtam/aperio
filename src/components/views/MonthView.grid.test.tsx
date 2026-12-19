@@ -10,8 +10,9 @@ import type { WeekStart } from '../../state/viewMath';
  * whatever that was, so with a Sunday or Saturday start the days at the
  * grid's edges stayed empty. And its week column goes with the switch
  * `view.weekNumbers`, the all-day bars keeping to their days either way.
- * Paged from outside the grid, it says the month it now shows (TODO B15
- * step 3); in the grid the new cell names its date, and with it the month.
+ * Paged from outside the grid, it says the month it now shows (calendar-week
+ * TODO, step 3); in the grid the new cell names its date, and with it the
+ * month.
  */
 
 const h = vi.hoisted(() => {

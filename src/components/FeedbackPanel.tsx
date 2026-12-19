@@ -83,7 +83,6 @@ export function FeedbackPanel({ initialAttachLogs = false }: { initialAttachLogs
         if (!cancelled) setInfo(next);
       })
       .catch((err: unknown) => {
-        // eslint-disable-next-line no-console
         console.warn('feedback_info failed', err);
       });
     return () => {
@@ -110,7 +109,6 @@ export function FeedbackPanel({ initialAttachLogs = false }: { initialAttachLogs
         if (mounted.current) setLogs({ state: 'ready', text });
       })
       .catch((err: unknown) => {
-        // eslint-disable-next-line no-console
         console.warn('feedback_logs failed', err);
         if (mounted.current) setLogs({ state: 'failed' });
       });
@@ -183,7 +181,6 @@ export function FeedbackPanel({ initialAttachLogs = false }: { initialAttachLogs
     } catch (err) {
       // The command answers every ending as an outcome; a throw is the bridge
       // itself failing, which the service sentence covers well enough.
-      // eslint-disable-next-line no-console
       console.warn('send_feedback failed', err);
       fail(t('dialogs.settings.feedback.failure.service'));
     } finally {

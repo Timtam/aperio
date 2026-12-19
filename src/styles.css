@@ -343,59 +343,10 @@ summary {
 
 /* ── App content ────────────────────────────────────────────────────────── */
 
-.app-header {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.app-header h1 {
-  margin: 0;
-  font-size: var(--font-size-base);
-  font-weight: 600;
-}
-
-.app-version {
-  font-size: var(--font-size-xs);
-  color: var(--color-fg-muted);
-}
-
 .app-main {
   padding: var(--space-4);
   overflow: auto;
   flex: 1;
-}
-
-.app-intro {
-  margin-top: 0;
-  color: var(--color-fg-muted);
-}
-
-.panel {
-  margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-bg-panel);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.panel h2 {
-  margin-top: 0;
-  font-size: var(--font-size-base);
-}
-
-.cal-list {
-  list-style: none;
-  padding: 0;
-}
-
-.cal-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-1);
 }
 
 button {
@@ -433,11 +384,6 @@ button[aria-disabled='true'] {
    here would still let a determined user double-submit. */
 button[aria-disabled='true'] {
   pointer-events: none;
-}
-
-.error {
-  color: var(--color-danger);
-  margin-top: var(--space-3);
 }
 
 /* ── Modal ──────────────────────────────────────────────────────────────── */
@@ -626,30 +572,6 @@ button[aria-disabled='true'] {
   color: var(--color-fg-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-}
-
-.calendars-panel__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.calendars-panel__row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.calendars-panel__row-header {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .calendars-panel__swatch {
@@ -2092,17 +2014,6 @@ button[aria-disabled='true'] {
   border-bottom: 2px solid transparent;
 }
 
-/* A signature row stacks its fields instead of putting them on one line —
-   the body is a textarea, and a textarea beside a text field reads as two
-   halves of one thing rather than as two fields. */
-.settings-list__row--stacked {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-}
-
 .settings-list__row--active {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   outline: 2px solid var(--color-accent);
@@ -2332,10 +2243,6 @@ button[aria-disabled='true'] {
     var(--color-bg-subtle, transparent);
 }
 
-.color-labels__delete {
-  padding: var(--space-1);
-}
-
 .color-labels__create {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -2415,12 +2322,6 @@ button[aria-disabled='true'] {
   letter-spacing: 0.04em;
   color: var(--color-fg-muted);
   margin: 0 0 var(--space-2);
-}
-
-.sidebar__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 
 .sidebar__row {
@@ -2592,12 +2493,6 @@ button[aria-disabled='true'] {
   flex-wrap: wrap;
   padding: var(--space-2) 0;
 }
-
-/*
- * Context menus are now drawn by the OS (Tauri's `tauri::menu`
- * popup), so the previous `.sidebar__context-menu*` rules went
- * away — the native menus inherit the platform style automatically.
- */
 
 /* ────────────────────────────────────────────────────────────────────
  * Task chips inside calendar views (§9.4)
@@ -2841,7 +2736,6 @@ button[aria-disabled='true'] {
   min-width: 0;
 }
 
-.week-task__marker,
 .day-task__marker {
   flex-shrink: 0;
   font-size: 0.85em;
@@ -2989,32 +2883,13 @@ button[aria-disabled='true'] {
 
 /*
  * Subtle row-hover affordance — gives pointer users a "this is the
- * row I'm aiming at" cue, and indirectly makes the small ✎ / ✕
- * action buttons easier to find (you find the row first, then the
- * actions are right there). Hidden behind `@media (hover: hover)`
+ * row I'm aiming at" cue. Hidden behind `@media (hover: hover)`
  * so touch devices don't get a stuck-after-tap highlight.
  */
 @media (hover: hover) {
   .sidebar__row:hover {
     background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   }
-}
-
-.sidebar__toggle {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  background: transparent;
-  border: 0;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  text-align: left;
-}
-
-.sidebar__toggle[aria-checked='false'] .sidebar__name {
-  color: var(--color-fg-muted);
-  text-decoration: line-through;
 }
 
 .sidebar__swatch {
@@ -3026,22 +2901,9 @@ button[aria-disabled='true'] {
   flex-shrink: 0;
 }
 
-.sidebar__delete,
-.sidebar__edit {
-  background: transparent;
-  border: 0;
-  padding: var(--space-1) var(--space-2);
-  color: var(--color-fg-muted);
-}
-
-.sidebar__edit:hover,
-.sidebar__delete:hover {
-  color: var(--color-fg);
-}
-
 /*
- * Inline rename: replaces the toggle + edit + delete cluster with
- * a text field and tiny Save / Cancel actions. The field auto-focuses
+ * Inline rename: replaces the row's name with a text field and
+ * tiny Save / Cancel actions. The field auto-focuses
  * on mount so the user can type immediately; Enter / Esc are wired
  * at the parent component.
  */

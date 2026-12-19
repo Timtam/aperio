@@ -6,16 +6,13 @@ import { isTaskDeferred } from '@aperio/shared';
 import { answer, type WireInput } from './taskGrouping.contractSupport';
 
 /**
- * The task-view grouping, pinned as a table before it moves into the core.
+ * The task-view grouping, through this surface's door into the core.
  *
  * `buildEntries` decides which group a task lands in, in which order, under
- * which header, at what depth, and whether a collapse hides it. Today that
- * decision is TypeScript, asked on both surfaces while rendering; it is going
- * to be asked of `cal-core` instead, and the Rust answer has to be the same
- * answer. This file replays every case in the fixture through the TypeScript
- * and compares — the Rust side reads the same file. While both exist, the
- * fixture is what keeps them together; once the TypeScript goes, it is the
- * record of what the rule did on the day it moved.
+ * which header, at what depth, and whether a collapse hides it; both surfaces
+ * ask `cal-core` while rendering. This file replays every case in the fixture
+ * through the door and compares — the core's own contract test reads the same
+ * file.
  *
  * What the fixture pins is the DECISION, not the wording: a header row carries
  * its kind, its count(s) and the ids it points at, never the title. The titles

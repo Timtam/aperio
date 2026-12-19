@@ -9,8 +9,9 @@ import { useViewState } from '../state/viewStateContext';
 
 /**
  * The K key: say the calendar week of the day the view stands on, with its
- * days — "Kalenderwoche 45, 2. bis 8. November 2026" (TODO B15). A request,
- * so it answers whether or not weeks are shown and announced otherwise.
+ * days — "Kalenderwoche 45, 2. bis 8. November 2026" (calendar-week TODO). A
+ * request, so it answers whether or not weeks are shown and announced
+ * otherwise.
  *
  * The day is the anchor, which the day, week, month and year views move
  * with their focus. A view that moves its focus without it — the agenda's

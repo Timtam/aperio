@@ -5,12 +5,12 @@ import type { Calendar, CalendarEvent } from '../../api/types';
 import type { WeekStart } from '../../state/viewMath';
 
 /**
- * What a screen reader hears of the calendar week in the week view (TODO
- * B15). NVDA reads only the cell it lands on, so the grid's name carries the
- * week on entry and a cell carries it only when a step in the grid crossed
- * into another week — ↓ moves a whole week, the case Toni heard nothing in.
- * The name then holds until the next step, or a reload of the items would
- * make NVDA read the cell again. A page turn from outside the grid — the
+ * What a screen reader hears of the calendar week in the week view
+ * (calendar-week TODO). NVDA reads only the cell it lands on, so the grid's
+ * name carries the week on entry and a cell carries it only when a step in the
+ * grid crossed into another week — ↓ moves a whole week, the case Toni heard
+ * nothing in. The name then holds until the next step, or a reload of the items
+ * would make NVDA read the cell again. A page turn from outside the grid — the
  * toolbar's buttons — is announced (step 3), and the grid's own name carries
  * the week on entering it, so the cell does not repeat it.
  */

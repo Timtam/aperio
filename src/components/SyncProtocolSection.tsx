@@ -96,7 +96,6 @@ export function SyncProtocolSection({ headingId }: SyncProtocolSectionProps) {
     listSyncLogEntries()
       .then(setEntries)
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('list_sync_log_entries failed', err);
       });
   }, []);
@@ -120,7 +119,6 @@ export function SyncProtocolSection({ headingId }: SyncProtocolSectionProps) {
         else unlisten = fn;
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('sync-log-changed listen failed', err);
       });
     return () => {
@@ -140,7 +138,6 @@ export function SyncProtocolSection({ headingId }: SyncProtocolSectionProps) {
       setEntries([]);
       announce(t('dialogs.settings.sync.protocolCleared'));
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('clear_sync_log failed', err);
     } finally {
       setBusyClear(false);

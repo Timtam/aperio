@@ -1,20 +1,14 @@
-# Aperio Mobile (pilot)
+# Aperio Mobile
 
-A throwaway-but-promotable Expo / React Native pilot whose only job right
-now is to **de-risk the whole Windows → iOS → TestFlight pipeline** and let
-us validate VoiceOver/TalkBack behaviour on a real device *before* porting
-any of Aperio's real UI.
+Aperio's iOS and Android app: Expo / React Native screens over the shared Rust
+core. The `cal-ffi` module (`modules/cal-ffi`) exposes the on-device `Host`
+(SQLite migrated by the same `aperio-db` runner the desktop uses), so the phone
+and the desktop share one set of rules. The screens are built here,
+accessibility-first, and checked with VoiceOver and TalkBack on real devices.
 
-Accessibility is the reason this app exists, so the pilot screen
-(`App.tsx`) deliberately exercises the three things Aperio depends on:
-semantic headings/labels, **custom accessibility actions** (the VoiceOver
-"Actions" rotor — swipe up/down on a focused element), and **dynamic
-announcements** (live region + `announceForAccessibility`).
-
-> This folder is intentionally isolated from the Rust/Tauri workspace. The
-> Cargo workspace lists its members explicitly, so `mobile/` is never part
-> of `cargo build`. Engine reuse (sharing `cal-core` via a UniFFI Turbo
-> Module) is a *later* phase — see "Roadmap".
+> This folder is separate from the Rust/Tauri workspace. The Cargo workspace
+> lists its members explicitly, so `mobile/` is never part of `cargo build`;
+> the Rust side reaches the app through `crates/cal-ffi` (see "Native core").
 
 ## Stack
 
@@ -87,15 +81,15 @@ cycle. Expo SDK 58 generates a `SceneDelegate` and starts React Native in
 ## Local development (Windows)
 
 ```powershell
-npm install                 # once
-npm run start               # Metro bundler; press 'a' for Android emulator / 'w' for web
+npm ci                      # once, and after every lockfile change
+npm run start               # Metro bundler for the development build
 ```
 
-Expo Go can run the JS-only pilot today. **The moment we add the native
-Rust module we must switch to a Development Build** (`expo-dev-client`) —
-Expo Go ships a fixed, immutable set of native libraries and cannot load
-custom native code. `expo-dev-client` is already a dependency and the
-`development` EAS profile is ready for that switch.
+The app carries its own native module, so it runs in a development build
+(`expo-dev-client`: `npm run android`, or the `development` EAS profile), not in
+Expo Go, which ships a fixed set of native libraries and cannot load custom
+native code. Local Android builds (`npm run android`, cargo-ndk) need
+**JDK 17**.
 
 There is no local iOS Simulator on Windows; iOS is tested via TestFlight on
 a physical iPhone (see below).
@@ -175,30 +169,7 @@ For an accessibility-first workflow the practical substitute is **TestFlight
 for the JS side. This is the honest gap: you can ship and hear the result,
 but you cannot inspect the raw iOS accessibility tree on Windows.
 
-## Roadmap
-
-1. ✅ Pilot screen + EAS pipeline (this).
-2. Switch to a **Development Build** (`expo-dev-client`) once native code is
-   needed.
-3. Expose `cal-core` as a **UniFFI Turbo Module** and call it from the RN
-   layer (engine reuse — the Rust core is shared, the UI is rebuilt). The
-   `uniffi-bindgen-react-native` path is real but flagged "early
-   development / not production-ready" as of mid-2026; a hand-rolled Turbo
-   Module over plain UniFFI is the fallback.
-4. Port Aperio's real screens, accessibility-first, validating each against
-   on-device VoiceOver/TalkBack.
-
-> Android note: local Android builds need **JDK 17** (this machine currently
-> has JDK 8). Not needed while iOS goes through EAS.
-
-## Tasks UI (M1 — offline, Android-first)
-
-`App.tsx` is now a minimal, accessibility-first **tasks screen** backed by the
-shared Rust core: the `cal-ffi` module exposes the on-device `Host`
-(SQLite migrated by the same `aperio-db` runner the desktop uses) and the
-screen lists / creates / completes / renames / deletes tasks through it —
-real offline persistence, not mock state. Each task carries custom
-accessibility actions (complete/reopen, rename, delete).
+## Native core (`cal-ffi`)
 
 Local Android dev builds (cargo-ndk `.so` + `expo-dev-client` + emulator) cost
 **no EAS quota** — iterate freely here; reserve EAS/TestFlight for the iOS

@@ -1458,15 +1458,9 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E, F, G und H
-sind gebaut (siehe Erledigt).
+gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E, F, G, H
+und I sind gebaut (siehe Erledigt).
 
-- [ ] **I · Texte, Stile, Doku, Kommentare** (etwa 600 Zeilen): 54
-      ungenutzte Übersetzungsschlüssel, tote CSS-Regeln, MS To Do in der
-      Hilfe, falsche Pfade in der Entwicklerdoku, 89 wirkungslose
-      `no-console`-Hinweise, die 21 „TODO B15“-Kommentare (sie meinen die
-      Kalenderwoche, B15 ist seit dem 15. Dezember das Wiederherstellen) und
-      veraltete Kommentare.
 - [ ] **D · Plugin-Schnittstelle in einem Schnitt** (etwa 1.600 Zeilen,
       zuletzt): Version 3 nicht mehr laden, `authenticate` und
       `capabilities` aus `Adapter` und den drei Tabellen, `calendar_color`
@@ -6315,7 +6309,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       2026-11-13). Der Graph-Teil ruht: Microsoft 365 liest nur einzelne
       Vorkommen, eine Serie steht dort nie als Serie da (Toni, 2026-11-13).
 
-#### B15 · Kalenderwoche für Screenreader, Desktop und Handy — erledigte Punkte
+#### Kalenderwoche für Screenreader, Desktop und Handy (früher B15, im Code „calendar-week TODO“) — erledigte Punkte
 Gemeldet von Toni am 2026-11-01: Screenreader hören die Kalenderwoche nirgends.
 Am Desktop steht sie nur in der Überschrift der Wochenansicht und in den
 Zeilenköpfen der Monatsansicht; beide bekommen nie den Fokus, und NVDA liest
@@ -6577,6 +6571,28 @@ Entschieden (Toni, 2026-11-01):
   trägt nur Kalender und Serie, `readSeriesRows` nimmt keinen Stichtag
   mehr. Das Handy löscht den alten Navigationsschlüssel nicht mehr, und der
   Tagesstart liest die zwei alten Schlummer-Schlüssel nicht mehr.
+- [x] **I · Texte, Stile, Doku, Kommentare.**
+  ↳ Gebaut 2026-12-18 (chore/cleanup-i-texts, auf H gestapelt). Weg sind 39
+  ungenutzte Übersetzungsschlüssel (nicht 54: die Funde zweier Kartierer
+  überschnitten sich), 139 Zeilen tote CSS-Regeln, der Platzhalter-Test
+  `src/smoke.test.ts`, zehn Windows-Store-Symbole und `64x64.png`, die nichts
+  liest, die Startkonfiguration aus der Astro-Vorlage und am Handy alles für
+  die Web-Ausgabe (Modul-Stub, Favicon, Skript, Vorlagen-Kommentare). Die
+  Handy-README beschreibt die App statt des Piloten, die Hilfe hat keinen
+  Abschnitt zu Microsoft To Do mehr, die Entwicklerdoku nennt die heutigen
+  Pfade (Datenbank in `crates/aperio-db`, Cache und Ereignisprotokoll in
+  `crates/host-core`, das Sync-Werk in `crates/sync-engine`) und Rust 1.90. 89
+  wirkungslose `no-console`-Hinweise sind gestrichen (die Regel ist nirgends
+  an). Die 21 Kommentare „TODO B15“ heißen jetzt „calendar-week TODO“, weil
+  B15 seit dem 15. Dezember das Wiederherstellen ist; der erledigte Abschnitt
+  zur Kalenderwoche trägt die Nummer nicht mehr. Überall stehen 12 Plugins
+  statt 13, 14 oder 17. Die Vertragstests sagen, dass ihre Regeln im Kern
+  antworten, statt dass sie dorthin umziehen werden. `addEventExdate` verlangt
+  auf beiden Oberflächen die Kalender-Id, die jeder Aufrufer schon mitgab;
+  Desktop-Befehl und Kern raten nicht mehr „lokal“, wenn sie fehlt. Bewusst
+  geblieben sind die CI-Filter für `.clippy.toml`, `rust-toolchain*` und
+  `public/**`: Es gibt die Dateien nicht, aber wer eine anlegt, soll die
+  Prüfungen auslösen.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

@@ -57,7 +57,6 @@ async function byFileMeeting(id: string, calendarId: string): Promise<CalendarEv
       ? event
       : null;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('reading a meeting before its delete failed', err);
     return null;
   }
@@ -72,7 +71,6 @@ const changedOccurrences = (meeting: CalendarEvent) =>
     null,
     () => invitationSeriesRows(meeting),
     (err) => {
-      // eslint-disable-next-line no-console
       console.warn("reading a series' occurrences before its delete failed", err);
     },
   );

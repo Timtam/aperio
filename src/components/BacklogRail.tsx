@@ -318,7 +318,7 @@ export function BacklogRail() {
     [byWeek.later, priorityBacklog],
   );
   // Seen "Diese Woche (3) · KW 45", heard "Diese Woche, Kalenderwoche 45,
-  // 3 Aufgaben" (TODO B15 step 5).
+  // 3 Aufgaben" (calendar-week TODO, step 5).
   const sectionNames = backlogSectionNames(t, weeks, weekStartsOn, weekNumbers, {
     thisWeek: byWeek.thisWeek.length,
     nextWeek: byWeek.nextWeek.length,

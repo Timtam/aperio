@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewId, WeekStart } from '../state/viewMath';
 
 /**
- * The K key says the calendar week of the day the view stands on (TODO B15),
- * in the calendar view only: the sidebar finds entries by their first
- * letters, a text field takes the letter as typed, and the backlog stands on
- * no day.
+ * The K key says the calendar week of the day the view stands on (calendar-week
+ * TODO), in the calendar view only: the sidebar finds entries by their first
+ * letters, a text field takes the letter as typed, and the backlog stands on no
+ * day.
  */
 
 const h = vi.hoisted(() => ({

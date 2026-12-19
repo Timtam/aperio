@@ -13,10 +13,9 @@
 //!     present we pre-fill the container colour so Aperio shows the
 //!     same shade as the source app
 //!
-//! Tasks are deliberately filtered to "is a calendar AND supports
-//! VEVENT": Aperio's calendar feature in this iteration only knows
-//! how to render events. The VTODO half lives behind the
-//! `TasksFeature` trait and arrives in 6b.3.
+//! Calendars listed here are the ones that are a calendar AND support
+//! VEVENT; VTODO collections are served by the `TasksFeature`
+//! implementation (lib.rs).
 
 use cal_core::{Calendar, ColorSource, ContainerColor, InvitationImport};
 use reqwest::{

@@ -148,7 +148,6 @@ export function SyncPanel() {
       // sentences racing and neither of them the answer.
       await refreshStatus();
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('disconnect_sync failed', err);
       announce(
         `${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`,
@@ -174,7 +173,6 @@ export function SyncPanel() {
             }),
       );
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('compact_now failed', err);
       announce(
         `${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`,
@@ -211,7 +209,6 @@ export function SyncPanel() {
       setNewPassphraseDraft('');
       announce(t('dialogs.settings.sync.passphraseChangeOk'));
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('change_sync_passphrase failed', err);
       if (isCommandError(err) && err.code === 'auth') {
         setPassphraseChangeError(
@@ -250,7 +247,6 @@ export function SyncPanel() {
         }),
       );
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('disable_sync_encryption failed', err);
       if (isCommandError(err) && err.code === 'auth') {
         setDisableError(t('dialogs.settings.sync.passphraseChangeErrorAuth'));
@@ -286,7 +282,6 @@ export function SyncPanel() {
         }),
       );
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('enable_sync_encryption failed', err);
       if (isCommandError(err) && err.code === 'conflict') {
         setEnableError(t('dialogs.settings.sync.enableE2eErrorConflict'));
@@ -315,7 +310,6 @@ export function SyncPanel() {
       announce(t('dialogs.settings.sync.adoptRemoteE2eOk'));
       void triggerSync();
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('adopt_remote_encryption failed', err);
       if (isCommandError(err) && err.code === 'auth') {
         setAdoptRemoteError(t('dialogs.settings.sync.passphraseChangeErrorAuth'));
@@ -348,7 +342,6 @@ export function SyncPanel() {
     try {
       setAdapterSummary(await getSyncAdapterSummary());
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('get_sync_adapter_summary failed', err);
       setAdapterSummary(null);
     }

@@ -348,7 +348,6 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
       if (!afterWrite) {
         // Its readers call this without waiting: what an earlier read found
         // stays, rather than a rejection nobody handles.
-        // eslint-disable-next-line no-console
         console.warn('reading the sections failed', err);
         return known ?? writtenRef.current[listId] ?? [];
       }
@@ -356,7 +355,6 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
       // say. That is no reason to say the write failed, nor to show the list
       // as it was (decision 277): what was written shows, and the next read
       // corrects it.
-      // eslint-disable-next-line no-console
       console.warn('reading the sections after a write failed; showing what was written', err);
       const withWrite = (base: Section[]) => {
         const kept = base.filter(

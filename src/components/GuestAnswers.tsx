@@ -29,7 +29,6 @@ export function GuestAnswers({ event }: { event: CalendarEvent }) {
     invitationGuestAnswers(event, occurrenceIsoOf(event)).then(
       (read) => current && setAnswers(read),
       (err) => {
-        // eslint-disable-next-line no-console
         console.warn("reading the guests' answers failed", err);
         if (current) setAnswers('failed');
       },

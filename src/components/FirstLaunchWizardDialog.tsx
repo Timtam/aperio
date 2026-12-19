@@ -102,7 +102,6 @@ export function FirstLaunchWizardDialog({
       // the chosen language.
       await setLanguagePref(pref);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('setLanguagePref failed', err);
     }
   }, []);

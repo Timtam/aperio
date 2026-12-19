@@ -1,6 +1,6 @@
 const { withEntitlementsPlist } = require('expo/config-plugins');
 
-/** The shared container the app and, later, the widget extension both open.
+/** The shared container the app and the widget extension both open.
  *
  *  Apple requires the `group.` prefix. Kept here rather than in app.json so the
  *  extension's own entitlement can import the same constant instead of
@@ -10,21 +10,11 @@ const { withEntitlementsPlist } = require('expo/config-plugins');
  */
 const APP_GROUP = 'group.com.aperio.mobile';
 
-// §? Widgets — the shared container.
+// Widgets — the shared container.
 //
 // A widget runs in its own process and cannot reach the app's sandbox, so the
 // database has to live somewhere both can open. That place is an App Group
 // container, and getting into one starts with this entitlement.
-//
-// This is STEP 0 of the widget work, deliberately alone: no widget target, no
-// database move, nothing that depends on the answer. The question it asks is
-// whether the capability signs at all against our provisioning profile — and
-// that question has bitten this project before. Build #5 failed at fastlane
-// because the generated entitlements asked for `aps-environment` that the
-// profile did not carry, which is why expo-notifications runs with
-// `enableRemoteNotifications: false` (app.json). App Groups is the same class of problem, and the iOS loop is one EAS
-// build long, so it gets its own build rather than being discovered three
-// features deep.
 //
 // What has to exist on Apple's side: an App Group identifier
 // `group.com.aperio.mobile`, and the App Groups capability enabled on the app

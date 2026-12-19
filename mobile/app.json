@@ -63,9 +63,6 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
-    },
     "extra": {
       "eas": {
         "projectId": "56442678-7da3-4046-96e3-d2da1e17c487",

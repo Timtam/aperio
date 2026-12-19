@@ -40,7 +40,6 @@ export async function notify(
     if (!granted) return;
     await notifySystem(title, body, tap);
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn(`${context} failed`, err);
   }
 }

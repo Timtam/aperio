@@ -53,7 +53,6 @@ export function useContactSync() {
         if (!cancelled) setStatus(s);
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('get_contacts_sync_status failed', err);
       });
     return () => {
@@ -94,7 +93,6 @@ export function useContactSync() {
         }
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('contacts-synced listen failed', err);
       });
     return () => {

@@ -10,9 +10,9 @@
 //!    traits so the other adapters can be measured against the same shape.
 //!
 //! Migrations are intentionally **not** the adapter's concern. The caller
-//! (the Tauri backend) opens the database, applies migrations, and hands
+//! (the host, on desktop and phone) opens the database, applies migrations, and hands
 //! the connection in. The adapter assumes the schema from
-//! `src-tauri/src/db/sql/0001_init.sql` is present.
+//! `crates/aperio-db/src/sql/` is present.
 
 /// This adapter's manifest, embedded from the crate's own directory.
 ///

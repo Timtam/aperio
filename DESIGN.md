@@ -3691,7 +3691,7 @@ Im Event Log:
 ### 16.1 Architektur
 
 - **i18next** als i18n-Framework im Frontend
-- Übersetzungsdateien als JSON unter `src/locales/{lang}/`
+- Übersetzungsdateien als JSON unter `locales/{lang}/`
 - Datumsformatierung über `date-fns` mit Locale-Unterstützung
 - Zahlen- und Zeitformate folgen den Systemeinstellungen (`Intl`-API)
 

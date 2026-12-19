@@ -1,5 +1,5 @@
 {
-  "what": "Two answers of shared/taskStatus.ts that move into the core: the i18n KEY a task state, effort or priority is announced with (null where nothing is announced), and how far a parent’s subtasks are. Measured from the TypeScript before the port.",
+  "what": "Two answers of shared/taskStatus.ts that moved into the core: the i18n KEY a task state, effort or priority is announced with (null where nothing is announced), and how far a parent’s subtasks are. Measured from the TypeScript before the port.",
   "why": "Both surfaces announce the same words for the same state, and a frontend that is not JavaScript has to announce them too. The core answers with the KEY, never the sentence (DESIGN §4.5 a); the surface renders it. The keys are published as one table the surface reads once at install, because the phone would otherwise cross the native bridge once per chip.",
   "writtenBy": [
     "src/intl/taskStatus.measure.test.ts — a one-off, run once and deleted; the progress cases mirror src/intl/taskStatus.test.ts plus the rows the port needs (only-cancelled children, several parents at once, an absent parent row)."

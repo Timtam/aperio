@@ -130,7 +130,7 @@ pub struct AperioPlugin {
     /// SemVer string.
     pub version: *const c_char,
 
-    /// Plugin-type tag (`"calendar-adapter"`, `"sync-adapter"`, …).
+    /// Plugin-type tag (`"adapter"` or `"notification"`, see `PluginType`).
     pub plugin_type: *const c_char,
 
     /// Open a new instance of the adapter (per account / per

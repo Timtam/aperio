@@ -90,7 +90,6 @@ export async function deleteThisAndFuture(
         occurrenceIso,
         () => invitationSeriesRows(master),
         (err) => {
-          // eslint-disable-next-line no-console
           console.warn("reading a series' occurrences before its cut failed", err);
         },
       )

@@ -15,7 +15,6 @@ export async function fetchAccountsNeedingConnect(
     const accounts = await listAccountsMissingCredentials(lang);
     return accounts.length === 0 ? null : accounts;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('list_accounts_missing_credentials failed', err);
     return null;
   }

@@ -277,7 +277,6 @@ initCoreRules()
     );
   })
   .catch((err: unknown) => {
-    // eslint-disable-next-line no-console
     console.error('the core rules failed to load', err);
     const root = document.getElementById('root');
     if (root) {

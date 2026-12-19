@@ -122,7 +122,6 @@ export function useTasks() {
             // A transient per-list failure keeps the list's last known
             // batch instead of shrinking the aggregate (same policy as
             // useEvents' per-calendar retention).
-            // eslint-disable-next-line no-console
             console.warn('get_tasks failed for list', id, err);
             return perListCache.get(id) ?? ([] as Task[]);
           },

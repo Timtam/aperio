@@ -14,16 +14,16 @@ import {
 } from './taskCascade.contractSupport';
 
 /**
- * The parent/subtask status coupling, pinned as a table before it moves.
+ * The parent/subtask status coupling, through this surface's door into the
+ * core.
  *
- * `deriveStatusFromChildren` says what a parent is, given its children;
- * `planStatusCascade` plans the writes of a status change (root, descendants,
- * ancestors — in order); `planAncestorRecompute` re-derives after a subtask
- * was created or deleted; `autoDateOnStart` is the "started → today"
- * companion. Today that is TypeScript, run on both surfaces when a task is
- * checked off; it is going to be asked of `cal-core` instead, and the Rust
- * answer has to be the same answer, in the same order. This file replays every
- * case through the TypeScript — the Rust side reads the same file.
+ * The derivation says what a parent is, given its children (it has no door of
+ * its own; the fixture watches it through the recompute); `planStatusCascade`
+ * plans the writes of a status change (root, descendants, ancestors — in
+ * order); `planAncestorRecompute` re-derives after a subtask was created or
+ * deleted; `autoDateOnStart` is the "started → today" companion. Both surfaces
+ * ask `cal-core` when a task is checked off. This file replays every case
+ * through the door — the core's own contract test reads the same file.
  *
  * What stays out, and why, is written in the fixture's `notInThisTable`.
  */

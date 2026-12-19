@@ -38,7 +38,6 @@ export async function notify(
       trigger: { channelId: CHANNEL_ID },
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn(`${context} failed`, err);
   }
 }

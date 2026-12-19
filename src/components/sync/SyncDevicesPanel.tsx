@@ -136,7 +136,6 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
       setSuggested(info.suggested);
       setNameLoaded(true);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('reading the device name failed', err);
     }
   }, []);
@@ -152,7 +151,6 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
       setDevices(await listSyncDevices());
       setLoadError(null);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('listing the sync devices failed', err);
       // A target that is chosen but not running answers `not_configured`, and
       // that is a state the panel above already explains — repeating it as an
@@ -320,7 +318,6 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
         statusNoteRef.current?.focus({ preventScroll: true });
       });
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('forget_sync_device failed', err);
       showError(messageForError(err));
     } finally {

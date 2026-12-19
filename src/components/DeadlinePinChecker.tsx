@@ -122,7 +122,6 @@ async function pinToToday(
     );
     invalidateData();
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('deadline pin update_task failed', err);
   }
 }

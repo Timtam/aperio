@@ -127,7 +127,7 @@ fn every_manifest_this_build_declares_has_an_id_of_its_own() {
 /// CONDITION rather than on the `static` feature that happens to turn them all
 /// on: `cal-ffi` enables the twelve one by one and never names `static`, so
 /// keying on the name would compile this away for the mobile host's own feature
-/// set. A build that links three adapters legitimately leaves eleven crates
+/// set. A build that links three adapters legitimately leaves nine crates
 /// unwired and has no answer to give here. Every other test in this file does
 /// have one, which is why this is the only one gated.
 #[cfg(all(
@@ -539,7 +539,7 @@ fn every_kind_an_adapter_declares_is_named_in_every_language_it_speaks() {
 ///
 /// The other half of the move, and the one that would otherwise rot quietly: a
 /// leftover `kindName` block would still resolve, so the app would go on naming
-/// the fourteen bundled adapters correctly while every out-of-tree adapter went
+/// the twelve bundled adapters correctly while every out-of-tree adapter went
 /// unnamed — the exact asymmetry this was meant to end, hidden by the fact that
 /// the only adapters anyone tests with are the bundled ones.
 #[test]

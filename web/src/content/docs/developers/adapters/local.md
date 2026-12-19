@@ -12,7 +12,7 @@ the host's own SQLite database directly.
 
 Local containers and items live in the main database (`calendars`,
 `events`, `task_lists`, `tasks`, `contact_lists`, `contacts`,
-`color_labels`, …; schema in `src-tauri/src/db/sql/*.sql`). The adapter is
+`color_labels`, …; schema in `crates/aperio-db/src/sql/*.sql`). The adapter is
 constructed with a shared connection handle and exposes both the
 `cal-core` trait methods *and* inherent helpers for the things only a local
 store can do (e.g. `create_calendar`, `add_event_exdate`).

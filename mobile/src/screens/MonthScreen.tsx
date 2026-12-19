@@ -28,7 +28,7 @@ import { chrome } from '../theme/uiScale';
 // header + prev/next-month nav, and today / jump-to-date. The list has no
 // week grouping or padding, but the first day of each week in it names that
 // week (synced `view.weekNumbers`, on by default), so the week start counts
-// here too (TODO B15 step 4).
+// here too (calendar-week TODO, step 4).
 
 /** Local-midnight clone of `date`. */
 function localMidnight(date: Date): Date {

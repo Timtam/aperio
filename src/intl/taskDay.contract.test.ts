@@ -12,7 +12,7 @@ import {
 } from './taskDay.contractSupport';
 
 /**
- * The calendar-day task rules, pinned as a table before they move.
+ * The calendar-day task rules, through this surface's door into the core.
  *
  * `filterTasksOnDay` decides which tasks a day shows, in which order, and
  * what each chip carries (its time, its block end, whether it is a deadline
@@ -20,7 +20,7 @@ import {
  * `splitDeadlinesByWeek` cut the backlog rail. The answers are the core's
  * (`cal_core::task_day`), asked through the door the surface installs. This
  * file replays every case in the fixture through that door and compares —
- * the Rust side reads the same file.
+ * the core's own contract test reads the same file.
  *
  * What stays out, and why, is written in the fixture's `notInThisTable`.
  */

@@ -79,7 +79,6 @@ export function useSync() {
     try {
       setStatus(await getSyncStatus());
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('get_sync_status failed', err);
     }
   }, []);
@@ -91,7 +90,6 @@ export function useSync() {
         if (!cancelled) setStatus(s);
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('get_sync_status failed', err);
       });
     getSyncConflictsCount()
@@ -99,7 +97,6 @@ export function useSync() {
         if (!cancelled) setConflictCount(n);
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('get_sync_conflicts_count failed', err);
       });
     return () => {
@@ -166,7 +163,6 @@ export function useSync() {
         }
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('sync-status listen failed', err);
       });
     return () => {
@@ -248,7 +244,6 @@ export function useSync() {
       getSyncConflictsCount()
         .then((n) => setConflictCount(n))
         .catch((err) => {
-          // eslint-disable-next-line no-console
           console.warn('sync conflict count refresh failed', err);
         });
     })
@@ -260,7 +255,6 @@ export function useSync() {
         }
       })
       .catch((err) => {
-        // eslint-disable-next-line no-console
         console.warn('sync-conflicts-changed listen failed', err);
       });
     return () => {
@@ -283,7 +277,6 @@ export function useSync() {
         nudgeDataReload();
       }
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('sync_now failed', err);
       setLastError(err instanceof Error ? err.message : String(err));
     } finally {

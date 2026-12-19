@@ -1,6 +1,6 @@
 //! Integration test for the static plugin registry.
 //!
-//! Proves the mobile/iOS no-dlopen path: linking the 17 bundled
+//! Proves the mobile/iOS no-dlopen path: linking the 12 bundled
 //! `-plugin` rlibs into one binary and registering every one into a
 //! fresh [`PluginManager`] succeeds — no duplicate-symbol link
 //! failure, every manifest parses + is ABI/version compatible, and

@@ -42,8 +42,8 @@ function focusSnapshot(widget: HTMLElement | null): {
 
 /**
  * Say the period a view shows after the user asked for another one (Back,
- * Today, Forward, Ctrl+←/→, Ctrl+T; TODO B15 step 3), unless what has the
- * focus says it.
+ * Today, Forward, Ctrl+←/→, Ctrl+T; calendar-week TODO, step 3), unless what
+ * has the focus says it.
  *
  * NVDA reads the name of what has the focus when that name changes: the
  * active cell or entry of a grid or list, or a focused button. So the view

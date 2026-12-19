@@ -75,7 +75,7 @@ code-verified list of what is still open.
 
 | Tool       | Version                                                       |
 |------------|---------------------------------------------------------------|
-| Rust       | ≥ 1.80                                                        |
+| Rust       | ≥ 1.90                                                        |
 | Node.js    | ≥ 20                                                          |
 | Tauri CLI  | 2.x (`npm install` installs it as a dev dependency)           |
 

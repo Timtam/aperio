@@ -87,7 +87,7 @@ plugin-core.workspace = true
 # dep because the host uses its in-memory SQLite directly for
 # the read-side (it IS the cache layer, not a remote service).
 
-# NOTE: the 13 *-plugin crates are NOT listed as deps here.
+# NOTE: the 12 *-plugin crates are NOT listed as deps here.
 # Plugins are loaded via dlopen from `plugins/bundled/` at
 # runtime (DESIGN.md §20.5 + §22.2). Listing them as deps would
 # force the host to link the plugin rlibs, which would collide

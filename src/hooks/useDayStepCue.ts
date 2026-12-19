@@ -16,11 +16,11 @@ export interface DayStepCue {
 const NO_CUE: DayStepCue = { inWidget: false, crossedWeek: false };
 
 /**
- * What the last step onto the active day changed (TODO B15). A screen reader
- * in a grid or list reads only what it lands on, so a new week, or in the day
- * view a new day, would otherwise go unsaid; saying it on every step instead
- * would bury the entry. The week view's cell names the week when `inWidget`
- * and `crossedWeek`; the day view's active entry names the date when
+ * What the last step onto the active day changed (calendar-week TODO). A screen
+ * reader in a grid or list reads only what it lands on, so a new week, or in
+ * the day view a new day, would otherwise go unsaid; saying it on every step
+ * instead would bury the entry. The week view's cell names the week when
+ * `inWidget` and `crossedWeek`; the day view's active entry names the date when
  * `inWidget`, and the week with it when `crossedWeek`.
  *
  * `activeKey` is what the widget stands on — a day in the grids and the day

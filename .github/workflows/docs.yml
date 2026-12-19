@@ -40,10 +40,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # Single Astro Starlight site (landing + bilingual docs), replacing
-      # the four mdBooks. Served at the root of Aperio's own domain,
-      # aperiocal.app (the custom domain is set in the repository's Pages
-      # settings; `site` and `base` live in web/astro.config.mjs).
+      # Single Astro Starlight site (landing + bilingual docs). Served at
+      # the root of Aperio's own domain, aperiocal.app (the custom domain
+      # is set in the repository's Pages settings; `site` and `base` live
+      # in web/astro.config.mjs).
       - name: Install dependencies
         run: npm ci
         working-directory: web

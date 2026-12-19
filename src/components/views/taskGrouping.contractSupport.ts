@@ -1,12 +1,11 @@
-// Test support for the taskGrouping contract: the wire shape the core will
-// answer with, and the reduction of today's TypeScript answer to that shape.
-// Shared by the contract test (which replays the fixture) and the one-off
-// measure test (which wrote it) — nothing in the app imports this.
+// Test support for the taskGrouping contract: the fixture's wire shape, and
+// the reduction of the answer through this surface's door into the core to
+// that shape, for the contract test; nothing in the app imports this.
 import type { Section, Task, TaskUser } from '../../api/types';
 import type { PriorityScale } from '../../../shared/taskStatus';
 import { buildEntries, type Entry, type TaskGroupBy } from '@aperio/shared';
 
-/** One row of the answer, as the core will give it: a real task by id, or a
+/** One row of the answer, as the core gives it: a real task by id, or a
  *  synthetic header with what it takes to word it. */
 export interface WireRow {
   id: string;
@@ -43,7 +42,7 @@ export const recordingT = (key: string, vars?: Record<string, unknown>): string 
 
 const TRAILING_COUNT = /^(.*) \((\d+)\)$/s;
 
-/** The TypeScript answer, reduced to the wire shape. */
+/** The answer through the door, reduced to the wire shape. */
 export function toWire(entries: Entry[]): WireRow[] {
   return entries.map((e) => {
     const row: WireRow = {
@@ -88,7 +87,7 @@ export function toWire(entries: Entry[]): WireRow[] {
   });
 }
 
-/** Run one fixture case through the TypeScript and reduce the answer. */
+/** Run one fixture case through the door and reduce the answer. */
 export function answer(input: WireInput, baseTask: Task): WireRow[] {
   const tasks = input.tasks.map((over) => ({ ...baseTask, ...over }) as Task);
   const lists = new Map(Object.entries(input.lists).map(([id, name]) => [id, { name }]));

@@ -830,7 +830,7 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String?, sendCancellations: Bool) in
+    AsyncFunction("addEventExdateJson") { (id: String, occurrence: String, calendarId: String, sendCancellations: Bool) in
       try self.hostCoded {
         try self.host.addEventExdateJson(
           id: id, occurrence: occurrence, calendarId: calendarId,

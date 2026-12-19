@@ -12,17 +12,16 @@ import {
 } from './expandTaskOccurrences.contractSupport';
 
 /**
- * The recurring-task projection, pinned as a table before it moves.
+ * The recurring-task projection, through this surface's door into the core.
  *
  * `expandScheduledRecurringTasks` replaces a recurring scheduled task with its
  * occurrences inside a window — the real task on its own day, read-only
  * projections on every other — and passes everything else through;
  * `nextTaskOccurrence` is one step of the same walk; `occurrenceMoveTarget`
- * says what "move to this day" can be on a source that owns the date. Today
- * that is TypeScript, run on both surfaces while rendering the calendar; it is
- * going to be asked of `cal-core` instead, and the Rust answer has to be the
- * same answer, in the same order. This file replays every case through the
- * TypeScript — the Rust side reads the same file.
+ * says what "move to this day" can be on a source that owns the date. Both
+ * surfaces ask `cal-core` while rendering the calendar. This file replays
+ * every case through the door — the core's own contract test reads the same
+ * file.
  *
  * What stays out, and why, is written in the fixture's `notInThisTable`.
  */

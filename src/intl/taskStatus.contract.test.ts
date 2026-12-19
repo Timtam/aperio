@@ -5,10 +5,10 @@ import type { Task } from '../api/types';
 import { answerKeys, answerProgress, type ProgressInput } from './taskStatus.contractSupport';
 
 /**
- * The two task-status answers that move into the core, pinned as a table
- * before they do: the i18n key for every state, effort and priority (in both
- * scales), and a parent's subtask progress. This file replays the fixture
- * through the TypeScript; the Rust side reads the same file.
+ * The two task-status answers the core gives: the i18n key for every state,
+ * effort and priority (in both scales), and a parent's subtask progress. This
+ * file replays the fixture through this surface's door into the core; the
+ * core's own contract test reads the same file.
  *
  * What stays out — the glyphs, the `t`-wording, the CSS token — is written in
  * the fixture's `notInThisTable`.

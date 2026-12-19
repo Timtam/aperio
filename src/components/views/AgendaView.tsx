@@ -164,7 +164,8 @@ export function AgendaView() {
   const listRef = useAutoFocus<HTMLUListElement>(!loading);
 
   // The calendar week of each entry, from the core, and the days that open a
-  // week in the list: their separator shows it for the eye (TODO B15 step 5).
+  // week in the list: their separator shows it for the eye (calendar-week TODO,
+  // step 5).
   const occurrenceWeeks = useMemo(
     () =>
       calendarWeeks(

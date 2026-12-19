@@ -1,7 +1,6 @@
 # Aperio website + documentation (Astro Starlight)
 
-This is the unified marketing site **and** documentation, replacing the four
-separate mdBooks under `../docs`. One project provides:
+This is Aperio's marketing site **and** documentation. One project provides:
 
 - a landing page (`/`, German at `/de/`) — the homepage OAuth verification
   (Google, Microsoft) requires,
@@ -26,8 +25,7 @@ npm run build    # static output in dist/
 npm run preview  # serve the built dist/
 ```
 
-This site replaced the four mdBooks that used to live under `docs/` (now
-removed). It is the single source for the landing page, legal pages and all
+This site is the single source for the landing page, legal pages and all
 documentation.
 
 ## Deployment
