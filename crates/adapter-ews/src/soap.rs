@@ -1122,6 +1122,22 @@ mod tests {
             None
         );
         assert_eq!(back_off(&answer("ErrorAccessDenied", named)), None);
+        // Only the value named for the back-off: another named value ahead
+        // of it, or alone, is not.
+        assert_eq!(
+            back_off(&answer(
+                "ErrorServerBusy",
+                r#"<t:Value Name="Policy">9</t:Value><t:Value Name="BackOffMilliseconds">29845</t:Value>"#
+            )),
+            Some(std::time::Duration::from_millis(29845))
+        );
+        assert_eq!(
+            back_off(&answer(
+                "ErrorServerBusy",
+                r#"<t:Value Name="Policy">9</t:Value>"#
+            )),
+            None
+        );
     }
 
     /// Only the `MessageXml` of the fault names the back-off: an item ahead

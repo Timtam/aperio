@@ -456,6 +456,14 @@ pub async fn search_contacts(state: &ApiState, query: &str) -> GoogleResult<Vec<
 /// than a refused sign-in — still gives no hits, but one that gave no
 /// answer — busy, unreached, a server error — fails the search. A member it
 /// missed would be left out of the group, or taken out of it.
+/// The wait a busy answer named, `None` for any other error.
+fn busy_wait(err: &GoogleError) -> Option<std::time::Duration> {
+    match err {
+        GoogleError::Busy { retry_after, .. } => *retry_after,
+        _ => None,
+    }
+}
+
 async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleResult<Vec<Contact>> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
@@ -481,7 +489,14 @@ async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleRe
             Ok(None) => continue,
             Err(err) if strict && !answered_with_nothing(&err) => return Err(err),
             Err(err @ GoogleError::Busy { .. }) => {
-                busy = Some(err);
+                // Several busy sources: the longest wait one named is the
+                // account's (§9.4.5a).
+                if busy
+                    .as_ref()
+                    .is_none_or(|kept| busy_wait(&err) >= busy_wait(kept))
+                {
+                    busy = Some(err);
+                }
                 continue;
             }
             Err(err) => {
@@ -2644,6 +2659,44 @@ mod tests {
                 (None, Err(GoogleError::Busy { .. })) => {}
                 (Some(n), Ok(hits)) => assert_eq!(hits.len(), n, "{personal} {other}"),
                 (_, other_result) => panic!("{personal} {other}: {other_result:?}"),
+            }
+        }
+    }
+
+    /// Two busy sources named two waits: the search keeps the longer, the
+    /// account's to wait out (§9.4.5a).
+    #[tokio::test]
+    async fn a_search_where_two_sources_are_busy_keeps_the_longer_wait() {
+        for (personal, other) in [("600", "30"), ("30", "600")] {
+            let mut server = Server::new_async().await;
+            let _personal = server
+                .mock("GET", Matcher::Regex(r"^/people:searchContacts\?".into()))
+                .with_status(429)
+                .with_header("retry-after", personal)
+                .create_async()
+                .await;
+            let _other = server
+                .mock("GET", Matcher::Regex(r"^/otherContacts:search\?".into()))
+                .with_status(429)
+                .with_header("retry-after", other)
+                .create_async()
+                .await;
+            let _directory = server
+                .mock(
+                    "GET",
+                    Matcher::Regex(r"^/people:searchDirectoryPeople\?".into()),
+                )
+                .with_status(400)
+                .with_body(r#"{"error":{"status":"FAILED_PRECONDITION"}}"#)
+                .create_async()
+                .await;
+            match search_contacts(&fixture_state(&server.url()), "a@x.de").await {
+                Err(GoogleError::Busy { retry_after, .. }) => assert_eq!(
+                    retry_after,
+                    Some(std::time::Duration::from_secs(600)),
+                    "{personal} {other}"
+                ),
+                other_result => panic!("{personal} {other}: {other_result:?}"),
             }
         }
     }

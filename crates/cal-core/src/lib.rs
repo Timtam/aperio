@@ -185,7 +185,7 @@ pub use meeting_link_grouping::{
     MeetingLinkPair,
 };
 pub use provider_wait::{
-    named_wait, provider_wait_in, retry_after, with_wait, without_wait, WAIT_KEY,
+    named_wait, provider_wait_in, retry_after, with_wait, without_wait, NamedWait, WAIT_KEY,
 };
 pub use read_refusal::ReadRefusal;
 pub use recurrence::{rrule_to_task_recurrence, rrule_until_instant, task_recurrence_to_rrule};

@@ -929,10 +929,17 @@ mod delta_tests {
         let _token = server
             .mock("POST", "/token")
             .with_status(429)
+            .with_header("retry-after", "30")
             .create_async()
             .await;
         let err = adapter_for(&server).list_calendars().await.unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        // The token endpoint's wait goes with the busy refusal (§9.4.5a).
+        assert_eq!(
+            err.provider_wait(),
+            Some(std::time::Duration::from_secs(30)),
+            "{err:?}"
+        );
     }
 
     /// The error keeps only the first 300 characters of an answer, so a

@@ -435,11 +435,11 @@ struct Run<'a, M> {
     waited: Duration,
     /// The part of `waited` spent on answers that asked to wait (276).
     busy_waited: Duration,
-    /// The wait Exchange named last and when its answer came, kept as the
-    /// latest end of any wait it named (DESIGN-write-operations.md §9.4.5a):
-    /// what is left of it goes with the outcome, for the account's gate to
-    /// honour from stage 1b-1b on.
-    named: Option<(Instant, Duration)>,
+    /// The wait Exchange named, kept as the latest end of any wait it named
+    /// (DESIGN-write-operations.md §9.4.5a, `cal_core::NamedWait`): what is
+    /// left of it goes with the outcome, for the account's gate to honour
+    /// from stage 1b-1b on.
+    named: cal_core::NamedWait,
     slowest: Duration,
     /// Whether an invitation may have gone out.
     invited: bool,
@@ -473,7 +473,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             retries: 0,
             waited: Duration::ZERO,
             busy_waited: Duration::ZERO,
-            named: None,
+            named: cal_core::NamedWait::default(),
             slowest: Duration::ZERO,
             invited: false,
         }
@@ -482,16 +482,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     /// Keep the wait a busy answer named: never shortened by a shorter one
     /// (§9.4.5a).
     fn note_wait(&mut self, asked: Duration) {
-        if self.wait_left().is_none_or(|left| asked >= left) {
-            self.named = Some((Instant::now(), asked));
-        }
+        self.named.note(asked, self.started.elapsed());
     }
 
     /// What is left of the wait Exchange named, `None` once it has passed.
     fn wait_left(&self) -> Option<Duration> {
-        self.named
-            .map(|(at, asked)| asked.saturating_sub(at.elapsed()))
-            .filter(|left| !left.is_zero())
+        self.named.left(self.started.elapsed())
     }
 
     /// The silent `CreateItem` (225), never cut short by the clock (226).
@@ -2261,6 +2257,25 @@ mod tests {
         );
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
+    }
+
+    /// A wait Exchange named that the run waited out is not named with the
+    /// outcome: by then it has passed.
+    #[tokio::test]
+    async fn a_wait_already_waited_out_is_not_named() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(30))),
+                (DeleteOccurrence, 0, Fault::Pretend),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(undone);
+        assert_eq!(detail, "after-control");
+        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
     }
 
     #[tokio::test]

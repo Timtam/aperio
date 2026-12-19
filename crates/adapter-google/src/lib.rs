@@ -1006,6 +1006,40 @@ mod delta_tests {
         );
     }
 
+    /// A 403 for a rate limit names its wait as a 429 does (§9.4.5a).
+    #[tokio::test]
+    async fn a_rate_limit_names_its_wait_too() {
+        let limit = |reason: &str| {
+            format!(
+                r#"{{"error":{{"code":403,"errors":[{{"domain":"usageLimits","reason":"{reason}"}}]}}}}"#
+            )
+        };
+        for (reason, word) in [
+            ("rateLimitExceeded", "rate-limit"),
+            ("userRateLimitExceeded", "user-rate-limit"),
+        ] {
+            let mut server = Server::new_async().await;
+            let _patch = server
+                .mock(
+                    "PATCH",
+                    Matcher::Regex(r"^/calendars/primary/events/master-1".into()),
+                )
+                .with_status(403)
+                .with_header("retry-after", "30")
+                .with_body(limit(reason))
+                .create_async()
+                .await;
+            let err = adapter_for(&server)
+                .update_event(truncated_master())
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&err, CoreError::Forbidden(m) if m == &format!("provider-busy: {word} wait=30")),
+                "{reason} {err:?}"
+            );
+        }
+    }
+
     /// A write or a read Google turns away for throttling says the provider
     /// is busy, and nothing was written (decision 270); a used-up limit no
     /// longer says to sign in again (275).

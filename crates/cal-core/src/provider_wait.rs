@@ -104,6 +104,36 @@ fn http_date(value: &str) -> Option<DateTime<Utc>> {
         .map(|at| at.and_utc())
 }
 
+/// The wait a provider named during a run of steps, kept by the run
+/// (§9.4.5a): a wait named later replaces it only where it ends no sooner, so
+/// a shorter one never shortens it. What is left of it goes with the run's
+/// outcome. The run passes in how long it has been going (`now`); its clock
+/// stays with the adapter.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NamedWait {
+    /// When the kept wait ends, measured from the run's start.
+    ends: Option<Duration>,
+}
+
+impl NamedWait {
+    /// Keep the wait `asked`, named `now` into the run, unless the one kept
+    /// ends later.
+    pub fn note(&mut self, asked: Duration, now: Duration) {
+        let ends = now.saturating_add(asked);
+        if self.ends.is_none_or(|kept| ends >= kept) {
+            self.ends = Some(ends);
+        }
+    }
+
+    /// What is left of the kept wait `now` into the run: `None` once it has
+    /// passed, or where none was named.
+    pub fn left(&self, now: Duration) -> Option<Duration> {
+        self.ends
+            .map(|ends| ends.saturating_sub(now))
+            .filter(|left| !left.is_zero())
+    }
+}
+
 /// The wait an error's message names: the wait word behind the detail of a
 /// busy refusal, of a series whose deletions were not kept, or of a create
 /// that may stand. `None` for every other message, `partly-saved` too.
@@ -124,6 +154,48 @@ pub fn provider_wait_in(message: &str) -> Option<Duration> {
 mod tests {
     use super::*;
     use crate::{BusyDetail, Error, WriteLeftover, WriteRefusal};
+
+    const fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn a_run_keeps_no_wait_until_one_is_named() {
+        assert_eq!(NamedWait::default().left(secs(5)), None);
+    }
+
+    #[test]
+    fn a_named_wait_is_left_for_its_rest() {
+        let mut wait = NamedWait::default();
+        wait.note(secs(60), secs(10));
+        assert_eq!(wait.left(secs(10)), Some(secs(60)));
+        assert_eq!(wait.left(secs(40)), Some(secs(30)));
+        assert_eq!(wait.left(secs(70)), None);
+        assert_eq!(wait.left(secs(90)), None);
+    }
+
+    #[test]
+    fn a_shorter_wait_never_shortens_a_longer_one() {
+        let mut wait = NamedWait::default();
+        wait.note(secs(60), secs(0));
+        // Ends at 25 s, before the kept one's 60 s.
+        wait.note(secs(5), secs(20));
+        assert_eq!(wait.left(secs(20)), Some(secs(40)));
+    }
+
+    #[test]
+    fn a_wait_ending_later_replaces_the_kept_one() {
+        let mut wait = NamedWait::default();
+        wait.note(secs(5), secs(0));
+        // Named while the first still runs, and ends later.
+        wait.note(secs(30), secs(2));
+        assert_eq!(wait.left(secs(2)), Some(secs(30)));
+        // A wait named after the kept one passed replaces it too.
+        let mut passed = NamedWait::default();
+        passed.note(secs(5), secs(0));
+        passed.note(secs(1), secs(10));
+        assert_eq!(passed.left(secs(10)), Some(secs(1)));
+    }
 
     #[test]
     fn a_wait_is_written_in_whole_seconds_rounded_up() {

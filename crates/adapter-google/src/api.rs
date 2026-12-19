@@ -1844,6 +1844,7 @@ mod tests {
         let _token = server
             .mock("POST", "/token")
             .with_status(429)
+            .with_header("retry-after", "30")
             .with_body(r#"{"error":"rate_limit_exceeded"}"#)
             .create_async()
             .await;
@@ -1852,8 +1853,16 @@ mod tests {
             .send_raw(reqwest::Method::GET, "/calendars/cal/events/s1", None)
             .await
             .unwrap_err();
-        // Busy, not a request that may have run.
-        assert!(matches!(err, GoogleError::Busy { .. }), "{err:?}");
+        // Busy, not a request that may have run, naming the token endpoint's
+        // wait.
+        assert!(
+            matches!(
+                err,
+                GoogleError::Busy { retry_after: Some(wait), .. }
+                    if wait == std::time::Duration::from_secs(30)
+            ),
+            "{err:?}"
+        );
     }
 
     #[test]

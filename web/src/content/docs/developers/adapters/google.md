@@ -242,7 +242,8 @@ through `series_create` (decisions 202-213, 263-269):
   that no longer fits right after Google asked to wait, or once the waits
   took half the time to settle or more, fails as `busy`, not `time`
   (`cal_core::out_of_time_reason`, 276), and a series taken back for it
-  says the provider was busy. The longest wait Google named is kept: the
+  says the provider was busy. The longest wait Google named is kept
+  (`cal_core::NamedWait`): the
   read after a lost answer waits out a short one and does not read through
   a longer one, and what is left of it goes behind the outcome's detail
   (`wait=<seconds>`), for the account's gate (which honours it from stage
@@ -274,10 +275,13 @@ through `series_create` (decisions 202-213, 263-269):
   `userRateLimitExceeded`. The adapter reads that from the status and the
   whole answer — the error it keeps is cut at 300 characters — wherever an
   answer is read, the token endpoint included, and says the provider is busy
-  (`cal_core::Error::provider_busy`, decision 270): a write was turned away
-  and nothing changed, a read failed. The contact typeahead says so only
-  when none of its three sources answered and one was busy; any answer gives
-  what it found.
+  (`cal_core::Error::provider_busy_waiting`, decision 270): a write was
+  turned away and nothing changed, a read failed. Where Google named a wait
+  (`Retry-After`, in seconds or as an HTTP date, `cal_core::retry_after`),
+  it goes behind the busy word as `wait=<seconds>` for the account's gate;
+  no sentence says it (278). The contact typeahead says so only when none of
+  its three sources answered and one was busy, with the longest wait any of
+  them named; any answer gives what it found.
 - **A used-up limit is no sign-in failure.** A 403 naming `quotaExceeded`,
   `dailyLimitExceeded` or `calendarUsageLimitsExceeded` means a limit is used
   up for a while (275): a write says the server refused it, with that

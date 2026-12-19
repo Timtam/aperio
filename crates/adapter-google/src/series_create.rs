@@ -251,11 +251,11 @@ struct Run<'a, C> {
     waited: Duration,
     /// The part of `waited` spent on answers that asked to slow down (276).
     busy_waited: Duration,
-    /// The wait Google named last and when its answer came, kept as the
-    /// latest end of any wait it named (DESIGN-write-operations.md §9.4.5a):
-    /// what is left of it goes with the outcome, for the account's gate to
-    /// honour from stage 1b-1b on.
-    named: Option<(Instant, Duration)>,
+    /// The wait Google named, kept as the latest end of any wait it named
+    /// (DESIGN-write-operations.md §9.4.5a, `cal_core::NamedWait`): what is
+    /// left of it goes with the outcome, for the account's gate to honour
+    /// from stage 1b-1b on.
+    named: cal_core::NamedWait,
     slowest: Duration,
     /// Whether the invitees may have heard of the series: from a create sent
     /// with them on (204, 267).
@@ -293,7 +293,7 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             retries: 0,
             waited: Duration::ZERO,
             busy_waited: Duration::ZERO,
-            named: None,
+            named: cal_core::NamedWait::default(),
             slowest: Duration::ZERO,
             invited: false,
         }
@@ -310,16 +310,12 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
 
     /// A wait Google named, kept: never shortened by a shorter one (§9.4.5a).
     fn note_wait(&mut self, asked: Duration) {
-        if self.wait_left().is_none_or(|left| asked >= left) {
-            self.named = Some((Instant::now(), asked));
-        }
+        self.named.note(asked, self.started.elapsed());
     }
 
     /// What is left of the wait Google named, `None` once it has passed.
     fn wait_left(&self) -> Option<Duration> {
-        self.named
-            .map(|(at, asked)| asked.saturating_sub(at.elapsed()))
-            .filter(|left| !left.is_zero())
+        self.named.left(self.started.elapsed())
     }
 
     fn send_updates(&self, notify: bool) -> &'static str {
@@ -2248,6 +2244,24 @@ mod tests {
         let left = cal_core::named_wait(&detail).unwrap();
         assert!(left > Duration::from_secs(3), "{detail}");
         assert!(left <= Duration::from_secs(5), "{detail}");
+        // A short one is waited out, then read again.
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Insert, 0, Fault::LostAfter),
+                (
+                    GetSeries,
+                    0,
+                    Fault::TokenBusy(Some(Duration::from_millis(30))),
+                ),
+            ],
+        );
+        let started = std::time::Instant::now();
+        run(&fake, series(vec![slot_at(&shape, 2)], false))
+            .await
+            .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(30));
+        assert!(fake.requests(GetSeries).len() >= 2);
     }
 
     #[tokio::test]
