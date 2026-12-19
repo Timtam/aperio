@@ -133,10 +133,12 @@ async function runDeadlinePin(
   settleConfirmed: boolean,
   /** Live app-lock probe — see runDayStartReview. */
   isLocked: () => boolean,
+  /** The pass's day (`todayIsoKey` when it began): its markers and dates,
+   *  also where the pass runs past midnight. */
+  todayKey: string,
 ): Promise<PinOutcome> {
   const none: PinOutcome = { sentence: null, waitsFor: [] };
   const behaviour = await readTaskBehaviour();
-  const todayKey = todayIsoKey();
   const fired = await readFiredDayKey('deadlinePin');
   if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return none;
   // An empty selection is a transient dip, as for the review: keep the marker.
@@ -199,9 +201,11 @@ async function runAutoCarryOverBatch(
   action: 'today' | 'backlog',
   roots: readonly Task[],
   targets: Task[],
+  /** The pass's day (see runDeadlinePin). */
+  todayKey: string,
 ): Promise<string | null> {
   if (targets.length === 0) return null;
-  const newDate = action === 'today' ? todayIsoKey() : null;
+  const newDate = action === 'today' ? todayKey : null;
   const { written, failure } = await writeSilentBatch(
     `carry-over to ${action}`,
     targets,
@@ -248,10 +252,11 @@ async function runDayStartReview(
   isLocked: () => boolean,
   /** The pin's sentence, said with the review's own. */
   lead: string | null,
+  /** The pass's day (see runDeadlinePin). */
+  todayKey: string,
 ): Promise<ReviewOutcome> {
   const quiet: ReviewOutcome = { ran: false, said: null, opens: false, waitsFor: [] };
   const behaviour = await readTaskBehaviour();
-  const todayKey = todayIsoKey();
   const fired = await readFiredDayKey('dayStartReview');
   if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return quiet;
   // Snooze respects the user's "remind me later" choice. Do NOT mark fired —
@@ -393,7 +398,12 @@ async function runDayStartReview(
   // A batch runs when it has something to write (`silentCarryBatches`).
   const carried: string[] = [];
   for (const batch of silentCarryBatches(plan)) {
-    const sentence = await runAutoCarryOverBatch(batch.action, batch.roots, batch.targets);
+    const sentence = await runAutoCarryOverBatch(
+      batch.action,
+      batch.roots,
+      batch.targets,
+      todayKey,
+    );
     if (sentence !== null) carried.push(sentence);
   }
   if (autoTargets > 0) invalidateData();
@@ -545,7 +555,7 @@ export function useDayStartChecks(): {
         // warm pass) only ever runs when a day-start slot is actually still
         // due — not on every foreground-resume all day long.
         const behaviour = await readTaskBehaviour();
-        const todayKey = todayIsoKey();
+        const todayKey = passDay;
         const pinDue = shouldFireToday(
           behaviour.dayStartTrigger,
           await readFiredDayKey('deadlinePin'),
@@ -612,6 +622,7 @@ export function useDayStartChecks(): {
           invalidateData,
           confirmed,
           isLocked,
+          passDay,
         );
         // The lock came down while the pin read: the review waits for it too,
         // as it plans from what the pin writes.
@@ -630,6 +641,7 @@ export function useDayStartChecks(): {
           confirmed,
           isLocked,
           say,
+          passDay,
         );
         waitingFor.current = review.waitsFor;
         // The review took the pin's sentence into its own. Where it did not

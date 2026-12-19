@@ -35,7 +35,7 @@ import {
 import type { Task } from '@aperio/shared';
 
 import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
-import { sayAfterFocusMoveEverywhere } from '../a11y/said';
+import { FOCUS_SAY_DELAY_MS, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { navigateNested } from '../navigation/navigationRef';
 import { refreshRemindersSoon } from '../reminders/scheduler';
@@ -72,6 +72,11 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // triggered from above the navigator, so a per-stack navigation screen would be
 // the wrong tool. Every action announces its result; managed focus lands on the
 // next row so a screen-reader user keeps their place as rows resolve.
+
+/** How long the opening's sentence waits for the modal to show before it is
+ *  said anyway: a modal at the root that cannot present (iOS, over a page
+ *  sheet) never calls onShow. */
+const SHOW_LATE_MS = 1500;
 
 export interface DayStartReviewModalProps {
   visible: boolean;
@@ -323,11 +328,11 @@ export default function DayStartReviewModal({
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
   }, []);
   // On screen, its title focused: the opening's sentence waits for it, or the
-  // title's read-out cuts it off.
+  // title's read-out cuts it off. Or waited for long enough (`showLate`): on
+  // iOS a modal at the root cannot present over an open page sheet, and its
+  // onShow never comes.
   const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (!visible) setShown(false);
-  }, [visible]);
+  const [showLate, setShowLate] = useState(false);
   const onShown = useCallback(() => {
     focusTitle();
     setShown(true);
@@ -337,8 +342,14 @@ export default function DayStartReviewModal({
   // modal stays mounted all session, its rows served from the cache while it
   // re-reads: the opening is judged and said on a read taken since, never on
   // rows from before the pass's writes. As the desktop's review does.
+  // Each opening starts unshown: an onShow that came after the last closing
+  // (its slide-in cut short) is not this one's.
   const [opened, setOpened] = useState({ visible, at: dataVersion });
-  if (opened.visible !== visible) setOpened({ visible, at: dataVersion });
+  if (opened.visible !== visible) {
+    setOpened({ visible, at: dataVersion });
+    setShown(false);
+    setShowLate(false);
+  }
   const readSinceOpening = visible && !loading && fetchedVersion >= opened.at;
 
   // The ordered visible row ids, for picking the next focus target.
@@ -424,6 +435,24 @@ export default function DayStartReviewModal({
   // It falls through to the reminders-only state instead (announced below).
   const settled = behaviour != null && readSinceOpening;
   useEffect(() => {
+    if (!visible || !settled || shown) return;
+    const timer = setTimeout(() => setShowLate(true), SHOW_LATE_MS);
+    return () => clearTimeout(timer);
+  }, [visible, settled, shown]);
+  // The opening's sentence, once said or queued (`openingSaid`), and the lead
+  // in it while its queue has not said it yet (`pendingLead`): a review that
+  // closes meanwhile says it with its own last sentence.
+  const openingSaid = useRef(false);
+  const pendingLead = useRef<string | null>(null);
+  const dropOpening = useRef<() => void>(() => {});
+  useEffect(() => () => dropOpening.current(), []);
+  const takePendingLead = useCallback((): string | null => {
+    const lead = pendingLead.current;
+    pendingLead.current = null;
+    dropOpening.current();
+    return lead;
+  }, []);
+  useEffect(() => {
     if (!visible || !settled) return;
     if (totalRemaining > 0) return;
     if (hasReminders) return;
@@ -437,7 +466,7 @@ export default function DayStartReviewModal({
     }
     // The pass's sentence first, in the same announcement, where the review
     // closes before it said it.
-    const opening = takeLead();
+    const opening = takeLead() ?? takePendingLead();
     const withLead = (said: string) => (opening != null ? `${opening} ${said}` : said);
     if (resolvedIds.size > 0) {
       announce(withLead(t('dialogs.dayStartReview.allHandled')));
@@ -461,6 +490,7 @@ export default function DayStartReviewModal({
     requested,
     announce,
     takeLead,
+    takePendingLead,
     t,
     onClose,
   ]);
@@ -469,33 +499,38 @@ export default function DayStartReviewModal({
   // footer button's identity both change, and VoiceOver doesn't re-read an
   // element whose label changed under it. After the opening, the user cleared
   // the last actionable row ("all handled"), or a later read took the rows
-  // away (the new hint). The opening's sentence waits for the review to have read since it opened
-  // and to be on screen: the pass's (`lead`) first, with the hint of a review
-  // of reminders only in the same announcement, queued behind the title's
-  // read-out. Said earlier, on the cached rows, the hint the fresh read
-  // brings would follow as a second announcement and cut the first off.
+  // away (the new hint). The opening's sentence waits for the review to have
+  // read since it opened and to be on screen: the pass's (`lead`) first, with
+  // the hint of a review of reminders only in the same announcement, queued
+  // behind the title's read-out. Said earlier, on the cached rows, the hint
+  // the fresh read brings would follow as a second announcement and cut the
+  // first off.
   const wasRemindersOnly = useRef(false);
-  const openingSaid = useRef(false);
-  const dropOpening = useRef<() => void>(() => {});
-  useEffect(() => () => dropOpening.current(), []);
   useEffect(() => {
     if (!visible) {
       wasRemindersOnly.current = false;
       openingSaid.current = false;
+      pendingLead.current = null;
       dropOpening.current();
       return;
     }
     if (!openingSaid.current) {
-      if (!settled || !shown) return;
+      if (!settled || !(shown || showLate)) return;
       openingSaid.current = true;
       wasRemindersOnly.current = remindersOnly;
-      const said = [
-        takeLead(),
-        remindersOnly ? t('dialogs.dayStartReview.hintRemindersOnly') : null,
-      ]
+      const lead = takeLead();
+      const said = [lead, remindersOnly ? t('dialogs.dayStartReview.hintRemindersOnly') : null]
         .filter((part): part is string => part != null)
         .join(' ');
-      dropOpening.current = sayAfterFocusMoveEverywhere(said);
+      pendingLead.current = lead;
+      const drop = sayAfterFocusMoveEverywhere(said);
+      const spoken = setTimeout(() => {
+        pendingLead.current = null;
+      }, FOCUS_SAY_DELAY_MS);
+      dropOpening.current = () => {
+        drop();
+        clearTimeout(spoken);
+      };
       return;
     }
     if (remindersOnly && !wasRemindersOnly.current) {
@@ -513,7 +548,17 @@ export default function DayStartReviewModal({
       announce(said);
     }
     wasRemindersOnly.current = remindersOnly;
-  }, [visible, remindersOnly, settled, shown, resolvedIds.size, announce, takeLead, t]);
+  }, [
+    visible,
+    remindersOnly,
+    settled,
+    shown,
+    showLate,
+    resolvedIds.size,
+    announce,
+    takeLead,
+    t,
+  ]);
 
   // ── Deadline-section actions ────────────────────────────────────────────────
 

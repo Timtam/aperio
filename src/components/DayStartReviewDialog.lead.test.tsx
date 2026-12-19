@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Task } from '../api/types';
 import i18n from '../i18n';
@@ -158,13 +158,46 @@ describe("DayStartReviewDialog → the pass's sentence", () => {
     ]);
   });
 
-  it('does not close on a read from before the opening', async () => {
+  it('waits for that read also where it brings the same rows', async () => {
+    TASKS.version = 5;
+    TASKS.fetched = 4;
+    const view = await open([row('t1', day(0))], LEAD);
+    expect(announce).not.toHaveBeenCalled();
+    TASKS.fetched = 5;
+    const { DayStartReviewDialog } = await import('./DayStartReviewDialog');
+    view.rerender(<DayStartReviewDialog isOpen onClose={() => {}} lead={LEAD} />);
+    expect(announce.mock.calls).toEqual([
+      [`${LEAD} ${i18n.t('dialogs.dayStartReview.hintRemindersOnly')}`],
+    ]);
+  });
+
+  it('does not close on a read from before the opening, and closes once it lands', async () => {
     TASKS.version = 5;
     TASKS.fetched = 4;
     const onClose = vi.fn();
-    await open([], LEAD, onClose);
+    const view = await open([], LEAD, onClose);
     expect(onClose).not.toHaveBeenCalled();
     expect(announce).not.toHaveBeenCalled();
+    TASKS.fetched = 5;
+    const { DayStartReviewDialog } = await import('./DayStartReviewDialog');
+    view.rerender(<DayStartReviewDialog isOpen onClose={onClose} lead={LEAD} />);
+    expect(onClose).toHaveBeenCalled();
+    expect(announce.mock.calls).toEqual([[LEAD]]);
+  });
+
+  it('comes with "all handled" where the last rows are handled before that read', async () => {
+    TASKS.version = 5;
+    TASKS.fetched = 4;
+    const onClose = vi.fn();
+    await open([row('t2', day(-1))], LEAD, onClose);
+    expect(announce).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Heute' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    // The row's own sentence, then the closing one, the pass's first.
+    expect(announce.mock.calls.at(-1)).toEqual([
+      `${LEAD} ${i18n.t('dialogs.dayStartReview.allHandled')}`,
+    ]);
+    expect(announce.mock.calls.flat().filter((said) => said.includes(LEAD))).toHaveLength(1);
   });
 
   it('is said once, also where the review comes back from a dialog opened over it', async () => {
