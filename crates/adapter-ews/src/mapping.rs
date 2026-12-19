@@ -22,8 +22,8 @@
 //! </soap:Envelope>
 //! ```
 //!
-//! Item responses follow the same skeleton with `m:FindItemResponse` /
-//! `<t:Items>` / `<t:CalendarItem>`. We walk the stream with quick-xml
+//! Item responses (`m:SyncFolderItemsResponse`, `m:GetItemResponse`)
+//! follow the same skeleton with `<t:CalendarItem>` rows. We walk the stream with quick-xml
 //! tracking element local-names (ignoring the `t:` / `m:` / `soap:`
 //! prefixes since servers occasionally emit unbound default-namespace
 //! versions of the same names).
@@ -415,7 +415,8 @@ pub fn addresses_single_occurrence(decoded: &DecodedEventId) -> bool {
     decoded.recurrence_id.is_some() || decoded.kind.is_occurrence_like()
 }
 
-/// One calendar item pulled from a `FindItem` response.
+/// One calendar item pulled from a read response (`SyncFolderItems`,
+/// `GetItem`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ParsedItem {
     pub item_id: String,
@@ -483,10 +484,10 @@ pub struct ParsedItem {
     /// persisted state loads.
     #[serde(default)]
     pub original_start: Option<DateTime<Utc>>,
-    /// On a RecurringMaster row from `SyncFolderItems`, the
-    /// `<t:Recurrence>` element parses to this. `None` on singles
-    /// and on read paths that don't request the field (the legacy
-    /// `FindItem + CalendarView` parser leaves this empty).
+    /// On a RecurringMaster row, the `<t:Recurrence>` element parses to
+    /// this. `SyncFolderItems` strips the element, so it comes from the
+    /// `GetItem` detail read (`enrich_item_details`). `None` on singles
+    /// and before that read.
     pub recurrence: Option<EwsRecurrence>,
     /// `<t:DeletedOccurrences>` start datetimes on a RecurringMaster
     /// row — translates to EXDATE entries in
@@ -602,134 +603,6 @@ pub struct EwsAttendee {
     pub response_type: Option<String>,
 }
 
-/// Walk a `FindItemResponse` body and yield one `ParsedItem` per
-/// `<t:CalendarItem>` block.
-pub fn parse_find_item_response(xml: &str) -> EwsResult<Vec<ParsedItem>> {
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
-    let mut buf = Vec::new();
-
-    let mut items = Vec::new();
-    let mut inside_item = false;
-    let mut current = ParsedItem::default();
-    let mut text_target: Option<&'static str> = None;
-    // EWS nests two distinct `Body` elements: the item's text body
-    // (`<t:Body BodyType="HTML">…</t:Body>`) and the SOAP `<soap:Body>`
-    // envelope. We only collect text when we're inside a CalendarItem,
-    // which sidesteps the ambiguity.
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(XmlEvent::Start(e)) | Ok(XmlEvent::Empty(e)) => {
-                let local = e.local_name().as_ref().to_ascii_lowercase();
-                if local == b"calendaritem" {
-                    inside_item = true;
-                    current = ParsedItem::default();
-                    continue;
-                }
-                if !inside_item {
-                    continue;
-                }
-                match local.as_slice() {
-                    b"itemid" => {
-                        for a in e.attributes().flatten() {
-                            let key = a.key.as_ref();
-                            if key.eq_ignore_ascii_case(b"Id") {
-                                current.item_id = String::from_utf8_lossy(&a.value).into_owned();
-                            } else if key.eq_ignore_ascii_case(b"ChangeKey") {
-                                current.change_key =
-                                    Some(String::from_utf8_lossy(&a.value).into_owned());
-                            }
-                        }
-                    }
-                    b"subject" => text_target = Some("subject"),
-                    b"body" => text_target = Some("body"),
-                    b"location" => text_target = Some("location"),
-                    b"start" => text_target = Some("start"),
-                    b"end" => text_target = Some("end"),
-                    b"isalldayevent" => text_target = Some("all_day"),
-                    b"isrecurring" => text_target = Some("recurring"),
-                    b"iscancelled" => text_target = Some("cancelled"),
-                    b"appointmentstate" => text_target = Some("appointment_state"),
-                    b"reminderisset" => text_target = Some("reminder_on"),
-                    b"reminderminutesbeforestart" => text_target = Some("reminder_mins"),
-                    b"datetimecreated" => text_target = Some("created"),
-                    b"lastmodifiedtime" => text_target = Some("modified"),
-                    b"calendaritemtype" => text_target = Some("item_type"),
-                    _ => {}
-                }
-            }
-            Ok(XmlEvent::End(e)) => {
-                let local = e.local_name().as_ref().to_ascii_lowercase();
-                if local == b"calendaritem" {
-                    if !current.item_id.is_empty() {
-                        items.push(std::mem::take(&mut current));
-                    }
-                    inside_item = false;
-                    continue;
-                }
-                text_target = None;
-            }
-            Ok(XmlEvent::Text(t)) if text_target.is_some() => {
-                let raw = match t.unescape() {
-                    Ok(c) => c.to_string(),
-                    Err(_) => continue,
-                };
-                let s = raw.trim();
-                if s.is_empty() {
-                    continue;
-                }
-                match text_target {
-                    Some("subject") => current.subject.push_str(s),
-                    Some("body") => {
-                        let acc = current.body.get_or_insert_with(String::new);
-                        acc.push_str(s);
-                    }
-                    Some("location") => {
-                        let acc = current.location.get_or_insert_with(String::new);
-                        acc.push_str(s);
-                    }
-                    Some("start") => current.start = parse_ews_datetime(s),
-                    Some("end") => current.end = parse_ews_datetime(s),
-                    Some("all_day") => {
-                        current.is_all_day = s.eq_ignore_ascii_case("true");
-                    }
-                    Some("recurring") => {
-                        current.is_recurring = s.eq_ignore_ascii_case("true");
-                    }
-                    Some("cancelled") => {
-                        current.cancelled = s.eq_ignore_ascii_case("true");
-                    }
-                    Some("appointment_state") => {
-                        current.appointment_state = s.parse::<i32>().ok();
-                    }
-                    Some("reminder_on") => {
-                        current.reminder_is_set = s.eq_ignore_ascii_case("true");
-                    }
-                    Some("reminder_mins") => {
-                        current.reminder_minutes_before_start = s.parse::<i64>().ok();
-                    }
-                    Some("created") => current.created = parse_ews_datetime(s),
-                    Some("modified") => current.last_modified = parse_ews_datetime(s),
-                    Some("item_type") => {
-                        let acc = current.item_type.get_or_insert_with(String::new);
-                        acc.push_str(s);
-                    }
-                    _ => {}
-                }
-            }
-            Ok(XmlEvent::Eof) => break,
-            Err(err) => {
-                return Err(EwsError::Protocol(format!("xml parse: {err}")));
-            }
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    Ok(items)
-}
-
 // ── SyncFolderItems response ───────────────────────────────────────────────
 
 /// One change reported by `SyncFolderItems`. The server groups
@@ -744,10 +617,11 @@ pub fn parse_find_item_response(xml: &str) -> EwsResult<Vec<ParsedItem>> {
 /// </m:Changes>
 /// ```
 ///
-/// We map Create/Update to the same `ParsedItem` shape the
-/// FindItem path produces so the downstream cal-core conversion
-/// stays single-source. Delete carries only the item id — the
-/// caller drops the corresponding row from its local cache.
+/// We map Create/Update to the same `ParsedItem` shape
+/// `parse_get_calendar_items_response` produces so the downstream
+/// cal-core conversion stays single-source. Delete carries only the
+/// item id — the caller drops the corresponding row from its local
+/// cache.
 #[derive(Debug, Clone)]
 pub enum SyncChange {
     Create(ParsedItem),
@@ -769,12 +643,6 @@ pub struct SyncFolderItemsResult {
 /// `SyncFolderItemsResult` per call — the caller loops on
 /// `includes_last == false` to drain the rest of the deltas with
 /// the freshly-returned `new_sync_state`.
-///
-/// Field plumbing inside each `<t:CalendarItem>` mirrors
-/// [`parse_find_item_response`] so the data shape stays uniform
-/// across read paths. (The duplication is intentional — extracting
-/// a shared walker would couple the two responses' state machines
-/// without removing meaningful logic.)
 pub fn parse_sync_folder_items_response(xml: &str) -> EwsResult<SyncFolderItemsResult> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -1813,28 +1681,9 @@ pub fn parse_get_user_availability(xml: &str, emails: &[&str]) -> EwsResult<Vec<
 
 /// Translate a parsed item into a cal-core `Event`. The calendar id is
 /// supplied by the caller (the API layer knows which folder we just
-/// listed). Recurrence is left as `None` for now — EWS returns
-/// `CalendarView` results already expanded, so each row is an
-/// individual occurrence rather than a master + RRULE pair.
-///
-/// **Known gap (deferred):** every occurrence of a recurring series
-/// currently arrives in cal-core as an independent single event
-/// rather than as a master with an RRULE. The frontend's local
-/// expander (`src/intl/recurrence.ts`) therefore never sees a
-/// series and series-aware UX (chip, bulk edit, EXDATE skip) doesn't
-/// fire on EWS.
-///
-/// Planned fix: switch the read path away from `FindItem` +
-/// `CalendarView` (server-side expansion, no master visible) to
-/// `SyncFolderItems` with a persisted sync-state cookie per folder
-/// — what Outlook itself uses. A single delta-sync request returns
-/// masters with `<t:Recurrence>` inline, plus their
-/// `ModifiedOccurrences` (exception overrides) and
-/// `DeletedOccurrences` (EXDATEs), with no GetItem fan-out. Local
-/// expansion via the existing rrule.js path matches the
-/// CalDAV/iCal behaviour. Tracked as its own iteration — needs a
-/// sync-state cache, an EWS-Recurrence → RRULE parser (inverse of
-/// `rrule_to_ews_recurrence`), and exception/EXDATE handling.
+/// listed). A recurring master's `<t:Recurrence>` (read by the `GetItem`
+/// detail read, because `SyncFolderItems` strips it) becomes an RRULE
+/// plus EXDATEs, so the series expands locally exactly like CalDAV/iCal.
 pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
     let start = item
         .start
@@ -1886,18 +1735,10 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         Vec::new()
     };
 
-    // Two paths produce ParsedItem today:
-    //
-    //  - Legacy FindItem+CalendarView (parse_find_item_response):
-    //    `is_recurring=true` means "this row is one expanded
-    //    occurrence". The master's RRULE isn't visible here, so we
-    //    fall through with `recurrence = None`.
-    //  - SyncFolderItems (parse_sync_folder_items_response): rows
-    //    with `is_recurring=true` are masters carrying their
-    //    `<t:Recurrence>` element, which the parser already shaped
-    //    into `item.recurrence`. We translate it to a cal_core
-    //    RRULE + EXDATE list so the frontend expander handles the
-    //    series exactly like CalDAV/iCal.
+    // On a master, `item.recurrence` is the `<t:Recurrence>` element the
+    // GetItem detail read parsed (`SyncFolderItems` itself strips it). We
+    // translate it to a cal_core RRULE + EXDATE list so the frontend
+    // expander handles the series exactly like CalDAV/iCal.
     // Both zones of an event with times, each edge on its own
     // (DESIGN-event-time-zone.md, T3). An all-day event has none (T2), and an
     // item typed as an occurrence or a changed one none: Exchange keeps no
@@ -2112,8 +1953,8 @@ use cal_core::{named_clock, NewEvent};
 use crate::soap::escape_xml;
 
 /// Build the `<t:CalendarItem>` body that goes inside a `CreateItem`
-/// envelope. Mirrors the shape of a CalendarView response row but
-/// only the fields Aperio actually supports on the write side.
+/// envelope. Mirrors the shape of a read response row but only the
+/// fields Aperio actually supports on the write side.
 ///
 /// Reminders: EWS models a single relative reminder per item, so
 /// we pull the first `Relative` entry and ignore the rest. Aperio's
@@ -5796,81 +5637,21 @@ mod tests {
         assert!(ck.is_none());
     }
 
+    /// The flag alone decides: an item whose reminder is off reads with
+    /// none, even where the server still reports the minutes it would use.
     #[test]
-    fn parses_find_item_response_with_full_payload() {
-        let xml = r#"<?xml version="1.0"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
-            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
-            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
-  <s:Body>
-    <m:FindItemResponse>
-      <m:ResponseMessages>
-        <m:FindItemResponseMessage ResponseClass="Success">
-          <m:ResponseCode>NoError</m:ResponseCode>
-          <m:RootFolder TotalItemsInView="1">
-            <t:Items>
-              <t:CalendarItem>
-                <t:ItemId Id="IID-1" ChangeKey="ICK-1"/>
-                <t:Subject>Sync</t:Subject>
-                <t:Body BodyType="Text">Standup notes</t:Body>
-                <t:DateTimeCreated>2026-05-19T08:00:00Z</t:DateTimeCreated>
-                <t:LastModifiedTime>2026-05-19T09:30:00Z</t:LastModifiedTime>
-                <t:ReminderIsSet>true</t:ReminderIsSet>
-                <t:ReminderMinutesBeforeStart>10</t:ReminderMinutesBeforeStart>
-                <t:Start>2026-05-20T08:00:00Z</t:Start>
-                <t:End>2026-05-20T08:30:00Z</t:End>
-                <t:Location>Online</t:Location>
-                <t:IsAllDayEvent>false</t:IsAllDayEvent>
-                <t:IsRecurring>false</t:IsRecurring>
-                <t:IsCancelled>true</t:IsCancelled>
-                <t:AppointmentState>7</t:AppointmentState>
-              </t:CalendarItem>
-            </t:Items>
-          </m:RootFolder>
-        </m:FindItemResponseMessage>
-      </m:ResponseMessages>
-    </m:FindItemResponse>
-  </s:Body>
-</s:Envelope>"#;
-        let items = parse_find_item_response(xml).unwrap();
-        assert_eq!(items.len(), 1);
-        let it = &items[0];
-        assert_eq!(it.item_id, "IID-1");
-        assert_eq!(it.change_key.as_deref(), Some("ICK-1"));
-        assert_eq!(it.subject, "Sync");
-        assert_eq!(it.body.as_deref(), Some("Standup notes"));
-        assert_eq!(it.location.as_deref(), Some("Online"));
-        assert!(!it.is_all_day);
-        assert!(!it.is_recurring);
-        assert!(it.cancelled);
-        assert_eq!(it.appointment_state, Some(7));
-        assert!(it.reminder_is_set);
-        assert_eq!(it.reminder_minutes_before_start, Some(10));
-        assert_eq!(it.start.unwrap().to_rfc3339(), "2026-05-20T08:00:00+00:00");
-        assert_eq!(it.end.unwrap().to_rfc3339(), "2026-05-20T08:30:00+00:00");
-    }
-
-    #[test]
-    fn parses_find_item_response_with_zero_items() {
-        let xml = r#"<?xml version="1.0"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
-            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
-            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
-  <s:Body>
-    <m:FindItemResponse>
-      <m:ResponseMessages>
-        <m:FindItemResponseMessage ResponseClass="Success">
-          <m:ResponseCode>NoError</m:ResponseCode>
-          <m:RootFolder TotalItemsInView="0">
-            <t:Items/>
-          </m:RootFolder>
-        </m:FindItemResponseMessage>
-      </m:ResponseMessages>
-    </m:FindItemResponse>
-  </s:Body>
-</s:Envelope>"#;
-        let items = parse_find_item_response(xml).unwrap();
-        assert!(items.is_empty());
+    fn to_event_reads_no_reminder_when_the_flag_is_off() {
+        let item = ParsedItem {
+            item_id: "IID".into(),
+            change_key: Some("ICK".into()),
+            subject: "Lunch".into(),
+            start: Some("2026-05-20T11:30:00Z".parse().unwrap()),
+            end: Some("2026-05-20T12:30:00Z".parse().unwrap()),
+            reminder_is_set: false,
+            reminder_minutes_before_start: Some(15),
+            ..ParsedItem::default()
+        };
+        assert!(to_event(item, "FID|CK").unwrap().reminders.is_empty());
     }
 
     #[test]
@@ -6358,676 +6139,6 @@ mod tests {
 
         let missing = xml.replace(r#" Id="UTC""#, "");
         assert!(parse_server_time_zones(&missing).is_err());
-    }
-
-    /// Writes the create and update requests of the live Exchange test
-    /// (DESIGN-series-time-zone.md, stage 4, decision 38a) as Aperio builds
-    /// them, into the directory `APERIO_LIVE_TEST_DIR` names:
-    ///
-    /// `APERIO_LIVE_TEST_DIR=<dir> cargo test -p adapter-ews --lib live_test_requests -- --ignored`
-    ///
-    /// Three changes from Aperio's bytes: the series go into the mailbox's own
-    /// calendar (`DistinguishedFolderId calendar`) instead of a folder id, the
-    /// updates carry `ITEM_ID` and `CHANGEKEY` placeholders, and each file
-    /// starts with an XML comment naming its step. A9 is not Aperio's rule at
-    /// all: the A1 request with an invented id, to see what an unknown id gets.
-    ///
-    /// Historical since the zone-first PR (decisions 240, 241): the updates are
-    /// built with today's code, which writes the zone before the slot, so B2
-    /// no longer reproduces round 1's request (Start and End before the zone).
-    /// B3 and B4 build their order explicitly and still do.
-    #[test]
-    #[ignore = "writes the live Exchange test requests; see the doc comment"]
-    fn live_test_requests() {
-        let dir = std::path::PathBuf::from(
-            std::env::var("APERIO_LIVE_TEST_DIR")
-                .expect("APERIO_LIVE_TEST_DIR names the output directory"),
-        );
-        std::fs::create_dir_all(&dir).unwrap();
-        // Mondays from 19 October 2026, four of them: on a Berlin clock the
-        // last three fall after the change on 25 October.
-        let rule = || EventRecurrence {
-            rrule: "FREQ=WEEKLY;BYDAY=MO;COUNT=4".into(),
-            exceptions: Vec::new(),
-        };
-        let series = |subject: &str, tzid: Option<&str>| NewEvent {
-            start: "2026-10-19T08:00:00Z".parse().unwrap(),
-            end: "2026-10-19T09:00:00Z".parse().unwrap(),
-            recurrence: Some(rule()),
-            tzid: tzid.map(str::to_string),
-            end_tzid: tzid.map(str::to_string),
-            ..new_event_min(subject)
-        };
-        let write = |name: &str, comment: String, envelope: String| {
-            let prelude = "<?xml version=\"1.0\" encoding=\"utf-8\"?>";
-            let envelope = envelope.replacen(prelude, &format!("{prelude}\n<!-- {comment} -->"), 1);
-            std::fs::write(dir.join(name), envelope).unwrap();
-        };
-        let create = |name: &str, what: &str, event: NewEvent| {
-            let tzid = event.series_zone().map(str::to_string);
-            let zone = crate::windows_tz::windows_zone_for(
-                cal_core::written_zone(tzid.as_deref(), event.all_day),
-                None,
-            );
-            let envelope = crate::soap::create_calendar_item(
-                "CALENDAR",
-                None,
-                &new_event_to_calendar_item_xml(&event).unwrap(),
-                false,
-            )
-            .replace(
-                r#"<t:FolderId Id="CALENDAR"/>"#,
-                r#"<t:DistinguishedFolderId Id="calendar"/>"#,
-            );
-            write(
-                name,
-                format!(
-                    "{what} Subject: {}. Aperio's zone: {tzid:?} -> {zone:?}.",
-                    event.title
-                ),
-                envelope,
-            );
-        };
-        let update = |name: &str, what: &str, event: Event| {
-            let tzid = event.series_zone().map(str::to_string);
-            let zone = crate::windows_tz::windows_zone_for(
-                cal_core::written_zone(tzid.as_deref(), event.all_day),
-                None,
-            );
-            let (set, del) = event_to_update_field_xml(&event).unwrap();
-            let envelope =
-                crate::soap::update_calendar_item("ITEM_ID", Some("CHANGEKEY"), &set, &del, false);
-            write(
-                name,
-                format!(
-                    "{what} Aperio's zone: {tzid:?} -> {zone:?}. Replace ITEM_ID and CHANGEKEY."
-                ),
-                envelope,
-            );
-        };
-
-        create(
-            "A1-create-berlin.xml",
-            "Step A1: a weekly Berlin series as Aperio creates it.",
-            series("Aperio zone test A1 Berlin", Some("Europe/Berlin")),
-        );
-        create(
-            "A2-create-no-zone.xml",
-            "Step A2: a series without a zone, as Aperio creates one for every UTC name.",
-            series("Aperio zone test A2 no zone", None),
-        );
-        create(
-            "A3-create-beirut.xml",
-            "Step A3: Beirut, which the old table wrote as the invented id Lebanon Standard Time.",
-            series("Aperio zone test A3 Beirut", Some("Asia/Beirut")),
-        );
-        for (name, subject, tzid) in [
-            (
-                "A4-create-volgograd.xml",
-                "Aperio zone test A4 Volgograd",
-                "Europe/Volgograd",
-            ),
-            (
-                "A5-create-juba.xml",
-                "Aperio zone test A5 Juba",
-                "Africa/Juba",
-            ),
-            (
-                "A6-create-qyzylorda.xml",
-                "Aperio zone test A6 Qyzylorda",
-                "Asia/Qyzylorda",
-            ),
-            (
-                "A7-create-punta-arenas.xml",
-                "Aperio zone test A7 Punta Arenas",
-                "America/Punta_Arenas",
-            ),
-        ] {
-            create(
-                name,
-                "A Windows id Aperio writes for the first time: does this server know it?",
-                series(subject, Some(tzid)),
-            );
-        }
-        // All-day as the app sends it: the local midnights of 19 and 20 October
-        // on the machine that writes the file, whose offset the comment names.
-        let offset = Local.offset_from_utc_datetime(&local_midnight(2026, 10, 19).naive_utc());
-        create(
-            "A8-create-allday-los-angeles.xml",
-            &format!(
-                "Step A8: an all-day weekly series with a zone, written on a machine at UTC{offset}. \
-                 Which weekday does OWA show, and which Start values come back?"
-            ),
-            NewEvent {
-                start: local_midnight(2026, 10, 19),
-                end: local_midnight(2026, 10, 20),
-                all_day: true,
-                recurrence: Some(rule()),
-                tzid: Some("America/Los_Angeles".into()),
-                end_tzid: Some("America/Los_Angeles".into()),
-                ..new_event_min("Aperio zone test A8 all-day")
-            },
-        );
-        // Not Aperio's rule: the A1 request with an id no server knows.
-        let invented = new_event_to_calendar_item_xml(&series(
-            "Aperio zone test A9 invented id",
-            Some("Europe/Berlin"),
-        ))
-        .unwrap()
-        .replace(
-            r#"Id="W. Europe Standard Time""#,
-            r#"Id="Lebanon Standard Time""#,
-        );
-        assert!(invented.contains(r#"<t:StartTimeZone Id="Lebanon Standard Time"/>"#));
-        write(
-            "A9-create-invented-id.xml",
-            "Step A9: NOT Aperio's rule. The A1 request with the invented id Lebanon Standard Time, \
-             which the old table wrote for Beirut. Which ResponseCode does an unknown id get?"
-                .to_string(),
-            crate::soap::create_calendar_item("CALENDAR", None, &invented, false).replace(
-                r#"<t:FolderId Id="CALENDAR"/>"#,
-                r#"<t:DistinguishedFolderId Id="calendar"/>"#,
-            ),
-        );
-        update(
-            "B1-update-berlin-without-zone.xml",
-            "Step B1: update the A1 Berlin series as Aperio does for a series that now has no zone. Is the zone kept?",
-            Event {
-                id: "ITEM_ID|CHANGEKEY".into(),
-                title: "Aperio zone test A1 Berlin (updated without zone)".into(),
-                start: "2026-10-19T08:00:00Z".parse().unwrap(),
-                end: "2026-10-19T09:00:00Z".parse().unwrap(),
-                recurrence: Some(rule()),
-                tzid: None,
-                end_tzid: None,
-                ..zoned_master(None)
-            },
-        );
-        update(
-            "B2-update-no-zone-to-bangkok.xml",
-            "Step B2: update the A2 series with a zone. Round 1 sent it in Aperio's field order of the time (Start and End before the zone); since the zone-first PR Aperio writes the zone first, so this file is no longer round 1's request. Do the occurrences stay at 08:00Z?",
-            Event {
-                id: "ITEM_ID|CHANGEKEY".into(),
-                title: "Aperio zone test A2 no zone (updated to Bangkok)".into(),
-                start: "2026-10-19T08:00:00Z".parse().unwrap(),
-                end: "2026-10-19T09:00:00Z".parse().unwrap(),
-                recurrence: Some(rule()),
-                tzid: Some("Asia/Bangkok".into()),
-                end_tzid: Some("Asia/Bangkok".into()),
-                ..zoned_master(None)
-            },
-        );
-
-        // Second round (decision 42a): which all-day series keep their day.
-        let envelope = |item_xml: &str| {
-            crate::soap::create_calendar_item("CALENDAR", None, item_xml, false).replace(
-                r#"<t:FolderId Id="CALENDAR"/>"#,
-                r#"<t:DistinguishedFolderId Id="calendar"/>"#,
-            )
-        };
-        let all_day = |subject: &str, tzid: Option<&str>| NewEvent {
-            start: local_midnight(2026, 10, 19),
-            end: local_midnight(2026, 10, 20),
-            all_day: true,
-            recurrence: Some(rule()),
-            tzid: tzid.map(str::to_string),
-            end_tzid: tzid.map(str::to_string),
-            ..new_event_min(subject)
-        };
-        let zone_fields = |id: &str| {
-            format!(
-                "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:StartTimeZone\"/>\n              <t:CalendarItem>\n                <t:StartTimeZone Id=\"{id}\"/>\n              </t:CalendarItem>\n            </t:SetItemField>\n            <t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:EndTimeZone\"/>\n              <t:CalendarItem>\n                <t:EndTimeZone Id=\"{id}\"/>\n              </t:CalendarItem>\n            </t:SetItemField>\n"
-            )
-        };
-        create(
-            "A10-create-allday-no-zone.xml",
-            &format!(
-                "Step A10: an all-day weekly series without a zone, written on a machine at \
-                 UTC{offset}. Which weekday does OWA show?"
-            ),
-            all_day("Aperio zone test A10 all-day no zone", None),
-        );
-        let utc = new_event_to_calendar_item_xml(&all_day("Aperio zone test A11 all-day UTC", None))
-            .unwrap()
-            .replace(
-                "        </t:CalendarItem>",
-                "          <t:StartTimeZone Id=\"UTC\"/>\n          <t:EndTimeZone Id=\"UTC\"/>\n        </t:CalendarItem>",
-            );
-        assert!(utc.contains(r#"<t:StartTimeZone Id="UTC"/>"#));
-        write(
-            "A11-create-allday-utc.xml",
-            format!(
-                "Step A11: NOT Aperio's rule yet. The A10 request with the zone UTC written \
-                 explicitly, on a machine at UTC{offset}. Which weekday does OWA show?"
-            ),
-            envelope(&utc),
-        );
-        create(
-            "A12-create-abidjan.xml",
-            "Step A12: a series in Africa/Abidjan (Greenwich Standard Time), to see whether a real \
-             Greenwich series keeps Greenwich as its EndTimeZone, unlike A2 without a zone.",
-            series("Aperio zone test A12 Abidjan", Some("Africa/Abidjan")),
-        );
-        create(
-            "A13-create-allday-los-angeles-again.xml",
-            "Step A13: a second all-day series with a zone, like A8, for step B4.",
-            all_day("Aperio zone test A13 all-day", Some("America/Los_Angeles")),
-        );
-        let repaired = |title: &str| Event {
-            id: "ITEM_ID|CHANGEKEY".into(),
-            title: title.into(),
-            start: local_midnight(2026, 10, 19),
-            end: local_midnight(2026, 10, 20),
-            all_day: true,
-            recurrence: Some(rule()),
-            tzid: None,
-            end_tzid: None,
-            ..zoned_master(None)
-        };
-        let (set, del) =
-            event_to_update_field_xml(&repaired("Aperio zone test A8 all-day (UTC after start)"))
-                .unwrap();
-        write(
-            "B3-update-allday-utc-after-start.xml",
-            "Step B3: NOT Aperio's rule yet. Update the A8 series with all-day Start and End and \
-             the zone UTC set after them, in Aperio's field order. Replace ITEM_ID and CHANGEKEY. \
-             Which weekday does OWA show afterwards?"
-                .to_string(),
-            crate::soap::update_calendar_item(
-                "ITEM_ID",
-                Some("CHANGEKEY"),
-                &format!("{set}{}", zone_fields("UTC")),
-                &del,
-                false,
-            ),
-        );
-        let (set, del) =
-            event_to_update_field_xml(&repaired("Aperio zone test A13 all-day (UTC before start)"))
-                .unwrap();
-        write(
-            "B4-update-allday-utc-before-start.xml",
-            "Step B4: NOT Aperio's rule yet. Update the A13 series with the zone UTC set BEFORE \
-             the all-day Start and End. Replace ITEM_ID and CHANGEKEY. Which weekday does OWA \
-             show afterwards?"
-                .to_string(),
-            crate::soap::update_calendar_item(
-                "ITEM_ID",
-                Some("CHANGEKEY"),
-                &format!("{}{set}", zone_fields("UTC")),
-                &del,
-                false,
-            ),
-        );
-    }
-
-    /// Writes the requests of live test round 3 (decisions 47a and 49a) as
-    /// Aperio builds them, into the directory `APERIO_LIVE_TEST_DIR` names, for
-    /// the owner's `R3-run.ps1`:
-    ///
-    /// `APERIO_LIVE_TEST_DIR=<dir> cargo test -p adapter-ews --lib live_test_requests_round_3 -- --ignored`
-    ///
-    /// The owner creates all-day series and singles in Outlook on a Berlin clock.
-    /// The updates start from Aperio's own read of that planned stored shape (a
-    /// SyncFolderItems row through `parse_sync_folder_items_response` and
-    /// `to_event`), so they are what Aperio sends after reading those items as
-    /// the owner is asked to create them: no reminder, location or body. In
-    /// round 3, the requests marked "NOT Aperio's rule" differed on purpose:
-    /// - the 47a prototype put Start and End on midnights of the stored zone
-    ///   instead of the UTC midnights of the day;
-    /// - the Tokyo items carry a zone on an all-day single;
-    /// - R3-7b left out the Recurrence delete.
-    ///
-    /// Only the Tokyo items (R3-5, R3-5b) are still marked so. Historical
-    /// since PR 8a: the files reproduce round 3's requests, built with
-    /// today's code. The "today's rule" steps (R3-2, R3-4, R3-5b-u) put Start
-    /// and End where round 3's build did, on UTC midnights through
-    /// `event_to_update_field_xml`, which reads every item as stored in UTC;
-    /// an 8a build writes an Outlook item's stored-zone midnights instead. One
-    /// field differs from round 3: the series' rule in R3-1 and R3-2 starts on
-    /// 8a's first day, the device's, StartDate 2026-10-19 on a Berlin device,
-    /// where round 3 sent 2026-10-18 (as R3-6 says). The 47a prototype as
-    /// round 3 measured it (R3-1, R3-3, R3-7b) is Aperio's rule since 8a;
-    /// R3-7 also carries the Recurrence delete Exchange refused.
-    #[test]
-    #[ignore = "writes the live Exchange test requests of round 3; see the doc comment"]
-    fn live_test_requests_round_3() {
-        const BERLIN: &str = "W. Europe Standard Time";
-        const TOKYO: &str = "Tokyo Standard Time";
-        const WEEKLY: &str = "<t:Recurrence><t:WeeklyRecurrence><t:Interval>1</t:Interval><t:DaysOfWeek>Monday</t:DaysOfWeek><t:FirstDayOfWeek>Monday</t:FirstDayOfWeek></t:WeeklyRecurrence><t:NumberedRecurrence><t:StartDate>2026-10-19+02:00</t:StartDate><t:NumberOfOccurrences>4</t:NumberOfOccurrences></t:NumberedRecurrence></t:Recurrence>";
-        const REPLACE: &str = "Replace ITEM_ID and CHANGEKEY.";
-
-        let dir = std::path::PathBuf::from(
-            std::env::var("APERIO_LIVE_TEST_DIR")
-                .expect("APERIO_LIVE_TEST_DIR names the output directory"),
-        );
-        std::fs::create_dir_all(&dir).unwrap();
-        let utc = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
-        // The owner's items are stored in W. Europe, so "midnight in the stored
-        // zone" is the Berlin clock these files must be written on.
-        assert_eq!(
-            local_midnight(2026, 10, 19),
-            utc("2026-10-18T22:00:00Z"),
-            "write round 3 on a Berlin clock"
-        );
-        assert_eq!(
-            local_midnight(2026, 10, 26),
-            utc("2026-10-25T23:00:00Z"),
-            "write round 3 on a Berlin clock"
-        );
-
-        let write = |name: &str, comment: &str, envelope: String| {
-            let prelude = "<?xml version=\"1.0\" encoding=\"utf-8\"?>";
-            assert!(envelope.contains(prelude), "{name}");
-            assert!(
-                !comment.contains("--"),
-                "an XML comment cannot hold --: {comment}"
-            );
-            let envelope = envelope.replacen(prelude, &format!("{prelude}\n<!-- {comment} -->"), 1);
-            std::fs::write(dir.join(name), envelope).unwrap();
-        };
-
-        // Aperio's read of an item stored in the planned shape. The cache takes
-        // an item's all-day flag, zones and type from its SyncFolderItems row
-        // (the GetItem parser reads no IsAllDayEvent), so the item goes through
-        // that parser, with the recurrence GetItem would add already in the row.
-        let read = |kind: &str, start: &str, end: &str, zone: &str, recurrence: &str| {
-            let xml = format!(
-                r#"<?xml version="1.0" encoding="utf-8"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
-  <s:Body>
-    <m:SyncFolderItemsResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
-      <m:ResponseMessages>
-        <m:SyncFolderItemsResponseMessage ResponseClass="Success">
-          <m:ResponseCode>NoError</m:ResponseCode>
-          <m:SyncState>ROUND-3</m:SyncState>
-          <m:IncludesLastItemInRange>true</m:IncludesLastItemInRange>
-          <m:Changes>
-            <t:Create>
-            <t:CalendarItem>
-              <t:ItemId Id="ITEM" ChangeKey="CK"/>
-              <t:Subject>Outlook</t:Subject>
-              <t:Start>{start}</t:Start>
-              <t:End>{end}</t:End>
-              <t:IsAllDayEvent>true</t:IsAllDayEvent>
-              <t:CalendarItemType>{kind}</t:CalendarItemType>
-              {recurrence}
-              <t:StartTimeZone Id="{zone}"/>
-              <t:EndTimeZone Id="{zone}"/>
-            </t:CalendarItem>
-            </t:Create>
-          </m:Changes>
-        </m:SyncFolderItemsResponseMessage>
-      </m:ResponseMessages>
-    </m:SyncFolderItemsResponse>
-  </s:Body>
-</s:Envelope>"#
-            );
-            let mut result = parse_sync_folder_items_response(&xml).unwrap();
-            assert_eq!(result.changes.len(), 1, "{kind}");
-            match result.changes.remove(0) {
-                SyncChange::Create(item) => to_event(item, "CALENDAR").unwrap(),
-                other => panic!("expected a Create for {kind}, got {other:?}"),
-            }
-        };
-        let master = read(
-            "RecurringMaster",
-            "2026-10-18T22:00:00Z",
-            "2026-10-19T22:00:00Z",
-            BERLIN,
-            WEEKLY,
-        );
-        assert!(master.all_day);
-        assert_eq!(
-            (master.start, master.end),
-            (utc("2026-10-18T22:00:00Z"), utc("2026-10-19T22:00:00Z"))
-        );
-        let rule = master
-            .recurrence
-            .clone()
-            .expect("a master reads with its rule");
-        // An all-day series reads no zone (DESIGN-event-time-zone.md, T2).
-        assert_eq!(master.tzid, None);
-        for part in ["FREQ=WEEKLY", "BYDAY=MO", "COUNT=4"] {
-            assert!(rule.rrule.contains(part), "{}", rule.rrule);
-        }
-        let single = read(
-            "Single",
-            "2026-10-18T22:00:00Z",
-            "2026-10-19T22:00:00Z",
-            BERLIN,
-            "",
-        );
-        assert!(single.all_day && single.recurrence.is_none());
-        let exception = read(
-            "Exception",
-            "2026-10-25T23:00:00Z",
-            "2026-10-26T23:00:00Z",
-            BERLIN,
-            "",
-        );
-        assert!(exception.all_day && exception.recurrence.is_none());
-        assert_eq!(
-            (exception.start, exception.end),
-            (utc("2026-10-25T23:00:00Z"), utc("2026-10-26T23:00:00Z"))
-        );
-        let tokyo = read(
-            "Single",
-            "2026-10-18T15:00:00Z",
-            "2026-10-19T15:00:00Z",
-            TOKYO,
-            "",
-        );
-        assert_eq!(
-            (tokyo.start, tokyo.end),
-            (utc("2026-10-18T22:00:00Z"), utc("2026-10-19T22:00:00Z")),
-            "the anchor reads Tokyo's day on the Berlin clock"
-        );
-
-        // Aperio's update fields for an edited item; no all-day write names a zone (46a).
-        let fields = |event: &Event| {
-            let (set, del) = event_to_update_field_xml(event).unwrap();
-            assert!(
-                !set.contains("TimeZone") && !del.contains("TimeZone"),
-                "{set}{del}"
-            );
-            (set, del)
-        };
-        // The 47a prototype: Start and End on midnights of the stored zone (for
-        // these items, this Berlin clock) instead of the UTC midnights of the day.
-        let on_stored_midnights = |event: &Event, mut set: String| {
-            for (tag, when) in [("Start", event.start), ("End", event.end)] {
-                let today = format!(
-                    "<t:{tag}>{}</t:{tag}>",
-                    format_ews_datetime(
-                        local_midnight_in(device_day(when, &Local), &cal_core::Zone::UTC).unwrap()
-                    )
-                );
-                let prototype = format!("<t:{tag}>{}</t:{tag}>", format_ews_datetime(when));
-                assert_eq!(set.matches(&today).count(), 1, "{tag} in {set}");
-                set = set.replace(&today, &prototype);
-            }
-            set
-        };
-        let update = |set: &str, del: &str| {
-            crate::soap::update_calendar_item("ITEM_ID", Some("CHANGEKEY"), set, del, false)
-        };
-        let edited = |event: &Event, title: &str| Event {
-            title: title.into(),
-            ..event.clone()
-        };
-
-        let s1 = edited(&master, "Aperio zone test S1 series (47a)");
-        let (set, del) = fields(&s1);
-        write(
-            "R3-1-update-s1-47a.xml",
-            &format!(
-                "Step R3-1: the 47a prototype, Aperio's rule since PR 8a. Aperio's update of Outlook's S1 \
-                 series with a new title, Start and End moved to midnights of the stored zone. Its rule \
-                 starts on 2026-10-19 since PR 8a (round 3 sent 2026-10-18). {REPLACE}"
-            ),
-            update(&on_stored_midnights(&s1, set), &del),
-        );
-        let s2 = edited(&master, "Aperio zone test S2 series (today's rule)");
-        let (set, del) = fields(&s2);
-        write(
-            "R3-2-update-s2-today.xml",
-            &format!(
-                "Step R3-2: Aperio's update of Outlook's S2 series with a new title, as round 3's \
-                 build sent it, before PR 8a (all-day series write no zone, 46a), but with the rule's \
-                 StartDate 2026-10-19 of PR 8a (round 3 sent 2026-10-18). {REPLACE}"
-            ),
-            update(&set, &del),
-        );
-        let t1 = Event {
-            start: local_midnight(2026, 10, 20),
-            end: local_midnight(2026, 10, 21),
-            ..edited(&single, "Aperio zone test T1 single (47a, Tuesday)")
-        };
-        let (set, del) = fields(&t1);
-        write(
-            "R3-3-update-t1-47a.xml",
-            &format!(
-                "Step R3-3: the 47a prototype, Aperio's rule since PR 8a. Aperio's update of Outlook's T1 \
-                 single moved to Tuesday 20 October, Start and End on midnights of the stored zone. {REPLACE}"
-            ),
-            update(&on_stored_midnights(&t1, set), &del),
-        );
-        let t2 = edited(&single, "Aperio zone test T2 single (today's rule)");
-        let (set, del) = fields(&t2);
-        write(
-            "R3-4-update-t2-today.xml",
-            &format!(
-                "Step R3-4: Aperio's update of Outlook's T2 single with a new title, for the planned item (no reminder, location or body) byte for byte as \
-                 round 3's main sent it, before PR 8a. {REPLACE}"
-            ),
-            update(&set, &del),
-        );
-        let tokyo_update = edited(&tokyo, "Aperio zone test R3-5b Tokyo update (today's rule)");
-        let (set, del) = fields(&tokyo_update);
-        assert!(
-            set.contains("<t:Start>2026-10-19T00:00:00Z</t:Start>"),
-            "{set}"
-        );
-        write(
-            "R3-5b-u-update-tokyo-today.xml",
-            &format!(
-                "Step R3-5b-u: Aperio's update of the Tokyo single R3-5b with a new title, as round \
-                 3's build sent it, before PR 8a. In which zone does Exchange round its UTC midnights? {REPLACE}"
-            ),
-            update(&set, &del),
-        );
-        let moved = Event {
-            start: local_midnight(2026, 10, 27),
-            end: local_midnight(2026, 10, 28),
-            ..edited(&exception, "Aperio zone test S3 exception (47a, Tuesday)")
-        };
-        let (set, del) = fields(&moved);
-        assert!(del.contains(r#"FieldURI="calendar:Recurrence""#), "{del}");
-        write(
-            "R3-7-update-s3-exception-47a.xml",
-            &format!(
-                "Step R3-7: the 47a prototype. Aperio's override update of the S3 \
-                 exception moved to Tuesday 27 October, Start and End on midnights of the stored zone, \
-                 with the Recurrence delete the override path sent until PR #77; Exchange refused it \
-                 (ErrorInvalidPropertyDelete). {REPLACE}"
-            ),
-            update(&on_stored_midnights(&moved, set.clone()), &del),
-        );
-        let at = del.find(r#"FieldURI="calendar:Recurrence""#).unwrap();
-        let open = del[..at].rfind("<t:DeleteItemField>").unwrap();
-        let close =
-            at + del[at..].find("</t:DeleteItemField>").unwrap() + "</t:DeleteItemField>".len();
-        let del_without_rule = format!("{}{}", &del[..open], &del[close..]);
-        assert!(
-            !del_without_rule.contains("calendar:Recurrence"),
-            "{del_without_rule}"
-        );
-        assert!(
-            del_without_rule.contains("calendar:Location"),
-            "{del_without_rule}"
-        );
-        write(
-            "R3-7b-update-s3-exception-no-recurrence-delete.xml",
-            &format!(
-                "Step R3-7b: R3-7 without the Recurrence delete, as the override path writes since PR #77: \
-                 the 47a prototype round 3 measured, Aperio's rule since PR 8a; sent only if \
-                 Exchange refuses R3-7. {REPLACE}"
-            ),
-            update(&on_stored_midnights(&moved, set), &del_without_rule),
-        );
-
-        let envelope = |item_xml: &str| {
-            crate::soap::create_calendar_item("CALENDAR", None, item_xml, false).replace(
-                r#"<t:FolderId Id="CALENDAR"/>"#,
-                r#"<t:DistinguishedFolderId Id="calendar"/>"#,
-            )
-        };
-        let all_day_single = |subject: &str| NewEvent {
-            start: local_midnight(2026, 10, 19),
-            end: local_midnight(2026, 10, 20),
-            all_day: true,
-            ..new_event_min(subject)
-        };
-        let tokyo_create = |subject: &str| {
-            let xml = new_event_to_calendar_item_xml(&all_day_single(subject))
-                .unwrap()
-                .replace(
-                    "<t:Start>2026-10-19T00:00:00Z</t:Start>",
-                    "<t:Start>2026-10-18T15:00:00Z</t:Start>",
-                )
-                .replace(
-                    "<t:End>2026-10-20T00:00:00Z</t:End>",
-                    "<t:End>2026-10-19T15:00:00Z</t:End>",
-                )
-                .replace(
-                    "        </t:CalendarItem>",
-                    &format!(
-                        "          <t:StartTimeZone Id=\"{TOKYO}\"/>\n          <t:EndTimeZone Id=\"{TOKYO}\"/>\n        </t:CalendarItem>"
-                    ),
-                );
-            for part in [
-                "<t:Start>2026-10-18T15:00:00Z</t:Start>",
-                "<t:End>2026-10-19T15:00:00Z</t:End>",
-                "<t:StartTimeZone Id=\"Tokyo Standard Time\"/>",
-            ] {
-                assert!(xml.contains(part), "{part}: {xml}");
-            }
-            envelope(&xml)
-        };
-        write(
-            "R3-5-create-tokyo-display.xml",
-            "Step R3-5: NOT Aperio's rule (a zone on an all-day single). An all-day single on the \
-             midnights of Monday 19 October in Tokyo. Which weekday and how many days does Outlook \
-             show in Berlin?",
-            tokyo_create("Aperio zone test R3-5 Tokyo display"),
-        );
-        write(
-            "R3-5b-create-tokyo-update.xml",
-            "Step R3-5b: NOT Aperio's rule. The same Tokyo single, as the item R3-5b-u updates.",
-            tokyo_create("Aperio zone test R3-5b Tokyo update"),
-        );
-        let daily = NewEvent {
-            recurrence: Some(EventRecurrence {
-                rrule: "FREQ=DAILY;COUNT=4".into(),
-                exceptions: Vec::new(),
-            }),
-            ..all_day_single("Aperio zone test R3-6 daily")
-        };
-        let daily_xml = new_event_to_calendar_item_xml(&daily).unwrap();
-        // Since PR 8a the series starts on the day it names. The builder in
-        // round 3 sent StartDate 2026-10-18 here, and Exchange started the
-        // series on Sunday 18 (R3-6, DESIGN-series-time-zone.md).
-        assert!(
-            daily_xml.contains("<t:StartDate>2026-10-19</t:StartDate>"),
-            "{daily_xml}"
-        );
-        write(
-            "R3-6-create-daily.xml",
-            "Step R3-6: a daily all-day series from Aperio's create builder: StartDate \
-             2026-10-19 for Monday 19 October (round 3 sent 2026-10-18). On which day \
-             does Exchange start it?",
-            envelope(&daily_xml),
-        );
     }
 
     #[test]

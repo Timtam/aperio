@@ -1,9 +1,11 @@
 //! SOAP envelope plumbing for EWS.
 //!
-//! Two operations Aperio's read-only first cut needs:
-//!
-//!   - `FindFolder` to enumerate calendar folders
-//!   - `FindItem` with `CalendarView` to pull events in a date range
+//! Builders for the calendar requests Aperio sends, often several per
+//! operation (`GetItem` in different shapes): `FindFolder` lists the
+//! calendar folders, `SyncFolderItems` reads events as deltas, `GetItem`
+//! fills in what that strips, and `CreateItem`, `UpdateItem` and
+//! `DeleteItem` write them. Task and contact builders live in `tasks.rs`
+//! and `contacts.rs`.
 //!
 //! EWS namespaces (per Microsoft's WSDL):
 //!
@@ -192,59 +194,6 @@ pub fn sync_folder_items_idonly(
       <m:MaxChangesReturned>{max_changes}</m:MaxChangesReturned>
       <m:SyncScope>NormalItems</m:SyncScope>
     </m:SyncFolderItems>"#,
-    );
-    wrap(&body)
-}
-
-/// SOAP body for `FindItem` with a `CalendarView` window: get every
-/// event (recurring instances *expanded* by the server) in
-/// `[start, end)`. Pulls extra fields beyond the default shape so
-/// the mapper has everything it needs without per-row GetItem
-/// round-trips.
-pub fn find_items_in_range(
-    folder_id: &str,
-    change_key: Option<&str>,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
-) -> String {
-    let start_iso = start.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let end_iso = end.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    // EWS folder ids carry a separate ChangeKey for optimistic
-    // concurrency; we attach it when we have it, but plenty of
-    // servers accept the id alone.
-    let folder_id_attr = match change_key {
-        Some(ck) => format!(
-            r#"<t:FolderId Id="{}" ChangeKey="{}"/>"#,
-            escape_xml(folder_id),
-            escape_xml(ck)
-        ),
-        None => format!(r#"<t:FolderId Id="{}"/>"#, escape_xml(folder_id)),
-    };
-    let body = format!(
-        r#"    <m:FindItem Traversal="Shallow">
-      <m:ItemShape>
-        <t:BaseShape>Default</t:BaseShape>
-        <t:AdditionalProperties>
-          <t:FieldURI FieldURI="item:Body"/>
-          <t:FieldURI FieldURI="item:DateTimeCreated"/>
-          <t:FieldURI FieldURI="item:LastModifiedTime"/>
-          <t:FieldURI FieldURI="item:ReminderIsSet"/>
-          <t:FieldURI FieldURI="item:ReminderMinutesBeforeStart"/>
-          <t:FieldURI FieldURI="calendar:Location"/>
-          <t:FieldURI FieldURI="calendar:Start"/>
-          <t:FieldURI FieldURI="calendar:End"/>
-          <t:FieldURI FieldURI="calendar:IsAllDayEvent"/>
-          <t:FieldURI FieldURI="calendar:IsRecurring"/>
-          <t:FieldURI FieldURI="calendar:IsCancelled"/>
-          <t:FieldURI FieldURI="calendar:AppointmentState"/>
-          <t:FieldURI FieldURI="calendar:CalendarItemType"/>
-        </t:AdditionalProperties>
-      </m:ItemShape>
-      <m:CalendarView StartDate="{start_iso}" EndDate="{end_iso}"/>
-      <m:ParentFolderIds>
-        {folder_id_attr}
-      </m:ParentFolderIds>
-    </m:FindItem>"#,
     );
     wrap(&body)
 }
@@ -774,13 +723,11 @@ pub fn update_calendar_item(
 /// if needed. EWS also offers `HardDelete` (skip the bin) and
 /// `SoftDelete` (move to dumpster); we pick the user-friendly one.
 ///
-/// On a recurring `<CalendarItem>` returned from `CalendarView`, the
-/// ItemId points at *that occurrence*, not the master. Deleting that
-/// id removes only that occurrence from the series — which is exactly
-/// the EXDATE-equivalent semantics Aperio's "delete only this
-/// occurrence" flow needs. Series-wide delete works against the
-/// master id, which we don't read in 6f.1a/1b but can address with a
-/// follow-up FindItem-without-CalendarView pass when needed.
+/// An occurrence's ItemId points at *that occurrence*, not the master.
+/// Deleting that id removes only that occurrence from the series — which
+/// is exactly the EXDATE-equivalent semantics Aperio's "delete only this
+/// occurrence" flow needs. Series-wide delete works against the master
+/// id.
 pub fn delete_calendar_item(
     item_id: &str,
     change_key: Option<&str>,
@@ -1061,26 +1008,6 @@ mod tests {
         assert!(body.contains(r#"Traversal="Deep""#));
         assert!(body.contains("IPF.Appointment"));
         assert!(body.contains("msgfolderroot"));
-    }
-
-    #[test]
-    fn find_items_body_carries_range_and_folder_id() {
-        let body = find_items_in_range(
-            "AAMkAGI2THVS",
-            Some("CQAAABYAAA"),
-            "2026-05-01T00:00:00Z".parse().unwrap(),
-            "2026-06-01T00:00:00Z".parse().unwrap(),
-        );
-        assert!(body.contains(r#"StartDate="2026-05-01T00:00:00Z""#));
-        assert!(body.contains(r#"EndDate="2026-06-01T00:00:00Z""#));
-        assert!(body.contains(r#"Id="AAMkAGI2THVS""#));
-        assert!(body.contains(r#"ChangeKey="CQAAABYAAA""#));
-        // Defaults beyond the BaseShape are pulled in via
-        // AdditionalProperties so the mapper has body + reminders +
-        // location without per-row GetItem traffic.
-        assert!(body.contains("calendar:Location"));
-        assert!(body.contains("calendar:IsAllDayEvent"));
-        assert!(body.contains("item:ReminderMinutesBeforeStart"));
     }
 
     #[test]

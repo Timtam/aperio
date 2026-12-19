@@ -1463,12 +1463,9 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B und C sind
-gebaut (siehe Erledigt).
+gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C und E
+sind gebaut (siehe Erledigt).
 
-- [ ] **E · EWS-Altlasten** (etwa 1.000 Zeilen): der Leseweg über
-      FindItem und CalendarView, den nur seine Tests erreichen, und die zwei
-      abgeschalteten Testgeneratoren fertiger Live-Runden.
 - [ ] **F · Code nur für Tests, Zwillinge, Umleitungen** (etwa 1.400
       Zeilen): `useGridNavigation`, `taskListForest`, `shared/eventTitle.ts`
       (Zwilling von `normalized_title`), die vier Tagesstart-Hüllen,
@@ -3815,8 +3812,9 @@ Vorteil.
   - ein Termin in der Zone Tokio;
   - eine tägliche ganztägige Serie;
   - eine geänderte Ausnahme.
-  Die Anfragen schreibt der ignorierte Test `live_test_requests_round_3` im
-  EWS-Adapter aus Aperios eigenem Lese- und Schreibpfad. Ein Skript außerhalb
+  Die Anfragen schrieb der ignorierte Test `live_test_requests_round_3` im
+  EWS-Adapter aus Aperios eigenem Lese- und Schreibpfad (mit Paket E der
+  Aufräumrunde entfernt, siehe Erledigt; in der git-Geschichte). Ein Skript außerhalb
   des Repositorys liest Tonis Outlook-Termine zuerst. Weicht ihre Form ab,
   stoppt es, bevor es schreibt. Toni legt die Termine in Outlook selbst an
   (51a und 52a) und meldet die kurze Liste (53a).
@@ -6503,6 +6501,17 @@ Entschieden (Toni, 2026-11-01):
   Sync-Karte zeigt jedes gewählte Konto, auch Google, und die Rückfrage vor
   dem Trennen sagt, ob das Konto bleibt (`removes_account`, die Wahl des
   Textes in `shared/syncDisconnect.ts` für beide Oberflächen).
+- [x] **E · EWS-Altlasten.**
+  ↳ Gebaut 2026-12-17 (chore/cleanup-e-ews-leftovers, auf C gestapelt).
+  Weg ist der alte Leseweg über FindItem und CalendarView (`api::get_events`,
+  `soap::find_items_in_range`, `mapping::parse_find_item_response` mit ihren
+  vier Tests), den nur seine Tests erreichten; Aperio liest Exchange-Termine
+  seit Langem über `SyncFolderItems`. Weg sind auch die zwei abgeschalteten
+  Testgeneratoren `live_test_requests` und `live_test_requests_round_3`, die
+  die Anfragen fertiger Live-Runden schrieben und sich selbst historisch
+  nannten; gemessen wird mit dem eigenen Programm außerhalb des Repos, das
+  keine der Funktionen nutzt (geprüft). Die Kommentare, die den alten Weg
+  als heutigen beschrieben, und die Entwicklerdoku sind angepasst.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature
