@@ -3897,7 +3897,7 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 | **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `etag` im Körper – `400 FAILED_PRECONDITION` bei Konflikt (heute als Ablehnung gelesen, nicht als Konflikt) |
 | **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
-| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | heute keine Vorbedingung (`ConflictResolution="AlwaysOverwrite"`) |
+| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | heute keine Vorbedingung (`ConflictResolution="AlwaysOverwrite"`); geplant: der `ChangeKey` der Basis |
 | **Vikunja** | Polling mit `updated`-Timestamp pro Liste | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
 | **Todoist** | `sync_token` (Todoist Sync API) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
 
@@ -3919,7 +3919,7 @@ Geplant für jeden Anbieter, der ein `ETag` kennt (Bogen „Ausstehende Änderun
 
 #### Offline-Puffer
 
-Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9 und §10): Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später mit Vorbedingung zum Anbieter. Heute schreibt jedes Gerät sofort und direkt; ohne Verbindung scheitert das Speichern mit einem Satz. Eine Vorbedingung senden heute nur CalDAV, CardDAV und Google People.
+Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9 und §10): Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später zum Anbieter, mit Vorbedingung, wo er eine kennt, sonst nach Lesen und Vergleichen. Heute schreibt jedes Gerät sofort und direkt; ohne Verbindung scheitert das Speichern mit einem Satz. Eine Vorbedingung senden heute nur CalDAV, CardDAV und Google People.
 
 #### Verhältnis zum Event Log (Abschnitt 19)
 
@@ -4562,7 +4562,7 @@ Dieser Ansatz wurde verworfen, weil er ein Problem löst, das bereits gelöst is
 
 #### Gewählter Ansatz: Direkte API-Synchronisation mit ETag-Konfliktschutz
 
-Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung (Abschnitt 18.2); für die übrigen Anbieter ist das geplant (Bogen „Ausstehende Änderungen“).
+Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung (Abschnitt 18.2). Geplant ist sie für Google Kalender und Aufgaben und für Graph (`ETag`) sowie für Exchange (der `ChangeKey` der Basis); Vikunja und Todoist kennen keine, dort liest Aperio vor dem Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8).
 
 **Vorteile:**
 - Kein Single Point of Failure (Primary offline = kein Push)
