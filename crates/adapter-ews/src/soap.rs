@@ -295,22 +295,48 @@ pub fn check_for_fault(body: &str) -> EwsResult<()> {
 
 /// The `BackOffMilliseconds` an `ErrorServerBusy` names in its `MessageXml`
 /// (`<t:Value Name="BackOffMilliseconds">29845</t:Value>`), where it does and
-/// it is more than nothing. Read only once the answer's own code said busy:
-/// a subject or a description may name the word too.
+/// it is more than nothing. Read only once the answer's own code said busy,
+/// and only from a `Value` element inside a `MessageXml`: a subject or a
+/// description may name the word too, even ahead of the fault.
 pub(crate) fn back_off_in(body: &str) -> Option<std::time::Duration> {
-    let at = body.find("BackOffMilliseconds")?;
-    let rest = &body[at..];
-    let value = &rest[rest.find('>')? + 1..];
-    let digits: String = value
-        .trim_start()
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    digits
-        .parse::<u64>()
-        .ok()
-        .filter(|ms| *ms > 0)
-        .map(std::time::Duration::from_millis)
+    let mut reader = Reader::from_str(body);
+    reader.config_mut().trim_text(true);
+    let mut buf = Vec::new();
+    let mut in_message_xml = false;
+    let mut in_back_off = false;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(XmlEvent::Start(e)) => {
+                let local = e.local_name().as_ref().to_ascii_lowercase();
+                if local == b"messagexml" {
+                    in_message_xml = true;
+                } else if in_message_xml && local == b"value" {
+                    in_back_off = e.attributes().flatten().any(|a| {
+                        a.key.as_ref().eq_ignore_ascii_case(b"Name")
+                            && a.value.as_ref() == b"BackOffMilliseconds"
+                    });
+                }
+            }
+            Ok(XmlEvent::Text(t)) if in_back_off => {
+                let text = t.unescape().ok()?;
+                let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
+                return digits
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|ms| *ms > 0)
+                    .map(std::time::Duration::from_millis);
+            }
+            Ok(XmlEvent::End(e)) => {
+                if e.local_name().as_ref().eq_ignore_ascii_case(b"messagexml") {
+                    in_message_xml = false;
+                }
+                in_back_off = false;
+            }
+            Ok(XmlEvent::Eof) | Err(_) => return None,
+            _ => {}
+        }
+        buf.clear();
+    }
 }
 
 fn fault_in(body: &str) -> EwsResult<()> {
@@ -1096,6 +1122,39 @@ mod tests {
             None
         );
         assert_eq!(back_off(&answer("ErrorAccessDenied", named)), None);
+    }
+
+    /// Only the `MessageXml` of the fault names the back-off: an item ahead
+    /// of it whose subject names the word never stands in for it.
+    #[test]
+    fn a_subject_naming_the_back_off_is_not_the_back_off() {
+        let body = r#"<?xml version="1.0"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
+               xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+               xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <soap:Body>
+    <m:GetItemResponse>
+      <m:ResponseMessages>
+        <m:GetItemResponseMessage ResponseClass="Success">
+          <m:ResponseCode>NoError</m:ResponseCode>
+          <m:Items><t:CalendarItem><t:Subject>BackOffMilliseconds>5</t:Subject></t:CalendarItem></m:Items>
+        </m:GetItemResponseMessage>
+        <m:GetItemResponseMessage ResponseClass="Error">
+          <m:MessageText>No.</m:MessageText>
+          <m:ResponseCode>ErrorServerBusy</m:ResponseCode>
+          <m:MessageXml><t:Value Name="BackOffMilliseconds">29845</t:Value></m:MessageXml>
+        </m:GetItemResponseMessage>
+      </m:ResponseMessages>
+    </m:GetItemResponse>
+  </soap:Body>
+</soap:Envelope>"#;
+        match check_for_fault(body) {
+            Err(EwsError::Soap { code, back_off, .. }) => {
+                assert_eq!(code, "ErrorServerBusy");
+                assert_eq!(back_off, Some(std::time::Duration::from_millis(29845)));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

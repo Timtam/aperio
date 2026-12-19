@@ -437,7 +437,8 @@ struct Run<'a, M> {
     busy_waited: Duration,
     /// The wait Exchange named last and when its answer came, kept as the
     /// latest end of any wait it named (DESIGN-write-operations.md §9.4.5a):
-    /// what is left of it goes with the outcome, for the account's gate.
+    /// what is left of it goes with the outcome, for the account's gate to
+    /// honour from stage 1b-1b on.
     named: Option<(Instant, Duration)>,
     slowest: Duration,
     /// Whether an invitation may have gone out.
@@ -1269,6 +1270,9 @@ mod tests {
         Busy(Option<u64>),
         /// The same, as a SOAP fault sent with HTTP 500.
         BusyAs500(Option<u64>),
+        /// Answer HTTP 429, with this `Retry-After` in ms: the client turns
+        /// it into [`EwsError::Busy`] before the step sees it.
+        TooMany(Option<u64>),
         /// Make the change, then lose the answer.
         LostAfter,
         /// Never reach the server.
@@ -1621,6 +1625,12 @@ mod tests {
                         Err(EwsError::Http {
                             status: 500,
                             message: busy_fault(ms),
+                        }),
+                        None,
+                    ),
+                    Some(Fault::TooMany(ms)) => (
+                        Err(EwsError::Busy {
+                            wait: ms.map(Duration::from_millis),
                         }),
                         None,
                     ),
@@ -2192,7 +2202,7 @@ mod tests {
     async fn a_429_is_waited_out_as_a_busy_server() {
         let shape = mondays();
         let second = shape.slots[1];
-        let fake = Fake::new(shape, vec![(DeleteOccurrence, 0, Fault::Http(429))]);
+        let fake = Fake::new(shape, vec![(DeleteOccurrence, 0, Fault::TooMany(Some(5)))]);
         run(&fake, series(vec![second], false)).await.unwrap();
         assert_eq!(fake.deleted(), vec![2]);
         assert_eq!(fake.bodies(DeleteOccurrence).len(), 2);
@@ -2219,6 +2229,31 @@ mod tests {
         // What is left of the longest wait Exchange named goes along, for the
         // account (DESIGN-write-operations.md §9.4.5a); the take-back's own
         // shorter one never shortens it.
+        let left = cal_core::named_wait(&detail).expect(&detail);
+        assert!(
+            left > Duration::from_secs(55) && left <= Duration::from_secs(60),
+            "{detail}"
+        );
+        assert_eq!(fake.bodies(DeleteSeries).len(), 2);
+        assert!(!fake.exists());
+    }
+
+    /// The same with HTTP 429 and the `Retry-After` it names: the wait goes
+    /// along, and the take-back's own 429 is waited out, never read as lost.
+    #[tokio::test]
+    async fn a_429_beyond_the_budget_takes_back_naming_its_wait() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::TooMany(Some(60_000))),
+                (DeleteSeries, 0, Fault::TooMany(Some(5))),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(undone);
+        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
         let left = cal_core::named_wait(&detail).expect(&detail);
         assert!(
             left > Duration::from_secs(55) && left <= Duration::from_secs(60),
@@ -2259,7 +2294,8 @@ mod tests {
         // Never sent, or turned down before saving: that error, nothing stands.
         for fault in [
             Fault::Unreached,
-            Fault::Http(429),
+            Fault::TooMany(Some(5)),
+            Fault::Http(422),
             Fault::Soap("ErrorQuotaExceeded"),
         ] {
             let fake = Fake::new(shape.clone(), vec![(Create, 0, fault.clone())]);
@@ -2267,7 +2303,10 @@ mod tests {
             assert!(
                 matches!(
                     result,
-                    Err(EwsError::Unreached(_) | EwsError::Http { .. } | EwsError::Soap { .. })
+                    Err(EwsError::Unreached(_)
+                        | EwsError::Busy { .. }
+                        | EwsError::Http { .. }
+                        | EwsError::Soap { .. })
                 ),
                 "{fault:?}: {result:?}"
             );

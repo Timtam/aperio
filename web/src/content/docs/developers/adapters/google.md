@@ -245,7 +245,8 @@ through `series_create` (decisions 202-213, 263-269):
   says the provider was busy. The longest wait Google named is kept: the
   read after a lost answer waits out a short one and does not read through
   a longer one, and what is left of it goes behind the outcome's detail
-  (`wait=<seconds>`), for the account.
+  (`wait=<seconds>`), for the account's gate (which honours it from stage
+  1b-1b of the pending-changes arc on).
 - Any failure deletes the series again inside the 15 s kept for that,
   telling the invitees exactly when the create told them (212, 264):
   `deletions-not-kept` when it is gone, `created-may-stand` when it may

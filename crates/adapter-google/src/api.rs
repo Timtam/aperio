@@ -299,8 +299,8 @@ impl ApiState {
 #[derive(Debug, Clone)]
 pub(crate) struct Answer {
     pub status: u16,
-    /// What Google asked to wait before the next request, in seconds; a
-    /// date in that header is not read.
+    /// What Google asked to wait before the next request: its `Retry-After`
+    /// in seconds or as an HTTP date ([`retry_after_of`]).
     pub retry_after: Option<std::time::Duration>,
     pub body: String,
 }

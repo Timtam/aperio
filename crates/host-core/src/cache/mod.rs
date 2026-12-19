@@ -2667,7 +2667,9 @@ fn listing_of_str(scope: &str) -> &'static str {
 }
 
 /// Record one failed attempt; see [`CacheStore::mark_error`]. Returns whether
-/// the row's error or kind changed (it was not failing, or failed otherwise).
+/// the row's error or kind changed (it was not failing, or failed otherwise):
+/// a busy provider naming another wait each time is the same failure
+/// ([`cal_core::without_wait`]).
 /// An attempt that does not `count` (decision 271) writes its error and kind
 /// and leaves the counter as it was.
 #[allow(clippy::too_many_arguments)]
@@ -2714,7 +2716,10 @@ fn record_failure(
         ],
     )?;
     Ok(match before {
-        Some((Some(prev), prev_kind)) => prev != message || prev_kind.as_deref() != kind,
+        Some((Some(prev), prev_kind)) => {
+            cal_core::without_wait(&prev) != cal_core::without_wait(message)
+                || prev_kind.as_deref() != kind
+        }
         _ => true,
     })
 }

@@ -253,7 +253,8 @@ struct Run<'a, C> {
     busy_waited: Duration,
     /// The wait Google named last and when its answer came, kept as the
     /// latest end of any wait it named (DESIGN-write-operations.md §9.4.5a):
-    /// what is left of it goes with the outcome, for the account's gate.
+    /// what is left of it goes with the outcome, for the account's gate to
+    /// honour from stage 1b-1b on.
     named: Option<(Instant, Duration)>,
     slowest: Duration,
     /// Whether the invitees may have heard of the series: from a create sent
@@ -299,12 +300,16 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
     }
 
     /// One line in the normal log for an answer that asks to slow down, and
-    /// the wait it names kept: never shortened by a shorter one (§9.4.5a).
+    /// the wait it names kept ([`Self::note_wait`]).
     fn heard(&mut self, step: &str, answer: &Answer) {
         log_if_busy(step, answer);
-        let Some(asked) = answer.retry_after.filter(|_| rate_limited(answer)) else {
-            return;
-        };
+        if let Some(asked) = answer.retry_after.filter(|_| rate_limited(answer)) {
+            self.note_wait(asked);
+        }
+    }
+
+    /// A wait Google named, kept: never shortened by a shorter one (§9.4.5a).
+    fn note_wait(&mut self, asked: Duration) {
         if self.wait_left().is_none_or(|left| asked >= left) {
             self.named = Some((Instant::now(), asked));
         }
@@ -815,6 +820,15 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
                 Err(_) => Err(GoogleError::Network("timed out".into())),
             };
             self.slowest = self.slowest.max(sent.elapsed());
+            // A busy token endpoint, renewing the sign-in on the way: the
+            // step stops, and the wait it named goes with the outcome.
+            if let Err(GoogleError::Busy {
+                retry_after: Some(asked),
+                ..
+            }) = &answer
+            {
+                self.note_wait(*asked);
+            }
             throttled = matches!(&answer, Ok(answer) if rate_limited(answer));
             let again = throttled
                 || matches!(&answer, Ok(answer) if method == Method::GET && answer.status >= 500);
@@ -1244,6 +1258,9 @@ mod tests {
         RefuseId,
         /// The sign-in could not be renewed.
         RefreshRefused,
+        /// The token endpoint busy while renewing the sign-in, with what it
+        /// asks to wait.
+        TokenBusy(Option<Duration>),
         /// A listing that shows the occurrences as before the last cancel.
         StaleList,
         /// A listing that answers with no occurrence at all.
@@ -1636,6 +1653,10 @@ mod tests {
                         .into(),
                 }),
                 Some(Fault::Busy403(reason)) => refused(403, reason),
+                Some(Fault::TokenBusy(after)) => Err(GoogleError::Busy {
+                    detail: cal_core::BusyDetail::TooManyRequests,
+                    retry_after: after,
+                }),
                 Some(Fault::Http(status)) => {
                     answer(status, serde_json::json!({ "error": { "code": status } }))
                 }
@@ -2090,6 +2111,38 @@ mod tests {
         assert!(left <= Duration::from_secs(30), "{detail}");
         // The take-back tells the invitees who heard of the series (212).
         assert!(fake.requests(Delete)[0].0.ends_with("sendUpdates=all"));
+    }
+
+    #[tokio::test]
+    async fn a_shorter_wait_never_shortens_a_longer_one() {
+        // 30 s named on a cancel, then 50 ms on the take-back: what is left of
+        // the 30 s goes with the outcome.
+        let shape = mondays();
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Cancel, 0, Fault::Busy429(Some(Duration::from_secs(30)))),
+                (Delete, 0, Fault::Busy429(Some(Duration::from_millis(50)))),
+            ],
+        );
+        let (_, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
+        let left = cal_core::named_wait(&detail).unwrap();
+        assert!(left > Duration::from_secs(26), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn a_busy_token_endpoint_names_its_wait() {
+        // Renewing the sign-in on a cancel meets a busy token endpoint: the
+        // step stops, and its wait goes with the outcome.
+        let shape = mondays();
+        let fake = Fake::new(
+            shape.clone(),
+            vec![(Cancel, 0, Fault::TokenBusy(Some(Duration::from_secs(30))))],
+        );
+        let (_, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
+        let left = cal_core::named_wait(&detail).unwrap();
+        assert!(left > Duration::from_secs(26), "{detail}");
+        assert!(left <= Duration::from_secs(30), "{detail}");
     }
 
     #[tokio::test]

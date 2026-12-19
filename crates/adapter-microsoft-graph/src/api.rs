@@ -279,11 +279,12 @@ fn refresh_refused(err: GraphError) -> GraphError {
 }
 
 /// What a failed answer says (decision 270): a busy Graph for 429, which did
-/// nothing, and for a 503 with `Retry-After` on a request that `writes`
-/// nothing — a write answered 503 may have been carried out, so it stays
-/// unsure (critique P23). The status otherwise. The wait it names goes with
-/// the busy refusal to the account's gate (DESIGN-write-operations.md
-/// §9.4.5a), never into a sentence (decision 278).
+/// nothing, and for a 503 with `Retry-After` (`retry_after` is `Some` whenever
+/// the header is there, [`retry_after`]) on a request that `writes` nothing —
+/// a write answered 503 may have been carried out, so it stays unsure
+/// (critique P23). The status otherwise. The wait it names travels with the
+/// busy refusal for the account's gate, which honours it from stage 1b-1b on
+/// (DESIGN-write-operations.md §9.4.5a), never into a sentence (decision 278).
 pub(crate) fn answer_error(
     status: u16,
     retry_after: Option<std::time::Duration>,
@@ -317,10 +318,18 @@ pub(crate) fn answer_error(
 }
 
 /// The wait a `Retry-After` header names, in seconds or as an HTTP date
-/// ([`cal_core::retry_after`]), where it does.
+/// ([`cal_core::retry_after`]). `Some` whenever the header is there, as Graph
+/// throttles with it: zero where it names no wait still ahead (`0`, a date
+/// gone by, a value no reader takes), which travels as no wait.
 pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::time::Duration> {
-    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
-    cal_core::retry_after(value, chrono::Utc::now())
+    let value = headers.get(reqwest::header::RETRY_AFTER)?;
+    Some(
+        value
+            .to_str()
+            .ok()
+            .and_then(|value| cal_core::retry_after(value, chrono::Utc::now()))
+            .unwrap_or_default(),
+    )
 }
 
 async fn decode_json<T: DeserializeOwned>(

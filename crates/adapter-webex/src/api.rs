@@ -635,8 +635,9 @@ mod tests {
     }
 
     /// A rate limit is a busy provider, said by its token (decision 270), with
-    /// the wait Webex asks for behind it for the core to keep
-    /// (DESIGN-write-operations.md §9.4.5a); it is not slept through.
+    /// the wait Webex asks for behind it, for the account's gate to honour
+    /// from stage 1b-1b on (DESIGN-write-operations.md §9.4.5a); it is not
+    /// slept through.
     #[test]
     fn a_rate_limit_is_a_busy_provider_naming_its_wait() {
         for (retry_after, said) in [

@@ -68,7 +68,8 @@ pub fn step_detail(why: &str, invited: bool) -> String {
 
 /// [`step_detail`] with the wait the provider named last behind it
 /// ([`crate::provider_wait`]): a run that gave up because the provider was
-/// busy hands the account's gate the time it asked for.
+/// busy passes on the time it asked for, for the account's gate to honour
+/// from stage 1b-1b on (DESIGN-write-operations.md §9.4.5a).
 pub fn step_detail_waiting(why: &str, invited: bool, wait: Option<Duration>) -> String {
     crate::provider_wait::with_wait(&step_detail(why, invited), wait)
 }

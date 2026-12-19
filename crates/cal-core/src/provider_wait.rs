@@ -17,7 +17,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 
 /// The key of the word that names the wait: `wait=600`.
 pub const WAIT_KEY: &str = "wait";
@@ -77,19 +77,31 @@ pub fn without_wait(detail: &str) -> &str {
 }
 
 /// The wait an HTTP `Retry-After` value names at `now`: delta-seconds, or an
-/// HTTP date (RFC 9110 §10.2.3). `None` for zero, a time already past, or a
-/// value that reads as neither. Generic HTTP, no provider's knowledge.
+/// HTTP date (RFC 9110 §10.2.3) in any of the three forms a recipient takes
+/// (§5.6.7). `None` for zero, a time already past, or a value that reads as
+/// neither. Generic HTTP, no provider's knowledge. A date is measured against
+/// `now`, the device's clock as the adapter passes it.
 pub fn retry_after(value: &str, now: DateTime<Utc>) -> Option<Duration> {
     let value = value.trim();
     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
         let secs: u64 = value.parse().ok()?;
         return (secs > 0).then(|| Duration::from_secs(secs));
     }
-    let at = DateTime::parse_from_rfc2822(value)
-        .ok()?
-        .with_timezone(&Utc);
-    let wait = (at - now).to_std().ok()?;
+    let wait = (http_date(value)? - now).to_std().ok()?;
     (!wait.is_zero()).then_some(wait)
+}
+
+/// An HTTP date (RFC 9110 §5.6.7): the IMF-fixdate (read as RFC 2822, which
+/// also takes a numeric zone), and the obsolete RFC 850 and asctime forms,
+/// both in GMT.
+fn http_date(value: &str) -> Option<DateTime<Utc>> {
+    if let Ok(at) = DateTime::parse_from_rfc2822(value) {
+        return Some(at.with_timezone(&Utc));
+    }
+    ["%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y"]
+        .iter()
+        .find_map(|form| NaiveDateTime::parse_from_str(value, form).ok())
+        .map(|at| at.and_utc())
 }
 
 /// The wait an error's message names: the wait word behind the detail of a
@@ -203,8 +215,20 @@ mod tests {
         );
         assert_eq!(retry_after("Sat, 19 Dec 2026 09:59:00 GMT", now), None);
         assert_eq!(retry_after("Sat, 19 Dec 2026 10:00:00 GMT", now), None);
-        // RFC 850 and asctime dates are obsolete forms a sender must not use.
-        assert_eq!(retry_after("Saturday, 19-Dec-26 10:10:00 GMT", now), None);
+        // The obsolete RFC 850 and asctime forms, which a recipient still takes.
+        assert_eq!(
+            retry_after("Saturday, 19-Dec-26 10:10:00 GMT", now),
+            Some(Duration::from_secs(600))
+        );
+        assert_eq!(
+            retry_after("Sat Dec 19 10:00:45 2026", now),
+            Some(Duration::from_secs(45))
+        );
+        assert_eq!(
+            retry_after("Sat Dec  5 10:00:00 2026", at("2026-12-05T09:59:00Z")),
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(retry_after("Saturday, 19-Dec-26 09:00:00 GMT", now), None);
     }
 
     #[test]

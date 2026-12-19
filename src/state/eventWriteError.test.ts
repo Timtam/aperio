@@ -451,7 +451,7 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     }
   });
 
-  it('reads past the wait the provider named, which the core keeps', () => {
+  it('reads past the wait the provider named, which travels with the refusal', () => {
     expect(stepDetail('invited busy wait=30')).toEqual({ invited: true, why: 'busy' });
     expect(stepDetail('invited wait=30')).toEqual({ invited: true, why: '' });
     expect(stepDetail('busy wait=x')).toEqual({ invited: false, why: 'busy wait=x' });

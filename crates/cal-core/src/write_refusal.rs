@@ -101,7 +101,8 @@ pub enum WriteRefusal {
     /// host's text heuristic takes for a sign-in failure. Where the provider
     /// named how long to wait, `wait=<seconds>` follows the word
     /// ([`BusyDetail::detail`], [`crate::provider_wait`]); no surface says
-    /// it (278), the core keeps it (DESIGN-write-operations.md §9.4.5a). A
+    /// it (278); it travels with the refusal, for the account's gate to honour
+    /// from stage 1b-1b on (DESIGN-write-operations.md §9.4.5a). A
     /// throttle after a request of the same save had landed is no refusal but
     /// [`crate::WriteLeftover::PartlySaved`] (277).
     ProviderBusy,

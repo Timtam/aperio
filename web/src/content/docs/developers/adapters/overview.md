@@ -372,8 +372,9 @@ them through `cal_core` and never writes the token text itself.
   throttle. Where the provider names how long to wait, pass it:
   `Error::provider_busy_waiting(detail, Some(wait))` adds the word
   `wait=<seconds, rounded up>` behind the detail (`cal_core::retry_after`
-  reads a `Retry-After` in seconds or as an HTTP date). The core keeps that
-  wait for the account; no sentence says it. Log one line at `info` per busy
+  reads a `Retry-After` in seconds or as an HTTP date). The wait travels with
+  the refusal; no sentence says it. A gate per account that holds further
+  writes until then follows (stage 1b-1b of the pending-changes arc). Log one line at `info` per busy
   answer as well, with the `Retry-After` (or the provider's own back-off).
   A step run that gives up names what is left of the wait in its detail
   (`cal_core::step_detail_waiting`).

@@ -408,7 +408,7 @@ async fn parse_token_response(
             )),
             403 => VcError::Forbidden(format!("Webex refused the token request: {detail}")),
             // A busy token endpoint: the token and the wait it names, which
-            // the core keeps and no surface says (270, 278, §9.4.5a).
+            // travels with the refusal and no surface says (270, 278, §9.4.5a).
             429 => {
                 tracing::info!(
                     retry_after = retry_after.as_deref(),
@@ -931,6 +931,33 @@ mod tests {
         let text = err.to_string();
         assert!(text.contains("public client"), "got {text}");
         assert!(text.contains("missing secret"), "got {text}");
+    }
+
+    /// A busy token endpoint is a busy provider (decision 270), with the wait
+    /// its `Retry-After` names behind the word (§9.4.5a), as for any call.
+    #[tokio::test]
+    async fn a_busy_token_endpoint_names_its_wait() {
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("POST", "/access_token")
+            .with_status(429)
+            .with_header("retry-after", "45")
+            .with_body(r#"{"message":"too many"}"#)
+            .create_async()
+            .await;
+        let err = refresh(
+            &reqwest::Client::new(),
+            &format!("{}/access_token", server.url()),
+            "client",
+            None,
+            "RT",
+        )
+        .await
+        .expect_err("must fail");
+        assert!(
+            matches!(&err, VcError::Forbidden(m) if m == "provider-busy: http-429 wait=45"),
+            "got {err}"
+        );
     }
 
     #[test]
