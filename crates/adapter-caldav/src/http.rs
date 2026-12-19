@@ -141,7 +141,9 @@ impl SendRetrying for RequestBuilder {
 
 /// One line in the normal log for an answer that asks to slow down — 429, or
 /// 503 with `Retry-After` — with the wait the server names: the sentences
-/// never say how long (decision 278), the log does.
+/// never say how long (decision 278), the log does. A replay's answer is
+/// logged too; whether its wait goes with the error is for the caller
+/// ([`busy_answer`]).
 fn log_busy_answer(response: &Response) {
     let status = response.status();
     let retry_after = response
@@ -159,20 +161,68 @@ fn log_busy_answer(response: &Response) {
     }
 }
 
+/// The wait an answer's `Retry-After` names, in seconds or as an HTTP date
+/// measured against the device clock (`cal_core::retry_after`): `None` where
+/// it names none Aperio can keep — zero, a time past, a value that reads as
+/// neither.
+fn named_wait(response: &Response) -> Option<std::time::Duration> {
+    response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| cal_core::retry_after(v, chrono::Utc::now()))
+}
+
+/// A 429, which did nothing (decision 270): a busy server, with the wait its
+/// `Retry-After` names. Only for an answer that is the request's own — a
+/// read's, or a write's once settled: a replayed write's failed answer may
+/// be about a first attempt that landed and reads as unsure
+/// ([`WriteAnswer::settled`]) before it gets here.
+pub(crate) fn busy_answer(response: &Response) -> Option<CaldavError> {
+    (response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS).then(|| CaldavError::Busy {
+        detail: cal_core::BusyDetail::TooManyRequests,
+        retry_after: named_wait(response),
+    })
+}
+
 /// The error for a read's failed answer — a GET, a PROPFIND, a REPORT, or a
-/// free/busy POST, all of which write nothing: a 503 with `Retry-After` is a
-/// busy server (decision 270; a write answered so may have been carried out,
-/// so writes never come here), anything else its status. A 429 stays its
-/// status and reads as busy in `crate::busy_detail`.
+/// free/busy POST, all of which write nothing: a 429, or a 503 with
+/// `Retry-After` (any value), is a busy server with the wait it names
+/// (decision 270; a write answered 503 may have been carried out, so writes
+/// never come here), anything else its status.
 pub(crate) async fn read_failure(response: Response) -> CaldavError {
+    if let Some(busy) = busy_answer(&response) {
+        return busy;
+    }
     let status = response.status();
     if status == reqwest::StatusCode::SERVICE_UNAVAILABLE
         && response
             .headers()
             .contains_key(reqwest::header::RETRY_AFTER)
     {
-        return CaldavError::Busy(cal_core::BusyDetail::Unavailable);
+        return CaldavError::Busy {
+            detail: cal_core::BusyDetail::Unavailable,
+            retry_after: named_wait(&response),
+        };
     }
+    status_failure(response).await
+}
+
+/// The error for a write's failed answer once settled: a 429 is a busy
+/// server with the wait it names ([`busy_answer`]); anything else is its
+/// status. A 503 stays its status, with or without `Retry-After`: a write
+/// answered so may have been carried out (P23).
+pub(crate) async fn write_failure(response: Response) -> CaldavError {
+    if let Some(busy) = busy_answer(&response) {
+        return busy;
+    }
+    status_failure(response).await
+}
+
+/// A failed answer as its status, with the start of the server's text or,
+/// where it sent none, the status's reason.
+async fn status_failure(response: Response) -> CaldavError {
+    let status = response.status();
     let text = response.text().await.unwrap_or_default();
     CaldavError::Http {
         status: status.as_u16(),

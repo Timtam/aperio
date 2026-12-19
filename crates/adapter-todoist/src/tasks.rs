@@ -2411,19 +2411,101 @@ mod tests {
 
     const FIELDS_LANDED: &str = r#"{"id":"T1","project_id":"P1","content":"Buy bread","is_completed":false,"priority":1,"section_id":"S1"}"#;
 
-    /// An update a busy Todoist turned away did nothing: a busy provider.
+    /// An update a busy Todoist turned away did nothing: a busy provider,
+    /// with the longer of the waits it names, in its `Retry-After` and in
+    /// its body; with none named, busy all the same.
     #[tokio::test]
     async fn a_429_to_the_fields_is_a_busy_provider() {
+        let body = |secs: &str| {
+            format!(
+                r#"{{"error":"Too many requests","error_tag":"LIMITS_REACHED","error_extra":{{"retry_after":{secs}}}}}"#
+            )
+        };
+        for (header, body, said) in [
+            (Some("30"), String::new(), "provider-busy: http-429 wait=30"),
+            (None, body("35"), "provider-busy: http-429 wait=35"),
+            (Some("10"), body("35"), "provider-busy: http-429 wait=35"),
+            (Some("40"), body("5"), "provider-busy: http-429 wait=40"),
+            (None, body("1.5"), "provider-busy: http-429 wait=2"),
+            (None, body("0"), "provider-busy: http-429"),
+            (None, body("-3"), "provider-busy: http-429"),
+            (None, body("1e300"), "provider-busy: http-429"),
+            (None, body(r#""soon""#), "provider-busy: http-429"),
+            (
+                Some("soon"),
+                "Too many requests".to_string(),
+                "provider-busy: http-429",
+            ),
+            (None, String::new(), "provider-busy: http-429"),
+        ] {
+            let mut server = Server::new_async().await;
+            let mut fields = server
+                .mock("POST", "/tasks/T1")
+                .with_status(429)
+                .with_body(&body);
+            if let Some(header) = header {
+                fields = fields.with_header("retry-after", header);
+            }
+            fields.create_async().await;
+            let err = update_task(&fixture_client(&server.url()), &open_task())
+                .await
+                .unwrap_err();
+            let core = crate::to_core_error_for_tests(err);
+            assert_eq!(core.message(), said, "{header:?} {body}");
+        }
+    }
+
+    /// A `retry_after` on any answer but a 429 is no wait to keep: a sign-in
+    /// failure is not to be retried with the same token, and a server error
+    /// is no throttle.
+    #[tokio::test]
+    async fn only_a_429_names_a_wait() {
+        for status in [401u16, 403, 500, 503] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/tasks/T1")
+                .with_status(usize::from(status))
+                .with_header("retry-after", "30")
+                .with_body(r#"{"error":"no","error_extra":{"retry_after":30}}"#)
+                .create_async()
+                .await;
+            let err = update_task(&fixture_client(&server.url()), &open_task())
+                .await
+                .unwrap_err();
+            let core = crate::to_core_error_for_tests(err);
+            assert!(!core.is_provider_busy(), "{status}: {core:?}");
+            assert_eq!(core.provider_wait(), None, "{status}");
+        }
+    }
+
+    /// A delete and a close have answer paths of their own: answered 429,
+    /// each is busy with its wait.
+    #[tokio::test]
+    async fn a_busy_delete_and_a_busy_close_name_their_wait() {
         let mut server = Server::new_async().await;
         server
-            .mock("POST", "/tasks/T1")
+            .mock("DELETE", "/tasks/T1")
             .with_status(429)
+            .with_header("retry-after", "20")
             .create_async()
             .await;
-        let err = update_task(&fixture_client(&server.url()), &open_task())
-            .await
-            .unwrap_err();
-        assert!(crate::to_core_error_for_tests(err).is_provider_busy());
+        server
+            .mock("POST", "/tasks/T1/close")
+            .with_status(429)
+            .with_header("retry-after", "25")
+            .create_async()
+            .await;
+        let client = fixture_client(&server.url());
+        let deleted = client.delete("/tasks/T1").await.unwrap_err();
+        assert_eq!(
+            crate::to_core_error_for_tests(deleted).message(),
+            "provider-busy: http-429 wait=20"
+        );
+        let closed = client.post_empty("/tasks/T1/close").await.unwrap_err();
+        assert_eq!(
+            crate::to_core_error_for_tests(closed).message(),
+            "provider-busy: http-429 wait=25"
+        );
     }
 
     /// The fields landed; the close met a busy server: partly saved.
@@ -2439,12 +2521,16 @@ mod tests {
         server
             .mock("POST", "/tasks/T1/close")
             .with_status(429)
+            .with_header("retry-after", "30")
             .create_async()
             .await;
         let err = update_task(&fixture_client(&server.url()), &open_task())
             .await
             .unwrap_err();
-        assert!(crate::to_core_error_for_tests(err).is_partly_saved());
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_partly_saved());
+        // The step is the last word: no wait behind it (§9.4.5a).
+        assert_eq!(core.provider_wait(), None);
     }
 
     /// The fields landed; the section move met a busy Sync API: partly saved.
@@ -2460,6 +2546,7 @@ mod tests {
         server
             .mock("POST", "/sync")
             .with_status(429)
+            .with_body(r#"{"error":"Too many requests","error_tag":"LIMITS_REACHED","http_code":429,"error_extra":{"retry_after":35,"event_id":"x"}}"#)
             .create_async()
             .await;
         let mut task = open_task();
@@ -2467,7 +2554,9 @@ mod tests {
         let err = update_task(&fixture_client(&server.url()), &task)
             .await
             .unwrap_err();
-        assert!(crate::to_core_error_for_tests(err).is_partly_saved());
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_partly_saved());
+        assert_eq!(core.provider_wait(), None);
     }
 
     /// A Sync command the plan refuses is no throttle: never busy.
@@ -2478,7 +2567,7 @@ mod tests {
             .mock("POST", "/sync")
             .with_status(200)
             .with_body(
-                r#"{"sync_status":{"x":{"error_tag":"MAX_ITEMS_LIMIT_REACHED","error_code":46}}}"#,
+                r#"{"sync_status":{"x":{"error_tag":"MAX_ITEMS_LIMIT_REACHED","error_code":46,"error_extra":{"retry_after":60}}}}"#,
             )
             .create_async()
             .await;
@@ -2489,7 +2578,10 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(!crate::to_core_error_for_tests(err).is_provider_busy());
+        let core = crate::to_core_error_for_tests(err);
+        assert!(!core.is_provider_busy());
+        // A wait inside a failed command is none to keep.
+        assert_eq!(core.provider_wait(), None);
     }
 
     /// A task created as completed stands once the create landed: a busy
@@ -2534,6 +2626,7 @@ mod tests {
         server
             .mock("POST", "/tasks/T9/close")
             .with_status(429)
+            .with_header("retry-after", "30")
             .create_async()
             .await;
         let mut new = sample_new_task();
@@ -2555,6 +2648,9 @@ mod tests {
             ),
             "{cause:?}"
         );
+        // The copy stands, so nothing waits for its close: the wait is not
+        // kept (§9.4.5a).
+        assert_eq!(cause.message, "provider-busy: http-429");
     }
 
     /// A busy server is no answer about a project's members.
@@ -2564,12 +2660,18 @@ mod tests {
         server
             .mock("POST", "/sync")
             .with_status(429)
+            .with_body(r#"{"error":"Too many requests","error_tag":"LIMITS_REACHED","http_code":429,"error_extra":{"retry_after":35,"event_id":"x"}}"#)
             .create_async()
             .await;
         let err = list_task_list_shares(&fixture_client(&server.url()), "P1")
             .await
             .unwrap_err();
-        assert!(crate::to_core_error_for_tests(err).is_provider_busy());
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_provider_busy());
+        assert_eq!(
+            core.provider_wait(),
+            Some(std::time::Duration::from_secs(35))
+        );
     }
 
     /// A check-off whose section move met a busy Sync API never sent its

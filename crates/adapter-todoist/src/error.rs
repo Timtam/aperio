@@ -3,13 +3,15 @@
 //! Same shape the Vikunja adapter uses — a crate-local enum mapped
 //! at the trait boundary. Todoist's REST surface has no special
 //! transport quirks (no SOAP fault, no OAuth-CSRF), so the variant
-//! list stays tight: network, HTTP, protocol, config.
+//! list stays tight: network, HTTP, busy (a 429), protocol, config,
+//! and partly saved.
 //!
 //! Todoist's error envelope is `{ "error_tag": "...", "error":
-//! "...", "http_code": <int>, "error_code": <int> }`. We surface
-//! `error_tag` / `error` verbatim in `Http.message` — the command
-//! mapper inspects the status (401 / 404 / …) and routes the error,
-//! it doesn't try to parse the body.
+//! "...", "http_code": <int>, "error_code": <int>, "error_extra": {...} }`.
+//! We surface `error_tag` / `error` verbatim in `Http.message` — the
+//! command mapper inspects the status (401 / 404 / …) and routes the
+//! error. The one part read apart is a 429's wait, `error_extra.
+//! retry_after`, kept in [`TodoistError::Busy`].
 
 use thiserror::Error;
 
@@ -20,6 +22,14 @@ pub enum TodoistError {
 
     #[error("Todoist returned HTTP {status}: {message}")]
     Http { status: u16, message: String },
+
+    /// Todoist turned the request away for throttling: a 429, which did
+    /// nothing (decision 270). `retry_after` is the wait it named (§9.4.5a,
+    /// `crate::api::failure`), `None` where it named none Aperio can keep.
+    #[error("todoist is busy (http-429)")]
+    Busy {
+        retry_after: Option<std::time::Duration>,
+    },
 
     #[error("malformed response: {0}")]
     Protocol(String),

@@ -220,15 +220,7 @@ pub async fn proppatch_displayname(
         .await?;
     let status = response.status();
     if status != StatusCode::from_u16(207).unwrap() && !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(CaldavError::Http {
-            status: status.as_u16(),
-            message: if body.is_empty() {
-                status.canonical_reason().unwrap_or("").to_string()
-            } else {
-                body.chars().take(200).collect()
-            },
-        });
+        return Err(crate::http::write_failure(response).await);
     }
     // 207 Multi-Status may still encode a per-property failure
     // inside `<propstat>`: e.g. iCloud accepts the request envelope
@@ -237,6 +229,14 @@ pub async fn proppatch_displayname(
     if status == StatusCode::from_u16(207).unwrap() {
         let body = response.text().await.unwrap_or_default();
         if let Some(inner) = crate::xml::first_failed_status_code(&body) {
+            // A property turned away for throttling did nothing either; a
+            // `Retry-After` on the 207 around it would name no wait of its.
+            if inner == StatusCode::TOO_MANY_REQUESTS.as_u16() {
+                return Err(CaldavError::Busy {
+                    detail: cal_core::BusyDetail::TooManyRequests,
+                    retry_after: None,
+                });
+            }
             return Err(CaldavError::Http {
                 status: inner,
                 message: body.chars().take(200).collect(),
@@ -462,5 +462,57 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, CaldavError::Http { status: 403, .. }));
+    }
+
+    /// A rename answered 429 did nothing: busy, with the wait the server
+    /// names. A property inside a 207 turned away with 429 is busy too, with
+    /// no wait: none is named for it.
+    #[tokio::test]
+    async fn a_busy_rename_names_its_wait_and_a_busy_property_none() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("PROPPATCH", "/calendars/alice/work/")
+            .with_status(429)
+            .with_header("retry-after", "30")
+            .create_async()
+            .await;
+        let url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let err = proppatch_displayname(&client(), &url, "Whatever", &creds(&server.url()))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.busy(),
+            Some((
+                cal_core::BusyDetail::TooManyRequests,
+                Some(std::time::Duration::from_secs(30))
+            ))
+        );
+
+        let busy_property = r#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/calendars/alice/work/</d:href>
+    <d:propstat>
+      <d:prop><d:displayname/></d:prop>
+      <d:status>HTTP/1.1 429 Too Many Requests</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>"#;
+        let mut server = Server::new_async().await;
+        server
+            .mock("PROPPATCH", "/calendars/alice/work/")
+            .with_status(207)
+            .with_header("retry-after", "30")
+            .with_body(busy_property)
+            .create_async()
+            .await;
+        let url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let err = proppatch_displayname(&client(), &url, "Whatever", &creds(&server.url()))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.busy(),
+            Some((cal_core::BusyDetail::TooManyRequests, None))
+        );
     }
 }

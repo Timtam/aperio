@@ -15,6 +15,10 @@ A long-lived personal **API token** (Settings → Integrations → Developer),
 sent as a `Bearer` token. The base URL is fixed (REST v2:
 `https://api.todoist.com/rest/v2`).
 
+**Both APIs are shut down upstream.** REST v2 and Sync v9 answer `410 Gone`
+(checked 2026-12-19); Todoist serves only `/api/v1`. Until the adapter moves
+to API v1 (TODO), no Todoist account works.
+
 ## Data model mapping
 
 - **Projects → task lists** (nest via `parent_id`); **sections** are a
@@ -52,17 +56,27 @@ sent as a `Bearer` token. The base URL is fixed (REST v2:
 
 ## A busy server
 
-HTTP 429 is a busy provider (`busy_detail`, decision 270): the request did
-nothing. A failed Sync command (`sync_status`, a plan limit such as
-`MAX_ITEMS_LIMIT_REACHED` among them) is no throttle and never reads so;
+HTTP 429 is a busy provider (`TodoistError::Busy`, decision 270): the request
+did nothing. It carries the wait Todoist names (`api::failure`), as
+`wait=<seconds, rounded up>` behind the busy word: the longer of its
+`Retry-After` (in seconds or as an HTTP date) and the error body's
+`error_extra.retry_after` (seconds, a fraction allowed). Todoist often names
+none, and then Aperio's own pause applies. A `retry_after` on any other answer
+(a sign-in failure, which is not to be retried with the same token, or a
+server error) is no wait. A failed Sync command (`sync_status`, a plan limit
+such as `MAX_ITEMS_LIMIT_REACHED` among them) is no throttle and never reads
+so, whatever wait it names;
 whether Todoist throttles inside `sync_status` is not measured. An update
 writes the fields, then moves the task to its section through the Sync API
 where the section changed, then closes or reopens it where the update's
 answer says the server holds another completion state than the one asked for
 (before PR 7 it was sent on every save, so a throttled one made a plain title
 edit "only partly saved"). Once the fields landed, a failed move or status
-call leaves the save in part (`TodoistError::PartlySaved`, 277); so does a
-failed close after a task created as completed. A move that fails while a
+call leaves the save in part (`TodoistError::PartlySaved`, 277), with no
+wait (the step is the last word); so does a failed close after a task created
+as completed. A move's copy whose close was turned away names its status as
+left out, a busy one without its wait: the copy stands, so nothing waits for
+it (`cal_core::LeftOut::new`). A move that fails while a
 status change is still due names `cal_core::STATUS_STEP`, because the status
 was not sent either: the hosts then do not count a check-off as done. A busy server is no answer about a project's members:
 the share list fails instead of coming back empty.

@@ -324,10 +324,15 @@ Siehe DESIGN §4.2.
         des Anbieters reist bis in den Kern und wird beim Lesen und in den
         Schrittläufen beachtet. 1a (nacheinander schreiben) und 1b-1a (die
         Wartezeit als `wait=` in der Marke, Google, Graph, Exchange, Webex)
-        sind gebaut; offen sind 1b-1b (Plugin-Grenze und Sperre je Konto im
-        Host, vorher Fragen an Toni) und 1b-2 (CalDAV, Vikunja, Todoist).
+        und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
+        offen ist 1b-1b (Plugin-Grenze und Sperre je Konto im Host; Fragen
+        G1-G8 beantwortet 2026-12-19, kommt nach Stufe 2) und die iCal-Abos
+        (G6: 429 und 503 mit Wartezeit gelten als ausgelastet).
       - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
-        Schreibweg je Art in `host-core`, zuerst `update_task`.
+        Schreibweg je Art in `host-core`, zuerst `update_task`. Drei PRs
+        (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`,
+        2-2 `WriteError` im Kern und über die Plugin-Grenze, 2-3 die
+        Oberflächen lesen ihn.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -1055,9 +1060,10 @@ Vorschläge sind nicht aufgenommen.
       2026-12-19): Google, Microsoft Graph, Exchange und Webex hängen die
       genannte Zeit als `wait=<Sekunden>` an die Marke, und die
       Schrittläufe beim Anlegen einer Serie beachten sie (DESIGN.md,
-      „Ein ausgelasteter Anbieter“). Offen: das Konto bis dahin anhalten,
-      auch über die Plugin-Grenze (1b-1b), und CalDAV, Vikunja, Todoist
-      (1b-2).
+      „Ein ausgelasteter Anbieter“). Teil 2 gebaut (Stufe 1b-2,
+      2026-12-19): CalDAV, Vikunja und Todoist hängen sie ebenso an. Offen:
+      das Konto bis dahin anhalten, auch über die Plugin-Grenze (1b-1b,
+      nach Stufe 2), und die iCal-Abos (G6).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
       sind die Zweige, die nach dem Code fragen, auf dem iPhone tot:
@@ -1520,6 +1526,23 @@ Ohne Rückfrage festgelegt: Die ungenutzten Getter und Builder-Setter des
 rrule-Forks bleiben (nah am Original, leichter abzugleichen). Die
 `@available(iOS 16.0, *)` der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel
 zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
+
+### B17 · Todoist: auf API v1 umziehen `[ ]`
+
+- [ ] **Kein Todoist-Konto funktioniert mehr.** Todoist hat REST v2 und
+      Sync v9 abgeschaltet; beide antworten `410 Gone` (geprüft
+      2026-12-19 bei der Kartierung von Stufe 1b-2, ohne Anmeldung), nur
+      `/api/v1` antwortet noch. Der Adapter spricht fest REST v2 und
+      Sync v9 (`crates/adapter-todoist/src/api.rs`, `PRODUCTION_BASE_URL`,
+      `PRODUCTION_SYNC_URL`). Jeder Aufruf scheitert also als Protokollfehler
+      („Todoist HTTP 410“), bis auf das Lesen der Freigaben einer Liste:
+      `list_task_list_shares` verwirft jeden Fehler außer „ausgelastet“ und
+      meldet niemanden (beim Umzug prüfen, ob das so bleiben soll). Umzug auf API v1: neue Basis-Adressen, Seiten
+      über `next_cursor` (`{results, next_cursor}`), Kennungen aus Buchstaben
+      und Ziffern (alte Zahlen-Kennungen über `id_mappings`), Fehler überall
+      als JSON. Gecachte Aufgaben tragen die alten Kennungen; ob sie beim
+      ersten Lesen neu angelegt oder umgeschrieben werden, ist beim Bau zu
+      klären. Messbar erst mit einem Todoist-Testkonto.
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 

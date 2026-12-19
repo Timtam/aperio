@@ -184,15 +184,7 @@ pub async fn create_task_list(
     };
     let status = response.status();
     if !status.is_success() && !made_before {
-        let text = response.text().await.unwrap_or_default();
-        return Err(CaldavError::Http {
-            status: status.as_u16(),
-            message: if text.is_empty() {
-                status.canonical_reason().unwrap_or("").to_string()
-            } else {
-                text.chars().take(200).collect()
-            },
-        });
+        return Err(crate::http::write_failure(response).await);
     }
 
     Ok(TaskList {
@@ -227,15 +219,7 @@ pub async fn delete_task_list(
     let response = answer.settled(list_url.as_str()).await?;
     let status = response.status();
     if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
-        return Err(CaldavError::Http {
-            status: status.as_u16(),
-            message: if text.is_empty() {
-                status.canonical_reason().unwrap_or("").to_string()
-            } else {
-                text.chars().take(200).collect()
-            },
-        });
+        return Err(crate::http::write_failure(response).await);
     }
     Ok(())
 }
@@ -508,15 +492,7 @@ pub async fn delete_task(
     let response = answer.settled(&what).await?;
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(CaldavError::Http {
-            status: status.as_u16(),
-            message: if body.is_empty() {
-                status.canonical_reason().unwrap_or("").to_string()
-            } else {
-                body.chars().take(200).collect()
-            },
-        });
+        return Err(crate::http::write_failure(response).await);
     }
     Ok(crate::events::DeleteOutcome::Deleted)
 }
@@ -1277,6 +1253,9 @@ fn resource_url_for_task(list_url: &Url, task_id: &str) -> CaldavResult<Url> {
 
 fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
     let status = response.status();
+    if let Some(busy) = crate::http::busy_answer(response) {
+        return Err(busy);
+    }
     if !status.is_success() {
         return Err(CaldavError::Http {
             status: status.as_u16(),
@@ -2320,7 +2299,7 @@ END:VCALENDAR</c:calendar-data>
     #[tokio::test]
     async fn a_429_to_a_replayed_task_put_is_unsure() {
         let base = crate::http::first_attempt_lost_then(
-            b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n",
+            b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 30\r\ncontent-length: 0\r\n\r\n",
         )
         .await;
         let task: Task = serde_json::from_value(serde_json::json!({
@@ -2339,6 +2318,8 @@ END:VCALENDAR</c:calendar-data>
             .await
             .unwrap_err();
         assert!(matches!(err, CaldavError::Network(_)), "{err:?}");
+        // The wait it names may be about the first attempt too: none goes.
+        assert_eq!(crate::to_core_error(err).provider_wait(), None);
     }
 
     /// A replayed create answered 412 under `If-None-Match: *`: the first
@@ -2372,7 +2353,7 @@ END:VCALENDAR</c:calendar-data>
         assert_eq!(made.name, "Errands");
 
         let base = crate::http::first_attempt_lost_then(
-            b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n",
+            b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 30\r\ncontent-length: 0\r\n\r\n",
         )
         .await;
         let home = Url::parse(&format!("{base}/calendars/alice/")).unwrap();
@@ -2380,21 +2361,64 @@ END:VCALENDAR</c:calendar-data>
             .await
             .unwrap_err();
         assert!(matches!(err, CaldavError::Network(_)), "{err:?}");
+        assert_eq!(crate::to_core_error(err).provider_wait(), None);
     }
 
-    /// A first attempt answered 429 did nothing: a busy provider.
+    /// A first attempt answered 429 did nothing: a busy provider, with the
+    /// wait it names.
     #[tokio::test]
     async fn a_429_to_a_create_is_a_busy_provider() {
         let mut server = Server::new_async().await;
         server
             .mock("PUT", mockito::Matcher::Any)
             .with_status(429)
+            .with_header("retry-after", "30")
             .create_async()
             .await;
         let url = Url::parse(&format!("{}/calendars/alice/tasks/", server.url())).unwrap();
         let err = create_task(&client(), &url, sample_new_task(), &creds(&server.url()))
             .await
             .unwrap_err();
-        assert!(crate::busy_detail(&err).is_some(), "{err:?}");
+        assert_eq!(
+            err.busy(),
+            Some((
+                cal_core::BusyDetail::TooManyRequests,
+                Some(std::time::Duration::from_secs(30))
+            )),
+            "{err:?}"
+        );
+    }
+
+    /// A delete, of a task or of its list, answered 429 did nothing either:
+    /// busy, with the wait it names. Answered 503, it may have been carried
+    /// out (P23): its status, no wait.
+    #[tokio::test]
+    async fn a_busy_delete_names_its_wait_and_a_503_none() {
+        for (status, said) in [(429, Some("provider-busy: http-429 wait=30")), (503, None)] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("DELETE", mockito::Matcher::Any)
+                .with_status(status)
+                .with_header("retry-after", "30")
+                .create_async()
+                .await;
+            let list = Url::parse(&format!("{}/calendars/alice/tasks/", server.url())).unwrap();
+            let task = delete_task(&client(), &list, "t1@aperio", None, &creds(&server.url()))
+                .await
+                .unwrap_err();
+            let whole = delete_task_list(&client(), &list, &creds(&server.url()))
+                .await
+                .unwrap_err();
+            for err in [task, whole] {
+                let core = crate::to_core_error(err);
+                match said {
+                    Some(said) => assert_eq!(core.message(), said),
+                    None => {
+                        assert!(!core.is_provider_busy(), "{core:?}");
+                        assert_eq!(core.provider_wait(), None);
+                    }
+                }
+            }
+        }
     }
 }

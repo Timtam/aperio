@@ -48,11 +48,31 @@ pub enum CaldavError {
     #[error("refused: {0}")]
     Forbidden(String),
 
-    /// A read the server turned away for throttling with a wait to keep: 503
-    /// with `Retry-After` (decision 270). A 429 stays [`CaldavError::Http`];
-    /// both read as a busy provider (`crate::busy_detail`).
-    #[error("the server is busy ({})", .0.word())]
-    Busy(cal_core::BusyDetail),
+    /// A request the server turned away for throttling (decision 270): a 429,
+    /// which did nothing, and a read's 503 with `Retry-After`. Never a
+    /// replayed write's answer, which may be about a first attempt that landed
+    /// (`http::WriteAnswer::settled`), nor a write's 503 (P23).
+    #[error("the server is busy ({})", .detail.word())]
+    Busy {
+        detail: cal_core::BusyDetail,
+        /// The wait its `Retry-After` named (§9.4.5a): `None` where it named
+        /// none Aperio can keep.
+        retry_after: Option<std::time::Duration>,
+    },
+}
+
+impl CaldavError {
+    /// How the server turned the request away for throttling, and the wait
+    /// it named: `None` for every other error.
+    pub(crate) fn busy(&self) -> Option<(cal_core::BusyDetail, Option<std::time::Duration>)> {
+        match self {
+            CaldavError::Busy {
+                detail,
+                retry_after,
+            } => Some((*detail, *retry_after)),
+            _ => None,
+        }
+    }
 }
 
 impl From<ical_mapping::IcalError> for CaldavError {

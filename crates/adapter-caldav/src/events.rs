@@ -2354,6 +2354,10 @@ async fn check_write(response: reqwest::Response) -> CaldavResult<Option<String>
     if status.is_success() {
         return Ok(extract_etag(&response));
     }
+    // A 429 did nothing: a busy server, with the wait it names.
+    if let Some(busy) = crate::http::busy_answer(&response) {
+        return Err(busy);
+    }
     let body = response.text().await.unwrap_or_default();
     if status == StatusCode::FORBIDDEN {
         let body: String = body.chars().take(4096).collect();
@@ -2924,7 +2928,7 @@ END:VCALENDAR</c:calendar-data>
     #[tokio::test]
     async fn a_busy_replay_of_a_new_event_is_unsure() {
         let base = crate::http::first_attempt_lost_then(
-            b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n",
+            b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 30\r\ncontent-length: 0\r\n\r\n",
         )
         .await;
         let cal_url = Url::parse(&format!("{base}/calendars/alice/work/")).unwrap();
@@ -2938,6 +2942,8 @@ END:VCALENDAR</c:calendar-data>
         .await
         .expect_err("the replay was refused");
         assert!(matches!(err, CaldavError::Network(_)), "{err:?}");
+        // The wait it names may be about the first attempt too: none goes.
+        assert_eq!(crate::to_core_error(err).provider_wait(), None);
     }
 
     /// A kept UID that is no plain name goes into a fresh `{uuid}.ics`, which
@@ -3028,7 +3034,7 @@ END:VCALENDAR</c:calendar-data>
     #[tokio::test]
     async fn any_refusal_of_a_replayed_put_is_unsure() {
         let base = crate::http::first_attempt_lost_then(
-            b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n",
+            b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 30\r\ncontent-length: 0\r\n\r\n",
         )
         .await;
         let resource = Url::parse(&format!("{base}/calendars/alice/work/abc.ics")).unwrap();
@@ -3042,9 +3048,55 @@ END:VCALENDAR</c:calendar-data>
         .await
         .expect_err("the replay was refused");
         match err {
-            // The replay's answer is kept, for whoever reads the error.
-            CaldavError::Network(msg) => assert!(msg.contains("HTTP 429"), "{msg}"),
+            // The replay's answer is kept, for whoever reads the error; the
+            // wait it names may be about the first attempt, so none goes.
+            CaldavError::Network(msg) => {
+                assert!(msg.contains("HTTP 429"), "{msg}");
+                assert_eq!(cal_core::provider_wait_in(&msg), None);
+            }
             other => panic!("expected unsure, got {other:?}"),
+        }
+    }
+
+    /// A first PUT answered 429 did nothing: busy, with the wait the server
+    /// names, also as a date. Answered 503, the PUT may have been carried
+    /// out (P23): its status, never busy, no wait, whatever `Retry-After`
+    /// says.
+    #[tokio::test]
+    async fn a_first_put_answered_busy_names_its_wait_and_a_503_none() {
+        let until = (Utc::now() + chrono::Duration::minutes(10)).to_rfc2822();
+        for (status, header) in [(429, "30"), (429, until.as_str()), (503, "30")] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("PUT", "/calendars/alice/work/abc.ics")
+                .with_status(status)
+                .with_header("retry-after", header)
+                .create_async()
+                .await;
+            let resource =
+                Url::parse(&format!("{}/calendars/alice/work/abc.ics", server.url())).unwrap();
+            let err = put_resource(
+                &client(),
+                &resource,
+                standup_body("Cut short"),
+                None,
+                &creds(&server.url()),
+            )
+            .await
+            .expect_err("refused");
+            let core = crate::to_core_error(err);
+            if status == 503 {
+                assert!(!core.is_provider_busy(), "{core:?}");
+                assert_eq!(core.provider_wait(), None);
+                continue;
+            }
+            assert!(core.is_provider_busy(), "{core:?}");
+            let wait = core.provider_wait().expect("a wait").as_secs();
+            if header == "30" {
+                assert_eq!(wait, 30);
+            } else {
+                assert!((599..=600).contains(&wait), "{wait}");
+            }
         }
     }
 
@@ -6417,26 +6469,30 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
     #[test]
     fn a_busy_answer_ends_the_walk() {
         let busy = || {
-            Err(CaldavError::Http {
-                status: 429,
-                message: "slow down".into(),
+            Err(CaldavError::Busy {
+                detail: cal_core::BusyDetail::TooManyRequests,
+                retry_after: Some(std::time::Duration::from_secs(60)),
             })
         };
         let mut walk = DeleteWalk::default();
         assert!(!walk.step(Ok(DeleteOutcome::NotFound)));
         assert!(walk.step(busy()), "the walk stops");
-        assert!(matches!(
-            walk.finish("gone".into()),
-            Err(CaldavError::Http { status: 429, .. })
-        ));
+        let ended = walk.finish("gone".into()).expect_err("busy");
+        assert_eq!(
+            ended.busy(),
+            Some((
+                cal_core::BusyDetail::TooManyRequests,
+                Some(std::time::Duration::from_secs(60))
+            )),
+            "the walk keeps the wait of the answer that ended it"
+        );
 
         let mut walk = DeleteWalk::default();
         assert!(!walk.step(Ok(DeleteOutcome::GoneOnReplay)));
         assert!(walk.step(busy()));
-        assert!(matches!(
-            walk.finish("gone".into()),
-            Err(CaldavError::Network(_))
-        ));
+        let unsure = walk.finish("gone".into()).expect_err("unsure");
+        assert!(matches!(unsure, CaldavError::Network(_)));
+        assert_eq!(crate::to_core_error(unsure).provider_wait(), None);
 
         let mut walk = DeleteWalk::default();
         assert!(walk.step(Ok(DeleteOutcome::Deleted)));
@@ -6453,9 +6509,9 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
             status: 403,
             message: "read-only".into(),
         };
-        let busy = || CaldavError::Http {
-            status: 429,
-            message: "slow down".into(),
+        let busy = || CaldavError::Busy {
+            detail: cal_core::BusyDetail::TooManyRequests,
+            retry_after: Some(std::time::Duration::from_secs(60)),
         };
         let mut failures = WalkFailures::default();
         failures.keep(CaldavError::Network("timed out".into()));
@@ -6464,10 +6520,13 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
 
         let mut failures = WalkFailures::default();
         failures.keep(refused());
-        assert!(matches!(
-            failures.stopped(busy()),
-            CaldavError::Http { status: 429, .. }
-        ));
+        assert_eq!(
+            failures.stopped(busy()).busy(),
+            Some((
+                cal_core::BusyDetail::TooManyRequests,
+                Some(std::time::Duration::from_secs(60))
+            ))
+        );
 
         let mut failures = WalkFailures::default();
         failures.keep(CaldavError::Network("timed out".into()));
@@ -6483,9 +6542,9 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
     #[test]
     fn an_earlier_unsure_delete_outlasts_what_comes_after() {
         let busy = || {
-            Err(CaldavError::Http {
-                status: 429,
-                message: "slow down".into(),
+            Err(CaldavError::Busy {
+                detail: cal_core::BusyDetail::TooManyRequests,
+                retry_after: Some(std::time::Duration::from_secs(60)),
             })
         };
         let refused = || {
@@ -6518,7 +6577,10 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
         assert!(walk.step(busy()));
         assert!(matches!(
             walk.finish("gone".into()),
-            Err(CaldavError::Http { status: 429, .. })
+            Err(CaldavError::Busy {
+                retry_after: Some(_),
+                ..
+            })
         ));
     }
 

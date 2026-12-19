@@ -58,24 +58,32 @@ Apple's well-known endpoints.
   the fresh `{uuid}.ics` of a kept UID that is no plain name); the 412 of a
   resource a kept UID names is `uid-taken`, replay or not (see below). A first attempt answered 429 did
   nothing: a busy
-  provider (`busy_detail`, decision 270), and an update says so before any
-  refusal. A walk over every calendar or address book (delete, EXDATE) stops
-  at the first busy answer; a delete walk that met a replayed 404 before it is
+  provider (`http::busy_answer`, decision 270), and an update says so before
+  any refusal. Its `Retry-After`, in seconds or as an HTTP date
+  (`cal_core::retry_after`, against the device clock), goes behind the busy
+  word as `wait=<seconds, rounded up>`; a replay's answer and a write's 503
+  carry none (`http::write_failure`). A walk over every calendar or address
+  book (delete, EXDATE) stops at the first busy answer and keeps its wait;
+  one server answers them all, so no later answer is waited for. A delete
+  walk that met a replayed 404 before it is
   unsure, never done, and so is one where another calendar refused the
-  delete: the event may be gone already. A failure on an earlier calendar that may have landed
+  delete: the event may be gone already, and no wait goes with it. A failure on an earlier calendar that may have landed
   (a lost answer, a server error) stays what it was, whatever a later
   calendar answers (`WalkFailures`). A contact's PUT replaces the whole vCard, so a busy read
   of its photo sends nothing rather than wiping the avatar.
 - **A busy server on a read.** A read answered 429, or 503 with
   `Retry-After` (`http::read_failure`; a write answered so may have been
-  carried out, so writes never read it that way), is a busy provider, and it
+  carried out, so writes never read it that way), is a busy provider with the
+  wait its `Retry-After` names. A value of 0, a time already past or one
+  nobody can read is still busy, with no wait. It
   starts no fallback: a delta does not fall back to a full bootstrap, the
   bootstrap's PROPFIND not to a windowed read, a multiget batch is not asked
   again one resource at a time, a busy sync-token read does not fall back to
   the CTag (the collection would stay on it), and a bootstrap that cannot
   read its token fails rather than storing a snapshot without one. The scheduling probe met
   by a busy server is asked again, never cached as "does not schedule", and a
-  write that needs it while the server is still busy stops as busy rather than
+  write that needs it while the server is still busy stops as busy, with the
+  wait the second probe was given, rather than
   dropping a meeting's invitees. A free/busy query says busy instead of
   "availability unknown", which read as every attendee free. An answer to
   an invitation whose read is busy sent nothing and says busy. Well-known

@@ -34,7 +34,8 @@ auth error), which the things standing in front of a server (SPA
 fallbacks, auth gates, WAFs) never produce. 404/405 means a pre-2.4
 server and pins v1; other non-JSON answers conservatively pin v1;
 transient answers (5xx, 408/429) and transport errors propagate
-*without* pinning, so the next call re-probes. Version-dependent
+*without* pinning, so the next call re-probes; a 429 there is a busy server
+with its wait, like any other (see below). Version-dependent
 behaviour funnels through semantic client helpers (`create_json`,
 `update_json`, `get_page`), so call sites stay verb-agnostic. The
 differences the adapter bridges:
@@ -105,11 +106,20 @@ differences the adapter bridges:
 
 ## A busy server
 
-HTTP 429 is a busy provider (`busy_detail`, decision 270): the request did
-nothing. A create or an update writes the task first and then, in requests of
+HTTP 429 is a busy provider (`VikunjaError::Busy`, decision 270): the request
+did nothing. It carries the wait Vikunja names (`api::failure`), as
+`wait=<seconds, rounded up>` behind the busy word: whichever ends later of
+`Retry-After` (in seconds or as an HTTP date; Vikunja sends it itself from
+2.7.0 on, as the seconds until the reset plus one, older releases send none,
+and a proxy in front may) and `x-ratelimit-reset`, the epoch second its rate limit resets,
+measured against the answer's own `Date` where it has one, so a device clock
+that runs off does not move it. Only a 429 is read so: Vikunja's limiter sends
+the reset header on every answer. A 503 is no busy answer here (decision 274),
+whatever it names. A create or an update writes the task first and then, in requests of
 their own, its assignees, its bucket (the kanban view and the current bucket
 are read first) and its parent relation. Once the task landed, a busy answer
-to any of them leaves the save in part (`VikunjaError::PartlySaved`, 277), and
+to any of them leaves the save in part (`VikunjaError::PartlySaved`, 277),
+with no wait (the step is the last word), and
 an assignee write's failure of any kind does too, with its cause: creating the
 task again would make a second one. On an update, a failed bucket move of any
 cause leaves the save in part too, and so does a failed parent step where the
@@ -117,7 +127,8 @@ parent in effect afterwards is not the one asked for; a stale second parent
 behind the right one that will not unlink is only logged. Reads that cannot
 decide anything (no kanban view, an unreadable current bucket or parents) stay
 silent. Other failures of the bucket and the parent stay best-effort on a
-plain create; a move's copy names them as left out. A busy server is no answer about a project's kanban
+plain create; a move's copy names them as left out, a busy one without its
+wait: the copy stands, so nothing waits for it (`cal_core::LeftOut::new`). A busy server is no answer about a project's kanban
 view or its members: the task read and the share list fail instead of
 returning tasks without their sections or nobody. How Vikunja throttles is not
 measured.
