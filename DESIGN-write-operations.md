@@ -22,11 +22,12 @@ In verteilten Systemen heißt das Muster *Saga*: Schritte mit Gegenbewegung, ein
 
 **Grenzen, die das Design nennt statt versteckt:**
 
-1. Ein Anlegen mit verlorener Antwort lässt sich nur dort fortsetzen, wo Aperio die Kennung selbst wählt und speichert: heute CalDAV (eigene UID); Google-Termine, sobald die eigene Kennung gespeichert wird (Stufe 7; heute nur bei Serien mit Löschungen und je Aufruf neu gezogen). Bei Exchange, Graph, Google Tasks, Google People, Vikunja, Todoist und Webex bleibt es „steht vielleicht schon, du entscheidest“. Aperio sucht ein Element nie über seinen Titel.
+1. Ein Anlegen mit verlorener Antwort lässt sich nur dort fortsetzen, wo Aperio die Kennung selbst wählt und vor dem Senden speichert. Selbst gewählt wird sie heute bei CalDAV (eine neue UID bei jedem Anlegen) und bei Google-Serien mit Löschungen, gespeichert noch nirgends: Beides zieht sie je Aufruf neu. Fortsetzen können CalDAV und Google-Termine also erst, wenn Stufe 7 die Kennung speichert. Bei Exchange, Graph, Google Tasks, Google People, Vikunja, Todoist und Webex bleibt es „steht vielleicht schon, du entscheidest“. Aperio sucht ein Element nie über seinen Titel.
 2. Verschickte Post (Einladungen, Absagen) lässt sich nicht zurückholen. Manche Rücknahmen verlieren Daten (Exchange-Löschungen von Vorkommen, Ausnahmen, die das Umschreiben einer Serie verwirft, Graph `/cancel`): Sie werden vorher gefragt, nie still gemacht.
 3. Ein Handy lässt sich nicht wecken, wenn das Netz zurückkommt, unter iOS gar nicht. Ein wartender Vorgang geht beim nächsten Öffnen, Abgleich oder Hintergrundfenster weiter, das kann Stunden dauern. Das iOS-Fenster ist etwa 30 s lang.
 4. Das Journal bleibt auf dem Gerät, auf dem die Änderung entstand. Andere Geräte zeigen den alten Stand, bis sie ankommt; wiederholt man die Änderung dort, kann sie doppelt entstehen.
-5. Der Umfang ist groß: nach der Kritik etwa **25 bis 30 PRs** mit Live-Runden je Anbieter. Der erste spürbare Gewinn (Einzelspeicherungen warten statt zu scheitern) kommt nach etwa vier PRs; Speicherungen aus mehreren Schritten setzen erst in der zweiten Hälfte fort.
+5. Das Journal ist an kein Gerät gebunden (F8). Wer den Datenordner kopiert und beide Kopien startet, kann eine ausstehende Änderung zweimal senden.
+6. Der Umfang ist groß: nach der Kritik etwa **25 bis 30 PRs** mit Live-Runden je Anbieter. Der erste spürbare Gewinn (Einzelspeicherungen warten statt zu scheitern) kommt nach etwa vier PRs; Speicherungen aus mehreren Schritten setzen erst in der zweiten Hälfte fort.
 
 ## 3. Bauweise
 
@@ -55,7 +56,7 @@ Revision 5 ging an das Entfernen ungenutzter Plätze in der Aufräumrunde (Paket
 
 ### 3.3 Speicherung
 
-Eine Migration fügt nur Tabellen an (die Datenbanken auf Tonis Geräten migrieren ohne Datenverlust): `write_operations`, `write_operation_steps`, `write_operation_targets`. Kein Fremdschlüssel aufs Konto; wird ein Konto entfernt (lokal oder über den Abgleich), macht ein Haken in `host-core` die offenen Vorgänge vorher zu angesagten „aufgegebenen“. Nicht auf der Abgleich-Liste, nie im Ereignisprotokoll: Zwei Geräte führen nie denselben Vorgang aus. Fotos als BLOB.
+Eine Migration fügt nur Tabellen an (die Datenbanken auf Tonis Geräten migrieren ohne Datenverlust): `write_operations`, `write_operation_steps`, `write_operation_targets`. Kein Fremdschlüssel aufs Konto; wird ein Konto entfernt (lokal oder über den Abgleich), macht ein Haken in `host-core` die offenen Vorgänge vorher zu angesagten „aufgegebenen“. Nicht auf der Abgleich-Liste, nie im Ereignisprotokoll: Über den Abgleich führen zwei Geräte nie denselben Vorgang aus. Ein kopierter Datenordner kann ihn aber ein zweites Mal senden (F8, §2 Grenze 5). Fotos als BLOB.
 
 ### 3.4 Ablaufplaner (einer je Prozess, in `host-core`)
 
@@ -91,7 +92,7 @@ Verschieben über Kalender und Listen (heute doppelt in Desktop und Handy, mit s
 1. **Schreibschutz pro Element statt pro Kalender** für wartende Vorgänge; ein Vorgang zählt nur als „im Flug“, solange ein Schritt wirklich sendet. Sonst schaltet ein wartender Vorgang Entscheidung 106 stundenlang für den ganzen Kalender ab.
 2. **Stabile Identität:** Exchange-Kennungen tragen den ChangeKey und ändern sich mit jeder Änderung, Graph-Kennungen beim Verschieben. Ketten, Überlagerung und Journal hängen an einer Identität, die der Adapter erklärt; ein Nachfolger setzt auf der gelandeten Zeile auf, nicht auf dem Ziel. Ein fortgesetztes Exchange-Schreiben schickt den ChangeKey der Basis.
 3. **„Nie losgeschickt“ nur bei Verbindungsfehlern**, nicht bei einem fehlerhaft gebauten Aufruf (der ist dauerhaft), und nie, wenn ein früherer Versuch derselben Anfrage schon gesendet war (CalDAV-Wiederholung). Ein teilweise gelandeter Vorgang hat Vorrang vor seiner Klasse.
-4. **403 aufteilen:** Eine Berechtigung, die das Konto nie bekommt, darf nicht auf „Anmeldung“ warten. Ein aufgebrauchtes Tageskontingent dagegen soll bis zum Zurücksetzen warten statt zu scheitern.
+4. **403 aufteilen:** Eine Berechtigung, die das Konto nie bekommt, darf nicht auf „Anmeldung“ warten. Ein aufgebrauchtes Tageskontingent dagegen soll bis zum Zurücksetzen warten statt zu scheitern, wenn der Anbieter die Zeit nennt; sonst wird die Änderung abgelehnt und bleibt in der Liste (E5, §10).
 5. **Abhaken mit Wiederholung:** Die Folge-Instanz läuft heute nur im Host-Befehl. Wartet das Abhaken, muss die Folge-Instanz als abhängiger Schritt mitwarten; sonst warten wiederkehrende externe Aufgaben bis dahin gar nicht.
 6. **Abläufe der Oberfläche** (Teilen, Herauslösen, Verschieben/Kopieren, Gruppen-Übertrag, Unteraufgaben, Meetings) dürfen bis zu ihrem Umzug in den Kern kein „wartet“ bekommen, sonst bleibt eine halbe Folge zurück.
 7. **Abhängigkeiten im Bogen:** Der fortsetzbare Google-Serienlauf braucht die Überlagerung für Termine und Anlagen; das alte Manifest-Feld wird gelesen, bis Exchange umgestellt ist.
@@ -205,16 +206,16 @@ Jedes Gerät schreibt sofort und direkt zum Anbieter, ohne Journal (Desktop `src
 - Ein Vorgang hält an dem Schritt an, der scheitert, und macht genau dort weiter. Das geschieht von selbst (fällige Zeit, Start, Vordergrund, Hintergrundfenster) oder wenn du es anstößt.
 - Aufrufe laufen je Konto nacheinander und mit Abstand. Sammelaktionen reihen ein, statt alles auf einmal zu senden.
 - Eine Wartezeit des Anbieters wird gespeichert und eingehalten. Danach wächst Aperios eigene Pause.
-- Nichts geht doppelt hinaus: kein zweites Anlegen und keine zweite Post.
+- Nichts geht doppelt hinaus: kein zweites Anlegen und keine zweite Post. Ausnahme ist ein kopierter Datenordner (F8, §2 Grenze 5).
 - Desktop und Handy zeigen dasselbe: eine Liste „Ausstehende Änderungen“, einen Zusatz an der Zeile und Ansagen für NVDA und VoiceOver. Sichtbare Markierungen nutzen nie nur Farbe.
 - Die Liste übersteht Neustart und App-Update.
-- Für den Geräteabgleich gelten feste Regeln. Kein Vorgang läuft auf zwei Geräten. Kein später Schritt überschreibt still, was ein anderes Gerät inzwischen geändert hat.
+- Für den Geräteabgleich gelten feste Regeln. Kein Vorgang reist über den Abgleich auf ein zweites Gerät. Kein später Schritt überschreibt still, was ein anderes Gerät inzwischen geändert hat.
 
 ### 9.3 Was es schon gibt
 
 - **Entwurf `DESIGN-write-operations.md`** (recherchiert 2026-10-19, Richtung 2026-10-23). Er enthält:
   - Schritte mit Rücknahme (§3.1)
-  - ABI 5 mit `OperationsVtable` (§3.2)
+  - `OperationsVtable` mit ABI-Revision 6 (§3.2)
   - die Tabellen `write_operations`, `write_operation_steps` und `write_operation_targets` (§3.3, Zeile 56)
   - einen Planer in `host-core` mit Spur und Auslastungs-Tor je Konto (§3.4)
   - Zielzustand, Falten, Ketten und die Liste „Ausstehende Änderungen“ (§3.5)
@@ -296,10 +297,10 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
 | Anlegen Exchange, Graph, Google Tasks/People, Vikunja, Todoist, Webex | nein | Antwort verloren = „nicht entscheidbar“ = Frage; nie über den Titel suchen |
 | Nächste Runde einer Wiederholung | nur nach Prüfung | offene Instanz mit gleicher `series_id` (`host-core/src/tasks.rs:91-99`); `NewTask` im Plan |
 | Serie kürzen (Teilen) | ja | frisches etag oder ChangeKey |
-| Post: Einladung, Absage, Graph `/cancel`, Zusage, Datei ans Mailprogramm | nie still | Drehpunkt; verspätet nur mit Zustimmung (§8 F3) |
+| Post: Einladung, Absage, Graph `/cancel`, Zusage, Datei ans Mailprogramm | nie still | Drehpunkt; verspätet nur mit Zustimmung (E12, §10) |
 
 **9.4.5 Takt und Pause.**
-- Je Konto gibt es einen Mindestabstand zwischen Schreibvorgängen. Der Adapter erklärt ihn im Manifest, der Kern kennt keine Anbieter-Namen. Nach einer Auslastung wird der Abstand größer, nach Erfolgen langsam wieder kleiner.
+- Je Konto gibt es einen Mindestabstand zwischen Aufrufen, beim Lesen wie beim Schreiben (E2, E3). Der Adapter erklärt ihn im Manifest, der Kern kennt keine Anbieter-Namen. Nach einer Auslastung wird der Abstand größer, nach Erfolgen langsam wieder kleiner.
 - Sammelaktionen (Tagesstart, Kaskaden, Frist-Anheften) reihen N Vorgänge ein, statt `Promise.all` zu benutzen.
 - Die Pause beginnt bei 30 s, verdoppelt sich und ist höchstens 1 h lang.
 - Eine Wartezeit des Anbieters gewinnt immer. Sie reist in `WriteError` durch die ABI und wird als `not_before_ms` gespeichert, übersteht also einen Neustart.
@@ -311,12 +312,12 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
 - Der Adapter übersetzt, was sein Anbieter schickt, in eine neutrale Dauer oder einen Zeitpunkt: `Retry-After` (Sekunden oder HTTP-Datum, Google, Graph), `BackOffMilliseconds` (Exchange, `ErrorServerBusy`), `x-ratelimit-reset` (Vikunja, heute nur protokolliert), was Todoist, CalDAV und die anderen senden. Der Kern kennt keine Anbieter-Namen (keine Adapter-Details im Kern).
 - **Plugin-Schnittstelle:** Ein Plugin muss die Wartezeit melden können. Mit ABI 6 trägt `WriteError` sie als Feld (etwa `wait_ms` oder `not_before`); bis dahin reist sie als Teil der Marke `provider-busy:` (etwa `provider-busy: http-429 wait=600`), die `BusyDetail` dann mit einer Dauer liest. Auch ein Schritt eines Plugin-Vorgangs (`op_step`) antwortet „warten“ mit dieser Zeit, statt selbst zu schlafen (SDK-Regel aus §3.2).
 - Gespeichert wird der Zeitpunkt als `not_before_ms` am Vorgang und am Tor des Kontos; er übersteht einen Neustart. Liest der Abgleich der Daten (`busy_paused`) dieselbe Auslastung, gilt dieselbe Zeit: ein Tor je Konto für Lesen und Schreiben.
-- Die Liste nennt die Uhrzeit, zu der es weitergeht („Google bittet um Geduld, weiter um 14:42“), Fehlersätze bleiben ohne Dauer (E4). „Jetzt versuchen“ übergeht auch eine genannte Zeit (E10, Toni 2026-12-19); der Knopf sagt, bis wann der Anbieter warten wollte.
+- Die Liste nennt die Uhrzeit, zu der es weitergeht („Google bittet um Geduld, weiter um 14:42“), Fehlersätze bleiben ohne Dauer (E4). „Jetzt versuchen“ übergeht auch eine genannte Zeit (E10, Toni 2026-12-19).
 - Nennt ein Anbieter eine sehr lange Zeit (etwa ein Tageskontingent), wartet die Änderung bis dahin (E5); nennt er keine, wird sie abgelehnt und bleibt in der Liste.
 - Vorlauf ohne Journal (Stufe 1): Schon heute soll eine genannte Wartezeit bis in den Kern reisen und beim Lesen wie bei den Schrittläufen der Serien beachtet werden (TODO 961), damit der Abgleich nicht vorher erneut anklopft.
 
 **9.4.6 Start, Stopp, Neustart.**
-- Beim Start: JSON hochstufen (§3.8), die Laufzeit-Sperre nehmen (läuft schon ein Planer auf dieser Datenbank, bleibt dieser still), offene Versuche prüfen, dann die Spuren starten.
+- Beim Start: JSON hochstufen (§3.8), die Laufzeit-Sperre nehmen (läuft schon ein Planer auf dieser Datenbank, bleibt der neue still), offene Versuche prüfen, dann die Spuren starten.
 - Desktop: Der Planer startet in `setup()` neben `cache_refresh::start` (`src-tauri/src/lib.rs:1059`), dazu ein Zeitgeber. Beim Beenden fragt Aperio einmal, wenn etwas wartet (`ExitRequested`, `lib.rs:1168-1193`, F6).
 - Handy:
   - Auslöser sind `Host::open`, Vordergrund, Abgleich, die Hintergrundrunde (`backgroundSync.ts`) und `BGAppRefresh`.
@@ -349,7 +350,7 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
   - Verwerfen (bei teilweise Gesendetem mit den Kosten der Rücknahme)
   - Öffnen
   - Entscheiden (meins, deins, beide; Karten wie bei Abgleich-Konflikten, aber eine eigene Liste)
-  - Details: Felder alt → neu, erledigte und offene Schritte, Fehler in Worten über die geteilten Helfer, Gerät
+  - Details: Felder alt → neu, erledigte und offene Schritte, Fehler in Worten über die geteilten Helfer
 - Erledigtes bleibt als kurzer Verlauf, gekürzt wie `sync_log`.
 
 **9.4.8 Geräteabgleich (Empfehlung).**
@@ -366,7 +367,7 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
 4. **Vorläufige Kennungen** kommen nie in abgeglichene Nebentabellen (Gruppen, eigene Erinnerungen). Diese Nebenänderungen werden Schritte nach dem Landen.
 5. **Vor jedem Weitermachen** die Vorbedingung senden, wo der Anbieter sie kennt. Sonst über die Kennung lesen und vergleichen. Dasselbe Feld fragt. Das schützt Änderungen anderer Geräte und der Web-Oberfläche.
 6. **Andere Geräte erfahren nichts** (E6, Toni 2026-12-19): keine Anzahl in `meta.json`, keine Liste im Protokoll.
-7. Planer und Abgleich-Runde blockieren sich nicht gegenseitig. Regeln wie „aufgeben nach Tagen“ oder das Fenster für späte Post dürfen auf die Abgleich-Liste, der Pause-Zustand nicht.
+7. Planer und Abgleich-Runde blockieren sich nicht gegenseitig. Der Pause-Zustand kommt nicht auf die Abgleich-Liste. Eine Regel „aufgeben nach Tagen“ oder ein Fenster für späte Post gibt es nicht (E11, E12).
 
 **9.4.9 Konto entfernen.**
 - Lokal (`src-tauri/src/commands/accounts.rs:688-745`): Vor `repo.delete` (725) kommt eine Ja/Nein-Frage: „N Änderungen an diesem Konto warten noch. Trotzdem entfernen?“ Danach werden die Vorgänge „aufgegeben“ und bleiben lesbar.
@@ -390,7 +391,7 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
   - TODO 991 berichtigen: Termine laufen schon auf `writeQueue`. Offen ist nur noch, dass ein langsames Schreiben jedes andere Schreiben aufhält.
   - Fragen stellen.
 - **Stufe 1, Vorlauf ohne Journal (2 PRs):** Sammelknöpfe und Tagesstart-Automatik am Desktop schreiben nacheinander (TODO 953). Die Wartezeit des Anbieters reist bis in den Kern, auch über die Plugin-Grenze, und wird beim Lesen und in den Schrittläufen beachtet (TODO 961, §9.4.5a).
-- **Stufe 2, Fehler als Daten und ein Schreibweg (O1, 3-4 PRs):** `WriteError` mit `landed`, Wartezeit und der Klasse „nie losgeschickt“, ABI 5. Je Schreibart eine Funktion in `host-core`, zuerst `update_task`.
+- **Stufe 2, Fehler als Daten und ein Schreibweg (O1, 3-4 PRs):** `WriteError` mit `landed`, Wartezeit und der Klasse „nie losgeschickt“, ABI 6. Je Schreibart eine Funktion in `host-core`, zuerst `update_task`.
 - **Stufe 3, ein Lesepfad mit Überlagerungs-Haken (O2, 2 PRs).**
 - **Stufe 4, Journal, Planer und ein Vorgang durchgehend (O4, 3 PRs):**
   - Migration, `cal_core::operation`, Spur und Tor je Konto (Lesen und Schreiben, E2), Auslöser, Laufzeit-Sperre, Konto-Haken
@@ -504,7 +505,7 @@ Die 15 Fragen aus `DESIGN-write-operations.md` §8 gelten weiter. Hier die neuen
 
 ## 10. Entscheidungen (Toni, 2026-12-19)
 
-Toni beantwortete am 2026-12-19 alle Fragen aus §8 (F1-F15) und §9.6 (E1-E15). Gegen die Empfehlung entschied er E2, E6, E7, E8, E10, E11, E12 und F8. Wo §1-§9 noch anders lesen, gilt diese Liste.
+Toni beantwortete am 2026-12-19 alle Fragen aus §8 (F1-F15) und §9.6 (E1-E15). Gegen die Empfehlung entschied er E2, E6, E7, E8, E10, E11, E12 und F8. F3, F4, F5 und F13 gingen in E12, E11, E6 und E10 auf. Wo §1-§9 noch anders lesen, gilt diese Liste.
 
 **Beginn und Umfang**
 - **E1:** Die Stufen 0 bis 2 laufen jetzt. Journal, Planer und Liste (ab Stufe 4) kommen nach PR 9 und 10.
@@ -517,7 +518,7 @@ Toni beantwortete am 2026-12-19 alle Fragen aus §8 (F1-F15) und §9.6 (E1-E15).
 **Warten und Aufhören**
 - **E5:** Ist ein Kontingent aufgebraucht und nennt der Anbieter, wann es zurückgesetzt wird, wartet die Änderung bis dahin. Nennt er nichts, wird sie abgelehnt und bleibt in der Liste.
 - **F7:** Ein „verboten“, über das das Konto nie hinwegkommt (keine Schreibrechte, nur der Organisator darf ändern), wartet nicht auf eine Anmeldung. Die Änderung wird abgelehnt und angesagt und bleibt in der Liste.
-- **E10:** „Jetzt versuchen“ übergeht auch eine Wartezeit, die der Anbieter genannt hat. Der Knopf sagt, bis wann der Anbieter warten wollte.
+- **E10:** „Jetzt versuchen“ übergeht auch eine Wartezeit, die der Anbieter genannt hat.
 - **E11:** Aperio hört nie von selbst auf. Eine Änderung wartet, bis sie ankommt oder du sie verwirfst.
 - **E12:** Post (Einladungen, Absagen, Zusagen), die nicht mit dem Speichern selbst hinausging, wartet immer auf deine Zustimmung.
 - **F2:** Wird der Anbieter mitten im Anlegen einer neuen Serie mit Löschungen ausgelastet, pausiert der Lauf, wo noch niemand eingeladen ist: bei Exchange immer, bei Google ohne Eingeladene. Bei Google mit Eingeladenen wird wie heute zurückgenommen. Ob Google still anlegen und erst danach einladen kann, klärt eine Live-Runde, sobald Tonis Google-Testkonto verbunden ist.

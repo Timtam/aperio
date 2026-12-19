@@ -303,8 +303,9 @@ Siehe DESIGN §4.2.
       („Ausstehende Änderungen“, am Desktop nur über die Einstellungen,
       Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
       Geräteabgleich gilt: Das Journal bleibt auf dem Gerät, kein Vorgang
-      läuft auf zwei Geräten, kein später Schritt überschreibt still eine
-      Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
+      reist über den Abgleich auf ein zweites Gerät (ein kopierter
+      Datenordner kann ihn noch einmal senden, F8), kein später Schritt
+      überschreibt still eine Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
       Schritten“ (Eintrag darüber) und ist kein eigener Bau. Entwurf, Stufen
       0-10, betroffene TODO-Punkte und die Fragen E1-E15:
       `DESIGN-write-operations.md` §9 (Kartierung `wf_b492ad03-37b`).

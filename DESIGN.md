@@ -3893,8 +3893,9 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 
 | API | Pull-Mechanismus | Push-Konfliktschutz |
 |---|---|---|
-| **Google Calendar / Tasks / People** | `syncToken` – nur Änderungen seit letztem Sync | `ETag` – `412 Precondition Failed` bei Konflikt |
-| **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Google Calendar / Tasks** | `syncToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
 | **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | Timestamp-basiert |
 | **Vikunja** | Polling mit `updated`-Timestamp pro Liste | Timestamp-basiert; bei Konflikt: erneutes Lesen + Merge |
@@ -3904,7 +3905,7 @@ Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht*
 
 #### Konfliktauflösung beim Push
 
-Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen:
+Geplant für jeden Anbieter, der ein `ETag` kennt (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung.
 
 ```
 1. Gerät A pusht Änderung → API akzeptiert, vergibt neue ETag
