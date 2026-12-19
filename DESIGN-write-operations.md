@@ -22,12 +22,12 @@ In verteilten Systemen heißt das Muster *Saga*: Schritte mit Gegenbewegung, ein
 
 **Grenzen, die das Design nennt statt versteckt:**
 
-1. Ein Anlegen mit verlorener Antwort lässt sich nur dort fortsetzen, wo Aperio die Kennung selbst wählt und vor dem Senden speichert. Selbst gewählt wird sie heute bei CalDAV (eine neue UID bei jedem Anlegen; ein Import behält die UID der Datei) und bei Google-Serien mit Löschungen, gespeichert noch nirgends: Beide ziehen eine neue Kennung je Aufruf. Fortsetzen können CalDAV und Google-Termine also erst, wenn Stufe 7 die Kennung speichert. Bei Exchange, Graph, Google Tasks, Google People, Vikunja, Todoist und Webex bleibt es „steht vielleicht schon, du entscheidest“. Aperio sucht ein Element nie über seinen Titel.
+1. Ein Anlegen mit verlorener Antwort lässt sich nur dort fortsetzen, wo Aperio die Kennung selbst wählt und vor dem Senden speichert. Selbst gewählt wird sie heute bei CalDAV (eine neue UID und ein neuer Ressourcenname bei jedem Anlegen), bei Google-Serien mit Löschungen und beim Google-Import einer fremden Einladung, deren Datei keine UID nennt; gespeichert noch nirgends: Alle drei ziehen eine neue Kennung je Aufruf. Fortsetzen können CalDAV und Google-Termine also erst, wenn Stufe 7 die Kennung speichert. Zwei Importe behalten die UID der Datei und machen ein erneutes Senden mehrdeutig: Bei CalDAV bestimmt eine UID, die ein einfacher Name ist, auch den Ressourcennamen; Googles Import einer fremden Einladung sucht vorher über die UID nach einer Kopie. In beiden Fällen sagt ein erneutes Senden nicht, ob der erste Versuch ankam: `UidTaken` heißt auch „der Kalender hatte den Termin schon“. Dort wird erst über die UID gelesen und verglichen (§9.4.4). Bei Exchange, Graph, Google Tasks, Google People, Vikunja, Todoist und Webex bleibt es „steht vielleicht schon, du entscheidest“. Aperio sucht ein Element nie über seinen Titel.
 2. Verschickte Post (Einladungen, Absagen) lässt sich nicht zurückholen. Manche Rücknahmen verlieren Daten (Exchange-Löschungen von Vorkommen, Ausnahmen, die das Umschreiben einer Serie verwirft, Graph `/cancel`): Sie werden vorher gefragt, nie still gemacht.
-3. Ein Handy lässt sich nicht wecken, wenn das Netz zurückkommt, unter iOS gar nicht. Ein wartender Vorgang geht beim nächsten Öffnen, Abgleich oder Hintergrundfenster weiter, das kann Stunden dauern. Das iOS-Fenster ist etwa 30 s lang.
+3. Ein Handy lässt sich nicht wecken, wenn das Netz zurückkommt, unter iOS gar nicht; Android schickt mit einem einmaligen Hintergrund-Auftrag (E15). Ein wartender Vorgang geht beim nächsten Öffnen, Abgleich oder Hintergrundfenster weiter, das kann Stunden dauern. Das iOS-Fenster ist etwa 30 s lang.
 4. Das Journal bleibt auf dem Gerät, auf dem die Änderung entstand. Andere Geräte zeigen den alten Stand, bis sie ankommt; wiederholt man die Änderung dort, kann sie doppelt entstehen.
 5. Das Journal ist an kein Gerät gebunden (F8). Wer den Datenordner kopiert und beide Kopien startet, kann eine ausstehende Änderung zweimal senden.
-6. Der Umfang ist groß: nach der Kritik etwa **25 bis 30 PRs** mit Live-Runden je Anbieter. Der erste spürbare Gewinn (Einzelspeicherungen warten statt zu scheitern) kommt mit Stufe 4, nach etwa elf bis zwölf PRs und erst nach PR 9 und 10 (E1); Speicherungen aus mehreren Schritten setzen erst in der zweiten Hälfte fort.
+6. Der Umfang ist groß: nach der Kritik etwa **25 bis 30 PRs** mit Live-Runden je Anbieter. Der erste spürbare Gewinn (eine geänderte oder gelöschte Aufgabe wartet statt zu scheitern) kommt mit Stufe 4, nach etwa elf bis zwölf PRs und erst nach PR 9 und 10 (E1); Termine und Kontakte warten ab Stufe 6, Anlagen ab Stufe 7; Speicherungen aus mehreren Schritten setzen erst in der zweiten Hälfte fort.
 
 ## 3. Bauweise
 
@@ -63,7 +63,7 @@ Eine Migration fügt nur Tabellen an (die Datenbanken auf Tonis Geräten migrier
 - Je Konto eine serielle Spur, Spuren parallel; innerhalb einer Kette strikt der Reihe nach.
 - Ein Auslastungs-Tor je Konto, das Ablaufplaner und Cache-Aktualisierung teilen: Die Drossel-Regel gibt es einmal.
 - Vor jedem Schritt „Versuch offen“ festschreiben, dann senden, dann das Ergebnis mit dem neuen Plan festschreiben. Beim Weitermachen wird ein offener Versuch zuerst geprüft: gelandet geht weiter, nicht gelandet sendet neu, nicht entscheidbar fragt den Nutzer.
-- Vor einem fortgesetzten Ändern oder Löschen: die Vorbedingung senden, wo der Anbieter sie kennt; sonst über die Kennung lesen und das etag mit der Basis vergleichen (ein kleines Fenster bleibt, das sagt das Dokument dort).
+- Vor einem fortgesetzten Ändern oder Löschen: die Vorbedingung senden, wo der Anbieter sie kennt; sonst über die Kennung lesen und mit der Basis vergleichen (§9.4.8 Punkt 5; Vikunja und Todoist liefern kein etag, verglichen werden die Felder). Ein kleines Fenster bleibt (§9.7).
 - Auslöser: die Speicherung selbst; der App-Start; der Anfang jeder Aktualisierungsrunde; am Desktop ein Zeitgeber; am Handy Vordergrund, Abgleich, ein eigener Aufruf vor der Hintergrund-Aktualisierung und die Hintergrundzeit beim Verlassen (229). Am Handy auf einer eigenen Warteschlange (B13, B14).
 
 ### 3.5 Zielzustand, von Anfang bis Ende (Tonis Vorschlag)
@@ -205,7 +205,7 @@ Jedes Gerät schreibt sofort und direkt zum Anbieter, ohne Journal (Desktop `src
 
 - Ein Vorgang hält an dem Schritt an, der scheitert, und macht genau dort weiter. Das geschieht von selbst (fällige Zeit, Start, Vordergrund, Hintergrundfenster) oder wenn du es anstößt.
 - Aufrufe laufen je Konto nacheinander und mit Abstand. Sammelaktionen reihen ein, statt alles auf einmal zu senden.
-- Eine Wartezeit des Anbieters wird gespeichert und eingehalten. Danach wächst Aperios eigene Pause.
+- Eine Wartezeit des Anbieters wird gespeichert und eingehalten; nur „Jetzt versuchen“ übergeht sie (E10). Danach wächst Aperios eigene Pause.
 - Nichts geht doppelt hinaus: kein zweites Anlegen und keine zweite Post. Ausnahme ist ein kopierter Datenordner (F8, §2 Grenze 5).
 - Desktop und Handy zeigen dasselbe: eine Liste „Ausstehende Änderungen“, einen Zusatz an der Zeile und Ansagen für NVDA und VoiceOver. Sichtbare Markierungen nutzen nie nur Farbe.
 - Die Liste übersteht Neustart und App-Update.
@@ -250,7 +250,7 @@ Jedes Gerät schreibt sofort und direkt zum Anbieter, ohne Journal (Desktop `src
   - Es gibt nirgends Wiederholen mit wachsender Pause und keine Netzerkennung (kein NWPathMonitor oder ConnectivityManager). DESIGN.md §18.3 verspricht aber eine Ansage bei Verbindungsverlust.
   - Die ABI steht auf 5/5 (`crates/plugin-core/src/version.rs`; Revision 5 entfernte in der Aufräumrunde vom Dezember 2026 ungenutzte Plätze), die Vorgänge brauchen also Revision 6.
   - Vorbedingungen schicken nur CalDAV, CardDAV und Google People. Google Calendar/Tasks, Graph, Vikunja und Todoist schicken keine, Exchange schreibt `AlwaysOverwrite` (`crates/adapter-ews/src/soap.rs:733`).
-  - Eine eigene Google-Kennung gibt es nur bei Serien mit Löschungen, und sie wird je Aufruf neu gezogen und nicht gespeichert (`crates/adapter-google/src/api.rs:844`). Das berichtigt `DESIGN-write-operations.md:21` und `:25`.
+  - Eine eigene Google-Kennung gibt es nur bei Serien mit Löschungen (`crates/adapter-google/src/api.rs:844`) und beim Import einer fremden Einladung, deren Datei keine UID nennt (`api.rs:914`); sie wird je Aufruf neu gezogen und nicht gespeichert. Das berichtigt `DESIGN-write-operations.md:21` und `:25`.
   - Der Schreibweg existiert doppelt: Desktop-Befehle und `cal-ffi`-Host.
   - Das Routing liegt nur im Speicher und fällt auf das lokale Konto zurück (`crates/host-core/src/registry.rs:722-751`).
 
@@ -292,7 +292,9 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
 | Folgeschritt „auf Soll setzen“ (Vikunja, Todoist `item_move`/close, Google Tasks `/move`, Mitglieder, Foto) | ja, allein, mit Anbieter-Kennung | nie das ganze Anlegen wiederholen |
 | Löschen | ja | „weg“ gilt als erledigt |
 | Exchange: Vorkommen auslassen | erst prüfen | fehlt das Vorkommen schon, antwortet `delete_series_occurrence` mit Fehler (`adapter-ews/src/api.rs:1868-1892`) |
-| Anlegen CalDAV, Import mit `uid_to_keep` | ja, sobald die UID vor dem Senden gespeichert ist (Stufe 7; ein Import hat sie schon) | eigene UID, `If-None-Match`, `UidTaken`; heute je Anlegen neu gezogen |
+| Anlegen CalDAV | ja, sobald UID und Ressourcenname vor dem Senden gespeichert sind (Stufe 7) | eigene UID, `If-None-Match: *`; ein 412 auf den selbst gewählten Ressourcennamen heißt „der erste Versuch kam an“ (`adapter-caldav/src/events.rs:207-217`); heute je Anlegen neu gezogen |
+| Import mit `uid_to_keep`, CalDAV | UID kein einfacher Name: wie „Anlegen CalDAV“, sobald Stufe 7 den Ressourcennamen speichert; sonst nur nach Prüfung | Ist die UID kein einfacher Name, zieht Aperio den Ressourcennamen je Aufruf neu (`events.rs:172-180`), und ein 412 darauf heißt angekommen. Benennt die UID die Ressource, unterscheidet `UidTaken` nicht „mein erster Versuch kam an“ von „der Kalender hatte den Termin schon“ (`events.rs:218-229`): über die UID lesen und mit der Datei vergleichen; weicht der Termin ab, Frage |
+| Import einer fremden Einladung, Google | mit der UID der Datei: nur nach Prüfung (Stufe 7); ohne: ja, sobald die gezogene UID vor dem Senden gespeichert ist (Stufe 7) | Mit `uid_to_keep` liest `import_invitation` vorher über die `iCalUID` und lehnt eine gefundene Kopie als `UidTaken` ab (`adapter-google/src/api.rs:898-910`): lesen und mit der Datei vergleichen; weicht sie ab, Frage. Nennt die Datei keine UID, zieht es je Aufruf `{uuid}@aperio` neu (`api.rs:914`); ist sie gespeichert, findet ein Lesen über die `iCalUID` den Termin wieder |
 | Anlegen Google-Termin | ja, sobald die Kennung gespeichert ist | heute schickt nur eine Serie mit Löschungen eine eigene Kennung, je Aufruf neu (`api.rs:844`); ein einfaches Anlegen keine |
 | Anlegen Exchange, Graph, Google Tasks/People, Vikunja, Todoist, Webex | nein | Antwort verloren = „nicht entscheidbar“ = Frage; nie über den Titel suchen |
 | Nächste Runde einer Wiederholung | nur nach Prüfung | offene Instanz mit gleicher `series_id` (`host-core/src/tasks.rs:91-99`); `NewTask` im Plan |
@@ -308,7 +310,7 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
 - Versuche allein führen nie zum Aufgeben (§3.6).
 
 **9.4.5a Wartezeit des Anbieters (Toni, 2026-12-17).** „Wenn Google sagt: Ich bin voll, gib mir 10 Minuten, dann warten wir 10 Minuten, bevor wir die Aktionen weiter abwickeln.“
-- Nennt ein Anbieter eine Wartezeit, hält die Spur seines Kontos genau so lange an: kein Schritt dieses Kontos geht vorher hinaus, auch keiner eines anderen Vorgangs, außer du drückst „Jetzt versuchen“ (E10). Aperios eigene Pause (30 s, doppelt, höchstens 1 h) gilt nur, wo der Anbieter nichts nennt; sie verkürzt eine genannte Zeit nie.
+- Nennt ein Anbieter eine Wartezeit, hält die Spur seines Kontos genau so lange an: kein Schritt dieses Kontos geht vorher hinaus, auch keiner eines anderen Vorgangs. Drückst du bei einem Vorgang „Jetzt versuchen“ (E10), geht er hinaus; hängt er in seiner Kette (§3.4) an Vorgängern, die noch offen sind, gehen diese zuerst. Alle anderen Vorgänge des Kontos warten weiter. Aperios eigene Pause (30 s, doppelt, höchstens 1 h) gilt nur, wo der Anbieter nichts nennt; sie verkürzt eine genannte Zeit nie.
 - Der Adapter übersetzt, was sein Anbieter schickt, in eine neutrale Dauer oder einen Zeitpunkt: `Retry-After` (Sekunden oder HTTP-Datum, Google, Graph), `BackOffMilliseconds` (Exchange, `ErrorServerBusy`), `x-ratelimit-reset` (Vikunja: die Epochen-Sekunde, zu der die Grenze zurückgesetzt wird, gemessen an der `Date` der Antwort; ab Vikunja 2.7.0 kommt dazu `Retry-After` in Sekunden), `error_extra.retry_after` im Fehlertext (Todoist). CalDAV kennt nur `Retry-After`. Der Kern kennt keine Anbieter-Namen (keine Adapter-Details im Kern).
 - **Plugin-Schnittstelle:** Ein Plugin muss die Wartezeit melden können. Mit ABI 6 trägt `WriteError` sie als Feld (etwa `wait_ms` oder `not_before`); bis dahin reist sie als letztes Wort hinter `provider-busy:`, `deletions-not-kept:` und `created-may-stand:` (etwa `provider-busy: http-429 wait=600`; gebaut in Stufe 1b-1a): `BusyDetail::detail` schreibt es hinter `provider-busy:`, `cal_core::step_detail_waiting` hinter die Details der Schrittläufe, `cal_core::provider_wait` liest es. Auch ein Schritt eines Plugin-Vorgangs (`op_step`) antwortet „warten“ mit dieser Zeit, statt selbst zu schlafen (SDK-Regel aus §3.2).
 - Gespeichert wird der Zeitpunkt als `not_before_ms` am Vorgang und am Tor des Kontos; er übersteht einen Neustart. Liest der Abgleich der Daten (`busy_paused`) dieselbe Auslastung, gilt dieselbe Zeit: ein Tor je Konto für Lesen und Schreiben.
@@ -327,7 +329,7 @@ Grundsatz: Es kommt keine zweite, „einfache“ Warteschlange neben den Bogen. 
   - Die Liste bekommt eigene native Warteschlangen auf beiden Plattformen, nicht `slowQueue`, mit Eintrag in `check-ffi-bridges.mjs`.
   - iOS: Hintergrundzeit je Schritt (`beginBackgroundTask`).
   - Android: zur Parität ein einmaliger WorkManager-Auftrag, solange etwas aussteht (E15).
-  - Reicht die Zeit beim Verlassen nicht, kommt eine Benachrichtigung „N Änderungen stehen noch aus. Öffne Aperio, damit sie ankommen.“ (F14).
+  - iOS: Reicht die Zeit beim Verlassen nicht, kommt eine Benachrichtigung „N Änderungen stehen noch aus. Öffne Aperio, damit sie ankommen.“ (F14). Unter Android schickt der Hintergrund-Auftrag sie ohne dich (E15).
   - Ein offenes Handy wiederholt zur fälligen Zeit auch ohne eingerichteten Geräteabgleich (F9).
 - Pausieren und Fortsetzen geht je Konto. Der Zustand bleibt auf dem Gerät.
 
@@ -398,7 +400,7 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
 - **Stufe 3, ein Lesepfad mit Überlagerungs-Haken (O2, 2 PRs).**
 - **Stufe 4, Journal, Planer und ein Vorgang durchgehend (O4, 3 PRs):**
   - Migration, `cal_core::operation`, Spur und Tor je Konto (Lesen und Schreiben, E2), Auslöser, Laufzeit-Sperre, Konto-Haken
-  - Vorgang „Aufgabe ändern“ mit Tagesstart-Automatik, Sammelknöpfen, Frist-Anheften und Status-Kaskade
+  - Vorgänge „Aufgabe ändern“ und „Aufgabe löschen“, mit Tagesstart-Automatik, Sammelknöpfen, Frist-Anheften und Status-Kaskade
   - Liste, Zeilenzusatz und Ansagen auf beiden Geräten
   - Das ist der erste spürbare Gewinn.
 - **Stufe 5, abhängige Aufgaben-Schritte (2-3 PRs):** nächste Runde einer Wiederholung (F11), Folgeschritte bei Vikunja, Todoist und Google Tasks. Der Widget-/Siri-Eingang speist Vorgänge (§4.22).
@@ -504,7 +506,7 @@ Die 15 Fragen aus `DESIGN-write-operations.md` §8 gelten weiter. Hier die neuen
 
 **Nur berührt, wenn der Abgleich mitgedacht wird:**
 - 520 (B3): Ereignis, das nie angewendet werden kann. Gleiche Frage nach dem Aufgeben.
-- 1412-1425: eigener Sync-Dienst mit Push. Nur so ließe sich ein Handy zum Weitermachen wecken.
+- 1412-1425: eigener Sync-Dienst mit Push. Nur so ließe sich ein iPhone zum Weitermachen wecken; Android schickt mit seinem Hintergrund-Auftrag (E15).
 
 ## 10. Entscheidungen (Toni, 2026-12-19)
 
@@ -528,10 +530,10 @@ Toni beantwortete am 2026-12-19 alle Fragen aus §8 (F1-F15) und §9.6 (E1-E15).
 
 **Was du siehst**
 - **E7:** Die Liste heißt „Ausstehende Änderungen“.
-- **E4:** Die Liste nennt die Uhrzeit des nächsten Versuchs, am Handy auch ihr Knopf (`SyncStatusButton`); am Desktop hat sie keinen (E8). Fehlersätze bleiben ohne Dauer (272/278).
+- **E4:** Die Liste nennt die Uhrzeit des nächsten Versuchs. Am Handy nennt sie auch der Abgleich-Knopf der Kopfzeile (`SyncStatusButton`) in seinem Namen; er öffnet die Liste nicht (§9.4.7). Am Desktop öffnet sich die Liste nur über die Einstellungen (E8); ob dort auch der Knopf „Externe Daten“ der Werkzeugleiste die Uhrzeit nennt, ist nicht entschieden (Parität spricht dafür). Fehlersätze bleiben ohne Dauer (272/278). Ob ein von Hand gestarteter Abgleich während einer genannten Wartezeit beim Anbieter anklopft, ist noch offen (siehe unten); bis dahin übergeht nur „Jetzt versuchen“ sie (E10, §9.4.5).
 - **E8:** Am Desktop öffnet sich die Liste nur über die Einstellungen, ohne Knopf in der Werkzeugleiste und ohne eigenes Tastenkürzel.
 - **F1:** Ein ausstehendes Löschen bleibt mit „, wird gelöscht“ und einer sichtbaren Marke stehen, bis es ankommt.
-- **F14:** Geht das Handy mit ausstehenden Änderungen in den Hintergrund und reicht die Zeit nicht, kommt eine Benachrichtigung.
+- **F14:** Geht ein iPhone mit ausstehenden Änderungen in den Hintergrund und reicht die Zeit nicht, kommt eine Benachrichtigung. Unter Android schickt der Hintergrund-Auftrag sie ohne dich (E15); dort kommt keine (aus E15 abgeleitet, Toni bestätigt es noch).
 - **F6:** Beim Beenden des Desktops fragt Aperio einmal, wenn noch etwas aussteht.
 
 **Geräte und Konten**
@@ -545,3 +547,7 @@ Toni beantwortete am 2026-12-19 alle Fragen aus §8 (F1-F15) und §9.6 (E1-E15).
 **Verhalten der Vorgänge**
 - **E13:** Verschieben nimmt die ganze Familie mit: Kinder, Enkel und tiefer.
 - **E14:** Vorbild ist das Handy. Es schreibt nacheinander, und der Erledigt-Zeitpunkt bleibt der des Abhakens.
+
+**Noch offen**
+- Vor Stufe 1 (die Wartezeit reist in den Kern): Klopft ein von Hand gestarteter Abgleich während einer genannten Wartezeit beim Anbieter an? Gemeint sind am Handy der Abgleich-Knopf der Kopfzeile und „Externe Daten aktualisieren“ unter Synchronisation, am Desktop der Knopf „Externe Daten“ der Werkzeugleiste; beide Geräte gleich. Heute pausiert dieser Abgleich nie; bis Toni entscheidet, plant Stufe 1, dass auch er wartet (§9.4.1).
+- Vor Stufe 4 (die Liste): Entfällt die Benachrichtigung aus F14 unter Android (siehe F14)? Nennt am Desktop der Knopf „Externe Daten“ die Uhrzeit wie der Abgleich-Knopf am Handy (siehe E4)?
