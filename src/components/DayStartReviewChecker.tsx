@@ -30,6 +30,7 @@ import type { CarryOverDefault } from '../state/TaskCascadeProvider';
 import { useToast } from '../state/toastContext';
 import { useTasks } from '../state/useTasks';
 import { isDayStartReviewSnoozed } from './dayStartReview';
+import { todayIsoKey } from '../intl/taskDay';
 import { pinToToday } from './deadlinePin';
 import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
 
@@ -146,6 +147,9 @@ export function DayStartReviewChecker() {
     // open the dialog even for users who opted into auto-today /
     // auto-backlog.
     if (loading || hydrating) return;
+    // The day the hook names lags the clock by up to a minute (longer after a
+    // sleep): the pass waits for it, so it never runs as a day already over.
+    if (todayIsoKey() !== todayKey) return;
     const pinDue = shouldFireToday(dayStartTrigger, pinFiredRef.current, todayKey);
     // Snooze respects the user's "Später erinnern" choice. Do NOT
     // mark fired — when the snooze expires, the next tick should
@@ -317,9 +321,10 @@ export function DayStartReviewChecker() {
         // Each batch's toast, with its Undo, once every batch is done: an undo
         // never writes beside a batch, nor says its own before the pass's.
         for (const toast of toasts) toast();
-        const said = [pin.sentence, reminderParts.join('. '), ...carried]
-          .filter(Boolean)
-          .join(' ');
+        // The reminder lines are the review's group summaries, with no stop of
+        // their own: closed here as a sentence, or the next one runs on.
+        const reminderSentence = reminderParts.length > 0 ? `${reminderParts.join('. ')}.` : '';
+        const said = [pin.sentence, reminderSentence, ...carried].filter(Boolean).join(' ');
         // Dialog opens iff there's still something to talk about —
         // an overdue row, a slipped row whose list voted 'ask', or any
         // reminder (the reminders section is informational but still a

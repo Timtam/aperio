@@ -2291,7 +2291,7 @@ Vorteil.
       Handy sagt ein Tipp auf die Mitteilung, dass die Übersicht wartet,
       solange eine Aufgabe offen ist; unter der App-Sperre sagt und öffnet
       der Durchgang nichts, bis entsperrt ist. Die Kaskaden beim Abhaken
-      einer Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 8
+      einer Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 9
       von #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen

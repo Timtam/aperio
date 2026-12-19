@@ -47,6 +47,8 @@ const h = vi.hoisted(() => ({
   navigated: null as null | (() => void),
   // The day each planner was asked for.
   days: [] as string[],
+  // The review's reminder group of tasks planned for today.
+  untimed: [] as Task[],
   // The settle of the accounts' caches held until the test lets it go.
   holdSettle: false,
   heldSettle: null as null | (() => void),
@@ -96,7 +98,7 @@ vi.mock('@aperio/shared', async () => ({
       backlogRows: [],
       todayTargets,
       backlogTargets: [],
-      reminders: { untimed: [], dueToday: [], countdown: [] },
+      reminders: { untimed: h.untimed, dueToday: [], countdown: [] },
       surfaced: h.surfaced,
     };
   },
@@ -200,13 +202,16 @@ vi.mock('../../mobile/src/state/taskBehaviour', () => ({
   effectiveForList: () => ({}),
 }));
 const invalidateData = vi.fn();
+// Stable, as the store's callbacks are: a new one each render would start a
+// pass on every render, and hide which trigger really starts it.
+const refreshTaskLists = () => Promise.resolve();
 const selected = new Set(['l1']);
 vi.mock('../../mobile/src/state/taskStoreContext', () => ({
   useTaskStore: () => ({
     invalidateData,
     selectedTaskListIds: selected,
     taskListsLoading: h.loading,
-    refreshTaskLists: () => Promise.resolve(),
+    refreshTaskLists,
   }),
 }));
 
@@ -279,6 +284,7 @@ afterEach(async () => {
   h.holdWriteOf = null;
   h.heldWrite = null;
   h.days.length = 0;
+  h.untimed = [];
   h.holdSettle = false;
   h.heldSettle = null;
   h.holdFiredRead = false;
@@ -295,6 +301,16 @@ describe("the phone's morning pass", () => {
     expect(h.said).toEqual([CHECKING]);
     expect(view.result.current.reviewOpen).toBe(true);
     expect(view.result.current.reviewLead).toBe(`${PIN} ${CARRIED}`);
+  });
+
+  it('closes the reminder lines as a sentence before the carry-over', async () => {
+    h.untimed = [task('u1', { scheduled_date: '2026-10-18' })];
+    h.surfaced = 1;
+    const view = await mount();
+    await settle();
+    expect(view.result.current.reviewLead).toBe(
+      `${PIN} dialogs.dayStartReview.reminders.untimedToday 1. ${CARRIED}`,
+    );
   });
 
   it('says the whole sentence where it opens no review', async () => {
@@ -603,6 +619,90 @@ describe("the phone's morning pass", () => {
     await settle();
     expect(h.written).toEqual(['p1']);
     expect(h.said.filter((line) => line !== CHECKING)).toEqual([TAP_WAITS, PIN]);
+    expect(view.result.current.reviewOpen).toBe(false);
+  });
+
+  it('tells a second tap during a later pass that it waits', async () => {
+    h.open.add('p1');
+    h.open.add('s1');
+    await mount();
+    await settle();
+    await act(async () => {
+      h.tap?.();
+    });
+    await settle();
+    // p1's screen closes: the next pass runs, and a second tap comes while
+    // its pin reads; the carry-over then waits for s1.
+    h.open.delete('p1');
+    h.holdNextRead = true;
+    await act(async () => {
+      h.navigated?.();
+    });
+    await settle();
+    await act(async () => {
+      h.tap?.();
+    });
+    await act(async () => {
+      h.heldRead?.();
+    });
+    await settle();
+    expect(h.written).toEqual(['p1']);
+    expect(h.said.filter((line) => line !== CHECKING)).toEqual([TAP_WAITS, `${PIN} ${TAP_WAITS}`]);
+  });
+
+  it('holds a tap while only the pin waits, the review marked already', async () => {
+    h.fired.dayStartReview = '2026-10-18';
+    h.open.add('p1');
+    const view = await mount();
+    await settle();
+    expect(h.written).toEqual([]);
+    await act(async () => {
+      h.tap?.();
+    });
+    await settle();
+    expect(h.said.at(-1)).toBe(TAP_WAITS);
+    expect(view.result.current.reviewOpen).toBe(false);
+    h.open.clear();
+    await act(async () => {
+      h.navigated?.();
+    });
+    await settle();
+    expect(h.written).toEqual(['p1']);
+    expect(view.result.current.reviewOpen).toBe(true);
+    expect(view.result.current.reviewLead).toBe(PIN);
+  });
+
+  it('drops what the lock held back where midnight passed while the caches settled', async () => {
+    h.holdWriteOf = 'p1';
+    const view = await mount();
+    await settle();
+    // The pin writes; the lock comes down while the review reads: the pin's
+    // sentence is held for day 18.
+    h.holdNextRead = true;
+    await act(async () => {
+      h.heldWrite?.();
+    });
+    await settle();
+    h.locked = true;
+    view.rerender();
+    await act(async () => {
+      h.heldRead?.();
+    });
+    await settle();
+    expect(h.said).toEqual([CHECKING]);
+    // Unlocked on day 18; the settle ends on day 19, which has nothing to do.
+    h.holdSettle = true;
+    h.locked = false;
+    view.rerender();
+    await settle();
+    h.today = '2026-10-19';
+    h.pinTargets = [];
+    h.todayTargets = [];
+    await act(async () => {
+      h.heldSettle?.();
+    });
+    await settle();
+    expect(h.said).toEqual([CHECKING, CHECKING]);
     expect(view.result.current.reviewOpen).toBe(false);
   });
 

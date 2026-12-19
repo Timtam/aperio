@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   findNodeHandle,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -99,7 +100,7 @@ import { TitleField } from '../components/TitleField';
 import { SwitchRow } from '../components/SwitchRow';
 import { TaskRecurrenceSelector } from '../components/TaskRecurrenceSelector';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
-import { sayAfterFocusMove } from '../a11y/said';
+import { sayAfterFocusMove, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
@@ -275,6 +276,7 @@ export default function TaskEditorModal({
     initialScheduledDate,
     prefillFrom,
     targetPinned,
+    say: handedSay,
   } = route.params;
   const {
     taskLists,
@@ -398,6 +400,8 @@ export default function TaskEditorModal({
   // it created is already loaded: read again, it would reset what was typed.
   /** Why the task did not load, to say once the title has the focus. */
   const pendingLoadSay = useRef<string | null>(null);
+  /** What the opener handed over to say then (`say`), once. */
+  const pendingHandedSay = useRef<string | null>(handedSay ?? null);
   useEffect(() => {
     if (taskIdParam == null) return;
     let cancelled = false;
@@ -437,6 +441,15 @@ export default function TaskEditorModal({
     // focus move cut it off. TalkBack hears the error line's live region.
     const say = pendingLoadSay.current;
     pendingLoadSay.current = null;
+    // What the opener handed over comes first, on both platforms: no line
+    // carries it. Only an editor of an existing task is handed one.
+    const handed = pendingHandedSay.current;
+    pendingHandedSay.current = null;
+    if (handed != null) {
+      return sayAfterFocusMoveEverywhere(
+        say != null && Platform.OS === 'ios' ? `${handed} ${say}` : handed,
+      );
+    }
     if (say != null) return sayAfterFocusMove(say);
     // New task: also open the keyboard on the title so the user can start
     // typing immediately (the desktop autofocuses the title). Keyed on the

@@ -280,12 +280,15 @@ export default function DayStartReviewModal({
   // (e.g. the Contacts tab), so the row would be a dead button there.
   const openTaskEditor = useCallback(
     (task: Task) => {
-      // The pass's sentence, where the opening has not said it, once the
-      // editor has the focus.
+      // The pass's sentence, where the opening has not said it: the editor
+      // says it once its title has the focus.
       const opening = leadOnClose();
       onClose();
-      navigateNested('TasksTab', 'TaskEditor', { taskId: task.id, listId: task.list_id });
-      if (opening != null) sayAfterFocusMoveEverywhere(opening);
+      navigateNested('TasksTab', 'TaskEditor', {
+        taskId: task.id,
+        listId: task.list_id,
+        ...(opening != null ? { say: opening } : {}),
+      });
     },
     [leadOnClose, onClose],
   );

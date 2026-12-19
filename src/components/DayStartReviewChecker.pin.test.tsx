@@ -59,8 +59,10 @@ const h = vi.hoisted(() => {
     snoozed: false,
     // Local tasks: a read by id finds them, in whichever list they are now.
     local: false,
-    // The device's day, and the day each planner was asked for.
+    // The device's day, the day the app's hook names, and the day each
+    // planner was asked for.
     clock: '2026-10-18',
+    hookDay: '2026-10-18',
     days: [] as string[],
   };
 });
@@ -130,7 +132,7 @@ vi.mock('./dayStartReview', () => ({ isDayStartReviewSnoozed: () => h.snoozed })
 vi.mock('../hooks/useCurrentDayKey', () => ({
   readFiredDayKey: () => null,
   shouldFireToday: (_trigger: unknown, fired: string | null, today: string) => fired !== today,
-  useCurrentDayKey: () => '2026-10-18',
+  useCurrentDayKey: () => h.hookDay,
   writeFiredDayKey: (key: string) => h.fired.push(key),
 }));
 vi.mock('../state/taskCascadeContext', () => ({
@@ -170,6 +172,7 @@ afterEach(() => {
   h.holdReads = false;
   h.releases.length = 0;
   h.clock = '2026-10-18';
+  h.hookDay = '2026-10-18';
   h.days.length = 0;
 });
 
@@ -338,7 +341,7 @@ describe('the silent deadline pin', () => {
     // One announcement once the carry-over is done: a second would cut the
     // first off.
     expect(h.said).toEqual([
-      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1 dialogs.dayStartReview.carryOver.autoToday 1',
+      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1. dialogs.dayStartReview.carryOver.autoToday 1',
     ]);
   });
 
@@ -369,7 +372,7 @@ describe('the silent deadline pin', () => {
     // Said by the review with its own first announcement.
     expect(h.said).toEqual([]);
     expect(h.dialog.openDayStartReview).toHaveBeenCalledWith(
-      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1 dialogs.dayStartReview.carryOver.autoToday 1',
+      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1. dialogs.dayStartReview.carryOver.autoToday 1',
     );
   });
 
@@ -396,6 +399,21 @@ describe('the silent deadline pin', () => {
     ]);
     // Its plans too: the pin's targets, the review, and what an undo leaves.
     expect(h.days).toEqual(['targets 2026-10-18', 'plan 2026-10-18', 'targets 2026-10-18']);
+  });
+
+  it("waits for the app's day where it lags the clock", async () => {
+    // Woken after midnight: the hook still names the day before.
+    h.clock = '2026-10-19';
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    expect(h.sent).toEqual([]);
+    expect(h.fired).toEqual([]);
+    h.hookDay = '2026-10-19';
+    view.rerender(<DayStartReviewChecker />);
+    await settle();
+    expect(ids()).toEqual(['t1']);
+    expect(h.sent[0].scheduled_date).toBe('2026-10-19');
+    expect(h.days[0]).toBe('targets 2026-10-19');
   });
 
   it('plans from a pinned task under the id its write came back with', async () => {
