@@ -2389,6 +2389,31 @@ mod tests {
         assert!(fake.bodies(DeleteSeries)[0].contains(r#"SendMeetingCancellations="SendToNone""#));
     }
 
+    /// A take-back turned away busy for longer than it may wait: the series
+    /// may stand, and the outcome names what is left of the longest wait
+    /// Exchange named, the take-back's own included (§9.4.5a).
+    #[tokio::test]
+    async fn a_take_back_turned_away_busy_names_its_wait_where_the_series_may_stand() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(60_000))),
+                (DeleteSeries, 0, Fault::Busy(Some(600_000))),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(!undone, "{detail}");
+        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
+        let left = cal_core::named_wait(&detail).expect(&detail);
+        assert!(
+            left > Duration::from_secs(590) && left <= Duration::from_secs(600),
+            "{detail}"
+        );
+        assert!(fake.exists());
+    }
+
     #[tokio::test]
     async fn the_take_back_decides_what_stands() {
         let shape = mondays();

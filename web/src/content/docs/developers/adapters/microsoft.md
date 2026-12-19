@@ -145,7 +145,8 @@ flow and token refresh; the adapter sends a `Bearer` token.
   `post_query_json`, and the token endpoint). A write answered 503 may have
   been carried out, so it stays unsure. The wait Graph names goes behind the
   busy word (`wait=<seconds>`, `Error::provider_busy_waiting`) and into the
-  log; no sentence says it.
+  log; no sentence says it. Where both sources of the contact typeahead are
+  busy, it names the longer wait.
   An update whose read of the current event is busy sends no PATCH. A busy
   DELETE after a landed `/cancel` counts as done, as a 404 does: the meeting
   is cancelled and off the calendar. Any other failure of that DELETE goes

@@ -451,11 +451,6 @@ pub async fn search_contacts(state: &ApiState, query: &str) -> GoogleResult<Vec<
     search_sources(state, query, false).await
 }
 
-/// [`search_contacts`]; `strict` for finding a group's members (decision
-/// 270): a source that answered "nothing for this account" — a 4xx other
-/// than a refused sign-in — still gives no hits, but one that gave no
-/// answer — busy, unreached, a server error — fails the search. A member it
-/// missed would be left out of the group, or taken out of it.
 /// The wait a busy answer named, `None` for any other error.
 fn busy_wait(err: &GoogleError) -> Option<std::time::Duration> {
     match err {
@@ -464,6 +459,14 @@ fn busy_wait(err: &GoogleError) -> Option<std::time::Duration> {
     }
 }
 
+/// [`search_contacts`]; `strict` for finding a group's members (decision
+/// 270): a source that answered "nothing for this account" — a 4xx other
+/// than a refused sign-in — still gives no hits, but one that gave no
+/// answer — busy, unreached, a server error — fails the search. A member it
+/// missed would be left out of the group, or taken out of it. Where several
+/// sources were busy, the search names the longest wait one named, in both
+/// modes (§9.4.5a): every source was asked already; and a busy one goes
+/// before another failure, its wait being the account's.
 async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleResult<Vec<Contact>> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
@@ -476,9 +479,11 @@ async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleRe
     );
     let mut out: Vec<Contact> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    // Whether a source answered the query, and a busy one's answer.
+    // Whether a source answered the query, a busy one's answer, and (strict)
+    // the first other source that gave none.
     let mut answered = false;
     let mut busy: Option<GoogleError> = None;
+    let mut unanswered: Option<GoogleError> = None;
     for batch in [personal.map(Some), other.map(Some), directory] {
         let hits = match batch {
             Ok(Some(h)) => {
@@ -487,7 +492,6 @@ async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleRe
             }
             // No directory for this account: no answer to the query.
             Ok(None) => continue,
-            Err(err) if strict && !answered_with_nothing(&err) => return Err(err),
             Err(err @ GoogleError::Busy { .. }) => {
                 // Several busy sources: the longest wait one named is the
                 // account's (§9.4.5a).
@@ -497,6 +501,10 @@ async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleRe
                 {
                     busy = Some(err);
                 }
+                continue;
+            }
+            Err(err) if strict && !answered_with_nothing(&err) => {
+                unanswered.get_or_insert(err);
                 continue;
             }
             Err(err) => {
@@ -514,10 +522,14 @@ async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleRe
             }
         }
     }
-    // No source answered and one was busy: that, rather than "no matches"
-    // (decision 270). Any answer gives what it found.
-    if let (false, Some(busy)) = (answered, busy) {
+    // Strict: a source that gave no answer fails the search, a busy one
+    // first. Otherwise: no source answered and one was busy, that rather
+    // than "no matches" (decision 270); any answer gives what it found.
+    if let Some(busy) = busy.filter(|_| strict || !answered) {
         return Err(busy);
+    }
+    if let Some(err) = unanswered {
+        return Err(err);
     }
     Ok(out)
 }
@@ -2664,10 +2676,16 @@ mod tests {
     }
 
     /// Two busy sources named two waits: the search keeps the longer, the
-    /// account's to wait out (§9.4.5a).
+    /// account's to wait out (§9.4.5a), also where it looks up a group's
+    /// members (strict).
     #[tokio::test]
     async fn a_search_where_two_sources_are_busy_keeps_the_longer_wait() {
-        for (personal, other) in [("600", "30"), ("30", "600")] {
+        for (strict, personal, other) in [
+            (false, "600", "30"),
+            (false, "30", "600"),
+            (true, "600", "30"),
+            (true, "30", "600"),
+        ] {
             let mut server = Server::new_async().await;
             let _personal = server
                 .mock("GET", Matcher::Regex(r"^/people:searchContacts\?".into()))
@@ -2690,10 +2708,51 @@ mod tests {
                 .with_body(r#"{"error":{"status":"FAILED_PRECONDITION"}}"#)
                 .create_async()
                 .await;
-            match search_contacts(&fixture_state(&server.url()), "a@x.de").await {
+            match search_sources(&fixture_state(&server.url()), "a@x.de", strict).await {
                 Err(GoogleError::Busy { retry_after, .. }) => assert_eq!(
                     retry_after,
                     Some(std::time::Duration::from_secs(600)),
+                    "{strict} {personal} {other}"
+                ),
+                other_result => panic!("{strict} {personal} {other}: {other_result:?}"),
+            }
+        }
+    }
+
+    /// A group's member lookup where one source is busy and another failed
+    /// otherwise: the busy one fails it, its wait the account's (§9.4.5a),
+    /// whichever source comes first.
+    #[tokio::test]
+    async fn a_member_lookup_names_the_busy_source_before_another_failure() {
+        for (personal, other) in [(429, 500), (500, 429)] {
+            let mut server = Server::new_async().await;
+            let answer = |status: usize| (status, if status == 429 { "30" } else { "" });
+            let mut mocks = Vec::new();
+            for (path, (status, wait)) in [
+                (r"^/people:searchContacts\?", answer(personal)),
+                (r"^/otherContacts:search\?", answer(other)),
+            ] {
+                let mut mock = server
+                    .mock("GET", Matcher::Regex(path.into()))
+                    .with_status(status);
+                if !wait.is_empty() {
+                    mock = mock.with_header("retry-after", wait);
+                }
+                mocks.push(mock.create_async().await);
+            }
+            let _directory = server
+                .mock(
+                    "GET",
+                    Matcher::Regex(r"^/people:searchDirectoryPeople\?".into()),
+                )
+                .with_status(400)
+                .with_body(r#"{"error":{"status":"FAILED_PRECONDITION"}}"#)
+                .create_async()
+                .await;
+            match search_sources(&fixture_state(&server.url()), "a@x.de", true).await {
+                Err(GoogleError::Busy { retry_after, .. }) => assert_eq!(
+                    retry_after,
+                    Some(std::time::Duration::from_secs(30)),
                     "{personal} {other}"
                 ),
                 other_result => panic!("{personal} {other}: {other_result:?}"),

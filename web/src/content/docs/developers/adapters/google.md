@@ -278,10 +278,12 @@ through `series_create` (decisions 202-213, 263-269):
   (`cal_core::Error::provider_busy_waiting`, decision 270): a write was
   turned away and nothing changed, a read failed. Where Google named a wait
   (`Retry-After`, in seconds or as an HTTP date, `cal_core::retry_after`),
-  it goes behind the busy word as `wait=<seconds>` for the account's gate;
-  no sentence says it (278). The contact typeahead says so only when none of
-  its three sources answered and one was busy, with the longest wait any of
-  them named; any answer gives what it found.
+  it goes behind the busy word as `wait=<seconds>` for the account's gate
+  (which honours it from stage 1b-1b of the pending-changes arc on); no
+  sentence says it (278). The contact typeahead says so only when none of
+  its three sources answered and one was busy; any answer gives what it
+  found. A group's member lookup fails where a source gave no answer, a busy
+  one first. Both name the longest wait any source named.
 - **A used-up limit is no sign-in failure.** A 403 naming `quotaExceeded`,
   `dailyLimitExceeded` or `calendarUsageLimitsExceeded` means a limit is used
   up for a while (275): a write says the server refused it, with that

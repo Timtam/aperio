@@ -261,15 +261,6 @@ async fn list_suggested_people(state: &ApiState) -> GraphResult<Vec<Contact>> {
         .collect())
 }
 
-/// Server-side typeahead. Fans out across personal contacts
-/// (`/me/contacts?$search=`) and Suggested People (`/me/people?
-/// $search=`) in parallel; results are deduped by id and the
-/// fan-out swallows per-source errors so a transient 5xx on one
-/// path doesn't sink the other. Where neither answered and one was
-/// busy, the search says the provider is busy instead of finding nobody.
-///
-/// Graph requires `$search` queries to be wrapped in double
-/// quotes — we add them here so callers can pass plain strings.
 /// The wait a busy answer named, `None` for any other error.
 fn busy_wait(err: &GraphError) -> Option<std::time::Duration> {
     match err {
@@ -278,6 +269,16 @@ fn busy_wait(err: &GraphError) -> Option<std::time::Duration> {
     }
 }
 
+/// Server-side typeahead. Fans out across personal contacts
+/// (`/me/contacts?$search=`) and Suggested People (`/me/people?
+/// $search=`) in parallel; results are deduped by id and the
+/// fan-out swallows per-source errors so a transient 5xx on one
+/// path doesn't sink the other. Where neither answered and one was
+/// busy, the search says the provider is busy instead of finding nobody,
+/// with the longer wait where both were.
+///
+/// Graph requires `$search` queries to be wrapped in double
+/// quotes — we add them here so callers can pass plain strings.
 pub async fn search_contacts(state: &ApiState, query: &str) -> GraphResult<Vec<Contact>> {
     let trimmed = query.trim();
     if trimmed.is_empty() {

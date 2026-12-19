@@ -2408,7 +2408,17 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
-        assert!(matches!(err, GoogleError::Busy { .. }), "{err:?}");
+        // Its wait travels with it, for the account's gate (§9.4.5a).
+        assert!(
+            matches!(
+                err,
+                GoogleError::Busy {
+                    retry_after: Some(wait),
+                    ..
+                } if wait == Duration::from_secs(30)
+            ),
+            "{err:?}"
+        );
         assert_eq!(fake.requests(Insert).len(), 1);
     }
 

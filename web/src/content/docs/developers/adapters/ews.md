@@ -220,7 +220,8 @@ The endpoint is discovered or user-supplied.
     named is kept (`cal_core::NamedWait`): a shorter one never shortens it,
     and what is left of it goes behind the outcome's detail
     (`deletions-not-kept`, `created-may-stand`) as `wait=<seconds>`, for the
-    account's gate. A lost delete answer is decided by probing the
+    account's gate to honour from stage 1b-1b of the pending-changes arc on.
+    A lost delete answer is decided by probing the
     occurrence; a ChangeKey refusal reads the master's key and sends once
     more.
   - The invitation is sent only inside the 15 s; the reads that prove the
