@@ -9,8 +9,10 @@ import {
   exceptionsLossOf,
   failureOfWrites,
   familyNotAllSentence,
+  metBusyProvider,
   removeOriginalAfterCopy,
   stepDetail,
+  taskLane,
   writeAll,
   writeErrorMessage,
   refusedBesideMayStand,
@@ -859,7 +861,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
 describe('the writes of one action (decision 277)', () => {
   const busy = command('forbidden', 'provider-busy: http-429');
   const lost = command('network', 'connection reset');
-  const run = (answers: unknown[]) => {
+  const run = (answers: unknown[], lanes?: string[]) => {
     const sent: number[] = [];
     let running = 0;
     let overlapped = false;
@@ -870,10 +872,13 @@ describe('the writes of one action (decision 277)', () => {
         sent.push(i);
         running += 1;
         overlapped ||= running > 1;
-        await Promise.resolve();
+        // A macrotask, as a real request is: a next write started a few
+        // microtasks later would still overlap this one.
+        await new Promise((resolve) => setTimeout(resolve, 0));
         running -= 1;
         if (answers[i] !== 'ok') throw answers[i];
       },
+      lanes ? { laneOf: (i) => lanes[i] } : undefined,
     );
     return done.then((result) => ({ ...result, sent, overlapped }));
   };
@@ -913,6 +918,42 @@ describe('the writes of one action (decision 277)', () => {
     expect(sent).toEqual([0, 1]);
     expect(landed).toEqual([0]);
     expect(eventWriteLeftover(failure)?.leftover).toBe('partly-saved');
+  });
+
+  it("holds back only the busy provider's lane", async () => {
+    const { landed, failure, sent } = await run([busy, 'ok', 'ok', 'ok'], ['a', 'a', 'b', 'a']);
+    expect(sent).toEqual([0, 2]);
+    expect(landed).toEqual([2]);
+    // Another account's task landed: the rest stands in part, try later.
+    expect(eventWriteLeftover(failure)).toMatchObject({ leftover: 'partly-saved', cause: null });
+  });
+
+  it('holds back the lane of a save a busy provider left in part', async () => {
+    const partly = command('network', 'partly-saved: status');
+    expect(metBusyProvider(partly)).toBe(true);
+    expect(metBusyProvider(command('network', 'partly-saved: status not_found: gone'))).toBe(false);
+    const { sent } = await run([partly, 'ok', 'ok'], ['a', 'a', 'b']);
+    expect(sent).toEqual([0, 2]);
+  });
+
+  it('says the busy provider first where it held writes back', async () => {
+    const refused = command('forbidden', 'no access');
+    const { failure, sent } = await run([refused, busy, 'ok']);
+    expect(sent).toEqual([0, 1]);
+    expect(failure).toBe(busy);
+    expect(writeErrorMessage(failure, t)).toMatch(/später/);
+  });
+
+  it('keeps the first failure first where nothing was held back', async () => {
+    const refused = command('forbidden', 'no access');
+    const { failure } = await run([refused, busy]);
+    expect(failure).toBe(refused);
+  });
+
+  it('gives each task its account as its lane, else its list', () => {
+    const laneOf = taskLane((listId) => (listId === 'l1' ? 'acc' : undefined));
+    expect(laneOf({ list_id: 'l1' })).toBe('account:acc');
+    expect(laneOf({ list_id: 'l2' })).toBe('list:l2');
   });
 });
 

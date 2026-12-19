@@ -464,7 +464,8 @@ pub fn overdue(tasks: &[DayStartTask], today: &str, identities: &[DayStartIdenti
 }
 
 /// A plan strictly before `today`, still actionable, not overdue (the deadline
-/// section settles those), and not a task held only by others. In a list whose
+/// section settles those), not due today (the pin moves it to today,
+/// [`deadline_pin_targets`]), and not a task held only by others. In a list whose
 /// status coupling is on, a slipped task below a slipped ancestor is left out:
 /// the user decides at the root of the slipped subtree. Only the task's own
 /// list is asked; the ancestor may live anywhere.
@@ -503,6 +504,7 @@ fn carried_over_in(
             && !overdue_ids.contains(row.id.as_str())
             && js_less(plan, today)
             && owners.mine(row)
+            && !pin_owns(index, row, today, owners)
     });
     if coupled.is_empty() {
         return slipped;
@@ -581,13 +583,22 @@ pub fn moved_to_today(today: &str, scheduled_date: Option<&str>) -> DayStartMove
     }
 }
 
+/// Whether the pin owns `row` today: due today, still actionable, not a
+/// "project" parent, not a task held only by others — whether it is planned
+/// for today already or not. Such a task moves to today whatever its list
+/// carries over, so no carry-over writes it and no review row asks about it:
+/// the phone pins before it plans, and a pinned task is no longer slipped; the
+/// desktop runs both at the same time and must not carry what it pins.
+fn pin_owns(tasks: &Tasks, row: &DayStartTask, today: &str, owners: &Owners) -> bool {
+    present(&row.deadline_date) == Some(today)
+        && !is_settled(row.status)
+        && !tasks.has_actionable_below(&row.id)
+        && owners.mine(row)
+}
+
 fn deadline_pin_targets_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize> {
     positions(tasks.rows, |row| {
-        present(&row.deadline_date) == Some(today)
-            && !is_settled(row.status)
-            && row.scheduled_date.as_deref() != Some(today)
-            && !tasks.has_actionable_below(&row.id)
-            && owners.mine(row)
+        row.scheduled_date.as_deref() != Some(today) && pin_owns(tasks, row, today, owners)
     })
 }
 
@@ -762,7 +773,7 @@ fn reminder_groups_in(
 /// reminder groups, and the count that opens the review (see the module
 /// notes). Rows keep their input order within each part. A batch writes each
 /// of its rows and, where the row's list couples, the actionable tasks below
-/// it that are mine or nobody's; a slipped row one of them brings along is
+/// it that are mine or nobody's and that the pin does not own; a slipped row one of them brings along is
 /// that root's and leaves its own part, unless no batch would write it then.
 /// Each row is written once.
 pub fn plan(
@@ -796,8 +807,13 @@ pub fn plan(
         .copied()
         .filter(|&i| carry(&tasks[i]) != CarryOverDefault::Ask)
         .map(|i| {
+            // What the pin owns stays where the pin puts it.
             let brought = if couples(&tasks[i]) {
-                index.actionable_below(&tasks[i].id, &owners)
+                index
+                    .actionable_below(&tasks[i].id, &owners)
+                    .into_iter()
+                    .filter(|&below| !pin_owns(&index, &tasks[below], today, &owners))
+                    .collect()
             } else {
                 Vec::new()
             };

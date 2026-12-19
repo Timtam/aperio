@@ -679,6 +679,12 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   mehr mit seinem alten Stand. Berührt `cal-core`, die Plugin-Schnittstelle,
   alle Adapter (Standard: den Parameter nicht beachten) und beide Hosts.
 
+  Bis dahin schreibt der stille Tagesstart am Handy (Übertrag, Anheften) die
+  Aufgabe so, wie er sie vor dem Stapel las: Wer währenddessen eine Aufgabe
+  weiter hinten im Stapel ändert, kann seine Änderung überschrieben bekommen.
+  Der Desktop liest jede Aufgabe vor ihrem Schreiben neu aus seinem Speicher
+  (#324), das Handy noch nicht.
+
   Die Plugin-Schnittstelle ist der eigentliche Weg. Die Hosts rufen nur die
   beiden eingebauten Aufgaben-Adapter direkt auf, den lokalen Speicher
   (`adapter-local`) und den Geräte-Adapter. Jeder andere Aufgaben-Adapter,
@@ -2221,13 +2227,21 @@ Vorteil.
       (`DeadlinePinChecker`) schrieben viele Aufgaben auf einmal; das konnte
       allein die Drosselung auslösen. Aus der Planung von PR 7 (2026-10-23).
       ↳ Erledigt mit Stufe 1a der ausstehenden Änderungen (2026-12-19):
-      Alle drei schreiben nacheinander, am Desktop wie am Handy; die Option
-      `oneAtATime` gibt es nicht mehr. Meldet der Anbieter Auslastung, hören
-      die Sammelknöpfe dort auf, und der Rest bleibt in der Liste, statt den
-      Anbieter mit jedem weiteren Aufruf länger zu beschäftigen. Ein anderer
-      Fehler hält die übrigen nicht auf. Übertrag und Anheften von selbst
-      hören wie am Handy beim ersten Fehler auf. Die Kaskaden beim Abhaken
-      einer Familie schrieben schon vorher nacheinander.
+      Alle drei schreiben nacheinander über `writeAll`, am Desktop wie am
+      Handy; die Option `oneAtATime` gibt es nicht mehr. Meldet ein Anbieter
+      Auslastung (auch als „zum Teil gespeichert“ ohne andere Ursache), hält
+      er den Rest seines Kontos zurück, statt mit jedem weiteren Aufruf
+      länger beschäftigt zu werden; andere Konten schreiben weiter, ein
+      anderer Fehler hält nichts auf. Was zurückgehalten wurde, bleibt in
+      der Liste, und der Satz nennt zuerst die Auslastung. Übertrag und
+      Anheften von selbst sagen nur an, wenn alles ankam; ein Fehler steht
+      im Protokoll, und am Handy öffnet die Übersicht trotzdem. Eine Aufgabe
+      mit Frist heute gehört allein dem Anheften (`cal_core::day_start`,
+      DESIGN §9.2): Am Desktop liefen beide gleichzeitig und schrieben sie
+      zweimal. Am Desktop liest jedes stille Schreiben die Aufgabe, wie sie
+      dann im Speicher steht, und lässt eine Aufgabe liegen, die gerade ein
+      Dialog offen hat. Die Kaskaden beim Abhaken einer Familie schrieben
+      schon vorher nacheinander. Prüfrunde 1 von #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen
       stellen.** Toni beantwortete am 2026-12-19 alle 30 Fragen

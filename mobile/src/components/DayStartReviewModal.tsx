@@ -27,6 +27,7 @@ import {
   priorityMarker,
   prioritySuffix,
   reminderCount,
+  taskLane,
   todayIsoKey,
   writeAfterLanded,
   writeAll,
@@ -88,6 +89,12 @@ export default function DayStartReviewModal({
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { tasks, loading, taskListById, fetchedVersion } = useTasks();
+  // A busy provider holds back the rest of its account's writes in a bulk
+  // action, never another account's (`writeAll`) — as on the desktop.
+  const laneOf = useMemo(
+    () => taskLane((listId) => taskListById.get(listId)?.account_id),
+    [taskListById],
+  );
   const { invalidateData, dataVersion } = useTaskStore();
 
   const tr = useCallback(
@@ -552,8 +559,8 @@ export default function DayStartReviewModal({
       const now = new Date().toISOString();
       // Bulk = a plain status flip (no cascade) — mirrors the desktop's
       // completeAllOverdue, which intentionally skips the per-row cascade here.
-      // One write after the other until a busy provider stops the rest
-      // (`writeAll`); what landed leaves the review.
+      // One write after the other; a busy provider holds back the rest of
+      // its account (`writeAll`). What landed leaves the review.
       const { landed, failure } = await writeAll(
         'batch',
         remainingOverdue,
@@ -563,6 +570,7 @@ export default function DayStartReviewModal({
             status: 'completed',
             completed_at: task.completed_at ?? now,
           }),
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -581,7 +589,7 @@ export default function DayStartReviewModal({
     } finally {
       setBusy(false);
     }
-  }, [announce, failed, invalidateData, queueFocusAfter, remainingOverdue, t]);
+  }, [announce, failed, invalidateData, laneOf, queueFocusAfter, remainingOverdue, t]);
 
   // ── Carry-over section actions ──────────────────────────────────────────────
 
@@ -693,6 +701,7 @@ export default function DayStartReviewModal({
           'batch',
           targets,
           (task) => updateTask({ ...task, scheduled_date: newDate }),
+          { laneOf },
         );
         setResolvedIds((s) => {
           const next = new Set(s);
@@ -713,6 +722,7 @@ export default function DayStartReviewModal({
       collectBulkCarryTargets,
       failed,
       invalidateData,
+      laneOf,
       queueFocusAfter,
       remainingSlipped,
       t,

@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
@@ -11,11 +10,12 @@ import {
   writeFiredDayKey,
 } from '../hooks/useCurrentDayKey';
 import { todayIsoKey } from '../intl/taskDay';
-import { filterDeadlinePinTargets } from '@aperio/shared';
+import { filterDeadlinePinTargets, taskLane } from '@aperio/shared';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTasks } from '../state/useTasks';
+import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
 
 /**
  * Mount-once silent pin: tasks whose `deadline_date` is today get
@@ -40,18 +40,15 @@ import { useTasks } from '../state/useTasks';
  * work on this". The chip still surfaces at 14:30 in the timed lane
  * via `taskTimeOnDay`'s deadline-side path.
  *
- * Ordering vs. CarryOverChecker: this checker mounts AFTER it in
- * App.tsx so it fires last and has the final say. In practice the
- * carry-over flow either (a) opens a dialog (ask) — our pin runs in
- * the background and the user's subsequent dialog choice may override
- * us, which is correct (user agency wins), or (b) silently writes
- * `scheduled_date = today` or `null` (auto-today / auto-backlog) — in
- * both cases the pin's final write reconciles to today. The pin
- * itself does not snooze: it's silent and idempotent, so there's no
- * pestering to suppress.
+ * Ordering vs. DayStartReviewChecker: both fire in the same pass, and
+ * neither waits for the other. The day-start plan leaves every task the
+ * pin owns to the pin (`cal_core::day_start::plan`): no silent carry-over
+ * writes it and no review row asks about it, as on the phone, which pins
+ * before it plans. The pin itself does not snooze: it's silent and
+ * idempotent, so there's no pestering to suppress.
  */
 export function DeadlinePinChecker() {
-  const { tasks, loading } = useTasks();
+  const { tasks, loading, taskListById } = useTasks();
   const currentUserByList = useCurrentUserByList(tasks);
   const { mode: dialogMode, invalidateData } = useDialogState();
   const announce = useAnnouncer();
@@ -59,6 +56,17 @@ export function DeadlinePinChecker() {
   const { dayStartTrigger, hydrating } = useTaskCascadeEnabled();
   const todayKey = useCurrentDayKey();
   const firedRef = useRef<string | null>(readFiredDayKey('deadlinePin'));
+  // What the pin reads before each write (`writeSilentBatch`).
+  const dialogNow = useRef(dialogMode);
+  const tasksNow = useRef(tasks);
+  useEffect(() => {
+    dialogNow.current = dialogMode;
+    tasksNow.current = tasks;
+  }, [dialogMode, tasks]);
+  const laneOf = useMemo(
+    () => taskLane((listId) => taskListById.get(listId)?.account_id),
+    [taskListById],
+  );
 
   useEffect(() => {
     if (loading || hydrating) return;
@@ -67,7 +75,8 @@ export function DeadlinePinChecker() {
     }
     // Defer while an editor / dialog is open — silently changing
     // `scheduled_date` under an open task editor would let the user
-    // save stale data and undo our pin a moment later.
+    // save stale data and undo our pin a moment later. The pin writes
+    // one task after the other, so it asks again before each write.
     if (dialogMode.kind !== 'none') return;
     // Don't silently pin a colleague's task to my today — wait until the
     // connected-user identity is resolved for every list (re-runs via the
@@ -80,7 +89,13 @@ export function DeadlinePinChecker() {
     writeFiredDayKey('deadlinePin', todayKey);
     if (targets.length === 0) return;
 
-    void pinToToday(targets, announce, t, invalidateData);
+    void pinToToday(
+      targets,
+      silentBatchReads(tasksNow, dialogNow, laneOf),
+      announce,
+      t,
+      invalidateData,
+    );
   }, [
     loading,
     hydrating,
@@ -89,6 +104,7 @@ export function DeadlinePinChecker() {
     dayStartTrigger,
     todayKey,
     dialogMode.kind,
+    laneOf,
     announce,
     t,
     invalidateData,
@@ -99,30 +115,27 @@ export function DeadlinePinChecker() {
 
 async function pinToToday(
   targets: Task[],
+  reads: SilentBatchReads,
   announce: (message: string) => void,
   t: (key: string, values?: Record<string, unknown>) => string,
   invalidateData: () => void,
 ): Promise<void> {
   const today = todayIsoKey();
   const now = new Date().toISOString();
-  try {
-    // One after the other, stopping at the first failure, as the phone
-    // does: side by side, many pinned tasks set off the provider's
-    // throttling by themselves.
-    for (const task of targets) {
-      await invoke<Task>('update_task', {
-        task: {
-          ...task,
-          scheduled_date: today,
-          updated_at: now,
-        },
-      });
-    }
-    announce(
-      t('dialogs.deadlinePin.announce', { count: targets.length }),
-    );
-    invalidateData();
-  } catch (err) {
-    console.warn('deadline pin update_task failed', err);
+  // One after the other, as the phone does: side by side, many pinned
+  // tasks set off the provider's throttling by themselves. A failure lets
+  // the other tasks go; a busy provider holds back the rest of its account.
+  const { written, failure } = await writeSilentBatch(
+    targets,
+    (task) => ({ ...task, scheduled_date: today, updated_at: now }),
+    reads,
+  );
+  if (failure !== null) {
+    console.warn('deadline pin update_task failed', failure);
+    if (written.length > 0) invalidateData();
+    return;
   }
+  if (written.length === 0) return;
+  announce(t('dialogs.deadlinePin.announce', { count: written.length }));
+  invalidateData();
 }

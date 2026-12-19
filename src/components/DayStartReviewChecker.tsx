@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 
-import { DAY_START_TAP_DATA, planDayStart, writeAll } from '@aperio/shared';
+import { DAY_START_TAP_DATA, planDayStart, taskLane, writeAll } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
@@ -21,6 +21,7 @@ import type { CarryOverDefault } from '../state/TaskCascadeProvider';
 import { useToast } from '../state/toastContext';
 import { useTasks } from '../state/useTasks';
 import { isDayStartReviewSnoozed } from './dayStartReview';
+import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
 
 /**
  * Day-start gate for the unified review (DESIGN.md § 9.5).
@@ -52,10 +53,14 @@ import { isDayStartReviewSnoozed } from './dayStartReview';
  *
  * Dialog guard: if any modal is already open (e.g. the user is
  * editing a task), we skip this tick. The poller will try again.
- * This avoids silently rewriting fields under an open editor.
+ * This avoids silently rewriting fields under an open editor. The
+ * silent batch writes one task after the other, so it asks again
+ * before each write: a task open in a dialog by then is left alone,
+ * and every other one is written from the store's copy of that
+ * moment (`writeSilentBatch`).
  */
 export function DayStartReviewChecker() {
-  const { tasks, loading } = useTasks();
+  const { tasks, loading, taskListById } = useTasks();
   const currentUserByList = useCurrentUserByList(tasks);
   const {
     mode: dialogMode,
@@ -67,6 +72,17 @@ export function DayStartReviewChecker() {
   // What the dialog stack shows now, for the review a silent batch defers:
   // a dialog may have opened while the batch ran.
   const dialogKind = useRef(dialogMode.kind);
+  // What the silent batch reads before each write (`writeSilentBatch`).
+  const dialogNow = useRef(dialogMode);
+  const tasksNow = useRef(tasks);
+  useEffect(() => {
+    dialogNow.current = dialogMode;
+    tasksNow.current = tasks;
+  }, [dialogMode, tasks]);
+  const laneOf = useMemo(
+    () => taskLane((listId) => taskListById.get(listId)?.account_id),
+    [taskListById],
+  );
   // The review a silent batch could not open: a dialog was open when it ended.
   const reviewWaits = useRef(false);
   // The review came up while a silent batch ran: a click on the day-start
@@ -219,6 +235,7 @@ export function DayStartReviewChecker() {
     const hasSilentWork = todayRows.length > 0 || backlogRows.length > 0;
     if (hasSilentWork) {
       reviewShown.current = false;
+      const reads = silentBatchReads(tasksNow, dialogNow, laneOf);
       void (async () => {
         // Run each batch in its own pass so a failure on one half
         // (e.g. an offline iCloud account) doesn't block the other.
@@ -229,6 +246,7 @@ export function DayStartReviewChecker() {
             action: 'today',
             roots: todayRows.length,
             targets: plan.todayTargets,
+            reads,
             announce,
             t,
             invalidateData,
@@ -240,6 +258,7 @@ export function DayStartReviewChecker() {
             action: 'backlog',
             roots: backlogRows.length,
             targets: plan.backlogTargets,
+            reads,
             announce,
             t,
             invalidateData,
@@ -276,6 +295,7 @@ export function DayStartReviewChecker() {
     deadlineCountdownDays,
     todayKey,
     dialogMode.kind,
+    laneOf,
     openDayStartReview,
     invalidateData,
     announce,
@@ -309,6 +329,8 @@ async function runAutoCarryOverBatch(args: {
   roots: number;
   /** What the day-start plan says the batch writes. */
   targets: Task[];
+  /** What each write reads right before it goes out. */
+  reads: SilentBatchReads;
   announce: (message: string) => void;
   t: (key: string, values?: Record<string, unknown>) => string;
   invalidateData: () => void;
@@ -335,74 +357,75 @@ async function runAutoCarryOverBatch(args: {
     task,
     previousScheduledDate: task.scheduled_date ?? null,
   }));
-  try {
-    // One after the other, stopping at the first failure, as the phone
-    // does: side by side, a long batch sets off the provider's throttling
-    // by itself.
-    for (const task of targets) {
-      await invoke<Task>('update_task', {
-        task: {
-          ...task,
-          scheduled_date: newDate,
-          updated_at: now,
-        },
-      });
-    }
-    // The count we announce is the number of *root* rows — descendants
-    // under coupling are implementation detail and shouldn't pad the
-    // human-facing count.
-    const announceKey =
-      action === 'today'
-        ? 'dialogs.dayStartReview.carryOver.autoToday'
-        : 'dialogs.dayStartReview.carryOver.autoBacklog';
-    args.announce(args.t(announceKey, { count: roots }));
-    args.invalidateData();
-
-    // Surface a visible Undo handle. The screen-reader-only announce
-    // call above already told assistive tech what happened; the
-    // toast provides the matching visual channel + an actionable
-    // button. The toast's own `role="status" aria-live="polite"`
-    // means SR users hear the toast text too, but the announcer's
-    // shorter message is what hits first.
-    const toastKey =
-      action === 'today'
-        ? 'dialogs.dayStartReview.carryOver.autoTodayToast'
-        : 'dialogs.dayStartReview.carryOver.autoBacklogToast';
-    args.showToast({
-      message: args.t(toastKey, { count: roots }),
-      undo: {
-        action: async () => {
-          // Replay the snapshot, one write after the other. We restore
-          // only the single `scheduled_date` field; anything else the
-          // user may have edited in the meantime stays as-is. Every
-          // write is tried until a busy provider stops the rest; one
-          // that fails after others landed leaves the undo partly
-          // saved, never "nothing was changed" (277), and what landed
-          // shows either way.
-          const undoNow = new Date().toISOString();
-          const { failure } = await writeAll(
-            'undo',
-            originalSchedules,
-            ({ task, previousScheduledDate }) =>
-              invoke<Task>('update_task', {
-                task: {
-                  ...task,
-                  scheduled_date: previousScheduledDate,
-                  updated_at: undoNow,
-                },
-              }),
-          );
-          args.invalidateData();
-          if (failure != null) throw failure;
-          args.announce(
-            args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
-              count: roots,
-            }),
-          );
-        },
-      },
-    });
-  } catch (err) {
-    console.warn('day-start review carry-over batch failed', err);
+  // One after the other, as the phone does: side by side, a long batch sets
+  // off the provider's throttling by itself. A failure lets the other tasks
+  // go; a busy provider holds back the rest of its account.
+  const { written, failure } = await writeSilentBatch(
+    targets,
+    (task) => ({ ...task, scheduled_date: newDate, updated_at: now }),
+    args.reads,
+  );
+  if (failure !== null) {
+    console.warn('day-start review carry-over batch failed', failure);
+    if (written.length > 0) args.invalidateData();
+    return;
   }
+  // The count we announce is the number of *root* rows — descendants
+  // under coupling are implementation detail and shouldn't pad the
+  // human-facing count.
+  const announceKey =
+    action === 'today'
+      ? 'dialogs.dayStartReview.carryOver.autoToday'
+      : 'dialogs.dayStartReview.carryOver.autoBacklog';
+  args.announce(args.t(announceKey, { count: roots }));
+  args.invalidateData();
+
+  // Surface a visible Undo handle. The screen-reader-only announce
+  // call above already told assistive tech what happened; the
+  // toast provides the matching visual channel + an actionable
+  // button. The toast's own `role="status" aria-live="polite"`
+  // means SR users hear the toast text too, but the announcer's
+  // shorter message is what hits first.
+  const toastKey =
+    action === 'today'
+      ? 'dialogs.dayStartReview.carryOver.autoTodayToast'
+      : 'dialogs.dayStartReview.carryOver.autoBacklogToast';
+  // Only what the batch wrote is taken back.
+  const restore = originalSchedules.filter(({ task }) => written.includes(task));
+  args.showToast({
+    message: args.t(toastKey, { count: roots }),
+    undo: {
+      action: async () => {
+        // Replay the snapshot, one write after the other, onto the
+        // store's copy of each task. We restore only the single
+        // `scheduled_date` field; anything else the user may have
+        // edited in the meantime stays as-is. Every write is tried; a
+        // busy provider holds back the rest of its account. One that
+        // fails after others landed leaves the undo partly saved,
+        // never "nothing was changed" (277), and what landed shows
+        // either way.
+        const undoNow = new Date().toISOString();
+        const { failure: undoFailure } = await writeAll(
+          'undo',
+          restore,
+          ({ task, previousScheduledDate }) =>
+            invoke<Task>('update_task', {
+              task: {
+                ...args.reads.latest(task),
+                scheduled_date: previousScheduledDate,
+                updated_at: undoNow,
+              },
+            }),
+          { laneOf: ({ task }) => args.reads.laneOf(task) },
+        );
+        args.invalidateData();
+        if (undoFailure != null) throw undoFailure;
+        args.announce(
+          args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
+            count: roots,
+          }),
+        );
+      },
+    },
+  });
 }

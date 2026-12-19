@@ -1150,6 +1150,103 @@
       }
     },
     {
+      "name": "a-task-due-today-is-pinned-not-carried",
+      "note": "The pin owns a task due today: a backlog list's silent batch leaves it alone (it used to write it to the backlog while the desktop's pin wrote it to today, and whichever answered last won), and it is reminded as due today.",
+      "input": {
+        "today": "2026-05-20",
+        "lists": {
+          "cascade": false,
+          "carryOverDefault": "backlog"
+        },
+        "reminders": {
+          "remindUntimedToday": false,
+          "remindDeadlineArrived": true,
+          "remindDeadlineCountdown": false,
+          "deadlineCountdownDays": 3
+        },
+        "tasks": [
+          {
+            "id": "a",
+            "scheduled_date": "2026-05-19"
+          },
+          {
+            "id": "b",
+            "scheduled_date": "2026-05-19",
+            "deadline_date": "2026-05-20"
+          }
+        ]
+      },
+      "expect": {
+        "overdue": [],
+        "ask": [],
+        "today": [],
+        "backlog": [
+          "a"
+        ],
+        "todayTargets": [],
+        "backlogTargets": [
+          "a"
+        ],
+        "untimed": [],
+        "dueToday": [
+          "b"
+        ],
+        "countdown": [],
+        "surfaced": 1
+      }
+    },
+    {
+      "name": "a-coupled-root-leaves-a-subtask-due-today-to-the-pin",
+      "note": "A carried root brings its actionable tasks along, but not one the pin owns: that one goes to today.",
+      "input": {
+        "today": "2026-05-20",
+        "lists": {
+          "cascade": true,
+          "carryOverDefault": "backlog"
+        },
+        "reminders": {
+          "remindUntimedToday": false,
+          "remindDeadlineArrived": true,
+          "remindDeadlineCountdown": false,
+          "deadlineCountdownDays": 3
+        },
+        "tasks": [
+          {
+            "id": "r",
+            "scheduled_date": "2026-05-19"
+          },
+          {
+            "id": "c",
+            "parent_id": "r",
+            "deadline_date": "2026-05-20"
+          },
+          {
+            "id": "d",
+            "parent_id": "r"
+          }
+        ]
+      },
+      "expect": {
+        "overdue": [],
+        "ask": [],
+        "today": [],
+        "backlog": [
+          "r"
+        ],
+        "todayTargets": [],
+        "backlogTargets": [
+          "r",
+          "d"
+        ],
+        "untimed": [],
+        "dueToday": [
+          "c"
+        ],
+        "countdown": [],
+        "surfaced": 1
+      }
+    },
+    {
       "name": "the-scheduler-plans-a-future-morning",
       "note": "Anchored to 05-25: what slipped, fell due and counts by then. The scheduler reads only the count; the parts are pinned so the port answers the same for every caller.",
       "input": {

@@ -9,7 +9,7 @@ import { refusedBesideMayStand } from '@aperio/shared';
  * but once that dialog is closed.
  */
 
-const { dialog, gate, planned, gated, invokeMock, toast } = vi.hoisted(() => {
+const { dialog, gate, planned, gated, invokeMock, lists, toast } = vi.hoisted(() => {
   const gate = { release: () => {} };
   const gated = () =>
     new Promise((resolve) => {
@@ -17,7 +17,7 @@ const { dialog, gate, planned, gated, invokeMock, toast } = vi.hoisted(() => {
     });
   return {
     dialog: {
-      mode: { kind: 'none' } as { kind: string },
+      mode: { kind: 'none' } as { kind: string; task?: { id: string; list_id: string } },
       openDayStartReview: vi.fn(),
       invalidateData: vi.fn(),
     },
@@ -26,8 +26,16 @@ const { dialog, gate, planned, gated, invokeMock, toast } = vi.hoisted(() => {
     invokeMock: { fn: gated as (cmd: string, args: unknown) => Promise<unknown> },
     planned: {
       surfaced: 1,
-      todayTargets: [{ id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' }],
+      todayTargets: [{ id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' }] as {
+        id: string;
+        list_id: string;
+        scheduled_date: string;
+      }[],
     },
+    lists: new Map([
+      ['l1', { id: 'l1', account_id: 'a' }],
+      ['l2', { id: 'l2', account_id: 'b' }],
+    ]),
     toast: { last: null as null | { undo?: { action: () => Promise<void> | void } } },
   };
 });
@@ -47,7 +55,9 @@ vi.mock('@aperio/shared', async () => ({
   }),
 }));
 vi.mock('../intl/taskDay', () => ({ todayIsoKey: () => '2026-10-18' }));
-vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [], loading: false }) }));
+vi.mock('../state/useTasks', () => ({
+  useTasks: () => ({ tasks: [], loading: false, taskListById: lists }),
+}));
 vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => dialog }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
@@ -81,7 +91,11 @@ vi.mock('../state/taskCascadeContext', () => ({
 
 import { DayStartReviewChecker } from './DayStartReviewChecker';
 
+// A failed batch goes to the log only (`console.warn`), as before.
+const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
 afterEach(() => {
+  warn.mockClear();
   dialog.mode = { kind: 'none' };
   dialog.openDayStartReview.mockClear();
   dialog.invalidateData.mockClear();
@@ -148,28 +162,98 @@ describe('the review after a silent carry-over', () => {
  * side by side, a long batch sets off the provider's throttling by itself.
  */
 describe('the silent carry-over batch', () => {
+  /** Hold every write until the test answers it, a refusal when given. */
+  function held() {
+    const sent: string[] = [];
+    const answers: ((err?: unknown) => void)[] = [];
+    invokeMock.fn = (cmd, args) => {
+      if (cmd !== 'update_task') return Promise.resolve({});
+      sent.push((args as { task: { id: string } }).task.id);
+      return new Promise((resolve, reject) =>
+        answers.push((err) => (err === undefined ? resolve({}) : reject(err))),
+      );
+    };
+    const answer = async (err?: unknown) => {
+      await act(async () => {
+        answers.shift()?.(err);
+        await Promise.resolve();
+      });
+    };
+    return { sent, answers, answer };
+  }
+
+  async function started() {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
   it('writes one task after the other', async () => {
     planned.todayTargets = [
       { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
       { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
     ];
-    const sent: string[] = [];
-    const answers: (() => void)[] = [];
-    invokeMock.fn = (cmd, args) => {
-      if (cmd !== 'update_task') return Promise.resolve({});
-      sent.push((args as { task: { id: string } }).task.id);
-      return new Promise((resolve) => answers.push(() => resolve({})));
-    };
+    const { sent, answer } = held();
     render(<DayStartReviewChecker />);
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await started();
     expect(sent).toEqual(['t1']);
-    await act(async () => {
-      answers.shift()?.();
-      await Promise.resolve();
-    });
+    await answer();
     expect(sent).toEqual(['t1', 't2']);
+  });
+
+  it('lets the other tasks go after one is refused', async () => {
+    planned.todayTargets = [
+      { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
+    ];
+    const { sent, answer } = held();
+    render(<DayStartReviewChecker />);
+    await started();
+    await answer({ code: 'not_found', message: 'gone' });
+    expect(sent).toEqual(['t1', 't2']);
+    await answer();
+    // Not every task was carried: no undo offered, the rows read again.
+    expect(toast.last).toBeNull();
+    expect(dialog.invalidateData).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds back the rest of a busy provider's account, never another account's", async () => {
+    planned.todayTargets = [
+      { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't3', list_id: 'l2', scheduled_date: '2026-10-17' },
+    ];
+    const { sent, answers, answer } = held();
+    render(<DayStartReviewChecker />);
+    await started();
+    await answer({ code: 'forbidden', message: 'provider-busy: http-429' });
+    expect(sent).toEqual(['t1', 't3']);
+    await answer();
+    expect(answers).toEqual([]);
+  });
+
+  it('leaves a task alone that a dialog opened meanwhile, and its undo too', async () => {
+    planned.todayTargets = [
+      { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
+    ];
+    const { sent, answer } = held();
+    const view = render(<DayStartReviewChecker />);
+    await started();
+    dialog.mode = { kind: 'task', task: { id: 't2', list_id: 'l1' } };
+    view.rerender(<DayStartReviewChecker />);
+    await answer();
+    expect(sent).toEqual(['t1']);
+    // The undo takes back only what the batch wrote.
+    dialog.mode = { kind: 'none' };
+    view.rerender(<DayStartReviewChecker />);
+    const undo = toast.last?.undo;
+    expect(undo).toBeTruthy();
+    const undone = Promise.resolve(undo!.action());
+    await answer();
+    await undone;
+    expect(sent).toEqual(['t1', 't1']);
   });
 });
 

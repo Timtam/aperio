@@ -432,6 +432,9 @@ Aperio die Zuordnung für dich pflegen. Mit **Einstellungen → Aufgaben →
   Übernimmt eine Liste liegengebliebene Aufgaben automatisch auf heute oder
   verschiebt sie ins Backlog, wandern nur Unteraufgaben mit, die **dir oder
   niemandem** gehören – die Unteraufgabe einer anderen Person behält ihren Tag.
+  Eine Aufgabe, deren **Deadline heute** ist, bleibt immer auf heute: Die Liste
+  legt sie nicht ins Backlog, und sie wandert nicht mit, wenn ihre
+  Elternaufgabe es tut.
 - Die **Kalenderansichten** (Tag, Woche, Monat) zeigen ebenso nur Aufgaben, die
   **dir oder niemandem** zugewiesen sind – eine Aufgabe einer anderen Person
   erscheint nicht in deinem Kalender.

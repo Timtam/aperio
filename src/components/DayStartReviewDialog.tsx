@@ -21,6 +21,7 @@ import {
   occurrenceMoveTarget,
   priorityI18nKey,
   priorityMarker,
+  taskLane,
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
@@ -88,6 +89,12 @@ export function DayStartReviewDialog({
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const { tasks, taskListById, loading: tasksLoading } = useTasks();
+  // A busy provider holds back the rest of its account's writes in a bulk
+  // action, never another account's (`writeAll`).
+  const laneOf = useMemo(
+    () => taskLane((listId) => taskListById.get(listId)?.account_id),
+    [taskListById],
+  );
   const { invalidateData, openTaskDialog } = useDialogState();
   // Per-list cascade resolution: each row obeys its OWN list's
   // status-coupling preference. The filter below treats a slipped
@@ -528,15 +535,19 @@ export function DayStartReviewDialog({
     setBusy(true);
     try {
       const now = new Date().toISOString();
-      const { landed, failure } = await writeAll('batch', remainingOverdue, (task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            status: 'completed',
-            completed_at: now,
-            updated_at: now,
-          },
-        }),
+      const { landed, failure } = await writeAll(
+        'batch',
+        remainingOverdue,
+        (task) =>
+          invoke<Task>('update_task', {
+            task: {
+              ...task,
+              status: 'completed',
+              completed_at: now,
+              updated_at: now,
+            },
+          }),
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -557,7 +568,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingOverdue, t, announce, invalidateData, sayFailure]);
+  }, [remainingOverdue, laneOf, t, announce, invalidateData, sayFailure]);
 
   // ── Carry-over section actions ──────────────────────────────────────
 
@@ -715,14 +726,18 @@ export function DayStartReviewDialog({
       const now = new Date().toISOString();
       const today = todayIsoKey();
       const targets = collectBulkCarryTargets();
-      const { landed, failure } = await writeAll('batch', targets, (task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            scheduled_date: today,
-            updated_at: now,
-          },
-        }),
+      const { landed, failure } = await writeAll(
+        'batch',
+        targets,
+        (task) =>
+          invoke<Task>('update_task', {
+            task: {
+              ...task,
+              scheduled_date: today,
+              updated_at: now,
+            },
+          }),
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -743,7 +758,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, t, announce, invalidateData, sayFailure]);
+  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, announce, invalidateData, sayFailure]);
 
   const allCarryToBacklog = useCallback(async () => {
     lastFailure.current = null;
@@ -751,14 +766,18 @@ export function DayStartReviewDialog({
     try {
       const now = new Date().toISOString();
       const targets = collectBulkCarryTargets();
-      const { landed, failure } = await writeAll('batch', targets, (task) =>
-        invoke<Task>('update_task', {
-          task: {
-            ...task,
-            scheduled_date: null,
-            updated_at: now,
-          },
-        }),
+      const { landed, failure } = await writeAll(
+        'batch',
+        targets,
+        (task) =>
+          invoke<Task>('update_task', {
+            task: {
+              ...task,
+              scheduled_date: null,
+              updated_at: now,
+            },
+          }),
+        { laneOf },
       );
       setResolvedIds((s) => {
         const next = new Set(s);
@@ -779,7 +798,7 @@ export function DayStartReviewDialog({
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, t, announce, invalidateData, sayFailure]);
+  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, announce, invalidateData, sayFailure]);
 
   // ── Snooze + empty state ────────────────────────────────────────────
 

@@ -551,6 +551,37 @@
       ]
     },
     {
+      "name": "a-task-due-today-is-the-pins",
+      "note": "A lapsed plan with the deadline today is the pin's (deadline_pin_targets moves it to today), so no carry-over writes it and no row asks about it: the phone pins before it plans, the desktop runs both at once. A project parent due today is no pin target and is carried as before.",
+      "input": {
+        "today": "2026-05-20",
+        "tasks": [
+          {
+            "id": "a",
+            "scheduled_date": "2026-05-19",
+            "deadline_date": "2026-05-20"
+          },
+          {
+            "id": "p",
+            "scheduled_date": "2026-05-19",
+            "deadline_date": "2026-05-20"
+          },
+          {
+            "id": "c",
+            "parent_id": "p"
+          },
+          {
+            "id": "b",
+            "scheduled_date": "2026-05-19"
+          }
+        ]
+      },
+      "expect": [
+        "p",
+        "b"
+      ]
+    },
+    {
       "name": "ownership-drops-a-colleagues-task",
       "note": "Same rule as the overdue section.",
       "input": {

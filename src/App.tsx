@@ -88,18 +88,17 @@ export function App() {
                   {/* Mount-once gates that run the day-start review
                       flows. Both render nothing themselves.
 
-                      Order matters:
-                        - DayStartReviewChecker mounts first. It runs
+                      The two:
+                        - DayStartReviewChecker runs
                           the silent carry-over batch (if the user
                           opted into auto-today / auto-backlog) and/or
                           opens the unified review dialog when there
                           are overdue deadlines or slipped schedules
                           left to discuss.
-                        - DeadlinePinChecker mounts LAST so it has the
-                          final write. It silently pins every task with
-                          `deadline_date == today` to today, taking
-                          precedence over whatever carry-over wrote a
-                          moment earlier. */}
+                        - DeadlinePinChecker silently pins every task with
+                          `deadline_date == today` to today. The day-start
+                          plan leaves those tasks to the pin, so no
+                          carry-over writes them whatever runs first. */}
                   <DayStartReviewChecker />
                   <DeadlinePinChecker />
                   {/* §19.11 first-launch wizard gate. On a genuinely fresh

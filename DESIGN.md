@@ -1928,6 +1928,8 @@ pub enum TaskPriority { Low, Medium, High }
 
 **Automatische Einplanung:** Aufgaben mit `DeadlineType::By`, die bis zum Deadline-Tag nicht erledigt wurden, werden automatisch auf den Deadline-Tag gesetzt – letzter möglicher Tag.
 
+Eine Aufgabe, deren Frist heute ist, gehört dieser Einplanung (dem stillen Anheften): Kein stiller Übertrag des Tagesstarts schreibt sie, auch nicht als Unteraufgabe einer übertragenen, und keine Zeile der Tagesstart-Übersicht fragt nach ihr (`cal_core::day_start::plan`, seit 2026-12-19). Das Handy heftet an, bevor es plant; der Desktop führt beides zugleich aus und schrieb eine solche Aufgabe vorher zweimal, mit wechselndem Sieger. Anheften und stiller Übertrag schreiben eine Aufgabe nach der anderen (Stufe 1a der ausstehenden Änderungen): Ein Fehler hält die übrigen nicht auf, ein ausgelasteter Anbieter hält den Rest seines Kontos zurück. Am Desktop liest jedes Schreiben die Aufgabe so, wie sie dann im Speicher steht, und lässt eine Aufgabe liegen, die gerade ein Dialog offen hat.
+
 **Konfigurierbar:** In welchen Ansichten `By`-Aufgaben erscheinen (Wochen-, Tages-, Monatsansicht etc.) ist unter `Einstellungen → Aufgaben → Ansichten` pro Ansichtstyp ein-/ausschaltbar.
 
 **Wenn eine Kaskade nur teilweise durchgeht.** Eine Status-Kaskade sind N

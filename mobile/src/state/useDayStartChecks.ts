@@ -3,11 +3,14 @@ import { AccessibilityInfo, AppState } from 'react-native';
 
 import {
   DAY_START_TAP_DATA,
+  errorMessageText,
   filterDeadlinePinTargets,
   planDayStart,
   reminderCount,
   shouldFireToday,
+  taskLane,
   todayIsoKey,
+  writeAll,
 } from '@aperio/shared';
 import type { Task, TaskUser } from '@aperio/shared';
 import i18n from '../../i18n';
@@ -47,6 +50,35 @@ async function loadAllTasks(): Promise<Task[]> {
 async function loadTasksForLists(ids: string[]): Promise<Task[]> {
   const per = await Promise.all(ids.map((id) => getTasks(id).catch(() => [] as Task[])));
   return per.flat();
+}
+
+/** The lane of each task in a silent batch: its account (`writeAll`). */
+async function taskLanes(): Promise<(task: Task) => string> {
+  const lists = await listTaskLists().catch(() => []);
+  const accountOf = new Map(lists.map((list) => [list.id, list.account_id]));
+  return taskLane((listId) => accountOf.get(listId));
+}
+
+/**
+ * Write a silent batch as the desktop does (`writeAll`): one task after the
+ * other; a failure is logged and lets the other tasks go, a busy provider
+ * holds back the rest of its account. What landed comes back.
+ */
+async function writeSilentBatch(
+  what: string,
+  targets: Task[],
+  write: (task: Task) => Promise<unknown>,
+): Promise<Task[]> {
+  const { landed, failure } = await writeAll('batch', targets, write, {
+    laneOf: await taskLanes(),
+  });
+  if (failure !== null) {
+    void logLine(
+      'warn',
+      `day-start: ${what} wrote ${landed.length} of ${targets.length}: ${errorMessageText(failure)}`,
+    );
+  }
+  return landed;
 }
 
 /** Resolve "me" per list for `tasks` (session-cached) as a sync lookup for the
@@ -103,15 +135,17 @@ async function runDeadlinePin(
   }
   // Mark BEFORE applying (idempotent — a partial run isn't re-fired).
   await writeFiredDayKey('deadlinePin', todayKey);
-  for (const task of targets) {
-    // Pin to today; leave scheduled_time untouched ("by 14:30" ≠ "at 14:30").
-    await updateTask({ ...task, scheduled_date: todayKey });
-  }
-  void logLine('info', `day-start: pinned ${targets.length} by-deadline task(s) to today`);
-  AccessibilityInfo.announceForAccessibility(
-    i18n.t('dialogs.deadlinePin.announce', { count: targets.length }),
+  // Pin to today; leave scheduled_time untouched ("by 14:30" ≠ "at 14:30").
+  const landed = await writeSilentBatch('pin', targets, (task) =>
+    updateTask({ ...task, scheduled_date: todayKey }),
   );
-  invalidateData();
+  if (landed.length === targets.length) {
+    void logLine('info', `day-start: pinned ${targets.length} by-deadline task(s) to today`);
+    AccessibilityInfo.announceForAccessibility(
+      i18n.t('dialogs.deadlinePin.announce', { count: targets.length }),
+    );
+  }
+  if (landed.length > 0) invalidateData();
 }
 
 /**
@@ -129,10 +163,12 @@ async function runAutoCarryOverBatch(
 ): Promise<void> {
   if (targets.length === 0) return;
   const newDate = action === 'today' ? todayIsoKey() : null;
-  // Sequential so a first-row failure surfaces without a half-applied family.
-  for (const task of targets) {
-    await updateTask({ ...task, scheduled_date: newDate });
-  }
+  const landed = await writeSilentBatch(`carry-over to ${action}`, targets, (task) =>
+    updateTask({ ...task, scheduled_date: newDate }),
+  );
+  // Said only when the whole batch landed, as on the desktop; a failure is
+  // in the log, and the review that follows reads the tasks again.
+  if (landed.length < targets.length) return;
   AccessibilityInfo.announceForAccessibility(
     i18n.t(
       action === 'today'
