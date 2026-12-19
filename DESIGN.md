@@ -3894,12 +3894,12 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 | API | Pull-Mechanismus | Push-Konfliktschutz |
 |---|---|---|
 | **Google Calendar / Tasks** | `syncToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
-| **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `etag` im Körper – `400 FAILED_PRECONDITION` bei Konflikt (heute als Ablehnung gelesen, nicht als Konflikt) |
 | **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
-| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | Timestamp-basiert |
-| **Vikunja** | Polling mit `updated`-Timestamp pro Liste | Timestamp-basiert; bei Konflikt: erneutes Lesen + Merge |
-| **Todoist** | `sync_token` (Todoist Sync API) | Timestamp-basiert; bei Konflikt: erneutes Lesen + Merge |
+| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | heute keine Vorbedingung (`ConflictResolution="AlwaysOverwrite"`) |
+| **Vikunja** | Polling mit `updated`-Timestamp pro Liste | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
+| **Todoist** | `sync_token` (Todoist Sync API) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
 
 Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht** über das Event Log zwischen Geräten ausgetauscht – jedes Gerät führt seinen eigenen Sync-Zustand mit der API.
 
@@ -4562,7 +4562,7 @@ Dieser Ansatz wurde verworfen, weil er ein Problem löst, das bereits gelöst is
 
 #### Gewählter Ansatz: Direkte API-Synchronisation mit ETag-Konfliktschutz
 
-Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte werden durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt.
+Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung (Abschnitt 18.2); für die übrigen Anbieter ist das geplant (Bogen „Ausstehende Änderungen“).
 
 **Vorteile:**
 - Kein Single Point of Failure (Primary offline = kein Push)
