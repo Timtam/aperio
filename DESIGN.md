@@ -3894,13 +3894,13 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 | API | Pull-Mechanismus | Push-Konfliktschutz |
 |---|---|---|
 | **Google Calendar** | `syncToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
-| **Google Tasks** | keiner: jede Liste wird ganz gelesen (`adapter-google/src/tasks.rs`) | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Google Tasks** | `updatedMin`; Aperio liest heute jede Liste ganz (`adapter-google/src/tasks.rs`) | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `etag` im Körper – `400 FAILED_PRECONDITION` bei Konflikt (heute als Ablehnung gelesen, nicht als Konflikt) |
 | **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
 | **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | heute keine Vorbedingung (`ConflictResolution="AlwaysOverwrite"`); geplant: der `ChangeKey` der Basis |
-| **Vikunja** | Polling mit `updated`-Timestamp pro Liste | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
-| **Todoist** | `sync_token` (Todoist Sync API) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
+| **Vikunja** | Polling mit `updated`-Timestamp pro Liste; Aperio liest heute jede Seite ganz (`adapter-vikunja/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
+| **Todoist** | `sync_token` (Todoist Sync API); Aperio liest heute jedes Projekt ganz über REST (`adapter-todoist/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
 
 Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht** über das Event Log zwischen Geräten ausgetauscht – jedes Gerät führt seinen eigenen Sync-Zustand mit der API.
 
