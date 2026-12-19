@@ -5315,7 +5315,13 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       sagen denselben Satz (`dayWindowMovedSentence`). Das Handy liest das
       Fenster vor jeder Änderung neu aus dem Speicher (`editDayWindow`) und
       schreibt nur den Rand, der sich ändert (`writeDayWindow`), damit es
-      keine Änderung eines anderen Geräts mit dem alten Wert überschreibt.
+      keine Änderung eines anderen Geräts mit dem alten Wert überschreibt;
+      einen Rand, dessen Lesen scheiterte, schreibt es nie mit seinem
+      Standardwert. Ein Paar, das zwei Geräte Schlüssel für Schlüssel
+      vertauscht zusammengeführt haben (liest sich als ganzer Tag), heilt
+      die nächste Änderung auf beiden Geräten (Desktop: `setDayWindow` in
+      TaskCascadeProvider). Das Handy schreibt den erweiternden Rand zuerst
+      und hört nach einem gescheiterten Schreiben auf.
       Der Hinweistext unter „Sichtbare Stunden“ sagte noch, ein Beginn nach
       dem Ende zeige den ganzen Tag; er nennt jetzt die Regel. Der Eintrag
       zu `writeDayWindow` in `scripts/scout-unused.keep.json` ist weg.

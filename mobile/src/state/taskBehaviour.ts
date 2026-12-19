@@ -208,31 +208,67 @@ export const writeDeadlineCountdownDays = (v: number): Promise<void> =>
   writeBest(DEADLINE_COUNTDOWN_DAYS_KEY, String(countdownDaysToStore(v)));
 export const writeDayViewMode = (m: 'grid' | 'list'): Promise<void> =>
   writeBest(CALENDAR_DAY_VIEW_MODE_KEY, m);
+/** The visible day window as stored: each key's text (null when it is not
+ *  stored, undefined when its read failed) and the window the pair reads as. */
+interface StoredDayWindow {
+  start: string | null | undefined;
+  end: string | null | undefined;
+  startMin: number;
+  endMin: number;
+}
+
+async function readDayWindow(): Promise<StoredDayWindow> {
+  const [start, end] = await Promise.all([
+    getUserPref(CALENDAR_DAY_START_MIN_KEY).catch(() => undefined),
+    getUserPref(CALENDAR_DAY_END_MIN_KEY).catch(() => undefined),
+  ]);
+  const read = readTaskSettings({
+    ...NOTHING_STORED,
+    dayStartMin: start ?? null,
+    dayEndMin: end ?? null,
+  });
+  return { start, end, startMin: read.dayStartMin, endMin: read.dayEndMin };
+}
+
 /** Persist the visible day window. The pair is validated (snapped to the
  *  half-hour grid, clamped; full-day fallback when start >= end) so an invalid
- *  value can never reach storage. Only a key whose value changes is written,
- *  a key not stored counting as its default: each key syncs on its own and the
- *  later write wins, so writing an untouched edge back would undo another
- *  device's change to it (the desktop writes per key the same way). A key
- *  whose read fails is written. */
-export const writeDayWindow = async (
+ *  value can never reach storage.
+ *
+ *  Each key syncs on its own and the later write wins, so a key is written
+ *  only when its value moves, or when its stored text spells something else
+ *  (a pair merged key by key from two devices' edits, out of order, which
+ *  reads as the whole day). A key not stored, or whose read failed, is written
+ *  only when its value moves: its default never goes out over another
+ *  device's value. The desktop's TaskCascadeProvider writes by the same rule.
+ *  The edge that widens the window goes first, and a failed write stops the
+ *  rest, so every pair the store holds on the way still reads as a window.
+ *  `was` is the window as just read, when the caller has it. */
+export async function writeDayWindow(
   startMin: number,
   endMin: number,
-): Promise<void> => {
+  was?: StoredDayWindow,
+): Promise<void> {
+  const from = was ?? (await readDayWindow());
   const win = dayWindowToStore(startMin, endMin);
-  const d = taskBehaviourDefaults();
-  const keys: [string, number, number][] = [
-    [CALENDAR_DAY_START_MIN_KEY, win.startMin, d.dayStartMin],
-    [CALENDAR_DAY_END_MIN_KEY, win.endMin, d.dayEndMin],
-  ];
-  await Promise.all(
-    keys.map(async ([key, value, fallback]) => {
-      const text = await getUserPref(key).catch(() => undefined);
-      const kept = text !== undefined && (text ?? String(fallback)) === String(value);
-      if (!kept) await writeBest(key, String(value));
-    }),
-  );
-};
+  const due = (text: string | null | undefined, read: number, value: number) =>
+    value !== read || (typeof text === 'string' && text !== String(value));
+  const start: [string, number] | null = due(from.start, from.startMin, win.startMin)
+    ? [CALENDAR_DAY_START_MIN_KEY, win.startMin]
+    : null;
+  const end: [string, number] | null = due(from.end, from.endMin, win.endMin)
+    ? [CALENDAR_DAY_END_MIN_KEY, win.endMin]
+    : null;
+  const order = win.startMin < from.endMin ? [start, end] : [end, start];
+  for (const write of order) {
+    if (write == null) continue;
+    try {
+      await setUserPref(write[0], String(write[1]));
+    } catch {
+      // Stop: the other edge alone could leave a pair out of order.
+      break;
+    }
+  }
+}
 
 let dayWindowEdits: Promise<unknown> = Promise.resolve();
 
@@ -245,9 +281,9 @@ let dayWindowEdits: Promise<unknown> = Promise.resolve();
  *  moved, for the screen to show and say. */
 export function editDayWindow(edge: DayWindowEdge, value: number): Promise<EditedDayWindow> {
   const run = dayWindowEdits.then(async () => {
-    const b = await readTaskBehaviour();
-    const edited = dayWindowEdit(b.dayStartMin, b.dayEndMin, edge, value);
-    await writeDayWindow(edited.startMin, edited.endMin);
+    const was = await readDayWindow();
+    const edited = dayWindowEdit(was.startMin, was.endMin, edge, value);
+    await writeDayWindow(edited.startMin, edited.endMin, was);
     return edited;
   });
   dayWindowEdits = run.catch(() => undefined);

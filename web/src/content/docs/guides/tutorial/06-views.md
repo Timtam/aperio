@@ -74,7 +74,8 @@ when you ask.
 
 ## Visible hours in the hour grid
 
-By default the hour grid (day and week views) shows the whole day from 0 to 24.
+By default the hour grid (day and week views on the desktop, the day view on the
+phone) shows the whole day from 0 to 24.
 Under **Settings → Calendars → "Visible hours"** you set a start and end — e.g.
 7:00 to 23:00 — in **half-hour steps**. On the phone the two choices sit under
 **Settings → General → "Visible hours"**. The grid then shows only that window,
@@ -82,7 +83,8 @@ so your usual hours get more room.
 
 If you pick a start at or after the end, Aperio keeps your start and moves the
 end to half an hour after it; an end at or before the start moves the start to
-half an hour before it. Either way Aperio says the new time.
+half an hour before it. The other time then shows the new value, and with a
+screen reader Aperio says it.
 
 Events or tasks **outside** the window aren't lost: they appear in a compact
 **band** above (before the window start) / below (after the window end) the

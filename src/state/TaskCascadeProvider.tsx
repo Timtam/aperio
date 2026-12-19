@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -19,7 +20,7 @@ import {
   type PriorityScale,
 } from '@aperio/shared';
 
-import { getUserPref } from '../api/client';
+import { getUserPref, setUserPref } from '../api/client';
 import { TaskCascadeContext } from './taskCascadeContext';
 import { useDebouncedPrefWrite } from './useDebouncedPrefWrite';
 import { useUserPrefsChanged } from './useUserPrefsChanged';
@@ -313,6 +314,15 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
     defaults.listOverrides,
   );
   const [hydrating, setHydrating] = useState(true);
+  /** The day window's two keys as stored (null: not stored, or the read
+   *  failed) and the window they read as, for `setDayWindow` to heal a pair
+   *  that spells something else than it reads as. */
+  const dayWindowStored = useRef<{
+    start: string | null;
+    end: string | null;
+    startMin: number;
+    endMin: number;
+  }>({ start: null, end: null, startMin: defaults.dayStartMin, endMin: defaults.dayEndMin });
 
   /**
    * A revision that increments whenever the values below came from STORAGE
@@ -407,6 +417,12 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
       setDayViewModeState(read.dayViewMode);
       setDayStartMinState(read.dayStartMin);
       setDayEndMinState(read.dayEndMin);
+      dayWindowStored.current = {
+        start: dayStartMinRaw,
+        end: dayEndMinRaw,
+        startMin: read.dayStartMin,
+        endMin: read.dayEndMin,
+      };
       setCarryOverDefaultState(read.carryOverDefault);
       setDayStartTriggerState(read.dayStartTrigger);
       setCheckoffModeState(read.checkoffMode);
@@ -603,6 +619,30 @@ export function TaskCascadeProvider({ children }: { children: ReactNode }) {
     // fallback when start >= end) so an invalid value can never reach state or
     // the debounced persistence — defence in depth alongside the hydrate parse.
     const win = dayWindowToStore(startMin, endMin);
+    // The write-back below writes a key only when its value moves. A stored
+    // pair can spell something else than it reads as: merged key by key from
+    // two devices' edits, out of order, it reads as the whole day. An edge
+    // that does not move but is stored that way is written here, or the pair
+    // would go on reading as the whole day after the edit. A key not stored,
+    // or whose read failed, is never written for this: its default must not
+    // go out over another device's value. The phone writes by the same rule
+    // (`writeDayWindow` in mobile/src/state/taskBehaviour.ts).
+    const stored = dayWindowStored.current;
+    const heal: [string, string | null, number, number][] = [
+      [CALENDAR_DAY_START_MIN_KEY, stored.start, stored.startMin, win.startMin],
+      [CALENDAR_DAY_END_MIN_KEY, stored.end, stored.endMin, win.endMin],
+    ];
+    for (const [key, text, read, value] of heal) {
+      if (value === read && text != null && text !== String(value)) {
+        void setUserPref(key, String(value));
+      }
+    }
+    dayWindowStored.current = {
+      start: String(win.startMin),
+      end: String(win.endMin),
+      startMin: win.startMin,
+      endMin: win.endMin,
+    };
     setDayStartMinState(win.startMin);
     setDayEndMinState(win.endMin);
   }, []);

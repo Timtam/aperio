@@ -136,8 +136,9 @@ describe('taskSettings contract', () => {
   // Which edge moves when one is set: both settings screens ask this one door
   // (the desktop's CalendarsPanel, the phone's GeneralSettingsScreen through
   // `editDayWindow`), so the door answers the rows here; that they ask it and
-  // follow its answer is pinned by `CalendarsPanel.dayWindow.test.tsx` and
-  // `dayWindowEdit.phone.test.ts`.
+  // follow its answer is pinned by `CalendarsPanel.dayWindow.test.tsx` (with
+  // the sentence the panel says) and `dayWindowEdit.phone.test.ts` (the
+  // phone's module; its screen says `dayWindowMovedSentence` of the answer).
   for (const row of rows<{ start: Num; end: Num; edge: DayWindowEdge; value: Num }>(
     contract.dayWindowEdit,
   )) {

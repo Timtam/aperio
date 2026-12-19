@@ -1,20 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { dayWindowEdit } from '@aperio/shared';
 
 /**
  * The phone's "Visible hours" (Settings → General): one edge is set through
  * `editDayWindow` in `mobile/src/state/taskBehaviour.ts`, which asks the core
  * where the other edge goes (`dayWindowEdit`, as the desktop panel does),
- * against the window as STORED, and writes only the keys whose stored text
- * changes. Each key syncs on its own and the later write wins, so writing an
- * untouched edge back would undo a change another device made to it. The phone
- * has no test runner of its own, so its module runs here.
+ * against the window as STORED, and writes a key only when its value moves or
+ * its stored text spells something else. Each key syncs on its own and the
+ * later write wins, so writing an untouched edge back would undo a change
+ * another device made to it. The phone has no test runner of its own, so its
+ * module runs here.
  */
 
 const h = vi.hoisted(() => ({
   prefs: new Map<string, string>(),
   writes: [] as [string, string][],
   failing: null as string | null,
+  failingWrite: null as string | null,
 }));
+
+// The real door, watched: the phone must ask it and follow its answer.
+vi.mock('@aperio/shared', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@aperio/shared')>();
+  return { ...real, dayWindowEdit: vi.fn(real.dayWindowEdit) };
+});
 
 vi.mock('../../mobile/src/api/prefs', () => ({
   getUserPref: (key: string) =>
@@ -22,6 +31,7 @@ vi.mock('../../mobile/src/api/prefs', () => ({
       ? Promise.reject(new Error('read failed'))
       : Promise.resolve(h.prefs.get(key) ?? null),
   setUserPref: (key: string, value: string) => {
+    if (key === h.failingWrite) return Promise.reject(new Error('write failed'));
     h.writes.push([key, value]);
     h.prefs.set(key, value);
     return Promise.resolve();
@@ -50,6 +60,8 @@ async function phone(): Promise<BehaviourModule> {
 
 function stored(start: string | null, end: string | null) {
   h.failing = null;
+  h.failingWrite = null;
+  vi.mocked(dayWindowEdit).mockClear();
   h.prefs.clear();
   if (start != null) h.prefs.set(START, start);
   if (end != null) h.prefs.set(END, end);
@@ -59,14 +71,35 @@ function stored(start: string | null, end: string | null) {
 beforeEach(() => stored(null, null));
 
 describe("the phone's visible hours", () => {
-  it('moves the end after a start set past it, and writes both', async () => {
+  it('moves the end after a start set past it, and writes both, the end first', async () => {
     stored('420', '1080');
     const edited = await (await phone()).editDayWindow('start', 1200);
     expect(edited).toEqual({ startMin: 1200, endMin: 1230, moved: 'end' });
+    // 07:00-20:30 first, then 20:00-20:30: every step reads as a window.
     expect(h.writes).toEqual([
-      [START, '1200'],
       [END, '1230'],
+      [START, '1200'],
     ]);
+  });
+
+  it('asks the core with the stored window and the edge, and follows its answer', async () => {
+    stored('420', '1080');
+    vi.mocked(dayWindowEdit).mockReturnValueOnce({ startMin: 600, endMin: 660, moved: 'end' });
+    const edited = await (await phone()).editDayWindow('start', 480);
+    expect(dayWindowEdit).toHaveBeenCalledWith(420, 1080, 'start', 480);
+    expect(edited).toEqual({ startMin: 600, endMin: 660, moved: 'end' });
+    expect(h.prefs.get(START)).toBe('600');
+    expect(h.prefs.get(END)).toBe('660');
+  });
+
+  it('stops when the first write fails, so the stored pair stays a window', async () => {
+    stored('420', '1080');
+    h.failingWrite = END;
+    await (await phone()).editDayWindow('start', 1200);
+    // The start alone would store 20:00-18:00, which reads as the whole day.
+    expect(h.writes).toEqual([]);
+    expect(h.prefs.get(START)).toBe('420');
+    expect(h.prefs.get(END)).toBe('1080');
   });
 
   it('moves the start before an end set onto it', async () => {
@@ -121,16 +154,15 @@ describe("the phone's visible hours", () => {
     expect(h.writes).toEqual([[END, '1320']]);
   });
 
-  it('writes an edge whose read failed, as it cannot tell it is kept', async () => {
+  it('never writes the default of an edge whose read failed', async () => {
     stored('420', '1080');
     h.failing = END;
     const edited = await (await phone()).editDayWindow('start', 480);
-    // The read of the window fell back to the default end for that key.
+    // The end read as its default; writing it would put 24:00 over the
+    // stored 18:00 on every device.
     expect(edited).toEqual({ startMin: 480, endMin: 1440, moved: null });
-    expect(h.writes).toEqual([
-      [START, '480'],
-      [END, '1440'],
-    ]);
+    expect(h.writes).toEqual([[START, '480']]);
+    expect(h.prefs.get(END)).toBe('1080');
   });
 
   it('runs two quick picks one after the other', async () => {

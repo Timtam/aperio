@@ -446,10 +446,15 @@ export default function GeneralSettingsScreen() {
 
   // The core keeps the time just chosen and moves the other edge when the
   // window would close (`editDayWindow`, against the stored window, as the
-  // desktop asks it). The move is said after the picker hands the focus back,
-  // or its read-out would cut it off.
+  // desktop asks it). The picked time shows at once, so the button the focus
+  // returns to reads it; the other edge follows when the store answers. The
+  // move is said after the picker hands the focus back, or its read-out would
+  // cut it off.
   const onDayWindowChange = useCallback(
     (edge: DayWindowEdge, value: number) => {
+      setDayWindow((w) =>
+        w == null ? w : edge === 'start' ? { ...w, startMin: value } : { ...w, endMin: value },
+      );
       void editDayWindow(edge, value).then((edited) => {
         if (windowScreenGone.current) return;
         setDayWindow({ startMin: edited.startMin, endMin: edited.endMin });

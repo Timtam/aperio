@@ -84,6 +84,7 @@ describe('CalendarsPanel visible hours', () => {
     expect(values(start)).toHaveLength(48);
     expect(values(start)[0]).toBe('00:00');
     expect(values(start).at(-1)).toBe('23:30');
+    expect(values(end)).toHaveLength(48);
     expect(values(end)[0]).toBe('00:30');
     expect(values(end).at(-1)).toBe('24:00');
   });
