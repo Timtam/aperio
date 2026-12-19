@@ -19,6 +19,7 @@ import type {
   DayWindowEdge,
   DayWindowEdited,
   DayWindowMinutes,
+  DayWindowWrite,
   TaskListEffective,
   TaskListOverride,
   TaskListOverrideEntry,
@@ -294,6 +295,29 @@ export function dayWindowEdit(
     value: finite(value),
   });
   return { startMin: w.start_min, endMin: w.end_min, moved: w.moved };
+}
+
+/** Which of the day window's two keys to write when the window becomes
+ *  `startMin`..`endMin`, against the texts they hold (`null`: not stored;
+ *  `undefined`: the read failed), in the order to write them. A key is
+ *  written when its value moves or its stored text spells something else; a
+ *  key not stored only when its value moves; nothing at all where a read
+ *  failed. The edge that widens the window goes first, and a surface stops at
+ *  a write that fails, so every pair the store holds on the way reads as a
+ *  window. Both surfaces write what this answers. */
+export function dayWindowWrites(
+  stored: { start: string | null | undefined; end: string | null | undefined },
+  startMin: number,
+  endMin: number,
+): DayWindowWrite[] {
+  return ask<DayWindowWrite[]>({
+    rule: 'day_window_writes',
+    stored_start: stored.start ?? null,
+    stored_end: stored.end ?? null,
+    unread: stored.start === undefined || stored.end === undefined,
+    start_min: finite(startMin),
+    end_min: finite(endMin),
+  });
 }
 
 /** What both settings screens say after an edit moved the other edge ("End

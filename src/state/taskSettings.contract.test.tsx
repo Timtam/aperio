@@ -21,6 +21,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 import {
   answerCountdownWrite,
   answerDayWindowWrite,
+  answerDayWindowWrites,
   answerEffective,
   answerOverrideUpdate,
   answerRead,
@@ -29,6 +30,7 @@ import {
   type Num,
   type OverrideUpdateInput,
   type ReadInput,
+  type WindowWritesInput,
 } from './taskSettings.contractSupport';
 
 /**
@@ -62,7 +64,13 @@ interface Row<I> {
 const contract = JSON.parse(
   readFileSync(resolve(process.cwd(), 'crates/cal-core/tests/fixtures/taskSettings.json'), 'utf8'),
 ) as Record<
-  'read' | 'effective' | 'countdownWrite' | 'dayWindowWrite' | 'dayWindowEdit' | 'overrideUpdate',
+  | 'read'
+  | 'effective'
+  | 'countdownWrite'
+  | 'dayWindowWrite'
+  | 'dayWindowEdit'
+  | 'dayWindowWrites'
+  | 'overrideUpdate',
   Row<unknown>[]
 >;
 
@@ -101,6 +109,13 @@ describe('taskSettings contract', () => {
       'the-last-start-ends-at-midnight',
     );
     named(
+      contract.dayWindowWrites,
+      'a-pair-out-of-order-is-written-whole',
+      'an-unstored-edge-at-its-default-stays-unstored',
+      'a-failed-read-writes-nothing',
+      'a-start-past-the-end-writes-the-end-first',
+    );
+    named(
       contract.overrideUpdate,
       'an-update-keeps-its-place',
       'fields-are-written-in-a-fixed-order',
@@ -130,6 +145,14 @@ describe('taskSettings contract', () => {
   );
   replay('day window write', rows<{ start: Num; end: Num }>(contract.dayWindowWrite), (i) =>
     answerDayWindowWrite(i.start, i.end),
+  );
+  // Which key each surface writes, in which order: both ask the core
+  // (`dayWindowWrites`) and write its answer; run here through the phone's
+  // `writeDayWindow` and the desktop provider's `setDayWindow`.
+  replay(
+    'day window writes',
+    rows<WindowWritesInput>(contract.dayWindowWrites),
+    answerDayWindowWrites,
   );
   replay('override update', rows<OverrideUpdateInput>(contract.overrideUpdate), answerOverrideUpdate);
 

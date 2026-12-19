@@ -126,6 +126,14 @@ export default function GeneralSettingsScreen() {
   const [dayWindow, setDayWindow] = useState<{ startMin: number; endMin: number } | null>(
     null,
   );
+  // The window as the screen shows it, for an answer to be measured against.
+  const dayWindowShown = useRef(dayWindow);
+  useEffect(() => {
+    dayWindowShown.current = dayWindow;
+  }, [dayWindow]);
+  // The latest pick: only its answer is shown, so an earlier edit's answer
+  // never overwrites a later pick or speaks after it.
+  const windowPick = useRef(0);
   // A sentence about the edge that moved, waiting for the picker's focus
   // return; dropped when the screen goes, and not queued after that.
   const dropWindowSaid = useRef<() => void>(() => {});
@@ -447,22 +455,40 @@ export default function GeneralSettingsScreen() {
   // The core keeps the time just chosen and moves the other edge when the
   // window would close (`editDayWindow`, against the stored window, as the
   // desktop asks it). The picked time shows at once, so the button the focus
-  // returns to reads it; the other edge follows when the store answers. The
-  // move is said after the picker hands the focus back, or its read-out would
-  // cut it off.
+  // returns to reads it; the other edge follows when the store answers. Where
+  // that edge now reads otherwise than the screen showed it (pushed on by the
+  // pick, or moved on another device since the screen read it), the new time
+  // is said, after the picker hands the focus back, or its read-out would cut
+  // it off. An edit the store could not take shows what the store holds, like
+  // every other setting here, without a word.
   const onDayWindowChange = useCallback(
     (edge: DayWindowEdge, value: number) => {
+      const shown = dayWindowShown.current;
+      const pick = (windowPick.current += 1);
       setDayWindow((w) =>
         w == null ? w : edge === 'start' ? { ...w, startMin: value } : { ...w, endMin: value },
       );
-      void editDayWindow(edge, value).then((edited) => {
-        if (windowScreenGone.current) return;
-        setDayWindow({ startMin: edited.startMin, endMin: edited.endMin });
-        dropWindowSaid.current();
-        dropWindowSaid.current = () => {};
-        const said = dayWindowMovedSentence(edited, t);
-        if (said != null) dropWindowSaid.current = sayAfterFocusMoveEverywhere(said);
-      });
+      const latest = () => !windowScreenGone.current && pick === windowPick.current;
+      editDayWindow(edge, value)
+        .then((answer) => {
+          if (!latest()) return;
+          setDayWindow({ startMin: answer.startMin, endMin: answer.endMin });
+          dropWindowSaid.current();
+          dropWindowSaid.current = () => {};
+          if (!answer.saved || shown == null) return;
+          const other = edge === 'start' ? 'end' : 'start';
+          const moved =
+            other === 'end' ? answer.endMin !== shown.endMin : answer.startMin !== shown.startMin;
+          const said = dayWindowMovedSentence({ ...answer, moved: moved ? other : null }, t);
+          if (said != null) dropWindowSaid.current = sayAfterFocusMoveEverywhere(said);
+        })
+        .catch(() => {
+          // No answer from the store: show what it holds, as the next focus
+          // would.
+          void readTaskBehaviour().then((b) => {
+            if (latest()) setDayWindow({ startMin: b.dayStartMin, endMin: b.dayEndMin });
+          });
+        });
     },
     [t],
   );

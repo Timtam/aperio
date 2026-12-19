@@ -234,6 +234,16 @@ pub struct DayWindowEdited {
     pub moved: Option<DayWindowEdge>,
 }
 
+/// One key of the visible day window to store, see [`day_window_writes`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct DayWindowWrite {
+    /// The edge whose key to write.
+    pub edge: DayWindowEdge,
+    /// The text to store under it.
+    pub text: String,
+}
+
 /// One question to the task-settings rules.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "rule", rename_all = "snake_case")]
@@ -271,6 +281,23 @@ pub enum TaskSettingsQuestion {
         edge: DayWindowEdge,
         #[serde(default)]
         value: Option<f64>,
+    },
+    /// → [`DayWindowWrite`]s in the order to write them, see
+    /// [`day_window_writes`].
+    DayWindowWrites {
+        /// The start key's stored text; null when it is not stored.
+        #[serde(default)]
+        stored_start: Option<String>,
+        /// The end key's stored text; null when it is not stored.
+        #[serde(default)]
+        stored_end: Option<String>,
+        /// Whether the read of a key failed, so what it holds is not known.
+        #[serde(default)]
+        unread: bool,
+        #[serde(default)]
+        start_min: Option<f64>,
+        #[serde(default)]
+        end_min: Option<f64>,
     },
     /// → the override map, see [`with_list_override`].
     WithListOverride {
@@ -466,15 +493,9 @@ fn read_list_overrides(raw: Option<&str>) -> Vec<TaskListOverrideEntry> {
 /// readable — is the default.
 pub fn read(stored: &TaskSettingsStored) -> TaskSettingsRead {
     let on = |raw: &Option<String>| raw.as_deref() != Some("false");
-    let window = day_window_to_store(
-        stored
-            .day_start_min
-            .as_deref()
-            .map_or(Some(0.0), js_parse_int),
-        stored
-            .day_end_min
-            .as_deref()
-            .map_or(Some(f64::from(MINUTES_PER_DAY)), js_parse_int),
+    let window = stored_day_window(
+        stored.day_start_min.as_deref(),
+        stored.day_end_min.as_deref(),
     );
     TaskSettingsRead {
         cascade_enabled: on(&stored.cascade),
@@ -553,6 +574,60 @@ pub fn day_window_to_store(start_min: Option<f64>, end_min: Option<f64>) -> DayW
             end_min: end,
         }
     }
+}
+
+/// The visible day window two stored texts read as (`None`: not stored).
+fn stored_day_window(start: Option<&str>, end: Option<&str>) -> DayWindowMinutes {
+    day_window_to_store(
+        start.map_or(Some(0.0), js_parse_int),
+        end.map_or(Some(f64::from(MINUTES_PER_DAY)), js_parse_int),
+    )
+}
+
+/// What to store when the visible day window becomes `start_min`..`end_min`
+/// (validated as [`day_window_to_store`] stores it), against the texts its two
+/// keys hold (`None`: not stored), in the order to write them.
+///
+/// Each key syncs on its own and the later write wins, so a key is written
+/// only when its value moves, or when its stored text spells something else
+/// than its value: a pair merged key by key from two devices' edits, out of
+/// order, reads as the whole day and would go on doing so. A key not stored is
+/// written only when its value moves, so its default never goes out over
+/// another device's value. Where the read of a key failed (`unread`), nothing
+/// is written: that key's default must not go out, and the other key alone
+/// could leave the pair out of order. The edge that widens the window goes
+/// first, so while the other one is not yet written the pair still reads as a
+/// window; a surface stops at a write that fails.
+pub fn day_window_writes(
+    stored_start: Option<&str>,
+    stored_end: Option<&str>,
+    unread: bool,
+    start_min: Option<f64>,
+    end_min: Option<f64>,
+) -> Vec<DayWindowWrite> {
+    if unread {
+        return Vec::new();
+    }
+    let read = stored_day_window(stored_start, stored_end);
+    let window = day_window_to_store(start_min, end_min);
+    let write = |edge, stored: Option<&str>, read: u32, value: u32| {
+        let text = value.to_string();
+        let due = stored.map_or(value != read, |stored| stored != text);
+        due.then_some(DayWindowWrite { edge, text })
+    };
+    let start = write(
+        DayWindowEdge::Start,
+        stored_start,
+        read.start_min,
+        window.start_min,
+    );
+    let end = write(DayWindowEdge::End, stored_end, read.end_min, window.end_min);
+    let (first, second) = if window.start_min < read.end_min {
+        (start, end)
+    } else {
+        (end, start)
+    };
+    first.into_iter().chain(second).collect()
 }
 
 /// The visible day window after `edge` was set to `value`, from the window
@@ -643,6 +718,19 @@ pub fn task_settings_json(input_json: &str) -> Result<String, serde_json::Error>
             edge,
             value,
         } => serde_json::to_string(&day_window_edit(start_min, end_min, edge, value)),
+        TaskSettingsQuestion::DayWindowWrites {
+            stored_start,
+            stored_end,
+            unread,
+            start_min,
+            end_min,
+        } => serde_json::to_string(&day_window_writes(
+            stored_start.as_deref(),
+            stored_end.as_deref(),
+            unread,
+            start_min,
+            end_min,
+        )),
         TaskSettingsQuestion::WithListOverride {
             list_overrides,
             list_id,
@@ -1027,6 +1115,39 @@ mod contract {
                 "{}",
                 case["name"]
             );
+        }
+    }
+
+    #[test]
+    fn every_day_window_writes_row_holds() {
+        let doc = doc();
+        let rows = cases(&doc, "dayWindowWrites");
+        has_row(rows, "a-pair-out-of-order-is-written-whole");
+        has_row(rows, "an-unstored-edge-at-its-default-stays-unstored");
+        has_row(rows, "a-failed-read-writes-nothing");
+        has_row(rows, "a-start-past-the-end-writes-the-end-first");
+        for case in rows {
+            let input = &case["input"];
+            let got = day_window_writes(
+                input["storedStart"].as_str(),
+                input["storedEnd"].as_str(),
+                input["failing"].is_string(),
+                num(&input["start"]),
+                num(&input["end"]),
+            );
+            let got: Vec<_> = got
+                .iter()
+                .map(|w| {
+                    json!([
+                        match w.edge {
+                            DayWindowEdge::Start => "start",
+                            DayWindowEdge::End => "end",
+                        },
+                        w.text,
+                    ])
+                })
+                .collect();
+            assert_eq!(json!(got), case["expect"], "{}", case["name"]);
         }
     }
 

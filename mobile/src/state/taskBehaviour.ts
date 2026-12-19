@@ -1,7 +1,7 @@
 import {
   countdownDaysToStore,
   dayWindowEdit,
-  dayWindowToStore,
+  dayWindowWrites,
   effectiveListSettings,
   NOTHING_STORED,
   readTaskSettings,
@@ -230,44 +230,37 @@ async function readDayWindow(): Promise<StoredDayWindow> {
   return { start, end, startMin: read.dayStartMin, endMin: read.dayEndMin };
 }
 
-/** Persist the visible day window. The pair is validated (snapped to the
- *  half-hour grid, clamped; full-day fallback when start >= end) so an invalid
- *  value can never reach storage.
- *
- *  Each key syncs on its own and the later write wins, so a key is written
- *  only when its value moves, or when its stored text spells something else
- *  (a pair merged key by key from two devices' edits, out of order, which
- *  reads as the whole day). A key not stored, or whose read failed, is written
- *  only when its value moves: its default never goes out over another
- *  device's value. The desktop's TaskCascadeProvider writes by the same rule.
- *  The edge that widens the window goes first, and a failed write stops the
- *  rest, so every pair the store holds on the way still reads as a window.
- *  `was` is the window as just read, when the caller has it. */
+/** Persist the visible day window, against its two keys as stored (`was`,
+ *  when the caller has just read them): which key, and in which order, is the
+ *  core's (`dayWindowWrites`: a key whose value moves or whose stored text
+ *  spells something else, never the default of a key not stored, nothing
+ *  while a read fails), and a write that fails stops the rest, so every pair
+ *  the store holds on the way reads as a window. The desktop's
+ *  TaskCascadeProvider writes by the same answer. Answers whether the store
+ *  holds the window now. */
 export async function writeDayWindow(
   startMin: number,
   endMin: number,
   was?: StoredDayWindow,
-): Promise<void> {
+): Promise<boolean> {
   const from = was ?? (await readDayWindow());
-  const win = dayWindowToStore(startMin, endMin);
-  const due = (text: string | null | undefined, read: number, value: number) =>
-    value !== read || (typeof text === 'string' && text !== String(value));
-  const start: [string, number] | null = due(from.start, from.startMin, win.startMin)
-    ? [CALENDAR_DAY_START_MIN_KEY, win.startMin]
-    : null;
-  const end: [string, number] | null = due(from.end, from.endMin, win.endMin)
-    ? [CALENDAR_DAY_END_MIN_KEY, win.endMin]
-    : null;
-  const order = win.startMin < from.endMin ? [start, end] : [end, start];
-  for (const write of order) {
-    if (write == null) continue;
+  if (from.start === undefined || from.end === undefined) return false;
+  for (const write of dayWindowWrites({ start: from.start, end: from.end }, startMin, endMin)) {
+    const key = write.edge === 'start' ? CALENDAR_DAY_START_MIN_KEY : CALENDAR_DAY_END_MIN_KEY;
     try {
-      await setUserPref(write[0], String(write[1]));
+      await setUserPref(key, write.text);
     } catch {
-      // Stop: the other edge alone could leave a pair out of order.
-      break;
+      return false;
     }
   }
+  return true;
+}
+
+/** The day window after an edit, as `editDayWindow` answers it. */
+export interface DayWindowEditAnswer extends EditedDayWindow {
+  /** Whether the store holds it. When it does not (a read or a write
+   *  failed), the window is what the store holds instead, and `moved` null. */
+  saved: boolean;
 }
 
 let dayWindowEdits: Promise<unknown> = Promise.resolve();
@@ -278,13 +271,15 @@ let dayWindowEdits: Promise<unknown> = Promise.resolve();
  *  from the screen: a sync round may have brought another device's change
  *  since the screen read it. Edits run one after another, so a second pick
  *  reads what the first wrote. Answers the new window and the edge that
- *  moved, for the screen to show and say. */
-export function editDayWindow(edge: DayWindowEdge, value: number): Promise<EditedDayWindow> {
-  const run = dayWindowEdits.then(async () => {
+ *  moved, for the screen to show and say, or, where it could not be stored,
+ *  the window the store holds. */
+export function editDayWindow(edge: DayWindowEdge, value: number): Promise<DayWindowEditAnswer> {
+  const run = dayWindowEdits.then(async (): Promise<DayWindowEditAnswer> => {
     const was = await readDayWindow();
     const edited = dayWindowEdit(was.startMin, was.endMin, edge, value);
-    await writeDayWindow(edited.startMin, edited.endMin, was);
-    return edited;
+    if (await writeDayWindow(edited.startMin, edited.endMin, was)) return { ...edited, saved: true };
+    const now = await readDayWindow();
+    return { startMin: now.startMin, endMin: now.endMin, moved: null, saved: false };
   });
   dayWindowEdits = run.catch(() => undefined);
   return run;

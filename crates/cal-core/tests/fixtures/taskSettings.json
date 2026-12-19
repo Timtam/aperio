@@ -1,10 +1,11 @@
 {
-  "what": "How each surface reads the sixteen stored task and calendar preferences, resolves a list’s effective coupling, auto-date and carry-over, and normalises what it writes back: the countdown window, the visible day window and the per-list override map; and how setting one edge of the day window moves the other. Measured on the real code of both surfaces before the port, except `dayWindowEdit` (see writtenBy).",
+  "what": "How each surface reads the sixteen stored task and calendar preferences, resolves a list’s effective coupling, auto-date and carry-over, and normalises what it writes back: the countdown window, the visible day window and the per-list override map; how setting one edge of the day window moves the other; and which of the day window’s two keys an edit writes, in which order. Measured on the real code of both surfaces before the port, except `dayWindowEdit` and `dayWindowWrites` (see writtenBy).",
   "why": "The desktop TaskCascadeProvider and the mobile taskBehaviour.ts each parse these values with their own copy of every rule, and the synced prefs mean each device reads what the other wrote. One reader in the core answers the same for both, and for a frontend that is not JavaScript.",
   "writtenBy": [
     "src/state/taskSettings.measure.test.tsx — a one-off, run once and deleted. It rendered the desktop provider with its preference reads answered from the case, and ran the mobile module with its preference module answered the same way; where the two surfaces answered differently, the row carries both (`expect` is mobile’s, `desktop` the desktop’s) and `surfacesDiffer`.",
     "With the port, four rows changed on purpose and three were added (decided 2026-09-13; two of the three after the review, restoring what the TypeScript answered); each says so in its note. No row carries a desktop answer any more: the surfaces read alike.",
-    "`dayWindowEdit` was added on 2026-12-19, when the phone got its own day-window control. Which edge moves was the desktop settings panel’s rule; both surfaces ask the core now. Its rows were written for that rule, not measured: where the panel’s old code answered otherwise (an edge set to 24:00 or 00:00, a value that is not a number or lies outside the day, which it read as the whole day or as the edge’s default), the row holds the decided answer. The five rows for a value that is not a number on the end, or one outside the day on either edge, came with the review."
+    "`dayWindowEdit` was added on 2026-12-19, when the phone got its own day-window control. Which edge moves was the desktop settings panel’s rule; both surfaces ask the core now. Its rows were written for that rule, not measured: where the panel’s old code answered otherwise (an edge set to 24:00 or 00:00, a value that is not a number or lies outside the day, which it read as the whole day or as the edge’s default), the row holds the decided answer. The five rows for a value that is not a number on the end, or one outside the day on either edge, came with the review.",
+    "`dayWindowWrites` was added on 2026-12-19 with the third review of the phone’s day-window control, when both surfaces had grown their own copy of when to write which key (the desktop provider’s heal of a pair stored out of order, the phone’s per-key compare). Its rows were written for the rule, not measured; both surfaces ask the core now and write what it answers, in its order, stopping at a write that fails."
   ],
   "readBy": [
     "src/state/taskSettings.contract.test.tsx (both surfaces, now through the door)",
@@ -15,7 +16,7 @@
   },
   "notInThisTable": {
     "the settings screens": "what each control offers and the words it says when an edge moved (which edge moves is `dayWindowEdit`)",
-    "when to write": "the writes that stay silent when a value did not move (the desktop’s debounced write, the phone’s per-key compare of the day window), the re-read after a sync round, and the mobile writes’ best-effort catch are the platform’s",
+    "when to write": "the desktop’s debounced write of every other key (it stays silent while a value did not move), the quiet period before the desktop writes the day window, reading the day window’s two keys fresh before each write and stopping at a failed one (both surfaces), the re-read after a sync round, and the mobile writes’ best-effort catch are the platform’s; which day-window key to write, and in which order, is `dayWindowWrites`",
     "the sync whitelist": "which keys sync is sync-engine’s (`tasks.*`, `calendar.dayViewMode`, `calendar.dayStartMin`, `calendar.dayEndMin`)",
     "host-core’s reading of tasks.dayStartTrigger": "no longer different: reminders::day_start_time asks cal_core::day_start_trigger, so it reads only the offered values too (decided 2026-09-13); pinned by host-core’s own test",
     "priorityScale": "the two-level switch as a scale name, a one-line mapping"
@@ -24,11 +25,12 @@
     "keys": "the stored keys, by the names the cases use",
     "prefs": "stored values by key; a key not given is not stored",
     "failing": "a key whose read fails",
-    "expect": "what mobile holds (reads and effective settings), or the string mobile writes (the day window from nothing stored: an edge left at its default is not written and answers as it reads back)",
+    "expect": "what mobile holds (reads and effective settings), or the string mobile writes (the day window from nothing stored: an edge left at its default is not written and answers as it reads back); for `dayWindowEdit` the core’s answer, the window and the edge that moved (`moved`: the other edge, pushed on because the one set (`edge`, to `value`) reached it; null when it stayed); for `dayWindowWrites` the writes in order, each `[edge, text]`",
     "desktop": "present only where the desktop answered differently",
     "Num": "\"NaN\", \"Infinity\" and \"-Infinity\" stand for the numbers JSON cannot spell",
     "wasTypeScript": "a row pinning a JavaScript artifact a port may decide against, and must then change on purpose",
-    "addedWithThePort": "a row the port added; not measured, answered by both surfaces through the door"
+    "addedWithThePort": "a row the port added; not measured, answered by both surfaces through the door",
+    "dayWindowWrites": "input `storedStart` and `storedEnd` are the texts the two keys hold (null: not stored), `failing` names an edge whose read fails (its text is then null, and the core hears `unread`), `start` and `end` the window to store"
   },
   "keys": {
     "cascade": "tasks.cascadeStatusCoupling",
@@ -2187,6 +2189,237 @@
         "end": 1440,
         "moved": null
       }
+    }
+  ],
+  "dayWindowWrites": [
+    {
+      "name": "the-whole-day-from-nothing-stored-writes-nothing",
+      "note": "",
+      "input": {
+        "storedStart": null,
+        "storedEnd": null,
+        "start": 0,
+        "end": 1440
+      },
+      "expect": []
+    },
+    {
+      "name": "an-unstored-edge-at-its-default-stays-unstored",
+      "note": "The end is not stored and stays at 24:00: its default never goes out over another device’s value.",
+      "input": {
+        "storedStart": null,
+        "storedEnd": null,
+        "start": 420,
+        "end": 1440
+      },
+      "expect": [
+        [
+          "start",
+          "420"
+        ]
+      ]
+    },
+    {
+      "name": "both-edges-from-nothing-stored",
+      "note": "",
+      "input": {
+        "storedStart": null,
+        "storedEnd": null,
+        "start": 420,
+        "end": 1080
+      },
+      "expect": [
+        [
+          "start",
+          "420"
+        ],
+        [
+          "end",
+          "1080"
+        ]
+      ]
+    },
+    {
+      "name": "an-unstored-start-back-at-midnight-stays-unstored",
+      "note": "",
+      "input": {
+        "storedStart": null,
+        "storedEnd": "1080",
+        "start": 0,
+        "end": 1080
+      },
+      "expect": []
+    },
+    {
+      "name": "only-the-edge-that-moved",
+      "note": "",
+      "input": {
+        "storedStart": "420",
+        "storedEnd": "1080",
+        "start": 480,
+        "end": 1080
+      },
+      "expect": [
+        [
+          "start",
+          "480"
+        ]
+      ]
+    },
+    {
+      "name": "nothing-moved-nothing-written",
+      "note": "",
+      "input": {
+        "storedStart": "420",
+        "storedEnd": "1080",
+        "start": 420,
+        "end": 1080
+      },
+      "expect": []
+    },
+    {
+      "name": "a-start-past-the-end-writes-the-end-first",
+      "note": "Written start first, the pair would be 20:00 to 18:00 until the end follows, which reads as the whole day.",
+      "input": {
+        "storedStart": "420",
+        "storedEnd": "1080",
+        "start": 1200,
+        "end": 1230
+      },
+      "expect": [
+        [
+          "end",
+          "1230"
+        ],
+        [
+          "start",
+          "1200"
+        ]
+      ]
+    },
+    {
+      "name": "an-end-before-the-start-writes-the-start-first",
+      "note": "",
+      "input": {
+        "storedStart": "420",
+        "storedEnd": "1080",
+        "start": 330,
+        "end": 360
+      },
+      "expect": [
+        [
+          "start",
+          "330"
+        ],
+        [
+          "end",
+          "360"
+        ]
+      ]
+    },
+    {
+      "name": "a-pair-out-of-order-is-written-whole",
+      "note": "Merged key by key from two devices’ edits, 18:00 to 07:00 reads as the whole day; the end, which does not move, is written too, or the pair would go on reading as the whole day.",
+      "input": {
+        "storedStart": "1080",
+        "storedEnd": "420",
+        "start": 600,
+        "end": 1440
+      },
+      "expect": [
+        [
+          "start",
+          "600"
+        ],
+        [
+          "end",
+          "1440"
+        ]
+      ]
+    },
+    {
+      "name": "a-pair-out-of-order-heals-without-a-move",
+      "note": "The edit leaves the whole day it read; both keys are written as it reads.",
+      "input": {
+        "storedStart": "1080",
+        "storedEnd": "420",
+        "start": 0,
+        "end": 1440
+      },
+      "expect": [
+        [
+          "start",
+          "0"
+        ],
+        [
+          "end",
+          "1440"
+        ]
+      ]
+    },
+    {
+      "name": "a-number-spelled-otherwise-is-spelled-again",
+      "note": "",
+      "input": {
+        "storedStart": "0420",
+        "storedEnd": "1080",
+        "start": 420,
+        "end": 1080
+      },
+      "expect": [
+        [
+          "start",
+          "420"
+        ]
+      ]
+    },
+    {
+      "name": "a-text-that-is-no-number-is-replaced",
+      "note": "",
+      "input": {
+        "storedStart": "abc",
+        "storedEnd": "1080",
+        "start": 0,
+        "end": 1080
+      },
+      "expect": [
+        [
+          "start",
+          "0"
+        ]
+      ]
+    },
+    {
+      "name": "a-window-out-of-order-is-the-whole-day",
+      "note": "The window is stored as `dayWindowToStore` stores it.",
+      "input": {
+        "storedStart": "420",
+        "storedEnd": "1080",
+        "start": 1200,
+        "end": 600
+      },
+      "expect": [
+        [
+          "start",
+          "0"
+        ],
+        [
+          "end",
+          "1440"
+        ]
+      ]
+    },
+    {
+      "name": "a-failed-read-writes-nothing",
+      "note": "The end’s read failed, so what it holds is not known: its default must not go out, and the start alone could leave the pair out of order (20:00 to a stored 18:00).",
+      "input": {
+        "storedStart": "420",
+        "storedEnd": null,
+        "failing": "end",
+        "start": 1200,
+        "end": 1440
+      },
+      "expect": []
     }
   ],
   "overrideUpdate": [
