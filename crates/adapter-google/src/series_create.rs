@@ -2257,7 +2257,13 @@ mod tests {
                 ),
             ],
         );
+        let started = std::time::Instant::now();
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
         assert!(!undone);
         assert_eq!(
             fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
