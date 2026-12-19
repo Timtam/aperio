@@ -45,8 +45,8 @@ use crate::runtime::PluginRuntime;
 /// endpoints blob the host should parse (typically a JSON-
 /// encoded struct like `{"ews_url": "...", "account_email":
 /// "..."}`). An [`Err`] flows back as
-/// [`PLUGIN_CALL_ERR_NOT_FOUND`] with the error string as
-/// payload — most discovery failures fall under "no endpoint
+/// [`PLUGIN_CALL_ERR_NOT_FOUND`] with the error string as the
+/// detail of its error object — most discovery failures fall under "no endpoint
 /// found", which is what the AccountsDialog renders as
 /// "couldn't resolve; please enter the URL manually". Plugins
 /// that need to distinguish other status codes (network /
@@ -126,8 +126,8 @@ mod tests {
 
     /// `Err` from the closure surfaces as
     /// PLUGIN_CALL_ERR_NOT_FOUND with the error message as the
-    /// payload — that's what the host's `DiscoverError::Plugin`
-    /// reads back.
+    /// detail of its error object — that's what the host's
+    /// `DiscoverError::Plugin` reads back.
     #[test]
     fn err_closure_yields_not_found_with_message() {
         let args = b"";
@@ -140,7 +140,7 @@ mod tests {
         let bytes = unsafe { result.payload.as_slice() };
         assert_eq!(
             std::str::from_utf8(bytes).unwrap(),
-            "no endpoint found for hs-anhalt.de",
+            r#"{"class":"not_found","detail":"no endpoint found for hs-anhalt.de"}"#,
         );
         unsafe { result.payload.free_in_place() };
     }

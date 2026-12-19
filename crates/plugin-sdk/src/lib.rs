@@ -163,10 +163,11 @@ pub use error_map::{
 };
 pub use import_file::{import_file_with, ImportRequest};
 pub use instance::{InitError, PluginInstance};
-pub use interactive_auth::{interactive_auth_with, verify_oauth_state};
+pub use interactive_auth::{interactive_auth_with, verify_oauth_state, AuthFailure};
 pub use open_instance::{error_result, open_instance_with};
 pub use probe_host_key::probe_host_key_with;
 pub use response::{
     bytes_to_response, error_response, free_boxed_slice, ok_empty_response, ok_response,
+    write_error_response,
 };
 pub use runtime::PluginRuntime;

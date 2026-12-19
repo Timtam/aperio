@@ -261,12 +261,12 @@ fn require_secret(secret: Option<&str>, phase: &str) -> Result<String, String> {
     Ok(secret.to_string())
 }
 
-async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
+async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sdk::AuthFailure> {
     let args: InteractiveAuthArgs = serde_json::from_str(&args_json)
         .map_err(|e| format!("malformed interactive_auth args: {e}"))?;
     let client_id = args.client_id.trim().to_string();
     if client_id.is_empty() {
-        return Err("client_id must not be empty".to_string());
+        return Err("client_id must not be empty".into());
     }
     let http = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -281,7 +281,8 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
                 .ok_or_else(|| "redirect_uri is required in the authorize phase".to_string())?;
             let authz = oauth::authorize(&client_id, &redirect_uri, oauth::WEBEX_AUTH_URL)
                 .map_err(|e| format!("Webex authorize: {e}"))?;
-            serde_json::to_vec(&authz).map_err(|e| format!("serialise authorize response: {e}"))
+            serde_json::to_vec(&authz)
+                .map_err(|e| format!("serialise authorize response: {e}").into())
         }
         Some("exchange") => {
             let secret = require_secret(args.client_secret.as_deref(), "exchange")?;
@@ -306,7 +307,7 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             )
             .await
             .map_err(|e| auth_failure("Webex exchange", e))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
         None | Some("full") => {
             let secret = require_secret(args.client_secret.as_deref(), "full")?;
@@ -319,23 +320,23 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             )
             .await
             .map_err(|e| auth_failure("Webex OAuth", e))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
-        Some(other) => Err(format!("unknown interactive_auth phase: {other}")),
+        Some(other) => Err(format!("unknown interactive_auth phase: {other}").into()),
     }
 }
 
 /// A sign-in phase's failure, with the token first where the error carries
 /// one (a busy token endpoint, decision 270), as the Google and Graph plugins
 /// say it (`plugin_sdk::auth_error`); anything else is named by its phase.
-fn auth_failure(phase: &str, err: plugin_sdk::vc_core::VcError) -> String {
+fn auth_failure(phase: &str, err: plugin_sdk::vc_core::VcError) -> plugin_sdk::cal_core::Error {
     match err {
         plugin_sdk::vc_core::VcError::Forbidden(message)
             if plugin_sdk::cal_core::WriteRefusal::parse(&message).is_some() =>
         {
-            message
+            plugin_sdk::cal_core::Error::Authentication(message)
         }
-        other => format!("{phase}: {other}"),
+        other => plugin_sdk::cal_core::Error::Authentication(format!("{phase}: {other}")),
     }
 }
 
@@ -380,10 +381,12 @@ mod tests {
                 plugin_sdk::cal_core::WriteRefusal::ProviderBusy
                     .message(&plugin_sdk::cal_core::BusyDetail::TooManyRequests.detail(wait)),
             );
-            assert_eq!(super::auth_failure("Webex OAuth", busy), said);
+            assert_eq!(super::auth_failure("Webex OAuth", busy).message(), said);
         }
         let other = plugin_sdk::vc_core::VcError::Network("reset".into());
-        assert!(super::auth_failure("Webex OAuth", other).starts_with("Webex OAuth: "));
+        assert!(super::auth_failure("Webex OAuth", other)
+            .message()
+            .starts_with("Webex OAuth: "));
     }
 
     /// The manifest ships beside this crate and is the ONLY thing that tells

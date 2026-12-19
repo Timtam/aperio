@@ -1049,16 +1049,16 @@ impl InteractiveAuthArgs {
 
 /// A failed auth phase as the text the host carries: a busy token endpoint
 /// keeps its token first (decision 270).
-fn auth_failure(phase: &str, err: adapter_google::GoogleError) -> String {
+fn auth_failure(phase: &str, err: adapter_google::GoogleError) -> plugin_sdk::cal_core::Error {
     plugin_sdk::auth_error(phase, &adapter_google::core_error(err))
 }
 
-async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
+async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sdk::AuthFailure> {
     let args: InteractiveAuthArgs = serde_json::from_str(&args_json)
         .map_err(|e| format!("malformed interactive_auth args: {e}"))?;
     let client_id = args.client_id.trim();
     if client_id.is_empty() {
-        return Err("client_id must not be empty".to_string());
+        return Err("client_id must not be empty".into());
     }
     // Both phases that build a consent URL ask for the same registration's
     // scopes; the exchange builds none.
@@ -1070,14 +1070,15 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
                 .ok_or_else(|| "redirect_uri is required in the authorize phase".to_string())?;
             let authz = GoogleAdapter::oauth_authorize(client_id, &redirect_uri, registration)
                 .map_err(|e| auth_failure("Google authorize", e))?;
-            serde_json::to_vec(&authz).map_err(|e| format!("serialise authorize response: {e}"))
+            serde_json::to_vec(&authz)
+                .map_err(|e| format!("serialise authorize response: {e}").into())
         }
         Some("exchange") => {
             let secret = args
                 .client_secret
                 .ok_or_else(|| "client_secret is required in the exchange phase".to_string())?;
             if secret.trim().is_empty() {
-                return Err("client_secret must not be empty".to_string());
+                return Err("client_secret must not be empty".into());
             }
             let code = args
                 .code
@@ -1101,22 +1102,22 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             )
             .await
             .map_err(|e| auth_failure("Google exchange", e))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
         None | Some("full") => {
             let secret = args
                 .client_secret
                 .ok_or_else(|| "client_secret must not be empty".to_string())?;
             if secret.trim().is_empty() {
-                return Err("client_id and client_secret must not be empty".to_string());
+                return Err("client_id and client_secret must not be empty".into());
             }
             let tokens =
                 GoogleAdapter::authenticate_interactive(client_id, secret.trim(), registration)
                     .await
                     .map_err(|e| auth_failure("Google OAuth", e))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
-        Some(other) => Err(format!("unknown interactive_auth phase: {other}")),
+        Some(other) => Err(format!("unknown interactive_auth phase: {other}").into()),
     }
 }
 
@@ -1145,13 +1146,15 @@ mod tests {
                 detail: plugin_sdk::cal_core::BusyDetail::TooManyRequests,
                 retry_after,
             };
-            assert_eq!(super::auth_failure("Google exchange", busy), said);
+            assert_eq!(super::auth_failure("Google exchange", busy).message(), said);
         }
         let other = adapter_google::GoogleError::Http {
             status: 400,
             message: "invalid_grant".into(),
         };
-        assert!(super::auth_failure("Google exchange", other).starts_with("Google exchange: "),);
+        assert!(super::auth_failure("Google exchange", other)
+            .message()
+            .starts_with("Google exchange: "),);
     }
 
     /// The `scope` the authorize phase puts in its consent URL, for the

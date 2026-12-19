@@ -137,7 +137,7 @@ static IMPORT_NEXT: Mutex<Option<String>> = Mutex::new(None);
 
 unsafe extern "C" fn auth_fails(args: *const u8, len: usize) -> PluginCallResult {
     let message = take(&AUTH_NEXT);
-    plugin_sdk::interactive_auth_with(args, len, |_| async move { Err(message) })
+    plugin_sdk::interactive_auth_with(args, len, |_| async move { Err(message.into()) })
 }
 
 unsafe extern "C" fn discover_fails(args: *const u8, len: usize) -> PluginCallResult {
