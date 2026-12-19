@@ -253,10 +253,10 @@ pub struct MovedEvent {
     /// The event read back at its new place; `None` when that read failed.
     #[serde(default)]
     pub event: Option<Event>,
-    /// Why the read back failed, as `code: text` ([`crate::Error::coded_text`]):
+    /// Why the read back failed, as an object ([`crate::Error::to_write_error`]):
     /// logged, and said in words through [`crate::Error::read_back_failed`].
     #[serde(default)]
-    pub read_error: Option<String>,
+    pub read_error: Option<crate::WriteError>,
 }
 
 /// Result of an incremental ("delta") fetch.

@@ -45,6 +45,7 @@ pub fn cal_error_to_response(err: CalError) -> PluginCallResult {
         C::InvalidInput => PLUGIN_CALL_ERR_INVALID,
         C::Unsupported => PLUGIN_CALL_ERR_UNSUPPORTED,
         C::Internal => PLUGIN_CALL_ERR_INTERNAL,
+        C::Io => PLUGIN_CALL_ERR_IO,
     };
     error_response(status, &err.shell_text())
 }

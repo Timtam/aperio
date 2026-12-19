@@ -767,7 +767,9 @@ fn map_store_err(e: cal_core::Error) -> StoreError {
         C::Network => StoreError::Network { detail },
         C::Protocol => StoreError::Protocol { detail },
         C::Unsupported => StoreError::Unsupported { detail },
-        C::Internal => StoreError::Storage { detail },
+        // A core error is never of a sync backend's storage kind; were it
+        // one, it is the phone's own storage error all the same.
+        C::Internal | C::Io => StoreError::Storage { detail },
     }
 }
 

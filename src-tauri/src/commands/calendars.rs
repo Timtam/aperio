@@ -856,13 +856,13 @@ pub(crate) async fn save_event(
                         }
                         None => {
                             tracing::warn!(
-                                error = landed.read_error.as_deref().unwrap_or(""),
+                                error = landed.read_error.as_ref().map(tracing::field::display),
                                 "the moved event could not be read back"
                             );
                             // The read's own error: busy as busy, any other in
                             // words (review rounds 2 and 3 of #309).
                             Err(cal_core::Error::read_back_failed(
-                                landed.read_error.as_deref(),
+                                landed.read_error.as_ref(),
                             ))
                         }
                     };

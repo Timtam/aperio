@@ -129,46 +129,15 @@ impl Error {
         )))
     }
 
-    /// This error as one line, `code: text`, for a place that carries an
-    /// error across the plugin boundary as text — a moved event's failed read
-    /// back ([`crate::MovedEvent::read_error`]) — so the host can rebuild it
-    /// ([`Self::from_coded_text`]). The text a shell reads
-    /// ([`Self::shell_text`]), so an OS refusal keeps its token.
-    pub fn coded_text(&self) -> String {
-        format!("{}: {}", self.code(), self.shell_text())
-    }
-
-    /// The error [`Self::coded_text`] wrote. A text without a known code is
-    /// kept whole as an internal error: never a busy provider.
-    pub fn from_coded_text(text: &str) -> Self {
-        let text = text.trim();
-        let Some((code, message)) = text.split_once(':') else {
-            return Self::Internal(text.to_string());
-        };
-        let message = message.trim().to_string();
-        match code.trim() {
-            "auth" => Self::Authentication(message),
-            "forbidden" => Self::Forbidden(message),
-            "not_found" => Self::NotFound(message),
-            "conflict" => Self::Conflict(message),
-            "network" => Self::Network(message),
-            "protocol" => Self::Protocol(message),
-            "invalid_input" => Self::InvalidInput(message),
-            "unsupported" => Self::Unsupported(message),
-            "internal" => Self::Internal(message),
-            _ => Self::Internal(text.to_string()),
-        }
-    }
-
     /// What a host says when a moved event could not be read back at its new
     /// place: the move stands, so the save stands in part (decision 277), and
     /// the read's own error says why, as [`Self::after_landed`] reads it — a
     /// busy read as busy, any other with its code, so a surface says it in
     /// words (review rounds 2 and 3 of #309). `read_error` is
     /// [`crate::MovedEvent::read_error`].
-    pub fn read_back_failed(read_error: Option<&str>) -> Self {
-        let read = match read_error.map(str::trim).filter(|text| !text.is_empty()) {
-            Some(text) => Self::from_coded_text(text),
+    pub fn read_back_failed(read_error: Option<&crate::WriteError>) -> Self {
+        let read = match read_error {
+            Some(err) => Self::from(err.clone()),
             None => Self::Internal("the moved event could not be read back".into()),
         };
         read.after_landed(READ_BACK_STEP)
@@ -274,6 +243,13 @@ impl Error {
         }
     }
 
+    /// This error as one object, its kind and the text a shell reads
+    /// ([`Self::shell_text`], so an OS refusal keeps its token): what crosses
+    /// the plugin boundary. `From` reads it back.
+    pub fn to_write_error(&self) -> crate::WriteError {
+        crate::WriteError::new(self.class(), self.shell_text())
+    }
+
     /// The text the error carries, without its kind.
     pub fn message(&self) -> &str {
         match self {
@@ -359,6 +335,27 @@ pub const MEMBERS_STEP: &str = "members";
 /// cause [`Error::partly_saved_because`] puts behind it.
 pub fn partly_saved_step(detail: &str) -> &str {
     detail.split_whitespace().next().unwrap_or("")
+}
+
+/// The core error an error object names: the variant of its kind, with its
+/// text. An OS refusal comes back as the refusal it crossed as, its token in
+/// its text; a sync backend's storage failure as an internal error.
+impl From<crate::WriteError> for Error {
+    fn from(err: crate::WriteError) -> Self {
+        use crate::ErrorClass as C;
+        let crate::WriteError { class, detail } = err;
+        match class {
+            C::Auth => Self::Authentication(detail),
+            C::Forbidden => Self::Forbidden(detail),
+            C::NotFound => Self::NotFound(detail),
+            C::Conflict => Self::Conflict(detail),
+            C::Network => Self::Network(detail),
+            C::Protocol => Self::Protocol(detail),
+            C::InvalidInput => Self::InvalidInput(detail),
+            C::Unsupported => Self::Unsupported(detail),
+            C::Internal | C::Io => Self::Internal(detail),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -541,46 +538,61 @@ mod tests {
     /// without a cause (review rounds 2 and 3 of #309).
     #[test]
     fn a_failed_read_back_says_its_own_cause() {
-        let busy = Error::provider_busy(BusyDetail::RateLimit).coded_text();
+        let busy = Error::provider_busy(BusyDetail::RateLimit).to_write_error();
         assert_eq!(
             Error::read_back_failed(Some(&busy)).message(),
             "partly-saved: read-back"
         );
-        let gone = Error::NotFound("event gone".into()).coded_text();
-        assert_eq!(gone, "not_found: event gone");
+        let gone = Error::NotFound("event gone".into()).to_write_error();
         assert_eq!(
             Error::read_back_failed(Some(&gone)).message(),
             "partly-saved: read-back not_found: event gone"
         );
         // An OS refusal keeps its token on the way, as every host hands it on.
-        let os = Error::AccessNotGranted("calendar".into()).coded_text();
+        let os = Error::AccessNotGranted("calendar".into()).to_write_error();
         assert_eq!(
             Error::read_back_failed(Some(&os)).message(),
             "partly-saved: read-back forbidden: access-not-granted: calendar"
         );
-        // A text without a code, or none at all, is an internal error.
+        // A storage failure is an internal one; no error at all says so.
+        let io = crate::WriteError::new(crate::ErrorClass::Io, "disk full");
         assert_eq!(
-            Error::read_back_failed(Some("HTTP 404: gone")).message(),
-            "partly-saved: read-back internal: HTTP 404: gone"
+            Error::read_back_failed(Some(&io)).message(),
+            "partly-saved: read-back internal: disk full"
         );
         let unknown = Error::read_back_failed(None);
         assert!(unknown.is_partly_saved());
         assert_ne!(unknown.message(), "partly-saved: read-back");
-        // Every code comes back as it went.
+    }
+
+    /// Every error comes back from its object as it went: the same kind, the
+    /// same text, an OS refusal as the refusal it crossed as.
+    #[test]
+    fn an_error_comes_back_from_its_object_as_it_went() {
         for err in [
             Error::Authentication("a".into()),
-            Error::Forbidden("b".into()),
+            Error::Forbidden("provider-busy: http-429 wait=30".into()),
             Error::NotFound("c".into()),
             Error::Conflict("d".into()),
-            Error::Network("e: f".into()),
-            Error::Protocol("g".into()),
-            Error::InvalidInput("h".into()),
-            Error::Unsupported("i".into()),
-            Error::Internal("j".into()),
+            Error::Network("partly-saved: assignees auth: e".into()),
+            Error::Protocol("f".into()),
+            Error::InvalidInput("".into()),
+            Error::Unsupported("h".into()),
+            Error::Internal("i".into()),
         ] {
-            let back = Error::from_coded_text(&err.coded_text());
-            assert_eq!((back.code(), back.message()), (err.code(), err.message()));
+            let object = err.to_write_error();
+            assert_eq!(object.class, err.class(), "{err:?}");
+            assert_eq!(object.detail, err.message(), "{err:?}");
+            assert_eq!(format!("{:?}", Error::from(object)), format!("{err:?}"));
         }
+        let os = Error::AccessNotGranted("calendar".into());
+        assert_eq!(
+            format!("{:?}", Error::from(os.to_write_error())),
+            format!(
+                "{:?}",
+                Error::Forbidden("access-not-granted: calendar".into())
+            )
+        );
     }
 
     /// A status lands with the fields whatever the cause of a later step,

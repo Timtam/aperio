@@ -1595,7 +1595,7 @@ pub async fn move_event(
             id,
             calendar_id: to_calendar_id.to_string(),
             event: None,
-            read_error: Some(crate::to_core_error(err).coded_text()),
+            read_error: Some(crate::to_core_error(err).to_write_error()),
         },
     })
 }
@@ -2520,7 +2520,7 @@ mod tests {
         // The read's own error, with its code: said in words, never as busy
         // (review round 3 of #309).
         assert_eq!(
-            cal_core::Error::read_back_failed(landed.read_error.as_deref()).message(),
+            cal_core::Error::read_back_failed(landed.read_error.as_ref()).message(),
             "partly-saved: read-back protocol: EWS HTTP 500: down"
         );
     }
@@ -2531,7 +2531,7 @@ mod tests {
     async fn a_throttled_read_back_reads_as_busy() {
         let landed = move_whose_read_answers(429).await;
         assert_eq!(
-            cal_core::Error::read_back_failed(landed.read_error.as_deref()).message(),
+            cal_core::Error::read_back_failed(landed.read_error.as_ref()).message(),
             "partly-saved: read-back"
         );
     }
