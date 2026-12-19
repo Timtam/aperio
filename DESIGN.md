@@ -351,7 +351,7 @@ nicht an (2026-11-30).
 │  │   React Frontend    │    │         Rust Backend Core         │  │
 │  │  ┌───────────────┐  │    │  ┌─────────────────────────────┐  │  │
 │  │  │  Kalender-UI  │  │    │  │ SQLite (lokaler Cache)      │  │  │
-│  │  │  (ARIA/i18n)  │◄─┼────┼─►│ Sync Queue / Puffer         │  │  │
+│  │  │  (ARIA/i18n)  │◄─┼────┼─►│ Ausstehende Änd. (geplant)  │  │  │
 │  │  └───────────────┘  │    │  └─────────────────────────────┘  │  │
 │  │  ┌───────────────┐  │    │  ┌─────────────────────────────┐  │  │
 │  │  │  Aufgaben-UI  │  │    │  │ Plugin-Manager              │  │  │
@@ -1708,7 +1708,7 @@ Kopieren:
    – das Original bleibt unangetastet
 ```
 
-Beide Operationen werden atomar in der lokalen Sync-Queue eingetragen, sodass bei einem Verbindungsabbruch kein Datenverlust entsteht.
+Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md`, Stufe 8): Beide Schritte werden ein Vorgang, der bei einem Abbruch an der Fehlerstelle anhält und dort weitermacht. Heute laufen sie nacheinander ohne Journal; was bei einem Abbruch geschieht, beschreibt dort §9.1.
 
 #### Sonderfälle
 
@@ -2560,7 +2560,7 @@ Kopieren:
    – das Original bleibt unangetastet
 ```
 
-Beide Operationen werden atomar in der lokalen Sync-Queue eingetragen.
+Geplant wie beim Verschieben von Terminen (Abschnitt 7.5): ein Vorgang, der an der Fehlerstelle anhält und weitermacht. Heute laufen die Schritte nacheinander ohne Journal.
 
 #### Sonderfälle
 
@@ -3918,7 +3918,7 @@ Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ä
 
 #### Offline-Puffer
 
-Lokale Änderungen bei fehlender Verbindung werden in der Sync-Queue (SQLite) gepuffert und beim nächsten Verbindungsaufbau mit ETag-Prüfung zur API übertragen.
+Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9 und §10): Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später mit Vorbedingung zum Anbieter. Heute schreibt jedes Gerät sofort und direkt; ohne Verbindung scheitert das Speichern mit einem Satz. Eine Vorbedingung senden heute nur CalDAV, CardDAV und Google People.
 
 #### Verhältnis zum Event Log (Abschnitt 19)
 
@@ -3937,12 +3937,12 @@ Das Event Log synchronisiert ausschließlich Daten, die **außerhalb der externe
 | Farb-Labels | ❌ | ✅ |
 | Plugin-Installationen (Metadaten) | ❌ | ✅ |
 | Tastaturkürzel-Belegungen | ❌ | ✅ |
-| Offline-gepufferte API-Änderungen | ❌ (bis Verbindung) | ❌ (bleiben lokal bis Push) |
+| Ausstehende API-Änderungen (geplant) | ❌ (bis sie ankommen) | ❌ (bleiben auf dem Gerät, auf dem sie entstanden) |
 
 ### 18.3 Verbindungsstatus-Anzeige
 
 - Aktueller Sync-Status ist jederzeit sichtbar und per Screen Reader abrufbar
-- `aria-live`-Ankündigung bei Verbindungsverlust und Wiederverbindung
+- `aria-live`-Ankündigung bei Verbindungsverlust und Wiederverbindung (geplant: Heute erkennt Aperio den Verbindungsverlust nicht eigens, ein Lesen oder Schreiben scheitert mit seinem Satz)
 
 ---
 
