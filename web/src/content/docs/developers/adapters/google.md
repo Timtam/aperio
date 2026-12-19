@@ -242,11 +242,12 @@ through `series_create` (decisions 202-213, 263-269):
   that no longer fits right after Google asked to wait, or once the waits
   took half the time to settle or more, fails as `busy`, not `time`
   (`cal_core::out_of_time_reason`, 276), and a series taken back for it
-  says the provider was busy. The longest wait Google named is kept
-  (`cal_core::NamedWait`): the
-  read after a lost answer waits out a short one and does not read through
-  a longer one, and what is left of it goes behind the outcome's detail
-  (`wait=<seconds>`), for the account's gate (which honours it from stage
+  says the provider was busy. Of the waits Google named, the one ending
+  last is kept (`cal_core::NamedWait`; a shorter one never shortens it):
+  the read after a lost answer waits out a short one and does not read
+  through a longer one, and what is left of it goes behind the outcome's
+  detail (`wait=<seconds>`), the take-back's and the lost create's alike,
+  for the account's gate (which honours it from stage
   1b-1b of the pending-changes arc on).
 - Any failure deletes the series again inside the 15 s kept for that,
   telling the invitees exactly when the create told them (212, 264):

@@ -2760,6 +2760,54 @@ mod tests {
         }
     }
 
+    /// A group's member lookup where one source answered and another gave no
+    /// answer: the member may sit in the silent one, so the lookup fails,
+    /// busy with its wait or with the failure (decision 270, §9.4.5a). The
+    /// typeahead keeps what the answering source found.
+    #[tokio::test]
+    async fn a_member_lookup_fails_on_a_silent_source_where_another_answered() {
+        for (other, wait) in [(429, "30"), (500, "")] {
+            let mut server = Server::new_async().await;
+            let _personal = server
+                .mock("GET", Matcher::Regex(r"^/people:searchContacts\?".into()))
+                .with_status(200)
+                .with_body(
+                    r#"{"results":[{"person":{"resourceName":"people/c1","emailAddresses":[{"value":"a@x.de"}]}}]}"#,
+                )
+                .create_async()
+                .await;
+            let mut silent = server
+                .mock("GET", Matcher::Regex(r"^/otherContacts:search\?".into()))
+                .with_status(other);
+            if !wait.is_empty() {
+                silent = silent.with_header("retry-after", wait);
+            }
+            let _other = silent.create_async().await;
+            let _directory = server
+                .mock(
+                    "GET",
+                    Matcher::Regex(r"^/people:searchDirectoryPeople\?".into()),
+                )
+                .with_status(400)
+                .with_body(r#"{"error":{"status":"FAILED_PRECONDITION"}}"#)
+                .create_async()
+                .await;
+            let state = fixture_state(&server.url());
+            match (other, search_sources(&state, "a@x.de", true).await) {
+                (429, Err(GoogleError::Busy { retry_after, .. })) => {
+                    assert_eq!(retry_after, Some(std::time::Duration::from_secs(30)));
+                }
+                (500, Err(GoogleError::Http { status: 500, .. })) => {}
+                (_, result) => panic!("strict, other {other}: {result:?}"),
+            }
+            let hits = search_sources(&state, "a@x.de", false).await;
+            assert!(
+                matches!(&hits, Ok(rows) if rows.len() == 1),
+                "typeahead, other {other}: {hits:?}"
+            );
+        }
+    }
+
     /// A sign-in through the build's own registration never asks for the
     /// directory scope. Such an account reads the directory as empty, the way
     /// a personal account does, and the typeahead and a group's member lookup

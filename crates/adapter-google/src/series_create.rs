@@ -1244,6 +1244,9 @@ mod tests {
         Busy403(&'static str),
         /// This status, nothing done.
         Http(u16),
+        /// This status with a wait to retry after, nothing done: no
+        /// throttling, so no wait Google named for the account.
+        HttpAfter(u16, Duration),
         /// Done, and the answer lost.
         LostAfter,
         /// Not done, and the answer lost.
@@ -1669,6 +1672,14 @@ mod tests {
                 }),
                 Some(Fault::Http(status)) => {
                     answer(status, serde_json::json!({ "error": { "code": status } }))
+                }
+                Some(Fault::HttpAfter(status, after)) => {
+                    answer(status, serde_json::json!({ "error": { "code": status } })).map(
+                        |mut answer| {
+                            answer.retry_after = Some(after);
+                            answer
+                        },
+                    )
                 }
                 Some(Fault::LostAfter) => {
                     let _ = self.handle(kind, &path, body.as_ref());
@@ -2217,6 +2228,43 @@ mod tests {
             .unwrap();
         assert!(started.elapsed() >= Duration::from_millis(30));
         assert!(fake.requests(GetSeries).len() >= 2);
+    }
+
+    /// A server failure that names a time to retry after is no busy
+    /// provider: the wait travels only with a throttling answer (§9.4.5a),
+    /// on a step's read and on the read-back alike.
+    #[tokio::test]
+    async fn a_failure_naming_a_wait_names_none_for_the_account() {
+        let shape = mondays();
+        let fake = Fake::new(
+            shape.clone(),
+            vec![(List, 0, Fault::HttpAfter(503, Duration::from_secs(30)))],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
+        assert!(undone);
+        assert_eq!(detail, cal_core::OUT_OF_TIME);
+        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
+        // The read-back reads again after its own short pause, not the
+        // failure's.
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Insert, 0, Fault::LostBefore),
+                (
+                    GetOccurrence,
+                    0,
+                    Fault::HttpAfter(503, Duration::from_secs(5)),
+                ),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
+        assert!(!undone);
+        assert_eq!(
+            fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
+            2
+        );
+        assert_eq!(cal_core::step_detail_why(&detail), "create-answer-lost");
+        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
     }
 
     #[tokio::test]

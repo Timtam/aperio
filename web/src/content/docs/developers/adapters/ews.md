@@ -216,8 +216,9 @@ The endpoint is discovered or user-supplied.
     slowest request so far). A step that no longer fits right after such a
     wait, or once the waits took half the time to settle or more, fails as
     `busy`, not `time` (`cal_core::out_of_time_reason`, 276), and a series
-    taken back for it says the provider was busy. The longest wait Exchange
-    named is kept (`cal_core::NamedWait`): a shorter one never shortens it,
+    taken back for it says the provider was busy. Of the waits Exchange
+    named, the one ending last is kept (`cal_core::NamedWait`): a shorter
+    one never shortens it,
     and what is left of it goes behind the outcome's detail
     (`deletions-not-kept`, `created-may-stand`) as `wait=<seconds>`, for the
     account's gate to honour from stage 1b-1b of the pending-changes arc on.

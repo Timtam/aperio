@@ -78,8 +78,9 @@ pub enum GoogleError {
     /// cancelled (decisions 202, 203), and it was deleted again (`undone`) or
     /// could not be (`!undone`, it may stand). `detail` is
     /// [`cal_core::step_detail_waiting`]: a step detail, with what is left
-    /// of the longest wait Google named, if any. Mapped to a refusal or a leftover, never to
-    /// an error a caller reads as "never landed" when something may stand.
+    /// of the wait Google named that ends last, if any. Mapped to a refusal
+    /// or a leftover, never to an error a caller reads as "never landed"
+    /// when something may stand.
     #[error("the new series kept not its deleted occurrences ({detail})")]
     NotKept { undone: bool, detail: String },
 

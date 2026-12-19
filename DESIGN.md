@@ -1567,9 +1567,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Wartewort wie `wait=401` gilt nie als Anmeldefehler. Die Sätze nennen die
     Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende
     Änderungen“). Die Schrittläufe beim Anlegen einer Serie (Google,
-    Exchange) merken sich die längste genannte Zeit: Googles Nachlesen
-    wartet eine kurze ab und liest eine lange nicht durch, und was beim
-    Zurücknehmen davon übrig ist, steht im Detail. Das Konto bis dahin
+    Exchange) merken sich von den genannten Zeiten die, die am spätesten
+    endet: Googles Nachlesen wartet eine kurze ab und liest eine lange
+    nicht durch, und was davon übrig ist, steht im Detail, beim
+    Zurücknehmen wie nach einer verlorenen Antwort aufs Anlegen. Das Konto bis dahin
     anzuhalten (1b-1b) und CalDAV, Vikunja und Todoist (1b-2) folgen.
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
