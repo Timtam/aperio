@@ -155,11 +155,7 @@ impl VikunjaClient {
             return Ok(ApiVersion::V1);
         }
         if matches!(status, 408 | 429) || status >= 500 {
-            let text = response.text().await.unwrap_or_default();
-            return Err(VikunjaError::Http {
-                status,
-                message: trim_message(&text),
-            });
+            return Err(failure(response).await);
         }
         // A body that dies mid-read is a transport flake like any other:
         // propagate (`?`) rather than defaulting to an empty string,
@@ -290,12 +286,10 @@ impl VikunjaClient {
     /// task delete endpoint).
     pub async fn delete(&self, path: &str) -> VikunjaResult<()> {
         let response = self.send(Method::DELETE, path, Option::<&()>::None).await?;
-        let status = response.status();
-        if status.is_success() {
+        if response.status().is_success() {
             return Ok(());
         }
-        let text = response.text().await.unwrap_or_default();
-        Err(answer_error(status.as_u16(), &text))
+        Err(failure(response).await)
     }
 
     /// Underlying request driver. Kept private so the
@@ -335,6 +329,7 @@ impl VikunjaClient {
 /// One line in the normal log for an answer that asks to slow down (429),
 /// with the wait Vikunja names — `Retry-After`, or when its rate limit
 /// resets: the sentences never say how long (decision 278), the log does.
+/// The error carries the wait too ([`failure`]).
 fn log_busy_answer(response: &Response) {
     if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
         return;
@@ -362,8 +357,43 @@ pub(crate) async fn decode_json<T: serde::de::DeserializeOwned>(
             ))
         });
     }
+    Err(failure(response).await)
+}
+
+/// The error a failed answer stands for: a 429 with the wait it names
+/// ([`busy_wait`], read on a 429 only: Vikunja's limiter sends its reset
+/// header on every answer), anything else by Vikunja's code or its status.
+pub(crate) async fn failure(response: Response) -> VikunjaError {
+    let status = response.status().as_u16();
+    let wait = (status == reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16())
+        .then(|| busy_wait(response.headers(), chrono::Utc::now()))
+        .flatten();
     let text = response.text().await.unwrap_or_default();
-    Err(answer_error(status.as_u16(), &text))
+    answer_error(status, wait, &text)
+}
+
+/// The wait a 429 names (§9.4.5a), whichever ends later of `Retry-After` (in
+/// seconds or as an HTTP date against `now`, `cal_core::retry_after`; a proxy
+/// in front may send it) and when Vikunja's rate limit resets
+/// (`x-ratelimit-reset`, epoch seconds on the server's clock, measured
+/// against the answer's own `Date` where it has one, else against `now`).
+/// `None` where neither names a wait to keep: absent, zero, past, or not a
+/// number or date.
+fn busy_wait(
+    headers: &HeaderMap,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<std::time::Duration> {
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let named = header("retry-after").and_then(|v| cal_core::retry_after(v, now));
+    let served = header("date")
+        .and_then(|v| chrono::DateTime::parse_from_rfc2822(v).ok())
+        .map_or(now, |at| at.with_timezone(&chrono::Utc));
+    let resets = header("x-ratelimit-reset")
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .and_then(|secs| chrono::DateTime::from_timestamp(secs, 0))
+        .and_then(|at| (at - served).to_std().ok())
+        .filter(|wait| !wait.is_zero());
+    named.max(resets)
 }
 
 /// Vikunja's error code for a kanban bucket at its task limit
@@ -371,11 +401,16 @@ pub(crate) async fn decode_json<T: serde::de::DeserializeOwned>(
 /// HTTP 412).
 pub(crate) const BUCKET_LIMIT_EXCEEDED: i64 = 10004;
 
-/// The error a non-2xx answer stands for. Told apart by Vikunja's own code,
-/// not the status, so an answer of either surface that carries it is read.
-fn answer_error(status: u16, text: &str) -> VikunjaError {
+/// The error a non-2xx answer stands for. A full bucket is told apart by
+/// Vikunja's own code, not the status, so an answer of either surface that
+/// carries it is read. A 429 is busy, with the `wait` it named; no other
+/// answer carries one.
+fn answer_error(status: u16, wait: Option<std::time::Duration>, text: &str) -> VikunjaError {
     if vikunja_code(text) == Some(BUCKET_LIMIT_EXCEEDED) {
         return VikunjaError::BucketFull(trim_message(text));
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16() {
+        return VikunjaError::Busy { retry_after: wait };
     }
     VikunjaError::Http {
         status,
@@ -546,7 +581,7 @@ mod tests {
     #[test]
     fn a_full_bucket_answer_is_its_own_error() {
         let full = r#"{"code":10004,"message":"You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold."}"#;
-        match answer_error(412, full) {
+        match answer_error(412, None, full) {
             VikunjaError::BucketFull(message) => assert_eq!(
                 message,
                 "You cannot add the task to this bucket as it already exceeded the limit of tasks it can hold.",
@@ -555,6 +590,7 @@ mod tests {
         }
         match answer_error(
             409,
+            None,
             r#"{"code":4009,"message":"The task relation already exists."}"#,
         ) {
             VikunjaError::Http {
@@ -566,9 +602,138 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(matches!(
-            answer_error(412, "<html>proxy</html>"),
+            answer_error(412, None, "<html>proxy</html>"),
             VikunjaError::Http { status: 412, .. }
         ));
+    }
+
+    /// The wait a 429 names: `Retry-After` in seconds or as a date, or when
+    /// Vikunja's limit resets, measured against the answer's `Date`; where
+    /// both name one, the later end. Zero, past, garbage or out of range
+    /// names none.
+    #[test]
+    fn a_busy_answer_names_the_later_wait() {
+        use chrono::TimeZone;
+        let now = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 19, 10, 0, 0)
+            .unwrap();
+        let headers = |pairs: &[(&'static str, String)]| {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(*name, HeaderValue::from_str(value).unwrap());
+            }
+            map
+        };
+        let at = |secs: i64| {
+            (now + chrono::Duration::seconds(secs))
+                .timestamp()
+                .to_string()
+        };
+        let secs = |map: HeaderMap| busy_wait(&map, now).map(|wait| wait.as_secs());
+        assert_eq!(secs(headers(&[("retry-after", "30".into())])), Some(30));
+        assert_eq!(
+            secs(headers(&[(
+                "retry-after",
+                (now + chrono::Duration::seconds(45)).to_rfc2822()
+            )])),
+            Some(45)
+        );
+        assert_eq!(secs(headers(&[("x-ratelimit-reset", at(60))])), Some(60));
+        // The reset is on the server's clock: against its own Date, a
+        // device clock running two minutes ahead does not shorten it.
+        assert_eq!(
+            secs(headers(&[
+                ("x-ratelimit-reset", at(-60)),
+                ("date", (now - chrono::Duration::seconds(120)).to_rfc2822()),
+            ])),
+            Some(60)
+        );
+        assert_eq!(
+            secs(headers(&[
+                ("retry-after", "30".into()),
+                ("x-ratelimit-reset", at(90)),
+            ])),
+            Some(90)
+        );
+        assert_eq!(
+            secs(headers(&[
+                ("retry-after", "120".into()),
+                ("x-ratelimit-reset", at(90)),
+            ])),
+            Some(120)
+        );
+        for reset in [at(-5), "0".into(), "soon".into(), i64::MAX.to_string()] {
+            assert_eq!(
+                secs(headers(&[("x-ratelimit-reset", reset.clone())])),
+                None,
+                "{reset}"
+            );
+        }
+        assert_eq!(secs(HeaderMap::new()), None);
+    }
+
+    /// Only a 429 is busy and carries a wait: every other answer keeps its
+    /// status, whatever headers it came with.
+    #[test]
+    fn only_a_429_is_busy() {
+        let wait = Some(std::time::Duration::from_secs(30));
+        assert!(matches!(
+            answer_error(429, wait, "{}"),
+            VikunjaError::Busy { retry_after } if retry_after == wait
+        ));
+        assert!(matches!(
+            answer_error(429, None, "{}"),
+            VikunjaError::Busy { retry_after: None }
+        ));
+        for status in [404, 500, 503] {
+            assert!(
+                matches!(answer_error(status, None, "{}"), VikunjaError::Http { status: s, .. } if s == status),
+                "{status}"
+            );
+        }
+    }
+
+    /// A 429 on the version probe is busy with its wait, never pinned; a 503
+    /// with `Retry-After` there is no busy answer (decision 274).
+    #[tokio::test]
+    async fn version_probe_429_names_its_wait_and_does_not_pin() {
+        let mut server = mockito::Server::new_async().await;
+        let busy = server
+            .mock("GET", "/api/v2/projects?page=1&per_page=1")
+            .with_status(429)
+            .with_header("retry-after", "30")
+            .expect(1)
+            .create_async()
+            .await;
+        let client = probe_client(&server.url());
+        let err = client.version().await.unwrap_err();
+        assert!(
+            matches!(err, VikunjaError::Busy { retry_after: Some(wait) } if wait.as_secs() == 30),
+            "{err:?}"
+        );
+        busy.assert_async().await;
+        busy.remove_async().await;
+        let unavailable = server
+            .mock("GET", "/api/v2/projects?page=1&per_page=1")
+            .with_status(503)
+            .with_header("retry-after", "30")
+            .expect(1)
+            .create_async()
+            .await;
+        let err = client.version().await.unwrap_err();
+        assert!(
+            matches!(err, VikunjaError::Http { status: 503, .. }),
+            "{err:?}"
+        );
+        unavailable.assert_async().await;
+        unavailable.remove_async().await;
+        let _good = server
+            .mock("GET", "/api/v2/projects?page=1&per_page=1")
+            .with_status(200)
+            .with_body(r#"{"items":[],"total":0,"page":1,"per_page":1,"total_pages":0}"#)
+            .create_async()
+            .await;
+        assert_eq!(client.version().await.unwrap(), ApiVersion::V2);
     }
 
     // ── API-version detection ──────────────────────────────────

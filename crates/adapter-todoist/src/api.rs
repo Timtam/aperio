@@ -98,15 +98,10 @@ impl TodoistClient {
     /// is discarded.
     pub async fn post_empty(&self, path: &str) -> TodoistResult<()> {
         let response = self.send::<()>(Method::POST, path, None).await?;
-        let status = response.status();
-        if status.is_success() {
+        if response.status().is_success() {
             return Ok(());
         }
-        let text = response.text().await.unwrap_or_default();
-        Err(TodoistError::Http {
-            status: status.as_u16(),
-            message: trim_message(&text),
-        })
+        Err(failure(response).await)
     }
 
     /// `POST {sync}/sync` — the Todoist Sync API v9. Takes form-encoded
@@ -136,21 +131,15 @@ impl TodoistClient {
             .form(params)
             .send()
             .await?;
-        log_busy_answer(&response);
         decode_json(response).await
     }
 
     pub async fn delete(&self, path: &str) -> TodoistResult<()> {
         let response = self.send(Method::DELETE, path, Option::<&()>::None).await?;
-        let status = response.status();
-        if status.is_success() {
+        if response.status().is_success() {
             return Ok(());
         }
-        let text = response.text().await.unwrap_or_default();
-        Err(TodoistError::Http {
-            status: status.as_u16(),
-            message: trim_message(&text),
-        })
+        Err(failure(response).await)
     }
 
     async fn send<B: Serialize>(
@@ -168,26 +157,57 @@ impl TodoistClient {
         if let Some(b) = body {
             builder = builder.json(b);
         }
-        let response = builder.send().await?;
-        log_busy_answer(&response);
-        Ok(response)
+        Ok(builder.send().await?)
     }
 }
 
-/// One line in the normal log for an answer that asks to slow down (429),
-/// with the wait Todoist names: the sentences never say how long (decision
-/// 278), the log does.
-fn log_busy_answer(response: &Response) {
-    if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return;
+/// The error a failed answer stands for: a 429 is busy, with the longer of
+/// the waits it names ([`body_wait`], `Retry-After`) — never a shorter one
+/// cutting it down; anything else is its status. Todoist may name a
+/// `retry_after` on other errors too, a sign-in failure among them, where
+/// it is no wait to keep (its docs: do not retry the same token).
+///
+/// A 429 is logged at info with what it named: the sentences never say how
+/// long (decision 278), the log does.
+pub(crate) async fn failure(response: Response) -> TodoistError {
+    let status = response.status();
+    let header = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let text = response.text().await.unwrap_or_default();
+    if status != reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return TodoistError::Http {
+            status: status.as_u16(),
+            message: trim_message(&text),
+        };
     }
+    let named = header
+        .as_deref()
+        .and_then(|v| cal_core::retry_after(v, chrono::Utc::now()));
+    let retry_after = named.max(body_wait(&text));
     tracing::info!(
-        retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok()),
+        retry_after_header = header.as_deref(),
+        ?retry_after,
         "todoist asks to slow down"
     );
+    TodoistError::Busy { retry_after }
+}
+
+/// The wait an error body names: `error_extra.retry_after`, in seconds,
+/// a fraction allowed (`cal_core::wait_token` rounds it up). `None` for a
+/// body that names none — plain text, zero, a negative number, anything
+/// but a number, or more seconds than a wait holds.
+fn body_wait(text: &str) -> Option<std::time::Duration> {
+    let secs = serde_json::from_str::<serde_json::Value>(text)
+        .ok()?
+        .get("error_extra")?
+        .get("retry_after")?
+        .as_f64()?;
+    std::time::Duration::try_from_secs_f64(secs)
+        .ok()
+        .filter(|wait| !wait.is_zero())
 }
 
 /// Decode a 2xx JSON body or surface a non-2xx as
@@ -205,11 +225,7 @@ pub(crate) async fn decode_json<T: serde::de::DeserializeOwned>(
             ))
         });
     }
-    let text = response.text().await.unwrap_or_default();
-    Err(TodoistError::Http {
-        status: status.as_u16(),
-        message: trim_message(&text),
-    })
+    Err(failure(response).await)
 }
 
 fn trim_message(text: &str) -> String {

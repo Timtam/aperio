@@ -1559,7 +1559,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     eine Wartezeit, die der Anbieter nennt, im Fehler mit: Google,
     Microsoft Graph, Exchange und Webex hängen sie als letztes Wort
     `wait=<Sekunden, aufgerundet>` an (`Retry-After` als Sekunden oder
-    HTTP-Datum, Exchanges `BackOffMilliseconds`), hinter `provider-busy:`,
+    HTTP-Datum, Exchanges `BackOffMilliseconds`), seit Stufe 1b-2 auch
+    CalDAV (`Retry-After` bei 429 und bei der 503 eines Lesens), Vikunja
+    (bei 429 die spätere von `Retry-After` und `x-ratelimit-reset`) und
+    Todoist (bei 429 die längere von `Retry-After` und
+    `error_extra.retry_after`), hinter `provider-busy:`,
     `deletions-not-kept:` und `created-may-stand:`, nie hinter
     `partly-saved:`. `cal_core::provider_wait` schreibt und liest das Wort
     (`with_wait`, `named_wait`, `provider_wait_in`, `retry_after`); wer das
@@ -1570,8 +1574,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Exchange) merken sich von den genannten Zeiten die, die am spätesten
     endet: Googles Nachlesen wartet eine kurze ab und liest eine lange
     nicht durch, und was davon übrig ist, steht im Detail, beim
-    Zurücknehmen wie nach einer verlorenen Antwort aufs Anlegen. Das Konto bis dahin
-    anzuhalten (1b-1b) und CalDAV, Vikunja und Todoist (1b-2) folgen.
+    Zurücknehmen wie nach einer verlorenen Antwort aufs Anlegen. Ein Teil,
+    den eine Kopie beim Verschieben ohne sich anlegt, nennt seine Ursache
+    ohne Zeit: die Kopie steht (`LeftOut::new`). Das Konto bis dahin
+    anzuhalten folgt (1b-1b).
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein

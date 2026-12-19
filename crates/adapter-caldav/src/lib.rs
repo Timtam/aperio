@@ -871,8 +871,8 @@ impl CaldavAdapter {
             &self.credentials,
         )
         .await;
-        if let Some(detail) = scheduling.busy {
-            return Err(CoreError::provider_busy(detail));
+        if let Some((detail, wait)) = scheduling.busy {
+            return Err(CoreError::provider_busy_waiting(detail, wait));
         }
         if scheduling.failed {
             return Err(CoreError::Network(
@@ -982,22 +982,12 @@ fn to_update_error(err: CaldavError) -> CoreError {
 
 /// Whether the server turned a request away because it is busy, and how
 /// (decision 270): HTTP 429, which did nothing, and a read's 503 with
-/// `Retry-After` (`http::read_failure`). A replay's 429 never gets here: it
-/// may be about a first attempt that landed, and reads as unsure
+/// `Retry-After` ([`CaldavError::Busy`], `http::busy_answer`,
+/// `http::read_failure`). A replay's 429 never gets here: it may be about a
+/// first attempt that landed, and reads as unsure
 /// (`http::WriteAnswer::settled`).
 pub(crate) fn busy_detail(err: &CaldavError) -> Option<cal_core::BusyDetail> {
-    match err {
-        CaldavError::Busy(detail) => Some(*detail),
-        CaldavError::Http { status, .. }
-            if matches!(
-                cal_core::WriteRefusal::turned_down_by_status(*status),
-                Some(cal_core::WriteRefusal::ProviderBusy)
-            ) =>
-        {
-            Some(cal_core::BusyDetail::TooManyRequests)
-        }
-        _ => None,
-    }
+    err.busy().map(|(detail, _)| detail)
 }
 
 /// Whether a write's failure leaves it unsure — it may have landed — as the
@@ -1010,12 +1000,16 @@ pub(crate) fn may_have_landed(err: &CaldavError) -> bool {
 /// Translate a CalDAV-specific error into the shared `cal_core::Error`
 /// shape so the rest of the app can pattern-match it uniformly.
 fn to_core_error(err: CaldavError) -> CoreError {
-    // Throttling: nothing was done, try later (decision 270).
-    if let Some(detail) = busy_detail(&err) {
-        tracing::debug!(detail = detail.word(), %err, "the server is busy");
-        return CoreError::provider_busy(detail);
-    }
     match err {
+        // Throttling: nothing was done, try later (decision 270), with the
+        // wait the server named (§9.4.5a).
+        CaldavError::Busy {
+            detail,
+            retry_after,
+        } => {
+            tracing::debug!(detail = detail.word(), ?retry_after, "the server is busy");
+            CoreError::provider_busy_waiting(detail, retry_after)
+        }
         CaldavError::Network(msg) => CoreError::Network(msg),
         CaldavError::Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
@@ -1027,7 +1021,6 @@ fn to_core_error(err: CaldavError) -> CoreError {
         CaldavError::Discovery(msg) => CoreError::Protocol(format!("discovery: {msg}")),
         CaldavError::Config(msg) => CoreError::InvalidInput(msg),
         CaldavError::Forbidden(msg) => CoreError::Forbidden(msg),
-        CaldavError::Busy(detail) => CoreError::provider_busy(detail),
     }
 }
 
@@ -1934,9 +1927,17 @@ mod update_refusal_tests {
     #[test]
     fn an_update_the_server_turned_down_is_a_refusal() {
         assert_eq!(
-            to_update_error(CaldavError::Http {
-                status: 429,
-                message: "slow down".into(),
+            to_update_error(CaldavError::Busy {
+                detail: cal_core::BusyDetail::TooManyRequests,
+                retry_after: Some(std::time::Duration::from_secs(7)),
+            })
+            .message(),
+            "provider-busy: http-429 wait=7"
+        );
+        assert_eq!(
+            to_update_error(CaldavError::Busy {
+                detail: cal_core::BusyDetail::TooManyRequests,
+                retry_after: None,
             })
             .message(),
             "provider-busy: http-429"
@@ -1970,6 +1971,11 @@ mod tests {
     use super::*;
     use crate::config::{AuthKind, CaldavAccountConfig};
     use mockito::Server;
+
+    /// The wait an error names, in whole seconds.
+    fn wait_of(err: &CoreError) -> Option<u64> {
+        err.provider_wait().map(|wait| wait.as_secs())
+    }
 
     const PRINCIPAL_RESPONSE: &str = r#"<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:">
@@ -2050,7 +2056,11 @@ mod tests {
     /// discovery somewhere the server never pointed to (decision 270).
     #[tokio::test]
     async fn a_busy_well_known_probe_starts_no_fallback() {
-        for (status, wait) in [(429, None), (503, Some("30"))] {
+        for (status, wait, named) in [
+            (429, None, None),
+            (429, Some("12"), Some(12)),
+            (503, Some("30"), Some(30)),
+        ] {
             let mut server = Server::new_async().await;
             let mut probe = server
                 .mock("GET", "/.well-known/caldav")
@@ -2063,6 +2073,7 @@ mod tests {
             let adapter = build_adapter(&server);
             let err = adapter.discover().await.unwrap_err();
             assert!(busy_detail(&err).is_some(), "{status}: {err:?}");
+            assert_eq!(wait_of(&to_core_error(err)), named, "{status}");
             fallback.assert_async().await;
         }
     }
@@ -2095,6 +2106,7 @@ mod tests {
             .mock("PROPFIND", "/principals/users/alice/")
             .match_body(mockito::Matcher::Regex("schedule-outbox-URL".into()))
             .with_status(429)
+            .with_header("retry-after", "45")
             .expect(2)
             .create_async()
             .await;
@@ -2102,6 +2114,11 @@ mod tests {
         assert!(adapter.discover().await.unwrap().scheduling_probe_failed);
         let err = adapter.own_identity().await.unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        assert_eq!(
+            wait_of(&err),
+            Some(45),
+            "the probe asked again names its wait"
+        );
         busy.assert_async().await;
     }
 
@@ -2126,11 +2143,13 @@ mod tests {
             .mock("PROPFIND", "/principals/users/alice/")
             .match_body(mockito::Matcher::Regex("calendar-home-set".into()))
             .with_status(429)
+            .with_header("retry-after", "15")
             .create_async()
             .await;
         let adapter = build_adapter(&server);
         let err = adapter.list_calendars().await.unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        assert_eq!(wait_of(&err), Some(15));
         assert!(adapter.cached_calendar_home().is_none());
     }
 
@@ -2162,6 +2181,7 @@ mod tests {
             .mock("PROPFIND", "/principals/users/alice/")
             .match_body(mockito::Matcher::Regex("schedule-outbox-URL".into()))
             .with_status(429)
+            .with_header("retry-after", "45")
             .create_async()
             .await;
         let put = server
@@ -2181,6 +2201,7 @@ mod tests {
         let calendar = format!("{}/calendars/alice/work/", server.url());
         let err = adapter.create_event(&calendar, event).await.unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        assert_eq!(wait_of(&err), Some(45));
         put.assert_async().await;
     }
 
@@ -2189,9 +2210,12 @@ mod tests {
     #[tokio::test]
     async fn a_busy_delta_starts_no_bootstrap() {
         let mut server = Server::new_async().await;
+        // The wait named as a date, measured against the device clock.
+        let until = (chrono::Utc::now() + chrono::Duration::minutes(2)).to_rfc2822();
         server
             .mock("REPORT", "/calendars/alice/work/")
             .with_status(429)
+            .with_header("retry-after", &until)
             .create_async()
             .await;
         let bootstrap = server
@@ -2210,6 +2234,8 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        let wait = wait_of(&err).expect("a wait");
+        assert!((119..=120).contains(&wait), "{wait}");
         bootstrap.assert_async().await;
     }
 
@@ -2231,6 +2257,7 @@ mod tests {
             .mock("PROPFIND", "/calendars/alice/work/")
             .match_body(mockito::Matcher::Regex("sync-token".into()))
             .with_status(429)
+            .with_header("retry-after", "20")
             .create_async()
             .await;
         let ctag = server
@@ -2251,6 +2278,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        assert_eq!(wait_of(&err), Some(20));
         ctag.assert_async().await;
     }
 
@@ -2276,6 +2304,7 @@ mod tests {
             .mock("REPORT", "/calendars/alice/work/")
             .match_body(mockito::Matcher::Regex("calendar-multiget".into()))
             .with_status(429)
+            .with_header("retry-after", "25")
             .expect(1)
             .create_async()
             .await;
@@ -2290,31 +2319,52 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
+        assert_eq!(wait_of(&err), Some(25));
         multiget.assert_async().await;
     }
 
-    /// A read answered 503 with `Retry-After` is a busy server; without the
-    /// wait, it says nothing either way.
+    /// A read answered 503 with `Retry-After` is a busy server, with the
+    /// wait it names; one it names as zero, as a time past or in words is
+    /// still busy, with no wait. Without the header, the 503 says nothing
+    /// either way. A 429 is busy with or without one.
     #[tokio::test]
     async fn a_read_503_with_a_wait_is_busy() {
-        let mut server = Server::new_async().await;
-        server
-            .mock("REPORT", "/calendars/alice/work/")
-            .with_status(503)
-            .with_header("retry-after", "30")
-            .create_async()
-            .await;
-        let adapter = build_adapter(&server);
-        let range = DateRange::new(chrono::Utc::now(), chrono::Utc::now());
-        let err = adapter
-            .get_events_delta(
-                &format!("{}/calendars/alice/work/", server.url()),
-                range,
-                Some(&events_token("sync:tok-1")),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(err.message(), "provider-busy: http-503");
+        let past = (chrono::Utc::now() - chrono::Duration::minutes(5)).to_rfc2822();
+        for (status, header, said) in [
+            (503, Some("30"), Some("provider-busy: http-503 wait=30")),
+            (503, Some("0"), Some("provider-busy: http-503")),
+            (503, Some("soon"), Some("provider-busy: http-503")),
+            (503, Some(past.as_str()), Some("provider-busy: http-503")),
+            (503, None, None),
+            (429, None, Some("provider-busy: http-429")),
+            (429, Some("90"), Some("provider-busy: http-429 wait=90")),
+        ] {
+            let mut server = Server::new_async().await;
+            let mut report = server
+                .mock("REPORT", "/calendars/alice/work/")
+                .with_status(status);
+            if let Some(header) = header {
+                report = report.with_header("retry-after", header);
+            }
+            report.create_async().await;
+            let adapter = build_adapter(&server);
+            let range = DateRange::new(chrono::Utc::now(), chrono::Utc::now());
+            let err = adapter
+                .get_events_delta(
+                    &format!("{}/calendars/alice/work/", server.url()),
+                    range,
+                    Some(&events_token("sync:tok-1")),
+                )
+                .await
+                .unwrap_err();
+            match said {
+                Some(said) => assert_eq!(err.message(), said, "{status} {header:?}"),
+                None => {
+                    assert!(!err.is_provider_busy(), "{status} {header:?}: {err:?}");
+                    assert_eq!(err.provider_wait(), None);
+                }
+            }
+        }
     }
 
     /// A scheduling probe that failed on a server error leaves the account's

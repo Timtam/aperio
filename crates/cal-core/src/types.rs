@@ -970,12 +970,21 @@ pub struct LeftOutCause {
 
 impl LeftOut {
     /// `part`, left out because its request met `err` after the task stood.
+    /// A busy refusal comes without the wait it named (§9.4.5a): the task
+    /// stands, so nothing waits for it, as for every busy answer swallowed
+    /// where the result stands.
     pub fn new(part: TaskPart, err: &crate::Error) -> Self {
+        let message = err.message();
+        let message = if crate::provider_wait_in(message).is_some() {
+            crate::without_wait(message)
+        } else {
+            message
+        };
         Self {
             part,
             cause: Some(LeftOutCause {
                 code: err.code().to_string(),
-                message: err.message().to_string(),
+                message: message.to_string(),
             }),
         }
     }
@@ -1754,5 +1763,37 @@ mod rsvp_tests {
         let json = serde_json::to_string(&r).unwrap();
         assert!(json.contains("\"status\":\"accepted\""));
         assert!(!json.contains("name"));
+    }
+}
+
+#[cfg(test)]
+mod left_out_tests {
+    use super::*;
+
+    /// A part left out by a busy provider says so, without the wait it named:
+    /// the task stands, so nothing waits for it.
+    #[test]
+    fn a_busy_cause_comes_without_its_wait() {
+        let busy = crate::Error::provider_busy_waiting(
+            crate::BusyDetail::TooManyRequests,
+            Some(std::time::Duration::from_secs(30)),
+        );
+        let left = LeftOut::new(TaskPart::Assignees, &busy);
+        let cause = left.cause.expect("a cause");
+        assert_eq!(cause.message, "provider-busy: http-429");
+        assert_eq!(cause.code, busy.code());
+        assert!(crate::Error::Forbidden(cause.message).is_provider_busy());
+    }
+
+    /// Any other cause reads as it came, a last word that only looks like a
+    /// wait included.
+    #[test]
+    fn another_cause_reads_as_it_came() {
+        let other = crate::Error::Protocol("Vikunja HTTP 500: wait=3".into());
+        let left = LeftOut::new(TaskPart::Section, &other);
+        assert_eq!(
+            left.cause.expect("a cause").message,
+            "Vikunja HTTP 500: wait=3"
+        );
     }
 }

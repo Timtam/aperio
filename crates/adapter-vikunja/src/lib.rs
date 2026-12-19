@@ -234,29 +234,20 @@ pub(crate) fn to_core_error_for_tests(err: VikunjaError) -> CoreError {
 }
 
 /// Whether Vikunja turned a request away because it is busy (decision 270):
-/// HTTP 429, which did nothing.
+/// HTTP 429, which did nothing ([`VikunjaError::Busy`]).
 pub(crate) fn busy_detail(err: &VikunjaError) -> Option<cal_core::BusyDetail> {
-    match err {
-        VikunjaError::Http { status, .. }
-            if matches!(
-                cal_core::WriteRefusal::turned_down_by_status(*status),
-                Some(cal_core::WriteRefusal::ProviderBusy)
-            ) =>
-        {
-            Some(cal_core::BusyDetail::TooManyRequests)
-        }
-        _ => None,
-    }
+    matches!(err, VikunjaError::Busy { .. }).then_some(cal_core::BusyDetail::TooManyRequests)
 }
 
 fn to_core_error(err: VikunjaError) -> CoreError {
     use VikunjaError::*;
-    // Throttling: nothing was done, try later (decision 270).
-    if let Some(detail) = busy_detail(&err) {
-        tracing::debug!(detail = detail.word(), %err, "vikunja is busy");
-        return CoreError::provider_busy(detail);
-    }
     match err {
+        // Throttling: nothing was done, try later (decision 270), with the
+        // wait Vikunja named (§9.4.5a).
+        Busy { retry_after } => {
+            tracing::debug!(?retry_after, "vikunja is busy");
+            CoreError::provider_busy_waiting(cal_core::BusyDetail::TooManyRequests, retry_after)
+        }
         Network(m) => CoreError::Network(m),
         // A later step failed after an earlier one landed (decision 277):
         // never a refusal, by the core's rule.

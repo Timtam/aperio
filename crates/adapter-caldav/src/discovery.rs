@@ -206,9 +206,10 @@ pub struct Scheduling {
     /// without the properties is the server's answer: no scheduling, no
     /// addresses.
     pub failed: bool,
-    /// The probe met a busy server (decision 270), and how: asked again, it
-    /// says so rather than that the addresses could not be read.
-    pub busy: Option<cal_core::BusyDetail>,
+    /// The probe met a busy server (decision 270), how, and the wait it
+    /// named: asked again, it says so rather than that the addresses could
+    /// not be read.
+    pub busy: Option<(cal_core::BusyDetail, Option<std::time::Duration>)>,
 }
 
 /// Best-effort RFC 6638 probe on the principal. Never errors: any failure,
@@ -227,7 +228,7 @@ pub async fn probe_scheduling(
             Err(err) => {
                 // A 429 is no answer about the server: never cached as "does
                 // not schedule" (decision 270).
-                let busy = crate::busy_detail(&err);
+                let busy = err.busy();
                 let failed = busy.is_some()
                     || !matches!(err, CaldavError::Http { status, .. } if status < 500);
                 debug!(?err, failed, "scheduling probe answered with an error");
@@ -811,12 +812,21 @@ mod tests {
     }
 
     async fn scheduling_probe_answering(status: usize) -> Scheduling {
+        scheduling_probe_answering_with(status, None).await
+    }
+
+    async fn scheduling_probe_answering_with(
+        status: usize,
+        retry_after: Option<&str>,
+    ) -> Scheduling {
         let mut server = Server::new_async().await;
-        let _sched = server
+        let mut sched = server
             .mock("PROPFIND", "/principals/users/alice/")
-            .with_status(status)
-            .create_async()
-            .await;
+            .with_status(status);
+        if let Some(wait) = retry_after {
+            sched = sched.with_header("retry-after", wait);
+        }
+        let _sched = sched.create_async().await;
         let principal = Url::parse(&format!("{}/principals/users/alice/", server.url())).unwrap();
         probe_scheduling(&test_client(), &principal, &creds(&server.url())).await
     }
@@ -832,6 +842,27 @@ mod tests {
         let refused = scheduling_probe_answering(403).await;
         assert!(!refused.failed);
         assert!(!refused.supports_scheduling);
+    }
+
+    /// A busy server marks the probe too, and it keeps the wait the server
+    /// named, for the probe asked again to say.
+    #[tokio::test]
+    async fn a_busy_probe_keeps_its_wait() {
+        let busy = scheduling_probe_answering_with(429, Some("45")).await;
+        assert!(busy.failed);
+        assert_eq!(
+            busy.busy,
+            Some((
+                cal_core::BusyDetail::TooManyRequests,
+                Some(std::time::Duration::from_secs(45))
+            ))
+        );
+        let unavailable = scheduling_probe_answering_with(503, Some("soon")).await;
+        assert_eq!(
+            unavailable.busy,
+            Some((cal_core::BusyDetail::Unavailable, None))
+        );
+        assert_eq!(scheduling_probe_answering(503).await.busy, None);
     }
 
     const SCHEDULING_RESPONSE: &str = r#"<?xml version="1.0"?>

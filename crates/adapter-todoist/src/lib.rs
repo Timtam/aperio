@@ -218,27 +218,18 @@ pub(crate) fn to_core_error_for_tests(err: TodoistError) -> CoreError {
 /// HTTP 429, which did nothing. A failed Sync command (`sync_status`, a plan
 /// limit among them) is no throttle and never reads so.
 pub(crate) fn busy_detail(err: &TodoistError) -> Option<cal_core::BusyDetail> {
-    match err {
-        TodoistError::Http { status, .. }
-            if matches!(
-                cal_core::WriteRefusal::turned_down_by_status(*status),
-                Some(cal_core::WriteRefusal::ProviderBusy)
-            ) =>
-        {
-            Some(cal_core::BusyDetail::TooManyRequests)
-        }
-        _ => None,
-    }
+    matches!(err, TodoistError::Busy { .. }).then_some(cal_core::BusyDetail::TooManyRequests)
 }
 
 fn to_core_error(err: TodoistError) -> CoreError {
     use TodoistError::*;
-    // Throttling: nothing was done, try later (decision 270).
-    if let Some(detail) = busy_detail(&err) {
-        tracing::debug!(detail = detail.word(), %err, "todoist is busy");
-        return CoreError::provider_busy(detail);
-    }
     match err {
+        // Throttling: nothing was done, try later (decision 270), with the
+        // wait Todoist named (§9.4.5a).
+        Busy { retry_after } => {
+            tracing::debug!(?retry_after, "todoist is busy");
+            CoreError::provider_busy_waiting(cal_core::BusyDetail::TooManyRequests, retry_after)
+        }
         Network(m) => CoreError::Network(m),
         // A later step failed after an earlier one landed (decision 277):
         // never a refusal, by the core's rule.

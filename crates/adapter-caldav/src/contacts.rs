@@ -449,15 +449,7 @@ pub async fn delete_contact(
     let response = answer.settled(&what).await?;
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(CaldavError::Http {
-            status: status.as_u16(),
-            message: if body.is_empty() {
-                status.canonical_reason().unwrap_or("").to_string()
-            } else {
-                body.chars().take(200).collect()
-            },
-        });
+        return Err(crate::http::write_failure(response).await);
     }
     Ok(())
 }
@@ -515,6 +507,9 @@ fn resource_url_for_contact(list_url: &Url, contact_id: &str) -> CaldavResult<Ur
 
 fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
     let status = response.status();
+    if let Some(busy) = crate::http::busy_answer(response) {
+        return Err(busy);
+    }
     if !status.is_success() {
         return Err(CaldavError::Http {
             status: status.as_u16(),
@@ -816,7 +811,7 @@ END:VCARD&#13;
     #[tokio::test]
     async fn a_429_to_a_replayed_contact_put_is_unsure() {
         let base = crate::http::first_attempt_lost_then(
-            b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n",
+            b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 30\r\ncontent-length: 0\r\n\r\n",
         )
         .await;
         let resource = Url::parse(&format!("{base}/addressbooks/alice/a.vcf")).unwrap();
@@ -830,6 +825,7 @@ END:VCARD&#13;
         .await
         .unwrap_err();
         assert!(matches!(err, CaldavError::Network(_)), "{err:?}");
+        assert_eq!(crate::to_core_error(err).provider_wait(), None);
     }
 
     /// A photo write guards its PUT with the ETag of the GET it read the
@@ -892,6 +888,7 @@ END:VCARD&#13;
         server
             .mock("GET", mockito::Matcher::Any)
             .with_status(429)
+            .with_header("retry-after", "30")
             .create_async()
             .await;
         let put = server
@@ -913,7 +910,54 @@ END:VCARD&#13;
         let err = update_contact(&client(), contact, &creds(&server.url()))
             .await
             .unwrap_err();
-        assert!(crate::busy_detail(&err).is_some(), "{err:?}");
+        assert_eq!(
+            err.busy(),
+            Some((
+                cal_core::BusyDetail::TooManyRequests,
+                Some(std::time::Duration::from_secs(30))
+            )),
+            "{err:?}"
+        );
         put.assert_async().await;
+    }
+
+    /// A contact's create and its delete, answered 429, did nothing: busy,
+    /// with the wait the server names.
+    #[tokio::test]
+    async fn a_busy_contact_write_names_its_wait() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("PUT", mockito::Matcher::Any)
+            .with_status(429)
+            .with_header("retry-after", "40")
+            .create_async()
+            .await;
+        server
+            .mock("DELETE", mockito::Matcher::Any)
+            .with_status(429)
+            .with_header("retry-after", "50")
+            .create_async()
+            .await;
+        let book = Url::parse(&format!("{}/addressbooks/alice/", server.url())).unwrap();
+        let new: NewContact = serde_json::from_value(serde_json::json!({
+            "display_name": "Anna", "given_name": "Anna", "family_name": null,
+            "organization": null, "emails": [], "phone_numbers": [], "urls": [],
+            "birthday": null, "anniversary": null, "notes": null, "addresses": []
+        }))
+        .unwrap();
+        let created = create_contact(&client(), &book, new, &creds(&server.url()))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            crate::to_core_error(created).message(),
+            "provider-busy: http-429 wait=40"
+        );
+        let deleted = delete_contact(&client(), &book, "c1@aperio", None, &creds(&server.url()))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            crate::to_core_error(deleted).message(),
+            "provider-busy: http-429 wait=50"
+        );
     }
 }

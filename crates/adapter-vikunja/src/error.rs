@@ -24,6 +24,15 @@ pub enum VikunjaError {
     #[error("Vikunja returned HTTP {status}: {message}")]
     Http { status: u16, message: String },
 
+    /// Vikunja turned the request away for throttling: a 429, which did
+    /// nothing (decisions 270, 274: busy on 429 only). `retry_after` is the
+    /// wait it named (§9.4.5a, `crate::api::failure`), `None` where it named
+    /// none Aperio can keep.
+    #[error("vikunja is busy (http-429)")]
+    Busy {
+        retry_after: Option<std::time::Duration>,
+    },
+
     #[error("malformed response: {0}")]
     Protocol(String),
 

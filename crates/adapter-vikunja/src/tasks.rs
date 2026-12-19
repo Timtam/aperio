@@ -4385,19 +4385,80 @@ mod tests {
         assert!(entry.related_tasks.unwrap().parenttask.is_empty());
     }
 
-    /// A create a busy Vikunja turned away did nothing: a busy provider.
+    /// A create a busy Vikunja turned away did nothing: a busy provider,
+    /// with the wait until its rate limit resets. Without one named, busy all
+    /// the same, with none.
     #[tokio::test]
     async fn a_429_to_a_create_is_a_busy_provider() {
+        let reset = (chrono::Utc::now() + chrono::Duration::seconds(90)).timestamp();
+        for header in [Some(reset.to_string()), None] {
+            let mut server = Server::new_async().await;
+            let mut put = server
+                .mock("PUT", "/api/v1/projects/5/tasks")
+                .with_status(429);
+            if let Some(reset) = &header {
+                put = put.with_header("x-ratelimit-reset", reset);
+            }
+            put.create_async().await;
+            let err = create_task(&fixture_client(&server.url()), "5", new_task_min("Play"))
+                .await
+                .unwrap_err();
+            let core = crate::to_core_error_for_tests(err);
+            assert!(core.is_provider_busy(), "{core:?}");
+            match header {
+                Some(_) => {
+                    let wait = core.provider_wait().expect("a wait").as_secs();
+                    assert!((88..=91).contains(&wait), "{wait}");
+                }
+                None => assert_eq!(core.message(), "provider-busy: http-429"),
+            }
+        }
+    }
+
+    /// A delete answered 429 did nothing either: busy, with the wait named
+    /// (its answer has a path of its own).
+    #[tokio::test]
+    async fn a_busy_delete_names_its_wait() {
         let mut server = Server::new_async().await;
         server
-            .mock("PUT", "/api/v1/projects/5/tasks")
+            .mock("DELETE", "/api/v1/tasks/7")
             .with_status(429)
+            .with_header("retry-after", "40")
             .create_async()
             .await;
-        let err = create_task(&fixture_client(&server.url()), "5", new_task_min("Play"))
+        let err = delete_task(&fixture_client(&server.url()), "7")
             .await
             .unwrap_err();
-        assert!(crate::to_core_error_for_tests(err).is_provider_busy());
+        assert_eq!(
+            crate::to_core_error_for_tests(err).message(),
+            "provider-busy: http-429 wait=40"
+        );
+    }
+
+    /// An update a busy Vikunja 2.4 turned away (problem+json) did nothing:
+    /// busy, with the wait until its limit resets.
+    #[tokio::test]
+    async fn a_busy_v2_update_names_its_wait() {
+        let mut server = Server::new_async().await;
+        let reset = (chrono::Utc::now() + chrono::Duration::seconds(30)).timestamp();
+        server
+            .mock("PATCH", "/api/v2/tasks/7")
+            .with_status(429)
+            .with_header("content-type", "application/problem+json")
+            .with_header("x-ratelimit-reset", &reset.to_string())
+            .with_body(r#"{"title":"Too Many Requests","status":429}"#)
+            .create_async()
+            .await;
+        let err = update_task(
+            &fixture_client_v2(&server.url()),
+            &task_fixture("7", "3", None),
+        )
+        .await
+        .unwrap_err();
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_provider_busy(), "{core:?}");
+        let wait = core.provider_wait().expect("a wait").as_secs();
+        assert!((28..=31).contains(&wait), "{wait}");
     }
 
     /// The task was created; its assignees met a busy server. The change
@@ -4415,6 +4476,7 @@ mod tests {
         server
             .mock("POST", "/api/v1/tasks/99/assignees/bulk")
             .with_status(429)
+            .with_header("retry-after", "30")
             .create_async()
             .await;
         let mut new = new_task_min("Play");
@@ -4428,6 +4490,9 @@ mod tests {
             .unwrap_err();
         let core = crate::to_core_error_for_tests(err);
         assert!(core.is_partly_saved(), "{core:?}");
+        // The step is the last word: no wait behind it (§9.4.5a).
+        assert_eq!(core.provider_wait(), None);
+        assert!(!core.message().contains("wait="), "{core:?}");
     }
 
     /// The task was created; Vikunja turned its people away for another
@@ -4558,12 +4623,18 @@ mod tests {
         server
             .mock("GET", "/api/v1/projects/3/views")
             .with_status(429)
+            .with_header("retry-after", "20")
             .create_async()
             .await;
         let err = get_tasks(&fixture_client(&server.url()), "3")
             .await
             .unwrap_err();
-        assert!(crate::to_core_error_for_tests(err).is_provider_busy());
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_provider_busy());
+        assert_eq!(
+            core.provider_wait(),
+            Some(std::time::Duration::from_secs(20))
+        );
     }
 
     /// A busy server is no answer about a list's members.
@@ -4573,12 +4644,18 @@ mod tests {
         server
             .mock("GET", "/api/v1/projects/3/users")
             .with_status(429)
+            .with_header("retry-after", "25")
             .create_async()
             .await;
         let err = list_task_list_shares(&fixture_client(&server.url()), "3")
             .await
             .unwrap_err();
-        assert!(crate::to_core_error_for_tests(err).is_provider_busy());
+        let core = crate::to_core_error_for_tests(err);
+        assert!(core.is_provider_busy());
+        assert_eq!(
+            core.provider_wait(),
+            Some(std::time::Duration::from_secs(25))
+        );
     }
 
     /// A move's copy stood; its people, its section and its parent link met
@@ -4598,6 +4675,7 @@ mod tests {
             server
                 .mock("POST", "/api/v1/tasks/99/assignees/bulk")
                 .with_status(429)
+                .with_header("retry-after", "30")
                 .create_async()
                 .await;
             server
@@ -4654,6 +4732,12 @@ mod tests {
             };
             assert!(busy(&row.left_out[0]), "{:?}", row.left_out[0]);
             assert!(busy(&row.left_out[1]), "{:?}", row.left_out[1]);
+            // The copy stands, so nothing waits for its people: the wait
+            // Vikunja named is not kept (§9.4.5a).
+            assert_eq!(
+                row.left_out[0].cause.as_ref().unwrap().message,
+                "provider-busy: http-429"
+            );
             let parent = row.left_out[2].cause.as_ref().unwrap();
             assert_eq!(parent.code, "protocol", "{parent:?}");
             assert!(!parent.message.starts_with("parent"), "{parent:?}");
