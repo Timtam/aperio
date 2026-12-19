@@ -817,6 +817,108 @@ fn from_json<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
+    /// What a meeting flow hands the shell when a core error met the event's
+    /// save after the meeting was made (decision 277).
+    fn after_landed_event(err: cal_core::Error) -> super::StoreError {
+        super::store_after_landed(super::map_store_err(err), "event")
+    }
+
+    /// Each cause reads as the core reads it, its code and text behind the
+    /// step; busy alone has none. Mirrors the desktop
+    /// (`a_core_error_after_a_landed_event_keeps_its_cause`).
+    #[test]
+    fn a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it() {
+        use cal_core::Error;
+        for (err, message) in [
+            (
+                Error::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                "partly-saved: event",
+            ),
+            (
+                Error::Network("reset".into()),
+                "partly-saved: event network: reset",
+            ),
+            (
+                Error::NotFound("gone".into()),
+                "partly-saved: event not_found:",
+            ),
+            (
+                Error::InvalidInput("bad".into()),
+                "partly-saved: event invalid_input: input: bad",
+            ),
+            (
+                Error::Internal("oops".into()),
+                "partly-saved: event internal: storage error: oops",
+            ),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                "partly-saved: event forbidden: access-not-granted: calendar",
+            ),
+        ] {
+            let was = format!("{err:?}");
+            let after = after_landed_event(err);
+            assert!(
+                matches!(&after, super::StoreError::Network { detail } if detail == message),
+                "{was}: {after:?}"
+            );
+        }
+    }
+
+    /// Every core error reaches the shell as the store error of its kind,
+    /// an OS refusal as `Forbidden` with its token in front.
+    #[test]
+    fn a_core_error_reaches_the_shell_as_the_store_error_of_its_kind() {
+        use super::StoreError as S;
+        use cal_core::Error;
+        let mapped = |err| format!("{:?}", super::map_store_err(err));
+        for (err, store) in [
+            (
+                Error::Authentication("a".into()),
+                S::Auth { detail: "a".into() },
+            ),
+            (
+                Error::Forbidden("b".into()),
+                S::Forbidden { detail: "b".into() },
+            ),
+            (Error::NotFound("c".into()), S::NotFound),
+            (
+                Error::Conflict("d".into()),
+                S::Conflict { detail: "d".into() },
+            ),
+            (
+                Error::Network("e".into()),
+                S::Network { detail: "e".into() },
+            ),
+            (
+                Error::Protocol("f".into()),
+                S::Protocol { detail: "f".into() },
+            ),
+            (
+                Error::InvalidInput("g".into()),
+                S::InvalidField {
+                    field: "input".into(),
+                    detail: "g".into(),
+                },
+            ),
+            (
+                Error::Unsupported("h".into()),
+                S::Unsupported { detail: "h".into() },
+            ),
+            (
+                Error::Internal("i".into()),
+                S::Storage { detail: "i".into() },
+            ),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                S::Forbidden {
+                    detail: "access-not-granted: calendar".into(),
+                },
+            ),
+        ] {
+            assert_eq!(mapped(err), format!("{store:?}"));
+        }
+    }
+
     /// A host error met after an earlier request landed reads as the core
     /// reads it: partly saved, with no cause when busy and with its code and
     /// text otherwise (decision 277, Toni 2026-12-16). Mirrors the desktop.

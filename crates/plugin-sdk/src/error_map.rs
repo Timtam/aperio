@@ -207,6 +207,72 @@ mod tests {
         }
     }
 
+    /// Every core error crosses with the status of its kind and its text
+    /// byte for byte, an OS refusal as forbidden with its token in front.
+    #[test]
+    fn every_core_error_crosses_with_its_status_and_text() {
+        use plugin_core::ffi::{
+            PLUGIN_CALL_ERR_CONFLICT, PLUGIN_CALL_ERR_FORBIDDEN, PLUGIN_CALL_ERR_INTERNAL,
+            PLUGIN_CALL_ERR_INVALID, PLUGIN_CALL_ERR_NETWORK, PLUGIN_CALL_ERR_PROTOCOL,
+            PLUGIN_CALL_ERR_UNSUPPORTED,
+        };
+        for (err, status, message) in [
+            (
+                CalError::Authentication("a".into()),
+                PLUGIN_CALL_ERR_AUTH,
+                "a",
+            ),
+            (
+                CalError::Forbidden("b".into()),
+                PLUGIN_CALL_ERR_FORBIDDEN,
+                "b",
+            ),
+            (
+                CalError::NotFound("c".into()),
+                PLUGIN_CALL_ERR_NOT_FOUND,
+                "c",
+            ),
+            (
+                CalError::Conflict("d".into()),
+                PLUGIN_CALL_ERR_CONFLICT,
+                "d",
+            ),
+            (CalError::Network("e".into()), PLUGIN_CALL_ERR_NETWORK, "e"),
+            (
+                CalError::Protocol("f".into()),
+                PLUGIN_CALL_ERR_PROTOCOL,
+                "f",
+            ),
+            (
+                CalError::InvalidInput("g".into()),
+                PLUGIN_CALL_ERR_INVALID,
+                "g",
+            ),
+            (
+                CalError::Unsupported("h".into()),
+                PLUGIN_CALL_ERR_UNSUPPORTED,
+                "h",
+            ),
+            (
+                CalError::Internal("i".into()),
+                PLUGIN_CALL_ERR_INTERNAL,
+                "i",
+            ),
+            (
+                CalError::AccessNotGranted("calendar".into()),
+                PLUGIN_CALL_ERR_FORBIDDEN,
+                "access-not-granted: calendar",
+            ),
+        ] {
+            let r = cal_error_to_response(err);
+            assert_eq!(r.status, status, "{message}");
+            let slice = unsafe { r.payload.as_slice() };
+            assert_eq!(slice, message.as_bytes());
+            let mut p = r.payload;
+            unsafe { p.free_in_place() };
+        }
+    }
+
     #[test]
     fn cal_not_found_maps_to_not_found_status() {
         let r = cal_error_to_response(CalError::NotFound("x".into()));

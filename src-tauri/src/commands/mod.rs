@@ -279,6 +279,80 @@ pub fn probe_host_key_error_to_command(err: ProbeHostKeyError) -> CommandError {
 
 #[cfg(test)]
 mod tests {
+    /// What a meeting flow hands the shell when a core error met the event's
+    /// save after the meeting was made (decision 277).
+    fn after_landed_event(err: cal_core::Error) -> super::CommandError {
+        super::CommandError::from(err).after_landed("event")
+    }
+
+    /// Each cause reads as the core reads it, its code and text behind the
+    /// step; busy alone has none. The phone says the same
+    /// (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
+    #[test]
+    fn a_core_error_after_a_landed_event_keeps_its_cause() {
+        use cal_core::Error;
+        for (err, message) in [
+            (
+                Error::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                "partly-saved: event",
+            ),
+            (
+                Error::Network("reset".into()),
+                "partly-saved: event network: reset",
+            ),
+            (
+                Error::NotFound("gone".into()),
+                "partly-saved: event not_found: gone",
+            ),
+            (
+                Error::InvalidInput("bad".into()),
+                "partly-saved: event invalid_input: bad",
+            ),
+            (
+                Error::Internal("oops".into()),
+                "partly-saved: event internal: oops",
+            ),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                "partly-saved: event forbidden: access-not-granted: calendar",
+            ),
+        ] {
+            let was = format!("{err:?}");
+            let after = after_landed_event(err);
+            assert_eq!(
+                (after.code, after.message.as_str()),
+                ("network", message),
+                "{was}"
+            );
+        }
+    }
+
+    /// Every core error reaches the shell under its code with its text, an
+    /// OS refusal with its token in front.
+    #[test]
+    fn a_core_error_reaches_the_shell_under_its_code_with_its_text() {
+        use cal_core::Error;
+        for (err, code, message) in [
+            (Error::Authentication("a".into()), "auth", "a"),
+            (Error::Forbidden("b".into()), "forbidden", "b"),
+            (Error::NotFound("c".into()), "not_found", "c"),
+            (Error::Conflict("d".into()), "conflict", "d"),
+            (Error::Network("e".into()), "network", "e"),
+            (Error::Protocol("f".into()), "protocol", "f"),
+            (Error::InvalidInput("g".into()), "invalid_input", "g"),
+            (Error::Unsupported("h".into()), "unsupported", "h"),
+            (Error::Internal("i".into()), "internal", "i"),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                "forbidden",
+                "access-not-granted: calendar",
+            ),
+        ] {
+            let shell = super::CommandError::from(err);
+            assert_eq!((shell.code, shell.message.as_str()), (code, message));
+        }
+    }
+
     /// A host error met after an earlier request landed reads as the core
     /// reads it: busy is partly saved, a lost answer stays, anything else may
     /// have landed (decision 277).
