@@ -47,13 +47,6 @@ function cacheSet(key: CacheKey, version: number, tasks: Task[]): void {
   tasksCache.set(key, tasks);
 }
 
-/** Test-only escape hatch — wipes the caches so each test starts clean. */
-export function __resetTasksCacheForTests(): void {
-  tasksCache.clear();
-  perListCache.clear();
-  latestVersion = -1;
-}
-
 export function useTasks() {
   const { selectedTaskListIds, taskLists, taskListsLoading, dataVersion } =
     useTaskStore();

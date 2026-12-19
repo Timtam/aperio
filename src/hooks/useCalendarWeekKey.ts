@@ -1,10 +1,9 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { calendarWeekOf, calendarWeekSentence } from '@aperio/shared';
+import { calendarWeekOf, calendarWeekSentence, localDateKey } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { localDateKey } from '../intl/dateKey';
 import { CALENDAR_VIEWS } from '../state/calendarDay';
 import { useViewState } from '../state/viewStateContext';
 

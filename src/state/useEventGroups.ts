@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  type EventGroup,
   eventGroupMemberKey,
   findMeetingLinkPairs,
   indexEventGroups,
   memberFromEvent,
+  seriesIdOf,
   withoutDuplicateMeetings,
-  type EventGroup,
 } from '@aperio/shared';
 
 import {
@@ -15,7 +16,6 @@ import {
   groupSuggestionDeclines,
 } from '../api/client';
 import type { CalendarEvent } from '../api/types';
-import { seriesIdOf } from '../intl/recurrence';
 import { useDialogState } from './dialogStateContext';
 
 /** What a view renders, and what it knows about the groups behind it. */

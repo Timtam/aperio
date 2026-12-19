@@ -9,7 +9,7 @@ import type {
   TaskFreq,
   TaskPlacement,
   TaskRecurrenceValue,
-} from './taskRecurrence';
+} from '@aperio/shared';
 
 /**
  * Recurrence editor for tasks. The value model + backend conversion

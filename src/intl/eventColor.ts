@@ -2,7 +2,6 @@ import type {
   Calendar,
   CalendarEvent,
   ColorLabel,
-  ContactList,
   ContainerColor,
   Task,
   TaskList,
@@ -114,25 +113,6 @@ export function resolveTaskColor(
   const list = listsById.get(task.list_id);
   return { hex: resolveContainerColorHex(list, labelsById), labelName: null };
 }
-
-/**
- * Resolve a container's own displayed color (its bound label's live hex,
- * else native color) plus the bound label's name for accessible labels.
- * For the sidebar swatch / panel rows that render a container directly.
- */
-export function resolveContainerColor(
-  container: (ColoredContainer & { color_label: string | null }) | undefined,
-  labelsById: Map<string, ColorLabel>,
-): ResolvedColor {
-  if (container?.color_label) {
-    const label = labelsById.get(container.color_label);
-    if (label) return { hex: label.hex, labelName: label.name };
-  }
-  return { hex: container?.color?.hex ?? null, labelName: null };
-}
-
-/** Narrowing alias so callers can pass any container type. */
-export type AnyContainer = Calendar | TaskList | ContactList;
 
 /**
  * Convenience: build a lookup table from a label list. Views call this

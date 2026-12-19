@@ -3,6 +3,7 @@ import {
   buildRRule,
   defaultUntilDay,
   deriveMonthlyOptions,
+  type FieldEndFacts,
   occurrenceCount,
   parseRRule,
   pickerMisreadsRule,
@@ -10,8 +11,7 @@ import {
   resolveAgainstDay,
   UntilNotSpelledError,
   withEndMode,
-  type FieldEndFacts,
-} from './rrule';
+} from '@aperio/shared';
 
 // Shared base so each test only spells out the fields it cares about.
 const base = {

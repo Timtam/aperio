@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { wallOf } from '@aperio/shared';
+import {
+  exceptionsAtSeriesTime,
+  expandEvent,
+  seriesTimesFromOccurrenceEdit,
+  wallOf,
+} from '@aperio/shared';
 
-import { exceptionsAtSeriesTime, expandEvent, seriesTimesFromOccurrenceEdit } from './recurrence';
 
 // A weekly series at 09:00 New York time, written in June (EDT, UTC-4). The
 // zone is not the device's on any machine these run on, so the series' clock

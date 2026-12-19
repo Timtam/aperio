@@ -14,10 +14,3 @@ const FONT_SCALE = Math.min(Math.max(PixelRatio.getFontScale(), 0.75), 1.4);
 export function chrome(px: number): number {
   return Math.round(px * FONT_SCALE);
 }
-
-/** Like {@link chrome}, but floored at the 44pt platform minimum touch-target
- *  size — for TAP TARGETS with fixed width/height (nav buttons), which must
- *  not shrink below the minimum at small font scales. */
-export function chromeTouch(px: number): number {
-  return Math.max(44, chrome(px));
-}

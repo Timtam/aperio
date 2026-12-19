@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   fromBackend,
   TASK_RECURRENCE_DEFAULT,
-  toBackend,
   type TaskRecurrenceValue,
-} from './taskRecurrence';
+  toBackend,
+} from '@aperio/shared';
 
 const value = (over: Partial<TaskRecurrenceValue>): TaskRecurrenceValue => ({
   ...TASK_RECURRENCE_DEFAULT,

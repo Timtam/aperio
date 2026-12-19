@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { isCommandError, openExternalUrl } from '../api/client';
-import { detectLinks } from '../util/links';
+import { detectLinks } from '@aperio/shared';
 
 /**
  * Clickable link bar shown under a (plain-text, editable) description

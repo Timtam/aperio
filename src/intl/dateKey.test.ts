@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localDateKey } from './dateKey';
+import { localDateKey } from '@aperio/shared';
 
 describe('localDateKey', () => {
   it('returns the local YYYY-MM-DD', () => {

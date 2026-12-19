@@ -1,4 +1,4 @@
-import { localDateKey } from '../intl/dateKey';
+import { localDateKey } from '@aperio/shared';
 import type { ViewId } from './viewMath';
 
 /** The views that stand on a day, and so on a week. */

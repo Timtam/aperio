@@ -148,11 +148,3 @@ export function recurrenceDaysText(
     ? context.t(`${KEY}.sentence.everyOn`, { every, on: renderPhrase(summary.on, context) })
     : context.t(`${KEY}.sentence.every`, { every });
 }
-
-/** The rule in words in one call, for a surface that has both at hand. */
-export function recurrenceSentence(
-  question: RecurrenceSummaryQuestion,
-  context: SummaryRenderContext,
-): string {
-  return recurrenceSummaryText(describeRecurrence(question), context);
-}

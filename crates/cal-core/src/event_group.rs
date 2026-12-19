@@ -39,17 +39,19 @@ use serde::{Deserialize, Serialize};
 ///
 /// # The two halves are spelled out, because the built-ins disagree
 ///
-/// Neither "whitespace" nor "lowercase" is one answer across the two languages,
-/// and taking whatever each one hands out is how the copies would drift again:
+/// Neither "whitespace" nor "lowercase" is one answer across languages, and
+/// taking whatever each one hands out is how the copies drifted. A TypeScript
+/// twin kept to this until the cleanup round of December 2026; the rule is
+/// spelled out here so that a frontend asking it again agrees:
 ///
 /// - A GAP is Unicode `White_Space`, which is what [`char::is_whitespace`]
 ///   means. JavaScript's `\s` is a different set — it counts U+FEFF and not
-///   U+0085 — so the TypeScript half states the set rather than using `\s`.
+///   U+0085 — so the TypeScript twin stated the set rather than using `\s`.
 /// - LOWERCASE is applied to the whole collapsed string, not character by
 ///   character, because a final Greek sigma depends on what follows it:
 ///   `"ΤΕΛΟΣ".to_lowercase()` is `"τελος"` with ς, while lowercasing each
 ///   `char` on its own gives σ. `String.prototype.toLowerCase` makes the same
-///   distinction, so whole-string on both sides is what agrees.
+///   distinction, so whole-string was what the twin and the core agreed on.
 pub fn normalized_title(title: &str) -> String {
     let mut collapsed = String::with_capacity(title.len());
     let mut in_gap = false;
@@ -96,12 +98,12 @@ pub struct EventGroup {
     pub members: Vec<EventGroupMember>,
 }
 
-/// The title rule, as a table both languages answer.
+/// The title rule, as a table.
 ///
-/// Its TypeScript half is `src/intl/eventTitle.test.ts`, reading this same
-/// file. The two are independent implementations of one decision — which is
-/// exactly the arrangement that let five copies drift — so the fixture is what
-/// keeps them together until the TypeScript one goes.
+/// It once kept a TypeScript twin (`shared/eventTitle.ts`) in step with this
+/// one; the twin went when its last callers moved into the core. Each row
+/// still names a decision, and the ones about whitespace and case are the
+/// rows a single language would never have produced.
 #[cfg(test)]
 mod contract {
     use super::*;

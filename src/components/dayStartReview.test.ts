@@ -1,22 +1,15 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
 import type { Task, TaskUser } from '../api/types';
+import { isDayStartReviewSnoozed, snoozeDayStartReview } from './dayStartReview';
 import {
   actionableDescendants,
-  movedToToday,
-  filterCarriedOver,
-  filterOverdue,
-  isDayStartReviewSnoozed,
-  snoozeDayStartReview,
-} from './dayStartReview';
-import {
   buildReminderGroups,
   daysUntilDeadline,
-  filterDeadlineArrived,
-  filterDeadlineCountdown,
+  filterCarriedOver,
   filterDeadlinePinTargets,
-  filterUntimedToday,
-  hasActionableDescendants,
+  filterOverdue,
+  movedToToday,
   reminderCount,
   todayIsoKey,
 } from '@aperio/shared';
@@ -27,6 +20,16 @@ const allRemindersOn = {
   remindDeadlineCountdown: true,
   deadlineCountdownDays: 3,
 };
+
+/** The countdown group alone, at a global window of `days`. The other two
+ *  groups are off, so de-duplication cannot hide a task the countdown let in. */
+const countdownOf = (tasks: Task[], days: number): Task[] =>
+  buildReminderGroups(tasks, {
+    ...allRemindersOn,
+    remindUntimedToday: false,
+    remindDeadlineArrived: false,
+    deadlineCountdownDays: days,
+  }).countdown;
 
 const baseTask: Task = {
   id: 't1',
@@ -257,16 +260,15 @@ describe('project-parent suppression (parents with open subtasks)', () => {
     expect(filterDeadlinePinTargets(tasks).map((t) => t.id)).toEqual([]);
   });
 
-  it('hasActionableDescendants walks nested subtrees and early-exits', () => {
+  it('suppression looks past a settled child to an open grandchild', () => {
     const tasks: Task[] = [
-      { ...baseTask, id: 'root' },
-      { ...baseTask, id: 'mid', parent_id: 'root', status: 'completed' },
+      { ...baseTask, id: 'root', deadline_date: '2026-05-18' },
+      { ...baseTask, id: 'mid', parent_id: 'root', status: 'completed', deadline_date: '2026-05-18' },
       { ...baseTask, id: 'leaf', parent_id: 'mid', status: 'open' },
     ];
-    // An open grandchild under a completed child still counts.
-    expect(hasActionableDescendants('root', tasks)).toBe(true);
-    expect(hasActionableDescendants('mid', tasks)).toBe(true);
-    expect(hasActionableDescendants('leaf', tasks)).toBe(false);
+    // An open grandchild under a completed child still makes `root` a project
+    // parent, so it is not offered as overdue; `mid` is settled either way.
+    expect(filterOverdue(tasks).map((t) => t.id)).toEqual([]);
   });
 });
 
@@ -629,7 +631,7 @@ describe('snoozeDayStartReview / isDayStartReviewSnoozed', () => {
 });
 
 // ── Day-start TASK REMINDERS (today = 2026-05-20) ───────────────────────────
-describe('filterUntimedToday', () => {
+describe('buildReminderGroups — planned for today, no time (untimed)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 20, 12, 0, 0));
@@ -646,7 +648,7 @@ describe('filterUntimedToday', () => {
       { ...baseTask, id: 'tomorrow', scheduled_date: '2026-05-21' },
       { ...baseTask, id: 'done', scheduled_date: '2026-05-20', status: 'completed' },
     ];
-    expect(filterUntimedToday(tasks).map((t) => t.id)).toEqual(['untimed']);
+    expect(buildReminderGroups(tasks, allRemindersOn).untimed.map((t) => t.id)).toEqual(['untimed']);
   });
 
   it('suppresses a project parent with an open subtask', () => {
@@ -654,11 +656,11 @@ describe('filterUntimedToday', () => {
       { ...baseTask, id: 'parent', scheduled_date: '2026-05-20' },
       { ...baseTask, id: 'child', parent_id: 'parent', status: 'open' },
     ];
-    expect(filterUntimedToday(tasks).map((t) => t.id)).toEqual([]);
+    expect(buildReminderGroups(tasks, allRemindersOn).untimed.map((t) => t.id)).toEqual([]);
   });
 });
 
-describe('filterDeadlineArrived', () => {
+describe('buildReminderGroups — deadline is today (dueToday)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 20, 12, 0, 0));
@@ -675,13 +677,13 @@ describe('filterDeadlineArrived', () => {
       { ...baseTask, id: 'tomorrow', deadline_date: '2026-05-21' },
       { ...baseTask, id: 'done', deadline_date: '2026-05-20', status: 'cancelled' },
     ];
-    expect(filterDeadlineArrived(tasks).map((t) => t.id).sort()).toEqual(['due', 'due-pinned']);
+    expect(buildReminderGroups(tasks, allRemindersOn).dueToday.map((t) => t.id).sort()).toEqual(['due', 'due-pinned']);
     // Unlike the pin selector, the already-pinned one is still surfaced.
     expect(filterDeadlinePinTargets(tasks).map((t) => t.id)).toEqual(['due']);
   });
 });
 
-describe('filterDeadlineCountdown', () => {
+describe('buildReminderGroups — deadline approaching (countdown)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 4, 20, 12, 0, 0));
@@ -721,7 +723,7 @@ describe('filterDeadlineCountdown', () => {
       { ...baseTask, id: 'junk', deadline_date: 'tomorrow' },
       { ...baseTask, id: 'real', deadline_date: '2026-05-22' },
     ];
-    expect(filterDeadlineCountdown(tasks, 3).map((t) => t.id)).toEqual(['real']);
+    expect(countdownOf(tasks, 3).map((t) => t.id)).toEqual(['real']);
   });
 
   it('is CUMULATIVE — window 3 matches deadlines 3, 2 AND 1 days out (not 4, not today)', () => {
@@ -730,11 +732,11 @@ describe('filterDeadlineCountdown', () => {
       { ...baseTask, id: 'in3', deadline_date: '2026-05-23' },
       { ...baseTask, id: 'in2', deadline_date: '2026-05-22' },
       { ...baseTask, id: 'in1', deadline_date: '2026-05-21' },
-      { ...baseTask, id: 'today', deadline_date: '2026-05-20' }, // 0 days → filterDeadlineArrived
+      { ...baseTask, id: 'today', deadline_date: '2026-05-20' }, // 0 days → dueToday
       { ...baseTask, id: 'past', deadline_date: '2026-05-19' },
       { ...baseTask, id: 'in2-done', deadline_date: '2026-05-22', status: 'completed' },
     ];
-    expect(filterDeadlineCountdown(tasks, 3).map((t) => t.id)).toEqual([
+    expect(countdownOf(tasks, 3).map((t) => t.id)).toEqual([
       'in3',
       'in2',
       'in1',
@@ -746,14 +748,14 @@ describe('filterDeadlineCountdown', () => {
       { ...baseTask, id: 'in13', deadline_date: '2026-06-02' }, // 13 days → in window
       { ...baseTask, id: 'in14', deadline_date: '2026-06-03' }, // 14 days → out
     ];
-    expect(filterDeadlineCountdown(tasks, 13).map((t) => t.id)).toEqual(['in13']);
+    expect(countdownOf(tasks, 13).map((t) => t.id)).toEqual(['in13']);
   });
 
   it('selects nothing for window <= 0 or non-finite', () => {
     const tasks: Task[] = [{ ...baseTask, id: 'in2', deadline_date: '2026-05-22' }];
-    expect(filterDeadlineCountdown(tasks, 0)).toEqual([]);
-    expect(filterDeadlineCountdown(tasks, -3)).toEqual([]);
-    expect(filterDeadlineCountdown(tasks, Number.NaN)).toEqual([]);
+    expect(countdownOf(tasks, 0)).toEqual([]);
+    expect(countdownOf(tasks, -3)).toEqual([]);
+    expect(countdownOf(tasks, Number.NaN)).toEqual([]);
   });
 
   it('a per-task override WIDENS the window (5 days out matches at override 7 but not global 3)', () => {
@@ -768,7 +770,7 @@ describe('filterDeadlineCountdown', () => {
       // No override → global window 3; 5 days out is beyond it.
       { ...baseTask, id: 'global', deadline_date: '2026-05-25' },
     ];
-    expect(filterDeadlineCountdown(tasks, 3).map((t) => t.id)).toEqual(['override7']);
+    expect(countdownOf(tasks, 3).map((t) => t.id)).toEqual(['override7']);
   });
 
   it('falls back to the global window when the override is null or < 1', () => {
@@ -778,7 +780,7 @@ describe('filterDeadlineCountdown', () => {
       // < 1 override → ignored, global 3; 2 days out is in window.
       { ...baseTask, id: 'zero', deadline_date: '2026-05-22', deadline_reminder_days: 0 },
     ];
-    expect(filterDeadlineCountdown(tasks, 3).map((t) => t.id).sort()).toEqual([
+    expect(countdownOf(tasks, 3).map((t) => t.id).sort()).toEqual([
       'null',
       'zero',
     ]);
@@ -791,7 +793,7 @@ describe('filterDeadlineCountdown', () => {
       // No override + invalid global → nothing.
       { ...baseTask, id: 'noov', deadline_date: '2026-05-24' },
     ];
-    expect(filterDeadlineCountdown(tasks, 0).map((t) => t.id)).toEqual(['override5']);
+    expect(countdownOf(tasks, 0).map((t) => t.id)).toEqual(['override5']);
   });
 });
 

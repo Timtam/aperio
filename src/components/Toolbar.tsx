@@ -1,13 +1,8 @@
 import { useTranslation } from 'react-i18next';
 
-import {
-  calendarWeekLabel,
-  calendarWeekName,
-  calendarWeekOf,
-} from '@aperio/shared';
+import { calendarWeekLabel, calendarWeekName, calendarWeekOf, localDateKey } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { localDateKey } from '../intl/dateKey';
 import { useDateFormat } from '../intl/dateFormat';
 import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';

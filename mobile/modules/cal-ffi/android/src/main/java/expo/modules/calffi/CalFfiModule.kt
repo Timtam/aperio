@@ -703,7 +703,7 @@ class CalFfiModule : Module() {
     }
 
     // The zone part of an event's form: open, view, save, the default, a
-    // spelling, a pick, a switch.
+    // pick, a switch, the series' zone, into a calendar, onto a copy.
     Function("eventZoneForm") { questionJson: String ->
       uniffiEventZoneForm(questionJson)
     }

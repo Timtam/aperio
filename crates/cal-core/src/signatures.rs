@@ -42,8 +42,12 @@
 
 use serde::Deserialize;
 
-/// The separator that opens a signature block: dash dash space. The trailing
-/// space is part of the convention and is deliberately written.
+/// The separator that opens a signature block: dash dash space, borrowed from
+/// mail (RFC 3676 §4.3). It earns its place twice: readers who know it see
+/// what follows as a signature rather than part of the appointment, and it
+/// gives Aperio something to find, so changing a signature replaces the old
+/// block instead of stacking another copy below it. The trailing space is part
+/// of the convention and is deliberately written.
 pub const SIGNATURE_MARKER: &str = "-- ";
 
 /// What JavaScript's `String.prototype.trim` removes: the WhiteSpace

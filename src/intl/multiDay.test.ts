@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CalendarEvent } from '../api/types';
-import {
-  buildAllDayBars,
-  daysCoveredKeys,
-  eventCoversDay,
-  eventDayTimes,
-  multiDayInfo,
-} from './multiDay';
+import { daysCoveredKeys, eventCoversDay, multiDayInfo } from '@aperio/shared';
+import { buildAllDayBars, eventDayTimes } from './multiDay';
 
 /** An all-day boundary as Aperio keeps it: the device's local midnight of
  *  `key`, written in UTC. A UTC midnight is the evening before west of UTC,

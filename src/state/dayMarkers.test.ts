@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compactDaySummary,
-  dayLogIsEmpty,
   moveDayMarker,
   reorderDayMarkers,
   sameDayMarkerOrder,
@@ -58,7 +57,6 @@ describe('day markers', () => {
   it('says nothing about a day that says nothing', () => {
     expect(spokenDaySummary(logOf('2026-08-17', []), vocab, 'X')).toBeNull();
     expect(spokenDaySummary(null, vocab, 'X')).toBeNull();
-    expect(dayLogIsEmpty(null)).toBe(true);
   });
 
   it('leaves a symbol-less marker out of the compact form only', () => {

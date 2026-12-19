@@ -5,8 +5,7 @@
 // the groups (decision 118a) are rules in the core and answer synchronously on
 // both surfaces: the phone asks its native core, the desktop its WebAssembly
 // module, which carries the zones since stage 8. An offsets answer names the
-// instant it is for; `offsetsAreFor` lets a form drop one for a start it no
-// longer has.
+// instant it is for.
 //
 // The words — a region's name, the offset's form ("UTC−04:00"), a group's
 // clock and cities, "(auch Oslo)", the count line — are this surface's, from
@@ -182,11 +181,6 @@ export function zoneOffsets(at: string, today: string): ZoneOffsets {
  */
 export function zoneGroups(question: ZoneGroupsQuestion): ZoneGroups {
   return JSON.parse(rules().zoneGroupsJson(JSON.stringify(question))) as ZoneGroups;
-}
-
-/** Whether `offsets` were asked for `at`, compared as instants. */
-export function offsetsAreFor(offsets: ZoneOffsets | null, at: string): boolean {
-  return offsets !== null && Date.parse(offsets.at) === Date.parse(at);
 }
 
 /** An offset in this surface's form: "UTC+02:00", "UTC−04:00". */

@@ -11,20 +11,21 @@ import { useTranslation } from 'react-i18next';
 
 import {
   afterLanded,
+  eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  eventMoveQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
+  isSeriesOccurrence,
   type MovedRow,
   movedSentence,
   movedThenFailedSentence,
   readFailureSentence,
   selectableEventCalendars,
   selectableTaskLists,
-  writeErrorMessage,
   taskTimeLossQuestion,
+  writeErrorMessage,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -33,7 +34,6 @@ import {
   createTask as apiCreateTask,
 } from '../api/client';
 import type { Task } from '../api/types';
-import { isSeriesOccurrence } from '../intl/recurrence';
 import {
   moveOrCopyEvent,
   moveTaskToList,

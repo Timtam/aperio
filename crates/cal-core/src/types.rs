@@ -26,7 +26,9 @@ impl DateRange {
 // ────────────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+// TS only so `host_core::wire::CalendarRow` can flatten it; no `ts(export)`:
+// no TypeScript reads the bare type (cleanup round, December 2026).
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub struct Calendar {
     pub id: String,
     pub name: String,
@@ -687,7 +689,9 @@ pub struct FreeBusySlot {
 // ────────────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+// TS only so `host_core::wire::TaskListRow` can flatten it; no `ts(export)`:
+// no TypeScript reads the bare type (cleanup round, December 2026).
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub struct TaskList {
     pub id: String,
     pub name: String,

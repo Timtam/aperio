@@ -46,12 +46,6 @@ function cacheSet(key: CacheKey, version: number, contacts: Contact[]): void {
   contactsCache.set(key, contacts);
 }
 
-/** Test-only escape hatch — wipes the cache between vitest runs. */
-export function __resetContactsCacheForTests(): void {
-  contactsCache.clear();
-  cachedDataVersion = -1;
-}
-
 export function useContacts() {
   const { contactLists, selectedContactListIds, contactListsLoading } =
     useCalendarStore();

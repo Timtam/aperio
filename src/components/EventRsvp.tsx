@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { eventWriteErrorMessage } from '@aperio/shared';
+import { answerTargetId, eventWriteErrorMessage } from '@aperio/shared';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { respondToEvent } from '../api/client';
 import type { AttendeeStatus, CalendarEvent } from '../api/types';
-import { answerTargetId } from '../intl/recurrence';
 import { resolveCalendarUserEmail } from '../state/currentUserEmail';
 
 /** The three respondable statuses, in the order we render the buttons. */

@@ -11,7 +11,7 @@ import {
   statusMarker,
   subtaskProgress,
   subtaskProgressSuffix,
-} from './taskStatus';
+} from '@aperio/shared';
 
 const baseTask: Task = {
   id: 't',

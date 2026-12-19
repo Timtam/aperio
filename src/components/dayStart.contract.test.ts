@@ -7,17 +7,12 @@ import {
   answerActionableDescendants,
   answerCarriedOver,
   answerDaysUntilDeadline,
-  answerDeadlineArrived,
-  answerDeadlineCountdown,
   answerDeadlinePinTargets,
-  answerHasActionableDescendants,
   answerMovedToToday,
   answerOverdue,
   answerReminderGroups,
   answerShouldFire,
-  answerUntimedToday,
   type CarriedOverInput,
-  type CountdownInput,
   type DaysInput,
   type FireInput,
   type GroupsInput,
@@ -32,10 +27,13 @@ import {
  *
  * Overdue, slipped, pinned-to-today, the three reminder groups, the days to a
  * deadline, "move to today" and the fire gate, run on both surfaces every
- * morning. This file replays every case through the shell in
+ * morning. This file replays the cases through the shells in
  * `shared/dayStart.ts` and so through the door into the core — the core's own
- * contract test reads the same file. Rows the port changed on purpose say so
- * in their notes.
+ * contract test reads the same file. Four sections only the core reads: the
+ * apps ask for the three reminder groups at once and never for one alone, so
+ * `hasActionableDescendants`, `untimedToday`, `deadlineArrived` and
+ * `deadlineCountdown` have no shell left (cleanup round, December 2026). Rows
+ * the port changed on purpose say so in their notes.
  *
  * What stays out, and why, is written in the fixture's `notInThisTable`; what
  * could not be measured (parent cycles, which hung the TypeScript), in
@@ -63,7 +61,6 @@ describe('dayStart contract', () => {
     named(contract.movedToToday, 'lifts-a-lapsed-plan-keeping-its-time');
     named(contract.deadlinePinTargets, 'a-deadline-today-not-yet-planned-today');
     named(contract.daysUntilDeadline, 'a-month-thirteen-is-none', 'over-the-spring-clock-change');
-    named(contract.deadlineCountdown, 'the-window-is-cumulative', 'an-override-holds-with-an-invalid-global');
     named(
       contract.reminderGroups,
       'due-today-and-planned-today-counts-once-as-due',
@@ -113,11 +110,6 @@ describe('dayStart contract', () => {
     expect(actionableDescendantsOf(['p'], tasks)).toEqual([[tasks[1], tasks[2]]]);
   });
 
-  for (const c of contract.hasActionableDescendants) {
-    it(`has actionable descendants: ${c.name}`, () => {
-      expect(answerHasActionableDescendants(c.input as TreeInput, base), c.note).toEqual(c.expect);
-    });
-  }
   for (const c of contract.movedToToday) {
     it(`moved to today: ${c.name}`, () => {
       expect(answerMovedToToday(c.input as MoveInput, base), c.note).toEqual(c.expect);
@@ -131,21 +123,6 @@ describe('dayStart contract', () => {
   for (const c of contract.daysUntilDeadline) {
     it(`days until deadline: ${c.name}`, () => {
       expect(answerDaysUntilDeadline(c.input as DaysInput, base), c.note).toEqual(c.expect);
-    });
-  }
-  for (const c of contract.untimedToday) {
-    it(`untimed today: ${c.name}`, () => {
-      expect(answerUntimedToday(c.input as SelectInput, base), c.note).toEqual(c.expect);
-    });
-  }
-  for (const c of contract.deadlineArrived) {
-    it(`deadline arrived: ${c.name}`, () => {
-      expect(answerDeadlineArrived(c.input as SelectInput, base), c.note).toEqual(c.expect);
-    });
-  }
-  for (const c of contract.deadlineCountdown) {
-    it(`countdown: ${c.name}`, () => {
-      expect(answerDeadlineCountdown(c.input as CountdownInput, base), c.note).toEqual(c.expect);
     });
   }
   for (const c of contract.reminderGroups) {

@@ -9,14 +9,10 @@ import {
   eventWriteErrorMessage,
   invitationLocked,
   isRecurringProjection,
+  localDateKey,
   parseDefaultDate,
   writeErrorMessage,
 } from '@aperio/shared';
-import { localDateKey } from '../intl/dateKey';
-
-// Through the shim, not straight from the package: on the desktop these two
-// come from `cal-core` via WebAssembly. See `src/intl/taskStatus.ts`.
-import { isImportantPriority, normalPriority } from '../intl/taskStatus';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
@@ -37,9 +33,15 @@ import type {
   TaskPriority,
   TaskStatus,
 } from '../api/types';
-import { cancellationNotice, sendsByFile } from '@aperio/shared';
+import {
+  cancellationNotice,
+  isImportantPriority,
+  isProviderOverride,
+  normalPriority,
+  sendsByFile,
+  seriesIdOf,
+} from '@aperio/shared';
 import { duplicateTaskAndSay } from '../components/duplicateActions';
-import { isProviderOverride, seriesIdOf } from '../intl/recurrence';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 import { surfaceTaskNow } from './moveActions';

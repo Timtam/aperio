@@ -28,7 +28,7 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
 // The core rules the desktop calls during render live in `cal-core`, compiled
 // into the webview as WebAssembly. The app awaits `initCoreRules()` once in
 // `main.tsx` before the first render; the test environment does the equivalent
-// here, so any test that reaches a rule through `src/intl/taskStatus` finds it
+// here, so any test that reaches a rule through `@aperio/shared` finds it
 // ready.
 //
 // `initSync` rather than the async loader: Node has no limit on synchronous

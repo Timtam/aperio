@@ -1,20 +1,10 @@
 import type { CalendarEvent } from '../api/types';
-import { localDateKey } from './dateKey';
 
 // The pure day-spreading helpers (daysCoveredKeys / multiDayInfo /
-// eventCoversDay / expandToDayOccurrences) moved into @aperio/shared so the
-// mobile Agenda reuses them — re-exported here so the desktop's `./multiDay`
-// import path is unchanged. The grid-only all-day bar packing (Week/Month)
+// eventCoversDay / expandToDayOccurrences) live in @aperio/shared, so the
+// mobile Agenda reuses them. The grid-only all-day bar packing (Week/Month)
 // stays desktop-local below.
-export {
-  daysCoveredKeys,
-  multiDayInfo,
-  eventCoversDay,
-  expandToDayOccurrences,
-} from '@aperio/shared';
-export type { MultiDayInfo } from '@aperio/shared';
-
-import { daysCoveredKeys, eventSpanForDay } from '@aperio/shared';
+import { daysCoveredKeys, eventSpanForDay, localDateKey } from '@aperio/shared';
 import type { DayOccurrence as SharedDayOccurrence } from '@aperio/shared';
 
 /** Desktop alias: an agenda day-occurrence always carries a full

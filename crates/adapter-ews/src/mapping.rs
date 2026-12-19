@@ -4431,7 +4431,7 @@ fn parse_until_date(until: &str) -> Option<String> {
 // cal-core's `Event.recurrence.rrule` holds RFC-5545 RRULE strings,
 // matching what CalDAV/iCal produce — so the bridge below
 // translates the structured EWS shape into an RRULE so the frontend
-// expander (`src/intl/recurrence.ts`) renders EWS series the same
+// expander (`shared/recurrence.ts`) renders EWS series the same
 // way as the other adapters.
 //
 // Coverage tracks the writer (rrule_to_ews_recurrence) one-to-one:

@@ -4,7 +4,7 @@
 // measure test (which wrote it) — nothing in the app imports this.
 import type { Section, Task, TaskUser } from '../../api/types';
 import type { PriorityScale } from '../../../shared/taskStatus';
-import { buildEntries, type Entry, type TaskGroupBy } from './taskGrouping';
+import { buildEntries, type Entry, type TaskGroupBy } from '@aperio/shared';
 
 /** One row of the answer, as the core will give it: a real task by id, or a
  *  synthetic header with what it takes to word it. */

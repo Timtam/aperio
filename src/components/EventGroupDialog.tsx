@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 
 import {
   currentSeriesId,
-  groupHolding,
   type EventGroup,
-  memberFromEvent,
   eventGroupMemberKey,
+  expandAll,
+  groupHolding,
+  memberFromEvent,
+  seriesIdOf,
   suggestGroupMate,
   withoutDuplicateMeetings,
 } from '@aperio/shared';
@@ -24,8 +26,6 @@ import {
 } from '../api/client';
 import type { CalendarEvent } from '../api/types';
 import { useDateFormat } from '../intl/dateFormat';
-import { seriesIdOf } from '../intl/recurrence';
-import { expandAll } from '../intl/recurrence';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { Modal } from './Modal';

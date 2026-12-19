@@ -321,7 +321,7 @@ export function rowsWithMovedSlots<E extends RecurringEventLike>(
  *   cancelled row and lists no exception for it; CalDAV can do the same with a
  *   `STATUS:CANCELLED` override.
  *
- * Slots match as the views match them (`sameSlot`): exactly for a timed series,
+ * Slots match as the views match them (`slotMatcher`): exactly for a timed series,
  * by day for a series of days. An exception keeps its own spelling, a row's slot
  * is written as the instant it names; each slot comes once, in order. Rows of
  * other series are ignored.

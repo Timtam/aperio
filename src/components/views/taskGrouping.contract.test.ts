@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import contract from '../../../crates/cal-core/tests/fixtures/taskGrouping.json';
 import type { Task } from '../../api/types';
-import { isTaskDeferred } from './taskGrouping';
+import { isTaskDeferred } from '@aperio/shared';
 import { answer, type WireInput } from './taskGrouping.contractSupport';
 
 /**
