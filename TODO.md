@@ -287,7 +287,7 @@ Siehe DESIGN §4.2.
         Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
         ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
         nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
-    - [ ] 🚩 **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
+    - [~] **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
       2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
       Schreiben hängen bleibt (Drosselung, Internetausfall, halb
       gespeichert), melden Adapter Vorgänge beim Kern an: Schritte mit
