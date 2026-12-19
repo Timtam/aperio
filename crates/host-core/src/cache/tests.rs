@@ -1,8 +1,8 @@
 //! Unit tests for the external-adapter snapshot cache (CACHE-0).
 
 use super::{
-    listing_delta, Attempt, CacheStore, Delta, ListingDelta, RefreshCause, RefreshCoordinator,
-    SyncScope, SyncState,
+    insert_event, listing_delta, now_ts, Attempt, CacheStore, Delta, ListingDelta, RefreshCause,
+    RefreshCoordinator, SyncScope,
 };
 use crate::db::DbHandle;
 use cal_core::event_diff::EventField;
@@ -10,12 +10,44 @@ use cal_core::{
     Calendar, Contact, ContactList, DateRange, Event, EventRecurrence, Section, Task, TaskList,
     TaskPriority, TaskStatus,
 };
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use rusqlite::params;
 
 const ACC: &str = "acc-1";
 const CAL: &str = "cal-1";
 const LIST: &str = "list-1";
+
+/// The covered event window for `cal`, if a refresh recorded one.
+fn event_window(
+    store: &CacheStore,
+    acc: &str,
+    cal: &str,
+) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+    let state = store.get_sync_state(acc, SyncScope::Events, cal).unwrap()?;
+    Some((state.window_start?, state.window_end?))
+}
+
+/// Put one event row into the cache, the way a refresh stores it, without
+/// touching the window or freshness.
+fn upsert_event(store: &CacheStore, acc: &str, cal: &str, ev: &Event) {
+    store
+        .db
+        .with_conn(|c| insert_event(c, acc, cal, ev, &now_ts()))
+        .unwrap();
+}
+
+/// Drop one event row from the cache.
+fn remove_event(store: &CacheStore, acc: &str, cal: &str, id: &str) {
+    store
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "DELETE FROM cache_events WHERE account_id = ?1 AND calendar_id = ?2 AND id = ?3",
+                params![acc, cal, id],
+            )
+        })
+        .unwrap();
+}
 
 fn setup() -> CacheStore {
     let db = DbHandle::open_in_memory().unwrap();
@@ -243,7 +275,7 @@ fn events_roundtrip_and_window_coverage() {
     // The covered window is recorded so callers can tell
     // "cached, empty" from "not cached".
     assert_eq!(
-        store.event_window(ACC, CAL).unwrap(),
+        event_window(&store, ACC, CAL),
         Some((range(8, 18).start, range(8, 18).end))
     );
 }
@@ -645,26 +677,6 @@ fn the_item_of_an_id_drops_only_an_exchange_version() {
 }
 
 #[test]
-fn prune_events_outside_drops_only_out_of_window_rows() {
-    let store = setup();
-    store
-        .replace_calendar_events(
-            ACC,
-            CAL,
-            range(8, 18),
-            &[event("e1", 8, 9), event("e2", 12, 13)],
-        )
-        .unwrap();
-    // Keep only the afternoon: e1 (8-9) ends before 11 → dropped.
-    store.prune_events_outside(ACC, CAL, range(11, 18)).unwrap();
-    let all = store.read_events(ACC, CAL, wide()).unwrap();
-    assert_eq!(
-        all.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
-        ["e2"]
-    );
-}
-
-#[test]
 fn tasks_roundtrip_and_delta() {
     let store = setup();
     store
@@ -886,23 +898,14 @@ fn listings_replace_is_not_append() {
 }
 
 #[test]
-fn sync_state_set_get_and_mark_error() {
+fn mark_error_keeps_token_and_window() {
     let store = setup();
-    let state = SyncState {
-        sync_token: Some("abc".into()),
-        ctag: Some("ctag-1".into()),
-        window_start: Some(range(8, 18).start),
-        window_end: Some(range(8, 18).end),
-        last_refreshed_at: Some(Utc.with_ymd_and_hms(2026, 5, 30, 9, 30, 0).unwrap()),
-        last_error: None,
-    };
     store
-        .set_sync_state(ACC, SyncScope::Events, CAL, &state)
+        .replace_calendar_events(ACC, CAL, range(8, 18), &[])
         .unwrap();
-    assert_eq!(
-        store.get_sync_state(ACC, SyncScope::Events, CAL).unwrap(),
-        Some(state.clone())
-    );
+    store
+        .set_token(ACC, SyncScope::Events, CAL, Some("abc"))
+        .unwrap();
 
     // mark_error stamps the error without clobbering token/window.
     store
@@ -914,7 +917,8 @@ fn sync_state_set_get_and_mark_error() {
         .unwrap();
     assert_eq!(after.last_error.as_deref(), Some("timeout"));
     assert_eq!(after.sync_token.as_deref(), Some("abc"));
-    assert_eq!(after.window_end, state.window_end);
+    assert_eq!(after.window_start, Some(range(8, 18).start));
+    assert_eq!(after.window_end, Some(range(8, 18).end));
 }
 
 #[test]
@@ -957,48 +961,13 @@ fn deleting_account_cascades_cache_rows() {
 }
 
 #[test]
-fn write_through_upsert_and_remove_single_rows() {
+fn single_task_rows_upsert_and_remove() {
     let store = setup();
-    store
-        .replace_calendar_events(ACC, CAL, range(8, 18), &[event("e1", 8, 9)])
-        .unwrap();
-
-    // Upsert a freshly created row WITHOUT touching the window/freshness.
-    store.upsert_event(ACC, CAL, &event("e2", 12, 13)).unwrap();
-    let ids: Vec<String> = store
-        .read_events(ACC, CAL, wide())
-        .unwrap()
-        .into_iter()
-        .map(|e| e.id)
-        .collect();
-    assert_eq!(ids, ["e1", "e2"]);
-    // Window from the full refresh is untouched by write-through.
-    assert_eq!(
-        store.event_window(ACC, CAL).unwrap(),
-        Some((range(8, 18).start, range(8, 18).end))
-    );
-
-    store.remove_event(ACC, CAL, "e1").unwrap();
-    let ids: Vec<String> = store
-        .read_events(ACC, CAL, wide())
-        .unwrap()
-        .into_iter()
-        .map(|e| e.id)
-        .collect();
-    assert_eq!(ids, ["e2"]);
-
-    // Tasks + task-list write-through.
     store.replace_list_tasks(ACC, LIST, &[task("t1")]).unwrap();
     store.upsert_task(ACC, LIST, &task("t2")).unwrap();
     assert_eq!(store.read_tasks(ACC, LIST).unwrap().len(), 2);
     store.remove_task(ACC, LIST, "t1").unwrap();
     assert_eq!(store.read_tasks(ACC, LIST).unwrap()[0].id, "t2");
-
-    store.replace_task_lists(ACC, &[task_list("p1")]).unwrap();
-    store.upsert_task_list(ACC, &task_list("p2")).unwrap();
-    assert_eq!(store.read_task_lists(ACC).unwrap().len(), 2);
-    store.remove_task_list(ACC, "p1").unwrap();
-    assert_eq!(store.read_task_lists(ACC).unwrap()[0].id, "p2");
 }
 
 #[test]
@@ -1008,11 +977,11 @@ fn invalidate_forces_next_read_cold() {
         .replace_calendar_events(ACC, CAL, range(8, 18), &[event("e1", 8, 9)])
         .unwrap();
     // Covered + fresh before invalidation.
-    assert!(store.event_window(ACC, CAL).unwrap().is_some());
+    assert!(event_window(&store, ACC, CAL).is_some());
 
     store.invalidate(ACC, SyncScope::Events, CAL).unwrap();
     // Window cleared → the command's coverage check fails → cold fetch.
-    assert!(store.event_window(ACC, CAL).unwrap().is_none());
+    assert!(event_window(&store, ACC, CAL).is_none());
     // The cached rows survive as an offline fallback.
     assert_eq!(store.read_events(ACC, CAL, wide()).unwrap().len(), 1);
 
@@ -1393,10 +1362,7 @@ fn folder_complete_window_round_trips_and_covers_any_range() {
         .replace_calendar_events(ACC, CAL, window, &[])
         .unwrap();
 
-    let (ws, we) = store
-        .event_window(ACC, CAL)
-        .unwrap()
-        .expect("unbounded window must read back");
+    let (ws, we) = event_window(&store, ACC, CAL).expect("unbounded window must read back");
     // Covers a present-day view range …
     let view = range(8, 18);
     assert!(ws <= view.start && we >= view.end);
@@ -1486,7 +1452,7 @@ fn search_index_follows_upserts_and_deletes() {
     // Upsert with a new title: the old term must stop matching, the new
     // one must match exactly once (no duplicate index rows).
     ev.title = "Team Offsite".into();
-    store.upsert_event(ACC, CAL, &ev).unwrap();
+    upsert_event(&store, ACC, CAL, &ev);
     assert!(store
         .search_events_fts("quarter*", &SearchFilters::default())
         .unwrap()
@@ -1497,7 +1463,7 @@ fn search_index_follows_upserts_and_deletes() {
     assert_eq!(hits.len(), 1);
 
     // Removal clears the index row.
-    store.remove_event(ACC, CAL, "e1").unwrap();
+    remove_event(&store, ACC, CAL, "e1");
     assert!(store
         .search_events_fts("offsite*", &SearchFilters::default())
         .unwrap()
@@ -1654,7 +1620,7 @@ fn the_write_guard_compares_with_the_cached_read() {
     let mut read = event("ev-1", 9, 10);
     read.organizer = Some("toni@example.com".into());
     read.attendees = vec!["Toni <toni@example.com>".into(), "bob@example.com".into()];
-    store.upsert_event(ACC, CAL, &read).unwrap();
+    upsert_event(&store, ACC, CAL, &read);
 
     // A title edit: the same invitees, so the adapter leaves the list alone.
     let mut edit = read.clone();
@@ -1700,7 +1666,7 @@ fn the_write_guard_clears_a_repeat_only_from_the_copy_it_read() {
         rrule: "FREQ=WEEKLY;BYDAY=SA".into(),
         exceptions: vec![],
     });
-    store.upsert_event(ACC, CAL, &read).unwrap();
+    upsert_event(&store, ACC, CAL, &read);
 
     let mut single = read.clone();
     single.recurrence = None;
@@ -1736,7 +1702,7 @@ fn the_write_guard_clears_a_zone_only_from_the_copy_it_read() {
     let mut read = event("ev-1", 9, 10);
     read.tzid = Some("Europe/Berlin".into());
     read.end_tzid = Some("America/New_York".into());
-    store.upsert_event(ACC, CAL, &read).unwrap();
+    upsert_event(&store, ACC, CAL, &read);
 
     let mut none = read.clone();
     none.tzid = None;
@@ -1788,7 +1754,7 @@ fn guard_update_marks_a_changed_zone_without_proof() {
     read.etag = None;
     read.tzid = Some("Asia/Calcutta".into());
     read.end_tzid = Some("Europe/Berlin".into());
-    store.upsert_event(ACC, CAL, &read).unwrap();
+    upsert_event(&store, ACC, CAL, &read);
 
     let mut chosen = read.clone();
     chosen.tzid = Some("Asia/Tokyo".into());
@@ -1830,7 +1796,7 @@ fn guard_update_resets_a_zone_changed_flag_sent_in() {
     let mut read = event("ev-1", 9, 10);
     read.tzid = Some("Europe/Berlin".into());
     read.end_tzid = Some("Europe/Berlin".into());
-    store.upsert_event(ACC, CAL, &read).unwrap();
+    upsert_event(&store, ACC, CAL, &read);
 
     let mut resent = read.clone();
     resent.zone_changed = true;
@@ -1854,7 +1820,7 @@ fn the_write_guard_keeps_the_occurrence_shift() {
         rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
         exceptions: vec![],
     });
-    store.upsert_event(ACC, CAL, &read).unwrap();
+    upsert_event(&store, ACC, CAL, &read);
 
     let mut zoned = read.clone();
     zoned.recurrence = Some(EventRecurrence {
@@ -1940,7 +1906,7 @@ async fn a_create_keeps_what_the_calendar_proved() {
         "a refresh in flight must still drop what it read",
     );
     assert!(
-        store.event_window(ACC, CAL).unwrap().is_none(),
+        event_window(&store, ACC, CAL).is_none(),
         "the next read fetches"
     );
     let mut truncate = read.clone();
@@ -2202,7 +2168,7 @@ async fn a_refresh_that_carried_unread_rows_proves_nothing() {
 fn a_calendar_never_refreshed_keeps_nothing() {
     let store = setup();
     let read = event("ev-1", 9, 10);
-    store.upsert_event(ACC, CAL, &read).unwrap();
+    upsert_event(&store, ACC, CAL, &read);
     let mut edit = read.clone();
     drop(crate::event_write::guard_update(
         &store, ACC, CAL, &mut edit,
@@ -2217,10 +2183,8 @@ fn read_event_finds_one_cached_row_by_id() {
     let store = setup();
     let mut ev = event("ev-1", 9, 10);
     ev.attendees = vec!["bob@example.com".into()];
-    store.upsert_event(ACC, "c1", &ev).unwrap();
-    store
-        .upsert_event(ACC, "c1", &event("ev-2", 11, 12))
-        .unwrap();
+    upsert_event(&store, ACC, "c1", &ev);
+    upsert_event(&store, ACC, "c1", &event("ev-2", 11, 12));
     let read = store.read_event(ACC, "c1", "ev-1").unwrap().unwrap();
     assert_eq!(read.attendees, ["bob@example.com"]);
     assert!(store.read_event(ACC, "c2", "ev-1").unwrap().is_none());
@@ -2347,7 +2311,7 @@ fn replace_identical_content_still_updates_the_window() {
         .replace_calendar_events(ACC, CAL, wide(), &events)
         .unwrap();
     assert!(!changed, "identical rows → unchanged");
-    let (ws, we) = store.event_window(ACC, CAL).unwrap().unwrap();
+    let (ws, we) = event_window(&store, ACC, CAL).unwrap();
     assert_eq!(ws, wide().start);
     assert_eq!(we, wide().end);
 }
@@ -2631,7 +2595,7 @@ fn in_range_replace_keeps_rows_outside_the_fetched_range() {
         "afternoon row survives the morning refresh"
     );
     // Window is the union (the fetched range touches/overlaps the wide one).
-    let (ws, we) = store.event_window(ACC, CAL).unwrap().unwrap();
+    let (ws, we) = event_window(&store, ACC, CAL).unwrap();
     assert_eq!(ws, wide().start);
     assert_eq!(we, wide().end);
 }
@@ -2659,7 +2623,7 @@ fn in_range_replace_disjoint_window_records_only_the_fetched_range() {
     store
         .replace_calendar_events_in_range(ACC, CAL, range(14, 18), &[event("a", 14, 15)])
         .unwrap();
-    let (ws, we) = store.event_window(ACC, CAL).unwrap().unwrap();
+    let (ws, we) = event_window(&store, ACC, CAL).unwrap();
     assert_eq!(ws, range(14, 18).start);
     assert_eq!(we, range(14, 18).end);
 }

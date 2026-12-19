@@ -385,11 +385,11 @@ impl SyncScope {
 /// Delta token + covered window + freshness diagnostics for one
 /// (account, scope, container) tuple. All fields are optional: a row
 /// that was only ever full-refreshed has no `sync_token`; only the
-/// `Events` scope fills the window bounds.
+/// `Events` scope fills the window bounds. The table's `ctag` column is
+/// unused: CalDAV keeps its CTag in `sync_token`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncState {
     pub sync_token: Option<String>,
-    pub ctag: Option<String>,
     pub window_start: Option<DateTime<Utc>>,
     pub window_end: Option<DateTime<Utc>>,
     pub last_refreshed_at: Option<DateTime<Utc>>,
@@ -1303,23 +1303,6 @@ impl CacheStore {
         })
     }
 
-    /// The covered event window for `calendar`, if any has been recorded.
-    pub fn event_window(
-        &self,
-        account: &str,
-        calendar: &str,
-    ) -> DbResult<Option<(DateTime<Utc>, DateTime<Utc>)>> {
-        let state = self.get_sync_state(account, SyncScope::Events, calendar)?;
-        Ok(match state {
-            Some(SyncState {
-                window_start: Some(s),
-                window_end: Some(e),
-                ..
-            }) => Some((s, e)),
-            _ => None,
-        })
-    }
-
     // ── Tasks ────────────────────────────────────────────────────────
 
     pub fn read_tasks(&self, account: &str, list: &str) -> DbResult<Vec<Task>> {
@@ -1453,18 +1436,11 @@ impl CacheStore {
         )
     }
 
-    // ── Write-through (single row) ───────────────────────────────────
-    // Used after an aperio-side mutation succeeds against an external
-    // provider, so the snapshot reflects the change immediately instead
-    // of showing stale data until the next background refresh. These
-    // intentionally do NOT touch `cache_sync_state` (token/window/
-    // freshness stay as the last full/delta refresh left them).
-
-    pub fn upsert_event(&self, account: &str, calendar: &str, event: &Event) -> DbResult<()> {
-        let now = now_ts();
-        self.db
-            .with_conn(|c| insert_event(c, account, calendar, event, &now))
-    }
+    // ── Single rows ──────────────────────────────────────────────────
+    // Reading one cached event by its id, and writing a change through
+    // (a saved series, one task) after an aperio-side mutation succeeds
+    // against an external provider, so the snapshot reflects it at once
+    // instead of showing stale data until the next background refresh.
 
     /// The cached row of one event, by its id, if the cache holds it.
     ///
@@ -1531,16 +1507,6 @@ impl CacheStore {
         rows.into_iter()
             .find(|ev| ev.id == resolved_id)
             .or(Some(resolved))
-    }
-
-    pub fn remove_event(&self, account: &str, calendar: &str, id: &str) -> DbResult<()> {
-        self.db.with_conn(|c| {
-            c.execute(
-                "DELETE FROM cache_events WHERE account_id = ?1 AND calendar_id = ?2 AND id = ?3",
-                params![account, calendar, id],
-            )?;
-            Ok(())
-        })
     }
 
     /// Write a saved series (or single) through under the id its provider
@@ -1709,14 +1675,6 @@ impl CacheStore {
         self.invalidate(account, SyncScope::Tasks, list)
     }
 
-    pub fn upsert_task_list(&self, account: &str, list: &TaskList) -> DbResult<()> {
-        self.upsert_listing("cache_task_lists", account, list, list.id.as_str())
-    }
-
-    pub fn remove_task_list(&self, account: &str, id: &str) -> DbResult<()> {
-        self.remove_listing("cache_task_lists", account, id)
-    }
-
     fn upsert_by_list<T: Serialize>(
         &self,
         table: &str,
@@ -1748,35 +1706,6 @@ impl CacheStore {
         })
     }
 
-    fn upsert_listing<T: Serialize>(
-        &self,
-        table: &str,
-        account: &str,
-        item: &T,
-        id: &str,
-    ) -> DbResult<()> {
-        let now = now_ts();
-        let json = to_json(item, table)?;
-        let sql = format!(
-            "INSERT INTO {table} (account_id, id, payload, cached_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(account_id, id) DO UPDATE SET
-               payload = excluded.payload, cached_at = excluded.cached_at"
-        );
-        self.db.with_conn(|c| {
-            c.execute(&sql, params![account, id, json, now])?;
-            Ok(())
-        })
-    }
-
-    fn remove_listing(&self, table: &str, account: &str, id: &str) -> DbResult<()> {
-        let sql = format!("DELETE FROM {table} WHERE account_id = ?1 AND id = ?2");
-        self.db.with_conn(|c| {
-            c.execute(&sql, params![account, id])?;
-            Ok(())
-        })
-    }
-
     // ── Sync state ───────────────────────────────────────────────────
 
     pub fn get_sync_state(
@@ -1787,60 +1716,22 @@ impl CacheStore {
     ) -> DbResult<Option<SyncState>> {
         self.db.with_read_conn(|c| {
             c.query_row(
-                "SELECT sync_token, ctag, window_start, window_end, last_refreshed_at, last_error
+                "SELECT sync_token, window_start, window_end, last_refreshed_at, last_error
                    FROM cache_sync_state
                   WHERE account_id = ?1 AND scope = ?2 AND container_id = ?3",
                 params![account, scope.as_str(), container],
                 |r| {
                     Ok(SyncState {
                         sync_token: r.get(0)?,
-                        ctag: r.get(1)?,
-                        window_start: opt_ts(r.get::<_, Option<String>>(2)?)?,
-                        window_end: opt_ts(r.get::<_, Option<String>>(3)?)?,
-                        last_refreshed_at: opt_ts(r.get::<_, Option<String>>(4)?)?,
-                        last_error: r.get(5)?,
+                        window_start: opt_ts(r.get::<_, Option<String>>(1)?)?,
+                        window_end: opt_ts(r.get::<_, Option<String>>(2)?)?,
+                        last_refreshed_at: opt_ts(r.get::<_, Option<String>>(3)?)?,
+                        last_error: r.get(4)?,
                     })
                 },
             )
             .optional()
             .map_err(DbError::from)
-        })
-    }
-
-    /// Overwrite the full sync-state row for a tuple.
-    pub fn set_sync_state(
-        &self,
-        account: &str,
-        scope: SyncScope,
-        container: &str,
-        state: &SyncState,
-    ) -> DbResult<()> {
-        self.db.with_conn(|c| {
-            c.execute(
-                "INSERT INTO cache_sync_state
-                   (account_id, scope, container_id, sync_token, ctag,
-                    window_start, window_end, last_refreshed_at, last_error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-                 ON CONFLICT(account_id, scope, container_id) DO UPDATE SET
-                   sync_token = excluded.sync_token,
-                   ctag = excluded.ctag,
-                   window_start = excluded.window_start,
-                   window_end = excluded.window_end,
-                   last_refreshed_at = excluded.last_refreshed_at,
-                   last_error = excluded.last_error",
-                params![
-                    account,
-                    scope.as_str(),
-                    container,
-                    state.sync_token,
-                    state.ctag,
-                    state.window_start.as_ref().map(ts),
-                    state.window_end.as_ref().map(ts),
-                    state.last_refreshed_at.as_ref().map(ts),
-                    state.last_error,
-                ],
-            )?;
-            Ok(())
         })
     }
 
@@ -2286,28 +2177,6 @@ impl CacheStore {
         })
     }
 
-    /// Housekeeping: drop cached events for `calendar` that fall entirely
-    /// outside `keep` (end ≤ keep.start or start ≥ keep.end). Used when
-    /// the rolling window slides forward.
-    pub fn prune_events_outside(
-        &self,
-        account: &str,
-        calendar: &str,
-        keep: DateRange,
-    ) -> DbResult<()> {
-        let start = ts(&keep.start);
-        let end = ts(&keep.end);
-        self.db.with_conn(|c| {
-            c.execute(
-                "DELETE FROM cache_events
-                  WHERE account_id = ?1 AND calendar_id = ?2
-                    AND (end_utc <= ?3 OR start_utc >= ?4)",
-                params![account, calendar, start, end],
-            )?;
-            Ok(())
-        })
-    }
-
     // ── Generic helpers (JSON-blob tables) ───────────────────────────
 
     fn read_listing<T: DeserializeOwned>(&self, table: &str, account: &str) -> DbResult<Vec<T>> {
@@ -2575,7 +2444,7 @@ fn insert_event(
 
 /// The "latest time this event matters for a range query" — what goes in
 /// the `end_utc` column the half-open overlap query in [`read_events`]
-/// (and the window prune) test against.
+/// tests against.
 ///
 /// For a one-off event that's simply its end. For a RECURRING master it's
 /// the recurrence's *reach*: the parsed `UNTIL`, or a far-future sentinel

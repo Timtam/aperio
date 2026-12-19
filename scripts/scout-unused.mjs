@@ -14,7 +14,8 @@
 // every run (an empty list when nothing is left), plus `summary.json`. Each
 // candidate carries a `key` that does not move with line numbers; a `--keep`
 // file (a JSON array of keys) holds what a past round looked at and kept on
-// purpose, so the next round sees only what is new.
+// purpose, so the next round sees only what is new. The project's own is
+// `scripts/scout-unused.keep.json`.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -40,9 +41,10 @@ const KEEP = options.keep;
 if (KEEP && !existsSync(KEEP)) fail(`--keep: ${KEEP} does not exist`);
 const kept = new Set(KEEP ? JSON.parse(readFileSync(KEEP, 'utf8')) : []);
 
-// Neither this script nor the keep file is input: their names and patterns
-// would count as uses of everything they mention.
-const notInput = new Set(['scripts/scout-unused.mjs']);
+// Neither this script nor a keep file is input: their names and patterns
+// would count as uses of everything they mention. The checked-in keep file
+// stays out even on a run without `--keep`, which lists everything.
+const notInput = new Set(['scripts/scout-unused.mjs', 'scripts/scout-unused.keep.json']);
 if (KEEP) notInput.add(relative(ROOT, resolve(KEEP)).split(sep).join('/'));
 const files = execFileSync('git', ['-C', ROOT, 'ls-files'], { encoding: 'utf8' })
   .split('\n')
@@ -292,7 +294,7 @@ function testModules(text) {
       const base = key.replace(/_(zero|one|two|few|many|other)$/, '');
       const last = base.split('.').pop();
       const prefix = base.slice(0, base.lastIndexOf('.'));
-      if (strings.has(base) || strings.has(last)) continue;
+      if (strings.has(key) || strings.has(base) || strings.has(last)) continue;
       if (dynamic.some((s) => s.startsWith(`${prefix}.`))) continue;
       add('locale-keys', { file: de, name: key });
     }

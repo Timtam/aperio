@@ -1401,6 +1401,17 @@ Vorschläge sind nicht aufgenommen.
       Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
       Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
       2 der schreibgeschützten Kalender (2026-11-30).
+- [ ] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
+      Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
+      das Handy zeigt das Fenster, das von dort synchronisiert kommt, hat aber
+      keine eigene Auswahl. Die Schreib-Hälfte steht schon bereit
+      (`writeDayWindow` in mobile/src/state/taskBehaviour.ts, das das Paar über
+      `dayWindowToStore` aus @aperio/shared prüft); es fehlen zwei
+      Halbstunden-Auswahlen (Beginn, Ende) in den allgemeinen Einstellungen
+      des Handys neben der Tagesansicht (GeneralSettingsScreen). Danach den
+      Eintrag zu `writeDayWindow` aus `scripts/scout-unused.keep.json`
+      nehmen. Gefunden bei den behaltenen Funden der Aufräumrunde
+      (2026-12-19).
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 
@@ -1461,14 +1472,12 @@ Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
 gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
 (siehe Erledigt).
 
-- [ ] **Behaltene Funde festhalten.** Nach Paket D die Suche laufen lassen
-      und, was sie dann noch meldet und bewusst bleibt, als
-      `scripts/scout-unused.keep.json` einchecken; die nächste Runde sieht
-      dann nur Neues.
 - [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
       Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
       scripts/scout-unused.keep.json`, die neuen Kandidaten mit einem kleinen
-      Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen. Dazu gilt
+      Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen und, was
+      bewusst bleibt, als Schlüssel in die Keep-Datei eintragen; Schlüssel,
+      die nichts mehr treffen, dabei streichen. Dazu gilt
       ab jetzt: Wer einen Weg ersetzt, löscht den alten im selben PR oder
       trägt ihn mit Datum hier ein.
 - [ ] **Kontaktfelder im alten Textformat** (niedrig). `ContactValue` liest
@@ -1476,10 +1485,10 @@ gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
       Migration, die die Spalten umschreibt; sonst gingen E-Mail-Adressen und
       Nummern verloren.
 
-Ohne Rückfrage festgelegt: Die ungenutzten Getter des rrule-Forks bleiben
-(nah am Original, leichter abzugleichen). Die `@available(iOS 16.0, *)`
-der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel zeigt. Die
-LICENSE-Datei im cal-ffi-Modul bleibt.
+Ohne Rückfrage festgelegt: Die ungenutzten Getter und Builder-Setter des
+rrule-Forks bleiben (nah am Original, leichter abzugleichen). Die
+`@available(iOS 16.0, *)` der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel
+zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -6597,6 +6606,27 @@ Entschieden (Toni, 2026-11-01):
   Standard-Seite für das erste Anlegen. C-Header, Plugin-Doku, DESIGN (samt
   dem Plan für Schreib-Vorgänge, der jetzt Revision 6 braucht) und die 14
   `plugin.json` sagen 5.
+- [x] **Behaltene Funde festhalten.**
+  ↳ Erledigt 2026-12-19 (chore/cleanup-scout-keep, auf D gestapelt). Nach
+  Paket D meldete die Suche 85 Kandidaten; ein Prüf-Workflow
+  (wf_c1f39fd5-ad5, vier Prüfer und Gegenprüfer für jeden „tot“) befand 74
+  davon für bewusst zu behalten oder nur scheinbar ungenutzt, etwa
+  Schlüssel, die der Code zusammensetzt, Pakete, die als Werkzeug, Typen oder
+  ESLint-Regeln laufen, die Getter und Builder-Setter des rrule-Forks,
+  Test-Hilfen, die nur das Modul selbst anbieten kann, reservierte ABI-Werte
+  und begründete `#[allow(dead_code)]`. Elf nannte er tot. Zehn davon sind weg:
+  im Cache des Kerns `event_window`, `upsert_event`, `upsert_task_list`,
+  `remove_task_list`, `set_sync_state` und `prune_events_outside`, die drei
+  einzelnen Webex-Scope-Konstanten (`SCOPES` nennt sie) und `sharp` in der
+  Webseite, das Astro selbst als optionale Abhängigkeit mitbringt. Dazu
+  gingen `remove_event`, das die Suche wegen `removeEvent` am Handy nicht
+  meldete, und das Feld `SyncState::ctag`, das ohne `set_sync_state` niemand
+  mehr schrieb. Die Tests füllen den Cache jetzt über eigene Helfer oder die
+  echten Schreibwege. `writeDayWindow` am Handy bleibt: Es ist die
+  Schreib-Hälfte der fehlenden Handy-Auswahl fürs Tagesfenster (B14). Die
+  Suche prüft Übersetzungsschlüssel jetzt auch mit ihrer Pluralendung und
+  liest die eingecheckte Liste nie als Code; so bleiben 71 Einträge in
+  `scripts/scout-unused.keep.json`, und mit ihr meldet die Suche nichts.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

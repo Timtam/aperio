@@ -58,18 +58,13 @@ use vc_core::{VcError, VcResult};
 pub const WEBEX_AUTH_URL: &str = "https://webexapis.com/v1/authorize";
 pub const WEBEX_TOKEN_URL: &str = "https://webexapis.com/v1/access_token";
 
-/// Create, change and delete meetings, plus their invitees.
-pub const SCOPE_SCHEDULES_WRITE: &str = "meeting:schedules_write";
-/// Read meetings and their join details.
-pub const SCOPE_SCHEDULES_READ: &str = "meeting:schedules_read";
-/// Read the user's Webex sites and Personal Meeting Room. Also the cheapest
-/// credential probe: it answers "does this account have a Webex site at all",
-/// which is the thing most likely to be wrong.
-pub const SCOPE_PREFERENCES_READ: &str = "meeting:preferences_read";
-
-/// What Aperio asks for, space-separated as Webex expects. Webex adds
-/// `spark:kms` itself; requesting it explicitly changes nothing, so it is left
-/// out to keep the consent screen honest about what Aperio wants.
+/// What Aperio asks for, space-separated as Webex expects:
+/// `meeting:schedules_write` creates, changes and deletes meetings plus their
+/// invitees; `meeting:schedules_read` reads meetings and their join details;
+/// `meeting:preferences_read` reads the user's Webex sites and Personal
+/// Meeting Room. Webex adds `spark:kms` itself; requesting it explicitly
+/// changes nothing, so it is left out to keep the consent screen honest about
+/// what Aperio wants.
 pub const SCOPES: &str = "meeting:schedules_write meeting:schedules_read meeting:preferences_read";
 
 /// The loopback port Aperio's Webex integration is registered for. Fixed, not
@@ -778,9 +773,9 @@ mod tests {
         assert_eq!(
             scopes,
             vec![
-                SCOPE_SCHEDULES_WRITE,
-                SCOPE_SCHEDULES_READ,
-                SCOPE_PREFERENCES_READ
+                "meeting:schedules_write",
+                "meeting:schedules_read",
+                "meeting:preferences_read"
             ]
         );
         // `spark:all` is an automatic App Hub rejection and grants far more
