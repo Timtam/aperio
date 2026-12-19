@@ -79,8 +79,14 @@ synchronisierst; `K` antwortet weiterhin, wenn du fragst.
 Standardmäßig zeigt das Stundenraster (Tages- und Wochenansicht) den ganzen Tag
 von 0 bis 24 Uhr. Unter **Einstellungen → Kalender → „Sichtbare Stunden"** legst
 du Anfang und Ende fest – z. B. 7:00 bis 23:00 –, in **Halbstunden-Schritten**.
-Das Raster zeigt dann nur dieses Fenster, sodass deine üblichen Stunden mehr
-Platz bekommen.
+Am Handy stehen die beiden Auswahlen unter **Einstellungen → Allgemein →
+„Sichtbare Stunden"**. Das Raster zeigt dann nur dieses Fenster, sodass deine
+üblichen Stunden mehr Platz bekommen.
+
+Wählst du einen Anfang, der auf oder hinter dem Ende liegt, behält Aperio deinen
+Anfang und schiebt das Ende eine halbe Stunde dahinter; ein Ende auf oder vor dem
+Anfang schiebt den Anfang eine halbe Stunde davor. Die neue Uhrzeit sagt Aperio
+dir jeweils an.
 
 Termine oder Aufgaben **außerhalb** des Fensters gehen nicht verloren: Sie
 erscheinen in einem kompakten **Band** über (vor Fensterbeginn) bzw. unter (nach

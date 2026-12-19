@@ -214,6 +214,26 @@ pub struct DayWindowMinutes {
     pub end_min: u32,
 }
 
+/// One edge of the visible day window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum DayWindowEdge {
+    Start,
+    End,
+}
+
+/// The visible day window after one edge was set, see [`day_window_edit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct DayWindowEdited {
+    pub start_min: u32,
+    pub end_min: u32,
+    /// The other edge, when it moved to keep the window: the set edge reached
+    /// or passed it. A surface says where it went.
+    pub moved: Option<DayWindowEdge>,
+}
+
 /// One question to the task-settings rules.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "rule", rename_all = "snake_case")]
@@ -241,6 +261,16 @@ pub enum TaskSettingsQuestion {
         start_min: Option<f64>,
         #[serde(default)]
         end_min: Option<f64>,
+    },
+    /// → [`DayWindowEdited`], see [`day_window_edit`].
+    DayWindowEdit {
+        #[serde(default)]
+        start_min: Option<f64>,
+        #[serde(default)]
+        end_min: Option<f64>,
+        edge: DayWindowEdge,
+        #[serde(default)]
+        value: Option<f64>,
     },
     /// → the override map, see [`with_list_override`].
     WithListOverride {
@@ -525,6 +555,50 @@ pub fn day_window_to_store(start_min: Option<f64>, end_min: Option<f64>) -> DayW
     }
 }
 
+/// The visible day window after `edge` was set to `value`, from the window
+/// `start_min`..`end_min` (read as [`day_window_to_store`] stores it).
+///
+/// The value just chosen stays. A start set onto or past the end moves the end
+/// half an hour after it (at most to 24:00), and an end set onto or before the
+/// start moves the start half an hour before it (at least to 00:00), so the
+/// window never falls back to the whole day under the user's hands. The start
+/// stops at 23:30 and the end at 00:30, the last values a window can have. A
+/// value that is not a number leaves the window as it was.
+pub fn day_window_edit(
+    start_min: Option<f64>,
+    end_min: Option<f64>,
+    edge: DayWindowEdge,
+    value: Option<f64>,
+) -> DayWindowEdited {
+    const HALF_HOUR: u32 = 30;
+    let window = day_window_to_store(start_min, end_min);
+    let (start, end, moved) = match edge {
+        DayWindowEdge::Start => {
+            let start = snap_minute(value, window.start_min).min(MINUTES_PER_DAY - HALF_HOUR);
+            if start >= window.end_min {
+                let end = (start + HALF_HOUR).min(MINUTES_PER_DAY);
+                (start, end, Some(DayWindowEdge::End))
+            } else {
+                (start, window.end_min, None)
+            }
+        }
+        DayWindowEdge::End => {
+            let end = snap_minute(value, window.end_min).max(HALF_HOUR);
+            if end <= window.start_min {
+                let start = end.saturating_sub(HALF_HOUR);
+                (start, end, Some(DayWindowEdge::Start))
+            } else {
+                (window.start_min, end, None)
+            }
+        }
+    };
+    DayWindowEdited {
+        start_min: start,
+        end_min: end,
+        moved,
+    }
+}
+
 /// The override map with `list_id` set to `settings`: an existing list keeps
 /// its place, a new one joins in JavaScript key order, and an empty override
 /// clears the list.
@@ -563,6 +637,12 @@ pub fn task_settings_json(input_json: &str) -> Result<String, serde_json::Error>
         TaskSettingsQuestion::DayWindowToStore { start_min, end_min } => {
             serde_json::to_string(&day_window_to_store(start_min, end_min))
         }
+        TaskSettingsQuestion::DayWindowEdit {
+            start_min,
+            end_min,
+            edge,
+            value,
+        } => serde_json::to_string(&day_window_edit(start_min, end_min, edge, value)),
         TaskSettingsQuestion::WithListOverride {
             list_overrides,
             list_id,
@@ -907,6 +987,42 @@ mod contract {
             let w = day_window_to_store(num(&case["input"]["start"]), num(&case["input"]["end"]));
             assert_eq!(
                 json!({ "start": w.start_min.to_string(), "end": w.end_min.to_string() }),
+                case["expect"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn every_day_window_edit_row_holds() {
+        let doc = doc();
+        let rows = cases(&doc, "dayWindowEdit");
+        has_row(rows, "a-start-past-the-end-moves-the-end");
+        has_row(rows, "an-end-before-the-start-moves-the-start");
+        has_row(rows, "the-last-start-ends-at-midnight");
+        for case in rows {
+            let input = &case["input"];
+            let edge = match input["edge"].as_str() {
+                Some("start") => DayWindowEdge::Start,
+                Some("end") => DayWindowEdge::End,
+                other => panic!("an edge, not {other:?}"),
+            };
+            let got = day_window_edit(
+                num(&input["start"]),
+                num(&input["end"]),
+                edge,
+                num(&input["value"]),
+            );
+            assert_eq!(
+                json!({
+                    "start": got.start_min,
+                    "end": got.end_min,
+                    "moved": got.moved.map(|e| match e {
+                        DayWindowEdge::Start => "start",
+                        DayWindowEdge::End => "end",
+                    }),
+                }),
                 case["expect"],
                 "{}",
                 case["name"]

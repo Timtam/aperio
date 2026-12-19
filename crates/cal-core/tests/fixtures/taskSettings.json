@@ -1,9 +1,10 @@
 {
-  "what": "How each surface reads the sixteen stored task and calendar preferences, resolves a list’s effective coupling, auto-date and carry-over, and normalises what it writes back: the countdown window, the visible day window and the per-list override map. Measured on the real code of both surfaces before the port.",
+  "what": "How each surface reads the sixteen stored task and calendar preferences, resolves a list’s effective coupling, auto-date and carry-over, and normalises what it writes back: the countdown window, the visible day window and the per-list override map; and how setting one edge of the day window moves the other. Measured on the real code of both surfaces before the port.",
   "why": "The desktop TaskCascadeProvider and the mobile taskBehaviour.ts each parse these values with their own copy of every rule, and the synced prefs mean each device reads what the other wrote. One reader in the core answers the same for both, and for a frontend that is not JavaScript.",
   "writtenBy": [
     "src/state/taskSettings.measure.test.tsx — a one-off, run once and deleted. It rendered the desktop provider with its preference reads answered from the case, and ran the mobile module with its preference module answered the same way; where the two surfaces answered differently, the row carries both (`expect` is mobile’s, `desktop` the desktop’s) and `surfacesDiffer`.",
-    "With the port, four rows changed on purpose and three were added (decided 2026-09-13; two of the three after the review, restoring what the TypeScript answered); each says so in its note. No row carries a desktop answer any more: the surfaces read alike."
+    "With the port, four rows changed on purpose and three were added (decided 2026-09-13; two of the three after the review, restoring what the TypeScript answered); each says so in its note. No row carries a desktop answer any more: the surfaces read alike.",
+    "`dayWindowEdit` was added on 2026-12-19, when the phone got its own day-window control. Which edge moves was the desktop settings panel’s rule; both surfaces ask the core now. Its rows were written from that panel’s code, not measured."
   ],
   "readBy": [
     "src/state/taskSettings.contract.test.tsx (both surfaces, now through the door)",
@@ -13,7 +14,7 @@
     "note": "Inside cal-core, beside the day-start tables."
   },
   "notInThisTable": {
-    "the settings screens": "what each control offers and how it announces a change",
+    "the settings screens": "what each control offers and the words it says when an edge moved (which edge moves is `dayWindowEdit`)",
     "when to write": "the desktop’s debounced write that stays silent when the value did not move, the re-read after a sync round, and the mobile writes’ best-effort catch are the platform’s",
     "the sync whitelist": "which keys sync is sync-engine’s (`tasks.*`, `calendar.dayViewMode`, `calendar.dayStartMin`, `calendar.dayEndMin`)",
     "host-core’s reading of tasks.dayStartTrigger": "no longer different: reminders::day_start_time asks cal_core::day_start_trigger, so it reads only the offered values too (decided 2026-09-13); pinned by host-core’s own test",
@@ -1898,6 +1899,218 @@
       "expect": {
         "start": "0",
         "end": "1440"
+      }
+    }
+  ],
+  "dayWindowEdit": [
+    {
+      "name": "a-later-start-keeps-the-end",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": 480
+      },
+      "expect": {
+        "start": 480,
+        "end": 1080,
+        "moved": null
+      }
+    },
+    {
+      "name": "a-start-past-the-end-moves-the-end",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": 1200
+      },
+      "expect": {
+        "start": 1200,
+        "end": 1230,
+        "moved": "end"
+      }
+    },
+    {
+      "name": "a-start-on-the-end-moves-the-end",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": 1080
+      },
+      "expect": {
+        "start": 1080,
+        "end": 1110,
+        "moved": "end"
+      }
+    },
+    {
+      "name": "the-last-start-ends-at-midnight",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": 1410
+      },
+      "expect": {
+        "start": 1410,
+        "end": 1440,
+        "moved": "end"
+      }
+    },
+    {
+      "name": "a-start-at-midnight-is-the-last-start",
+      "note": "24:00 is no start; 23:30 is the last one a window can have.",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": 1440
+      },
+      "expect": {
+        "start": 1410,
+        "end": 1440,
+        "moved": "end"
+      }
+    },
+    {
+      "name": "an-earlier-end-keeps-the-start",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": 1020
+      },
+      "expect": {
+        "start": 420,
+        "end": 1020,
+        "moved": null
+      }
+    },
+    {
+      "name": "an-end-before-the-start-moves-the-start",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": 360
+      },
+      "expect": {
+        "start": 330,
+        "end": 360,
+        "moved": "start"
+      }
+    },
+    {
+      "name": "an-end-on-the-start-moves-the-start",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": 420
+      },
+      "expect": {
+        "start": 390,
+        "end": 420,
+        "moved": "start"
+      }
+    },
+    {
+      "name": "the-first-end-starts-at-midnight",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": 30
+      },
+      "expect": {
+        "start": 0,
+        "end": 30,
+        "moved": "start"
+      }
+    },
+    {
+      "name": "an-end-at-midnight-is-the-first-end",
+      "note": "00:00 is no end; 00:30 is the first one a window can have.",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": 0
+      },
+      "expect": {
+        "start": 0,
+        "end": 30,
+        "moved": "start"
+      }
+    },
+    {
+      "name": "a-whole-day-takes-any-start",
+      "note": "",
+      "input": {
+        "start": 0,
+        "end": 1440,
+        "edge": "start",
+        "value": 600
+      },
+      "expect": {
+        "start": 600,
+        "end": 1440,
+        "moved": null
+      }
+    },
+    {
+      "name": "a-value-between-half-hours-snaps",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": 445
+      },
+      "expect": {
+        "start": 450,
+        "end": 1080,
+        "moved": null
+      }
+    },
+    {
+      "name": "a-value-that-is-not-a-number-keeps-the-window",
+      "note": "A surface sends a number that is not finite as null.",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": "NaN"
+      },
+      "expect": {
+        "start": 420,
+        "end": 1080,
+        "moved": null
+      }
+    },
+    {
+      "name": "an-out-of-order-window-is-read-as-the-whole-day",
+      "note": "The window is read the way it is stored, so a start after the end is the whole day.",
+      "input": {
+        "start": 1080,
+        "end": 420,
+        "edge": "start",
+        "value": 600
+      },
+      "expect": {
+        "start": 600,
+        "end": 1440,
+        "moved": null
       }
     }
   ],

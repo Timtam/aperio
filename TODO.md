@@ -1401,17 +1401,6 @@ Vorschläge sind nicht aufgenommen.
       Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
       Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
       2 der schreibgeschützten Kalender (2026-11-30).
-- [ ] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
-      Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
-      das Handy zeigt das Fenster, das von dort synchronisiert kommt, hat aber
-      keine eigene Auswahl. Die Schreib-Hälfte steht schon bereit
-      (`writeDayWindow` in mobile/src/state/taskBehaviour.ts, das das Paar über
-      `dayWindowToStore` aus @aperio/shared prüft); es fehlen zwei
-      Halbstunden-Auswahlen (Beginn, Ende) in den allgemeinen Einstellungen
-      des Handys neben der Tagesansicht (GeneralSettingsScreen). Danach den
-      Eintrag zu `writeDayWindow` aus `scripts/scout-unused.keep.json`
-      nehmen. Gefunden bei den behaltenen Funden der Aufräumrunde
-      (2026-12-19).
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 
@@ -5310,6 +5299,21 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   sagt sie nach 0,5 s „Lädt …“.
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
+
+- [x] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
+      Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
+      das Handy zeigte nur das Fenster, das von dort synchronisiert kam. Aus
+      den behaltenen Funden der Aufräumrunde (2026-12-19).
+      ↳ Gebaut 2026-12-19: zwei Halbstunden-Auswahlen (Anfang, Ende) unter
+      Einstellungen → Allgemein am Handy, nach der Tagesansicht. Welcher
+      Rand nachgibt, wenn ein gewählter Rand den anderen überholt, sagt der
+      Kern (`day_window_edit` in cal-core task_settings.rs, Zeilen in
+      `taskSettings.json`): der gewählte bleibt, der andere rückt eine halbe
+      Stunde dahinter bzw. davor, die Oberfläche sagt die neue Uhrzeit an.
+      Der Desktop fragt dieselbe Regel (vorher rechnete CalendarsPanel sie
+      selbst); beide bieten die Zeiten aus `DAY_WINDOW_STARTS`/`_ENDS`.
+      `writeDayWindow` hat damit seinen Aufrufer, der Eintrag in
+      `scripts/scout-unused.keep.json` ist weg.
 
 - [x] **„Zur aktuellen Aufgabe“ wählt in Woche und Monat nur den Tag.**
       In der Tagesansicht stand die Auswahl nach dem Sprung auf der echten

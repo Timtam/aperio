@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { dayWindowEdit, type DayWindowEdge } from '@aperio/shared';
 
 vi.mock('../api/client', () => ({
   getUserPref: vi.fn(() => Promise.resolve(null)),
@@ -24,6 +25,7 @@ import {
   answerOverrideUpdate,
   answerRead,
   type EffectiveInput,
+  num,
   type Num,
   type OverrideUpdateInput,
   type ReadInput,
@@ -59,7 +61,10 @@ interface Row<I> {
  */
 const contract = JSON.parse(
   readFileSync(resolve(process.cwd(), 'crates/cal-core/tests/fixtures/taskSettings.json'), 'utf8'),
-) as Record<'read' | 'effective' | 'countdownWrite' | 'dayWindowWrite' | 'overrideUpdate', Row<unknown>[]>;
+) as Record<
+  'read' | 'effective' | 'countdownWrite' | 'dayWindowWrite' | 'dayWindowEdit' | 'overrideUpdate',
+  Row<unknown>[]
+>;
 
 /** A fixture section as rows of one input shape. */
 const rows = <I,>(section: unknown): Row<I>[] => section as Row<I>[];
@@ -88,6 +93,12 @@ describe('taskSettings contract', () => {
       contract.dayWindowWrite,
       'an-edge-between-half-hours-snaps',
       'a-minute-just-below-a-midpoint-snaps-down',
+    );
+    named(
+      contract.dayWindowEdit,
+      'a-start-past-the-end-moves-the-end',
+      'an-end-before-the-start-moves-the-start',
+      'the-last-start-ends-at-midnight',
     );
     named(
       contract.overrideUpdate,
@@ -121,4 +132,20 @@ describe('taskSettings contract', () => {
     answerDayWindowWrite(i.start, i.end),
   );
   replay('override update', rows<OverrideUpdateInput>(contract.overrideUpdate), answerOverrideUpdate);
+
+  // Which edge moves when one is set: both settings screens ask this one door
+  // (the desktop's CalendarsPanel, the phone's GeneralSettingsScreen), so the
+  // door answers the rows here; the screens' tests pin that they ask it.
+  for (const row of rows<{ start: Num; end: Num; edge: DayWindowEdge; value: Num }>(
+    contract.dayWindowEdit,
+  )) {
+    it(`day window edit: ${row.name}`, () => {
+      const { start, end, edge, value } = row.input;
+      const got = dayWindowEdit(num(start), num(end), edge, num(value));
+      expect(
+        { start: got.startMin, end: got.endMin, moved: got.moved },
+        row.note,
+      ).toEqual(row.expect);
+    });
+  }
 });

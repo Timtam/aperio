@@ -16,6 +16,8 @@
 
 import type {
   CarryOverDefault,
+  DayWindowEdge,
+  DayWindowEdited,
   DayWindowMinutes,
   TaskListEffective,
   TaskListOverride,
@@ -264,6 +266,25 @@ export function dayWindowToStore(
     end_min: finite(endMin),
   });
   return { startMin: w.start_min, endMin: w.end_min };
+}
+
+/** The visible day window after one edge was set: the value chosen stays, and
+ *  an edge set onto or past the other moves that one half an hour beyond it
+ *  (`moved` names it, for the surface to say where it went). */
+export function dayWindowEdit(
+  startMin: number,
+  endMin: number,
+  edge: DayWindowEdge,
+  value: number,
+): { startMin: number; endMin: number; moved: DayWindowEdge | null } {
+  const w = ask<DayWindowEdited>({
+    rule: 'day_window_edit',
+    start_min: finite(startMin),
+    end_min: finite(endMin),
+    edge,
+    value: finite(value),
+  });
+  return { startMin: w.start_min, endMin: w.end_min, moved: w.moved };
 }
 
 /** The override map with `listId` set to `override`: absent fields stripped,

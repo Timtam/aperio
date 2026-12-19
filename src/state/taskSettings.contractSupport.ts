@@ -77,7 +77,7 @@ export interface BySurface<T> {
 
 /** A number the fixture could not spell in JSON. */
 export type Num = number | 'NaN' | 'Infinity' | '-Infinity';
-const num = (v: Num): number => (typeof v === 'number' ? v : Number(v));
+export const num = (v: Num): number => (typeof v === 'number' ? v : Number(v));
 
 /** Only own properties survive, as they would in storage. */
 function plain<T>(value: T): T {
