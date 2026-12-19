@@ -1347,11 +1347,12 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
       Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
       das Handy zeigt das Fenster, das von dort synchronisiert kommt, hat aber
-      keinen eigenen Schalter. Die Schreib-Hälfte steht schon bereit
-      (`writeDayWindow` in mobile/src/state/taskBehaviour.ts, samt
-      `validateDayWindow`); es fehlt die Auswahl in den Kalender-Einstellungen
-      des Handys, zwei Halbstunden-Auswahlen wie am Desktop. Gefunden bei der
-      Keep-Liste der Aufräumrunde (2026-12-19).
+      keine eigene Auswahl. Die Schreib-Hälfte steht schon bereit
+      (`writeDayWindow` in mobile/src/state/taskBehaviour.ts, das das Paar über
+      `dayWindowToStore` aus @aperio/shared prüft); es fehlen zwei
+      Halbstunden-Auswahlen (Beginn, Ende) in den allgemeinen Einstellungen
+      des Handys neben der Tagesansicht (GeneralSettingsScreen). Gefunden bei
+      den behaltenen Funden der Aufräumrunde (2026-12-19).
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 
@@ -1423,10 +1424,10 @@ gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
       Migration, die die Spalten umschreibt; sonst gingen E-Mail-Adressen und
       Nummern verloren.
 
-Ohne Rückfrage festgelegt: Die ungenutzten Getter des rrule-Forks bleiben
-(nah am Original, leichter abzugleichen). Die `@available(iOS 16.0, *)`
-der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel zeigt. Die
-LICENSE-Datei im cal-ffi-Modul bleibt.
+Ohne Rückfrage festgelegt: Die ungenutzten Getter und Builder-Setter des
+rrule-Forks bleiben (nah am Original, leichter abzugleichen). Die
+`@available(iOS 16.0, *)` der Kurzbefehle bleiben, bis ein iOS-Build ihr Ziel
+zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -6476,19 +6477,23 @@ Entschieden (Toni, 2026-11-01):
 - [x] **Behaltene Funde festhalten.**
   ↳ Erledigt 2026-12-19 (chore/cleanup-scout-keep, auf D gestapelt). Nach
   Paket D meldete die Suche 85 Kandidaten; ein Prüf-Workflow
-  (wf_c1f39fd5-ad5, vier Prüfer und Gegenprüfer für jeden „tot“) nannte 74
-  davon bewusst behalten oder nur scheinbar ungenutzt: Schlüssel, die der
-  Code zusammensetzt, Pakete, die als Werkzeug, Typen oder ESLint-Regeln
-  laufen, die Getter des rrule-Forks, Test-Rücksetzer, die nur das Modul
-  selbst anbieten kann. Sie stehen in `scripts/scout-unused.keep.json`. Weg
-  sind die elf, die wirklich niemand brauchte: im Cache des Kerns
-  `event_window`, `upsert_event`, `remove_event`, `upsert_task_list`,
-  `remove_task_list`, `set_sync_state` und `prune_events_outside` (die Tests
-  füllen den Cache jetzt über eigene Helfer oder die echten Schreibwege),
-  die drei einzelnen Webex-Scope-Konstanten (`SCOPES` nennt sie) und `sharp`
-  in der Webseite, das Astro selbst als optionale Abhängigkeit mitbringt.
-  `writeDayWindow` am Handy bleibt: Es ist die Schreib-Hälfte des fehlenden
-  Handy-Schalters fürs Tagesfenster (B14).
+  (wf_c1f39fd5-ad5, vier Prüfer und Gegenprüfer für jeden „tot“) stufte 74
+  davon als bewusst behalten oder nur scheinbar ungenutzt ein: Schlüssel, die
+  der Code zusammensetzt, Pakete, die als Werkzeug, Typen oder ESLint-Regeln
+  laufen, die Getter und Builder-Setter des rrule-Forks, Test-Rücksetzer, die
+  nur das Modul selbst anbieten kann. Elf nannte er tot. Zehn davon sind weg:
+  im Cache des Kerns `event_window`, `upsert_event`, `upsert_task_list`,
+  `remove_task_list`, `set_sync_state` und `prune_events_outside`, die drei
+  einzelnen Webex-Scope-Konstanten (`SCOPES` nennt sie) und `sharp` in der
+  Webseite, das Astro selbst als optionale Abhängigkeit mitbringt. Dazu ging
+  `remove_event`, das die Suche wegen `removeEvent` am Handy nicht meldete,
+  und das Feld `SyncState::ctag`, das nach `set_sync_state` niemand mehr
+  schrieb. Die Tests füllen den Cache jetzt über eigene Helfer oder die
+  echten Schreibwege. `writeDayWindow` am Handy bleibt: Es ist die
+  Schreib-Hälfte der fehlenden Handy-Auswahl fürs Tagesfenster (B14). Die
+  Suche prüft Übersetzungsschlüssel jetzt auch mit ihrer Pluralendung und
+  liest die eingecheckte Liste nie als Code; so bleiben 71 Einträge in
+  `scripts/scout-unused.keep.json`, und mit ihr meldet die Suche nichts.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

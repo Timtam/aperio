@@ -385,11 +385,11 @@ impl SyncScope {
 /// Delta token + covered window + freshness diagnostics for one
 /// (account, scope, container) tuple. All fields are optional: a row
 /// that was only ever full-refreshed has no `sync_token`; only the
-/// `Events` scope fills the window bounds.
+/// `Events` scope fills the window bounds. The table's `ctag` column is
+/// unused: CalDAV keeps its CTag in `sync_token`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncState {
     pub sync_token: Option<String>,
-    pub ctag: Option<String>,
     pub window_start: Option<DateTime<Utc>>,
     pub window_end: Option<DateTime<Utc>>,
     pub last_refreshed_at: Option<DateTime<Utc>>,
@@ -1716,18 +1716,17 @@ impl CacheStore {
     ) -> DbResult<Option<SyncState>> {
         self.db.with_read_conn(|c| {
             c.query_row(
-                "SELECT sync_token, ctag, window_start, window_end, last_refreshed_at, last_error
+                "SELECT sync_token, window_start, window_end, last_refreshed_at, last_error
                    FROM cache_sync_state
                   WHERE account_id = ?1 AND scope = ?2 AND container_id = ?3",
                 params![account, scope.as_str(), container],
                 |r| {
                     Ok(SyncState {
                         sync_token: r.get(0)?,
-                        ctag: r.get(1)?,
-                        window_start: opt_ts(r.get::<_, Option<String>>(2)?)?,
-                        window_end: opt_ts(r.get::<_, Option<String>>(3)?)?,
-                        last_refreshed_at: opt_ts(r.get::<_, Option<String>>(4)?)?,
-                        last_error: r.get(5)?,
+                        window_start: opt_ts(r.get::<_, Option<String>>(1)?)?,
+                        window_end: opt_ts(r.get::<_, Option<String>>(2)?)?,
+                        last_refreshed_at: opt_ts(r.get::<_, Option<String>>(3)?)?,
+                        last_error: r.get(4)?,
                     })
                 },
             )
@@ -2445,7 +2444,7 @@ fn insert_event(
 
 /// The "latest time this event matters for a range query" — what goes in
 /// the `end_utc` column the half-open overlap query in [`read_events`]
-/// (and the window prune) test against.
+/// tests against.
 ///
 /// For a one-off event that's simply its end. For a RECURRING master it's
 /// the recurrence's *reach*: the parsed `UNTIL`, or a far-future sentinel
