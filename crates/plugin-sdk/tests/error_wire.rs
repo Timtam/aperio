@@ -140,7 +140,7 @@ mod refusing {
 }
 
 /// What the sign-in, discover, probe and import hooks answer with next.
-static AUTH_NEXT: Mutex<Option<String>> = Mutex::new(None);
+static AUTH_NEXT: Mutex<Option<cal_core::Error>> = Mutex::new(None);
 static DISCOVER_NEXT: Mutex<Option<String>> = Mutex::new(None);
 static PROBE_NEXT: Mutex<Option<String>> = Mutex::new(None);
 static IMPORT_NEXT: Mutex<Option<String>> = Mutex::new(None);
@@ -493,19 +493,34 @@ async fn a_sync_error_crosses_as_the_host_has_always_read_it() {
 }
 
 /// The sign-in, discover, probe and import hooks: what the host says for a
-/// plugin's failure, a busy token endpoint first.
+/// plugin's failure, a busy token endpoint first. A busy provider is told by
+/// its facts (stage 2-2c): the same words as a bare text are a refused
+/// sign-in under the status the plugin gave.
 #[tokio::test]
 async fn a_hook_failure_reads_as_the_host_has_always_said_it() {
     let manager = manager();
     let id = "test.error-wire";
 
-    *AUTH_NEXT.lock().unwrap() = Some("provider-busy: rate-limit".into());
+    *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::provider_busy(
+        cal_core::BusyDetail::RateLimit,
+        cal_core::BusyReach::Account,
+    ));
     match manager.interactive_auth(id, "{}").await {
         Err(InteractiveAuthError::Plugin(text)) => assert_eq!(text, "provider-busy: rate-limit"),
         other => panic!("busy sign-in: {other:?}"),
     }
-    *AUTH_NEXT.lock().unwrap() =
-        Some("Google exchange: authentication failed: invalid_grant".into());
+    *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::Authentication(
+        "provider-busy: rate-limit".into(),
+    ));
+    match manager.interactive_auth(id, "{}").await {
+        Err(InteractiveAuthError::Plugin(text)) => {
+            assert_eq!(text, "plugin status 3: provider-busy: rate-limit")
+        }
+        other => panic!("busy words as text: {other:?}"),
+    }
+    *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::Authentication(
+        "Google exchange: authentication failed: invalid_grant".into(),
+    ));
     match manager.interactive_auth(id, "{}").await {
         Err(InteractiveAuthError::Plugin(text)) => assert_eq!(
             text,

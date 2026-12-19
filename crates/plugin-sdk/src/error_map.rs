@@ -31,16 +31,13 @@ pub fn cal_error_to_response(err: CalError) -> PluginCallResult {
 }
 
 /// A plugin's interactive-auth error, from the core error its adapter maps
-/// to. A message that starts with a refusal or a leftover token stays as it
-/// is, token first, so the host and the shells still read it: a busy token
-/// endpoint says the provider is busy, not "sign in again" (decision 270).
-/// Anything else reads `prefix: error`. Either way a refused sign-in.
-pub fn auth_error(prefix: &str, err: &CalError) -> CalError {
-    let message = err.message();
-    if cal_core::WriteRefusal::parse(message).is_some()
-        || cal_core::WriteLeftover::parse(message).is_some()
-    {
-        CalError::Authentication(message.to_string())
+/// to. One that says more than its kind stays as it is, so the host and the
+/// shells read its facts: a busy token endpoint says the provider is busy,
+/// not "sign in again" (decision 270). Anything else is a refused sign-in
+/// that reads `prefix: error`.
+pub fn auth_error(prefix: &str, err: CalError) -> CalError {
+    if err.has_facts() {
+        err
     } else {
         CalError::Authentication(format!("{prefix}: {err}"))
     }
@@ -224,18 +221,27 @@ mod tests {
         }
     }
 
-    /// An interactive-auth error keeps a token first; anything else is
-    /// named by its phase. Either way a refused sign-in.
+    /// An interactive-auth error that says more than its kind stays as it
+    /// is; anything else is a refused sign-in named by its phase, a token in
+    /// its text too.
     #[test]
-    fn auth_error_keeps_a_token_first() {
+    fn auth_error_keeps_what_an_error_says() {
         let busy = CalError::provider_busy(
             cal_core::BusyDetail::RateLimit,
             cal_core::BusyReach::Account,
         );
-        let said = auth_error("Google exchange", &busy);
-        assert!(matches!(&said, CalError::Authentication(m) if m == "provider-busy: rate-limit"));
+        let said = auth_error("Google exchange", busy);
+        assert!(said.is_provider_busy(), "{said:?}");
+        assert_eq!(said.message(), "provider-busy: rate-limit");
+        let text = CalError::Forbidden("provider-busy: rate-limit".into());
+        let said = auth_error("Google exchange", text);
+        assert!(matches!(
+            &said,
+            CalError::Authentication(m)
+                if m == "Google exchange: access denied: provider-busy: rate-limit"
+        ));
         let refused = CalError::Authentication("invalid_grant".into());
-        let said = auth_error("Google exchange", &refused);
+        let said = auth_error("Google exchange", refused);
         assert!(matches!(
             &said,
             CalError::Authentication(m)

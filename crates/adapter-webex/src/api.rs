@@ -17,8 +17,8 @@
 //!
 //! **Rate limits.** Regular users may create 100 meetings per 24 hours and the
 //! whole API is throttled around 300 requests per minute. A 429 carries
-//! `Retry-After` in seconds; the call says the provider is busy and names that
-//! wait behind the word (`wait=`, DESIGN-write-operations.md §9.4.5a), rather
+//! `Retry-After` in seconds; the call says the provider is busy and carries
+//! that wait with the refusal (DESIGN-write-operations.md §9.4.5a), rather
 //! than sleeping through it, because a plugin call has no cancellation and a
 //! silent multi-minute sleep inside one is indistinguishable from a hang.
 
@@ -441,8 +441,8 @@ fn next_link(header: &str) -> Option<String> {
 fn rate_limited(body: &str, retry_after: Option<&str>) -> VcError {
     // Deliberately NOT slept through. A vtable call has no cancellation, so a
     // silent multi-minute sleep inside one is indistinguishable from a hang.
-    // The wait Webex asks for travels behind the busy word, for the account's
-    // gate to honour from stage 1b-1b on (DESIGN-write-operations.md
+    // The wait Webex asks for travels with the busy refusal, for the
+    // account's gate to honour from stage 1b-1b on (DESIGN-write-operations.md
     // §9.4.5a); the surfaces still say the
     // provider is busy and to try again later, never for how long (decision
     // 278), where this read out an English sentence with the seconds in it
@@ -455,15 +455,17 @@ fn rate_limited(body: &str, retry_after: Option<&str>) -> VcError {
     busy(retry_after)
 }
 
-/// The refusal a busy provider is said as (decision 270), with the token the
-/// surfaces translate: nothing was done, and trying later may work. The wait
-/// a `Retry-After` names (seconds or an HTTP date) goes behind the word.
-pub(crate) fn busy(retry_after: Option<&str>) -> VcError {
+/// A busy provider (decision 270): nothing was done, and trying later may
+/// work. With the wait a `Retry-After` names (seconds or an HTTP date), for
+/// the account's gate (§9.4.5a). Webex throttles per account and serves
+/// meetings alone, so its refusal reaches the account (G7).
+pub fn busy(retry_after: Option<&str>) -> VcError {
     let wait = retry_after.and_then(|value| cal_core::retry_after(value, Utc::now()));
-    VcError::Forbidden(
-        cal_core::WriteRefusal::ProviderBusy
-            .message(&cal_core::BusyDetail::TooManyRequests.detail(wait)),
-    )
+    VcError::from_core(cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
+        wait,
+    ))
 }
 
 /// Human-readable summary of a Webex error body, keeping the tracking id.
@@ -647,7 +649,13 @@ mod tests {
             (None, "provider-busy: http-429"),
         ] {
             match rate_limited(r#"{"message":"slow down"}"#, retry_after) {
-                VcError::Forbidden(message) => assert_eq!(message, said),
+                VcError::Provider(core) => {
+                    assert_eq!((core.code(), core.message()), ("forbidden", said));
+                    assert_eq!(
+                        core.busy().map(|busy| busy.reach),
+                        Some(cal_core::BusyReach::Account)
+                    );
+                }
                 other => panic!("{other:?}"),
             }
         }
@@ -856,7 +864,7 @@ mod tests {
         // A busy provider (decision 270), the wait behind its word for the
         // account's gate (§9.4.5a); no surface says it (278).
         assert!(
-            matches!(&err, VcError::Forbidden(m) if m == "provider-busy: http-429 wait=30"),
+            matches!(&err, VcError::Provider(core) if core.message() == "provider-busy: http-429 wait=30"),
             "got {err}"
         );
         m.assert_async().await;

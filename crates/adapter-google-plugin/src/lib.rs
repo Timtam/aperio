@@ -1049,9 +1049,9 @@ impl InteractiveAuthArgs {
 
 /// A failed auth phase as the core error the sign-in answers with
 /// (`plugin_sdk::AuthFailure`): a refused sign-in, and a busy token endpoint
-/// keeps its token first (decision 270).
+/// the busy provider it is (decision 270).
 fn auth_failure(phase: &str, err: adapter_google::GoogleError) -> plugin_sdk::cal_core::Error {
-    plugin_sdk::auth_error(phase, &adapter_google::core_error(err))
+    plugin_sdk::auth_error(phase, adapter_google::core_error(err))
 }
 
 async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sdk::AuthFailure> {
@@ -1129,11 +1129,11 @@ plugin_sdk::declare_interactive_auth! {
 #[cfg(test)]
 mod tests {
 
-    /// A busy token endpoint keeps its token first in the auth failure the
-    /// host carries, so the surfaces say the provider is busy, not "sign in
-    /// again" (decision 270), and the wait it named goes along
-    /// (DESIGN-write-operations.md §9.4.5a); any other failure is named by
-    /// its phase.
+    /// A busy token endpoint is the busy provider it is in the auth failure
+    /// the host carries, so the surfaces say the provider is busy, not "sign
+    /// in again" (decision 270), and the wait it named goes along
+    /// (DESIGN-write-operations.md §9.4.5a); any other failure is a refused
+    /// sign-in named by its phase.
     #[test]
     fn a_busy_sign_in_keeps_its_token_first() {
         for (retry_after, said) in [
@@ -1148,10 +1148,7 @@ mod tests {
                 retry_after,
             };
             let err = super::auth_failure("Google exchange", busy);
-            assert!(
-                matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
-                "{err:?}"
-            );
+            assert!(err.is_provider_busy(), "{err:?}");
             assert_eq!(err.message(), said);
         }
         let other = adapter_google::GoogleError::Http {

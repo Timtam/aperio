@@ -326,16 +326,13 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sd
     }
 }
 
-/// A sign-in phase's failure, with the token first where the error carries
-/// one (a busy token endpoint, decision 270), as the Google and Graph plugins
-/// say it (`plugin_sdk::auth_error`); anything else is named by its phase.
+/// A sign-in phase's failure: a busy token endpoint the busy provider it is
+/// (decision 270), as the Google and Graph plugins say it
+/// (`plugin_sdk::auth_error`); anything else a refused sign-in named by its
+/// phase, in the meeting error's own words.
 fn auth_failure(phase: &str, err: plugin_sdk::vc_core::VcError) -> plugin_sdk::cal_core::Error {
     match err {
-        plugin_sdk::vc_core::VcError::Forbidden(message)
-            if plugin_sdk::cal_core::WriteRefusal::parse(&message).is_some() =>
-        {
-            plugin_sdk::cal_core::Error::Authentication(message)
-        }
+        plugin_sdk::vc_core::VcError::Provider(core) => core,
         other => plugin_sdk::cal_core::Error::Authentication(format!("{phase}: {other}")),
     }
 }
@@ -363,38 +360,39 @@ plugin_sdk::declare_lifecycle! {
 
 #[cfg(test)]
 mod tests {
-    /// A busy token endpoint keeps its token first in the auth failure the
-    /// host carries, so the surfaces say the provider is busy, not "sign in
-    /// again" (decision 270), and the wait it named goes along
-    /// (DESIGN-write-operations.md §9.4.5a); any other failure is named by
-    /// its phase.
+    /// A busy token endpoint is the busy provider it is in the auth failure
+    /// the host carries, so the surfaces say the provider is busy, not "sign
+    /// in again" (decision 270), and the wait it named goes along
+    /// (DESIGN-write-operations.md §9.4.5a); any other failure is a refused
+    /// sign-in named by its phase, in the meeting error's own words.
     #[test]
-    fn a_busy_sign_in_keeps_its_token_first() {
-        for (wait, said) in [
+    fn a_busy_sign_in_is_the_busy_provider_it_is() {
+        for (retry_after, said) in [
             (None, "provider-busy: http-429"),
+            (Some("30"), "provider-busy: http-429 wait=30"),
+        ] {
+            let busy = adapter_webex::api::busy(retry_after);
+            let err = super::auth_failure("Webex OAuth", busy);
+            assert!(err.is_provider_busy(), "{err:?}");
+            assert_eq!(err.message(), said);
+        }
+        for (other, said) in [
             (
-                Some(std::time::Duration::from_secs(30)),
-                "provider-busy: http-429 wait=30",
+                plugin_sdk::vc_core::VcError::Network("reset".into()),
+                "Webex OAuth: network: reset",
+            ),
+            (
+                plugin_sdk::vc_core::VcError::Authentication("invalid_grant".into()),
+                "Webex OAuth: authentication: invalid_grant",
             ),
         ] {
-            let busy = plugin_sdk::vc_core::VcError::Forbidden(
-                plugin_sdk::cal_core::WriteRefusal::ProviderBusy
-                    .message(&plugin_sdk::cal_core::BusyDetail::TooManyRequests.detail(wait)),
-            );
-            let err = super::auth_failure("Webex OAuth", busy);
+            let err = super::auth_failure("Webex OAuth", other);
             assert!(
                 matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
                 "{err:?}"
             );
             assert_eq!(err.message(), said);
         }
-        let other = plugin_sdk::vc_core::VcError::Network("reset".into());
-        let err = super::auth_failure("Webex OAuth", other);
-        assert!(
-            matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
-            "{err:?}"
-        );
-        assert!(err.message().starts_with("Webex OAuth: "));
     }
 
     /// The manifest ships beside this crate and is the ONLY thing that tells

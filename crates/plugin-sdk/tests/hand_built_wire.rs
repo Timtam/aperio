@@ -341,11 +341,23 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     set(
         &AUTH_NEXT,
         10,
-        br#"{"class":"forbidden","detail":"provider-busy: rate-limit"}"#,
+        br#"{"class":"forbidden","busy":{"detail":"rate-limit"}}"#,
     );
     match manager.interactive_auth(id, "{}").await {
         Err(InteractiveAuthError::Plugin(text)) => assert_eq!(text, "provider-busy: rate-limit"),
         other => panic!("busy sign-in: {other:?}"),
+    }
+    // The same words as a bare detail are no fact: they keep the status.
+    set(
+        &AUTH_NEXT,
+        10,
+        br#"{"class":"forbidden","detail":"provider-busy: rate-limit"}"#,
+    );
+    match manager.interactive_auth(id, "{}").await {
+        Err(InteractiveAuthError::Plugin(text)) => {
+            assert_eq!(text, "plugin status 9: provider-busy: rate-limit")
+        }
+        other => panic!("busy words as text: {other:?}"),
     }
     set(
         &AUTH_NEXT,
