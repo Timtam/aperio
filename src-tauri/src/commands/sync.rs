@@ -1066,10 +1066,8 @@ pub async fn accept_remote_dataset_values(
 /// target that holds a dataset it OVERWRITES it: the old dataset's log files
 /// are deleted and its snapshot replaced (`OnboardingService::adopt_local`).
 ///
-/// It mints a fresh v2 key pair when a passphrase is given, and forces the
-/// local task backfill afterwards — a device that turns sync on after creating
-/// lists would otherwise never send them, and the one-shot gate on the boot
-/// backfill has long since fired.
+/// It mints a fresh v2 key pair when a passphrase is given. Lists and tasks
+/// made before sync was on need no replay: the snapshot carries every one.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn adopt_local_dataset_values(
@@ -1078,7 +1076,6 @@ pub async fn adopt_local_dataset_values(
     scheduler: State<'_, Arc<SyncScheduler>>,
     onboarding: State<'_, Arc<OnboardingService>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
-    event_log: State<'_, Arc<crate::event_log::EventLogWriter>>,
     kind: String,
     values: serde_json::Map<String, serde_json::Value>,
     device_name: Option<String>,
@@ -1138,7 +1135,6 @@ pub async fn adopt_local_dataset_values(
     } else {
         let _ = prefs.delete(PREF_E2E_ENABLED);
     }
-    crate::commands::force_backfill_local_task_events(db.inner(), event_log.inner());
     scheduler.kick();
     Ok(report)
 }

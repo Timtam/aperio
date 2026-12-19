@@ -86,8 +86,7 @@ selben Netz auf denselben Datensatz zugreifen.
   dieselbe Seite, oder entscheide den ganzen Termin auf einmal mit **Alle
   meine Versionen behalten** oder **Alle anderen Versionen nehmen**. Zwei
   Schreibweisen derselben Zone (etwa UTC und keine Zone) gelten nicht als
-  Konflikt. Ein Konflikt, den eine ältere Aperio-Version aufgezeichnet hat,
-  heißt noch **Zeitzone der Serie**.
+  Konflikt.
 - **Einstellungen** wandern ebenfalls mit, und zwar im laufenden Betrieb:
   Änderst du eine Aufgaben-Einstellung am Handy, übernimmt das offene
   Desktop-Fenster sie beim nächsten Abgleich, ohne Neustart. Steht die

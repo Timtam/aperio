@@ -192,30 +192,11 @@ export interface SeriesRows<E> {
   reach: SeriesReach;
 }
 
-/**
- * What a host is asked for the rows of a series. `start` and `end` are for a
- * host that predates the series read — a phone whose native library is older
- * than its app — which reads that stretch instead; a current host ignores them.
- */
+/** What a host is asked for the rows of a series. */
 export interface SeriesRowsRequest {
   calendar_id: string;
   series_id: string;
-  start: string;
-  end: string;
 }
-
-/**
- * A phone host's answer to a series read. A native library older than the
- * series read ignores the series and answers with the events of the request's
- * stretch, as a list; how far those reach, nobody knows.
- */
-export function seriesRowsFromHost<E>(answer: SeriesRows<E> | E[]): SeriesRows<E> {
-  return Array.isArray(answer) ? { rows: answer, reach: { kind: 'unknown' } } : answer;
-}
-
-/** How far a moved occurrence is still looked for by a host that can only read
- *  a stretch of dates: before the series' start, and past the cutoff. */
-const MOVED_REACH_MS = 31 * 24 * 60 * 60 * 1000;
 
 /**
  * The rows of this series the provider keeps besides the master — its changed
@@ -232,26 +213,10 @@ export async function readSeriesRows<
   M extends SplittableEvent & { calendar_id: string },
 >(
   master: M,
-  cutoffIso: string,
   getSeriesRows: (request: SeriesRowsRequest) => Promise<SeriesRows<E>>,
 ): Promise<SeriesRows<E>> {
   if (!master.recurrence?.rrule) return { rows: [], reach: { kind: 'complete' } };
-  const cutoff = new Date(cutoffIso).getTime();
-  const from = new Date(master.start).getTime() - MOVED_REACH_MS;
-  if (!Number.isFinite(cutoff) || !Number.isFinite(from)) {
-    return { rows: [], reach: { kind: 'unknown' } };
-  }
-  const answer = await getSeriesRows({
-    calendar_id: master.calendar_id,
-    series_id: master.id,
-    start: new Date(from).toISOString(),
-    end: new Date(Math.max(cutoff, from) + MOVED_REACH_MS).toISOString(),
-  });
-  // An older host answers with every event of the stretch.
-  return {
-    rows: answer.rows.filter((row) => overrideSeriesId(row) === master.id),
-    reach: answer.reach,
-  };
+  return getSeriesRows({ calendar_id: master.calendar_id, series_id: master.id });
 }
 
 /**

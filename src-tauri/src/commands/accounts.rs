@@ -34,7 +34,7 @@ fn account_payload(acc: &Account) -> AccountPayload {
 }
 
 /// Append an `account.*` event unless this adapter's accounts stay on the
-/// device that made them. Returns whether the event was actually appended.
+/// device that made them.
 ///
 /// Every emit site goes through here so the rule is stated once; the reasoning
 /// is in [`crate::accounts::travels_between_devices`].
@@ -43,82 +43,10 @@ fn append_account_event(
     plugin_manager: &PluginManager,
     adapter_kind: &str,
     event: SyncEvent,
-) -> bool {
-    if !crate::accounts::travels_between_devices(plugin_manager, adapter_kind) {
-        return false;
-    }
-    event_log.append(event);
-    true
-}
-
-/// One-shot pref marker recording that we've already replayed
-/// the existing local accounts as `AccountCreated` events. The
-/// Account.* event variants were added in a later iteration —
-/// users who created accounts before that ship would otherwise
-/// have rows in SQLite that never produce sync events. On the
-/// first boot after the upgrade we walk those rows once and
-/// emit catch-up events so the next sync round actually carries
-/// them to the remote.
-const PREF_ACCOUNTS_BACKFILLED: &str = "sync.accounts.eventBackfillDone";
-
-/// Catch-up emit: idempotent. Walks every non-local account in
-/// the local accounts table and pushes an `AccountCreated`
-/// event through the writer for it, then sets the pref so the
-/// next boot is a no-op. Safe to call before the Tauri runtime
-/// is fully wired — only depends on the writer + the shared db.
-///
-/// Receivers deduplicate via `sync_applied_events` (the
-/// applier's idempotency table), so even if a peer somehow
-/// gets the same payload twice, the second one is a no-op.
-///
-/// Errors are best-effort: a failed db read or pref write
-/// surfaces as a `warn!` log and leaves the backfill
-/// un-flagged, so the next boot retries. We never want a
-/// backfill problem to block app startup.
-pub fn backfill_account_events(
-    db: &crate::db::DbHandle,
-    plugin_manager: &PluginManager,
-    event_log: &EventLogWriter,
 ) {
-    let shared = db.shared();
-    let prefs = crate::user_prefs::UserPrefsRepo::new(&shared);
-    match prefs.get(PREF_ACCOUNTS_BACKFILLED) {
-        Ok(Some(v)) if v == "true" => return,
-        Ok(_) => {}
-        Err(err) => {
-            tracing::warn!(?err, "account backfill: prefs read failed");
-            return;
-        }
+    if crate::accounts::travels_between_devices(plugin_manager, adapter_kind) {
+        event_log.append(event);
     }
-    let repo = AccountsRepo::new(&shared);
-    let accounts = match repo.list() {
-        Ok(a) => a,
-        Err(err) => {
-            tracing::warn!(?err, "account backfill: list failed");
-            return;
-        }
-    };
-    let mut emitted = 0usize;
-    for acc in accounts {
-        // The hand-written `local` skip that used to stand here is subsumed by
-        // the predicate: the row it protected is the seeded local account, and
-        // `local` is host-internal — as is every other kind that belongs to the
-        // device that made it. Only what was really appended is counted, so the
-        // log line below stays true.
-        if append_account_event(
-            event_log,
-            plugin_manager,
-            acc.adapter_kind.as_str(),
-            SyncEvent::AccountCreated(account_payload(&acc)),
-        ) {
-            emitted += 1;
-        }
-    }
-    if let Err(err) = prefs.set(PREF_ACCOUNTS_BACKFILLED, "true") {
-        tracing::warn!(?err, "account backfill: pref write failed");
-        return;
-    }
-    tracing::info!(emitted, "account backfill: replayed existing accounts");
 }
 
 // ── Plugin-id constants ──────────────────────────────────────

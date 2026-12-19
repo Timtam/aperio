@@ -1458,15 +1458,9 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E, F und G
+gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E, F, G und H
 sind gebaut (siehe Erledigt).
 
-- [ ] **H · Reste für ältere Versionen** (etwa 650 Zeilen): die einmaligen
-      Reparaturen aus dem Sommer, die bei jedem Desktop-Start laufen (nicht
-      `force_backfill_local_task_events` und `replay_local_task_events`, die
-      trägt „neuen Datenbestand anlegen“), die Lesewege für Konflikte und
-      Serien von vor 0.3.0, der alte Navigationsschlüssel und die alten
-      Schlummer-Schlüssel des Tagesstarts.
 - [ ] **I · Texte, Stile, Doku, Kommentare** (etwa 600 Zeilen): 54
       ungenutzte Übersetzungsschlüssel, tote CSS-Regeln, MS To Do in der
       Hilfe, falsche Pfade in der Entwicklerdoku, 89 wirkungslose
@@ -6565,6 +6559,24 @@ Entschieden (Toni, 2026-11-01):
   `step_detail_invited` und `step_detail_why` (Tests anderer Crates),
   `ContainerColor::custom`, `MeetingRemoval::silent` und
   `OwnIdentity::mail_addresses`.
+- [x] **H · Reste für ältere Versionen.**
+  ↳ Gebaut 2026-12-18 (chore/cleanup-h-compat, auf G gestapelt). Der
+  Desktop-Start läuft ohne die vier einmaligen Cache-Reparaturen vom Sommer
+  (EWS-Cursor, EWS-Teilnehmer, EWS-Absagen, CardDAV-Kontakte) und ohne die
+  zwei Nachhol-Läufe für Konten und lokale Aufgaben; mit ihnen gingen
+  `reset_event_sync` und `reset_contacts_sync`. Anders als geplant ist auch
+  das Nachschicken der lokalen Listen und Aufgaben beim Anlegen eines neuen
+  Datenbestands weg: Seit dem 30. Oktober trägt der Schnappschuss alle
+  Listen und Aufgaben, das Handy kam immer ohne aus, und am Desktop brach
+  der Schritt mit einer Panik ab („Cannot start a runtime from within a
+  runtime“), weil er aus dem asynchronen Befehl heraus `block_on` rief. Ein
+  Kern-Test sichert jetzt, dass der Schnappschuss jede lokale Liste und
+  Aufgabe trägt. Der Konfliktdialog liest keine Wiederholungen von vor 0.3.0
+  mehr, die eine Zone in der Regel trugen. Das Serien-Lesen am Handy kennt
+  keine native Bibliothek mehr, die älter ist als die App: Die Anfrage
+  trägt nur Kalender und Serie, `readSeriesRows` nimmt keinen Stichtag
+  mehr. Das Handy löscht den alten Navigationsschlüssel nicht mehr, und der
+  Tagesstart liest die zwei alten Schlummer-Schlüssel nicht mehr.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

@@ -3600,12 +3600,12 @@ fn a_failure_is_news_once() {
 }
 
 #[test]
-fn a_contacts_resync_keeps_the_last_success() {
+fn a_full_resync_keeps_the_last_success_of_an_address_book() {
     let store = setup();
     store
         .replace_list_contacts(ACC, LIST, &[contact("c1")])
         .unwrap();
-    store.reset_contacts_sync(ACC).unwrap();
+    store.reset_account_sync(ACC).unwrap();
     store
         .mark_failure(
             ACC,

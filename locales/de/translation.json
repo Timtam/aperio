@@ -1387,7 +1387,6 @@
         "notes": "Notizen",
         "priority": "Priorität",
         "recurrence": "Wiederholung",
-        "seriesZone": "Zeitzone der Serie",
         "tzid": "Zeitzone Beginn",
         "end_tzid": "Zeitzone Ende"
       },

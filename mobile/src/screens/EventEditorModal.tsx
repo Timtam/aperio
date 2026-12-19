@@ -1584,7 +1584,7 @@ export default function EventEditorModal({
             after,
             calendarOf: (id) => cals.find((c) => c.id === id),
             read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, slot, getSeriesRows)).rows,
+            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
             device: deviceZoneFacts(deviceZone, []),
           });
           // Every copy's occurrence stands on the zones already and nothing
@@ -1610,7 +1610,7 @@ export default function EventEditorModal({
             zoneMove,
             calendarOf: (id) => cals.find((c) => c.id === id),
             read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, cutoffIso, getSeriesRows)).rows,
+            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
             today: new Date().toISOString(),
             device: deviceZoneFacts(deviceZone, []),
           });
@@ -2869,7 +2869,7 @@ export default function EventEditorModal({
         // With the rows the provider keeps for single occurrences: one changed
         // elsewhere is listed among the master's exceptions, and only its own
         // row says it is still there (decision 125). Mirrors the desktop.
-        const cutRows = (await readSeriesRows(original, occurrence, getSeriesRows)).rows;
+        const cutRows = (await readSeriesRows(original, getSeriesRows)).rows;
         const plan = planSeriesSplit(original, occurrence, cutRows);
         if (plan == null) {
           throw new Error(t('dialogs.event.thisAndFutureLoadFailed', { title }));
@@ -3212,7 +3212,7 @@ export default function EventEditorModal({
             : null;
         const storedRows =
           !wholeCut && base.recurrence?.rrule && (rewritesFromStart || movesCalendar)
-            ? (await readSeriesRows(base, base.start, getSeriesRows)).rows
+            ? (await readSeriesRows(base, getSeriesRows)).rows
             : null;
         // The rows name their slots on the stored clock, the series stands on
         // the answered one ("Zone, dann Datum"): each changed occurrence is

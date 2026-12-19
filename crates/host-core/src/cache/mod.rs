@@ -1940,64 +1940,15 @@ impl CacheStore {
         Ok(())
     }
 
-    /// Drop the delta cursor + window + freshness for EVERY event container
-    /// owned by `account`, forcing the next refresh of each to do a full
-    /// resync (the cached rows stay as an offline fallback). Unlike
-    /// [`Self::invalidate`] this needs no container id — it fans out across
-    /// the account's whole event scope. Used for the one-time EWS cursor
-    /// heal: an older build let the reminder scan advance the provider cursor
-    /// independently of the host's, so a delta could skip changes the host
-    /// never cached; clearing the cursor makes the next warm pass re-pull the
-    /// whole folder and recover them. Returns the number of containers reset.
-    pub fn reset_event_sync(&self, account: &str) -> DbResult<usize> {
-        self.db.with_conn(|c| {
-            let n = c.execute(
-                "UPDATE cache_sync_state
-                    SET sync_token = NULL, window_start = NULL, window_end = NULL,
-                        last_success_at = COALESCE(last_refreshed_at, last_success_at),
-                        last_refreshed_at = NULL
-                  WHERE account_id = ?1 AND scope = 'events'",
-                params![account],
-            )?;
-            Ok(n)
-        })
-    }
-
-    /// Same as [`Self::reset_event_sync`], but for the CONTACTS scope.
-    /// Clears the delta token + freshness for every address book owned
-    /// by `account`, forcing the next read of each to re-bootstrap (the
-    /// cached rows stay as an offline fallback). Used by the one-time
-    /// contacts heal: an older CardDAV read fetched zero contacts via a
-    /// non-standard inline-`address-data` PROPFIND yet still persisted a
-    /// sync token, so every subsequent delta reported "no changes" over
-    /// an empty cache — clearing the token re-bootstraps with the
-    /// multiget read and recovers the contacts. Returns the number of
-    /// containers reset.
-    pub fn reset_contacts_sync(&self, account: &str) -> DbResult<usize> {
-        self.db.with_conn(|c| {
-            let n = c.execute(
-                "UPDATE cache_sync_state
-                    SET sync_token = NULL, window_start = NULL, window_end = NULL,
-                        last_success_at = COALESCE(last_refreshed_at, last_success_at),
-                        last_refreshed_at = NULL
-                  WHERE account_id = ?1 AND scope = 'contacts'",
-                params![account],
-            )?;
-            Ok(n)
-        })
-    }
-
     /// Force a FULL cold re-sync of EVERY container owned by `account` —
     /// across all scopes (events, tasks, contacts + their listings): clear the
     /// delta token, the covered window and the freshness markers, so the next
     /// refresh of each re-bootstraps from the provider. The cached rows stay as
     /// an offline fallback until the cold fetch replaces them; credentials are
-    /// untouched. Unlike [`Self::reset_event_sync`] (events-only) this fans out
-    /// across every scope, powering the user-facing "force full re-sync"
-    /// recovery action — e.g. a CalDAV bootstrap that enumerated an INCOMPLETE
-    /// resource set yet persisted a sync-token, so later deltas reported "no
-    /// changes" over permanently-missing events. Returns the number of
-    /// containers reset.
+    /// untouched. Powers the user-facing "force full re-sync" recovery action —
+    /// e.g. a CalDAV bootstrap that enumerated an INCOMPLETE resource set yet
+    /// persisted a sync-token, so later deltas reported "no changes" over
+    /// permanently-missing events. Returns the number of containers reset.
     pub fn reset_account_sync(&self, account: &str) -> DbResult<usize> {
         self.db.with_conn(|c| {
             let n = c.execute(

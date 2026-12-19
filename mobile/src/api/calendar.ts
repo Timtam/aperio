@@ -13,7 +13,6 @@ import {
   noteSavedEvent,
   type Calendar,
   type NewEvent,
-  seriesRowsFromHost,
   type SeriesRows,
   type SeriesRowsRequest,
 } from '@aperio/shared';
@@ -93,17 +92,14 @@ export const getEvents = async (
 
 /** The cached rows of one series besides its master, whatever their dates, and
  *  how far the cache reaches (decisions 135 and 139) — the desktop's
- *  `get_series_rows`. It rides on the events read so that a native library
- *  older than the app still answers: that one ignores `series_id` and returns
- *  the events of the request's stretch (`seriesRowsFromHost`). */
-export const getSeriesRows = async (
-  request: SeriesRowsRequest,
-): Promise<SeriesRows<CalendarEvent>> =>
-  seriesRowsFromHost(
-    JSON.parse(await CalFfi.getEventsJson(JSON.stringify(request))) as
-      | SeriesRows<CalendarEvent>
-      | CalendarEvent[],
-  );
+ *  `get_series_rows`, read through the events read with a `series_id`. */
+export const getSeriesRows = async ({
+  calendar_id,
+  series_id,
+}: SeriesRowsRequest): Promise<SeriesRows<CalendarEvent>> =>
+  JSON.parse(
+    await CalFfi.getEventsJson(JSON.stringify({ calendar_id, series_id })),
+  ) as SeriesRows<CalendarEvent>;
 
 /** One event by id; `null` when absent (the Host returns JSON `null`). Pass the
  *  owning `calendarId` so an EXTERNAL event resolves via the SWR cache — the

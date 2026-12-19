@@ -342,7 +342,7 @@ impl LocalAdapter {
     /// was spawned). The caller MUST emit a `task.created` sync event for the
     /// returned instance: the spawn writes a brand-new row that no other event
     /// describes, so without that event the new occurrence stays invisible to
-    /// every other device until the next snapshot/backfill. Carries the
+    /// every other device until the next snapshot. Carries the
     /// completion → next-instance recurrence spawn (DESIGN §9.12).
     pub fn update_task_with_spawn(&self, task: Task) -> cal_core::Result<(Task, Option<Task>)> {
         // If this update completes a recurring task, generate the next
@@ -421,7 +421,7 @@ impl LocalAdapter {
         // instance. The "post-completion, not pre" semantics matches
         // DESIGN.md section 9.6. We RETURN the spawned instance so the caller
         // emits a `task.created` sync event for it; the new row is otherwise
-        // invisible to other devices until the next snapshot/backfill.
+        // invisible to other devices until the next snapshot.
         let spawned = if task.status == TaskStatus::Completed
             && prev_status != Some(TaskStatus::Completed)
             && task.recurrence.is_some()

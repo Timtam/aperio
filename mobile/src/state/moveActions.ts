@@ -341,7 +341,7 @@ async function newSeriesRowOf(event: CalendarEvent, endsByDate: boolean): Promis
   if (!series.recurrence?.rrule) return series;
   let rows: CalendarEvent[];
   try {
-    rows = (await readSeriesRows(series, series.start, getSeriesRows)).rows;
+    rows = (await readSeriesRows(series, getSeriesRows)).rows;
   } catch {
     throw new SeriesNotLoadedError(series.id);
   }

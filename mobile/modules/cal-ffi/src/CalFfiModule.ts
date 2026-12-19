@@ -356,11 +356,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Delete a local calendar (its events cascade). */
   deleteCalendar(id: string): Promise<void>;
   /** Events overlapping a range, from `{calendar_id, start, end}` (RFC-3339);
-   *  returns a JSON `Event[]`. With a `series_id` too, it is the series read
-   *  (decisions 135 and 139): a current library answers with a JSON
-   *  `SeriesRows` (`{rows, reach}`) instead, while an older one ignores the
-   *  field and still answers with the range's `Event[]`. Read it through
-   *  `getSeriesRows` (src/api/calendar.ts), which takes both. */
+   *  returns a JSON `Event[]`. With `{calendar_id, series_id}` instead it is
+   *  the series read (decisions 135 and 139) and answers with a JSON
+   *  `SeriesRows` (`{rows, reach}`). Read that through `getSeriesRows`
+   *  (src/api/calendar.ts). */
   getEventsJson(requestJson: string): Promise<string>;
   /** One event by id as JSON (`Event` or `null`). `calendarId` routes the
    *  lookup: a LOCAL calendar (or null) reads the stored row; an EXTERNAL one

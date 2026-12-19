@@ -481,7 +481,7 @@ export function EventGroupCarryDialog({
             // copy's row instead would move EVERY occurrence of it because
             // one of them was edited — the outcome the scope prompt exists to
             // prevent.
-            const rows = (await readSeriesRows(current, occurrence, getSeriesRows)).rows;
+            const rows = (await readSeriesRows(current, getSeriesRows)).rows;
             const carried = occurrenceCarryFor({
               copy: current as CalendarEvent & CarryableFields,
               slot: occurrence,
@@ -655,7 +655,7 @@ export function EventGroupCarryDialog({
             // read. What it gets from its cut, and how its tail takes the
             // zones, is one answer for the offer and the carry (3.9d,
             // `futureCarryFor`).
-            const rows = (await readSeriesRows(current, occurrence, getSeriesRows)).rows;
+            const rows = (await readSeriesRows(current, getSeriesRows)).rows;
             const carried = futureCarryFor({
               copy: current as CalendarEvent & CarryableFields,
               cutoffIso: occurrence,
@@ -1021,7 +1021,7 @@ export function EventGroupCarryDialog({
                 ? planSeriesSplit(
                     current,
                     current.start,
-                    (await readSeriesRows(current, current.start, getSeriesRows)).rows,
+                    (await readSeriesRows(current, getSeriesRows)).rows,
                   )
                 : null;
             const seriesWrite =

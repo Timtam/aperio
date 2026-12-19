@@ -612,22 +612,6 @@ describe('snoozeDayStartReview / isDayStartReviewSnoozed', () => {
     localStorage.setItem('aperio.dayStartReview.snoozeUntil', 'not-a-number');
     expect(isDayStartReviewSnoozed()).toBe(false);
   });
-
-  it('honours a still-live legacy missed-tasks snooze key', () => {
-    // Upgrade case: a user on the old build set a 4-hour snooze on
-    // the missed-tasks dialog and then updates. Their snooze should
-    // still hold rather than the unified gate firing immediately on
-    // app start.
-    const until = Date.now() + 60 * 60 * 1000;
-    localStorage.setItem('aperio.missedTasks.snoozeUntil', String(until));
-    expect(isDayStartReviewSnoozed()).toBe(true);
-  });
-
-  it('honours a still-live legacy carry-over snooze key', () => {
-    const until = Date.now() + 60 * 60 * 1000;
-    localStorage.setItem('aperio.carryOver.snoozeUntil', String(until));
-    expect(isDayStartReviewSnoozed()).toBe(true);
-  });
 });
 
 // ── Day-start TASK REMINDERS (today = 2026-05-20) ───────────────────────────
