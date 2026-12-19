@@ -1351,8 +1351,10 @@ Vorschläge sind nicht aufgenommen.
       (`writeDayWindow` in mobile/src/state/taskBehaviour.ts, das das Paar über
       `dayWindowToStore` aus @aperio/shared prüft); es fehlen zwei
       Halbstunden-Auswahlen (Beginn, Ende) in den allgemeinen Einstellungen
-      des Handys neben der Tagesansicht (GeneralSettingsScreen). Gefunden bei
-      den behaltenen Funden der Aufräumrunde (2026-12-19).
+      des Handys neben der Tagesansicht (GeneralSettingsScreen). Danach den
+      Eintrag zu `writeDayWindow` aus `scripts/scout-unused.keep.json`
+      nehmen. Gefunden bei den behaltenen Funden der Aufräumrunde
+      (2026-12-19).
 
 ### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
 
@@ -1416,7 +1418,9 @@ gilt, nicht der erste Entwurf der Kartierer. Alle neun Pakete sind gebaut
 - [ ] **Aufräumen als Routine** (Toni: Skript und Termin). Nach jedem großen
       Bogen, spätestens alle zwei Monate: `npm run scout:unused -- --keep
       scripts/scout-unused.keep.json`, die neuen Kandidaten mit einem kleinen
-      Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen. Dazu gilt
+      Prüf-Workflow widerlegen lassen, Bestätigtes als Paket bauen und, was
+      bewusst bleibt, als Schlüssel in die Keep-Datei eintragen; Schlüssel,
+      die nichts mehr treffen, dabei streichen. Dazu gilt
       ab jetzt: Wer einen Weg ersetzt, löscht den alten im selben PR oder
       trägt ihn mit Datum hier ein.
 - [ ] **Kontaktfelder im alten Textformat** (niedrig). `ContactValue` liest
@@ -6477,18 +6481,19 @@ Entschieden (Toni, 2026-11-01):
 - [x] **Behaltene Funde festhalten.**
   ↳ Erledigt 2026-12-19 (chore/cleanup-scout-keep, auf D gestapelt). Nach
   Paket D meldete die Suche 85 Kandidaten; ein Prüf-Workflow
-  (wf_c1f39fd5-ad5, vier Prüfer und Gegenprüfer für jeden „tot“) stufte 74
-  davon als bewusst behalten oder nur scheinbar ungenutzt ein: Schlüssel, die
-  der Code zusammensetzt, Pakete, die als Werkzeug, Typen oder ESLint-Regeln
-  laufen, die Getter und Builder-Setter des rrule-Forks, Test-Rücksetzer, die
-  nur das Modul selbst anbieten kann. Elf nannte er tot. Zehn davon sind weg:
+  (wf_c1f39fd5-ad5, vier Prüfer und Gegenprüfer für jeden „tot“) befand 74
+  davon für bewusst zu behalten oder nur scheinbar ungenutzt, etwa
+  Schlüssel, die der Code zusammensetzt, Pakete, die als Werkzeug, Typen oder
+  ESLint-Regeln laufen, die Getter und Builder-Setter des rrule-Forks,
+  Test-Hilfen, die nur das Modul selbst anbieten kann, reservierte ABI-Werte
+  und begründete `#[allow(dead_code)]`. Elf nannte er tot. Zehn davon sind weg:
   im Cache des Kerns `event_window`, `upsert_event`, `upsert_task_list`,
   `remove_task_list`, `set_sync_state` und `prune_events_outside`, die drei
   einzelnen Webex-Scope-Konstanten (`SCOPES` nennt sie) und `sharp` in der
-  Webseite, das Astro selbst als optionale Abhängigkeit mitbringt. Dazu ging
-  `remove_event`, das die Suche wegen `removeEvent` am Handy nicht meldete,
-  und das Feld `SyncState::ctag`, das nach `set_sync_state` niemand mehr
-  schrieb. Die Tests füllen den Cache jetzt über eigene Helfer oder die
+  Webseite, das Astro selbst als optionale Abhängigkeit mitbringt. Dazu
+  gingen `remove_event`, das die Suche wegen `removeEvent` am Handy nicht
+  meldete, und das Feld `SyncState::ctag`, das ohne `set_sync_state` niemand
+  mehr schrieb. Die Tests füllen den Cache jetzt über eigene Helfer oder die
   echten Schreibwege. `writeDayWindow` am Handy bleibt: Es ist die
   Schreib-Hälfte der fehlenden Handy-Auswahl fürs Tagesfenster (B14). Die
   Suche prüft Übersetzungsschlüssel jetzt auch mit ihrer Pluralendung und
