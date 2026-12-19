@@ -331,9 +331,9 @@ Siehe DESIGN §4.2.
         Stufe 2).
       - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
         Schreibweg je Art in `host-core`, zuerst `update_task`. Drei PRs
-        (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`,
-        2-2 `WriteError` im Kern und über die Plugin-Grenze, 2-3 die
-        Oberflächen lesen ihn.
+        (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
+        (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
+        und über die Plugin-Grenze, 2-3 die Oberflächen lesen ihn.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -745,6 +745,18 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
+- [ ] **Handy: neue wiederkehrende Aufgabe in einer externen Liste ohne
+      Serien-Kennung** (Kartierung zu Stufe 2 der ausstehenden Änderungen,
+      geprüft 2026-12-19): Legst du am Handy in einer externen Liste eine
+      Aufgabe an, die „bei Bedarf“ oder aus dem Backlog wiederkehrt, bekommt
+      sie keine `series_id` (`Host::create_task_json` in
+      crates/cal-ffi/src/host.rs); der Desktop vergibt eine
+      (`create_task` in src-tauri/src/commands/tasks.rs). Ohne sie hat das
+      Anlegen der nächsten Runde nichts, woran es eine schon angelegte erkennt:
+      Hakt ein zweites Gerät dieselbe Aufgabe ab, kann sie doppelt
+      wiederkommen. Erst beim nächsten Bearbeiten vergibt der gemeinsame
+      Schreibweg (`host_core::task_write`) eine. Lösung: `create_task` wie
+      `update_task` in `host-core` ziehen.
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
       Speichern der ganzen Serie sie auf ein anderes Datum oder eine andere

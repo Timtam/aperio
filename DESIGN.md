@@ -1621,6 +1621,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     2026-10-24). Ein Verschieben, dessen
     Original der Anbieter wegen Auslastung nicht löschen konnte, steht und
     nennt die Liste oder den Kalender des Originals (`original_left_in`).
+    Scheitert das Löschen des Originals einer Aufgabe aus einem anderen
+    Grund, steht das Verschieben ebenso, ohne Satz; die Liste des Originals
+    wird neu gelesen, statt seine Zeile zu entfernen, denn es kann noch
+    stehen, und ein lokales Original gilt für die anderen Geräte nicht als
+    gelöscht (`host_core::task_write`, Stufe 2-1).
     Das Lesen nach einem Abschnitt, der angelegt, umbenannt oder gelöscht
     wurde, ist ein Lesen: Scheitert es, zeigt die Auswahl, was geschrieben
     wurde — bei einer Liste, deren Abschnitte nie gelesen wurden, neben dem

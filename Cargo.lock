@@ -1299,7 +1299,6 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "uniffi",
- "uuid",
  "vc-core",
 ]
 

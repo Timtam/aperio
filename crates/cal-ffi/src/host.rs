@@ -1045,21 +1045,8 @@ impl Host {
         let _ = self.cache.invalidate(&account, SyncScope::Tasks, list_id);
     }
 
-    /// Write-through after a successful EXTERNAL task mutation — the shared
-    /// `CacheStore::write_through_task` (upsert the returned row into the
-    /// retained snapshot, then mark stale) with this host's account
-    /// resolution. Best-effort: a failed write-through costs staleness,
-    /// never correctness.
-    fn write_through_task(&self, task: &cal_core::Task) {
-        let account = self
-            .registry
-            .account_for_task_list(&task.list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self.cache.write_through_task(&account, &task.list_id, task);
-    }
-
-    /// Delete-side twin of `write_through_task`: drop the row from the
-    /// retained snapshot so the next read doesn't resurrect it.
+    /// Drop a deleted task's row from the retained snapshot so the next read
+    /// doesn't resurrect it (`CacheStore::write_through_task_removal`).
     fn write_through_task_removal(&self, list_id: &str, task_id: &str) {
         let account = self
             .registry
@@ -3752,14 +3739,13 @@ impl Host {
     // Mobile-deferred (documented per method): `create_task_list` stays LOCAL
     // (external list creation needs account + parent params this signature lacks)
     // and `reparent_task_list` is a local-store concept (external lists →
-    // `Unsupported`); cross-list MOVES aren't detected here (no previous_list_id —
-    // the Move/Copy flow handles those); the reminder-scheduler kick is the
-    // desktop worker's job (mobile reschedules via its own JS scheduler). External
-    // recurring tasks still get no host-ASSIGNED series_id (the spawn dedups via
-    // the snapshot cache instead). NO LONGER deferred: external on-demand/backlog
-    // recurring-task resurface IS handled (`spawn_external_on_demand`, wired into
-    // the external `update_task` branch), and external mutations invalidate the
-    // SWR cache (`invalidate_*_cache`).
+    // `Unsupported`); the reminder-scheduler kick is the desktop worker's job
+    // (mobile reschedules via its own JS scheduler). An edit, a move included,
+    // runs the one write path both hosts share (`host_core::task_write`); a new
+    // task on an external list with a repeat the provider cannot hold (on
+    // demand, from the backlog) still gets no series id here, unlike the
+    // desktop (TODO.md). External mutations invalidate the SWR cache
+    // (`invalidate_*_cache`).
 
     /// All task lists (local + external) as a JSON [`TaskListRow`][host_core::wire::TaskListRow]
     /// array — the ONE declaration the desktop's `list_task_lists` answers with
@@ -4038,9 +4024,8 @@ impl Host {
     /// Create a task from a JSON `cal_core::NewTask`; returns the created `Task`
     /// as JSON. LOCAL: the store assigns the id (+ a series id for recurring) and
     /// `TaskCreated` is appended. EXTERNAL: routed to the provider, which assigns
-    /// its own id and self-syncs (no event log). (The desktop's host-side
-    /// series_id assignment + on-demand spawn for external recurring tasks are
-    /// deferred — they need the SWR cache the mobile Host doesn't carry.)
+    /// its own id and self-syncs (no event log). Unlike the desktop, a recurring
+    /// task the provider cannot hold gets no series id here yet (TODO.md).
     pub fn create_task_json(
         &self,
         list_id: String,
@@ -4084,270 +4069,35 @@ impl Host {
         }
     }
 
-    /// Update a task from a JSON `cal_core::Task`, routed by its `list_id`.
-    /// `previous_list_id` is the list the editor loaded the task FROM; when it
-    /// differs from the task's `list_id` the save is a cross-list MOVE — the
-    /// list picker doubles as a "move to another list" gesture. Returns the
-    /// resulting `Task` as JSON. Mirrors the desktop `update_task`.
-    ///
-    /// A move to an EXTERNAL list can't be an in-place PATCH (it would hit the
-    /// wrong resource: a CalDAV VTODO at the old URL → 412, Google Tasks
-    /// `tasks.patch` against the wrong tasklist → 404). So a move reduces to
-    /// create-on-target + best-effort-delete-from-source, creating FIRST so a
-    /// half-failed move leaves a recoverable duplicate rather than nothing. A
-    /// local↔local move stays a single SQL `UPDATE` on the `list_id` column.
-    /// The new task gets a fresh adapter-assigned id; the client's refetch on
-    /// editor-close surfaces it (no old→new id translation needed).
-    ///
-    /// In-place LOCAL: a single SQL UPDATE + `TaskUpdated` (completing a recurring
-    /// task spawns its next instance locally; the peer's applier re-runs the
-    /// spawner deduped on `series_id`, so only `TaskUpdated` crosses). In-place
-    /// EXTERNAL: routed to the provider (no event log; it self-syncs). Deferred
-    /// for external (cache-dependent, documented gaps): the host-side series_id
-    /// assignment + on-demand next-instance spawn for external recurring tasks.
+    /// Update a task from a JSON `cal_core::Task`; returns the saved `Task` as
+    /// JSON. `previous_list_id` is the list the editor loaded the task from:
+    /// where it differs from the task's `list_id`, the save is a move. The one
+    /// write path both hosts share (`host_core::task_write::update_task`); the
+    /// phone's JavaScript schedules its reminders after every write itself, so
+    /// it hears of nothing here.
     pub fn update_task_json(
         &self,
         task_json: String,
         previous_list_id: Option<String>,
     ) -> Result<String, StoreError> {
-        let mut task: cal_core::Task = from_json("task", &task_json)?;
-
-        // DESIGN §9.12: a task that GAINS on-demand recurrence via an edit (not
-        // just at creation) needs a stable series_id, or the idempotent spawner
-        // has nothing to dedup on and re-completing it spawns a duplicate. Assign
-        // one host-side before any routing, mirroring the desktop update_task.
-        // The local adapter's update_task_sync writes series_id verbatim and
-        // relies on the host having assigned it (create_task_sync's
-        // ensure_series_id covers the external→local move, but a local↔local move
-        // and a plain in-place local edit reach update_task_sync directly). Plain
-        // scheduled rules get none — the provider owns those.
-        if task.series_id.is_none()
-            && task
-                .recurrence
-                .as_ref()
-                .is_some_and(cal_core::recurrence_needs_extras)
-        {
-            task.series_id = Some(uuid::Uuid::new_v4().to_string());
-        }
-
-        let target_local = self.is_local_task_list(&task.list_id);
-        let is_move = previous_list_id
-            .as_deref()
-            .map(|prev| prev != task.list_id)
-            .unwrap_or(false);
-
-        if is_move {
-            let previous = previous_list_id.expect("checked above");
-            let source_local = self.is_local_task_list(&previous);
-
-            // Local↔Local: the LocalAdapter does the move as a single SQL UPDATE
-            // on the list_id column — no create+delete dance needed.
-            if source_local && target_local {
-                let updated = self.adapter.update_task_sync(task).map_err(map_store_err)?;
-                if let Ok(fields) = serde_json::to_value(&updated) {
-                    self.writer.append(SyncEvent::TaskUpdated(EventPayload {
-                        id: updated.id.clone(),
-                        fields,
-                    }));
-                }
-                // A move touches both ends; the helpers no-op for the local
-                // account (no cache row), but stay consistent with the
-                // cross-adapter branch + the desktop's both-ends invalidate.
-                self.invalidate_tasks_cache(&previous);
-                self.invalidate_tasks_cache(&updated.list_id);
-                return to_json(&updated);
-            }
-
-            // Cross-adapter move (at least one external side). The new task
-            // lands in the section of the target its caller picked, or none
-            // (see `moved_task`). Create on the target FIRST; the source delete
-            // is best-effort. The people the editor picked from the target
-            // list's members ride along, and a copy that stands without some
-            // of them still finishes the move (`left_out` on the row).
-            let new_payload = host_core::moves::moved_task(&task);
-            let target_list_id = task.list_id.clone();
-            let source_task_id = task.id.clone();
-
-            let created = match self.route_task_list(&target_list_id)? {
-                None => self
-                    .adapter
-                    .create_task_sync(&target_list_id, new_payload)
-                    .map_err(map_store_err)?,
-                Some(ext) => {
-                    let created = self
-                        .runtime
-                        .block_on(async { ext.create_task(&target_list_id, new_payload).await });
-                    if created.is_err() {
-                        // The copy at the target may stand without one of its
-                        // steps (decision 273): the next read shows it.
-                        self.invalidate_tasks_cache(&target_list_id);
-                    }
-                    created.map_err(map_store_err)?
-                }
-            };
-
-            // Delete from the source. Best-effort: the create already succeeded,
-            // so the cleanup must NEVER abort the move. A non-routable source
-            // (the account was logged out / removed between the editor opening
-            // and the save) is treated as "no cleanup needed — the create on the
-            // target stands", mirroring the desktop; so resolve the route WITHOUT
-            // `?` (an erroring `?` here would return Err after a successful create
-            // → a spurious failure + a duplicate on retry + skipped sync-log
-            // appends). cal-ffi has no logger, so a delete error is swallowed too.
-            let deleted = match self.route_task_list(&previous) {
-                Ok(None) => self.adapter.delete_task_sync(&source_task_id),
-                Ok(Some(ext)) => self
-                    .runtime
-                    .block_on(async { ext.delete_task(&source_task_id).await }),
-                // Source account gone — nothing to clean up; the move stands.
-                Err(_) => Ok(()),
-            };
-            // A busy provider kept the original: the move stands, and the
-            // surfaces say to delete it (decision 277). Said on the row
-            // returned below, never in the sync event.
-            let kept = host_core::moves::original_kept(&deleted);
-
-            // Each LOCAL side emits its own event-log entry; external sides stay
-            // silent (the provider's own sync mesh propagates the change).
-            if target_local {
-                if let Ok(fields) = serde_json::to_value(&created) {
-                    self.writer.append(SyncEvent::TaskCreated(EventPayload {
-                        id: created.id.clone(),
-                        fields,
-                    }));
-                }
-            }
-            if source_local {
-                self.writer.append(SyncEvent::TaskDeleted(IdPayload {
-                    id: source_task_id.clone(),
-                }));
-            }
-            // The move's SOURCE loses the moved-away row via a removal
-            // write-through so its retained snapshot can't resurrect it. The
-            // TARGET is a create → invalidate-only (a created row's id may
-            // not match the read path's later id — CalDAV bare uid vs
-            // `{href}|{uid}` — so a write-through would plant a duplicate);
-            // the moved task surfaces on the next refresh. Local sides are
-            // invalidate-only regardless (the local store isn't cached).
-            if source_local || kept {
-                // A kept original still stands: read the list again, never
-                // remove a row the provider still has.
-                self.invalidate_tasks_cache(&previous);
-            } else {
-                self.write_through_task_removal(&previous, &source_task_id);
-            }
-            self.invalidate_tasks_cache(&target_list_id);
-            let mut created = created;
-            if kept {
-                created.original_left_in = Some(previous.clone());
-            }
-            return to_json(&created);
-        }
-
-        // Plain in-place update — no list change.
-        match self.route_task_list(&task.list_id)? {
-            None => {
-                // The local adapter spawns the next on-demand instance and
-                // returns it; emit a `task.created` for that row too, or the
-                // recurrence never reaches other devices until the next
-                // snapshot.
-                let (updated, spawned) = self
-                    .adapter
-                    .update_task_with_spawn(task)
-                    .map_err(map_store_err)?;
-                if let Ok(fields) = serde_json::to_value(&updated) {
-                    self.writer.append(SyncEvent::TaskUpdated(EventPayload {
-                        id: updated.id.clone(),
-                        fields,
-                    }));
-                }
-                // After the completion's TaskUpdated, so receivers apply
-                // "completed" before "next instance created".
-                if let Some(next) = spawned {
-                    if let Ok(fields) = serde_json::to_value(&next) {
-                        self.writer.append(SyncEvent::TaskCreated(EventPayload {
-                            id: next.id.clone(),
-                            fields,
-                        }));
-                    }
-                }
-                to_json(&updated)
-            }
-            Some(ext) => {
-                // Capture the completion intent before `task` moves into the
-                // update — an external on-demand/backlog recurring task that just
-                // completed needs Aperio to spawn its next instance (§9.12).
-                let completed = task.clone();
-                let list_id = task.list_id.clone();
-                let account = self
-                    .registry
-                    .account_for_task_list(&completed.list_id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                let updated = self.runtime.block_on(async {
-                    let updated = match ext.update_task(task).await {
-                        Ok(updated) => updated,
-                        Err(err) => {
-                            // A completion that went out with the fields
-                            // still recurs (decision 277), against the
-                            // snapshot from before the save; a device
-                            // reminder recurs by itself (see below).
-                            if !self.is_device_account(&account) {
-                                host_core::tasks::after_failed_external_update(
-                                    ext.as_ref(),
-                                    &self.cache,
-                                    &account,
-                                    &completed,
-                                    &err,
-                                )
-                                .await;
-                            }
-                            // A save that failed may have landed in part
-                            // (decision 273): the next read shows what the
-                            // provider holds.
-                            self.invalidate_tasks_cache(&list_id);
-                            return Err(map_store_err(err));
-                        }
-                    };
-                    // A DEVICE reminder (iOS/Android) owns its own recurrence
-                    // lifecycle: the OS spawns the next turn and keeps the
-                    // completed history itself. Recording Aperio's terminal
-                    // completion snapshot back via ext.create_task would write a
-                    // DUPLICATE reminder into the device store, so skip the
-                    // external-recurrence reconciliation for device accounts
-                    // (mirrors the device-account skip in the reminder enumerator).
-                    if !self.is_device_account(&account) {
-                        host_core::tasks::record_external_recurrence_completion(
-                            ext.as_ref(),
-                            &self.cache,
-                            &account,
-                            &completed,
-                        )
-                        .await;
-                    }
-                    Ok::<_, StoreError>(updated)
-                })?;
-                // Write-through: the retained snapshot must reflect the edit
-                // immediately — a completed check-off used to stay visibly
-                // open until the background refresh landed.
-                self.write_through_task(&updated);
-                to_json(&updated)
-            }
-        }
-    }
-
-    /// Whether `account_id` belongs to a device-calendar/-reminder account (the
-    /// phone's own EventKit / CalendarProvider store). Used to skip Aperio-side
-    /// recurrence reconciliation the OS already owns.
-    fn is_device_account(&self, account_id: &str) -> bool {
-        let shared = self.db.shared();
-        AccountsRepo::new(&shared)
-            .list()
-            .unwrap_or_default()
-            .into_iter()
-            .any(|a| {
-                a.id == account_id
-                    && a.adapter_kind == host_core::builtin_adapters::device_calendar_kind()
-            })
+        let task: cal_core::Task = from_json("task", &task_json)?;
+        let host = host_core::task_write::TaskWriteHost {
+            local: &self.adapter,
+            registry: &self.registry,
+            cache: &self.cache,
+            event_log: &self.writer,
+            db: &self.db,
+            notice: &host_core::task_write::NoNotice,
+        };
+        let saved = self
+            .runtime
+            .block_on(host_core::task_write::update_task(
+                &host,
+                task,
+                previous_list_id,
+            ))
+            .map_err(map_store_err)?;
+        to_json(&saved)
     }
 
     /// Delete a task, routed by the optional `list_id` (the desktop `delete_task`
