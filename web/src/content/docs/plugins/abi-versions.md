@@ -8,13 +8,45 @@ that number is in the range the host supports. This page says what the current
 revision changed and what moving to it costs you; every earlier revision is in
 the history the last section points to.
 
-**Current: ABI 5, and only ABI 5 loads.** The authoritative numbers are
+**Current: ABI 6, and only ABI 6 loads.** The authoritative numbers are
 `ABI_VERSION` and `ABI_VERSION_MIN` in `crates/plugin-core/src/version.rs`; if
 your host refuses your plugin with an ABI mismatch, those are what it compared
 against. Anything ABOVE the host's own is refused — a host cannot tell a revision
 it has never seen from one that changed what an existing field means. Use
 `min_app_version` when your plugin needs a newer Aperio, so the user is told to
 update Aperio instead of shown an ABI error.
+
+## v5 → v6
+
+A failure is one JSON object instead of bare text. No slot moved; what changed
+is the payload a failed call answers with, and the `error` of a failed
+`open_instance`:
+
+```json
+{ "class": "not_found", "detail": "event e-1 is gone" }
+```
+
+`class` names the kind and is what the host reads; `detail` is the text the
+user may see. The [ABI reference](/plugins/abi-reference/#when-a-call-fails)
+lists the classes and their statuses.
+
+So:
+
+1. `"abi_version": 6` in your `plugin.json`.
+2. In Rust, rebuild against the current SDK: every error it writes for you is
+   already the object. If you build an error response yourself,
+   `plugin_sdk::error_response(status, text)` still works and writes the
+   object of the kind the status names; `plugin_sdk::write_error_response`
+   takes the object itself. An `interactive_auth` handler now returns
+   `Result<Vec<u8>, plugin_sdk::AuthFailure>`: a text converts into a refused
+   sign-in, so `?` on your text errors keeps working, and
+   `plugin_sdk::auth_error` names a phase's failure.
+3. In C, write the object where you wrote the message, and send the status of
+   the class you name.
+
+A host reading a 5 would take its bare text for the message of whatever kind
+its status names, and a 5 reading a 6 would show users JSON, so 5 no longer
+loads.
 
 ## v4 → v5
 
@@ -30,7 +62,7 @@ Deletions and a rebuild. Revision 5 removed vtable slots the host never called:
 
 So:
 
-1. `"abi_version": 5` in your `plugin.json`.
+1. `"abi_version": 5` in your `plugin.json` (now 6, see above).
 2. Delete those slots from the vtables you fill in.
 3. In Rust, delete your `impl Adapter for …` block — `CalendarFeature`,
    `TasksFeature` and `ContactsFeature` no longer build on an `Adapter` trait,
@@ -85,7 +117,7 @@ than writing a plugin, this is the checklist.
 **Bump required:**
 
 - Changing an existing slot's argument or return shape, once the current
-  revision has shipped.
+  revision has shipped — the shape of a failure included, as v6 did.
 - Any change to a struct's C layout other than appending — reordering, resizing
   or removing a field. `ABI_VERSION_MIN` rises with it, because the older
   layout can no longer be read slot for slot.
@@ -104,7 +136,8 @@ than writing a plugin, this is the checklist.
   `aperio_plugin_set_host_channel`. These are free functions with no instance
   handle; a host that predates one never looks it up, and a plugin that lacks one
   is simply asked to do less.
-- Adding a `#[serde(default)]` field to a JSON payload. A field whose values
+- Adding a `#[serde(default)]` field to a JSON payload, the error object
+  included: a host ignores members it does not know. A field whose values
   come from a closed set must be decoded leniently: a host newer than the
   plugin will send values the plugin's build has never seen, and one unknown
   value must not fail the whole payload. `Event::keep_fields` is the model — a

@@ -2467,10 +2467,10 @@ Ohne Rückfrage festgelegt:
   Termin, dessen Bearbeiten danach nur zum Teil ankam, sagt seinen eigenen
   Satz (Prüfrunde 1). Ließ sich der verschobene Termin danach nicht zurück
   lesen, sagt der Fehler den Grund dieses Lesefehlers in Worten, statt
-  immer als Auslastung zu klingen (Prüfrunde 2): Der Adapter legt ihn mit
-  Code ab (`MovedEvent::read_error` als `code: Text`,
-  `Error::coded_text`), der Host baut ihn zurück und reicht ihn durch
-  `after_landed` (`Error::read_back_failed`). Ein ausgelastetes Lesen heißt
+  immer als Auslastung zu klingen (Prüfrunde 2): Der Adapter legt ihn als
+  Fehlerobjekt ab (`MovedEvent::read_error` als `WriteError`,
+  `Error::to_write_error`, seit Stufe 2-2b), der Host liest ihn zurück und
+  reicht ihn durch `after_landed` (`Error::read_back_failed`). Ein ausgelastetes Lesen heißt
   so wieder „ausgelastet … später“, jedes andere sagt seinen Grund, nie den
   englischen Text des Adapters (Prüfrunde 3).
 - Scheitert in einem Editor nach einem Verschieben ein Entwurf einer
@@ -4745,8 +4745,8 @@ Das `plugin-core`-Crate stellt bereit:
 > Was hier steht, ist die Zusammenfassung dazu und wird bei jeder ABI-Änderung
 > mitgezogen.
 
-**Aktuelle ABI-Version: 5.** Geladen wird jedes Plugin, dessen Version im
-Bereich `ABI_VERSION_MIN..=ABI_VERSION` liegt, derzeit **nur 5**; alles Ältere
+**Aktuelle ABI-Version: 6.** Geladen wird jedes Plugin, dessen Version im
+Bereich `ABI_VERSION_MIN..=ABI_VERSION` liegt, derzeit **nur 6**; alles Ältere
 wird abgewiesen. Geprüft wird zweimal: gegen `abi_version` im Manifest und gegen
 `abi_version` im Deskriptor, und beide müssen auch untereinander
 übereinstimmen.
@@ -4763,7 +4763,13 @@ entfernt Slots, die der Host nie aufgerufen hat (`authenticate` und
 aus der Kalender-Vtable, `test_connection` aus `AperioVcVtable`). Ein
 entfernter Slot verschiebt jeden dahinter, darum hob v5 `ABI_VERSION_MIN` mit
 an: ein v4-Plugin würde sonst über fast jeden Slot die falsche Methode
-aufrufen.
+aufrufen. v6 verschiebt keinen Slot, ändert aber, was ein Fehlschlag
+zurückgibt: statt blanken Texts **ein** JSON-Fehlerobjekt
+(`{"class": "not_found", "detail": "…"}`, `cal_core::WriteError`), auch im
+Fehlerpuffer von `open_instance` (DESIGN-write-operations.md §9.5, Stufe
+2-2b). Ein Host läse den Text eines v5-Plugins als Meldung der Art, die sein
+Status nennt, und ein v5-Plugin zeigte Nutzern JSON, darum hob v6
+`ABI_VERSION_MIN` mit an.
 
 Bis v4 musste der Host exakt vergleichen, weil er die Länge einer fremden
 Vtable nicht kannte: eine kürzere Struktur ist von einer längeren nicht zu
@@ -4788,7 +4794,7 @@ Hebel: die Ablehnung sagt dann „Aperio aktualisieren“ statt „falsche ABI�
 // aperio_plugin.h (vereinfacht — Feldreihenfolge ist verbindlich)
 
 typedef struct AperioPlugin {
-    uint32_t abi_version;     // == APERIO_PLUGIN_ABI_VERSION (5)
+    uint32_t abi_version;     // == APERIO_PLUGIN_ABI_VERSION (6)
     const char* id;           // z.B. "com.example.myplugin"
     const char* name;         // Anzeigename
     const char* version;      // SemVer
@@ -4862,7 +4868,12 @@ jedem Plugin, das außerhalb dieses Workspaces gebaut wird, denn ein
 cargo-Profil gehört dem Workspace, der es deklariert, und reist nicht mit. Ergebnis-
 puffer allokiert das Plugin und liefert seinen eigenen `free`-Funktionszeiger
 mit, sodass kein Allokator geteilt wird. Fehler reisen als `int32`-Status aus
-einer festen Tabelle (`APERIO_PLUGIN_CALL_ERR_*`) plus UTF-8-Meldung. Es gibt
+einer festen Tabelle (`APERIO_PLUGIN_CALL_ERR_*`) plus ein JSON-Fehlerobjekt
+(seit v6): `class` nennt die Art und ist, was der Host liest (`ffi::status_of`
+ist die eine Tabelle zwischen Art und Status; widersprechen sich beide, gilt
+die Art, und das Log sagt es), `detail` den Text, unbekannte Felder werden
+überlesen. Eine Nutzlast ohne solches Objekt liest der Host als Text eines
+Fehlers der Art, die der Status nennt (`ffi::decode_error`). Es gibt
 **kein Timeout und keinen Abbruch** — der Host wartet unbegrenzt.
 
 Jedes Plugin zeigt auf **dieselbe** äußere Vtable, `AperioAdapterVtable` — ein
@@ -4949,7 +4960,7 @@ myplugin/
   "version": "1.0.0",
   "plugin_type": "adapter",
   "capabilities": ["calendar"],
-  "abi_version": 5,
+  "abi_version": 6,
   "min_app_version": "1.0.0",
   "author": "Max Mustermann",
   "description": "Verbindet sich mit XY-Kalender",
@@ -4957,7 +4968,7 @@ myplugin/
 }
 ```
 
-`abi_version` im Manifest muss in dem vom Plugin-Manager unterstützten Bereich liegen (derzeit nur 5), sonst wird das Plugin abgelehnt (siehe Abschnitt 20.3). `min_app_version` ist der Hebel für Vorwärtskompatibilität: ein Plugin, das eine erst später eingeführte Fähigkeit oder einen neuen Plugin-Typ voraussetzt, trägt hier die einführende Release-Version ein, damit ältere Aperio-Versionen mit „Aperio aktualisieren“ scheitern statt mit einer irreführenden Manifest-Fehlermeldung. `capabilities` deklariert die unterstützten Features (`calendar`, `tasks`, `contacts` – siehe Abschnitt 10.2 für Details).
+`abi_version` im Manifest muss in dem vom Plugin-Manager unterstützten Bereich liegen (derzeit nur 6), sonst wird das Plugin abgelehnt (siehe Abschnitt 20.3). `min_app_version` ist der Hebel für Vorwärtskompatibilität: ein Plugin, das eine erst später eingeführte Fähigkeit oder einen neuen Plugin-Typ voraussetzt, trägt hier die einführende Release-Version ein, damit ältere Aperio-Versionen mit „Aperio aktualisieren“ scheitern statt mit einer irreführenden Manifest-Fehlermeldung. `capabilities` deklariert die unterstützten Features (`calendar`, `tasks`, `contacts` – siehe Abschnitt 10.2 für Details).
 
 #### 20.4.1 Konto-Schema (`account`)
 

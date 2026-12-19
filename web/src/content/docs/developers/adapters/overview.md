@@ -279,8 +279,9 @@ when caching:
 > keeps its name), EWS `MoveItem`. Both answer with a `MovedEvent`: the id
 > and calendar the event has at its new place, which hold as soon as the
 > provider moved it, and the event read back there, or why that read
-> failed, as `Error::coded_text` writes it (`code: text`), so the host says
-> the cause in words and a busy read as busy (`Error::read_back_failed`);
+> failed, as an error object (`Error::to_write_error`, a `WriteError` of
+> kind and text), so the host says the cause in words and a busy read as
+> busy (`Error::read_back_failed`);
 > the host carries its groupings and private reminders to the new id either
 > way. The host uses it for a meeting whose invitations go out as
 > a file, where the guests know it by its UID; iCloud refuses a second

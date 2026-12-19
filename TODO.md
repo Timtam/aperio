@@ -334,8 +334,9 @@ Siehe DESIGN §4.2.
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
         (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
         und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:
-        die Geräte reichen den Fehler des Kerns, wie er ist; offen 2-2b ABI 6
-        mit JSON, 2-2c Ablehnungen, Auslastung und Wartezeiten als Daten,
+        die Geräte reichen den Fehler des Kerns, wie er ist; 2-2b gebaut
+        2026-12-19: ABI 6 trägt jeden Plugin-Fehler als JSON-Objekt; offen
+        2-2c Ablehnungen, Auslastung und Wartezeiten als Daten,
         2-2d „zum Teil gespeichert“ und „nie losgeschickt“ als Daten), 2-3
         die Oberflächen lesen ihn.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
