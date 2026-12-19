@@ -979,17 +979,11 @@ impl LeftOut {
             wait_ms: None,
             ..err.to_write_error()
         });
-        let text = cause.shell_text();
-        let message = if crate::provider_wait_in(&text).is_some() {
-            crate::without_wait(&text)
-        } else {
-            &text
-        };
         Self {
             part,
             cause: Some(LeftOutCause {
                 code: cause.code().to_string(),
-                message: message.to_string(),
+                message: cause.shell_text(),
             }),
         }
     }

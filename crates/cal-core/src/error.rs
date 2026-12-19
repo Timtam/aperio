@@ -223,18 +223,12 @@ impl Error {
     /// series whose deletions were not kept, or a create that may stand.
     /// `None` where it named none.
     pub fn provider_wait(&self) -> Option<std::time::Duration> {
-        self.facts()
-            .and_then(crate::WriteError::wait)
-            .or_else(|| crate::provider_wait_in(self.message()))
+        self.facts().and_then(crate::WriteError::wait)
     }
 
     /// Whether this error says the provider is busy (decision 270).
     pub fn is_provider_busy(&self) -> bool {
         self.refusal() == Some(crate::WriteRefusal::ProviderBusy)
-            || matches!(
-                crate::WriteRefusal::parse(self.message()),
-                Some((crate::WriteRefusal::ProviderBusy, _))
-            )
     }
 
     /// A save of several requests turned away by a busy provider after an
@@ -337,8 +331,9 @@ impl Error {
     }
 
     /// Whether this error says a write certainly changed nothing at the
-    /// provider: a refusal token, or a refusing kind — and never a leftover,
-    /// which says something stands. Anything else (a lost answer, an
+    /// provider: a refusal among its facts, or a refusing kind — and never a
+    /// leftover, which says something stands (a save that stands in part is
+    /// still read by its text until stage 2-2d). Anything else (a lost answer, an
     /// unreadable one, an internal failure) may have reached the provider. The
     /// rule `writeNeverLanded` (shared/eventWriteError.ts) reads on the
     /// shells; both read the `landed` rows of `writeOutcome.json`.
@@ -353,9 +348,6 @@ impl Error {
         }
         if crate::WriteLeftover::parse(self.message()).is_some() {
             return false;
-        }
-        if crate::WriteRefusal::parse(self.message()).is_some() {
-            return true;
         }
         !matches!(
             self.class(),
@@ -725,20 +717,32 @@ mod tests {
         );
     }
 
+    /// A busy provider is said by the facts, whichever kind carries them,
+    /// and never by a text that merely spells its token.
     #[test]
-    fn the_busy_token_is_read_whatever_carries_it() {
-        for err in [
-            Error::Forbidden("provider-busy: rate-limit".into()),
-            Error::Network("provider-busy: server-busy".into()),
-            Error::Protocol("provider-busy".into()),
+    fn only_the_facts_say_the_provider_is_busy() {
+        let busy = Error::provider_busy(BusyDetail::RateLimit, BusyReach::Account);
+        for class in [
+            ErrorClass::Forbidden,
+            ErrorClass::Network,
+            ErrorClass::Protocol,
         ] {
+            let err = Error::from(WriteError {
+                class,
+                ..busy.to_write_error()
+            });
             assert!(err.is_provider_busy(), "{err:?}");
         }
         for err in [
             Error::Authentication("rateLimitExceeded".into()),
-            Error::Forbidden("server-refused: ErrorServerBusy".into()),
+            Error::refused(
+                ErrorClass::Forbidden,
+                WriteRefusal::ServerRefused,
+                "ErrorServerBusy",
+            ),
             Error::Protocol("Google HTTP 429: too many".into()),
-            Error::Forbidden("provider-busy-elsewhere: x".into()),
+            Error::Forbidden("provider-busy: rate-limit".into()),
+            Error::Network("provider-busy: server-busy".into()),
         ] {
             assert!(!err.is_provider_busy(), "{err:?}");
         }
@@ -752,7 +756,7 @@ mod tests {
     fn a_request_after_a_landed_one_never_reads_as_never_landed() {
         for busy in [
             Error::provider_busy(BusyDetail::RateLimit, BusyReach::Family),
-            Error::Network("provider-busy: server-busy".into()),
+            Error::provider_busy(BusyDetail::ServerBusy, BusyReach::Account),
         ] {
             let busy = busy.after_landed("move");
             assert!(
@@ -788,7 +792,7 @@ mod tests {
         assert!(matches!(&partly, Error::Network(m) if m == "partly-saved: members"));
         for err in [
             Error::Authentication("token refused".into()),
-            Error::Forbidden("server-refused: x".into()),
+            Error::refused(ErrorClass::Forbidden, WriteRefusal::ServerRefused, "x"),
             Error::AccessNotGranted("calendar".into()),
             Error::NotFound("gone".into()),
             Error::Conflict("etag".into()),
@@ -802,7 +806,7 @@ mod tests {
             let after = err.after_landed("move");
             assert!(matches!(&after, Error::Network(_)), "{was}: {after:?}");
             assert!(!after.never_landed(), "{was}");
-            assert_eq!(WriteRefusal::parse(after.message()), None, "{was}");
+            assert_eq!(after.refusal(), None, "{was}");
             assert!(after.is_partly_saved(), "{was}");
             // The step, then the code and text of what went wrong.
             assert_eq!(

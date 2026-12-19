@@ -379,8 +379,8 @@ async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
             VcError::Authentication("expired".into()),
         ),
         (
-            VcError::Forbidden("provider-busy: http-429 wait=30".into()),
-            VcError::Forbidden("provider-busy: http-429 wait=30".into()),
+            VcError::Forbidden("room locked".into()),
+            VcError::Forbidden("room locked".into()),
         ),
         (
             VcError::NotFound("gone".into()),

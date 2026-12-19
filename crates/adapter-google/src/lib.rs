@@ -1645,7 +1645,6 @@ mod delta_tests {
                     assert_eq!(leftover, cal_core::WriteLeftover::PartlySaved);
                     assert_eq!(cal_core::partly_saved_step(detail), "parent", "{m}");
                     assert!(detail.len() > "parent".len(), "the cause rides along: {m}");
-                    assert_eq!(cal_core::WriteRefusal::parse(&m), None);
                 }
                 other => panic!("{other:?}"),
             }

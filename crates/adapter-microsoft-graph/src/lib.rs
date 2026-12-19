@@ -651,8 +651,8 @@ fn server_reason(body: &str) -> Option<String> {
     Some(reason.chars().take(160).collect())
 }
 
-/// The core's error for a Graph error, for the plugin's sign-in phases: a
-/// token first where it carries one (`plugin_sdk::auth_error`).
+/// The core's error for a Graph error, for the plugin's sign-in phases, its
+/// facts kept where it carries any (`plugin_sdk::auth_error`).
 pub fn core_error(err: GraphError) -> CoreError {
     to_core_error(err)
 }

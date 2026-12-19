@@ -3110,9 +3110,12 @@ dependencies = [
  "adapter-vikunja-plugin",
  "adapter-webdav-plugin",
  "adapter-webex-plugin",
+ "cal-core",
  "host-core",
  "plugin-core",
+ "proc-macro2",
  "serde_json",
+ "syn 2.0.117",
  "sync-engine",
  "tokio",
 ]

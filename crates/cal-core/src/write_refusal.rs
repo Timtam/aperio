@@ -1,11 +1,14 @@
 //! Why a write was refused, in a word both surfaces can translate.
 //!
-//! A refusal reaches the user through several layers — an adapter error, the
-//! host's error type, a Tauri command or the phone's native module, a catch in
-//! the editor — and each of them only carries text. A sentence written in the
-//! adapter would reach a blind user in English, whatever language the app runs
-//! in. So the message starts with a token from this enum, and the surfaces
-//! look the sentence up in their own locale files:
+//! A refusal is a fact of the error that says it ([`crate::WriteError`]'s
+//! `refusal`, stage 2-2c): an adapter builds it as data
+//! ([`crate::Error::refused`]) and the core reads it there
+//! ([`crate::Error::refusal`]). It reaches the user through layers that carry
+//! only text — a Tauri command or the phone's native module, a catch in the
+//! editor —, and a sentence written in the adapter would reach a blind user in
+//! English, whatever language the app runs in. So the text a shell reads
+//! starts with a token from this enum, written by the core's renderer alone,
+//! and the surfaces look the sentence up in their own locale files:
 //!
 //! ```text
 //! reply-only-invitation: title
@@ -79,11 +82,11 @@ pub enum WriteRefusal {
     /// removed from it again one by one, and it was deleted itself, so nothing
     /// stands and the old series is as it was (decisions 202, 203). Unlike the
     /// other refusals something was written for a moment: the provider deleted
-    /// the series like any other, and where the detail says
-    /// [`crate::step_write::INVITED`] its invitees may have heard of it and got
-    /// its cancellation too (212). The detail is
-    /// [`crate::step_write::step_detail`]: a machine token, marked when the
-    /// invitees may have heard of it — `no-occurrence` (no occurrence found
+    /// the series like any other, and where the error says so
+    /// ([`crate::WriteError`]'s `invited`, shown as
+    /// [`crate::step_write::INVITED`]) its invitees may have heard of it and
+    /// got its cancellation too (212). Its reason (`why`) is a machine token
+    /// — `no-occurrence` (no occurrence found
     /// where the provider's rule makes one), `foreign-deletion`, `unreadable`,
     /// `control` and `after-control` (the series read before and after),
     /// [`crate::step_write::OUT_OF_TIME`], [`crate::step_write::PROVIDER_BUSY`]
@@ -91,17 +94,17 @@ pub enum WriteRefusal {
     /// `network`, `http-<status>` or a code of the provider's own,
     /// `<provider>-<code>`. `time` and `busy` choose what the surfaces say (too
     /// slow; busy, try again later); the others are for the log. A wait the
-    /// provider named and that has not passed follows as `wait=<seconds>`
-    /// ([`crate::step_write::step_detail_waiting`]).
+    /// provider named and that has not passed is carried with it (`wait_ms`,
+    /// shown as `wait=<seconds>`, [`crate::provider_wait`]).
     DeletionsNotKept,
     /// The provider turned the request away because it is throttling, and the
     /// request wrote nothing (decision 270): try again later. Reads carry it
     /// too, as for [`Self::AccessNotGranted`]. The detail is a
     /// [`BusyDetail`] word for the log: never a status or a word an older
     /// host's text heuristic takes for a sign-in failure. Where the provider
-    /// named how long to wait, `wait=<seconds>` follows the word
-    /// ([`BusyDetail::detail`], [`crate::provider_wait`]); no surface says
-    /// it (278); it travels with the refusal, for the account's gate to honour
+    /// named how long to wait, the wait is carried with it (`wait_ms`, shown
+    /// as `wait=<seconds>` behind the word, [`crate::provider_wait`]); no
+    /// surface says it (278); it travels with the refusal, for the account's gate to honour
     /// from stage 1b-1b on (DESIGN-write-operations.md §9.4.5a). A
     /// throttle after a request of the same save had landed is no refusal but
     /// [`crate::WriteLeftover::PartlySaved`] (277).
@@ -163,12 +166,6 @@ impl BusyDetail {
         Self::ServerBusy,
     ];
 
-    /// The detail a busy refusal carries: the word, and the wait the
-    /// provider named behind it ([`crate::provider_wait`]), when it named one.
-    pub fn detail(self, wait: Option<std::time::Duration>) -> String {
-        crate::provider_wait::with_wait(self.word(), wait)
-    }
-
     /// The word the detail is written as.
     pub const fn word(self) -> &'static str {
         match self {
@@ -223,7 +220,7 @@ impl SeriesRewrite {
 }
 
 impl WriteRefusal {
-    /// Every refusal, in the order a text is read for its token.
+    /// Every refusal.
     pub const ALL: [Self; 14] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
@@ -289,72 +286,19 @@ impl WriteRefusal {
             _ => None,
         }
     }
-
-    /// The message: the token, and the detail behind a colon when there is one.
-    pub fn message(self, detail: &str) -> String {
-        let detail = detail.trim();
-        if detail.is_empty() {
-            self.token().to_string()
-        } else {
-            format!("{}: {detail}", self.token())
-        }
-    }
-
-    /// The refusal a message names, and its detail. The surfaces do the same
-    /// on their side (`shared/eventWriteError.ts`), which is why the token is
-    /// read from the start of the message and never from the error's code: a
-    /// refusal travels as whichever error its layer already used.
-    pub fn parse(message: &str) -> Option<(Self, &str)> {
-        let message = message.trim();
-        for refusal in [
-            Self::ReplyOnlyInvitation,
-            Self::ServerRefused,
-            Self::IdentityUnknown,
-            Self::OccurrenceNotWritable,
-            Self::UnsafeToWrite,
-            Self::AccessNotGranted,
-            Self::DayZoneUnreadable,
-            Self::CopyUnreadable,
-            Self::ExceptionsWouldBeLost,
-            Self::DeletionsNotKept,
-            Self::ProviderBusy,
-            Self::UidTaken,
-            Self::SeriesZoneNotStorable,
-            Self::SectionFull,
-        ] {
-            let token = refusal.token();
-            let rest = match message.strip_prefix(token) {
-                Some(rest) => rest,
-                None => continue,
-            };
-            return match rest.strip_prefix(':') {
-                Some(detail) => Some((refusal, detail.trim())),
-                None if rest.is_empty() => Some((refusal, "")),
-                // "server-refused-by-proxy" names no refusal of ours.
-                None => continue,
-            };
-        }
-        None
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{BusyReach, Error, ErrorClass};
 
     #[test]
-    fn a_busy_refusal_comes_back_from_its_message() {
-        let msg = WriteRefusal::ProviderBusy.message(BusyDetail::RateLimit.word());
-        assert_eq!(msg, "provider-busy: rate-limit");
-        assert_eq!(
-            WriteRefusal::parse(&msg),
-            Some((WriteRefusal::ProviderBusy, "rate-limit"))
-        );
-        assert_eq!(
-            WriteRefusal::parse("provider-busy"),
-            Some((WriteRefusal::ProviderBusy, ""))
-        );
-        assert_eq!(WriteRefusal::parse("provider-busy-elsewhere: x"), None);
+    fn a_busy_refusal_is_said_by_its_facts() {
+        let busy = Error::provider_busy(BusyDetail::RateLimit, BusyReach::Account);
+        assert_eq!(busy.message(), "provider-busy: rate-limit");
+        assert_eq!(busy.refusal(), Some(WriteRefusal::ProviderBusy));
+        assert!(busy.is_provider_busy());
         assert_eq!(
             serde_json::to_value(WriteRefusal::ProviderBusy).unwrap(),
             serde_json::json!("provider-busy")
@@ -407,83 +351,46 @@ mod tests {
     fn a_busy_detail_never_looks_like_a_sign_in_failure() {
         // The heuristic the refresh surfaces read a login problem by.
         for detail in BusyDetail::ALL {
-            let msg = WriteRefusal::ProviderBusy.message(detail.word());
-            assert!(!crate::is_auth_shaped(&msg), "{msg}");
+            for wait in [None, Some(std::time::Duration::from_secs(401))] {
+                let msg = Error::provider_busy_waiting(detail, BusyReach::Account, wait)
+                    .message()
+                    .to_owned();
+                assert!(!crate::is_auth_shaped(&msg), "{msg}");
+            }
         }
     }
 
     #[test]
-    fn a_busy_detail_names_the_wait_behind_its_word() {
-        let wait = Some(std::time::Duration::from_secs(600));
-        assert_eq!(
-            BusyDetail::TooManyRequests.detail(wait),
-            "http-429 wait=600"
-        );
-        assert_eq!(BusyDetail::ServerBusy.detail(None), "server-busy");
-        let msg = WriteRefusal::ProviderBusy.message(&BusyDetail::RateLimit.detail(wait));
-        assert_eq!(
-            WriteRefusal::parse(&msg),
-            Some((WriteRefusal::ProviderBusy, "rate-limit wait=600"))
-        );
-        assert!(!crate::is_auth_shaped(&msg), "{msg}");
+    fn the_access_refusal_is_said_by_its_kind() {
+        let os = Error::AccessNotGranted("calendars: Denied".into());
+        assert_eq!(os.shell_text(), "access-not-granted: calendars: Denied");
+        assert_eq!(os.refusal(), Some(WriteRefusal::AccessNotGranted));
     }
 
     #[test]
-    fn the_access_refusal_comes_back_from_its_message() {
-        let msg = WriteRefusal::AccessNotGranted.message("calendars: Denied");
-        assert_eq!(msg, "access-not-granted: calendars: Denied");
-        assert_eq!(
-            WriteRefusal::parse(&msg),
-            Some((WriteRefusal::AccessNotGranted, "calendars: Denied"))
-        );
-    }
-
-    #[test]
-    fn a_message_carries_its_token_and_comes_back() {
-        let msg = WriteRefusal::ReplyOnlyInvitation.message("title");
-        assert_eq!(msg, "reply-only-invitation: title");
-        assert_eq!(
-            WriteRefusal::parse(&msg),
-            Some((WriteRefusal::ReplyOnlyInvitation, "title"))
-        );
-        assert_eq!(
-            WriteRefusal::IdentityUnknown.message(""),
-            "identity-unknown"
-        );
-        assert_eq!(
-            WriteRefusal::parse("identity-unknown"),
-            Some((WriteRefusal::IdentityUnknown, ""))
-        );
-        assert_eq!(
-            WriteRefusal::parse("server-refused: need-privileges"),
-            Some((WriteRefusal::ServerRefused, "need-privileges"))
-        );
-    }
-
-    #[test]
-    fn every_refusal_is_read_back() {
-        for refusal in [
+    fn a_refusal_is_said_by_its_facts_and_shown_by_its_token() {
+        let reply = Error::refused(
+            ErrorClass::Forbidden,
             WriteRefusal::ReplyOnlyInvitation,
-            WriteRefusal::ServerRefused,
-            WriteRefusal::IdentityUnknown,
-            WriteRefusal::OccurrenceNotWritable,
-            WriteRefusal::UnsafeToWrite,
-            WriteRefusal::AccessNotGranted,
-            WriteRefusal::DayZoneUnreadable,
-            WriteRefusal::CopyUnreadable,
-            WriteRefusal::ExceptionsWouldBeLost,
-            WriteRefusal::DeletionsNotKept,
-            WriteRefusal::ProviderBusy,
-            WriteRefusal::UidTaken,
-            WriteRefusal::SeriesZoneNotStorable,
-            WriteRefusal::SectionFull,
-        ] {
-            let msg = refusal.message("detail");
-            assert_eq!(
-                WriteRefusal::parse(&msg),
-                Some((refusal, "detail")),
-                "{msg}"
-            );
+            "title",
+        );
+        assert_eq!(reply.message(), "reply-only-invitation: title");
+        assert_eq!(reply.refusal(), Some(WriteRefusal::ReplyOnlyInvitation));
+        let identity = Error::refused(ErrorClass::Network, WriteRefusal::IdentityUnknown, "");
+        assert_eq!(identity.message(), "identity-unknown");
+        assert!(identity.never_landed());
+        // A text that merely spells a token says no refusal.
+        let text = Error::Forbidden("server-refused: need-privileges".into());
+        assert_eq!(text.refusal(), None);
+    }
+
+    #[test]
+    fn every_refusal_is_listed_once_and_named_on_the_wire_by_its_token() {
+        let mut tokens: Vec<_> = WriteRefusal::ALL.iter().map(|r| r.token()).collect();
+        tokens.sort_unstable();
+        tokens.dedup();
+        assert_eq!(tokens.len(), WriteRefusal::ALL.len());
+        for refusal in WriteRefusal::ALL {
             // The token is the serialized name the surfaces look up.
             assert_eq!(
                 serde_json::to_value(refusal).unwrap(),
@@ -520,15 +427,13 @@ mod tests {
         // The wire shape the surfaces parse (shared/exceptionsLoss.ts).
         assert_eq!(SeriesRewrite::Slot.detail(2, 1), "slot:2:1");
         assert_eq!(
-            WriteRefusal::ExceptionsWouldBeLost.message(&SeriesRewrite::Zone.detail(1, 0)),
+            Error::refused(
+                ErrorClass::Forbidden,
+                WriteRefusal::ExceptionsWouldBeLost,
+                SeriesRewrite::Zone.detail(1, 0)
+            )
+            .message(),
             "exceptions-would-be-lost: zone:1:0"
         );
-    }
-
-    #[test]
-    fn a_message_that_only_starts_like_one_is_not_a_refusal() {
-        assert_eq!(WriteRefusal::parse("server-refused-by-proxy: x"), None);
-        assert_eq!(WriteRefusal::parse("Forbidden: nope"), None);
-        assert_eq!(WriteRefusal::parse(""), None);
     }
 }

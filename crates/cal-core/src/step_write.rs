@@ -48,48 +48,12 @@ pub fn may_send(remaining: Duration, wait: Duration, slowest: Duration) -> bool 
         .is_some_and(|needed| needed <= remaining)
 }
 
-/// The word the detail of a step-wise write's outcome starts with when the
-/// invitees may have heard of the write: an invitation may have gone out, so
+/// The word the text of a step-wise write's outcome shows in front of its
+/// reason when the invitees may have heard of the write
+/// ([`crate::WriteError`]'s `invited`): an invitation may have gone out, so
 /// the take-back sent its cancellation too (212, 264), or a series that may
 /// stand may stand in their calendars as well (228).
 pub const INVITED: &str = "invited";
-
-/// The detail of [`crate::WriteRefusal::DeletionsNotKept`] and
-/// [`crate::WriteLeftover::CreatedMayStand`]: the reason, a machine token for
-/// the log, after [`INVITED`] when the invitees may have heard of the write.
-pub fn step_detail(why: &str, invited: bool) -> String {
-    let why = why.trim();
-    match (invited, why.is_empty()) {
-        (true, true) => INVITED.to_string(),
-        (true, false) => format!("{INVITED} {why}"),
-        (false, _) => why.to_string(),
-    }
-}
-
-/// [`step_detail`] with a wait behind it ([`crate::provider_wait`]): a run
-/// that gave up because the provider was busy passes on what is left of the
-/// wait it was asked for, as [`crate::NamedWait`] keeps it (the one ending
-/// last; a shorter one never shortens it), for the account's gate to honour
-/// from stage 1b-1b on (DESIGN-write-operations.md §9.4.5a).
-pub fn step_detail_waiting(why: &str, invited: bool, wait: Option<Duration>) -> String {
-    crate::provider_wait::with_wait(&step_detail(why, invited), wait)
-}
-
-/// Whether a detail [`step_detail`] wrote says the invitees may have heard of
-/// the write.
-pub fn step_detail_invited(detail: &str) -> bool {
-    detail.split_whitespace().next() == Some(INVITED)
-}
-
-/// The reason a detail [`step_detail`] wrote names, without [`INVITED`] and
-/// without the wait [`step_detail_waiting`] put behind it.
-pub fn step_detail_why(detail: &str) -> &str {
-    let detail = crate::provider_wait::without_wait(detail.trim());
-    match detail.strip_prefix(INVITED) {
-        Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => rest.trim(),
-        _ => detail,
-    }
-}
 
 /// The reason a step-wise write gives when its steps did not fit the budget
 /// ([`SERIES_WITH_DELETIONS`]). With [`crate::WriteRefusal::DeletionsNotKept`]
@@ -246,51 +210,6 @@ mod tests {
     fn the_budget_is_fifteen_and_fifteen_seconds() {
         assert_eq!(SERIES_WITH_DELETIONS.settle, Duration::from_secs(15));
         assert_eq!(SERIES_WITH_DELETIONS.undo, Duration::from_secs(15));
-    }
-
-    #[test]
-    fn a_detail_says_whether_the_invitees_may_have_heard() {
-        assert_eq!(step_detail("no-occurrence", false), "no-occurrence");
-        assert_eq!(step_detail(" time ", true), "invited time");
-        assert_eq!(step_detail("", true), "invited");
-        assert!(step_detail_invited("invited time"));
-        assert!(step_detail_invited("invited"));
-        assert!(!step_detail_invited("no-occurrence"));
-        assert!(!step_detail_invited("invitation"));
-        assert!(!step_detail_invited(""));
-        assert_eq!(step_detail_why("invited time"), OUT_OF_TIME);
-        assert_eq!(step_detail_why("time"), OUT_OF_TIME);
-        assert_eq!(step_detail_why("invited"), "");
-        assert_eq!(step_detail_why("invitation"), "invitation");
-    }
-
-    #[test]
-    fn a_detail_carries_the_named_wait_behind_its_reason() {
-        let wait = Some(Duration::from_secs(42));
-        assert_eq!(
-            step_detail_waiting(PROVIDER_BUSY, true, wait),
-            "invited busy wait=42"
-        );
-        assert_eq!(
-            step_detail_waiting(PROVIDER_BUSY, false, wait),
-            "busy wait=42"
-        );
-        assert_eq!(step_detail_waiting("", true, wait), "invited wait=42");
-        assert_eq!(
-            step_detail_waiting(PROVIDER_BUSY, true, None),
-            "invited busy"
-        );
-        assert!(step_detail_invited("invited busy wait=42"));
-        assert!(step_detail_invited("invited wait=42"));
-        assert!(!step_detail_invited("busy wait=42"));
-        assert_eq!(step_detail_why("invited busy wait=42"), PROVIDER_BUSY);
-        assert_eq!(step_detail_why("busy wait=42"), PROVIDER_BUSY);
-        assert_eq!(step_detail_why("invited wait=42"), "");
-        assert_eq!(step_detail_why("wait=42"), "");
-        assert_eq!(
-            crate::named_wait(&step_detail_waiting(PROVIDER_BUSY, true, wait)),
-            wait
-        );
     }
 
     #[test]

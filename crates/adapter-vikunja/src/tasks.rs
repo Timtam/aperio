@@ -4739,10 +4739,8 @@ mod tests {
             // Each said as the error it met, never wrapped as a later step:
             // a busy server where it was busy, the failure's own kind else.
             let busy = |left: &cal_core::LeftOut| {
-                matches!(
-                    cal_core::WriteRefusal::parse(&left.cause.as_ref().unwrap().message),
-                    Some((cal_core::WriteRefusal::ProviderBusy, _))
-                )
+                let cause = left.cause.as_ref().unwrap();
+                cause.code == "forbidden" && cause.message.starts_with("provider-busy: ")
             };
             assert!(busy(&row.left_out[0]), "{:?}", row.left_out[0]);
             assert!(busy(&row.left_out[1]), "{:?}", row.left_out[1]);
@@ -4818,10 +4816,7 @@ mod tests {
                 // A full column is its own refusal, never a conflict.
                 let cause = row.left_out[0].cause.as_ref().unwrap();
                 assert_eq!(cause.code, "forbidden", "{cause:?}");
-                assert_eq!(
-                    cal_core::WriteRefusal::parse(&cause.message),
-                    Some((cal_core::WriteRefusal::SectionFull, "vikunja-10004")),
-                );
+                assert_eq!(cause.message, "section-full: vikunja-10004");
             } else if move_status == 412 {
                 let cause = row.left_out[0].cause.as_ref().unwrap();
                 assert_eq!(cause.code, "conflict", "{cause:?}");

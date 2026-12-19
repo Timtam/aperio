@@ -451,8 +451,11 @@ mod tests {
             Arc::new(FakeVc {
                 meetings: Vec::new(),
                 listed: Mutex::new(Vec::new()),
-                fails: Mutex::new(Some(vc_core::VcError::Forbidden(
-                    "provider-busy: http-429".into(),
+                fails: Mutex::new(Some(vc_core::VcError::from_core(
+                    cal_core::Error::provider_busy(
+                        cal_core::BusyDetail::TooManyRequests,
+                        cal_core::BusyReach::Account,
+                    ),
                 ))),
             }),
         );

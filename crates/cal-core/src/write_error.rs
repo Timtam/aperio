@@ -865,69 +865,215 @@ mod tests {
         );
     }
 
-    /// The renderer against the text builders it replaces, byte for byte:
-    /// every busy word with every wait, every reason with and without its
-    /// invitees and a wait, every other refusal with and without a detail.
+    /// What the renderer writes, frozen from the text builders it replaced
+    /// in stage 2-2c, byte for byte: every busy word with every wait, every
+    /// reason with and without its invitees and a wait, every other refusal
+    /// with and without a detail, and a read refusal. The shells have read
+    /// these texts all along.
     #[test]
-    fn the_renderer_writes_what_the_text_builders_wrote() {
+    fn the_renderer_writes_what_the_shells_have_always_read() {
         use std::time::Duration;
+        // A wait, the word it renders, and the whole seconds it reads back as.
         let waits = [
-            None,
-            Some(Duration::from_nanos(1)),
-            Some(Duration::from_millis(999)),
-            Some(Duration::from_secs(1)),
-            Some(Duration::new(1, 500)),
-            Some(Duration::from_secs(401)),
-            Some(Duration::from_secs(403)),
-            Some(Duration::from_secs(600)),
+            (None, "", None),
+            (Some(Duration::from_nanos(1)), " wait=1", Some(1)),
+            (Some(Duration::from_millis(999)), " wait=1", Some(1)),
+            (Some(Duration::from_secs(1)), " wait=1", Some(1)),
+            (Some(Duration::new(1, 500)), " wait=2", Some(2)),
+            (Some(Duration::from_secs(401)), " wait=401", Some(401)),
+            (Some(Duration::from_secs(403)), " wait=403", Some(403)),
+            (Some(Duration::from_secs(600)), " wait=600", Some(600)),
         ];
-        for detail in BusyDetail::ALL {
+        let words = [
+            (BusyDetail::TooManyRequests, "http-429"),
+            (BusyDetail::Unavailable, "http-503"),
+            (BusyDetail::RateLimit, "rate-limit"),
+            (BusyDetail::UserRateLimit, "user-rate-limit"),
+            (BusyDetail::ServerBusy, "server-busy"),
+        ];
+        assert_eq!(words.len(), BusyDetail::ALL.len());
+        for (detail, word) in words {
             for reach in [BusyReach::Account, BusyReach::Family] {
-                for wait in waits {
-                    let old = WriteRefusal::ProviderBusy.message(&detail.detail(wait));
-                    let new = crate::Error::provider_busy_waiting(detail, reach, wait);
-                    assert_eq!(new.message(), old, "{detail:?} {wait:?}");
-                    assert_eq!(new.provider_wait(), crate::provider_wait_in(&old));
+                for (wait, said, secs) in waits {
+                    let busy = crate::Error::provider_busy_waiting(detail, reach, wait);
+                    assert_eq!(busy.message(), format!("provider-busy: {word}{said}"));
+                    assert_eq!(busy.provider_wait(), secs.map(Duration::from_secs));
                 }
             }
         }
-        for why in ["", "time", "busy", " no-occurrence ", "after-control"] {
-            for invited in [false, true] {
-                for wait in [
-                    None,
-                    Some(Duration::from_nanos(1)),
-                    Some(Duration::from_secs(42)),
-                ] {
-                    let detail = crate::step_detail_waiting(why, invited, wait);
-                    assert_eq!(
-                        crate::Error::deletions_not_kept(why, invited, wait).message(),
-                        WriteRefusal::DeletionsNotKept.message(&detail),
-                    );
-                    assert_eq!(
-                        crate::Error::created_may_stand(why, invited, wait).message(),
-                        WriteLeftover::CreatedMayStand.message(&detail),
-                    );
-                }
-            }
+        // A step-wise outcome's reason, its invitees and its wait, and what
+        // follows its token.
+        let steps = [
+            ("", false, None, ""),
+            ("", false, Some(Duration::from_nanos(1)), ": wait=1"),
+            ("", false, Some(Duration::from_secs(42)), ": wait=42"),
+            ("", true, None, ": invited"),
+            ("", true, Some(Duration::from_nanos(1)), ": invited wait=1"),
+            ("", true, Some(Duration::from_secs(42)), ": invited wait=42"),
+            ("time", false, None, ": time"),
+            (
+                "time",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": time wait=1",
+            ),
+            (
+                "time",
+                false,
+                Some(Duration::from_secs(42)),
+                ": time wait=42",
+            ),
+            ("time", true, None, ": invited time"),
+            (
+                "time",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited time wait=1",
+            ),
+            (
+                "time",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited time wait=42",
+            ),
+            ("busy", false, None, ": busy"),
+            (
+                "busy",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": busy wait=1",
+            ),
+            (
+                "busy",
+                false,
+                Some(Duration::from_secs(42)),
+                ": busy wait=42",
+            ),
+            ("busy", true, None, ": invited busy"),
+            (
+                "busy",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited busy wait=1",
+            ),
+            (
+                "busy",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited busy wait=42",
+            ),
+            (" no-occurrence ", false, None, ": no-occurrence"),
+            (
+                " no-occurrence ",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": no-occurrence wait=1",
+            ),
+            (
+                " no-occurrence ",
+                false,
+                Some(Duration::from_secs(42)),
+                ": no-occurrence wait=42",
+            ),
+            (" no-occurrence ", true, None, ": invited no-occurrence"),
+            (
+                " no-occurrence ",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited no-occurrence wait=1",
+            ),
+            (
+                " no-occurrence ",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited no-occurrence wait=42",
+            ),
+            ("after-control", false, None, ": after-control"),
+            (
+                "after-control",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": after-control wait=1",
+            ),
+            (
+                "after-control",
+                false,
+                Some(Duration::from_secs(42)),
+                ": after-control wait=42",
+            ),
+            ("after-control", true, None, ": invited after-control"),
+            (
+                "after-control",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited after-control wait=1",
+            ),
+            (
+                "after-control",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited after-control wait=42",
+            ),
+        ];
+        for (why, invited, wait, said) in steps {
+            assert_eq!(
+                crate::Error::deletions_not_kept(why, invited, wait).message(),
+                format!("deletions-not-kept{said}"),
+            );
+            assert_eq!(
+                crate::Error::created_may_stand(why, invited, wait).message(),
+                format!("created-may-stand{said}"),
+            );
         }
-        for refusal in WriteRefusal::ALL {
-            if matches!(
-                refusal,
-                WriteRefusal::ProviderBusy | WriteRefusal::DeletionsNotKept
-            ) {
-                continue;
-            }
-            for detail in ["", "detail", " padded ", "HTTP 400: bad"] {
+        let tokens = [
+            (WriteRefusal::ReplyOnlyInvitation, "reply-only-invitation"),
+            (WriteRefusal::ServerRefused, "server-refused"),
+            (WriteRefusal::IdentityUnknown, "identity-unknown"),
+            (
+                WriteRefusal::OccurrenceNotWritable,
+                "occurrence-not-writable",
+            ),
+            (WriteRefusal::UnsafeToWrite, "unsafe-to-write"),
+            (WriteRefusal::AccessNotGranted, "access-not-granted"),
+            (WriteRefusal::DayZoneUnreadable, "day-zone-unreadable"),
+            (WriteRefusal::CopyUnreadable, "copy-unreadable"),
+            (
+                WriteRefusal::ExceptionsWouldBeLost,
+                "exceptions-would-be-lost",
+            ),
+            (WriteRefusal::UidTaken, "uid-taken"),
+            (
+                WriteRefusal::SeriesZoneNotStorable,
+                "series-zone-not-storable",
+            ),
+            (WriteRefusal::SectionFull, "section-full"),
+        ];
+        assert_eq!(tokens.len() + 2, WriteRefusal::ALL.len());
+        let details = [
+            ("", ""),
+            ("detail", ": detail"),
+            (" padded ", ": padded"),
+            ("HTTP 400: bad", ": HTTP 400: bad"),
+        ];
+        for (refusal, token) in tokens {
+            for (detail, said) in details {
                 for class in [ErrorClass::Forbidden, ErrorClass::Protocol] {
                     assert_eq!(
                         crate::Error::refused(class, refusal, detail).shell_text(),
-                        refusal.message(detail),
+                        format!("{token}{said}"),
                         "{refusal:?} {detail:?}"
                     );
                 }
             }
         }
-        for detail in ["users search (projects)", "", " x "] {
+        for (detail, said) in [
+            (
+                "users search (projects)",
+                "token-refused: users search (projects)",
+            ),
+            ("", "token-refused: "),
+            (" x ", "token-refused:  x "),
+        ] {
             assert_eq!(
                 crate::Error::read_refused(
                     ErrorClass::Forbidden,
@@ -935,7 +1081,7 @@ mod tests {
                     detail
                 )
                 .message(),
-                ReadRefusal::TokenRefused.message(detail)
+                said
             );
         }
     }

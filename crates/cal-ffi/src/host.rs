@@ -1754,8 +1754,9 @@ fn parse_day_key(day: &str) -> Result<chrono::NaiveDate, StoreError> {
 
 /// A credential probe's outcome as the phone reads it: a non-credential kind
 /// (Local / OAuth) is a silent skip, a missing/invalid field is an
-/// InvalidField, the adapter's own failure keeps its kind and its token first
-/// (a busy provider, decision 273), and anything else surfaces its message.
+/// InvalidField, the adapter's own failure keeps its kind and the text the
+/// core writes for it (a busy provider, decision 273), and anything else
+/// surfaces its message.
 fn probe_outcome(result: Result<(), host_core::registry::RegistryError>) -> Result<(), StoreError> {
     use host_core::registry::RegistryError as Re;
     match result {
@@ -10815,7 +10816,10 @@ mod tests {
     #[test]
     fn a_meeting_error_keeps_its_code() {
         assert!(matches!(
-            vc_err(vc_core::VcError::Forbidden("provider-busy: http-429".into())),
+            vc_err(vc_core::VcError::from_core(cal_core::Error::provider_busy(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+            ))),
             StoreError::Forbidden { detail } if detail == "provider-busy: http-429"
         ));
         assert!(matches!(
@@ -10914,9 +10918,9 @@ mod tests {
     #[test]
     fn a_failed_external_create_still_invalidates_its_calendar() {
         for fail in [
-            (|| cal_core::Error::Network("created-may-stand: no-occurrence".into()))
+            (|| cal_core::Error::created_may_stand("no-occurrence", false, None))
                 as fn() -> cal_core::Error,
-            || cal_core::Error::Forbidden("deletions-not-kept: after-control".into()),
+            || cal_core::Error::deletions_not_kept("after-control", false, None),
         ] {
             let (_dir, host, _) = open_host();
             host.registry.register_host_adapter(

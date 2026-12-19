@@ -3064,7 +3064,7 @@ END:VCALENDAR</c:calendar-data>
             // wait it names may be about the first attempt, so none goes.
             CaldavError::Network(msg) => {
                 assert!(msg.contains("HTTP 429"), "{msg}");
-                assert_eq!(cal_core::provider_wait_in(&msg), None);
+                assert!(!msg.contains("wait="), "{msg}");
             }
             other => panic!("expected unsure, got {other:?}"),
         }

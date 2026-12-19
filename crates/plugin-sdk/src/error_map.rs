@@ -23,8 +23,8 @@ use crate::response::write_error_response;
 /// Map a `cal_core::Error` into a [`PluginCallResult`]: its object
 /// ([`CalError::to_write_error`]), its kind and the text the core hands on
 /// with it. No plugin holds an OS permission today; if one ever does, it
-/// crosses as a refusal the host already reads (the token in front), so the
-/// plugin ABI needs no new kind. Used by every CalendarFeature /
+/// crosses as the refusal it is, a fact of its object, so the plugin ABI
+/// needs no new kind. Used by every CalendarFeature /
 /// TasksFeature / ContactsFeature FFI fn the SDK generates.
 pub fn cal_error_to_response(err: CalError) -> PluginCallResult {
     write_error_response(&err.to_write_error())
@@ -201,13 +201,13 @@ mod tests {
                 "partly-saved: members",
             ),
             (
-                CalError::Forbidden("deletions-not-kept: invited after-control".into()),
+                CalError::deletions_not_kept("after-control", true, None),
                 PLUGIN_CALL_ERR_FORBIDDEN,
                 ErrorClass::Forbidden,
                 "deletions-not-kept: invited after-control",
             ),
             (
-                CalError::Network("created-may-stand: create-answer-lost".into()),
+                CalError::created_may_stand("create-answer-lost", false, None),
                 PLUGIN_CALL_ERR_NETWORK,
                 ErrorClass::Network,
                 "created-may-stand: create-answer-lost",
@@ -301,10 +301,10 @@ mod tests {
                 "no recording on free tier",
             ),
             (
-                VcError::Forbidden("provider-busy: http-429 wait=30".into()),
+                VcError::Forbidden("room locked".into()),
                 PLUGIN_CALL_ERR_FORBIDDEN,
                 ErrorClass::Forbidden,
-                "provider-busy: http-429 wait=30",
+                "room locked",
             ),
         ] {
             assert_eq!(

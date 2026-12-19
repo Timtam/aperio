@@ -196,9 +196,9 @@ pub(crate) async fn failure(response: Response) -> TodoistError {
 }
 
 /// The wait an error body names: `error_extra.retry_after`, in seconds,
-/// a fraction allowed (`cal_core::wait_token` rounds it up). `None` for a
-/// body that names none — plain text, zero, a negative number, anything
-/// but a number, or more seconds than a wait holds.
+/// a fraction allowed (the core keeps it in whole seconds, rounded up).
+/// `None` for a body that names none — plain text, zero, a negative number,
+/// anything but a number, or more seconds than a wait holds.
 fn body_wait(text: &str) -> Option<std::time::Duration> {
     let secs = serde_json::from_str::<serde_json::Value>(text)
         .ok()?

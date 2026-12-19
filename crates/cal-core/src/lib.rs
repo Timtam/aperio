@@ -185,9 +185,7 @@ pub use meeting_link_grouping::{
     find_meeting_link_pairs, find_meeting_link_pairs_json, normalize_join_url, LinkableEvent,
     MeetingLinkPair,
 };
-pub use provider_wait::{
-    named_wait, provider_wait_in, retry_after, with_wait, without_wait, NamedWait, WAIT_KEY,
-};
+pub use provider_wait::{retry_after, without_wait, NamedWait};
 pub use read_refusal::ReadRefusal;
 pub use recurrence::{rrule_to_task_recurrence, rrule_until_instant, task_recurrence_to_rrule};
 pub use recurrence_summary::{
@@ -221,8 +219,7 @@ pub use signatures::{
 pub use spawn::{advance, completion_record_for, next_recurrence_instance};
 pub use step_write::{
     all_day_deletion_day, busy_used_up, deletions_from_today, may_send, out_of_time_reason,
-    step_detail, step_detail_invited, step_detail_waiting, step_detail_why, DeletionsFromToday,
-    SettleBudget, INVITED, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
+    DeletionsFromToday, SettleBudget, INVITED, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
 pub use tail_exceptions::{

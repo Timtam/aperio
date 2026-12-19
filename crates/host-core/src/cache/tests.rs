@@ -3350,12 +3350,19 @@ fn an_account_ranks_busy_between_other_and_auth() {
 #[test]
 fn a_busy_row_never_reads_as_a_login_problem() {
     let store = setup();
+    // A plugin's busy answer that names no word of its own, its detail as
+    // the provider said it.
+    let busy = cal_core::Error::from(cal_core::WriteError {
+        refusal: Some(cal_core::WriteRefusal::ProviderBusy),
+        ..cal_core::WriteError::new(cal_core::ErrorClass::Forbidden, "user-rate-limit (403)")
+    });
+    assert_eq!(busy.message(), "provider-busy: user-rate-limit (403)");
     store
         .mark_failure(
             ACC,
             SyncScope::Events,
             CAL,
-            &cal_core::Error::Forbidden("provider-busy: user-rate-limit (403)".into()),
+            &busy,
             Attempt::Forced { generation: 0 },
         )
         .unwrap();

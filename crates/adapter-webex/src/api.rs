@@ -637,8 +637,8 @@ mod tests {
         assert!(err.to_string().contains("MEETING-abc123"), "got {err}");
     }
 
-    /// A rate limit is a busy provider, said by its token (decision 270), with
-    /// the wait Webex asks for behind it, for the account's gate to honour
+    /// A rate limit is a busy provider, said by its facts (decision 270), with
+    /// the wait Webex asks for, for the account's gate to honour
     /// from stage 1b-1b on (DESIGN-write-operations.md §9.4.5a); it is not
     /// slept through.
     #[test]
