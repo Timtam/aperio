@@ -2,24 +2,40 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { standsAsPlanned, writeAll } from '@aperio/shared';
 
+import { getTaskById, getTasks } from '../api/client';
 import type { Task } from '../api/types';
 import type { DialogMode } from '../state/DialogState';
 
 /**
- * What a silent day-start batch (the carry-over, the deadline pin) reads
- * right before each of its writes. The batch writes one task after the other,
- * so a write can go out long after the batch planned it.
+ * What a silent day-start pass (the deadline pin, then the carry-over) reads
+ * right before each of its writes. The pass writes one task after the other,
+ * so a write can go out long after the pass planned it.
  */
 export interface SilentBatchReads {
   /** A busy provider holds back the rest of its account (`writeAll`). */
   laneOf: (task: Task) => string;
-  /** The store's copy of the task now, or `null` once it is gone or in
-   *  another list: the batch writes onto this copy, so a change saved while
-   *  it wrote earlier tasks is kept. */
-  current: (task: Task) => Task | null;
+  /** The task as the app holds it now (`readTaskNow`), or `null` once it is
+   *  gone: the batch writes onto this copy, so a change saved while it wrote
+   *  earlier tasks is kept, and it sees what an earlier write of its own
+   *  pass did. */
+  current: (task: Task) => Promise<Task | null>;
   /** Whether a dialog has the task open: its save would undo the batch's
    *  write, or be undone by it, so the batch leaves the task alone. */
   isOpen: (task: Task) => boolean;
+}
+
+/**
+ * A task as the app holds it now, read afresh as the phone reads it
+ * (`getTaskById` there): a local task by its id, an external one from its
+ * list's copy, which every write updates (`update_task` writes through). Not
+ * the window's store: that catches up only after a refetch, and holds only the
+ * lists on show. `null` when it is gone, or the read fails.
+ */
+async function readTaskNow(task: Task): Promise<Task | null> {
+  const local = await getTaskById(task.id).catch(() => null);
+  if (local != null) return local;
+  const tasks = await getTasks(task.list_id).catch(() => null);
+  return tasks?.find((now) => now.id === task.id) ?? null;
 }
 
 /** The task a dialog frame has open, if it has one. */
@@ -41,18 +57,17 @@ function sameTask(a: Task, b: Task): boolean {
 }
 
 /**
- * {@link SilentBatchReads} over what the checker renders with: the refs it keeps
- * current (every open dialog frame, not only the top one: an editor under a
+ * {@link SilentBatchReads} over what the checker renders with: every open
+ * dialog frame, kept current in a ref (not only the top one: an editor under a
  * write's wait is still open), and the lanes of its task lists.
  */
 export function silentBatchReads(
-  tasksNow: { readonly current: readonly Task[] },
   dialogNow: { readonly current: readonly DialogMode[] },
   laneOf: (task: Task) => string,
 ): SilentBatchReads {
   return {
     laneOf,
-    current: (task) => tasksNow.current.find((now) => sameTask(now, task)) ?? null,
+    current: readTaskNow,
     isOpen: (task) =>
       dialogNow.current.some((frame) => {
         const open = taskOpenIn(frame);
@@ -62,31 +77,44 @@ export function silentBatchReads(
 }
 
 /**
- * Write a silent batch: `change` applied to the store's copy of each target,
- * one after the other (`writeAll`): a failure lets the other tasks go, a busy
- * provider holds back the rest of its account. A task that is gone, moved,
- * open in a dialog, or no longer as the batch planned it (`standsAsPlanned`)
- * is left alone. What was written comes back (the planned copies), and the
+ * Write a silent batch, as the phone does (`mobile/src/state/silentTaskBatch.ts`):
+ * `change` applied to a fresh read of each target (`current`), one after the
+ * other (`writeAll`): a failure lets the other tasks go, a busy provider holds
+ * back the rest of its account. A task that is gone, in another list, open in
+ * a dialog (asked after the read, right before the write), or no longer as the
+ * batch planned it (`standsAsPlanned`) is left alone. Each write that lands is
+ * told (`landed`): the window reads its tasks again, so a dialog opened on one
+ * of them meanwhile starts from what the batch wrote. What was written comes
+ * back (the planned copies), with the copies that went out for them, and the
  * failure, if any.
  */
 export async function writeSilentBatch(
   targets: readonly Task[],
   change: (task: Task) => Task,
   reads: SilentBatchReads,
-): Promise<{ written: Task[]; failure: unknown }> {
-  const left = new Set<Task>();
-  const { landed, failure } = await writeAll(
+  landed?: () => void,
+): Promise<{ written: Task[]; sent: Task[]; failure: unknown }> {
+  const sent = new Map<Task, Task>();
+  const { landed: done, failure } = await writeAll(
     'batch',
     targets,
-    (task) => {
-      const now = reads.current(task);
-      if (now == null || reads.isOpen(task) || !standsAsPlanned(now, task)) {
-        left.add(task);
-        return Promise.resolve();
+    async (task) => {
+      const now = await reads.current(task);
+      if (
+        now == null ||
+        now.list_id !== task.list_id ||
+        reads.isOpen(task) ||
+        !standsAsPlanned(now, task)
+      ) {
+        return;
       }
-      return invoke<Task>('update_task', { task: change(now) });
+      const copy = change(now);
+      await invoke<Task>('update_task', { task: copy });
+      sent.set(task, copy);
+      landed?.();
     },
     { laneOf: reads.laneOf },
   );
-  return { written: landed.filter((task) => !left.has(task)), failure };
+  const written = done.filter((task) => sent.has(task));
+  return { written, sent: written.map((task) => sent.get(task)!), failure };
 }

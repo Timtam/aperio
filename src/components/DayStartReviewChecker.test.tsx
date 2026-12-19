@@ -11,7 +11,7 @@ import i18n from '../i18n';
  * but once that dialog is closed.
  */
 
-const { announced, dialog, gate, planned, gated, invokeMock, lists, store, toast, users } =
+const { announced, dialog, gate, pinned, planned, gated, invokeMock, lists, store, toast, users } =
   vi.hoisted(() => {
   const gate = { release: () => {} };
   const gated = () =>
@@ -35,6 +35,9 @@ const { announced, dialog, gate, planned, gated, invokeMock, lists, store, toast
     gate,
     gated,
     invokeMock: { fn: gated as (cmd: string, args: unknown) => Promise<unknown> },
+    // What the pin would write: none, unless a test names them (then the
+    // carry-over's undo leaves them on today).
+    pinned: { targets: [] as Row[] },
     planned: {
       surfaced: 1,
       // The slipped rows: the first target unless a test names them.
@@ -48,6 +51,8 @@ const { announced, dialog, gate, planned, gated, invokeMock, lists, store, toast
     lists: new Map([
       ['l1', { id: 'l1', account_id: 'a' }],
       ['l2', { id: 'l2', account_id: 'b' }],
+      // A second list on l1's account.
+      ['l3', { id: 'l3', account_id: 'a' }],
     ]),
     // The store's tasks: the planned copies unless a test says otherwise.
     store: { tasks: null as Row[] | null },
@@ -58,15 +63,24 @@ const { announced, dialog, gate, planned, gated, invokeMock, lists, store, toast
       },
     },
     // Every list's user is known, so the checker plans.
-    users: { l1: null, l2: null },
+    users: { l1: null, l2: null, l3: null },
   };
   });
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args: unknown) => invokeMock.fn(cmd, args),
 }));
+// A fresh read (`readTaskNow`) finds the store's copy.
+vi.mock('../api/client', () => ({
+  getTaskById: () => Promise.resolve(null),
+  getTasks: (listId: string) =>
+    Promise.resolve(
+      (store.tasks ?? planned.todayTargets).filter((task) => task.list_id === listId),
+    ),
+}));
 vi.mock('@aperio/shared', async () => ({
   ...(await vi.importActual<typeof import('@aperio/shared')>('@aperio/shared')),
+  filterDeadlinePinTargets: () => pinned.targets,
   planDayStart: () => ({
     todayRows: planned.roots ?? [planned.todayTargets[0]],
     backlogRows: [],
@@ -133,12 +147,21 @@ afterEach(() => {
   invokeMock.fn = gated;
   planned.todayTargets = [{ id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' }];
   planned.roots = null;
+  pinned.targets = [];
   toast.last = null;
 });
+
+/** Let every read and write in flight move on. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
 
 describe('the review after a silent carry-over', () => {
   it('opens once the batch is done when no dialog is open', async () => {
     render(<DayStartReviewChecker />);
+    await settle();
     await act(async () => {
       gate.release();
     });
@@ -147,6 +170,7 @@ describe('the review after a silent carry-over', () => {
 
   it('waits for a dialog that opened while the batch ran', async () => {
     const view = render(<DayStartReviewChecker />);
+    await settle();
     // A write's wait opens while the batch runs.
     dialog.mode = { kind: 'stepWrite' };
     view.rerender(<DayStartReviewChecker />);
@@ -170,6 +194,7 @@ describe('the review after a silent carry-over', () => {
     view.rerender(<DayStartReviewChecker />);
     dialog.mode = { kind: 'none' };
     view.rerender(<DayStartReviewChecker />);
+    await settle();
     await act(async () => {
       gate.release();
     });
@@ -180,6 +205,7 @@ describe('the review after a silent carry-over', () => {
     const view = render(<DayStartReviewChecker />);
     dialog.mode = { kind: 'dayStartReview' };
     view.rerender(<DayStartReviewChecker />);
+    await settle();
     await act(async () => {
       gate.release();
     });
@@ -208,17 +234,13 @@ describe('the silent carry-over batch', () => {
     const answer = async (err?: unknown) => {
       await act(async () => {
         answers.shift()?.(err);
-        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
     };
     return { sent, answers, answer };
   }
 
-  async function started() {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  }
+  const started = settle;
 
   it('writes one task after the other', async () => {
     planned.todayTargets = [
@@ -251,9 +273,10 @@ describe('the silent carry-over batch', () => {
   });
 
   it("holds back the rest of a busy provider's account, never another account's", async () => {
+    // t2 is in another list of t1's account: held back too.
     planned.todayTargets = [
       { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
-      { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't2', list_id: 'l3', scheduled_date: '2026-10-17' },
       { id: 't3', list_id: 'l2', scheduled_date: '2026-10-17' },
     ];
     const { sent, answers, answer } = held();
@@ -283,6 +306,7 @@ describe('the silent carry-over batch', () => {
     const undo = toast.last?.undo;
     expect(undo).toBeTruthy();
     const undone = Promise.resolve(undo!.action());
+    await started();
     await answer();
     await undone;
     expect(sent).toEqual(['t1', 't1']);
@@ -343,6 +367,23 @@ describe('the silent carry-over batch', () => {
       i18n.t('dialogs.dayStartReview.carryOver.autoTodayToast', { count: 1 }),
     );
   });
+
+  it('carries a task due today to today with no row of its own, and counts it', async () => {
+    // Its parent went to the backlog: the plan has no row for today, only
+    // the task the pin could not write (`cal_core::day_start::plan`).
+    const c = { id: 'c', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [c];
+    planned.roots = [];
+    const { sent, answer } = held();
+    render(<DayStartReviewChecker />);
+    await started();
+    expect(sent).toEqual(['c']);
+    await answer();
+    // No row was carried: what moved is counted.
+    expect(announced).toEqual([
+      i18n.t('dialogs.dayStartReview.carryOver.autoToday', { count: 1 }),
+    ]);
+  });
 });
 
 /**
@@ -364,9 +405,7 @@ describe('the undo of a silent carry-over', () => {
         : Promise.resolve({});
     };
     render(<DayStartReviewChecker />);
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await settle();
     const undo = toast.last?.undo;
     expect(undo).toBeTruthy();
     dialog.invalidateData.mockClear();
@@ -394,9 +433,7 @@ describe('the undo of a silent carry-over', () => {
       );
     };
     render(<DayStartReviewChecker />);
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await settle();
     const undo = toast.last?.undo;
     expect(undo).toBeTruthy();
     const failure = await Promise.resolve(undo!.action()).then(
@@ -406,7 +443,7 @@ describe('the undo of a silent carry-over', () => {
     expect(refusedBesideMayStand(failure)?.step).toBe('undo');
   });
 
-  it("keeps a day the user set since, and writes back onto the store's copy", async () => {
+  it('keeps a day the user set since, and writes back onto a fresh read', async () => {
     const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
     const t2 = { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' };
     planned.todayTargets = [t1, t2];
@@ -416,9 +453,7 @@ describe('the undo of a silent carry-over', () => {
       return Promise.resolve({});
     };
     const view = render(<DayStartReviewChecker />);
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await settle();
     expect(sent.map((task) => task.id)).toEqual(['t1', 't2']);
     // The store reads what the batch wrote; then the user renames t1 and
     // plans t2 for another day.
@@ -432,5 +467,74 @@ describe('the undo of a silent carry-over', () => {
     expect(sent).toEqual([
       expect.objectContaining({ id: 't1', scheduled_date: '2026-10-17', title: 'renamed' }),
     ]);
+  });
+  it('leaves a task due today on today, and counts the rows it took back', async () => {
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    const c = { id: 'c', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [t1, c];
+    planned.roots = [t1];
+    // The pin could not write c; the carry-over put it on today instead.
+    pinned.targets = [c];
+    const sent: { id: string; scheduled_date: string | null }[] = [];
+    let calls = 0;
+    invokeMock.fn = (_cmd, args) => {
+      sent.push((args as { task: (typeof sent)[number] }).task);
+      return ++calls === 1
+        ? Promise.reject({ code: 'network', message: 'offline' })
+        : Promise.resolve({});
+    };
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    expect(sent.map((task) => task.id)).toEqual(['c', 't1', 'c']);
+    store.tasks = [
+      { ...t1, scheduled_date: '2026-10-18' },
+      { ...c, scheduled_date: '2026-10-18' },
+    ];
+    view.rerender(<DayStartReviewChecker />);
+    sent.length = 0;
+    announced.length = 0;
+    await Promise.resolve(toast.last?.undo?.action());
+    expect(sent).toEqual([expect.objectContaining({ id: 't1', scheduled_date: '2026-10-17' })]);
+    expect(announced).toEqual([
+      i18n.t('dialogs.dayStartReview.carryOver.undoAnnounce', { count: 1 }),
+    ]);
+  });
+
+  it('offers no undo when all it wrote stays on today', async () => {
+    const c = { id: 'c', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [c];
+    planned.roots = [];
+    // The pin's write of c is lost; the carry-over puts it on today.
+    pinned.targets = [c];
+    let calls = 0;
+    invokeMock.fn = () =>
+      ++calls === 1
+        ? Promise.reject({ code: 'network', message: 'offline' })
+        : Promise.resolve({});
+    render(<DayStartReviewChecker />);
+    await settle();
+    expect(toast.last?.message).toBe(
+      i18n.t('dialogs.dayStartReview.carryOver.autoTodayToast', { count: 1 }),
+    );
+    expect(toast.last?.undo).toBeUndefined();
+  });
+
+  it('says so when every task has another day by the undo', async () => {
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [t1];
+    const sent: string[] = [];
+    invokeMock.fn = (_cmd, args) => {
+      sent.push((args as { task: { id: string } }).task.id);
+      return Promise.resolve({});
+    };
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    store.tasks = [{ ...t1, scheduled_date: '2026-10-25' }];
+    view.rerender(<DayStartReviewChecker />);
+    sent.length = 0;
+    announced.length = 0;
+    await Promise.resolve(toast.last?.undo?.action());
+    expect(sent).toEqual([]);
+    expect(announced).toEqual([i18n.t('dialogs.dayStartReview.carryOver.undoNothing')]);
   });
 });

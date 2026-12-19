@@ -5,8 +5,10 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   carriedCount,
   DAY_START_TAP_DATA,
+  filterDeadlinePinTargets,
   planDayStart,
   sameTaskDay,
+  silentCarryBatches,
   taskLane,
   writeAll,
 } from '@aperio/shared';
@@ -28,10 +30,19 @@ import type { CarryOverDefault } from '../state/TaskCascadeProvider';
 import { useToast } from '../state/toastContext';
 import { useTasks } from '../state/useTasks';
 import { isDayStartReviewSnoozed } from './dayStartReview';
+import { pinToToday } from './deadlinePin';
 import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
 
 /**
- * Day-start gate for the unified review (DESIGN.md § 9.5).
+ * Day-start gate for the morning's pass: the silent deadline pin first
+ * (`pinToToday`), then the unified review (DESIGN.md § 9.5), as on the phone
+ * (`useDayStartChecks`).
+ *
+ * Pin first: the review plans from what the pin wrote, so it never asks about
+ * a task the pin has just put on today, and its carry-over never writes a task
+ * at the same time as the pin. A task the pin could not write is still due
+ * today when the review plans: the carry-over carries it to today, never to
+ * the backlog (`cal_core::day_start::plan`), and a list that asks still asks.
  *
  * Replaces the old MissedTasksChecker + CarryOverChecker pair. Both
  * checkers used to fire independently, but the modal-stacking guard
@@ -48,23 +59,23 @@ import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './sil
  * "auto-today", and the user gets a dialog for the Work rows while
  * the Hobby rows quietly shift without prompting.
  *
- * Re-trigger semantics: a persistent `firedDayKey` in localStorage
- * (slot `dayStartReview`) prevents re-firing for a day the user
- * already saw. The `dayStartTrigger` preference (immediately at
+ * Re-trigger semantics: persistent `firedDayKey`s in localStorage
+ * (slots `deadlinePin` and `dayStartReview`) prevent re-firing for a day
+ * already processed. The `dayStartTrigger` preference (immediately at
  * midnight, fixed morning hour, or app-start only) further gates
  * *when* on the new day. See `shouldFireToday`.
  *
  * Snooze: the dialog's "Später erinnern" button writes a 4-hour
- * suppress flag. A snooze bail does NOT mark `firedRef` — the next
- * tick re-runs the gate once the snooze expires.
+ * suppress flag. A snooze bail does NOT mark the review fired — the next
+ * tick re-runs the gate once the snooze expires. The pin does not snooze.
  *
  * Dialog guard: if any modal is already open (e.g. the user is
  * editing a task), we skip this tick. The poller will try again.
  * This avoids silently rewriting fields under an open editor. The
- * silent batch writes one task after the other, so it asks again
+ * silent batches write one task after the other, so they ask again
  * before each write: a task open in a dialog by then is left alone,
- * and every other one is written from the store's copy of that
- * moment (`writeSilentBatch`).
+ * and every other one is written onto a fresh read of it
+ * (`writeSilentBatch`).
  */
 export function DayStartReviewChecker() {
   const { tasks, loading, taskListById } = useTasks();
@@ -80,23 +91,21 @@ export function DayStartReviewChecker() {
   // What the dialog stack shows now, for the review a silent batch defers:
   // a dialog may have opened while the batch ran.
   const dialogKind = useRef(dialogMode.kind);
-  // What the silent batch reads before each write (`writeSilentBatch`):
+  // What the silent batches read before each write (`writeSilentBatch`):
   // every open dialog, not only the top one.
   const openFrames = useMemo(() => frames ?? [dialogMode], [frames, dialogMode]);
   const dialogNow = useRef(openFrames);
-  const tasksNow = useRef(tasks);
   useEffect(() => {
     dialogNow.current = openFrames;
-    tasksNow.current = tasks;
-  }, [openFrames, tasks]);
+  }, [openFrames]);
   const laneOf = useMemo(
     () => taskLane((listId) => taskListById.get(listId)?.account_id),
     [taskListById],
   );
-  // The review a silent batch could not open: a dialog was open when it ended.
+  // The review the pass could not open: a dialog was open when it ended.
   const reviewWaits = useRef(false);
-  // The review came up while a silent batch ran: a click on the day-start
-  // notification opens it (TODO A5). The batch's own opening is then used
+  // The review came up while the pass ran: a click on the day-start
+  // notification opens it (TODO A5). The pass's own opening is then used
   // up, or closing that review would bring a second one.
   const reviewShown = useRef(false);
   useEffect(() => {
@@ -122,10 +131,14 @@ export function DayStartReviewChecker() {
   } = useTaskCascadeEnabled();
   const { showToast } = useToast();
   const todayKey = useCurrentDayKey();
-  // Persistent fire marker — hydrated from localStorage on mount so a
-  // mid-day app restart doesn't re-run the silent batch (and
+  // Persistent fire markers — hydrated from localStorage on mount so a
+  // mid-day app restart doesn't re-run the silent batches (and
   // re-announce) for a day already processed.
   const firedRef = useRef<string | null>(readFiredDayKey('dayStartReview'));
+  const pinFiredRef = useRef<string | null>(readFiredDayKey('deadlinePin'));
+  // The pass in flight: the pin, then the review. A render meanwhile (each
+  // write that lands reads the tasks again) starts none of its own.
+  const passRunning = useRef(false);
 
   useEffect(() => {
     // Wait for both the task catalog and the preferences round-trip
@@ -133,142 +146,149 @@ export function DayStartReviewChecker() {
     // open the dialog even for users who opted into auto-today /
     // auto-backlog.
     if (loading || hydrating) return;
-    if (!shouldFireToday(dayStartTrigger, firedRef.current, todayKey)) {
-      return;
-    }
-    // Don't pile a second day-start dialog (or silent batch) on top
-    // of whatever the user already has open. Tick again later when
-    // the modal closes.
-    if (dialogMode.kind !== 'none') return;
+    const pinDue = shouldFireToday(dayStartTrigger, pinFiredRef.current, todayKey);
     // Snooze respects the user's "Später erinnern" choice. Do NOT
     // mark fired — when the snooze expires, the next tick should
     // run the gate properly.
     // Coupling note: snoozing the review also defers the day's
-    // reminders — bailing here skips the announce + OS notification
-    // below too, so a snoozed user gets the reminders when the gate
-    // re-runs after the snooze, not a separate nag. Intentional.
-    if (isDayStartReviewSnoozed()) return;
+    // reminders — they're computed in the review below, so a snoozed
+    // user gets the reminders when the gate re-runs after the snooze,
+    // not a separate nag. Intentional.
+    const reviewDue =
+      shouldFireToday(dayStartTrigger, firedRef.current, todayKey) &&
+      !isDayStartReviewSnoozed();
+    if (!pinDue && !reviewDue) return;
+    // Don't pile a second day-start dialog (or silent batch) on top
+    // of whatever the user already has open. Tick again later when
+    // the modal closes.
+    if (dialogMode.kind !== 'none') return;
+    if (passRunning.current) return;
     // Wait until the connected-user identity is resolved for every list, so the
-    // review never proposes (or silently carries over) a colleague's task — that
-    // belongs to someone else (DESIGN §9.7). The hook populates per list; once
-    // ready this effect re-runs via its `currentUserByList` dependency.
+    // pass never pins, proposes or silently carries over a colleague's task —
+    // that belongs to someone else (DESIGN §9.7). The hook populates per list;
+    // once ready this effect re-runs via its `currentUserByList` dependency.
     if (!tasks.every((tk) => tk.list_id in currentUserByList)) return;
     const meFor = (listId: string) => currentUserByList[listId] ?? null;
 
-    // The whole morning in one question to the core: the overdue tasks, the
-    // slipped rows split by each list's carry-over default (tasks in lists
-    // set to 'ask' end up in the dialog; 'today' / 'backlog' lists run
-    // through the silent batch), what each silent batch writes, the reminder
-    // groups, and the count that opens the dialog. A mix of lists with
-    // different defaults produces a hybrid — some rows handled silently,
-    // others surfaced for explicit review.
-    const plan = planDayStart(tasks, {
-      reminders: {
-        remindUntimedToday,
-        remindDeadlineArrived,
-        remindDeadlineCountdown,
-        deadlineCountdownDays,
-      },
-      listSettings: effectiveForList,
-      meFor,
-    });
-    const { todayRows, backlogRows } = plan;
+    const pinTargets = pinDue ? filterDeadlinePinTargets(tasks, meFor) : [];
     // Even on an empty day we record the fire — the gate's only job
-    // is "review for this day". If new slipped / overdue rows appear
+    // is "this day's pass". If new slipped / overdue rows appear
     // later (sync, manual edit), this tick wouldn't have caught
     // them either; the user explicitly re-running the review later
     // is the answer there.
-    firedRef.current = todayKey;
-    writeFiredDayKey('dayStartReview', todayKey);
-
-    // ── Day-start TASK REMINDERS ──────────────────────────────────────
-    // Three read-only nudges, each gated by its own toggle, sharing the
-    // same 'dayStartReview' fire-marker so they surface once a day with
-    // the review. The groups are DE-DUPLICATED (a deadline-pinned task is
-    // counted/announced ONCE) by the same core rule the dialog renders
-    // from through `buildReminderGroups` — so the spoken count, the OS
-    // notification, and the visible rows always agree. The predicates
-    // already skip settled tasks, project parents, and other-user tasks.
-    const reminderGroups = plan.reminders;
-
-    // The live region is a SINGLE polite channel — three sequential
-    // announce() calls would clobber each other, leaving only the last
-    // spoken. Coalesce every non-empty group summary into ONE utterance.
-    const reminderParts: string[] = [];
-    if (reminderGroups.untimed.length > 0) {
-      reminderParts.push(
-        t('dialogs.dayStartReview.reminders.untimedToday', {
-          count: reminderGroups.untimed.length,
-        }),
-      );
+    if (pinDue) {
+      pinFiredRef.current = todayKey;
+      writeFiredDayKey('deadlinePin', todayKey);
     }
-    if (reminderGroups.dueToday.length > 0) {
-      reminderParts.push(
-        t('dialogs.dayStartReview.reminders.deadlineArrived', {
-          count: reminderGroups.dueToday.length,
-        }),
-      );
-    }
-    if (reminderGroups.countdown.length > 0) {
-      // Summary only — the per-task remaining days (1..window) differ, so the
-      // spoken roll-up stays generic ("N tasks with an upcoming deadline").
-      reminderParts.push(
-        t('dialogs.dayStartReview.reminders.countdown', {
-          count: reminderGroups.countdown.length,
-        }),
-      );
-    }
-    if (reminderParts.length > 0) {
-      announce(reminderParts.join('. '), 'polite');
-    }
-    // Everything the dialog will surface: the overdue section, the slipped
-    // rows whose list votes 'ask', and the reminder groups. The notification
-    // used to count only the reminder half, so "1 task needs your attention"
-    // fired on a morning where three overdue tasks also awaited a decision.
-    const surfaced = plan.surfaced;
-    if (surfaced > 0) {
-      // One combined OS notification for the "you're not looking at
-      // Aperio" reach. The live announcement above already carries the
-      // per-group detail for assistive tech; this is the secondary
-      // channel and is suppressed silently if permission isn't granted.
-      void notify(
-        t('dialogs.dayStartReview.reminders.notificationTitle'),
-        t('dialogs.dayStartReview.reminders.notificationBody', {
-          count: surfaced,
-        }),
-        'day-start reminders notification',
-        // A click brings the review up again (TODO A5).
-        DAY_START_TAP_DATA,
-      );
-    }
-
-    const hasSilentWork = todayRows.length > 0 || backlogRows.length > 0;
-    if (hasSilentWork) {
+    if (reviewDue) {
+      firedRef.current = todayKey;
+      writeFiredDayKey('dayStartReview', todayKey);
       reviewShown.current = false;
-      const reads = silentBatchReads(tasksNow, dialogNow, laneOf);
-      void (async () => {
-        // Run each batch in its own pass so a failure on one half
-        // (e.g. an offline iCloud account) doesn't block the other.
-        // The plan already honoured each row's own list when it
-        // collected what the batch writes.
-        if (todayRows.length > 0) {
-          await runAutoCarryOverBatch({
-            action: 'today',
-            roots: todayRows,
-            targets: plan.todayTargets,
-            reads,
-            announce,
-            t,
-            invalidateData,
-            showToast,
-          });
+    }
+    const reads = silentBatchReads(dialogNow, laneOf);
+    passRunning.current = true;
+    void (async () => {
+      try {
+        const pin = await pinToToday(pinTargets, reads, t, invalidateData);
+        if (!reviewDue) {
+          if (pin.sentence !== null) announce(pin.sentence);
+          return;
         }
-        if (backlogRows.length > 0) {
+        // The review plans from the tasks as the pin left them: the store
+        // catches up only once its refetch lands.
+        const planned = withCopies(tasks, pin.sent);
+        // The whole morning in one question to the core: the overdue tasks, the
+        // slipped rows split by each list's carry-over default (tasks in lists
+        // set to 'ask' end up in the dialog; 'today' / 'backlog' lists run
+        // through the silent batch), what each silent batch writes, the reminder
+        // groups, and the count that opens the dialog. A mix of lists with
+        // different defaults produces a hybrid — some rows handled silently,
+        // others surfaced for explicit review.
+        const plan = planDayStart(planned, {
+          reminders: {
+            remindUntimedToday,
+            remindDeadlineArrived,
+            remindDeadlineCountdown,
+            deadlineCountdownDays,
+          },
+          listSettings: effectiveForList,
+          meFor,
+        });
+
+        // ── Day-start TASK REMINDERS ──────────────────────────────────────
+        // Three read-only nudges, each gated by its own toggle, sharing the
+        // same 'dayStartReview' fire-marker so they surface once a day with
+        // the review. The groups are DE-DUPLICATED (a deadline-pinned task is
+        // counted/announced ONCE) by the same core rule the dialog renders
+        // from through `buildReminderGroups` — so the spoken count, the OS
+        // notification, and the visible rows always agree. The predicates
+        // already skip settled tasks, project parents, and other-user tasks.
+        const reminderGroups = plan.reminders;
+
+        // The live region is a SINGLE polite channel — the pin's sentence and
+        // three sequential announce() calls would clobber each other, leaving
+        // only the last spoken. Coalesce them into ONE utterance.
+        const reminderParts: string[] = [];
+        if (reminderGroups.untimed.length > 0) {
+          reminderParts.push(
+            t('dialogs.dayStartReview.reminders.untimedToday', {
+              count: reminderGroups.untimed.length,
+            }),
+          );
+        }
+        if (reminderGroups.dueToday.length > 0) {
+          reminderParts.push(
+            t('dialogs.dayStartReview.reminders.deadlineArrived', {
+              count: reminderGroups.dueToday.length,
+            }),
+          );
+        }
+        if (reminderGroups.countdown.length > 0) {
+          // Summary only — the per-task remaining days (1..window) differ, so the
+          // spoken roll-up stays generic ("N tasks with an upcoming deadline").
+          reminderParts.push(
+            t('dialogs.dayStartReview.reminders.countdown', {
+              count: reminderGroups.countdown.length,
+            }),
+          );
+        }
+        const said = [pin.sentence, reminderParts.join('. ')].filter(Boolean).join(' ');
+        if (said !== '') announce(said);
+        // Everything the dialog will surface: the overdue section, the slipped
+        // rows whose list votes 'ask', and the reminder groups. The notification
+        // used to count only the reminder half, so "1 task needs your attention"
+        // fired on a morning where three overdue tasks also awaited a decision.
+        const surfaced = plan.surfaced;
+        if (surfaced > 0) {
+          // One combined OS notification for the "you're not looking at
+          // Aperio" reach. The live announcement above already carries the
+          // per-group detail for assistive tech; this is the secondary
+          // channel and is suppressed silently if permission isn't granted.
+          void notify(
+            t('dialogs.dayStartReview.reminders.notificationTitle'),
+            t('dialogs.dayStartReview.reminders.notificationBody', {
+              count: surfaced,
+            }),
+            'day-start reminders notification',
+            // A click brings the review up again (TODO A5).
+            DAY_START_TAP_DATA,
+          );
+        }
+
+        // Each batch in its own pass so a failure on one half (e.g. an
+        // offline iCloud account) doesn't block the other. The plan already
+        // honoured each row's own list when it collected what the batch
+        // writes; a batch runs when it has something to write
+        // (`silentCarryBatches`).
+        const batches = silentCarryBatches(plan);
+        // What an undo leaves on today: a task due today the pin could not
+        // write, carried there in its stead.
+        const stays = batches.length > 0 ? filterDeadlinePinTargets(planned, meFor) : [];
+        for (const batch of batches) {
           await runAutoCarryOverBatch({
-            action: 'backlog',
-            roots: backlogRows,
-            targets: plan.backlogTargets,
+            ...batch,
             reads,
+            stays,
             announce,
             t,
             invalidateData,
@@ -284,14 +304,10 @@ export function DayStartReviewChecker() {
           if (dialogKind.current === 'none') openDayStartReview();
           else reviewWaits.current = true;
         }
-      })();
-      return;
-    }
-
-    // No silent work: pure ask-mode. Open the dialog if there's anything
-    // in either section OR any reminder to show, otherwise stay quiet.
-    if (surfaced === 0) return;
-    openDayStartReview();
+      } finally {
+        passRunning.current = false;
+      }
+    })();
   }, [
     loading,
     hydrating,
@@ -316,6 +332,15 @@ export function DayStartReviewChecker() {
   return null;
 }
 
+/** `tasks` with the copies a write sent in place of the same task. */
+function withCopies(tasks: readonly Task[], copies: readonly Task[]): Task[] {
+  if (copies.length === 0) return [...tasks];
+  return tasks.map(
+    (task) =>
+      copies.find((copy) => copy.id === task.id && copy.list_id === task.list_id) ?? task,
+  );
+}
+
 /**
  * Apply a silent carry-over batch action to the targets the day-start
  * plan collected: every slipped row plus, when coupling is on for THAT
@@ -324,8 +349,9 @@ export function DayStartReviewChecker() {
  * After a successful batch we surface a visible toast with an Undo
  * button. The Undo handler re-applies each task's original
  * `scheduled_date` (captured before the batch) so the user can
- * back out the silent change; a day the user set since stays. We restore only that one field —
- * not the whole task snapshot — to minimise the blast radius of
+ * back out the silent change; a day the user set since stays, and so
+ * does a task due today on today (`stays`). We restore only that one
+ * field — not the whole task snapshot — to minimise the blast radius of
  * a concurrent edit that happens during the 10-second toast
  * window.
  *
@@ -342,6 +368,9 @@ async function runAutoCarryOverBatch(args: {
   targets: Task[];
   /** What each write reads right before it goes out. */
   reads: SilentBatchReads;
+  /** What the undo leaves where the batch put it: tasks due today the pin
+   *  could not write, which the batch carried to today in its stead. */
+  stays: readonly Task[];
   announce: (message: string) => void;
   t: (key: string, values?: Record<string, unknown>) => string;
   invalidateData: () => void;
@@ -371,14 +400,15 @@ async function runAutoCarryOverBatch(args: {
   // One after the other, as the phone does: side by side, a long batch sets
   // off the provider's throttling by itself. A failure lets the other tasks
   // go; a busy provider holds back the rest of its account.
+  // Each write that lands has the window read its tasks again.
   const { written, failure } = await writeSilentBatch(
     targets,
     (task) => ({ ...task, scheduled_date: newDate, updated_at: now }),
     args.reads,
+    args.invalidateData,
   );
   if (failure !== null) {
     console.warn('day-start review carry-over batch failed', failure);
-    if (written.length > 0) args.invalidateData();
     return;
   }
   if (written.length === 0) return;
@@ -391,7 +421,6 @@ async function runAutoCarryOverBatch(args: {
       ? 'dialogs.dayStartReview.carryOver.autoToday'
       : 'dialogs.dayStartReview.carryOver.autoBacklog';
   args.announce(args.t(announceKey, { count: roots }));
-  args.invalidateData();
 
   // Surface a visible Undo handle. The screen-reader-only announce
   // call above already told assistive tech what happened; the
@@ -403,12 +432,20 @@ async function runAutoCarryOverBatch(args: {
     action === 'today'
       ? 'dialogs.dayStartReview.carryOver.autoTodayToast'
       : 'dialogs.dayStartReview.carryOver.autoBacklogToast';
-  // Only what the batch wrote is taken back, and only where the day is
-  // still the batch's (or the store has not caught up yet): a day the user
+  // Only what the batch wrote is taken back, never a task due today it
+  // carried in the pin's stead, and only where the day is still the batch's
+  // (or the one before it, should its write not show yet): a day the user
   // set since stays.
-  const restore = originalSchedules.filter(({ task }) => written.includes(task));
+  const restore = originalSchedules.filter(
+    ({ task }) => written.includes(task) && !args.stays.includes(task),
+  );
+  const message = args.t(toastKey, { count: roots });
+  if (restore.length === 0) {
+    args.showToast({ message });
+    return;
+  }
   args.showToast({
-    message: args.t(toastKey, { count: roots }),
+    message,
     undo: {
       action: async () => {
         // Replay the snapshot, one write after the other, onto the
@@ -420,32 +457,39 @@ async function runAutoCarryOverBatch(args: {
         // never "nothing was changed" (277), and what landed shows
         // either way.
         const undoNow = new Date().toISOString();
+        const undone: Task[] = [];
         const { failure: undoFailure } = await writeAll(
           'undo',
           restore,
-          ({ task, previousScheduledDate }) => {
-            const now = args.reads.current(task);
+          async ({ task, previousScheduledDate }) => {
+            const now = await args.reads.current(task);
             if (
               now == null ||
+              now.list_id !== task.list_id ||
               !(
                 sameTaskDay(now.scheduled_date, newDate) ||
                 sameTaskDay(now.scheduled_date, previousScheduledDate)
               )
             ) {
-              return Promise.resolve();
+              return;
             }
-            return invoke<Task>('update_task', {
+            await invoke<Task>('update_task', {
               task: { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
             });
+            undone.push(task);
           },
           { laneOf: ({ task }) => args.reads.laneOf(task) },
         );
         args.invalidateData();
         if (undoFailure != null) throw undoFailure;
+        // What the undo took back, counted as the batch counted (`carriedCount`):
+        // a task given another day since was left alone.
         args.announce(
-          args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
-            count: roots,
-          }),
+          undone.length > 0
+            ? args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
+                count: carriedCount(args.roots, undone),
+              })
+            : args.t('dialogs.dayStartReview.carryOver.undoNothing'),
         );
       },
     },

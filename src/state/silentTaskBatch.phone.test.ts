@@ -117,4 +117,20 @@ describe('the phone silent day-start batch', () => {
     expect(failure).not.toBeNull();
     expect(f.logged[0]).toMatch(/^day-start: pin wrote 1 of 4: /);
   });
+
+  it('sees a screen that opened while it read the task', async () => {
+    const planned = [task('t1'), task('t2')];
+    const open: string[] = [];
+    const f = fixture(planned);
+    const read = f.deps.current;
+    // The editor of t2 opens while the bridge reads t2.
+    f.deps.current = async (t) => {
+      if (t.id === 't2') open.push('t2');
+      return read(t);
+    };
+    f.deps.isOpen = (t) => open.includes(t.id);
+    const { written } = await (await batch())('pin', planned, today, f.deps);
+    expect(written.map((t) => t.id)).toEqual(['t1']);
+    expect(f.sent.map((t) => t.id)).toEqual(['t1']);
+  });
 });

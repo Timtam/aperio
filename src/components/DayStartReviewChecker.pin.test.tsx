@@ -1,0 +1,298 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, render } from '@testing-library/react';
+
+/**
+ * The morning's pass pins tasks due today first (`pinToToday`), writing them
+ * one after the other, as the phone does (`runDeadlinePin` in
+ * mobile/src/state/useDayStartChecks.ts): side by side, many pinned tasks set
+ * off the provider's throttling by themselves. A refused task lets the others
+ * go, a busy provider holds back the rest of its account, and each write reads
+ * the task afresh: left alone while a dialog has it open, else written onto
+ * that copy. Then the review plans from what the pin wrote.
+ */
+
+type Row = {
+  id: string;
+  list_id: string;
+  title?: string;
+  deadline_date: string;
+  scheduled_date: string | null;
+};
+
+const BUSY = { code: 'forbidden', message: 'provider-busy: http-429' };
+
+const h = vi.hoisted(() => {
+  const fresh = (): Row[] => [
+    { id: 't1', list_id: 'l1', deadline_date: '2026-10-18', scheduled_date: null },
+    { id: 't2', list_id: 'l1', deadline_date: '2026-10-18', scheduled_date: null },
+    { id: 't3', list_id: 'l2', deadline_date: '2026-10-18', scheduled_date: null },
+  ];
+  return {
+    fresh,
+    sent: [] as Row[],
+    answers: [] as ((err?: unknown) => void)[],
+    targets: fresh(),
+    // What a fresh read finds (`readTaskNow`).
+    store: fresh(),
+    // What the review planned from.
+    plannedFrom: null as Row[] | null,
+    lists: new Map([
+      ['l1', { id: 'l1', account_id: 'a' }],
+      ['l2', { id: 'l2', account_id: 'b' }],
+    ]),
+    dialog: {
+      mode: { kind: 'none' } as { kind: string; task?: Row },
+      frames: undefined as { kind: string; task?: Row }[] | undefined,
+      openDayStartReview: vi.fn(),
+      invalidateData: vi.fn(),
+    },
+    said: [] as string[],
+    snoozed: false,
+    // Local tasks: a read by id finds them, in whichever list they are now.
+    local: false,
+  };
+});
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (cmd: string, args: { task: Row }) => {
+    if (cmd !== 'update_task') return Promise.resolve(null);
+    h.sent.push(args.task);
+    return new Promise((resolve, reject) =>
+      h.answers.push((err) => (err === undefined ? resolve({}) : reject(err))),
+    );
+  },
+}));
+vi.mock('../api/client', () => ({
+  getTaskById: (id: string) =>
+    Promise.resolve(h.local ? (h.store.find((task) => task.id === id) ?? null) : null),
+  getTasks: (listId: string) =>
+    Promise.resolve(h.store.filter((task) => task.list_id === listId)),
+}));
+vi.mock('@aperio/shared', async () => ({
+  ...(await vi.importActual<typeof import('@aperio/shared')>('@aperio/shared')),
+  filterDeadlinePinTargets: (tasks: Row[]) =>
+    h.targets.filter((target) =>
+      tasks.some((task) => task === target && task.scheduled_date !== '2026-10-18'),
+    ),
+  planDayStart: (tasks: Row[]) => {
+    h.plannedFrom = tasks;
+    return {
+      todayRows: [],
+      backlogRows: [],
+      todayTargets: [],
+      backlogTargets: [],
+      reminders: { untimed: [], dueToday: [], countdown: [] },
+      surfaced: 0,
+    };
+  },
+}));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { count?: number }) => `${key} ${values?.count ?? ''}`.trim(),
+  }),
+}));
+vi.mock('../intl/taskDay', () => ({ todayIsoKey: () => '2026-10-18' }));
+vi.mock('../state/useTasks', () => ({
+  useTasks: () => ({ tasks: h.targets, loading: false, taskListById: h.lists }),
+}));
+vi.mock('../state/currentUser', () => ({
+  useCurrentUserByList: () => ({ l1: null, l2: null, l3: null }),
+}));
+vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => h.dialog }));
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (message: string) => h.said.push(message),
+}));
+vi.mock('../state/toastContext', () => ({ useToast: () => ({ showToast: () => '' }) }));
+vi.mock('../state/notify', () => ({ notify: () => Promise.resolve() }));
+vi.mock('./dayStartReview', () => ({ isDayStartReviewSnoozed: () => h.snoozed }));
+vi.mock('../hooks/useCurrentDayKey', () => ({
+  readFiredDayKey: () => null,
+  shouldFireToday: (_trigger: unknown, fired: string | null, today: string) => fired !== today,
+  useCurrentDayKey: () => '2026-10-18',
+  writeFiredDayKey: () => {},
+}));
+vi.mock('../state/taskCascadeContext', () => ({
+  useTaskCascadeEnabled: () => ({
+    effectiveForList: () => ({}),
+    dayStartTrigger: 'immediate',
+    hydrating: false,
+    remindUntimedToday: false,
+    remindDeadlineArrived: false,
+    remindDeadlineCountdown: false,
+    deadlineCountdownDays: 3,
+  }),
+}));
+
+import { DayStartReviewChecker } from './DayStartReviewChecker';
+
+// A failed batch goes to the log only (`console.warn`), as before.
+const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+afterEach(() => {
+  warn.mockClear();
+  h.sent.length = 0;
+  h.answers.length = 0;
+  h.targets = h.fresh();
+  h.store = h.fresh();
+  h.plannedFrom = null;
+  h.dialog.mode = { kind: 'none' };
+  h.dialog.frames = undefined;
+  h.dialog.openDayStartReview.mockClear();
+  h.dialog.invalidateData.mockClear();
+  h.said.length = 0;
+  h.snoozed = false;
+  h.local = false;
+});
+
+/** Let every read and write in flight move on. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/** Answer the write in flight (a refusal when `err` is given) and let the
+ *  batch send its next one. */
+async function answer(err?: unknown) {
+  await act(async () => {
+    h.answers.shift()?.(err);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+const ids = () => h.sent.map((task) => task.id);
+
+describe('the silent deadline pin', () => {
+  it('writes one task after the other', async () => {
+    render(<DayStartReviewChecker />);
+    await settle();
+    expect(ids()).toEqual(['t1']);
+    for (const next of [['t1', 't2'], ['t1', 't2', 't3']]) {
+      await answer();
+      expect(ids()).toEqual(next);
+    }
+    await answer();
+    expect(h.said).toEqual(['dialogs.deadlinePin.announce 3']);
+    // Each write that lands has the window read its tasks again.
+    expect(h.dialog.invalidateData).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets the other tasks go after one is refused', async () => {
+    render(<DayStartReviewChecker />);
+    await settle();
+    await answer({ code: 'not_found', message: 'gone' });
+    await answer();
+    await answer();
+    expect(ids()).toEqual(['t1', 't2', 't3']);
+    // Not every task was pinned: nothing said, the rows read again.
+    expect(h.said).toEqual([]);
+    expect(h.dialog.invalidateData).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds back the rest of a busy provider's account, never another account's", async () => {
+    // A second list on the first account: holding back by account, not by list.
+    h.lists.set('l3', { id: 'l3', account_id: 'a' });
+    h.targets = [
+      ...h.fresh(),
+      { id: 't4', list_id: 'l3', deadline_date: '2026-10-18', scheduled_date: null },
+    ];
+    h.store = h.targets.map((task) => ({ ...task }));
+    try {
+      render(<DayStartReviewChecker />);
+      await settle();
+      await answer(BUSY);
+      expect(ids()).toEqual(['t1', 't3']);
+      await answer();
+      expect(h.answers).toEqual([]);
+      expect(h.said).toEqual([]);
+    } finally {
+      h.lists.delete('l3');
+    }
+  });
+
+  it('leaves a task alone that a dialog opened meanwhile', async () => {
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    h.dialog.mode = { kind: 'task', task: h.store[1] };
+    view.rerender(<DayStartReviewChecker />);
+    await answer();
+    expect(ids()).toEqual(['t1', 't3']);
+    await answer();
+    expect(h.said).toEqual(['dialogs.deadlinePin.announce 2']);
+  });
+
+  it("sees an editor under a write's wait, and one planning the task", async () => {
+    const view = render(<DayStartReviewChecker />);
+    await settle();
+    h.dialog.frames = [
+      { kind: 'task', task: h.store[1] },
+      { kind: 'planTask', task: h.store[2] },
+      { kind: 'stepWrite' },
+    ];
+    h.dialog.mode = h.dialog.frames[2];
+    view.rerender(<DayStartReviewChecker />);
+    await answer();
+    expect(ids()).toEqual(['t1']);
+  });
+
+  it('leaves a task alone that the user planned meanwhile, or moved, and counts what it wrote', async () => {
+    render(<DayStartReviewChecker />);
+    await settle();
+    h.store = h.store.map((task) =>
+      task.id === 't2'
+        ? { ...task, scheduled_date: '2026-10-20' }
+        : // The same id, now in another list.
+          task.id === 't3'
+          ? { ...task, list_id: 'l1' }
+          : task,
+    );
+    await answer();
+    expect(ids()).toEqual(['t1']);
+    expect(h.said).toEqual(['dialogs.deadlinePin.announce 1']);
+  });
+
+  it('leaves alone a local task moved to another list meanwhile', async () => {
+    h.local = true;
+    render(<DayStartReviewChecker />);
+    await settle();
+    h.store = h.store.map((task) => (task.id === 't2' ? { ...task, list_id: 'l2' } : task));
+    await answer();
+    expect(ids()).toEqual(['t1', 't3']);
+  });
+
+  it('writes onto a fresh read of the task', async () => {
+    render(<DayStartReviewChecker />);
+    await settle();
+    // The user renames t2 while t1 is on its way.
+    h.store = h.store.map((task) => (task.id === 't2' ? { ...task, title: 'renamed' } : task));
+    await answer();
+    expect(h.sent[1]).toMatchObject({ id: 't2', title: 'renamed', scheduled_date: '2026-10-18' });
+  });
+
+  it('runs before the review, which plans from what the pin wrote', async () => {
+    render(<DayStartReviewChecker />);
+    await settle();
+    expect(h.plannedFrom).toBeNull();
+    await answer();
+    await answer({ code: 'not_found', message: 'gone' });
+    await answer();
+    // t1 and t3 are on today; t2 stays as it was, for the review to carry.
+    expect(h.plannedFrom?.map((task) => [task.id, task.scheduled_date])).toEqual([
+      ['t1', '2026-10-18'],
+      ['t2', null],
+      ['t3', '2026-10-18'],
+    ]);
+  });
+
+  it('pins while the review is snoozed, and says so alone', async () => {
+    h.snoozed = true;
+    render(<DayStartReviewChecker />);
+    await settle();
+    await answer();
+    await answer();
+    await answer();
+    expect(h.plannedFrom).toBeNull();
+    expect(h.said).toEqual(['dialogs.deadlinePin.announce 3']);
+  });
+});

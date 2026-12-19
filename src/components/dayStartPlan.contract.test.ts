@@ -36,6 +36,9 @@ describe('dayStartPlan contract', () => {
       'a-carried-root-brings-an-uncoupled-row-and-what-lies-below-it',
       'a-colleagues-middle-task-is-walked-through',
       'the-scheduler-plans-a-future-morning',
+      'a-task-due-today-is-carried-to-today-not-the-backlog',
+      'a-coupled-root-leaves-a-subtask-due-today-to-the-pin',
+      'an-asking-list-still-asks-about-a-task-due-today',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }

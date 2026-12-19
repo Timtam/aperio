@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 
-import type { CalendarEvent } from '../api/types';
+import type { CalendarEvent, Task } from '../api/types';
 
 const { invokeMock, store } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -445,5 +445,46 @@ describe('DialogState and a reminder that was clicked (TODO A5)', () => {
     expect(screen.getByTestId('kind').textContent).toBe('event');
     await click('cancel');
     expect(screen.getByTestId('kind').textContent).toBe('dayStartReview');
+  });
+});
+
+/**
+ * Every open frame, not only the top one: the day-start pass leaves alone a
+ * task whose editor waits under a write's wait (`silentBatchReads`).
+ */
+describe('DialogState frames', () => {
+  it("names the editor under a write's wait too", async () => {
+    let dialog: ReturnType<typeof useDialogState> | null = null;
+    function Frames() {
+      dialog = useDialogState();
+      return (
+        <span data-testid="frames">
+          {(dialog.frames ?? []).map((frame) => frame.kind).join(',')}
+        </span>
+      );
+    }
+    render(
+      <DialogStateProvider>
+        <Frames />
+      </DialogStateProvider>,
+    );
+    act(() => dialog!.openTaskDialog({ id: 't1', list_id: 'l1' } as Task));
+    let release = () => {};
+    let waited: Promise<unknown> = Promise.resolve();
+    act(() => {
+      waited = dialog!.stepWriteWait(() => 'failed')(
+        true,
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(null);
+          }),
+      );
+    });
+    expect(screen.getByTestId('frames').textContent).toBe('task,stepWrite');
+    await act(async () => {
+      release();
+      await waited;
+    });
+    expect(screen.getByTestId('frames').textContent).toBe('task');
   });
 });

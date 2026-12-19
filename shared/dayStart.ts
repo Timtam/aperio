@@ -395,7 +395,9 @@ export interface DayStartPlan {
   todayRows: Task[];
   /** Slipped rows carried to the backlog, silently. */
   backlogRows: Task[];
-  /** What the today batch writes: each row, then what it brings along. */
+  /** What the today batch writes: each row, then what it brings along, and a
+   *  task due today below a row sent to the backlog, which goes to today with
+   *  no row of its own. */
   todayTargets: Task[];
   /** What the backlog batch writes. */
   backlogTargets: Task[];
@@ -454,6 +456,27 @@ export function planDayStart(
     },
     surfaced: plan.surfaced,
   };
+}
+
+/** One silent carry-over batch: where it carries, the rows it carries (what
+ *  its announcement counts, `carriedCount`), and what it writes. */
+export interface SilentCarryBatch {
+  action: 'today' | 'backlog';
+  roots: Task[];
+  targets: Task[];
+}
+
+/**
+ * The silent carry-over batches a day-start plan runs, today's first, on both
+ * hosts. A batch runs when it has something to write, also with no row of its
+ * own: a task due today below a row sent to the backlog goes to today alone.
+ */
+export function silentCarryBatches(plan: DayStartPlan): SilentCarryBatch[] {
+  const batches: SilentCarryBatch[] = [
+    { action: 'today', roots: plan.todayRows, targets: plan.todayTargets },
+    { action: 'backlog', roots: plan.backlogRows, targets: plan.backlogTargets },
+  ];
+  return batches.filter((batch) => batch.targets.length > 0);
 }
 
 /** The Settings → Tasks day-start-trigger pref: `'app-start'` or an `HH:MM`. */
