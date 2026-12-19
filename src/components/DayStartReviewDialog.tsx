@@ -321,7 +321,10 @@ export function DayStartReviewDialog({
     const kept = lastFailure.current;
     lastFailure.current = null;
     if (kept != null && Date.now() < kept.until) {
-      setNotice(`${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`);
+      // The pass's sentence first, where the opening has not said it.
+      const opening = takeLead();
+      const failed = `${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`;
+      setNotice(opening != null ? `${opening} ${failed}` : failed);
       return;
     }
     if (resolvedIds.size === 0) {
@@ -876,11 +879,21 @@ export function DayStartReviewDialog({
 
   // ── Snooze + empty state ────────────────────────────────────────────
 
+  // Each close by the user says the pass's sentence first, in the same
+  // announcement, where the opening has not said it yet (its read still on
+  // the way), as on the phone.
   const snoozeLater = useCallback(() => {
     snoozeDayStartReview(4);
-    announce(t('dialogs.dayStartReview.snoozed'));
+    const opening = takeLead();
+    const snoozed = t('dialogs.dayStartReview.snoozed');
+    announce(opening != null ? `${opening} ${snoozed}` : snoozed);
     onClose();
-  }, [t, announce, onClose]);
+  }, [t, announce, takeLead, onClose]);
+  const acknowledge = useCallback(() => {
+    const opening = takeLead();
+    if (opening != null) announce(opening);
+    onClose();
+  }, [announce, takeLead, onClose]);
 
   // Defensive empty-state: caller opened us with nothing to show
   // (race between the checker and a refetch). Nothing is drawn, and the close
@@ -936,7 +949,7 @@ export function DayStartReviewDialog({
       isOpen={isOpen}
       // Escape / the × snooze a real review, but merely acknowledge a
       // reminders-only one (see `remindersOnly` above).
-      onClose={remindersOnly ? onClose : snoozeLater}
+      onClose={remindersOnly ? acknowledge : snoozeLater}
       title={t('dialogs.dayStartReview.title')}
       className="modal--form modal--day-start-review"
       initialFocusRef={introRef}
@@ -1202,7 +1215,7 @@ export function DayStartReviewDialog({
           <button
             type="button"
             className="form__action form__action--primary"
-            onClick={onClose}
+            onClick={acknowledge}
           >
             {t('dialogs.dayStartReview.acknowledge')}
           </button>

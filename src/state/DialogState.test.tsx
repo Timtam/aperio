@@ -89,6 +89,7 @@ function Probe() {
   return (
     <div>
       <span data-testid="kind">{m.kind}</span>
+      <span data-testid="lead">{m.kind === 'dayStartReview' ? (m.lead ?? '') : ''}</span>
       <span data-testid="scope">
         {m.kind === 'event' ? (m.initialScope ?? 'none') : ''}
       </span>
@@ -134,6 +135,9 @@ function Probe() {
       </button>
       <button type="button" onClick={() => d.openDayStartReview()}>
         open-review
+      </button>
+      <button type="button" onClick={() => d.openDayStartReview('the pass said')}>
+        open-review-lead
       </button>
       <button type="button" onClick={() => d.openTappedEvent(single)}>
         tap-single
@@ -436,6 +440,13 @@ describe('DialogState and a reminder that was clicked (TODO A5)', () => {
     expect(screen.getByTestId('event').textContent).toBe('evt-1');
     expect(screen.getByTestId('scope').textContent).toBe('series');
     expect(screen.getByTestId('shown').textContent).toBe('2026-07-20T08:30:00.000Z');
+  });
+
+  it("gives the day-start review the pass's sentence", async () => {
+    renderProbe();
+    await click('open-review-lead');
+    expect(screen.getByTestId('kind').textContent).toBe('dayStartReview');
+    expect(screen.getByTestId('lead').textContent).toBe('the pass said');
   });
 
   it('opens on top of the day-start review, which comes back when the editor closes', async () => {

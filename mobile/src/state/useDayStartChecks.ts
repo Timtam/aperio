@@ -133,8 +133,8 @@ async function runDeadlinePin(
   settleConfirmed: boolean,
   /** Live app-lock probe — see runDayStartReview. */
   isLocked: () => boolean,
-  /** The pass's day (`todayIsoKey` when it began): its markers and dates,
-   *  also where the pass runs past midnight. */
+  /** The pass's day (`todayIsoKey` once the caches settled): its plans,
+   *  markers and dates, also where the pass runs past midnight. */
   todayKey: string,
 ): Promise<PinOutcome> {
   const none: PinOutcome = { sentence: null, waitsFor: [] };
@@ -144,7 +144,7 @@ async function runDeadlinePin(
   // An empty selection is a transient dip, as for the review: keep the marker.
   if (selectedIds.length === 0) return none;
   const all = await loadTasksForLists(selectedIds);
-  const targets = filterDeadlinePinTargets(all, await meForTasks(all));
+  const targets = filterDeadlinePinTargets(all, await meForTasks(all), todayKey);
   // Re-probe the app lock AFTER the loads: the runs bail at entry too, but a
   // re-lock during the settle/fan-out must not let the pin mutate + announce
   // through the cover. No marker burned yet — the unlock re-run picks it up,
@@ -289,19 +289,23 @@ async function runDayStartReview(
   // group (due-today > planned-today > countdown) and the spoken count, the OS
   // notification, and the modal's rendered rows all agree. The predicates skip
   // settled tasks, project parents, and other-user tasks (via `meFor`).
-  const plan = planDayStart(all, {
-    reminders: {
-      remindUntimedToday: behaviour.remindUntimedToday,
-      remindDeadlineArrived: behaviour.remindDeadlineArrived,
-      remindDeadlineCountdown: behaviour.remindDeadlineCountdown,
-      deadlineCountdownDays: behaviour.deadlineCountdownDays,
+  const plan = planDayStart(
+    all,
+    {
+      reminders: {
+        remindUntimedToday: behaviour.remindUntimedToday,
+        remindDeadlineArrived: behaviour.remindDeadlineArrived,
+        remindDeadlineCountdown: behaviour.remindDeadlineCountdown,
+        deadlineCountdownDays: behaviour.deadlineCountdownDays,
+      },
+      // Slipped rows split by each list's carry-over default: 'today' /
+      // 'backlog' run silently, 'ask' surfaces in the modal. A mix produces a
+      // hybrid.
+      listSettings: (listId) => effectiveForList(behaviour, listId),
+      meFor,
     },
-    // Slipped rows split by each list's carry-over default: 'today' /
-    // 'backlog' run silently, 'ask' surfaces in the modal. A mix produces a
-    // hybrid.
-    listSettings: (listId) => effectiveForList(behaviour, listId),
-    meFor,
-  });
+    todayKey,
+  );
   const { overdue, askRows, todayTargets, backlogTargets } = plan;
   const reminders = plan.reminders;
   const reminderTotal = reminderCount(reminders);
@@ -542,7 +546,7 @@ export function useDayStartChecks(): {
       inFlight = true;
       // What this pass says, and whether it opens the review: first what an
       // earlier one held back today.
-      const passDay = todayIsoKey();
+      let passDay = todayIsoKey();
       const heldToday = held.current.day === passDay;
       let say = heldToday ? held.current.say : null;
       let opens = heldToday && held.current.opens;
@@ -616,6 +620,17 @@ export function useDayStartChecks(): {
           );
           later = true;
           return;
+        }
+        // The pass runs as one day: the one it is once the caches have
+        // settled, which can take minutes. Its plans, writes and markers are
+        // all on it, also where its writes then run past midnight, and each
+        // run checks again that its slot is due on it. What an earlier pass
+        // held back stays with its own day.
+        const settledDay = todayIsoKey();
+        if (settledDay !== passDay) {
+          passDay = settledDay;
+          say = null;
+          opens = false;
         }
         const pin = await runDeadlinePin(
           [...selectionRef.current],
@@ -715,6 +730,13 @@ export function useDayStartChecks(): {
   useEffect(() => {
     if (!requested || appLocked) return;
     setRequested(false);
+    // A pass running now opens the review when it ends, with its own sentence:
+    // recorded before any read, or a pass ending meanwhile would speak alone.
+    if (inFlight) {
+      openAfterPass.current = true;
+      tapToldWait.current = false;
+      return;
+    }
     void (async () => {
       const behaviour = await readTaskBehaviour();
       const due =

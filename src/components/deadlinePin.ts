@@ -1,5 +1,4 @@
 import type { Task } from '../api/types';
-import { todayIsoKey } from '../intl/taskDay';
 import { writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
 
 /**
@@ -36,16 +35,18 @@ import { writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
  * go; a busy provider holds back the rest of its account. What it wrote comes
  * back (the planned copies, and each task as its write left it, in the same
  * order), and its sentence for the announcement: only when every write
- * landed, as on the phone (a failure is in the log).
+ * landed, as on the phone (a failure is in the log). `today` is the pass's
+ * day: one day for its plans, writes and markers, also where it runs past
+ * midnight.
  */
 export async function pinToToday(
   targets: readonly Task[],
+  today: string,
   reads: SilentBatchReads,
   t: (key: string, values?: Record<string, unknown>) => string,
   landed: () => void,
 ): Promise<{ written: Task[]; sent: Task[]; sentence: string | null }> {
   if (targets.length === 0) return { written: [], sent: [], sentence: null };
-  const today = todayIsoKey();
   const now = new Date().toISOString();
   const { written, sent, failure } = await writeSilentBatch(
     targets,

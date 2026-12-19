@@ -234,9 +234,11 @@ and shifts the day-to-day work onto the subtasks:
   you work the project through its subtasks. The parent simply keeps its
   **deadline**, shown as a due marker on its deadline day in the planner. It is
   never auto-pinned to today. Only a planned day you gave the parent itself
-  moves on, like any other task's, once it has passed. Where its list has
-  **Couple parent and subtask status** on, its open subtasks that are yours or
-  nobody's go along, even those with a day of their own.
+  moves on, like any other task's, once it has passed. Where its list carries
+  lapsed tasks over on its own and has **Couple parent and subtask status** on,
+  its open subtasks that are yours or nobody's go along, even those with a day
+  of their own; where the list asks you, your choice on the parent's row works
+  as described under *What the day start does on its own* above.
 - **Plan the subtasks, not the parent.** Give each subtask its own day. A dated
   subtask now appears as its **own chip** in the week/month/day planner, marked
   with a leading **"↳"** and labelled with its parent ("subtask of …"); a subtask

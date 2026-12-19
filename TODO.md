@@ -118,6 +118,14 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
   `on_action`, bringt aber notify-rust 4.18 und tauri-winrt-notification 0.8
   mit, deren 0.8.0 die Töne brach; Plan
   `C:/scripts/aperio-livetest/a5-plan-2026-11-08.md`, Option A2).
+- [ ] **Klick auf die Tageswechsel-Benachrichtigung am Desktop** (Prüfrunde 8
+  von #324, älter als #324): Ist nichts mehr offen, schließt die Übersicht
+  still, das Handy sagt „Alle Einträge bearbeitet.“; unter einem offenen
+  Dialog sagt der Desktop „Die Erinnerung öffnet sich, …“ statt die
+  Übersicht zu nennen wie das Handy (`tapWaitsTask`). In der Hilfe heißen
+  Benachrichtigung und Übersicht noch „Tagesstart-…“ (07-notifications)
+  oder „Tagesrückblick“ (06-views, DESIGN.md), und 07-notifications sagt
+  nicht, dass die Übersicht am Handy auf eine offene Aufgabe wartet.
 - [ ] **Beschäftigten Anbieter über Durchläufe hinweg pausieren** (bei 1
   Minute Intervall fragt Aperio einen Anbieter, der „zu viele Anfragen“
   meldet, jede Minute; heute pausiert nur innerhalb eines Durchlaufs). Erst
@@ -2281,7 +2289,10 @@ Vorteil.
       heften nur in den angezeigten Listen an. Anheften, Erinnerungen und
       Übertrag kommen in einer Ansage; öffnet der Durchgang die Übersicht,
       sagt sie diese mit ihrer eigenen ersten, einmal, sobald sie frisch
-      gelesen hat (am Handy auch erst, wenn das Fenster steht). Die Hinweise mit Rückgängig
+      gelesen hat (am Handy auch erst, wenn das Fenster steht, höchstens
+      1,5 Sekunden), und schließt du sie vorher, mit dem Schließen. Ein
+      Durchgang läuft als ein Tag, auch über Mitternacht (am Handy der Tag
+      nach dem Einschwingen der Konten). Die Hinweise mit Rückgängig
       kommen am Desktop erst nach dem letzten Übertrag. Das Rückgängig des
       Desktops liest unter der Kennung, die das Schreiben ergab (Exchange
       vergibt bei jedem Speichern eine neue), lässt einen Tag stehen, den du
@@ -2289,7 +2300,7 @@ Vorteil.
       Handy sagt ein Tipp auf die Mitteilung, dass die Übersicht wartet,
       solange eine Aufgabe offen ist; unter der App-Sperre sagt und öffnet
       der Durchgang nichts, bis entsperrt ist. Die Kaskaden beim Abhaken
-      einer Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 6
+      einer Familie schrieben schon vorher nacheinander. Prüfrunden 1 bis 8
       von #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen

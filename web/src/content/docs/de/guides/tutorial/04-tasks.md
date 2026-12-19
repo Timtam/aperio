@@ -263,9 +263,12 @@ Hat eine Aufgabe eigene **Unteraufgaben**, behandelt Aperio die Elternaufgabe al
   als Fälligkeitsmarker an ihrem Deadline-Tag in der Planung. Sie wird auch nicht
   automatisch auf heute gepinnt. Nur einen geplanten Tag, den du der
   Elternaufgabe selbst gegeben hast, trägt der Tagesstart weiter wie bei jeder
-  anderen Aufgabe, sobald er vorbei ist. Hat ihre Liste **Status von Eltern- und
-  Unteraufgaben koppeln** an, wandern ihre offenen Unteraufgaben, die dir oder
-  niemandem gehören, dabei mit, auch solche mit eigenem Tag.
+  anderen Aufgabe, sobald er vorbei ist. Trägt ihre Liste Verpasstes von selbst
+  weiter und hat **Status von Eltern- und Unteraufgaben koppeln** an, wandern
+  ihre offenen Unteraufgaben, die dir oder niemandem gehören, dabei mit, auch
+  solche mit eigenem Tag; fragt dich die Liste, wirkt deine Wahl in der Zeile
+  der Elternaufgabe so, wie oben unter *Was der Tagesstart von selbst tut*
+  beschrieben.
 - **Plane die Unteraufgaben, nicht die Elternaufgabe.** Gib jeder Unteraufgabe
   ihren eigenen Tag. Eine datierte Unteraufgabe erscheint jetzt als **eigener
   Eintrag** in der Wochen-/Monats-/Tagesplanung, gekennzeichnet mit einem

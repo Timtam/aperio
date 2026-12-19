@@ -234,17 +234,19 @@ export function movedToToday<
  * "by"-deadline auto-pin. The scheduled-date check keeps the batch idempotent
  * across re-launches inside the same calendar day. Never a project parent (its
  * subtasks carry the day plan), never a task owned by a concrete OTHER user.
+ * `dayKey` is the day a morning's pass runs as (one day for all of it).
  */
 export function filterDeadlinePinTargets(
   tasks: Task[],
   meFor?: (listId: string) => TaskUser | null,
+  dayKey: string = todayIsoKey(),
 ): Task[] {
   return pick(
     tasks,
     ask<number[]>({
       rule: 'deadline_pin_targets',
       tasks: wire(tasks),
-      today: todayIsoKey(),
+      today: dayKey,
       identities: identities(tasks, meFor),
     }),
   );
