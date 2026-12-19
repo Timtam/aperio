@@ -820,6 +820,11 @@ mod delta_tests {
         // The wait Graph named goes with it (§9.4.5a).
         assert_eq!(err.message(), "provider-busy: http-429 wait=7");
         assert_eq!(err.provider_wait(), Some(std::time::Duration::from_secs(7)));
+        // Graph throttles per mailbox.
+        assert_eq!(
+            err.busy().map(|busy| busy.reach),
+            Some(cal_core::BusyReach::Account)
+        );
     }
 
     /// Graph may name the wait as an HTTP date; a date already past, or `0`,

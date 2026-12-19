@@ -273,6 +273,13 @@ impl WriteError {
         self
     }
 
+    /// The text a shell reads this object by, its facts kept together first
+    /// ([`Self::normalized`]): what the core error read from it says, for an
+    /// object as a plugin sent it too.
+    pub fn text(&self) -> String {
+        self.clone().normalized().render()
+    }
+
     /// The text a shell reads this error by, its facts written as the words
     /// both shells parse (`shared/eventWriteError.ts`): a marker's token
     /// first, then its words behind a colon — a busy word, a step-wise run's
@@ -392,7 +399,7 @@ where
 /// ([`WriteError::render`]).
 impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = self.render();
+        let text = self.text();
         if text.is_empty() {
             f.write_str(self.class.code())
         } else {
@@ -780,6 +787,44 @@ mod tests {
         // Normalizing twice changes nothing more.
         assert_eq!(forced.clone().normalized(), forced);
         assert_eq!(stands.clone().normalized(), stands);
+    }
+
+    /// A wait longer than milliseconds hold is kept as the longest they hold,
+    /// in whole seconds: some 584 million years, where the text builders
+    /// wrote the seconds themselves. No surface says a wait.
+    #[test]
+    fn the_longest_wait_is_the_longest_milliseconds_hold() {
+        let busy = crate::Error::provider_busy_waiting(
+            BusyDetail::TooManyRequests,
+            BusyReach::Account,
+            Some(std::time::Duration::MAX),
+        );
+        assert_eq!(
+            busy.message(),
+            "provider-busy: http-429 wait=18446744073709551"
+        );
+        assert_eq!(
+            busy.provider_wait(),
+            Some(std::time::Duration::from_secs(u64::MAX / 1000))
+        );
+    }
+
+    /// The text of an object as a plugin sent it is the text of the error
+    /// read from it, its facts kept together first.
+    #[test]
+    fn an_object_as_sent_reads_as_the_error_read_from_it() {
+        let sent: WriteError = serde_json::from_value(serde_json::json!({
+            "class": "forbidden",
+            "busy": { "detail": "http-429" },
+            "wait_ms": 1500
+        }))
+        .unwrap();
+        assert_eq!(sent.text(), "provider-busy: http-429 wait=2");
+        assert_eq!(
+            sent.to_string(),
+            "forbidden: provider-busy: http-429 wait=2"
+        );
+        assert_eq!(sent.text(), crate::Error::from(sent.clone()).shell_text());
     }
 
     /// The rows both surfaces read the same messages by (`writeOutcome.json`;

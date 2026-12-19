@@ -321,7 +321,7 @@ impl Error {
                 });
             }
         }
-        if crate::WriteLeftover::parse(self.message()).is_some() {
+        if self.is_partly_saved() {
             return match self {
                 stands @ Self::Network(_) => stands,
                 other => Self::Network(other.message().to_string()),
@@ -333,7 +333,8 @@ impl Error {
     /// Whether this error says a write certainly changed nothing at the
     /// provider: a refusal among its facts, or a refusing kind — and never a
     /// leftover, which says something stands (a save that stands in part is
-    /// still read by its text until stage 2-2d). Anything else (a lost answer, an
+    /// still read by its text until stage 2-2d). A read refusal is decided by
+    /// its kind, as the shells decide it. Anything else (a lost answer, an
     /// unreadable one, an internal failure) may have reached the provider. The
     /// rule `writeNeverLanded` (shared/eventWriteError.ts) reads on the
     /// shells; both read the `landed` rows of `writeOutcome.json`.
@@ -342,11 +343,11 @@ impl Error {
             if facts.leftover.is_some() {
                 return false;
             }
-            if facts.refusal.is_some() || facts.read_refusal.is_some() {
+            if facts.refusal.is_some() {
                 return true;
             }
         }
-        if crate::WriteLeftover::parse(self.message()).is_some() {
+        if self.is_partly_saved() {
             return false;
         }
         !matches!(
@@ -714,6 +715,24 @@ mod tests {
         assert_eq!(
             stands.facts().unwrap().leftover,
             Some(crate::WriteLeftover::CreatedMayStand)
+        );
+    }
+
+    /// A read refusal says nothing landed only where its kind refuses, as
+    /// the shells read it; a text that spells a leftover other than a save
+    /// that stands in part is no leftover.
+    #[test]
+    fn a_read_refusal_and_a_spelled_leftover_are_read_by_their_kind() {
+        use crate::ReadRefusal;
+        let forbidden = Error::read_refused(ErrorClass::Forbidden, ReadRefusal::TokenRefused, "x");
+        assert!(forbidden.never_landed());
+        let network = Error::read_refused(ErrorClass::Network, ReadRefusal::TokenRefused, "x");
+        assert!(!network.never_landed());
+        let spelled = Error::Forbidden("created-may-stand: time".into());
+        assert!(spelled.never_landed());
+        assert_eq!(
+            spelled.after_landed("move").message(),
+            "partly-saved: move forbidden: created-may-stand: time"
         );
     }
 

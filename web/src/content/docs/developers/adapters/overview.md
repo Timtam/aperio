@@ -367,7 +367,8 @@ and reach, the wait, a step run's reason and invitees, a leftover), built by
 the core's constructors and read by the core from there, never from the text.
 The core alone writes the text the surfaces read from those facts. A guard
 test (`crates/host-plugins/tests/no_marker_text.rs`) fails on any production
-string outside `cal-core/src` that spells a token.
+string literal outside `cal-core/src`, attribute arguments included, that
+starts with a token or names a wait; text built from pieces it cannot see.
 
 - **A busy provider** is `cal_core::Error::provider_busy(BusyDetail, BusyReach)`:
   a `forbidden` whose text starts with `provider-busy:`. The reach says what

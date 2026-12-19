@@ -7,9 +7,15 @@
 //!
 //! Parses every Rust file of the workspace's crates and of the desktop host,
 //! but the core's own sources, which hold the token tables and the one
-//! renderer. Test code is skipped: items under a test-only `cfg`, files of a
+//! renderer. Test code is skipped: items under a test-only `cfg` (`test`, a
+//! `test-*` feature, `all` naming one, `any` naming only such), files of a
 //! `tests` directory, and `tests.rs` / `*_tests.rs` files, which only a
 //! test-only `mod` reaches. Expected texts in tests stay literal.
+//!
+//! It reads literals: strings and byte strings, in code, in macro bodies and
+//! in attribute arguments (`#[error("…")]`), doc comments aside. Text built
+//! from pieces (`format!` around `WriteRefusal::token`, `concat!`) it cannot
+//! see; review keeps that out.
 
 use std::path::{Path, PathBuf};
 
@@ -44,21 +50,30 @@ fn is_marker_text(text: &str, tokens: &[&str]) -> bool {
         })
 }
 
-/// Whether a `cfg` predicate holds only under test: `test` itself, a test
-/// feature, or an `all`/`any` naming one. `not(test)` is production.
+/// Whether a `cfg` predicate holds only under test: `test` itself, a
+/// `test-*` feature (test helpers other crates' tests switch on), an `all`
+/// naming one, or an `any` naming nothing else. `not(test)` and
+/// `any(windows, test)` are production.
 fn test_only(meta: &syn::Meta) -> bool {
     match meta {
         syn::Meta::Path(path) => path.is_ident("test"),
         syn::Meta::NameValue(pair) => {
             pair.path.is_ident("feature")
                 && matches!(&pair.value, syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(name), .. })
-                    if name.value().contains("test"))
+                    if name.value().starts_with("test-"))
         }
-        syn::Meta::List(list) if list.path.is_ident("any") || list.path.is_ident("all") => list
-            .parse_args_with(
+        syn::Meta::List(list) if list.path.is_ident("any") || list.path.is_ident("all") => {
+            let Ok(inner) = list.parse_args_with(
                 syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-            )
-            .is_ok_and(|inner| inner.iter().any(test_only)),
+            ) else {
+                return false;
+            };
+            if list.path.is_ident("all") {
+                inner.iter().any(test_only)
+            } else {
+                !inner.is_empty() && inner.iter().all(test_only)
+            }
+        }
         syn::Meta::List(_) => false,
     }
 }
@@ -82,13 +97,18 @@ impl Finder<'_> {
         }
     }
 
-    /// A macro's body is tokens, not syntax: every string literal in it.
+    /// A macro's body, or an attribute's arguments, are tokens, not syntax:
+    /// every string and byte string literal in them.
     fn check_tokens(&mut self, tokens: proc_macro2::TokenStream) {
         for tree in tokens {
             match tree {
                 proc_macro2::TokenTree::Literal(literal) => {
-                    if let Ok(text) = syn::parse_str::<syn::LitStr>(&literal.to_string()) {
-                        self.check(&text.value());
+                    match syn::parse_str::<syn::Lit>(&literal.to_string()) {
+                        Ok(syn::Lit::Str(text)) => self.check(&text.value()),
+                        Ok(syn::Lit::ByteStr(bytes)) => {
+                            self.check(&String::from_utf8_lossy(&bytes.value()))
+                        }
+                        _ => {}
                     }
                 }
                 proc_macro2::TokenTree::Group(group) => self.check_tokens(group.stream()),
@@ -136,15 +156,22 @@ impl<'ast> Visit<'ast> for Finder<'_> {
     }
 
     /// A doc comment may quote marker text, as it describes it; it writes
-    /// none.
+    /// none. Any other attribute's arguments are read as tokens: syn leaves
+    /// a list's tokens unvisited, and `#[error("…")]` writes an error's text.
     fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
-        if !attr.path().is_ident("doc") {
-            syn::visit::visit_attribute(self, attr);
+        match &attr.meta {
+            _ if attr.path().is_ident("doc") => {}
+            syn::Meta::List(list) => self.check_tokens(list.tokens.clone()),
+            _ => syn::visit::visit_attribute(self, attr),
         }
     }
 
     fn visit_lit_str(&mut self, literal: &'ast syn::LitStr) {
         self.check(&literal.value());
+    }
+
+    fn visit_lit_byte_str(&mut self, literal: &'ast syn::LitByteStr) {
+        self.check(&String::from_utf8_lossy(&literal.value()));
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
@@ -250,6 +277,13 @@ fn the_guard_sees_marker_text_and_nothing_else() {
         fn also_test() { let _ = "uid-taken"; }
         #[cfg(not(test))]
         fn production_too() { let _ = "uid-taken: x"; }
+        #[cfg(any(windows, test))]
+        fn production_on_windows() { let _ = "section-full: x"; }
+        #[cfg(any(test, feature = "test-support"))]
+        fn test_helper() { let _ = "uid-taken"; }
+        #[derive(thiserror::Error)]
+        enum E { #[error("server-refused: {0}")] Refused(String) }
+        const BYTES: &[u8] = b"provider-busy: http-429";
         "#,
     )
     .unwrap();
@@ -260,6 +294,13 @@ fn the_guard_sees_marker_text_and_nothing_else() {
     finder.visit_file(&syntax);
     assert_eq!(
         finder.found,
-        ["server-refused: {}", "busy wait=5", "uid-taken: x"]
+        [
+            "server-refused: {}",
+            "busy wait=5",
+            "uid-taken: x",
+            "section-full: x",
+            "server-refused: {0}",
+            "provider-busy: http-429",
+        ]
     );
 }

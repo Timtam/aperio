@@ -772,6 +772,7 @@ mod tests {
                         );
                         assert_eq!(err.to_string(), expected.to_string(), "{case}");
                         assert!(err.is_provider_busy(), "{case}");
+                        assert_eq!(err.busy(), expected.busy(), "{case}");
                     }
                     None => {
                         assert!(matches!(err, Error::Network(_)), "{case}");

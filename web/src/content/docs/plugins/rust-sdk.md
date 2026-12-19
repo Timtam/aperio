@@ -160,13 +160,15 @@ linked build registers the hook with `register!(your_crate, import_file)`.
   reads (`plugin_sdk::write_error_response` writes it, should you ever build
   a response yourself). A busy provider, a save that landed in part
   and a refused write each have a constructor there
-  (`Error::provider_busy`, `Error::after_landed`,
-  `WriteRefusal::turned_down_by_status`); the surfaces translate what they
-  build — see [When a provider is busy, or a save lands in part](/developers/adapters/overview/#when-a-provider-is-busy-or-a-save-lands-in-part).
+  (`Error::provider_busy_waiting`, `Error::after_landed`, `Error::refused`,
+  with `WriteRefusal::turned_down_by_status` naming the refusal a status
+  means); the surfaces translate what they build — see [When a provider is busy, or a save lands in part](/developers/adapters/overview/#when-a-provider-is-busy-or-a-save-lands-in-part).
+  The host reads those facts, never a text that spells them.
   An `interactive_auth` handler returns
   `Result<Vec<u8>, plugin_sdk::AuthFailure>`: a text converts into a refused
   sign-in, so `?` on text errors works, and a phase says its failure through
-  `plugin_sdk::auth_error`, which keeps such a token first.
+  `plugin_sdk::auth_error`, which keeps an error that says more than its kind
+  (a busy token endpoint) as it is.
 - **Defaults:** trait methods you don't implement use `cal-core`'s defaults
   (e.g. `search_users` → empty, `add_task_list_member` → `Unsupported`), so
   you only wire the slots you actually support.

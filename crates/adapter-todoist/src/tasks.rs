@@ -2668,6 +2668,11 @@ mod tests {
             core.provider_wait(),
             Some(std::time::Duration::from_secs(35))
         );
+        // Todoist serves one family: its busy answer is the account's.
+        assert_eq!(
+            core.busy().map(|busy| busy.reach),
+            Some(cal_core::BusyReach::Account)
+        );
     }
 
     /// A check-off whose section move met a busy Sync API never sent its

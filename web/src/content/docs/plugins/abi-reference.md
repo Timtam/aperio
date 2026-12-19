@@ -102,7 +102,8 @@ object (since ABI 6):
   see. Leave it out when it is empty.
 - **What a failure says beyond its kind** has members of its own. Leave out
   each one that does not apply; the host never reads them from `detail`, so a
-  text that only spells `provider-busy:` is no busy answer.
+  text that only spells `provider-busy:` is no busy answer. A sync backend's
+  failure keeps only its kind and the text its members read as.
   - **`refusal`**: why a write certainly changed nothing, one of the
     `WriteRefusal` words (`server-refused`, `uid-taken`, `provider-busy`, …).
   - **`read_refusal`**: why a read was turned away (`token-refused`).
@@ -112,8 +113,9 @@ object (since ABI 6):
     whole account waits) or `family` (only calendars, tasks or contacts, the
     kind the call was about). It implies the `provider-busy` refusal.
   - **`wait_ms`**: how long the provider asked to wait, in milliseconds; the
-    host keeps whole seconds, rounded up. Only with a busy answer and with a
-    series written step by step (below).
+    host keeps whole seconds, rounded up, at most what milliseconds hold in
+    64 bits. Only with a busy answer and with a series written step by step
+    (below).
   - **`leftover`**: what a failed write left behind (`created-may-stand`).
   - **`why`** and **`invited`**: the reason of a series written step by step
     that was taken back (`refusal` `deletions-not-kept`) or may stand
@@ -123,6 +125,10 @@ object (since ABI 6):
   In Rust, build these through `cal_core::Error`'s constructors
   (`provider_busy_waiting`, `refused`, `read_refused`, `deletions_not_kept`,
   `created_may_stand`); the SDK writes them for you.
+- **A save that stands in part** is still said in `detail`, until a later
+  revision makes it a member: class `network`, the text `partly-saved: <step>`
+  (and for any other cause than a busy provider, the cause's class and text
+  behind the step). In Rust, `cal_core::Error::after_landed` builds it.
 - **Members the host does not know are ignored**, so later revisions can add
   some without breaking you. A class the host does not know keeps its
   `detail`, and the status names the kind.

@@ -1574,8 +1574,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     (`WriteError::render`): die Zeit als letztes Wort `wait=<Sekunden>`
     hinter `provider-busy:`, `deletions-not-kept:` und
     `created-may-stand:`, nie hinter `partly-saved:`. Ein Wächtertest
-    (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo
-    Produktionscode außerhalb des Kerns eine Marke buchstabiert. Wer den
+    (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo eine
+    Zeichenkette im Produktionscode außerhalb des Kerns (auch in
+    Attributen wie `#[error("…")]`) mit einer Marke beginnt oder eine
+    Wartezeit nennt; aus Stücken zusammengesetzten Text sieht er nicht. Wer den
     Text liest, überliest das Wort (TS `stepDetail`), und ein Wartewort wie
     `wait=401` gilt nie als Anmeldefehler (`is_auth_shaped`). Die Sätze
     nennen die Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende

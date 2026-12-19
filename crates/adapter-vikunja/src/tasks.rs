@@ -4472,6 +4472,11 @@ mod tests {
         assert!(core.is_provider_busy(), "{core:?}");
         let wait = core.provider_wait().expect("a wait").as_secs();
         assert!((28..=31).contains(&wait), "{wait}");
+        // Vikunja serves one family: its busy answer is the account's.
+        assert_eq!(
+            core.busy().map(|busy| busy.reach),
+            Some(cal_core::BusyReach::Account)
+        );
     }
 
     /// The task was created; its assignees met a busy server. The change

@@ -2132,6 +2132,10 @@ mod tests {
             Some(45),
             "the probe asked again names its wait"
         );
+        assert_eq!(
+            err.busy().map(|busy| busy.reach),
+            Some(cal_core::BusyReach::Family)
+        );
         busy.assert_async().await;
     }
 

@@ -833,8 +833,8 @@ fn server_reason(body: &str) -> Option<String> {
 }
 
 /// A Google error as the core error it maps to, for the plugin's
-/// interactive auth, which reports its failures as text
-/// (`plugin_sdk::auth_error`).
+/// interactive auth (`plugin_sdk::auth_error`), which keeps a busy token
+/// endpoint's error with its facts.
 pub fn core_error(err: GoogleError) -> CoreError {
     to_core_error(err)
 }
