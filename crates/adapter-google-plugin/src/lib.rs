@@ -1047,7 +1047,8 @@ impl InteractiveAuthArgs {
     }
 }
 
-/// A failed auth phase as the text the host carries: a busy token endpoint
+/// A failed auth phase as the core error the sign-in answers with
+/// (`plugin_sdk::AuthFailure`): a refused sign-in, and a busy token endpoint
 /// keeps its token first (decision 270).
 fn auth_failure(phase: &str, err: adapter_google::GoogleError) -> plugin_sdk::cal_core::Error {
     plugin_sdk::auth_error(phase, &adapter_google::core_error(err))

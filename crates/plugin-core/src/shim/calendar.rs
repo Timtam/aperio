@@ -172,8 +172,9 @@ impl FfiCalendarAdapter {
     }
 }
 
-/// Helper to turn a [`CallOutcome`] into either a typed value
-/// (via `decode_payload`) or the matching `cal_core::Error`.
+/// Helper to turn a call's outcome into either a typed value
+/// (via `decode_payload`) or the `cal_core::Error` of the kind its
+/// error object names (`cal_error`).
 async fn call_then_decode<T, A>(
     method: Option<crate::vtables::VtableMethodFn>,
     instance_addr: usize,
@@ -191,8 +192,8 @@ where
 }
 
 /// Same shape as [`call_then_decode`] but for trait methods that
-/// return `()` — we only care about the status code. Empty
-/// payload is fine.
+/// return `()`: a success's payload is ignored (empty is fine), a
+/// failure reads as there.
 async fn call_for_unit<A: Serialize>(
     method: Option<crate::vtables::VtableMethodFn>,
     instance_addr: usize,

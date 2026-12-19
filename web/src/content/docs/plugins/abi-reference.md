@@ -123,7 +123,10 @@ failure the same way. In Rust the SDK writes the object for you:
 One success carries the object too: when `move_event` moved an event but
 could not read it back at its new place, its answer's `read_error` is the
 object of that read's failure. There a class the host does not know reads as
-`internal`, with its `detail`, and the move stands.
+`internal`, with its `detail`, and the move stands. The bare-text fallback
+does not hold there: a `read_error` that is not an error object (a string, an
+object without `class`) fails the whole answer, and the host reports a move
+that landed as failed.
 
 ## Memory ownership
 

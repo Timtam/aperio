@@ -120,7 +120,10 @@ than writing a plugin, this is the checklist.
 **Bump required:**
 
 - Changing an existing slot's argument or return shape, once the current
-  revision has shipped — the shape of a failure included, as v6 did.
+  revision has shipped — the shape of a failure included, as v6 did. Where
+  the host could no longer read the older shape, `ABI_VERSION_MIN` rises with
+  it, as it did for v6: a 5's `read_error` string would fail the answer of a
+  move that landed.
 - Any change to a struct's C layout other than appending — reordering, resizing
   or removing a field. `ABI_VERSION_MIN` rises with it, because the older
   layout can no longer be read slot for slot.

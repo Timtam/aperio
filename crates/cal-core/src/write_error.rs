@@ -88,7 +88,8 @@ impl WriteError {
     /// text is missing or no string). `None` for anything that is no error
     /// object: a value that is no JSON object, or one without a `class`.
     /// What stands in for a kind it does not know is the caller's: a failed
-    /// call's status, or internal ([`read_error`]).
+    /// call's status, or internal for a moved event's read error
+    /// ([`crate::MovedEvent::read_error`]).
     pub fn parts_of(value: &serde_json::Value) -> Option<(Option<ErrorClass>, String)> {
         let object = value
             .as_object()
@@ -248,11 +249,12 @@ mod tests {
         }
     }
 
-    /// A moved event's read error: an object of a kind this reader does not
-    /// know is internal with its text; no read error is none; a string from
-    /// before plugin ABI 6 fails the answer.
+    /// A moved event's read error: any error object, one of a kind this
+    /// reader does not know as internal with its text; no read error is
+    /// none; anything that is no error object (a string from before plugin
+    /// ABI 6, an object without a kind, an array) fails the answer.
     #[test]
-    fn a_read_error_takes_any_object_and_no_string() {
+    fn a_read_error_takes_any_error_object_and_nothing_else() {
         let moved = |read_error: &str| {
             serde_json::from_str::<crate::MovedEvent>(&format!(
                 r#"{{"id":"e","calendar_id":"c"{read_error}}}"#
@@ -278,7 +280,13 @@ mod tests {
                 .read_error,
             Some(WriteError::new(ErrorClass::Auth, ""))
         );
-        assert!(moved(r#","read_error":"not_found: gone""#).is_err());
+        for not_an_object in [
+            r#","read_error":"not_found: gone""#,
+            r#","read_error":{"detail":"gone"}"#,
+            r#","read_error":["not_found","gone"]"#,
+        ] {
+            assert!(moved(not_an_object).is_err(), "{not_an_object}");
+        }
         let event = crate::MovedEvent {
             id: "e".into(),
             calendar_id: "c".into(),

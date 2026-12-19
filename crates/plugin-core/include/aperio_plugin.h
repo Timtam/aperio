@@ -249,7 +249,9 @@ typedef struct AperioPluginBytes {
  *
  * One success carries the object too: `move_event`'s answer names
  * the failure of reading the moved event back as its `read_error`;
- * there a class the host does not know reads as "internal".
+ * there a class the host does not know reads as "internal", and
+ * anything that is not such an object (a string, an object
+ * without `class`) fails the whole answer, though the move landed.
  */
 typedef struct PluginCallResult {
     int32_t            status;
@@ -489,9 +491,11 @@ void aperio_plugin_set_host_channel(AperioHostChannelFn sink);
  *
  * Returning `APERIO_PLUGIN_CALL_ERR_AUTH` (or any other non-OK
  * status) with an error object (see `PluginCallResult`) surfaces
- * its `detail` to the user as the error message, so OAuth-specific errors
- * (revoked consent, timeout, network) keep their actionable
- * text.
+ * its `detail` to the user behind "plugin status N: " (N the
+ * status of its class; a detail that starts with one of Aperio's
+ * markers, such as "provider-busy:", stays first and alone), so
+ * OAuth-specific errors (revoked consent, timeout, network) keep
+ * their actionable text.
  *
  * The function blocks for the duration of the dance (up to
  * several minutes — the user might walk away from the consent
@@ -523,9 +527,9 @@ PluginCallResult aperio_plugin_interactive_auth(
  *
  * Returning `APERIO_PLUGIN_CALL_ERR_NOT_FOUND` (or any other
  * non-OK status) with an error object surfaces its `detail`
- * as the error message, so discovery-specific errors keep their
- * actionable text ("no endpoint for hs-anhalt.de",
- * "Autodiscover HTTP 401", …).
+ * behind "plugin status N: " (N the status of its class), so
+ * discovery-specific errors keep their actionable text ("no
+ * endpoint for hs-anhalt.de", "Autodiscover HTTP 401", …).
  *
  * The function may block for several seconds while the cascade
  * runs (each probe is one HTTP request). The host invokes it
@@ -561,8 +565,8 @@ PluginCallResult aperio_plugin_discover(
  *
  * Returning `APERIO_PLUGIN_CALL_ERR_NETWORK` (or any other
  * non-OK status) with an error object surfaces its `detail`
- * as the error message ("connection refused", "host
- * unreachable", …).
+ * behind "plugin status N: " (N the status of its class):
+ * "connection refused", "host unreachable", ….
  *
  * The function may block for several seconds waiting on TCP
  * connect / SSH handshake. The host invokes it inside its own

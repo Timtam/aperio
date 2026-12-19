@@ -7,16 +7,38 @@
 //! capture can leave the line cached as unheard, and the capture then reads
 //! nothing. Alone in its binary, nothing runs beside it.
 
-use std::os::raw::c_char;
+use std::os::raw::{c_char, c_void};
 use std::sync::{Arc, Mutex};
 
+use plugin_sdk::cal_core::CalendarFeature;
 use plugin_sdk::plugin_core::ffi::{PLUGIN_CALL_ERR_FORBIDDEN, PLUGIN_CALL_ERR_INTERNAL};
 use plugin_sdk::plugin_core::{
-    decode_error, AdapterVtable, CalendarVtable, OpenInstanceResult, PluginError, PluginManager,
+    decode_error, manager::StaticHooks, AdapterVtable, CalendarVtable, DiscoverError,
+    FfiCalendarAdapter, OpenInstanceResult, PluginCallResult, PluginError, PluginManager,
     PluginManifest, ABI_VERSION, PLUGIN_ERR_INIT,
 };
 
-static CALENDAR_VTABLE: CalendarVtable = CalendarVtable::empty();
+/// A forbidden error under the status of an internal one, as a hand-built
+/// plugin might send it.
+fn forbidden_as_internal() -> PluginCallResult {
+    plugin_sdk::bytes_to_response(
+        PLUGIN_CALL_ERR_INTERNAL,
+        br#"{"class":"forbidden","detail":"x"}"#.to_vec(),
+    )
+}
+
+unsafe extern "C" fn calendars_fail(_h: *mut c_void, _a: *const u8, _l: usize) -> PluginCallResult {
+    forbidden_as_internal()
+}
+
+unsafe extern "C" fn discover_fails(_args: *const u8, _len: usize) -> PluginCallResult {
+    forbidden_as_internal()
+}
+
+static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
+    list_calendars: Some(calendars_fail),
+    ..CalendarVtable::empty()
+};
 
 static ADAPTER_VTABLE: AdapterVtable = AdapterVtable {
     calendar: &CALENDAR_VTABLE,
@@ -53,10 +75,23 @@ mod refusing {
     }
 }
 
-fn manifest() -> PluginManifest {
+/// A plugin whose account opens, and whose calls and discover hook fail.
+mod global {
+    plugin_sdk::declare_lifecycle! {
+        id: "test.mismatch-log",
+        name: "Mismatch log",
+        version: "0.1.0",
+        plugin_type: "adapter",
+        vtable: super::ADAPTER_VTABLE,
+        open_instance: none,
+        close_instance: none,
+    }
+}
+
+fn manifest(id: &str) -> PluginManifest {
     serde_json::from_value(serde_json::json!({
-        "id": "test.mismatch-log-open",
-        "name": "Mismatch log, open",
+        "id": id,
+        "name": "Mismatch log",
         "version": "0.1.0",
         "plugin_type": "adapter",
         "capabilities": ["calendar"],
@@ -96,9 +131,10 @@ fn logged(run: impl FnOnce()) -> String {
 
 const MISMATCH: &str = "names another kind";
 
-/// A kind against its status is said once, with both; a kind that agrees,
-/// bare text, a kind this host does not know and an account's open error
-/// under its lifecycle status are not.
+/// A kind against its status is said once, with both, by the reader and on
+/// the real paths of a call and a hook; a kind that agrees, bare text, a
+/// kind this host does not know and an account's open error under its
+/// lifecycle status are not.
 #[test]
 fn only_a_kind_against_its_status_is_logged() {
     let forbidden = br#"{"class":"forbidden","detail":"x"}"#;
@@ -118,12 +154,51 @@ fn only_a_kind_against_its_status_is_logged() {
 
     let manager = PluginManager::new("0.1.0");
     manager
+        .register_static_with_hooks(
+            manifest("test.mismatch-log"),
+            unsafe { global::build_descriptor() },
+            global::DESTROY_FN,
+            StaticHooks {
+                interactive_auth_fn: None,
+                discover_fn: Some(discover_fails),
+                probe_host_key_fn: None,
+                strings_fn: None,
+                import_file_fn: None,
+            },
+        )
+        .expect("registers");
+    manager
         .register_static(
-            manifest(),
+            manifest("test.mismatch-log-open"),
             unsafe { refusing::build_descriptor() },
             refusing::DESTROY_FN,
         )
         .expect("registers");
+
+    // The real paths: the shim's call and the manager's hook read their
+    // failure on this thread, after the plugin answered on a blocking one.
+    let plugin = manager.get("test.mismatch-log").expect("registered");
+    let calendar =
+        FfiCalendarAdapter::new(manager.open_instance(plugin, "{}").expect("opens")).expect("slot");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let paths = logged(|| {
+        runtime.block_on(async {
+            let err = calendar.list_calendars().await.unwrap_err();
+            assert!(
+                matches!(err, plugin_sdk::cal_core::Error::Forbidden(_)),
+                "{err:?}"
+            );
+            match manager.discover("test.mismatch-log", "{}").await {
+                Err(DiscoverError::Plugin(text)) => assert_eq!(text, "plugin status 9: x"),
+                other => panic!("discover: {other:?}"),
+            }
+        })
+    });
+    assert_eq!(paths.matches(MISMATCH).count(), 2, "{paths}");
+
     let plugin = manager.get("test.mismatch-log-open").expect("registered");
     let opening = logged(|| match manager.open_instance(plugin, "{}") {
         Err(PluginError::InstanceOpen { status, message }) => {
