@@ -469,8 +469,18 @@ export function useDayStartChecks(): {
   // the bridge rather than a possibly-stale warm cache — the pass read the
   // bridge directly (a separate fan-out), so this keeps the modal
   // authoritative over what it acts on and makes its loading-guard meaningful.
+  //
+  // Where the review is open already (left open overnight, a tap meanwhile),
+  // it said its opening long ago: the sentence is said here instead, and a
+  // lead it has not said yet stays.
+  const reviewOpenNow = useRef(false);
   const openReview = useCallback(
     (lead: string | null) => {
+      if (reviewOpenNow.current) {
+        if (lead != null) AccessibilityInfo.announceForAccessibility(lead);
+        return;
+      }
+      reviewOpenNow.current = true;
       invalidateData();
       setReviewLead(lead);
       setReviewOpen(true);
@@ -481,6 +491,7 @@ export function useDayStartChecks(): {
   // them. Once none is open any more, the pass runs (the effect below).
   const waitingFor = useRef<Task[]>([]);
   const closeReview = useCallback(() => {
+    reviewOpenNow.current = false;
     setReviewOpen(false);
     setReviewRequested(false);
     setReviewLead(null);
@@ -490,6 +501,8 @@ export function useDayStartChecks(): {
   // review; `openAfterPass` makes today's pass open it when it ends.
   const [requested, setRequested] = useState(false);
   const openAfterPass = useRef(false);
+  // That tap was told the pass waits for an open task (`tapWaitsTask`): once.
+  const tapToldWait = useRef(false);
   const openRequested = useCallback(
     (lead: string | null = null) => {
       setReviewRequested(true);
@@ -499,8 +512,13 @@ export function useDayStartChecks(): {
   );
   // What a pass had still to say and open when it ended under the lock cover
   // or before the store had hydrated: the pass that follows (the unlock's,
-  // the catalog-ready one's) says it with its own, and opens the review.
-  const held = useRef<{ say: string | null; opens: boolean }>({ say: null, opens: false });
+  // the catalog-ready one's) says it with its own, and opens the review —
+  // the same day only: a later day's pass has its own to say.
+  const held = useRef<{ say: string | null; opens: boolean; day: string }>({
+    say: null,
+    opens: false,
+    day: '',
+  });
 
   const runInner = useCallback(() => {
     void (async () => {
@@ -513,10 +531,12 @@ export function useDayStartChecks(): {
       waitingFor.current = [];
       inFlight = true;
       // What this pass says, and whether it opens the review: first what an
-      // earlier one held back.
-      let say = held.current.say;
-      let opens = held.current.opens;
-      held.current = { say: null, opens: false };
+      // earlier one held back today.
+      const passDay = todayIsoKey();
+      const heldToday = held.current.day === passDay;
+      let say = heldToday ? held.current.say : null;
+      let opens = heldToday && held.current.opens;
+      held.current = { say: null, opens: false, day: passDay };
       // The pass stopped before it ran, the store still hydrating: what it
       // has goes to the pass that follows, a tap's opening too.
       let later = false;
@@ -633,13 +653,20 @@ export function useDayStartChecks(): {
           // would present ABOVE it fully interactive, and the sentence would
           // read task details through it. The unlock runs the pass again, and
           // a tap's opening (`openAfterPass`) waits for it.
-          held.current = { say, opens };
+          held.current = { say, opens, day: passDay };
         } else {
           // A tap asked for the review while this pass was due or running:
           // it opens now, after the pass has settled, carried and spoken — or,
           // where the pass waits for tasks open on a screen, once it has run.
-          const tapped = openAfterPass.current && waitingFor.current.length === 0;
+          // Then the tap is told so, with the pass's sentence: a second
+          // announcement would cut the first off.
+          const waits = waitingFor.current.length > 0;
+          const tapped = openAfterPass.current && !waits;
           if (tapped) openAfterPass.current = false;
+          if (openAfterPass.current && waits && !tapToldWait.current) {
+            tapToldWait.current = true;
+            say = joinSentences(say, i18n.t('dialogs.dayStartReview.tapWaitsTask'));
+          }
           if (tapped) openRequested(say);
           else if (opens) openReview(say);
           else if (say != null) AccessibilityInfo.announceForAccessibility(say);
@@ -688,7 +715,9 @@ export function useDayStartChecks(): {
         openAfterPass.current = true;
         // The pass waits for a task open on a screen: say so, as the desktop
         // does for an open dialog. The review opens once the pass has run.
-        if (waitingFor.current.some(taskOpenNow)) {
+        // A pass that finds one open only now says so when it ends.
+        tapToldWait.current = waitingFor.current.some(taskOpenNow);
+        if (tapToldWait.current) {
           AccessibilityInfo.announceForAccessibility(
             i18n.t('dialogs.dayStartReview.tapWaitsTask'),
           );

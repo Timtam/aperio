@@ -35,6 +35,7 @@ import {
 import type { Task } from '@aperio/shared';
 
 import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
+import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { navigateNested } from '../navigation/navigationRef';
 import { refreshRemindersSoon } from '../reminders/scheduler';
@@ -145,7 +146,12 @@ export default function DayStartReviewModal({
   const [resolvedIds, setResolvedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!visible) return;
+    // Dropped on closing too: the next opening's first render must not take
+    // the last one's for its own (`settled` below).
+    if (!visible) {
+      setBehaviour(null);
+      return;
+    }
     setResolvedIds(new Set());
     setBehaviour(null);
     let cancelled = false;
@@ -316,6 +322,24 @@ export default function DayStartReviewModal({
     const tag = findNodeHandle(titleRef.current);
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
   }, []);
+  // On screen, its title focused: the opening's sentence waits for it, or the
+  // title's read-out cuts it off.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!visible) setShown(false);
+  }, [visible]);
+  const onShown = useCallback(() => {
+    focusTitle();
+    setShown(true);
+  }, [focusTitle]);
+
+  // The data version the review opened at (`openReview` bumps it first). The
+  // modal stays mounted all session, its rows served from the cache while it
+  // re-reads: the opening is judged and said on a read taken since, never on
+  // rows from before the pass's writes. As the desktop's review does.
+  const [opened, setOpened] = useState({ visible, at: dataVersion });
+  if (opened.visible !== visible) setOpened({ visible, at: dataVersion });
+  const readSinceOpening = visible && !loading && fetchedVersion >= opened.at;
 
   // The ordered visible row ids, for picking the next focus target.
   const orderedIds = useMemo(
@@ -398,8 +422,9 @@ export default function DayStartReviewModal({
   // BEFORE the modal opens, so closing here is FINAL for today: auto-dismissing
   // on the last "done" tap would silently eat reminders the user never read.
   // It falls through to the reminders-only state instead (announced below).
+  const settled = behaviour != null && readSinceOpening;
   useEffect(() => {
-    if (!visible || behaviour == null || loading) return;
+    if (!visible || !settled) return;
     if (totalRemaining > 0) return;
     if (hasReminders) return;
     // The action before failed — in part, as its re-read shows: its sentence
@@ -429,8 +454,7 @@ export default function DayStartReviewModal({
     onClose();
   }, [
     visible,
-    behaviour,
-    loading,
+    settled,
     totalRemaining,
     resolvedIds.size,
     hasReminders,
@@ -443,21 +467,38 @@ export default function DayStartReviewModal({
 
   // Speak the switch INTO the reminders-only state: the intro copy and the
   // footer button's identity both change, and VoiceOver doesn't re-read an
-  // element whose label changed under it. Either the user cleared the last
-  // actionable row, or the rows were never really there (a stale read on the
-  // opening render) — the first wants "all handled", the second the new hint.
-  // The pass's sentence (`lead`) comes first, in the same announcement; with
-  // no hint to say, on its own once the review has loaded.
+  // element whose label changed under it. After the opening, the user cleared
+  // the last actionable row ("all handled"), or a later read took the rows
+  // away (the new hint). The opening's sentence waits for the review to have read since it opened
+  // and to be on screen: the pass's (`lead`) first, with the hint of a review
+  // of reminders only in the same announcement, queued behind the title's
+  // read-out. Said earlier, on the cached rows, the hint the fresh read
+  // brings would follow as a second announcement and cut the first off.
   const wasRemindersOnly = useRef(false);
-  const settled = behaviour != null && !loading;
+  const openingSaid = useRef(false);
+  const dropOpening = useRef<() => void>(() => {});
+  useEffect(() => () => dropOpening.current(), []);
   useEffect(() => {
     if (!visible) {
       wasRemindersOnly.current = false;
+      openingSaid.current = false;
+      dropOpening.current();
       return;
     }
-    const switching = remindersOnly && !wasRemindersOnly.current;
-    const opening = switching || settled ? takeLead() : null;
-    if (switching) {
+    if (!openingSaid.current) {
+      if (!settled || !shown) return;
+      openingSaid.current = true;
+      wasRemindersOnly.current = remindersOnly;
+      const said = [
+        takeLead(),
+        remindersOnly ? t('dialogs.dayStartReview.hintRemindersOnly') : null,
+      ]
+        .filter((part): part is string => part != null)
+        .join(' ');
+      dropOpening.current = sayAfterFocusMoveEverywhere(said);
+      return;
+    }
+    if (remindersOnly && !wasRemindersOnly.current) {
       // The action before failed in part: its sentence first, in the same
       // announcement. The reminders keep the review up.
       const kept = lastFailure.current;
@@ -469,12 +510,10 @@ export default function DayStartReviewModal({
           : resolvedIds.size > 0
             ? t('dialogs.dayStartReview.allHandled')
             : t('dialogs.dayStartReview.hintRemindersOnly');
-      announce(opening != null ? `${opening} ${said}` : said);
-    } else if (opening != null) {
-      announce(opening);
+      announce(said);
     }
     wasRemindersOnly.current = remindersOnly;
-  }, [visible, remindersOnly, settled, resolvedIds.size, announce, takeLead, t]);
+  }, [visible, remindersOnly, settled, shown, resolvedIds.size, announce, takeLead, t]);
 
   // ── Deadline-section actions ────────────────────────────────────────────────
 
@@ -969,7 +1008,7 @@ export default function DayStartReviewModal({
       visible={visible}
       animationType="slide"
       onRequestClose={remindersOnly ? onClose : snoozeLater}
-      onShow={focusTitle}
+      onShow={onShown}
     >
       <View style={[styles.screen, { paddingTop: insets.top + 12 }]}>
         <Text ref={titleRef} accessibilityRole="header" style={styles.title}>

@@ -4,6 +4,10 @@ import { render } from '@testing-library/react';
 import type { Task } from '../api/types';
 import i18n from '../i18n';
 
+// Imported up front, not inside a test: loading the whole host inside a
+// test's time limit can time out on a busy machine.
+import { DialogHost } from './DialogHost';
+
 /**
  * The morning's pass hands the review what it did (pinned, reminded,
  * carried): the review says it with its own first announcement. Said before
@@ -57,15 +61,33 @@ const row = (id: string, scheduled: string) =>
     etag: null,
   }) as unknown as Task;
 
-const TASKS = { rows: [] as Task[] };
+/** The rows the review reads, and the data version whose read they are:
+ *  below `version`, they predate the last write. */
+const TASKS = { rows: [] as Task[], fetched: 0, version: 0 };
 const LISTS = new Map([
   ['L1', { id: 'L1', name: 'Haushalt', account_id: 'a', task_capabilities: {} }],
 ]);
 vi.mock('../state/useTasks', () => ({
-  useTasks: () => ({ tasks: TASKS.rows, taskListById: LISTS, loading: false }),
+  useTasks: () => ({
+    tasks: TASKS.rows,
+    taskListById: LISTS,
+    loading: false,
+    fetchedVersion: TASKS.fetched,
+  }),
+}));
+const { host } = vi.hoisted(() => ({
+  host: { mode: { kind: 'none' } as Record<string, unknown> },
 }));
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ invalidateData: () => {}, openTaskDialog: () => {} }),
+  useDialogState: () => ({
+    invalidateData: () => {},
+    openTaskDialog: () => {},
+    dataVersion: TASKS.version,
+    mode: host.mode,
+    close: () => {},
+    chooseEventEditScope: () => {},
+    openSendInvitation: () => {},
+  }),
 }));
 const CASCADE = {
   effectiveForList: () => ({ cascade: false, autoDate: false }),
@@ -86,6 +108,9 @@ vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => NOBODY }));
 afterEach(() => {
   document.body.innerHTML = '';
   announce.mockClear();
+  TASKS.fetched = 0;
+  TASKS.version = 0;
+  host.mode = { kind: 'none' };
 });
 
 const LEAD = 'Zwei Aufgaben auf heute gelegt.';
@@ -93,7 +118,7 @@ const LEAD = 'Zwei Aufgaben auf heute gelegt.';
 async function open(rows: Task[], lead?: string, onClose: () => void = () => {}) {
   TASKS.rows = rows;
   const { DayStartReviewDialog } = await import('./DayStartReviewDialog');
-  render(<DayStartReviewDialog isOpen onClose={onClose} lead={lead} />);
+  return render(<DayStartReviewDialog isOpen onClose={onClose} lead={lead} />);
 }
 
 describe("DayStartReviewDialog → the pass's sentence", () => {
@@ -114,6 +139,47 @@ describe("DayStartReviewDialog → the pass's sentence", () => {
     await open([], LEAD, onClose);
     expect(onClose).toHaveBeenCalled();
     expect(announce.mock.calls).toEqual([[LEAD]]);
+  });
+
+  it('waits for a read taken since the opening, then comes with its hint', async () => {
+    // The pass's last write bumped the data version to 5; the shared cache
+    // still holds the read before it, where a carried row was still behind.
+    TASKS.version = 5;
+    TASKS.fetched = 4;
+    const view = await open([row('t1', day(0)), row('t2', day(-1))], LEAD);
+    expect(announce).not.toHaveBeenCalled();
+    // The read since the opening lands: the row was carried, reminders only.
+    TASKS.rows = [row('t1', day(0))];
+    TASKS.fetched = 5;
+    const { DayStartReviewDialog } = await import('./DayStartReviewDialog');
+    view.rerender(<DayStartReviewDialog isOpen onClose={() => {}} lead={LEAD} />);
+    expect(announce.mock.calls).toEqual([
+      [`${LEAD} ${i18n.t('dialogs.dayStartReview.hintRemindersOnly')}`],
+    ]);
+  });
+
+  it('does not close on a read from before the opening', async () => {
+    TASKS.version = 5;
+    TASKS.fetched = 4;
+    const onClose = vi.fn();
+    await open([], LEAD, onClose);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('is said once, also where the review comes back from a dialog opened over it', async () => {
+    TASKS.rows = [row('t1', day(0))];
+    const frame = { kind: 'dayStartReview', lead: LEAD };
+    host.mode = frame;
+    const view = render(<DialogHost />);
+    // A task opened from a reminder row unmounts the review …
+    host.mode = { kind: 'none' };
+    view.rerender(<DialogHost />);
+    // … and closing it brings the same frame back.
+    host.mode = frame;
+    view.rerender(<DialogHost />);
+    const hint = i18n.t('dialogs.dayStartReview.hintRemindersOnly');
+    expect(announce.mock.calls).toEqual([[`${LEAD} ${hint}`], [hint]]);
   });
 
   it('is not there where nobody handed one over', async () => {

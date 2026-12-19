@@ -79,6 +79,8 @@ const {
         message: string;
         undo?: { action: () => Promise<void> | void };
       },
+      // Every toast shown, in order.
+      all: [] as { message: string; undo?: { action: () => Promise<void> | void } }[],
     },
     // Every list's user is known, so the checker plans.
     users: { l1: null, l2: null, l3: null },
@@ -134,8 +136,9 @@ vi.mock('../a11y/announcerContext', () => ({
 }));
 vi.mock('../state/toastContext', () => ({
   useToast: () => ({
-    showToast: (input: (typeof toast)['last']) => {
+    showToast: (input: NonNullable<(typeof toast)['last']>) => {
       toast.last = input;
+      toast.all.push(input);
       return '';
     },
   }),
@@ -180,6 +183,7 @@ afterEach(() => {
   pinned.targets = [];
   local.tasks = [];
   toast.last = null;
+  toast.all = [];
 });
 
 /** Let every read and write in flight move on. */
@@ -247,6 +251,11 @@ describe('the review after a silent carry-over', () => {
       gate.release();
     });
     expect(dialog.openDayStartReview).not.toHaveBeenCalled();
+    // The review it would have handed its sentence to was read already: the
+    // pass says it itself.
+    expect(announced).toEqual([
+      i18n.t('dialogs.dayStartReview.carryOver.autoToday', { count: 1 }),
+    ]);
   });
 
   it('nor a second one after the review it ends under is closed', async () => {
@@ -445,9 +454,11 @@ describe('the silent carry-over batch', () => {
     expect(sent).toEqual(['t1', 'b1']);
     expect(toast.last).toBeNull();
     await answer();
-    expect(toast.last?.message).toBe(
-      i18n.t('dialogs.dayStartReview.carryOver.autoBacklogToast', { count: 1 }),
-    );
+    // Each batch's toast, in order, each with its undo.
+    expect(toast.all.map((shown) => [shown.message, shown.undo != null])).toEqual([
+      [i18n.t('dialogs.dayStartReview.carryOver.autoTodayToast', { count: 1 }), true],
+      [i18n.t('dialogs.dayStartReview.carryOver.autoBacklogToast', { count: 1 }), true],
+    ]);
     expect(dialog.openDayStartReview).toHaveBeenCalledWith(
       [
         i18n.t('dialogs.dayStartReview.carryOver.autoToday', { count: 1 }),

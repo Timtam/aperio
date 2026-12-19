@@ -74,6 +74,7 @@ export function useTasks() {
     key: CacheKey;
     tasks: Task[];
     loading: boolean;
+    fetchedVersion: number;
   }>(() => seedFromCache(idsKey));
   const current = state.key === idsKey ? state : seedFromCache(idsKey);
 
@@ -87,7 +88,12 @@ export function useTasks() {
       setState((prev) =>
         prev.key === idsKey && prev.tasks === cached && !prev.loading
           ? prev
-          : { key: idsKey, tasks: cached, loading: false },
+          : {
+              key: idsKey,
+              tasks: cached,
+              loading: false,
+              fetchedVersion: prev.key === idsKey ? prev.fetchedVersion : -1,
+            },
       );
     } else {
       setState((prev) =>
@@ -95,7 +101,7 @@ export function useTasks() {
           ? prev.loading
             ? prev
             : { ...prev, loading: true }
-          : { key: idsKey, tasks: [], loading: true },
+          : { key: idsKey, tasks: [], loading: true, fetchedVersion: -1 },
       );
     }
 
@@ -106,7 +112,7 @@ export function useTasks() {
 
     const ids = [...selectedTaskListIds];
     if (ids.length === 0) {
-      setState({ key: idsKey, tasks: [], loading: false });
+      setState({ key: idsKey, tasks: [], loading: false, fetchedVersion: dataVersion });
       cacheSet(idsKey, dataVersion, []);
       return;
     }
@@ -140,7 +146,7 @@ export function useTasks() {
       // strictly newer than the frozen entry; keeping the old entry made
       // every later bump repaint outdated data first while a list failed.
       cacheSet(idsKey, dataVersion, flat);
-      setState({ key: idsKey, tasks: flat, loading: false });
+      setState({ key: idsKey, tasks: flat, loading: false, fetchedVersion: dataVersion });
     });
 
     return () => {
@@ -157,18 +163,26 @@ export function useTasks() {
     return map;
   }, [taskLists]);
 
-  return { tasks: current.tasks, loading: current.loading, taskListById };
+  return {
+    tasks: current.tasks,
+    loading: current.loading,
+    taskListById,
+    fetchedVersion: current.fetchedVersion,
+  };
 }
 
 /** The hook state a key starts from: the cached batch (loaded), or empty
- *  and loading. Pure cache read — safe to call during render. */
+ *  and loading. Pure cache read — safe to call during render. The cached
+ *  rows may predate the current `dataVersion`: `fetchedVersion` is the one
+ *  whose fetch last landed in this hook, -1 before any (as on the phone). */
 function seedFromCache(key: CacheKey): {
   key: CacheKey;
   tasks: Task[];
   loading: boolean;
+  fetchedVersion: number;
 } {
   const cached = cacheGet(key);
-  return { key, tasks: cached ?? [], loading: cached === undefined };
+  return { key, tasks: cached ?? [], loading: cached === undefined, fetchedVersion: -1 };
 }
 
 function taskOrder(a: Task, b: Task): number {
