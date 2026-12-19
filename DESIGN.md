@@ -351,7 +351,7 @@ nicht an (2026-11-30).
 │  │   React Frontend    │    │         Rust Backend Core         │  │
 │  │  ┌───────────────┐  │    │  ┌─────────────────────────────┐  │  │
 │  │  │  Kalender-UI  │  │    │  │ SQLite (lokaler Cache)      │  │  │
-│  │  │  (ARIA/i18n)  │◄─┼────┼─►│ Sync Queue / Puffer         │  │  │
+│  │  │  (ARIA/i18n)  │◄─┼────┼─►│ Ausstehende Änd. (geplant)  │  │  │
 │  │  └───────────────┘  │    │  └─────────────────────────────┘  │  │
 │  │  ┌───────────────┐  │    │  ┌─────────────────────────────┐  │  │
 │  │  │  Aufgaben-UI  │  │    │  │ Plugin-Manager              │  │  │
@@ -1708,7 +1708,7 @@ Kopieren:
    – das Original bleibt unangetastet
 ```
 
-Beide Operationen werden atomar in der lokalen Sync-Queue eingetragen, sodass bei einem Verbindungsabbruch kein Datenverlust entsteht.
+Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md`, Stufe 8): Beide Schritte werden ein Vorgang, der bei einem Abbruch an der Fehlerstelle anhält und dort weitermacht. Heute laufen sie nacheinander ohne Journal; was bei einem Abbruch geschieht, beschreibt dort §9.1.
 
 #### Sonderfälle
 
@@ -2560,7 +2560,7 @@ Kopieren:
    – das Original bleibt unangetastet
 ```
 
-Beide Operationen werden atomar in der lokalen Sync-Queue eingetragen.
+Geplant wie beim Verschieben von Terminen (Abschnitt 7.5): ein Vorgang, der an der Fehlerstelle anhält und weitermacht. Heute laufen die Schritte nacheinander ohne Journal.
 
 #### Sonderfälle
 
@@ -3893,18 +3893,20 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 
 | API | Pull-Mechanismus | Push-Konfliktschutz |
 |---|---|---|
-| **Google Calendar / Tasks / People** | `syncToken` – nur Änderungen seit letztem Sync | `ETag` – `412 Precondition Failed` bei Konflikt |
-| **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Google Calendar** | `syncToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Google Tasks** | `updatedMin`; Aperio liest heute jede Liste ganz (`adapter-google/src/tasks.rs`) | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
+| **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `etag` im Körper – `400 FAILED_PRECONDITION` bei Konflikt (heute als Ablehnung gelesen, nicht als Konflikt) |
+| **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
-| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | Timestamp-basiert |
-| **Vikunja** | Polling mit `updated`-Timestamp pro Liste | Timestamp-basiert; bei Konflikt: erneutes Lesen + Merge |
-| **Todoist** | `sync_token` (Todoist Sync API) | Timestamp-basiert; bei Konflikt: erneutes Lesen + Merge |
+| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | heute keine Vorbedingung (`ConflictResolution="AlwaysOverwrite"`); geplant: der `ChangeKey` der Basis |
+| **Vikunja** | Polling mit `updated`-Timestamp pro Liste; Aperio liest heute jede Seite ganz (`adapter-vikunja/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
+| **Todoist** | `sync_token` (Todoist Sync API); Aperio liest heute jedes Projekt ganz über REST (`adapter-todoist/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
 
 Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht** über das Event Log zwischen Geräten ausgetauscht – jedes Gerät führt seinen eigenen Sync-Zustand mit der API.
 
 #### Konfliktauflösung beim Push
 
-Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen:
+Geplant für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja, Todoist), liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung.
 
 ```
 1. Gerät A pusht Änderung → API akzeptiert, vergibt neue ETag
@@ -3918,7 +3920,7 @@ Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ä
 
 #### Offline-Puffer
 
-Lokale Änderungen bei fehlender Verbindung werden in der Sync-Queue (SQLite) gepuffert und beim nächsten Verbindungsaufbau mit ETag-Prüfung zur API übertragen.
+Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9 und §10): Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später zum Anbieter, mit Vorbedingung, wo er eine kennt, sonst nach Lesen und Vergleichen. Heute schreibt jedes Gerät sofort und direkt; ohne Verbindung scheitert das Speichern mit einem Satz. Eine Vorbedingung senden heute nur CalDAV, CardDAV und Google People.
 
 #### Verhältnis zum Event Log (Abschnitt 19)
 
@@ -3937,12 +3939,12 @@ Das Event Log synchronisiert ausschließlich Daten, die **außerhalb der externe
 | Farb-Labels | ❌ | ✅ |
 | Plugin-Installationen (Metadaten) | ❌ | ✅ |
 | Tastaturkürzel-Belegungen | ❌ | ✅ |
-| Offline-gepufferte API-Änderungen | ❌ (bis Verbindung) | ❌ (bleiben lokal bis Push) |
+| Ausstehende API-Änderungen (geplant) | ❌ (bis sie ankommen) | ❌ (bleiben auf dem Gerät, auf dem sie entstanden) |
 
 ### 18.3 Verbindungsstatus-Anzeige
 
 - Aktueller Sync-Status ist jederzeit sichtbar und per Screen Reader abrufbar
-- `aria-live`-Ankündigung bei Verbindungsverlust und Wiederverbindung
+- `aria-live`-Ankündigung bei Verbindungsverlust und Wiederverbindung (geplant: Heute erkennt Aperio den Verbindungsverlust nicht eigens, ein Lesen oder Schreiben scheitert mit seinem Satz)
 
 ---
 
@@ -4561,7 +4563,7 @@ Dieser Ansatz wurde verworfen, weil er ein Problem löst, das bereits gelöst is
 
 #### Gewählter Ansatz: Direkte API-Synchronisation mit ETag-Konfliktschutz
 
-Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte werden durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt.
+Jede App-Instanz kommuniziert direkt mit den externen APIs. Konflikte sollen durch den in den APIs eingebauten ETag-Mechanismus (`412 Precondition Failed`) erkannt und durch die in Abschnitt 19.3 beschriebene Konfliktauflösung behandelt werden. Heute senden nur CalDAV, CardDAV und Google People eine Vorbedingung (Abschnitt 18.2). Geplant ist sie für Google Kalender und Aufgaben und für Graph (`ETag`) sowie für Exchange (der `ChangeKey` der Basis); Vikunja und Todoist kennen keine, dort liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8).
 
 **Vorteile:**
 - Kein Single Point of Failure (Primary offline = kein Push)

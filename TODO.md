@@ -190,7 +190,7 @@ zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
   ohne die App nicht mitlaufen lässt; erst entscheiden, ob es das wert ist.
 
 ### A6 · Offline-Queue für externe APIs (§18.2)
-- Aufgegangen in „Wartende Änderungen: takten, anhalten, weitermachen“
+- Aufgegangen in „Ausstehende Änderungen: takten, anhalten, weitermachen“
   (2026-12-17, beim Bogen „Vorgänge mit Schritten“,
   `DESIGN-write-operations.md` §9). Der alte Stand hier war veraltet: Der
   Einstieg ist nicht nur der Desktop, und bedingte Schreibvorgänge schicken
@@ -279,7 +279,7 @@ Siehe DESIGN §4.2.
         Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
         ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
         nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
-    - [ ] 🚩 **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
+    - [~] **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
       2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
       Schreiben hängen bleibt (Drosselung, Internetausfall, halb
       gespeichert), melden Adapter Vorgänge beim Kern an: Schritte mit
@@ -289,24 +289,34 @@ Siehe DESIGN §4.2.
       hängen sich dahinter. Recherchiert 2026-10-19: machbar, etwa 25 bis 30
       PRs (Bogen O1-O13), Grenzen und 28 Korrekturen aus der Kritik in
       `DESIGN-write-operations.md`. Toni 2026-10-23: als eigener Bogen nach
-      PR 7, 9 und 10. Zu Beginn die 15 offenen Fragen aus §8 stellen.
-    - [ ] 🚩 **Wartende Änderungen: takten, anhalten, weitermachen** (Toni,
+      PR 7, 9 und 10; 2026-12-19 begonnen, die Fragen aus §8 sind
+      beantwortet (§10). Die Stufen stehen im Eintrag darunter.
+    - [~] **Ausstehende Änderungen: takten, anhalten, weitermachen** (Toni,
       2026-12-17): Viele Vorgänge brechen ab, wenn der Anbieter mittendrin
       nicht mehr antwortet. Eine haltbare Liste soll Aufrufe je Konto
       verzögern und staffeln, an der Fehlerstelle anhalten und später von
       selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
       Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
       10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
-      melden können (`WriteError`, bis ABI 5 in der Marke `provider-busy:`).
-      Die Liste ist auf Desktop und Handy sichtbar („Wartende Änderungen“,
+      melden können (`WriteError` mit ABI 6, bis dahin in der Marke
+      `provider-busy:`). Die Liste ist auf Desktop und Handy sichtbar
+      („Ausstehende Änderungen“, am Desktop nur über die Einstellungen,
       Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
       Geräteabgleich gilt: Das Journal bleibt auf dem Gerät, kein Vorgang
-      läuft auf zwei Geräten, kein später Schritt überschreibt still eine
-      Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
+      reist über den Abgleich auf ein zweites Gerät (ein kopierter
+      Datenordner kann ihn noch einmal senden, F8), kein später Schritt
+      überschreibt still eine Änderung eines anderen Geräts. Das ergänzt den Bogen „Vorgänge mit
       Schritten“ (Eintrag darüber) und ist kein eigener Bau. Entwurf, Stufen
       0-10, betroffene TODO-Punkte und die Fragen E1-E15:
-      `DESIGN-write-operations.md` §9 (Kartierung `wf_b492ad03-37b`). Zu
-      Beginn die Fragen aus §8 und §9.6 stellen. Ersetzt A6.
+      `DESIGN-write-operations.md` §9 (Kartierung `wf_b492ad03-37b`).
+      Ersetzt A6. Toni beantwortete am 2026-12-19 alle Fragen aus §8 und
+      §9.6 (§10): Stufen 0 bis 2 jetzt, ab Stufe 4 nach PR 9 und 10; auch
+      Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
+      - [ ] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
+        des Anbieters reist bis in den Kern und wird beim Lesen und in den
+        Schrittläufen beachtet.
+      - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
+        Schreibweg je Art in `host-core`, zuerst `update_task`.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -1042,14 +1052,16 @@ Vorschläge sind nicht aufgenommen.
       `forbidden` mit der Marke an, und `host_core::cache::failure_kind`
       erkennt den Zugriff nur am Fehlertyp, nicht an der Marke. Aus der
       Planung von PR 7 (2026-10-23).
-- [ ] **Anlegen und Ändern halten die Handy-Warteschlange.** `createEventJson`
-      und `updateEventJson` laufen auf beiden Plattformen auf Expos einer
-      Standard-Warteschlange (`CalFfiModule.swift`, `CalFfiModule.kt`, kein
-      `runOnQueue`). Seit PR 8 kann ein Anlegen bei Exchange, seit PR 7 bei
-      Google sie bis zu etwa einer halben Minute belegen; jedes Lesen dahinter
-      wartet. Eigene
-      Warteschlange (nicht `slowQueue`, die die Abgleich-Runden teilen), wie
-      218 für die Erinnerungen fordert. Aus der Planung von PR 8 (2026-10-18).
+- [ ] **Ein langsames Schreiben hält am Handy jedes andere auf.**
+      `createEventJson` und `updateEventJson` laufen inzwischen auf der
+      eigenen Schreib-Warteschlange (`writeQueue` in `CalFfiModule.swift`,
+      `writeScope` in `CalFfiModule.kt`), Lesen wartet nicht mehr dahinter.
+      Ein Anlegen bei Exchange (seit PR 8) oder Google (seit PR 7) kann sie
+      aber bis zu etwa einer halben Minute belegen, und jedes andere
+      Schreiben wartet so lange. Geht im Bogen „Ausstehende Änderungen“ auf:
+      Der Planer läuft in Rust, nicht auf dieser Warteschlange
+      (`DESIGN-write-operations.md` §9.7). Aus der Planung von PR 8
+      (2026-10-18), berichtigt 2026-12-19.
 - [ ] **Das Ablegen in der Seitenleiste hat keinen eigenen Test.** Es teilt
       den Warte-Dialog des Dialog-Stapels mit Strg+D und den Weg des
       Verschiebens einer ganzen Serie mit dem Verschieben-Dialog (beides
@@ -2198,6 +2210,15 @@ Vorteil.
   Domänen-Kiste — auf eins käme man nur, wenn auch der reine HTTP-Client das
   FFI-SDK einbindet.
 #### A11 · Kern und Oberflächen trennen `[~]` — erledigte Punkte
+
+- [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen
+      stellen.** Toni beantwortete am 2026-12-19 alle 30 Fragen
+      (`DESIGN-write-operations.md` §10); die Liste heißt „Ausstehende
+      Änderungen“. DESIGN.md kennzeichnet die versprochene Sync-Queue, den
+      Offline-Puffer, das atomare Verschieben und die Ansage bei
+      Verbindungsverlust als geplant; die eigene Google-Kennung gibt es nur
+      bei Serien mit Löschungen; die ABI steht auf 5, die Vorgänge brauchen
+      6; die Handy-Schreib-Warteschlange ist berichtigt.
 
 - [x] **CalDAV: Ändern des Serienkopfs schreibt nur den Kopf.**
   `put_master_only` verließ sich darauf, dass der Server die übrigen
