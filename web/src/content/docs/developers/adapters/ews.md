@@ -29,8 +29,9 @@ The endpoint is discovered or user-supplied.
   270): the request did nothing, and `cal_core::Error::provider_busy` says so
   on every path, reads included, where it was a refusal (`server-refused`) on
   a write and a protocol error on a read. The wait it names
-  (`BackOffMilliseconds`, a 429's `Retry-After`, `busy_wait`) goes behind the
-  busy word as `wait=<seconds>`. A read of the copy a write needs
+  (`BackOffMilliseconds`, a 429's `Retry-After`, `busy_wait`) travels with
+  it as its wait, and it reaches the whole account (`BusyReach::Account`):
+  Exchange throttles per mailbox. A read of the copy a write needs
   that is busy says busy, never `copy-unreadable`. Where a later request of a
   save is turned away after an earlier one landed, the change stands in part
   (`EwsError::PartlySaved`, 277): an exception detached as a single whose
@@ -219,9 +220,9 @@ The endpoint is discovered or user-supplied.
     taken back for it says the provider was busy. Of the waits Exchange
     named, the one ending last is kept (`cal_core::NamedWait`): a shorter
     one never shortens it,
-    and what is left of it goes behind the outcome's detail
-    (`deletions-not-kept`, `created-may-stand`) as `wait=<seconds>`, for the
-    account's gate to honour from stage 1b-1b of the pending-changes arc on.
+    and what is left of it travels with the outcome (`deletions-not-kept`,
+    `created-may-stand`) as its wait, for the account's gate to honour from
+    stage 1b-1b of the pending-changes arc on.
     A lost delete answer is decided by probing the
     occurrence; a ChangeKey refusal reads the master's key and sends once
     more.
@@ -234,8 +235,8 @@ The endpoint is discovered or user-supplied.
     only where its answer says `Success`; an empty or unreadable 200 is read
     as a lost answer and decided by reading the series:
     `deletions-not-kept` (a refusal) when it is gone, `created-may-stand` (a
-    network error, never a refusal) when it may stand, the detail starting
-    with `invited` where the invitees may have heard of it.
+    network error, never a refusal) when it may stand, saying where the
+    invitees may have heard of it (`invited` in its text).
   - On `adapter_ews::write`, never with an id: one INFO line per skipped
     slot; on success one INFO line with the counts, the time and every slot;
     on failure a WARN where the proof found other deletions, and one WARN

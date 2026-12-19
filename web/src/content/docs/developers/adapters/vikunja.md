@@ -107,8 +107,8 @@ differences the adapter bridges:
 ## A busy server
 
 HTTP 429 is a busy provider (`VikunjaError::Busy`, decision 270): the request
-did nothing. It carries the wait Vikunja names (`api::failure`), as
-`wait=<seconds, rounded up>` behind the busy word: whichever ends later of
+did nothing, and it reaches the whole account. It carries the wait Vikunja
+names (`api::failure`), in whole seconds rounded up: whichever ends later of
 `Retry-After` (in seconds or as an HTTP date; Vikunja sends it itself from
 2.7.0 on, as the seconds until the reset plus one, older releases send none,
 and a proxy in front may) and `x-ratelimit-reset`, the epoch second its rate limit resets,

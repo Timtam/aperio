@@ -60,9 +60,11 @@ Apple's well-known endpoints.
   nothing: a busy
   provider (`http::busy_answer`, decision 270), and an update says so before
   any refusal. Its `Retry-After`, in seconds or as an HTTP date
-  (`cal_core::retry_after`, against the device clock), goes behind the busy
-  word as `wait=<seconds, rounded up>`; a replay's answer and a write's 503
-  carry none (`http::write_failure`). A walk over every calendar or address
+  (`cal_core::retry_after`, against the device clock), travels with it as
+  its wait (whole seconds, rounded up); a replay's answer and a write's 503
+  carry none (`http::write_failure`). A busy answer reaches only the kind of
+  data of the call that met it (`BusyReach::Family`): calendars and contacts
+  may sit on servers of their own. A walk over every calendar or address
   book (delete, EXDATE) stops at the first busy answer and keeps its wait;
   one server answers them all, so no later answer is waited for. A delete
   walk that met a replayed 404 before it is

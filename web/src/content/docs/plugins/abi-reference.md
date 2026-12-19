@@ -81,7 +81,7 @@ A failed call returns a non-zero status and, as its payload, one JSON error
 object (since ABI 6):
 
 ```json
-{ "class": "forbidden", "detail": "provider-busy: http-429 wait=600" }
+{ "class": "forbidden", "busy": { "detail": "http-429" }, "wait_ms": 600000 }
 ```
 
 - **`class`** is required and names the kind of failure. The host reads it,
@@ -99,9 +99,30 @@ object (since ABI 6):
   `io` is a sync backend's local storage failing; a calendar, tasks or
   contacts plugin that sends it is read as an internal error.
 - **`detail`** is the text that goes with it, UTF-8, the words a user may
-  see. Leave it out when it is empty. Aperio's own markers (a provider asking
-  to wait, a save that stands in part) live at its start, as the SDK writes
-  them.
+  see. Leave it out when it is empty.
+- **What a failure says beyond its kind** has members of its own. Leave out
+  each one that does not apply; the host never reads them from `detail`, so a
+  text that only spells `provider-busy:` is no busy answer.
+  - **`refusal`**: why a write certainly changed nothing, one of the
+    `WriteRefusal` words (`server-refused`, `uid-taken`, `provider-busy`, …).
+  - **`read_refusal`**: why a read was turned away (`token-refused`).
+  - **`busy`**: a provider asking to wait, `{ "detail": <word>, "reach":
+    <reach> }`. The word is one of `http-429`, `http-503`, `rate-limit`,
+    `user-rate-limit`, `server-busy`. `reach` is `account` (the default: the
+    whole account waits) or `family` (only calendars, tasks or contacts, the
+    kind the call was about). It implies the `provider-busy` refusal.
+  - **`wait_ms`**: how long the provider asked to wait, in milliseconds; the
+    host keeps whole seconds, rounded up. Only with a busy answer and with a
+    series written step by step (below).
+  - **`leftover`**: what a failed write left behind (`created-may-stand`).
+  - **`why`** and **`invited`**: the reason of a series written step by step
+    that was taken back (`refusal` `deletions-not-kept`) or may stand
+    (`leftover` `created-may-stand`), and whether its invitees may have heard
+    of it.
+
+  In Rust, build these through `cal_core::Error`'s constructors
+  (`provider_busy_waiting`, `refused`, `read_refused`, `deletions_not_kept`,
+  `created_may_stand`); the SDK writes them for you.
 - **Members the host does not know are ignored**, so later revisions can add
   some without breaking you. A class the host does not know keeps its
   `detail`, and the status names the kind.

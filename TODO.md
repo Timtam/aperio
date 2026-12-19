@@ -306,8 +306,7 @@ Siehe DESIGN §4.2.
       selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
       Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
       10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
-      melden können (`WriteError` ab Stufe 2-2c, bis dahin in der Marke
-      `provider-busy:`). Die Liste ist auf Desktop und Handy sichtbar
+      melden können (seit Stufe 2-2c als Feld von `WriteError`). Die Liste ist auf Desktop und Handy sichtbar
       („Ausstehende Änderungen“, am Desktop nur über die Einstellungen,
       Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
       Geräteabgleich gilt: Das Journal bleibt auf dem Gerät, kein Vorgang
@@ -335,10 +334,10 @@ Siehe DESIGN §4.2.
         (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
         und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:
         die Geräte reichen den Fehler des Kerns, wie er ist; 2-2b gebaut
-        2026-12-19: ABI 6 trägt jeden Plugin-Fehler als JSON-Objekt; offen
-        2-2c Ablehnungen, Auslastung und Wartezeiten als Daten,
-        2-2d „zum Teil gespeichert“ und „nie losgeschickt“ als Daten), 2-3
-        die Oberflächen lesen ihn.
+        2026-12-19: ABI 6 trägt jeden Plugin-Fehler als JSON-Objekt; 2-2c
+        gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
+        Wartezeiten sind Daten; offen 2-2d „zum Teil gespeichert“ und „nie
+        losgeschickt“ als Daten), 2-3 die Oberflächen lesen ihn.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -1106,6 +1105,10 @@ Vorschläge sind nicht aufgenommen.
       `forbidden` mit der Marke an, und `host_core::cache::failure_kind`
       erkennt den Zugriff nur am Fehlertyp, nicht an der Marke. Aus der
       Planung von PR 7 (2026-10-23).
+      ↳ Der Zugriff ist erledigt (Stufe 2-2c, 2026-12-19): „Zugriff nicht
+      erteilt“ reist als Ablehnung im Fehlerobjekt, und `failure_kind` liest
+      sie. Offen bleibt der Abgleich: `SyncError` kennt keine Auslastung, und
+      `sync_error` liest `forbidden` weiter als Anmeldefehler.
 - [ ] **Ein langsames Schreiben hält am Handy jedes andere auf.**
       `createEventJson` und `updateEventJson` laufen inzwischen auf der
       eigenen Schreib-Warteschlange (`writeQueue` in `CalFfiModule.swift`,
