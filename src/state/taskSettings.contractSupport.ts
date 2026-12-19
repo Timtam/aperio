@@ -289,12 +289,25 @@ export interface WindowWrite {
 
 export async function answerDayWindowWrite(start: Num, end: Num): Promise<BySurface<WindowWrite>> {
   const { behaviour, prefs } = await mobileModules();
-  prefs.setUserPref.mockClear();
-  await behaviour.writeDayWindow(num(start), num(end));
-  const mobile = {
-    start: mobileWrote(prefs, KEYS.dayStartMin) ?? '(nothing written)',
-    end: mobileWrote(prefs, KEYS.dayEndMin) ?? '(nothing written)',
-  };
+  // From nothing stored. The phone writes only a key whose value changes, so
+  // an edge left at its default stays unstored and answers as it reads back.
+  const store = new Map<string, string>();
+  prefs.getUserPref.mockImplementation((key: string) => Promise.resolve(store.get(key) ?? null));
+  prefs.setUserPref.mockImplementation((key: string, value: string) => {
+    store.set(key, value);
+    return Promise.resolve();
+  });
+  let mobile: WindowWrite;
+  try {
+    await behaviour.writeDayWindow(num(start), num(end));
+    const back = await behaviour.readTaskBehaviour();
+    mobile = {
+      start: store.get(KEYS.dayStartMin) ?? String(back.dayStartMin),
+      end: store.get(KEYS.dayEndMin) ?? String(back.dayEndMin),
+    };
+  } finally {
+    prefs.setUserPref.mockImplementation(() => Promise.resolve());
+  }
   const desktop = await mountDesktop({});
   try {
     act(() => desktop.current().setDayWindow(num(start), num(end)));

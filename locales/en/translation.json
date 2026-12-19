@@ -912,7 +912,7 @@
         },
         "dayWindow": {
           "heading": "Visible hours",
-          "hint": "The hour grid shows only this window of the day. Events outside it appear in a small band at the top or bottom. If the start is at or after the end, the full day is shown.",
+          "hint": "The hour grid shows only this window of the day. Events outside it appear in a small band at the top or bottom. If you set the start at or after the end, the end moves to half an hour after it; an end at or before the start moves the start to half an hour before it.",
           "startLabel": "Day starts at",
           "endLabel": "Day ends at",
           "startAdjusted": "Start time adjusted to {{time}}",

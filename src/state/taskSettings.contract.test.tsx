@@ -134,8 +134,10 @@ describe('taskSettings contract', () => {
   replay('override update', rows<OverrideUpdateInput>(contract.overrideUpdate), answerOverrideUpdate);
 
   // Which edge moves when one is set: both settings screens ask this one door
-  // (the desktop's CalendarsPanel, the phone's GeneralSettingsScreen), so the
-  // door answers the rows here; the screens' tests pin that they ask it.
+  // (the desktop's CalendarsPanel, the phone's GeneralSettingsScreen through
+  // `editDayWindow`), so the door answers the rows here; that they ask it and
+  // follow its answer is pinned by `CalendarsPanel.dayWindow.test.tsx` and
+  // `dayWindowEdit.phone.test.ts`.
   for (const row of rows<{ start: Num; end: Num; edge: DayWindowEdge; value: Num }>(
     contract.dayWindowEdit,
   )) {

@@ -1,11 +1,14 @@
 import {
   countdownDaysToStore,
+  dayWindowEdit,
   dayWindowToStore,
   effectiveListSettings,
   NOTHING_STORED,
   readTaskSettings,
   type CarryOverDefault,
   type DayStartTriggerSetting,
+  type DayWindowEdge,
+  type EditedDayWindow,
   type EffectiveListSettings,
   type ListOverrides,
   type PriorityScale,
@@ -207,17 +210,49 @@ export const writeDayViewMode = (m: 'grid' | 'list'): Promise<void> =>
   writeBest(CALENDAR_DAY_VIEW_MODE_KEY, m);
 /** Persist the visible day window. The pair is validated (snapped to the
  *  half-hour grid, clamped; full-day fallback when start >= end) so an invalid
- *  value can never reach storage; both keys are written. */
+ *  value can never reach storage. Only a key whose value changes is written,
+ *  a key not stored counting as its default: each key syncs on its own and the
+ *  later write wins, so writing an untouched edge back would undo another
+ *  device's change to it (the desktop writes per key the same way). A key
+ *  whose read fails is written. */
 export const writeDayWindow = async (
   startMin: number,
   endMin: number,
 ): Promise<void> => {
   const win = dayWindowToStore(startMin, endMin);
-  await Promise.all([
-    writeBest(CALENDAR_DAY_START_MIN_KEY, String(win.startMin)),
-    writeBest(CALENDAR_DAY_END_MIN_KEY, String(win.endMin)),
-  ]);
+  const d = taskBehaviourDefaults();
+  const keys: [string, number, number][] = [
+    [CALENDAR_DAY_START_MIN_KEY, win.startMin, d.dayStartMin],
+    [CALENDAR_DAY_END_MIN_KEY, win.endMin, d.dayEndMin],
+  ];
+  await Promise.all(
+    keys.map(async ([key, value, fallback]) => {
+      const text = await getUserPref(key).catch(() => undefined);
+      const kept = text !== undefined && (text ?? String(fallback)) === String(value);
+      if (!kept) await writeBest(key, String(value));
+    }),
+  );
 };
+
+let dayWindowEdits: Promise<unknown> = Promise.resolve();
+
+/** Set one edge of the visible day window (Settings → General). Where the
+ *  other edge goes when this one reaches it is the core's (`dayWindowEdit`,
+ *  which the desktop asks too). The window is read from the store, not taken
+ *  from the screen: a sync round may have brought another device's change
+ *  since the screen read it. Edits run one after another, so a second pick
+ *  reads what the first wrote. Answers the new window and the edge that
+ *  moved, for the screen to show and say. */
+export function editDayWindow(edge: DayWindowEdge, value: number): Promise<EditedDayWindow> {
+  const run = dayWindowEdits.then(async () => {
+    const b = await readTaskBehaviour();
+    const edited = dayWindowEdit(b.dayStartMin, b.dayEndMin, edge, value);
+    await writeDayWindow(edited.startMin, edited.endMin);
+    return edited;
+  });
+  dayWindowEdits = run.catch(() => undefined);
+  return run;
+}
 export const writeCheckoffMode = (m: CheckoffMode): Promise<void> =>
   writeBest(CHECKOFF_KEY, m);
 export const writeCarryOverDefault = (v: CarryOverDefault): Promise<void> =>

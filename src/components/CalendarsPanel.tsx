@@ -11,6 +11,7 @@ import {
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
   dayWindowEdit,
+  dayWindowMovedSentence,
   type DayWindowEdge,
   defaultsQuestion,
   isBirthdayCalendarId,
@@ -137,17 +138,8 @@ export function CalendarsPanel() {
   // unnoticed for a screen-reader user.
   const onChangeEdge = (edge: DayWindowEdge, value: number) => {
     const next = dayWindowEdit(dayStartMin, dayEndMin, edge, value);
-    if (next.moved === 'end') {
-      announce(
-        t('dialogs.settings.calendars.dayWindow.endAdjusted', { time: clockText(next.endMin) }),
-      );
-    } else if (next.moved === 'start') {
-      announce(
-        t('dialogs.settings.calendars.dayWindow.startAdjusted', {
-          time: clockText(next.startMin),
-        }),
-      );
-    }
+    const said = dayWindowMovedSentence(next, t);
+    if (said != null) announce(said);
     setDayWindow(next.startMin, next.endMin);
   };
 

@@ -5,7 +5,7 @@ import {
   clockText,
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
-  dayWindowEdit,
+  dayWindowMovedSentence,
   type DayWindowEdge,
 } from '@aperio/shared';
 import {
@@ -67,7 +67,7 @@ import { setUserPref } from '../api/prefs';
 import { syncStatus } from '../api/sync';
 import { rearmPeriodicRound } from '../api/syncTriggers';
 import { useHapticsPref } from '../state/haptics';
-import { readTaskBehaviour, writeDayViewMode, writeDayWindow } from '../state/taskBehaviour';
+import { editDayWindow, readTaskBehaviour, writeDayViewMode } from '../state/taskBehaviour';
 import { useSoundPref } from '../state/useSoundPref';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useThemeModePref, type ThemeModeChoice } from '../theme/themeMode';
@@ -127,9 +127,17 @@ export default function GeneralSettingsScreen() {
     null,
   );
   // A sentence about the edge that moved, waiting for the picker's focus
-  // return; dropped when the screen goes.
+  // return; dropped when the screen goes, and not queued after that.
   const dropWindowSaid = useRef<() => void>(() => {});
-  useEffect(() => () => dropWindowSaid.current(), []);
+  // (Set again on mount: StrictMode unmounts and mounts once in development.)
+  const windowScreenGone = useRef(false);
+  useEffect(() => {
+    windowScreenGone.current = false;
+    return () => {
+      windowScreenGone.current = true;
+      dropWindowSaid.current();
+    };
+  }, []);
   // Synced: open every view on today at launch instead of the last-opened day
   // (default off). Takes effect on the NEXT launch (App.tsx reads it during the
   // nav-state restore), so toggling it doesn't move the current view.
@@ -437,28 +445,21 @@ export default function GeneralSettingsScreen() {
   }, []);
 
   // The core keeps the time just chosen and moves the other edge when the
-  // window would close (`dayWindowEdit`, as on the desktop). The move is said
-  // after the picker hands the focus back, or its read-out would cut it off.
+  // window would close (`editDayWindow`, against the stored window, as the
+  // desktop asks it). The move is said after the picker hands the focus back,
+  // or its read-out would cut it off.
   const onDayWindowChange = useCallback(
     (edge: DayWindowEdge, value: number) => {
-      if (dayWindow == null) return;
-      const next = dayWindowEdit(dayWindow.startMin, dayWindow.endMin, edge, value);
-      setDayWindow({ startMin: next.startMin, endMin: next.endMin });
-      void writeDayWindow(next.startMin, next.endMin);
-      dropWindowSaid.current();
-      if (next.moved === 'end') {
-        dropWindowSaid.current = sayAfterFocusMoveEverywhere(
-          t('dialogs.settings.calendars.dayWindow.endAdjusted', { time: clockText(next.endMin) }),
-        );
-      } else if (next.moved === 'start') {
-        dropWindowSaid.current = sayAfterFocusMoveEverywhere(
-          t('dialogs.settings.calendars.dayWindow.startAdjusted', {
-            time: clockText(next.startMin),
-          }),
-        );
-      }
+      void editDayWindow(edge, value).then((edited) => {
+        if (windowScreenGone.current) return;
+        setDayWindow({ startMin: edited.startMin, endMin: edited.endMin });
+        dropWindowSaid.current();
+        dropWindowSaid.current = () => {};
+        const said = dayWindowMovedSentence(edited, t);
+        if (said != null) dropWindowSaid.current = sayAfterFocusMoveEverywhere(said);
+      });
     },
-    [dayWindow, t],
+    [t],
   );
 
   // Localized full weekday names for the picker. 7 Jan 2024 is a Sunday (index

@@ -4,7 +4,7 @@
   "writtenBy": [
     "src/state/taskSettings.measure.test.tsx — a one-off, run once and deleted. It rendered the desktop provider with its preference reads answered from the case, and ran the mobile module with its preference module answered the same way; where the two surfaces answered differently, the row carries both (`expect` is mobile’s, `desktop` the desktop’s) and `surfacesDiffer`.",
     "With the port, four rows changed on purpose and three were added (decided 2026-09-13; two of the three after the review, restoring what the TypeScript answered); each says so in its note. No row carries a desktop answer any more: the surfaces read alike.",
-    "`dayWindowEdit` was added on 2026-12-19, when the phone got its own day-window control. Which edge moves was the desktop settings panel’s rule; both surfaces ask the core now. Its rows were written from that panel’s code, not measured."
+    "`dayWindowEdit` was added on 2026-12-19, when the phone got its own day-window control. Which edge moves was the desktop settings panel’s rule; both surfaces ask the core now. Its rows were written from that panel’s code, not measured; the five for a value that is not a number on the end, or one outside the day on either edge, after the review."
   ],
   "readBy": [
     "src/state/taskSettings.contract.test.tsx (both surfaces, now through the door)",
@@ -15,7 +15,7 @@
   },
   "notInThisTable": {
     "the settings screens": "what each control offers and the words it says when an edge moved (which edge moves is `dayWindowEdit`)",
-    "when to write": "the desktop’s debounced write that stays silent when the value did not move, the re-read after a sync round, and the mobile writes’ best-effort catch are the platform’s",
+    "when to write": "the writes that stay silent when a value did not move (the desktop’s debounced write, the phone’s per-key compare of the day window), the re-read after a sync round, and the mobile writes’ best-effort catch are the platform’s",
     "the sync whitelist": "which keys sync is sync-engine’s (`tasks.*`, `calendar.dayViewMode`, `calendar.dayStartMin`, `calendar.dayEndMin`)",
     "host-core’s reading of tasks.dayStartTrigger": "no longer different: reminders::day_start_time asks cal_core::day_start_trigger, so it reads only the offered values too (decided 2026-09-13); pinned by host-core’s own test",
     "priorityScale": "the two-level switch as a scale name, a one-line mapping"
@@ -24,7 +24,7 @@
     "keys": "the stored keys, by the names the cases use",
     "prefs": "stored values by key; a key not given is not stored",
     "failing": "a key whose read fails",
-    "expect": "what mobile holds (reads and effective settings), or the string mobile writes",
+    "expect": "what mobile holds (reads and effective settings), or the string mobile writes (the day window from nothing stored: an edge left at its default is not written and answers as it reads back)",
     "desktop": "present only where the desktop answered differently",
     "Num": "\"NaN\", \"Infinity\" and \"-Infinity\" stand for the numbers JSON cannot spell",
     "wasTypeScript": "a row pinning a JavaScript artifact a port may decide against, and must then change on purpose",
@@ -2096,6 +2096,81 @@
         "start": 420,
         "end": 1080,
         "moved": null
+      }
+    },
+    {
+      "name": "an-end-that-is-not-a-number-keeps-the-window",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": "NaN"
+      },
+      "expect": {
+        "start": 420,
+        "end": 1080,
+        "moved": null
+      }
+    },
+    {
+      "name": "a-start-before-midnight-is-midnight",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": -60
+      },
+      "expect": {
+        "start": 0,
+        "end": 1080,
+        "moved": null
+      }
+    },
+    {
+      "name": "a-start-past-midnight-is-the-last-start",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "start",
+        "value": 1500
+      },
+      "expect": {
+        "start": 1410,
+        "end": 1440,
+        "moved": "end"
+      }
+    },
+    {
+      "name": "an-end-past-midnight-is-midnight",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": 1500
+      },
+      "expect": {
+        "start": 420,
+        "end": 1440,
+        "moved": null
+      }
+    },
+    {
+      "name": "an-end-before-midnight-is-the-first-end",
+      "note": "",
+      "input": {
+        "start": 420,
+        "end": 1080,
+        "edge": "end",
+        "value": -30
+      },
+      "expect": {
+        "start": 0,
+        "end": 30,
+        "moved": "start"
       }
     },
     {

@@ -909,7 +909,7 @@
         },
         "dayWindow": {
           "heading": "Sichtbare Stunden",
-          "hint": "Das Stundenraster zeigt nur diesen Ausschnitt des Tages. Termine außerhalb erscheinen in einem Band oben oder unten. Liegt der Beginn am oder nach dem Ende, wird der ganze Tag angezeigt.",
+          "hint": "Das Stundenraster zeigt nur diesen Ausschnitt des Tages. Termine außerhalb erscheinen in einem Band oben oder unten. Setzt du den Beginn auf oder hinter das Ende, rückt das Ende eine halbe Stunde dahinter; ein Ende auf oder vor dem Beginn schiebt den Beginn eine halbe Stunde davor.",
           "startLabel": "Tag beginnt um",
           "endLabel": "Tag endet um",
           "startAdjusted": "Startzeit auf {{time}} angepasst",

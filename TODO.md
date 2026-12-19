@@ -5311,9 +5311,14 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       `taskSettings.json`): der gewählte bleibt, der andere rückt eine halbe
       Stunde dahinter bzw. davor, die Oberfläche sagt die neue Uhrzeit an.
       Der Desktop fragt dieselbe Regel (vorher rechnete CalendarsPanel sie
-      selbst); beide bieten die Zeiten aus `DAY_WINDOW_STARTS`/`_ENDS`.
-      `writeDayWindow` hat damit seinen Aufrufer, der Eintrag in
-      `scripts/scout-unused.keep.json` ist weg.
+      selbst); beide bieten die Zeiten aus `DAY_WINDOW_STARTS`/`_ENDS` und
+      sagen denselben Satz (`dayWindowMovedSentence`). Das Handy liest das
+      Fenster vor jeder Änderung neu aus dem Speicher (`editDayWindow`) und
+      schreibt nur den Rand, der sich ändert (`writeDayWindow`), damit es
+      keine Änderung eines anderen Geräts mit dem alten Wert überschreibt.
+      Der Hinweistext unter „Sichtbare Stunden“ sagte noch, ein Beginn nach
+      dem Ende zeige den ganzen Tag; er nennt jetzt die Regel. Der Eintrag
+      zu `writeDayWindow` in `scripts/scout-unused.keep.json` ist weg.
 
 - [x] **„Zur aktuellen Aufgabe“ wählt in Woche und Monat nur den Tag.**
       In der Tagesansicht stand die Auswahl nach dem Sprung auf der echten

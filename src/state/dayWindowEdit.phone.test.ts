@@ -1,0 +1,149 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * The phone's "Visible hours" (Settings → General): one edge is set through
+ * `editDayWindow` in `mobile/src/state/taskBehaviour.ts`, which asks the core
+ * where the other edge goes (`dayWindowEdit`, as the desktop panel does),
+ * against the window as STORED, and writes only the keys whose stored text
+ * changes. Each key syncs on its own and the later write wins, so writing an
+ * untouched edge back would undo a change another device made to it. The phone
+ * has no test runner of its own, so its module runs here.
+ */
+
+const h = vi.hoisted(() => ({
+  prefs: new Map<string, string>(),
+  writes: [] as [string, string][],
+  failing: null as string | null,
+}));
+
+vi.mock('../../mobile/src/api/prefs', () => ({
+  getUserPref: (key: string) =>
+    key === h.failing
+      ? Promise.reject(new Error('read failed'))
+      : Promise.resolve(h.prefs.get(key) ?? null),
+  setUserPref: (key: string, value: string) => {
+    h.writes.push([key, value]);
+    h.prefs.set(key, value);
+    return Promise.resolve();
+  },
+}));
+
+/** Through a path the type checker does not follow (see
+ *  `moveActions.parity.test.ts`). */
+const PHONE_BEHAVIOUR = '../../mobile/src/state/taskBehaviour';
+
+interface Edited {
+  startMin: number;
+  endMin: number;
+  moved: 'start' | 'end' | null;
+}
+interface BehaviourModule {
+  editDayWindow(edge: 'start' | 'end', value: number): Promise<Edited>;
+}
+
+const START = 'calendar.dayStartMin';
+const END = 'calendar.dayEndMin';
+
+async function phone(): Promise<BehaviourModule> {
+  return (await import(/* @vite-ignore */ PHONE_BEHAVIOUR)) as BehaviourModule;
+}
+
+function stored(start: string | null, end: string | null) {
+  h.failing = null;
+  h.prefs.clear();
+  if (start != null) h.prefs.set(START, start);
+  if (end != null) h.prefs.set(END, end);
+  h.writes = [];
+}
+
+beforeEach(() => stored(null, null));
+
+describe("the phone's visible hours", () => {
+  it('moves the end after a start set past it, and writes both', async () => {
+    stored('420', '1080');
+    const edited = await (await phone()).editDayWindow('start', 1200);
+    expect(edited).toEqual({ startMin: 1200, endMin: 1230, moved: 'end' });
+    expect(h.writes).toEqual([
+      [START, '1200'],
+      [END, '1230'],
+    ]);
+  });
+
+  it('moves the start before an end set onto it', async () => {
+    stored('420', '1080');
+    const edited = await (await phone()).editDayWindow('end', 420);
+    expect(edited).toEqual({ startMin: 390, endMin: 420, moved: 'start' });
+    expect(h.writes).toEqual([
+      [START, '390'],
+      [END, '420'],
+    ]);
+  });
+
+  it('writes only the edge that changed', async () => {
+    stored('420', '1080');
+    const edited = await (await phone()).editDayWindow('start', 480);
+    expect(edited).toEqual({ startMin: 480, endMin: 1080, moved: null });
+    expect(h.writes).toEqual([[START, '480']]);
+  });
+
+  it('writes nothing when the time picked is the one stored', async () => {
+    stored('420', '1080');
+    await (await phone()).editDayWindow('start', 420);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('edits the stored window, not one the screen read before a sync round', async () => {
+    // Another device moved the end to 22:00 after the screen read 18:00.
+    stored('420', '1320');
+    const edited = await (await phone()).editDayWindow('start', 1140);
+    expect(edited).toEqual({ startMin: 1140, endMin: 1320, moved: null });
+    expect(h.writes).toEqual([[START, '1140']]);
+    expect(h.prefs.get(END)).toBe('1320');
+  });
+
+  it('writes both edges where the stored pair reads as the whole day', async () => {
+    // Out of order, so read as 00:00 to 24:00; the end must be written too,
+    // or the new start would sit after the stored end again.
+    stored('1080', '420');
+    const edited = await (await phone()).editDayWindow('start', 600);
+    expect(edited).toEqual({ startMin: 600, endMin: 1440, moved: null });
+    expect(h.writes).toEqual([
+      [START, '600'],
+      [END, '1440'],
+    ]);
+  });
+
+  it('starts from the whole day when nothing is stored, and leaves the start unstored', async () => {
+    const edited = await (await phone()).editDayWindow('end', 1320);
+    expect(edited).toEqual({ startMin: 0, endMin: 1320, moved: null });
+    // 00:00 is what an unstored start reads as: writing it would stamp it
+    // newer than a start another device set and this one has not pulled yet.
+    expect(h.writes).toEqual([[END, '1320']]);
+  });
+
+  it('writes an edge whose read failed, as it cannot tell it is kept', async () => {
+    stored('420', '1080');
+    h.failing = END;
+    const edited = await (await phone()).editDayWindow('start', 480);
+    // The read of the window fell back to the default end for that key.
+    expect(edited).toEqual({ startMin: 480, endMin: 1440, moved: null });
+    expect(h.writes).toEqual([
+      [START, '480'],
+      [END, '1440'],
+    ]);
+  });
+
+  it('runs two quick picks one after the other', async () => {
+    stored('420', '1080');
+    const m = await phone();
+    const [first, second] = await Promise.all([
+      m.editDayWindow('start', 1200),
+      m.editDayWindow('end', 1260),
+    ]);
+    expect(first).toEqual({ startMin: 1200, endMin: 1230, moved: 'end' });
+    // The second read what the first wrote: 20:00 to 20:30, end set to 21:00.
+    expect(second).toEqual({ startMin: 1200, endMin: 1260, moved: null });
+    expect(h.prefs.get(START)).toBe('1200');
+    expect(h.prefs.get(END)).toBe('1260');
+  });
+});

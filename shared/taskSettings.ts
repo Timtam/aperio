@@ -25,6 +25,7 @@ import type {
   TaskSettingsQuestion,
   TaskSettingsRead,
 } from './types';
+import { clockText } from './reminderKinds';
 
 // ─────────────────────────────── The door ───────────────────────────────────
 
@@ -268,6 +269,14 @@ export function dayWindowToStore(
   return { startMin: w.start_min, endMin: w.end_min };
 }
 
+/** The visible day window after one edge was set, and the edge that moved. */
+export interface EditedDayWindow {
+  startMin: number;
+  endMin: number;
+  /** The other edge, when the one set reached it and pushed it on. */
+  moved: DayWindowEdge | null;
+}
+
 /** The visible day window after one edge was set: the value chosen stays, and
  *  an edge set onto or past the other moves that one half an hour beyond it
  *  (`moved` names it, for the surface to say where it went). */
@@ -276,7 +285,7 @@ export function dayWindowEdit(
   endMin: number,
   edge: DayWindowEdge,
   value: number,
-): { startMin: number; endMin: number; moved: DayWindowEdge | null } {
+): EditedDayWindow {
   const w = ask<DayWindowEdited>({
     rule: 'day_window_edit',
     start_min: finite(startMin),
@@ -285,6 +294,25 @@ export function dayWindowEdit(
     value: finite(value),
   });
   return { startMin: w.start_min, endMin: w.end_min, moved: w.moved };
+}
+
+/** What both settings screens say after an edit moved the other edge ("End
+ *  time adjusted to 20:30"), or null when nothing moved. */
+export function dayWindowMovedSentence(
+  edited: EditedDayWindow,
+  t: (key: string, values?: Record<string, unknown>) => string,
+): string | null {
+  if (edited.moved === 'end') {
+    return t('dialogs.settings.calendars.dayWindow.endAdjusted', {
+      time: clockText(edited.endMin),
+    });
+  }
+  if (edited.moved === 'start') {
+    return t('dialogs.settings.calendars.dayWindow.startAdjusted', {
+      time: clockText(edited.startMin),
+    });
+  }
+  return null;
 }
 
 /** The override map with `listId` set to `override`: absent fields stripped,
