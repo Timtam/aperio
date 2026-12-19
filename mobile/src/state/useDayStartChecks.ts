@@ -411,7 +411,10 @@ async function runDayStartReview(
     if (sentence !== null) carried.push(sentence);
   }
   if (autoTargets > 0) invalidateData();
-  const said = joinSentences(lead, reminderParts.join('. '), ...carried);
+  // The reminder lines are the review's group summaries, with no stop of
+  // their own: closed here as a sentence, or the next one runs on.
+  const reminderSentence = reminderParts.length > 0 ? `${reminderParts.join('. ')}.` : null;
+  const said = joinSentences(lead, reminderSentence, ...carried);
 
   void logLine(
     'info',
@@ -722,7 +725,17 @@ export function useDayStartChecks(): {
   useEffect(
     () =>
       onDayStartReviewRequests({
-        open: () => setRequested(true),
+        open: () => {
+          // A pass running now takes the tap at once: its end opens the
+          // review with its sentence. Recorded here, not in an effect a pass
+          // may end before.
+          if (inFlight) {
+            openAfterPass.current = true;
+            tapToldWait.current = false;
+            return;
+          }
+          setRequested(true);
+        },
         close: closeReview,
       }),
     [closeReview],
@@ -730,8 +743,9 @@ export function useDayStartChecks(): {
   useEffect(() => {
     if (!requested || appLocked) return;
     setRequested(false);
-    // A pass running now opens the review when it ends, with its own sentence:
-    // recorded before any read, or a pass ending meanwhile would speak alone.
+    // A pass that started since the tap opens the review when it ends, with
+    // its own sentence: recorded before any read, or a pass ending meanwhile
+    // would speak alone.
     if (inFlight) {
       openAfterPass.current = true;
       tapToldWait.current = false;
@@ -745,7 +759,9 @@ export function useDayStartChecks(): {
           await readFiredDayKey('dayStartReview'),
           todayIsoKey(),
         ) && !(await isDayStartReviewSnoozed());
-      if (inFlight || due) {
+      // A pass waiting for an open task (the pin's, say) holds the tap too,
+      // also where the review is marked already.
+      if (inFlight || due || waitingFor.current.length > 0) {
         openAfterPass.current = true;
         // The pass waits for a task open on a screen: say so, as the desktop
         // does for an open dialog. The review opens once the pass has run.

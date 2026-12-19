@@ -210,10 +210,12 @@ Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:
 > Scheitert der erste Schritt bei einer liegengebliebenen Aufgabe, trägt die
 > Übernahme sie trotzdem auf heute, und eine Liste, die fragt, fragt nach ihr.
 > Eine Aufgabe mit offenen Unteraufgaben wandert wie sonst. Wählst du in der
-> **Tageswechsel-Übersicht** selbst **Backlog**, wandern die Unteraufgaben
-> einer Zeile mit, wenn ihre Liste **Status von Eltern- und Unteraufgaben
-> koppeln** an hat (**Einstellungen → Aufgaben**); **Alle in Backlog** nimmt dann nur
-> Unteraufgaben mit, die dir oder niemandem gehören.
+> **Tageswechsel-Übersicht** in einer Zeile selbst **Heute**, **Morgen** oder
+> **Backlog**, wandern alle ihre offenen Unteraufgaben mit, wenn ihre Liste
+> **Status von Eltern- und Unteraufgaben koppeln** an hat (**Einstellungen →
+> Aufgaben**), auch die anderer und die für einen späteren Tag geplanten;
+> **Alle auf heute** und **Alle in Backlog** nehmen nur Unteraufgaben mit, die
+> dir oder niemandem gehören.
 
 - **Liste**: jede offene / begonnene Aufgabe wird unter **ihrer Liste** (samt
   Abschnitten) gruppiert — egal ob geplant, im Backlog oder aufgeschoben, alles an

@@ -228,6 +228,19 @@ describe("DayStartReviewDialog → the pass's sentence", () => {
     expect(announce.mock.calls).toEqual([[LEAD]]);
   });
 
+  it('comes with Escape where reminders are put away before that read', async () => {
+    TASKS.version = 5;
+    TASKS.fetched = 4;
+    const onClose = vi.fn();
+    await open([row('t1', day(0))], LEAD, onClose);
+    const ok = await screen.findByRole('button', {
+      name: i18n.t('dialogs.dayStartReview.acknowledge'),
+    });
+    fireEvent.keyDown(ok, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+    expect(announce.mock.calls).toEqual([[LEAD]]);
+  });
+
   it('is said once, also where the review comes back from a dialog opened over it', async () => {
     TASKS.rows = [row('t1', day(0))];
     const frame = { kind: 'dayStartReview', lead: LEAD };

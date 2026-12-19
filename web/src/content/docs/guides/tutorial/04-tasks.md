@@ -185,11 +185,12 @@ The task-view header has a **Group by** selector:
 > never goes to the backlog this way, not even along with its parent: it goes
 > to today. Should the first step fail for a lapsed task, the carry-over takes
 > it to today all the same, and a list that asks you asks about it. A task
-> that still has open subtasks moves as usual. If you choose **Backlog**
-> yourself in the day-start review, a row's subtasks go along when its list
-> has **Couple parent and subtask status** on (**Settings → Tasks**); **All to
-> backlog** then
-> takes along only subtasks that are yours or nobody's.
+> that still has open subtasks moves as usual. If you choose **Today**,
+> **Tomorrow** or **Backlog** on a row yourself in the day-start review, all
+> its open subtasks go along when its list has **Couple parent and subtask
+> status** on (**Settings → Tasks**), someone else's and those planned for a
+> later day too; **All to today** and **All to backlog** take along only
+> subtasks that are yours or nobody's.
 
 - **List**: every open / in-progress task is grouped under **its own list** (and
   sections), regardless of whether it's scheduled, in the backlog, or deferred —
