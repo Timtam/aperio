@@ -969,16 +969,17 @@ pub struct LeftOutCause {
 }
 
 impl LeftOut {
-    /// `part`, left out because its request met `err` after the task stood.
+    /// `part`, left out because its request met `err` after the task stood:
+    /// its code and the text a shell reads ([`crate::Error::shell_text`]).
     /// A busy refusal comes without the wait it named (§9.4.5a): the task
     /// stands, so nothing waits for it, as for every busy answer swallowed
     /// where the result stands.
     pub fn new(part: TaskPart, err: &crate::Error) -> Self {
-        let message = err.message();
-        let message = if crate::provider_wait_in(message).is_some() {
-            crate::without_wait(message)
+        let text = err.shell_text();
+        let message = if crate::provider_wait_in(&text).is_some() {
+            crate::without_wait(&text)
         } else {
-            message
+            &text
         };
         Self {
             part,
@@ -1783,6 +1784,17 @@ mod left_out_tests {
         assert_eq!(cause.message, "provider-busy: http-429");
         assert_eq!(cause.code, busy.code());
         assert!(crate::Error::Forbidden(cause.message).is_provider_busy());
+    }
+
+    /// An OS refusal keeps its token, as every host hands it on.
+    #[test]
+    fn an_os_refusal_keeps_its_token() {
+        let os = crate::Error::AccessNotGranted("calendar".into());
+        let cause = LeftOut::new(TaskPart::Parent, &os).cause.expect("a cause");
+        assert_eq!(
+            (cause.code.as_str(), cause.message.as_str()),
+            ("forbidden", "access-not-granted: calendar")
+        );
     }
 
     /// Any other cause reads as it came, a last word that only looks like a

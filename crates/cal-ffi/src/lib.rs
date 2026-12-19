@@ -794,11 +794,12 @@ fn from_json<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
-    /// What a meeting command says once its meeting stands
-    /// (`after_meeting_landed`): each cause as the core reads it, its code
-    /// and text behind the step; busy alone has none, and nothing of a store
-    /// error's own wording. Mirrors the desktop
-    /// (`a_core_error_after_a_landed_event_keeps_its_cause`).
+    /// What `after_meeting_landed` says, the one rule the meeting commands
+    /// apply once their meeting stands: each cause as the core reads it, its
+    /// code and text behind the step; busy alone has none, and nothing of a
+    /// store error's own wording. Mirrors the desktop
+    /// (`a_core_error_after_a_landed_event_keeps_its_cause`). No test drives
+    /// the commands themselves: none can register a meeting adapter.
     #[test]
     fn a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it() {
         use cal_core::Error;

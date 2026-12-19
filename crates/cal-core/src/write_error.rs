@@ -1,5 +1,6 @@
-//! What a write's error is, as data a host reads instead of its text
-//! (DESIGN-write-operations.md §9, stage 2-2).
+//! The kind of a core error, as data a host reads instead of naming a
+//! variant (DESIGN-write-operations.md §9.5, stage 2-2a); the text it hands
+//! on with it comes from [`crate::Error::shell_text`].
 
 /// The kind of an error, as a host hands it to a shell: the word
 /// [`Self::code`] gives. The core's [`crate::Error`] says its own with

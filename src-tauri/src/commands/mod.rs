@@ -245,10 +245,12 @@ pub fn probe_host_key_error_to_command(err: ProbeHostKeyError) -> CommandError {
 
 #[cfg(test)]
 mod tests {
-    /// What a meeting command says once its meeting stands
-    /// (`after_meeting_landed`): each cause as the core reads it, its code
-    /// and text behind the step; busy alone has none. The phone says the
-    /// same (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
+    /// What `after_meeting_landed` says, the one rule the meeting commands
+    /// apply once their meeting stands: each cause as the core reads it, its
+    /// code and text behind the step; busy alone has none. The phone says
+    /// the same (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
+    /// No test drives the commands themselves: none can register a meeting
+    /// adapter.
     #[test]
     fn a_core_error_after_a_landed_event_keeps_its_cause() {
         use cal_core::Error;

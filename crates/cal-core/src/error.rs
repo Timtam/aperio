@@ -120,8 +120,7 @@ impl Error {
     /// code and text — `partly-saved: assignees auth: …` — so a surface says
     /// why in words. In the text, because iOS loses an error's code on its
     /// way to JavaScript. The text a shell reads ([`Self::shell_text`]), so
-    /// an OS refusal keeps its token on every host. Built through
-    /// [`Self::after_landed`].
+    /// an OS refusal keeps its token. Built through [`Self::after_landed`].
     pub fn partly_saved_because(step: &str, cause: &Self) -> Self {
         Self::Network(crate::WriteLeftover::PartlySaved.message(&format!(
             "{step} {}: {}",
@@ -133,9 +132,10 @@ impl Error {
     /// This error as one line, `code: text`, for a place that carries an
     /// error across the plugin boundary as text — a moved event's failed read
     /// back ([`crate::MovedEvent::read_error`]) — so the host can rebuild it
-    /// ([`Self::from_coded_text`]).
+    /// ([`Self::from_coded_text`]). The text a shell reads
+    /// ([`Self::shell_text`]), so an OS refusal keeps its token.
     pub fn coded_text(&self) -> String {
-        format!("{}: {}", self.code(), self.message())
+        format!("{}: {}", self.code(), self.shell_text())
     }
 
     /// The error [`Self::coded_text`] wrote. A text without a known code is
@@ -505,6 +505,12 @@ mod tests {
         assert_eq!(
             Error::read_back_failed(Some(&gone)).message(),
             "partly-saved: read-back not_found: event gone"
+        );
+        // An OS refusal keeps its token on the way, as every host hands it on.
+        let os = Error::AccessNotGranted("calendar".into()).coded_text();
+        assert_eq!(
+            Error::read_back_failed(Some(&os)).message(),
+            "partly-saved: read-back forbidden: access-not-granted: calendar"
         );
         // A text without a code, or none at all, is an internal error.
         assert_eq!(

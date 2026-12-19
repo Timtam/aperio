@@ -8488,10 +8488,11 @@ impl Host {
         }
     }
 
-    /// `update_event_json` with the core's error as the store or the
-    /// provider said it: a meeting command reads it after a step of its own
-    /// landed (decision 277), so it reaches that command as it is, never read
-    /// back from a store error. Mirrors the desktop `save_event`.
+    /// `update_event_json` with the core's error: a meeting command reads it
+    /// after a step of its own landed (decision 277), so it reaches that
+    /// command as it is, never read back from a store error. A calendar the
+    /// phone cannot route is its own `NotFound`, without the text the
+    /// desktop gives it (`calendar_route`). Mirrors the desktop `save_event`.
     fn save_event(
         &self,
         mut event: Event,
@@ -8501,9 +8502,9 @@ impl Host {
         // only an event the account organizes may notify, and a list the edit
         // did not change stays as the provider has it (decisions 67a, 70a,
         // 71a). Compared with the event as read, in the calendar it was read
-        // from. Mirrors the desktop `update_event`.
+        // from. Mirrors the desktop `save_event`.
         // The ticket is held until this call returns, however it returns
-        // (decision 106). Mirrors the desktop `update_event`.
+        // (decision 106). Mirrors the desktop `save_event`.
         let write = {
             let read_calendar = previous_calendar_id
                 .clone()

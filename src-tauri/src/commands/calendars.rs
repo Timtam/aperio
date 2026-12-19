@@ -663,10 +663,10 @@ pub async fn update_event(
     .await?)
 }
 
-/// [`update_event`] with the core's error as the store or the provider said
-/// it: a meeting command reads it after a step of its own landed (decision
-/// 277), so it reaches that command as it is and never read back from a code.
-/// Every error here is the core's; the shell gets it through
+/// [`update_event`] with the core's error: a meeting command reads it after a
+/// step of its own landed (decision 277), so it reaches that command as it is
+/// and never read back from a code. Every error here is the core's, a
+/// calendar that cannot be routed included; the shell gets it through
 /// `CommandError::from`.
 pub(crate) async fn save_event(
     adapter: State<'_, LocalAdapter>,
