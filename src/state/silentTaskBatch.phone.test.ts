@@ -74,6 +74,16 @@ describe('the phone silent day-start batch', () => {
     ]);
   });
 
+  it('writes nothing for a task already on the day, and counts it neither way', async () => {
+    const planned = [task('t1'), task('c', 'l1', { scheduled_date: '2026-10-18' })];
+    const f = fixture(planned, { refuse: { t1: { code: 'network', message: 'offline' } } });
+    const { written, failure } = await (await batch())('carry-over', planned, today, f.deps);
+    expect(f.sent.map((t) => t.id)).toEqual(['t1']);
+    expect(written).toEqual([]);
+    // Nothing else landed: the failure is not "partly saved".
+    expect(failure).toEqual({ code: 'network', message: 'offline' });
+  });
+
   it('leaves alone what is open on a screen, gone, moved, or changed since the plan', async () => {
     const planned = [
       task('open'),

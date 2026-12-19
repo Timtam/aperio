@@ -6,6 +6,7 @@ import {
   carriedCount,
   DAY_START_TAP_DATA,
   filterDeadlinePinTargets,
+  LEFT_ALONE,
   planDayStart,
   sameTaskDay,
   silentCarryBatches,
@@ -180,11 +181,9 @@ export function DayStartReviewChecker() {
       pinFiredRef.current = todayKey;
       writeFiredDayKey('deadlinePin', todayKey);
     }
-    if (reviewDue) {
-      firedRef.current = todayKey;
-      writeFiredDayKey('dayStartReview', todayKey);
-      reviewShown.current = false;
-    }
+    // A review the user opens while the pass runs (a click on its
+    // notification) is the day's: the pass opens none after it.
+    if (reviewDue) reviewShown.current = false;
     const reads = silentBatchReads(dialogNow, laneOf);
     passRunning.current = true;
     void (async () => {
@@ -194,9 +193,15 @@ export function DayStartReviewChecker() {
           if (pin.sentence !== null) announce(pin.sentence);
           return;
         }
+        // The review's day is marked once the pin is done, as on the phone: a
+        // pass cut short while the pin writes (the window closed) leaves the
+        // review to the next start. `passRunning` keeps a second pass out
+        // meanwhile.
+        firedRef.current = todayKey;
+        writeFiredDayKey('dayStartReview', todayKey);
         // The review plans from the tasks as the pin left them: the store
         // catches up only once its refetch lands.
-        const planned = withCopies(tasks, pin.sent);
+        const planned = withCopies(tasks, pin.written, pin.sent);
         // The whole morning in one question to the core: the overdue tasks, the
         // slipped rows split by each list's carry-over default (tasks in lists
         // set to 'ask' end up in the dialog; 'today' / 'backlog' lists run
@@ -225,9 +230,10 @@ export function DayStartReviewChecker() {
         // already skip settled tasks, project parents, and other-user tasks.
         const reminderGroups = plan.reminders;
 
-        // The live region is a SINGLE polite channel — the pin's sentence and
-        // three sequential announce() calls would clobber each other, leaving
-        // only the last spoken. Coalesce them into ONE utterance.
+        // The live region is a SINGLE polite channel — the pin's sentence, the
+        // reminder lines and each silent batch's sentence would clobber each
+        // other, leaving only the last spoken. Coalesce them into ONE
+        // utterance, said once the batches are done.
         const reminderParts: string[] = [];
         if (reminderGroups.untimed.length > 0) {
           reminderParts.push(
@@ -252,8 +258,6 @@ export function DayStartReviewChecker() {
             }),
           );
         }
-        const said = [pin.sentence, reminderParts.join('. ')].filter(Boolean).join(' ');
-        if (said !== '') announce(said);
         // Everything the dialog will surface: the overdue section, the slipped
         // rows whose list votes 'ask', and the reminder groups. The notification
         // used to count only the reminder half, so "1 task needs your attention"
@@ -284,8 +288,9 @@ export function DayStartReviewChecker() {
         // What an undo leaves on today: a task due today the pin could not
         // write, carried there in its stead.
         const stays = batches.length > 0 ? filterDeadlinePinTargets(planned, meFor) : [];
+        const carried: string[] = [];
         for (const batch of batches) {
-          await runAutoCarryOverBatch({
+          const sentence = await runAutoCarryOverBatch({
             ...batch,
             reads,
             stays,
@@ -294,7 +299,12 @@ export function DayStartReviewChecker() {
             invalidateData,
             showToast,
           });
+          if (sentence !== null) carried.push(sentence);
         }
+        const said = [pin.sentence, reminderParts.join('. '), ...carried]
+          .filter(Boolean)
+          .join(' ');
+        if (said !== '') announce(said);
         // Dialog opens iff there's still something to talk about —
         // an overdue row, a slipped row whose list voted 'ask', or any
         // reminder (the reminders section is informational but still a
@@ -332,13 +342,18 @@ export function DayStartReviewChecker() {
   return null;
 }
 
-/** `tasks` with the copies a write sent in place of the same task. */
-function withCopies(tasks: readonly Task[], copies: readonly Task[]): Task[] {
-  if (copies.length === 0) return [...tasks];
-  return tasks.map(
-    (task) =>
-      copies.find((copy) => copy.id === task.id && copy.list_id === task.list_id) ?? task,
-  );
+/** `tasks` with each written task (`written`) replaced by the copy its write
+ *  left (`sent`, in the same order), whose id may be new. */
+function withCopies(
+  tasks: readonly Task[],
+  written: readonly Task[],
+  sent: readonly Task[],
+): Task[] {
+  if (written.length === 0) return [...tasks];
+  return tasks.map((task) => {
+    const at = written.findIndex((w) => w.id === task.id && w.list_id === task.list_id);
+    return at < 0 ? task : sent[at];
+  });
 }
 
 /**
@@ -357,7 +372,9 @@ function withCopies(tasks: readonly Task[], copies: readonly Task[]): Task[] {
  *
  * Single-action per call — the caller splits rows by action and
  * runs us twice when the user has mixed today/backlog defaults
- * across lists.
+ * across lists. The sentence comes back for the pass to say with its own
+ * (one announcement: a second would cut the first off); `null` when the
+ * batch wrote nothing or a write failed.
  */
 async function runAutoCarryOverBatch(args: {
   action: Exclude<CarryOverDefault, 'ask'>;
@@ -379,9 +396,9 @@ async function runAutoCarryOverBatch(args: {
     undo?: { label?: string; action: () => Promise<void> | void };
     durationMs?: number;
   }) => string;
-}): Promise<void> {
+}): Promise<string | null> {
   const { action, targets } = args;
-  if (targets.length === 0) return;
+  if (targets.length === 0) return null;
 
   const newDate = action === 'today' ? todayIsoKey() : null;
   const now = new Date().toISOString();
@@ -401,7 +418,7 @@ async function runAutoCarryOverBatch(args: {
   // off the provider's throttling by itself. A failure lets the other tasks
   // go; a busy provider holds back the rest of its account.
   // Each write that lands has the window read its tasks again.
-  const { written, failure } = await writeSilentBatch(
+  const { written, sent, failure } = await writeSilentBatch(
     targets,
     (task) => ({ ...task, scheduled_date: newDate, updated_at: now }),
     args.reads,
@@ -409,9 +426,9 @@ async function runAutoCarryOverBatch(args: {
   );
   if (failure !== null) {
     console.warn('day-start review carry-over batch failed', failure);
-    return;
+    return null;
   }
-  if (written.length === 0) return;
+  if (written.length === 0) return null;
   // The count we announce is the number of *root* rows the batch wrote
   // (`carriedCount`) — descendants under coupling are implementation detail
   // and shouldn't pad the human-facing count.
@@ -420,12 +437,11 @@ async function runAutoCarryOverBatch(args: {
     action === 'today'
       ? 'dialogs.dayStartReview.carryOver.autoToday'
       : 'dialogs.dayStartReview.carryOver.autoBacklog';
-  args.announce(args.t(announceKey, { count: roots }));
+  const sentence = args.t(announceKey, { count: roots });
 
-  // Surface a visible Undo handle. The screen-reader-only announce
-  // call above already told assistive tech what happened; the
-  // toast provides the matching visual channel + an actionable
-  // button. The toast's own `role="status" aria-live="polite"`
+  // Surface a visible Undo handle. The pass's announcement tells
+  // assistive tech what happened; the toast provides the matching
+  // visual channel + an actionable button. The toast's own `role="status" aria-live="polite"`
   // means SR users hear the toast text too, but the announcer's
   // shorter message is what hits first.
   const toastKey =
@@ -435,14 +451,15 @@ async function runAutoCarryOverBatch(args: {
   // Only what the batch wrote is taken back, never a task due today it
   // carried in the pin's stead, and only where the day is still the batch's
   // (or the one before it, should its write not show yet): a day the user
-  // set since stays.
-  const restore = originalSchedules.filter(
-    ({ task }) => written.includes(task) && !args.stays.includes(task),
-  );
+  // set since stays. Each is read again as its write left it: under the id
+  // the provider gave it, which Exchange changes on every save.
+  const restore = originalSchedules
+    .filter(({ task }) => written.includes(task) && !args.stays.includes(task))
+    .map((entry) => ({ ...entry, saved: sent[written.indexOf(entry.task)] }));
   const message = args.t(toastKey, { count: roots });
   if (restore.length === 0) {
     args.showToast({ message });
-    return;
+    return sentence;
   }
   args.showToast({
     message,
@@ -461,8 +478,8 @@ async function runAutoCarryOverBatch(args: {
         const { failure: undoFailure } = await writeAll(
           'undo',
           restore,
-          async ({ task, previousScheduledDate }) => {
-            const now = await args.reads.current(task);
+          async ({ task, saved, previousScheduledDate }) => {
+            const now = await args.reads.current(saved);
             if (
               now == null ||
               now.list_id !== task.list_id ||
@@ -471,7 +488,7 @@ async function runAutoCarryOverBatch(args: {
                 sameTaskDay(now.scheduled_date, previousScheduledDate)
               )
             ) {
-              return;
+              return LEFT_ALONE;
             }
             await invoke<Task>('update_task', {
               task: { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
@@ -483,7 +500,7 @@ async function runAutoCarryOverBatch(args: {
         args.invalidateData();
         if (undoFailure != null) throw undoFailure;
         // What the undo took back, counted as the batch counted (`carriedCount`):
-        // a task given another day since was left alone.
+        // a task given another day, moved or gone since was left alone.
         args.announce(
           undone.length > 0
             ? args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
@@ -494,4 +511,5 @@ async function runAutoCarryOverBatch(args: {
       },
     },
   });
+  return sentence;
 }

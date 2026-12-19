@@ -34,19 +34,20 @@ import { writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
  * One after the other, as the phone does: side by side, many pinned tasks set
  * off the provider's throttling by themselves. A failure lets the other tasks
  * go; a busy provider holds back the rest of its account. What it wrote comes
- * back as the copies that went out, and its sentence for the announcement:
- * only when every write landed, as on the phone (a failure is in the log).
+ * back (the planned copies, and each task as its write left it, in the same
+ * order), and its sentence for the announcement: only when every write
+ * landed, as on the phone (a failure is in the log).
  */
 export async function pinToToday(
   targets: readonly Task[],
   reads: SilentBatchReads,
   t: (key: string, values?: Record<string, unknown>) => string,
   landed: () => void,
-): Promise<{ sent: Task[]; sentence: string | null }> {
-  if (targets.length === 0) return { sent: [], sentence: null };
+): Promise<{ written: Task[]; sent: Task[]; sentence: string | null }> {
+  if (targets.length === 0) return { written: [], sent: [], sentence: null };
   const today = todayIsoKey();
   const now = new Date().toISOString();
-  const { sent, failure } = await writeSilentBatch(
+  const { written, sent, failure } = await writeSilentBatch(
     targets,
     (task) => ({ ...task, scheduled_date: today, updated_at: now }),
     reads,
@@ -54,9 +55,10 @@ export async function pinToToday(
   );
   if (failure !== null) {
     console.warn('deadline pin update_task failed', failure);
-    return { sent, sentence: null };
+    return { written, sent, sentence: null };
   }
   return {
+    written,
     sent,
     sentence: sent.length > 0 ? t('dialogs.deadlinePin.announce', { count: sent.length }) : null,
   };

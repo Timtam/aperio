@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import { standsAsPlanned, writeAll } from '@aperio/shared';
+import { LEFT_ALONE, sameTaskDay, standsAsPlanned, writeAll } from '@aperio/shared';
 
 import { getTaskById, getTasks } from '../api/client';
 import type { Task } from '../api/types';
@@ -82,11 +82,13 @@ export function silentBatchReads(
  * other (`writeAll`): a failure lets the other tasks go, a busy provider holds
  * back the rest of its account. A task that is gone, in another list, open in
  * a dialog (asked after the read, right before the write), or no longer as the
- * batch planned it (`standsAsPlanned`) is left alone. Each write that lands is
- * told (`landed`): the window reads its tasks again, so a dialog opened on one
- * of them meanwhile starts from what the batch wrote. What was written comes
- * back (the planned copies), with the copies that went out for them, and the
- * failure, if any.
+ * batch planned it (`standsAsPlanned`) is left alone, and so is one whose day
+ * the change would leave as it is: nothing to write, nothing to count or take
+ * back. Each write that lands is told (`landed`): the window reads its tasks
+ * again, so a dialog opened on one of them meanwhile starts from what the
+ * batch wrote. What was written comes back (the planned copies), with the
+ * task as the write left it, in the same order — under the id the provider
+ * gave it, which Exchange changes on every save —, and the failure, if any.
  */
 export async function writeSilentBatch(
   targets: readonly Task[],
@@ -95,7 +97,7 @@ export async function writeSilentBatch(
   landed?: () => void,
 ): Promise<{ written: Task[]; sent: Task[]; failure: unknown }> {
   const sent = new Map<Task, Task>();
-  const { landed: done, failure } = await writeAll(
+  const { landed: written, failure } = await writeAll(
     'batch',
     targets,
     async (task) => {
@@ -106,15 +108,15 @@ export async function writeSilentBatch(
         reads.isOpen(task) ||
         !standsAsPlanned(now, task)
       ) {
-        return;
+        return LEFT_ALONE;
       }
       const copy = change(now);
-      await invoke<Task>('update_task', { task: copy });
-      sent.set(task, copy);
+      if (sameTaskDay(copy.scheduled_date, now.scheduled_date)) return LEFT_ALONE;
+      const saved = await invoke<Task | null>('update_task', { task: copy });
+      sent.set(task, saved ?? copy);
       landed?.();
     },
     { laneOf: reads.laneOf },
   );
-  const written = done.filter((task) => sent.has(task));
   return { written, sent: written.map((task) => sent.get(task)!), failure };
 }

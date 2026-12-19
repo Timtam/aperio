@@ -1,4 +1,10 @@
-import { errorMessageText, standsAsPlanned, writeAll } from '@aperio/shared';
+import {
+  errorMessageText,
+  LEFT_ALONE,
+  sameTaskDay,
+  standsAsPlanned,
+  writeAll,
+} from '@aperio/shared';
 import type { Task } from '@aperio/shared';
 
 /**
@@ -25,8 +31,9 @@ export interface SilentBatchDeps {
  * and lets the other tasks go, a busy provider holds back the rest of its
  * account. A task that is gone, in another list, open on a screen (asked
  * after the read, right before the write, as on the desktop), or no longer as
- * the batch planned it (`standsAsPlanned`) is left alone. What was written
- * comes back (the planned copies), and the failure, if any.
+ * the batch planned it (`standsAsPlanned`) is left alone, and so is one whose
+ * day the change would leave as it is. What was written comes back (the
+ * planned copies), and the failure, if any.
  */
 export async function writeSilentBatch(
   what: string,
@@ -35,7 +42,7 @@ export async function writeSilentBatch(
   deps: SilentBatchDeps,
 ): Promise<{ written: Task[]; failure: unknown }> {
   const left = new Set<Task>();
-  const { landed, failure } = await writeAll(
+  const { landed: written, failure } = await writeAll(
     'batch',
     targets,
     async (task) => {
@@ -47,13 +54,14 @@ export async function writeSilentBatch(
         !standsAsPlanned(now, task)
       ) {
         left.add(task);
-        return;
+        return LEFT_ALONE;
       }
-      await deps.write(change(now));
+      const copy = change(now);
+      if (sameTaskDay(copy.scheduled_date, now.scheduled_date)) return LEFT_ALONE;
+      await deps.write(copy);
     },
     { laneOf: deps.laneOf },
   );
-  const written = landed.filter((task) => !left.has(task));
   if (failure !== null) {
     deps.log(
       'warn',
