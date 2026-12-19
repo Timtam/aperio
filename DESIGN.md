@@ -5005,8 +5005,7 @@ nicht beide durchkommen. Die generischen Verbinden-Wege fragen schon vor einer
 Anbieter-Anmeldung (`kind_taken`); die OAuth-Anmeldung am Handy und die älteren
 Google-/Microsoft-Befehle werden erst beim Einfügen abgewiesen — keine Art mit
 Anbieter-Anmeldung setzt das Feld. Sie gilt nur fürs Anlegen: vorhandene oder per Sync
-ankommende Zeilen werden weder zusammengeführt noch abgewiesen, und die
-einmalige Sync-Ziel-Migration legt ohne die Prüfung an. Die Kontenauswahl am
+ankommende Zeilen werden weder zusammengeführt noch abgewiesen. Die Kontenauswahl am
 Handy führt bei vorhandenem Gerätekonto zu dessen Reparatur bzw. zur Zeile
 (Entscheidung 182).
 

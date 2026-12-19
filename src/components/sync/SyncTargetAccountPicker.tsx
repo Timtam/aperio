@@ -199,8 +199,9 @@ export function SyncTargetAccountPicker({
   // yet" route below sends the user off to do exactly that) and enabling or
   // disabling a plugin both change the answer, and both bump it — and whenever
   // the chosen target MOVES. That last one is not redundant: Disconnect
-  // DELETES the account row it pointed at, and it happens on this panel, which
-  // bumps neither `dataVersion` nor anything else this component watches.
+  // deletes a sync-only account row it pointed at, and it happens on this
+  // panel, which bumps neither `dataVersion` nor anything else this component
+  // watches.
   // Without it the list would go on offering a row that is not there any more,
   // with a live "Sync through …" button that resolves to `not_found`. The
   // mobile twin reloads on the same signal, for the same reason.

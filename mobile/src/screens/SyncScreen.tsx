@@ -40,7 +40,12 @@ import { FormScrollView } from '../components/FormScrollView';
 import { SyncDevicesPanel } from '../components/sync/SyncDevicesPanel';
 import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPicker';
 import { formatLongDateTime } from '../intl/dateFormat';
-import { refreshErrorRowText, withheldPhrase, withheldSince } from '@aperio/shared';
+import {
+  disconnectConfirmKey,
+  refreshErrorRowText,
+  withheldPhrase,
+  withheldSince,
+} from '@aperio/shared';
 import { clampErrorText, useRefreshErrors } from '../state/useRefreshErrors';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import CalFfi from '../../modules/cal-ffi';
@@ -211,7 +216,7 @@ export default function SyncScreen() {
   const onDisconnect = useCallback(() => {
     Alert.alert(
       t('dialogs.settings.sync.adapterDisconnect'),
-      t('dialogs.settings.sync.adapterDisconnectConfirm'),
+      t(disconnectConfirmKey(adapterSummary)),
       [
         { text: t('mobile.cancel'), style: 'cancel' },
         {
@@ -248,7 +253,7 @@ export default function SyncScreen() {
         },
       ],
     );
-  }, [announce, refresh, t, errorMessage]);
+  }, [adapterSummary, announce, refresh, t, errorMessage]);
 
   const runSync = useCallback(async () => {
     setError(null);
@@ -804,8 +809,8 @@ export default function SyncScreen() {
 
       {/* WHICH of the user's accounts holds the dataset. Rendered whether or
           not one is chosen: moving to another account is a swap the host probes
-          before it commits, so making the user disconnect first — and lose the
-          account row on the way — was never the safer order. It sits exactly
+          before it commits, so making the user disconnect first — which deletes
+          a sync-only account on the way — was never the safer order. It sits exactly
           where the connect form used to, so nothing else on this screen moved. */}
       <View style={styles.field}>
         <Text style={styles.label} accessibilityRole="header">

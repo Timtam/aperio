@@ -1,37 +1,29 @@
-//! Writing down where this device syncs — as an account row, not as twenty
-//! preferences.
-//!
-//! [`super::migrate`] turns a target that already exists into an account, once.
-//! This is the other direction and the one that runs every day: a user fills in
-//! the connect form, the host probes it, and what gets PERSISTED is a row, a
+//! Writing down where this device syncs: as an account row, its
 //! device-local half, keychain entries under that row's id, and a pointer
-//! saying this device syncs through it. The twenty `sync.adapter.*`
-//! preferences and the seven keychain pseudo-accounts are retired as the last
-//! step of the same call.
+//! saying this device syncs through it.
 //!
-//! ## Why both copies may not stay alive
+//! A user fills in the connect form, the host probes it, and only then does
+//! [`connect`] write anything. [`disconnect`] undoes it. [`preview_adapter`]
+//! opens the same form without writing, for the onboarding question of
+//! whether a dataset is already there.
 //!
-//! They disagree. That is not a hypothetical: `disconnect` used to delete one
-//! preference — the kind — and leave the host, the path and the password
-//! exactly where they were, so the next launch rebuilt the adapter from what
-//! was left and resumed uploading to a target the user had disconnected from.
-//! A record that no writer maintains and some reader still trusts is the shape
-//! that bug takes, and the only way to not have it is to not have the second
-//! record.
+//! ## One record
 //!
-//! So: [`connect`] writes the account and then removes the legacy copy, in that
-//! order and only once the caller's probe has succeeded; [`disconnect`] removes
-//! every trace either reader could act on.
+//! The pointer is the only thing that starts a sync on this device. A pointer
+//! at a missing row refuses rather than recovering, so once [`disconnect`] has
+//! removed the row or the pointer, no configuration on this device can produce
+//! an adapter. Before August a device kept its target in twenty
+//! `sync.adapter.*` preferences and seven keychain pseudo-accounts. Nothing
+//! reads those any more, and nothing here writes or deletes them.
 //!
 //! ## What deliberately does not move
 //!
 //! The end-to-end encryption key (`SECRET_ACCOUNT_E2E`) and its flag. They
 //! belong to the DATASET and to this device's posture towards it, not to the
-//! place the dataset is kept — the reasoning is in [`super::from_account`] and
-//! this is not the place to re-open it. It matters most on the path below:
-//! disconnecting from a target is not a decision to throw away the key that
-//! makes the data readable, and the ordinary "delete the account, delete its
-//! secrets" sweep would have taken it.
+//! place the dataset is kept; the reasoning is in [`super::from_account`].
+//! It matters most in [`disconnect`]: disconnecting from a target is not a
+//! decision to throw away the key that makes the data readable, and the
+//! ordinary "delete the account, delete its secrets" sweep would have taken it.
 //!
 //! Host-key pins stay keyed by `host:port`. A user who already confirmed a
 //! server's fingerprint must not be asked again because Aperio changed how it
@@ -39,9 +31,11 @@
 //!
 //! ## No event is emitted
 //!
-//! A sync-only account does not travel — `accounts::travels_between_devices`
-//! says so — but the stronger guarantee is structural, as in the migration:
-//! nothing here takes an emitter, so there is nothing to call.
+//! A sync-only plugin's account does not travel
+//! (`accounts::travels_between_devices` says so), and nothing here takes an
+//! emitter, so there is nothing to call. One leftover does travel: an
+//! August `local_folder` row has no plugin, so it counts as an unknown kind.
+//! Letting go of it deletes it on this device alone, as it always did.
 
 use std::sync::Arc;
 
@@ -49,11 +43,10 @@ use serde_json::{Map, Value};
 use sync_core::SyncAdapter;
 use sync_engine::{SecretError, SecretSlot, SecretStore};
 
-use super::from_account::selected_account_id_result;
-use super::migrate::{
-    account_kind_for, credential_routes, name_from, name_source, schema_field_for, stored_kind_for,
+use super::from_account::{
+    select_account, selected_account_id, selected_account_id_result, SyncPlugins,
 };
-use super::*;
+use super::kinds::{is_sync_target_kind, name_from, name_source, removed_on_release};
 use crate::account_setup::{choose_oauth_client, host_slot, plan_new_account};
 use crate::accounts::{Account, AccountsError, AccountsRepo, AdapterKind};
 use crate::registry::HostKeyPins;
@@ -61,13 +54,13 @@ use crate::user_prefs::UserPrefsRepo;
 
 /// Why the choice could not be written down.
 ///
-/// Strings rather than the underlying error types, as in [`super::persist`] and
-/// `super::migrate`: both hosts turn this straight into their own wire error,
-/// and nothing downstream matches on the cause.
+/// Strings rather than the underlying error types: both hosts turn this
+/// straight into their own wire error, and nothing downstream matches on the
+/// cause.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
-    /// A kind this build does not serve. Refused rather than guessed: there is
-    /// no field table to translate it with.
+    /// A kind the connect form does not write a row for (see
+    /// [`super::kinds`]). Refused before anything is written.
     #[error("unknown sync adapter kind: {0}")]
     UnknownKind(String),
     /// No loaded plugin declares the kind, so nothing can say which of the
@@ -120,28 +113,6 @@ fn text_of(value: Option<&Value>) -> Option<String> {
     }
 }
 
-/// Connect this device to a target, and make the account row the only record of
-/// it.
-///
-/// `values` is the connect form, keyed the way both hosts' wire shapes key it
-/// (`path`, `url`, `host`, `password`, …). `kind` is the stored spelling those
-/// forms use — `local`, not `local_folder`.
-///
-/// ## The order of the writes, and why it is that order
-///
-/// The row, then this device's half, then the credentials, then the pointer,
-/// then the legacy copy is retired, then the row this device moved off is
-/// dropped. Callers run their probe and their `orchestrator.configure` BEFORE
-/// this, so nothing here can be reached by a target that was rejected.
-///
-/// - The pointer comes after everything the row needs, because a pointer at a
-///   half-written account is worse than no pointer at all: it stops the legacy
-///   fallback and offers nothing in its place.
-/// - Retiring the legacy copy comes after the pointer, so a failure in between
-///   leaves a device that still has BOTH records and a pointer that decides
-///   between them — which is the state every reader already handles.
-/// - Dropping the previous account is last, because a spare row in a list is a
-///   smaller thing to leave behind than a device with no target at all.
 /// Open an adapter from what the user just typed, WITHOUT writing anything
 /// down.
 ///
@@ -164,18 +135,13 @@ pub fn preview_adapter(
     values: &Map<String, Value>,
 ) -> Result<Arc<dyn SyncAdapter>, ConnectError> {
     let kind = kind.trim();
-    let account_kind =
-        account_kind_for(kind).ok_or_else(|| ConnectError::UnknownKind(kind.to_string()))?;
-    let (plugin_id, schema) = plugins
-        .resolve(account_kind)
-        .ok_or_else(|| ConnectError::NoPlugin(account_kind.to_string()))?;
-
-    // The form, under the plugin's own field names.
-    let mut fields = Map::new();
-    for (form_key, value) in values {
-        let field = schema_field_for(kind, form_key).unwrap_or(form_key.as_str());
-        fields.insert(field.to_string(), value.clone());
+    if !is_sync_target_kind(kind) {
+        return Err(ConnectError::UnknownKind(kind.to_string()));
     }
+    let (plugin_id, schema) = plugins
+        .resolve(kind)
+        .ok_or_else(|| ConnectError::NoPlugin(kind.to_string()))?;
+    let fields = values;
 
     let oauth = match schema.oauth.as_ref() {
         Some(oauth) => Some(
@@ -193,7 +159,7 @@ pub fn preview_adapter(
         None => None,
     };
 
-    let plan = plan_new_account(&schema, &fields, oauth.as_ref())
+    let plan = plan_new_account(&schema, fields, oauth.as_ref())
         .map_err(|err| ConnectError::Invalid(err.to_string()))?;
 
     // `probe_config_json` merges this device's half back in; the secrets are
@@ -225,6 +191,26 @@ pub fn preview_adapter(
         .map_err(ConnectError::PluginRefused)
 }
 
+/// Connect this device to a target, and make the account row its record.
+///
+/// `values` is the connect form, keyed by the plugin's own field names
+/// (`remote_root`, `url`, `host`, `password`, …): both hosts' schema forms
+/// send exactly those. `kind` is the account kind, and only the kinds in
+/// [`super::kinds`] are accepted.
+///
+/// ## The order of the writes, and why it is that order
+///
+/// The row, then this device's half, then the credentials, then the pointer,
+/// then the row this device moved off is let go. Callers run their probe and
+/// their `orchestrator.configure` BEFORE this, so nothing here can be reached
+/// by a target that was rejected.
+///
+/// - The pointer comes after everything the row needs, because a pointer at a
+///   half-written account is worse than no pointer at all: it refuses at the
+///   next start-up and offers nothing in its place.
+/// - Letting go of the previous account is last, because a spare row in a
+///   list is a smaller thing to leave behind than a device with no target at
+///   all.
 pub fn connect(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
@@ -234,14 +220,15 @@ pub fn connect(
     values: &Map<String, Value>,
 ) -> Result<String, ConnectError> {
     let kind = kind.trim();
-    let account_kind =
-        account_kind_for(kind).ok_or_else(|| ConnectError::UnknownKind(kind.to_string()))?;
+    if !is_sync_target_kind(kind) {
+        return Err(ConnectError::UnknownKind(kind.to_string()));
+    }
     // Everything provider-specific comes from here: which values are secret and
     // which slot each lives in, which stay on this device, which are required.
     // This function knows none of it.
     let (_, schema) = plugins
-        .resolve(account_kind)
-        .ok_or_else(|| ConnectError::NoPlugin(account_kind.to_string()))?;
+        .resolve(kind)
+        .ok_or_else(|| ConnectError::NoPlugin(kind.to_string()))?;
 
     // The row this device syncs through today, if any. Read through the
     // fallible twin: a database that will not say whether this device has
@@ -257,14 +244,10 @@ pub fn connect(
     // host with the old host's password.
     let current = previous
         .as_ref()
-        .filter(|account| account.adapter_kind == account_kind);
+        .filter(|account| account.adapter_kind == kind);
 
-    // The form, under the plugin's own field names.
-    let mut fields = Map::new();
-    for (form_key, value) in values {
-        let field = schema_field_for(kind, form_key).unwrap_or(form_key.as_str());
-        fields.insert(field.to_string(), value.clone());
-    }
+    // The form, with the credentials it left out filled in below.
+    let mut fields = values.clone();
 
     // Whether this is the SAME target with an edited credential, or a different
     // one that merely speaks the same protocol.
@@ -279,11 +262,6 @@ pub fn connect(
     // server, and that is exactly the per-adapter knowledge this layer does not
     // have. Erring toward "you changed where this goes, so say the password
     // again" is the safe direction.
-    //
-    // Compared on the PLUGIN's keys, above, rather than the form's: a field
-    // whose two names differ would otherwise read as "not supplied", count as
-    // unchanged, and let the credential through — the one direction that must
-    // not happen by accident.
     let same_target = current.is_some_and(|account| {
         let stored: Map<String, Value> = serde_json::from_str(&account.config_json)
             .ok()
@@ -330,7 +308,7 @@ pub fn connect(
     // back: the plan trims every text value it takes, and a credential is not
     // text to be tidied — some generators emit passwords with a trailing space,
     // they survive a paste, and they match only in their exact form. The value
-    // is already where it belongs, or it is moved byte for byte further down.
+    // is already where it belongs: on the row this call rewrites.
     let mut inherited: Vec<SecretSlot> = Vec::new();
     for field in &schema.fields {
         let Some(slot) = field.secret_slot.map(host_slot) else {
@@ -342,7 +320,7 @@ pub fn connect(
         if !same_target {
             continue;
         }
-        if let Some(held) = held_credential(secrets, kind, current, slot)? {
+        if let Some(held) = held_credential(secrets, current, slot)? {
             inherited.push(slot);
             fields.insert(field.key.clone(), Value::String(held));
         }
@@ -382,9 +360,9 @@ pub fn connect(
     // Choosing it as the storage must not mint a second one, and must not touch
     // its name or its config: the only thing the form carries for it is the
     // folder, which is device-local and written below like any other.
-    let builtin = AdapterKind::new(account_kind)
+    let builtin = AdapterKind::new(kind)
         .is_host_internal()
-        .then(|| accounts.get(account_kind))
+        .then(|| accounts.get(kind))
         .transpose()
         .map_err(accounts_err)?
         .flatten();
@@ -436,10 +414,10 @@ pub fn connect(
                 );
                 // The rule every door that creates accounts follows
                 // (`accounts::create_account`), asked through the host.
-                if plugins.single_instance(account_kind) {
-                    accounts.create_sole(AdapterKind::new(account_kind), &name, &plan.config_json)
+                if plugins.single_instance(kind) {
+                    accounts.create_sole(AdapterKind::new(kind), &name, &plan.config_json)
                 } else {
-                    accounts.create(AdapterKind::new(account_kind), &name, &plan.config_json)
+                    accounts.create(AdapterKind::new(kind), &name, &plan.config_json)
                 }
                 .map_err(accounts_err)?
             }
@@ -468,244 +446,125 @@ pub fn connect(
             .map_err(secret_err)?;
     }
 
-    // What the form did not carry: a credential inherited from the legacy
-    // pseudo-account, and the OAuth refresh token, which is not a schema FIELD
-    // at all. An older build's sync-target sign-in wrote it under the kind's
-    // pseudo-account, because at that moment there was no row to write it to.
-    // Retiring that entry below without moving it first would take the one
-    // credential the target cannot be opened without.
-    let written: Vec<SecretSlot> = plan
-        .secrets
-        .iter()
-        .map(|(slot, _)| *slot)
-        .filter(|slot| !inherited.contains(slot))
-        .collect();
-    for (legacy_account, legacy_slot, slot) in credential_routes(kind) {
-        if written.contains(&slot) {
-            continue;
-        }
-        match secrets.retrieve(legacy_account, legacy_slot) {
-            // Moved BYTE FOR BYTE — a credential is not text to be tidied, and
-            // a password with a trailing space matches only in its exact form.
-            Ok(value) if !value.is_empty() => secrets
-                .store(&account.id, slot, &value)
-                .map_err(secret_err)?,
-            Ok(_) => {}
-            Err(SecretError::NotFound) => {}
-            // A keychain that will not ANSWER is not an absent credential.
-            // Carrying on would delete the legacy entry below on the strength
-            // of a read that failed.
-            Err(err) => return Err(secret_err(err)),
-        }
-    }
-
     select_account(prefs, Some(&account.id)).map_err(prefs_err)?;
-    retire_legacy(prefs, secrets, kind)?;
 
-    // A switch leaves ONE account, not two. The row this device moved off is a
-    // sync-only account: it never travelled, nothing else references it, and
-    // leaving it behind puts a target the user replaced back in their account
-    // list with a live credential attached to it.
-    //
-    // Unless it is the built-in store, which is not that kind of row at all:
-    // every calendar without a provider hangs off it, and deleting it to tidy
-    // up a storage choice would take the user's local data with it. Its
-    // device-local half IS cleared — the folder means something only while this
-    // device mirrors into it, and a later switch back that silently reused a
-    // path the user has since forgotten is worse than asking again.
-    if let Some(old) = previous.filter(|account| account.adapter_kind != account_kind) {
-        secrets.delete_all(&old.id).map_err(secret_err)?;
-        crate::account_local::forget_all(prefs, &old.id).map_err(prefs_err)?;
-        if !old.adapter_kind.is_host_internal() {
-            accounts.delete(&old.id).map_err(accounts_err)?;
-        }
+    // A switch through this form leaves ONE target, not two: the row this
+    // device moved off is let go by the rule in [`removed_on_release`]. Any
+    // row other than the one written above: two rows of one kind are still
+    // two rows (the August migration wrote a second `local` row per folder
+    // device). Choosing another account in the sync screen's picker
+    // (`select_account`) only moves the pointer.
+    if let Some(old) = previous.filter(|old| old.id != account.id) {
+        release(prefs, accounts, secrets, &old)?;
     }
 
     Ok(account.id)
 }
 
-/// Stop syncing, and leave nothing any reader could act on.
+/// Stop syncing through the account this device points at.
 ///
-/// ## The order of the deletes, and why a failure part-way is still safe
+/// The row is let go by the rule in [`removed_on_release`]: a row that holds
+/// the target and nothing else is deleted with its credentials and its
+/// device-local half; any other row is left exactly as it is. That covers the
+/// built-in store, whose folder stays for the next time it is chosen, and an
+/// account that also holds the user's calendars, such as a Google account.
+/// The encryption key and its flag stay either way.
 ///
-/// Two readers can start a sync: the account path, gated on the pointer, and
-/// the legacy path, gated on `sync.adapter.kind`. They are mutually exclusive —
-/// a pointer switches the legacy one off entirely — so the FIRST write here has
-/// to be the one that stops whichever is live:
-///
-/// 1. the account row, which stops the pointer path immediately (a pointer at a
-///    missing row refuses, it does not fall back);
-/// 2. `sync.adapter.kind`, which stops the legacy path on a device that never
-///    had a pointer;
-///
-/// after which no configuration on this device can produce an adapter. What
-/// follows is hygiene, and a failure in it leaves values under an account id
-/// nothing references any more — unreachable, never a working target:
-///
-/// 3. the rest of the legacy preferences;
-/// 4. the legacy keychain pseudo-accounts, except the encryption key;
-/// 5. the row's own credentials and device-local half;
-/// 6. the pointer, last, because it is what names the row in step 5.
+/// The pointer is cleared LAST, because it is what names the row. A failure
+/// before it leaves a pointer at a row that is gone or half cleared, which
+/// refuses at start-up rather than syncing; calling this again finishes the
+/// job.
 pub fn disconnect(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
     secrets: &dyn SecretStore,
 ) -> Result<(), ConnectError> {
-    let chosen = selected_account_id_result(prefs).map_err(prefs_err)?;
-
-    if let Some(id) = chosen.as_deref() {
-        match accounts.delete(id) {
-            // A pointer at a row that is already gone is the state a previous,
-            // interrupted disconnect leaves. Finishing the job is the point.
-            Ok(()) | Err(AccountsError::NotFound(_)) => {}
-            Err(err) => return Err(accounts_err(err)),
+    let Some(id) = selected_account_id_result(prefs).map_err(prefs_err)? else {
+        return Ok(());
+    };
+    match accounts.get(&id).map_err(accounts_err)? {
+        Some(account) => release(prefs, accounts, secrets, &account)?,
+        // A pointer at a row that is already gone is the state an interrupted
+        // disconnect leaves. What it held under that id is unreachable and
+        // goes too.
+        None => {
+            secrets.delete_all(&id).map_err(secret_err)?;
+            crate::account_local::forget_all(prefs, &id).map_err(prefs_err)?;
         }
     }
-
-    prefs.delete(PREF_ADAPTER_KIND).map_err(prefs_err)?;
-    // Every kind's preferences, not just the one that was selected. The kind
-    // preference is gone by now, so there is nothing left to ask WHICH target
-    // this was — and a device that has switched backends over the years has
-    // values for several of them lying around. None may survive a disconnect.
-    for (key, _) in all_pref_keys() {
-        prefs.delete(key).map_err(prefs_err)?;
-    }
-
-    for (pseudo_account, slot) in SECRET_SLOTS {
-        // The dataset's encryption key is not a property of the target and does
-        // not go with it. Losing it means losing the ability to rejoin the
-        // dataset at all — a disconnected device that reconnects would be
-        // holding ciphertext it can no longer read.
-        if *pseudo_account == SECRET_ACCOUNT_E2E {
-            continue;
-        }
-        secrets.delete(pseudo_account, *slot).map_err(secret_err)?;
-    }
-
-    if let Some(id) = chosen.as_deref() {
-        secrets.delete_all(id).map_err(secret_err)?;
-        crate::account_local::forget_all(prefs, id).map_err(prefs_err)?;
-    }
-
-    // [`PREF_MIGRATED_ACCOUNT`] deliberately stays. It is a marker that PREVENTS
-    // the migration from running again, not a record of a target, and clearing
-    // it would let one preference this sweep somehow missed be turned back into
-    // an account on the next launch. Keeping it can only refuse work.
     select_account(prefs, None).map_err(prefs_err)?;
     Ok(())
 }
 
-/// The credential this device already holds for `kind` in `slot`, wherever it
-/// still lives.
+/// Let go of a row this device no longer syncs through.
 ///
-/// What the typed builder calls where it used to read a keychain
-/// pseudo-account directly, so "edit the host without retyping the password"
-/// survives the move to accounts. Since cleanup B that builder is cal-ffi's
-/// `build_plain_sync_adapter`, a test fixture; both go with TODO B16, package C.
-///
-/// ## Why the legacy entry is preferred, and why that is not a second truth
-///
-/// [`connect`] DELETES every legacy entry for the kind it writes. So an entry
-/// that is there was written since the last connect — by an older build's
-/// sync-target sign-in, which had no row to write to yet, or on a device that
-/// has never connected through this path at all. Preferring the row would hand
-/// a target that was just re-authorised the refresh token it had only a moment
-/// ago replaced, and the probe would fail with a credential the user had
-/// already fixed.
-pub fn stored_secret(
+/// The row goes first: once it is gone the pointer at it refuses, so a failure
+/// in what follows leaves values nothing can reach, never a working target.
+fn release(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
     secrets: &dyn SecretStore,
-    kind: &str,
-    slot: SecretSlot,
-) -> Option<String> {
-    if let Some(value) = legacy_credential(secrets, kind, slot) {
-        return Some(value);
+    account: &Account,
+) -> Result<(), ConnectError> {
+    if !removed_on_release(account) {
+        return Ok(());
     }
-    let account_kind = account_kind_for(kind)?;
+    match accounts.delete(&account.id) {
+        Ok(()) | Err(AccountsError::NotFound(_)) => {}
+        Err(err) => return Err(accounts_err(err)),
+    }
+    secrets.delete_all(&account.id).map_err(secret_err)?;
+    crate::account_local::forget_all(prefs, &account.id).map_err(prefs_err)?;
+    Ok(())
+}
+
+/// What this device syncs through, for the sync panel's card.
+///
+/// Any row the pointer names, whatever its kind: the sync screen can choose an
+/// account added for its calendars, and a device syncing through it must still
+/// show the card and its Disconnect button. `None` when this device points at
+/// nothing, or at a row that is gone; the panel then says nothing rather than
+/// something wrong.
+pub fn summary(
+    prefs: &UserPrefsRepo<'_>,
+    accounts: &AccountsRepo<'_>,
+) -> Option<SyncTargetSummary> {
     let id = selected_account_id(prefs)?;
     let account = accounts.get(&id).ok().flatten()?;
-    // A row of a different kind holds a different server's credential.
-    if account.adapter_kind != account_kind {
-        return None;
-    }
-    secrets
-        .retrieve(&account.id, slot)
-        .ok()
-        .filter(|value| !value.is_empty())
+    Some(SyncTargetSummary {
+        removes_account: removed_on_release(&account),
+        account_id: account.id,
+        display_name: account.display_name,
+    })
 }
 
-/// What this device syncs through, for a settings card: the kind in the
-/// spelling both frontends switch on, and one line naming the target.
-///
-/// `None` on a device that has not chosen an account — its caller then reads
-/// the legacy preferences it has not moved off yet.
-///
-/// The detail is the account's DISPLAY NAME rather than a re-assembled
-/// `user@host:port/path`. That name is derived from the target when the account
-/// is created and the user can change it afterwards, which makes it strictly
-/// better here: two SFTP targets on one server were previously one string
-/// repeated twice.
-pub fn summary(prefs: &UserPrefsRepo<'_>, accounts: &AccountsRepo<'_>) -> SummaryOutcome {
-    let Some(id) = selected_account_id(prefs) else {
-        return SummaryOutcome::NotChosen;
-    };
-    match accounts.get(&id).ok().flatten() {
-        Some(account) => match stored_kind_for(account.adapter_kind.as_str()) {
-            Some(kind) => SummaryOutcome::Chosen(kind.to_string(), account.display_name),
-            None => SummaryOutcome::Missing,
-        },
-        None => SummaryOutcome::Missing,
-    }
-}
-
-/// What the sync panel should say about the chosen target.
-///
-/// Three answers rather than an `Option`, because two of them used to be the
-/// same one and the caller then guessed wrong. A device that has never chosen
-/// falls back to the legacy preferences, which is right — that is where a
-/// device that has not connected on this build still keeps its target. A device
-/// whose pointer names a row that is GONE must not: the legacy preferences are
-/// still complete on a migrated device by design, so the panel would announce
-/// the pre-migration target while the orchestrator was somewhere else entirely.
+/// The account this device syncs through, as the sync panel shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SummaryOutcome {
-    /// A chosen account: its stored-kind name and its display name.
-    Chosen(String, String),
-    /// This device has not chosen. The caller may fall back.
-    NotChosen,
-    /// A pointer to a row that no longer exists, or one this build cannot name.
-    /// The caller must NOT fall back — say nothing rather than something wrong.
-    Missing,
+pub struct SyncTargetSummary {
+    pub account_id: String,
+    /// The account's display name rather than a re-assembled
+    /// `user@host:port/path`. It is derived from the target when the account
+    /// is created and the user can change it afterwards, so two SFTP targets
+    /// on one server do not read as one string repeated twice.
+    pub display_name: String,
+    /// Whether [`disconnect`] deletes the account, so the question before it
+    /// can say so. False for the built-in store and for an account that holds
+    /// more than the sync.
+    pub removes_account: bool,
 }
 
-/// The legacy pseudo-account value for one of `kind`'s credentials.
-fn legacy_credential(secrets: &dyn SecretStore, kind: &str, slot: SecretSlot) -> Option<String> {
-    credential_routes(kind)
-        .into_iter()
-        .find(|(_, _, target)| *target == slot)
-        .and_then(|(pseudo_account, legacy_slot, _)| {
-            secrets.retrieve(pseudo_account, legacy_slot).ok()
-        })
-        .filter(|value| !value.is_empty())
-}
-
-/// The credential a connect form left out: the legacy entry if one is still
-/// there, else what the row this device already syncs through holds.
+/// The credential a connect form left out: what the row this device already
+/// syncs through holds.
 ///
-/// A keychain that will not answer for the ROW is an error rather than an
-/// absent value — the row is the record this call is about to rewrite, and
-/// treating "cannot read" as "not set" would drop a credential the user still
-/// has whenever the keystore is locked or busy.
+/// A keychain that will not answer is an error rather than an absent value:
+/// the row is the record this call is about to rewrite, and treating "cannot
+/// read" as "not set" would drop a credential the user still has whenever the
+/// keystore is locked or busy.
 fn held_credential(
     secrets: &dyn SecretStore,
-    kind: &str,
     current: Option<&Account>,
     slot: SecretSlot,
 ) -> Result<Option<String>, ConnectError> {
-    if let Some(value) = legacy_credential(secrets, kind, slot) {
-        return Ok(Some(value));
-    }
     let Some(account) = current else {
         return Ok(None);
     };
@@ -716,34 +575,6 @@ fn held_credential(
     }
 }
 
-/// Remove the record the account row replaces: `kind`'s preferences, the kind
-/// preference itself, and `kind`'s keychain pseudo-accounts.
-///
-/// Only this kind's. The pointer now decides, so another kind's leftovers can
-/// no longer be read by anything — and a user switching back to a backend they
-/// used last year keeps the password they never re-typed. A DISCONNECT clears
-/// them all, because there is no pointer left to stop them being read.
-fn retire_legacy(
-    prefs: &UserPrefsRepo<'_>,
-    secrets: &dyn SecretStore,
-    kind: &str,
-) -> Result<(), ConnectError> {
-    // First, so a failure below leaves preferences no reader consults rather
-    // than a kind whose fields are half gone.
-    prefs.delete(PREF_ADAPTER_KIND).map_err(prefs_err)?;
-    for field in fields_for(kind).unwrap_or(&[]) {
-        if let Some(key) = field.pref {
-            prefs.delete(key).map_err(prefs_err)?;
-        }
-    }
-    for (pseudo_account, legacy_slot, _) in credential_routes(kind) {
-        secrets
-            .delete(pseudo_account, legacy_slot)
-            .map_err(secret_err)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use plugin_core::account_schema::AccountSchema;
@@ -751,16 +582,25 @@ mod tests {
     use std::sync::Arc;
     use sync_core::SyncAdapter;
 
+    use sync_engine::test_support::FakeSecrets;
+
     use super::*;
     use crate::db::DbHandle;
-    use crate::sync_target::persist::FakeSecrets;
+    use crate::sync_target::kinds::{SYNC_ONLY_KINDS, SYNC_TARGET_KINDS};
+    use crate::sync_target::SECRET_ACCOUNT_E2E;
 
     /// The manifests as they ship, so the field keys these tests assert on are
     /// the ones the plugins actually declare. A hand-written twin of a schema
     /// drifts exactly the way every other hand-written twin in this workspace
     /// has, and the whole failure mode here is a key one character off.
-    fn schema_for(stored_kind: &str) -> AccountSchema {
-        let bytes: &[u8] = match stored_kind {
+    fn schema_for(kind: &str) -> AccountSchema {
+        manifest_for(kind)
+            .account
+            .expect("the shipped manifest declares an account schema")
+    }
+
+    fn manifest_for(kind: &str) -> PluginManifest {
+        let bytes: &[u8] = match kind {
             // Folder sync folded into the built-in store, which is
             // where the folder field is declared now.
             "local" => adapter_local::MANIFEST,
@@ -773,10 +613,7 @@ mod tests {
             "googledrive" => adapter_google_plugin::MANIFEST,
             other => panic!("no shipped manifest for {other}"),
         };
-        PluginManifest::from_bytes(bytes)
-            .expect("the shipped manifest parses")
-            .account
-            .expect("the shipped manifest declares an account schema")
+        PluginManifest::from_bytes(bytes).expect("the shipped manifest parses")
     }
 
     /// Serves whichever shipped schema the kind under test needs.
@@ -813,17 +650,11 @@ mod tests {
         ])
     }
 
-    /// A target as the OLD code would have left it: the kind, the fields, the
-    /// keychain pseudo-account.
-    fn legacy_webdav(prefs: &UserPrefsRepo<'_>, secrets: &FakeSecrets) {
-        prefs.set(PREF_ADAPTER_KIND, "webdav").unwrap();
-        prefs
-            .set(PREF_WEBDAV_URL, "https://old.example.test/dav/")
-            .unwrap();
-        prefs.set(PREF_WEBDAV_USER, "anna").unwrap();
-        secrets
-            .store(SECRET_ACCOUNT_WEBDAV, SecretSlot::Password, "old-password")
-            .unwrap();
+    struct NoPins;
+    impl HostKeyPins for NoPins {
+        fn peek(&self, _host_port: &str) -> Option<String> {
+            None
+        }
     }
 
     struct Fixture {
@@ -841,15 +672,13 @@ mod tests {
     }
 
     /// The whole point, in one test: what connect leaves behind is a row, its
-    /// credential under the row's id, a pointer — and none of the record it
-    /// replaces.
+    /// credential under the row's id, and a pointer.
     #[test]
-    fn connect_writes_a_row_a_secret_a_pointer_and_clears_the_legacy_copy() {
+    fn connect_writes_a_row_a_secret_and_a_pointer() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
-        legacy_webdav(&prefs, &f.secrets);
 
         let id = connect(
             &prefs,
@@ -863,6 +692,7 @@ mod tests {
 
         let account = accounts.get(&id).unwrap().expect("the row exists");
         assert_eq!(account.adapter_kind, "webdav");
+        assert_eq!(account.display_name, "cloud.example.test");
         let config: Value = serde_json::from_str(&account.config_json).unwrap();
         assert_eq!(
             config.get("url").and_then(Value::as_str),
@@ -878,16 +708,41 @@ mod tests {
             Some("hunter2".to_string()),
         );
         assert_eq!(selected_account_id(&prefs).as_deref(), Some(id.as_str()));
+    }
 
-        // And the record it replaces is gone — every part of it.
-        assert_eq!(prefs.get(PREF_ADAPTER_KIND).unwrap(), None);
-        assert_eq!(prefs.get(PREF_WEBDAV_URL).unwrap(), None);
-        assert_eq!(prefs.get(PREF_WEBDAV_USER).unwrap(), None);
+    /// A kind outside the list is refused before anything is written. The
+    /// test resolver answers for ANY kind, so this pins the list rather than
+    /// the resolver: a host's real one answers for CalDAV too.
+    #[test]
+    fn a_kind_the_form_does_not_write_is_refused_and_writes_nothing() {
+        let f = Fixture::new();
+        let shared = f.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let accounts = AccountsRepo::new(&shared);
+        let before = accounts.list().unwrap().len();
+
+        let err = connect(
+            &prefs,
+            &accounts,
+            &f.secrets,
+            &Plugins("webdav"),
+            "caldav",
+            &webdav_form(),
+        )
+        .expect_err("caldav is not a sync target");
         assert!(
-            f.secrets
-                .retrieve(SECRET_ACCOUNT_WEBDAV, SecretSlot::Password)
-                .is_err(),
-            "the legacy credential survived; two records that can disagree is the bug",
+            matches!(err, ConnectError::UnknownKind(ref kind) if kind == "caldav"),
+            "{err}"
+        );
+        assert_eq!(accounts.list().unwrap().len(), before);
+        assert_eq!(selected_account_id(&prefs), None);
+
+        let err = preview_adapter(&Plugins("webdav"), &NoPins, "caldav", &webdav_form())
+            .err()
+            .expect("the preview refuses it too");
+        assert!(
+            matches!(err, ConnectError::UnknownKind(ref kind) if kind == "caldav"),
+            "{err}"
         );
     }
 
@@ -939,21 +794,14 @@ mod tests {
         );
     }
 
-    /// Nothing a restore path could find: not the row, not the preferences, not
-    /// the keychain.
+    /// Nothing a restore path could find: not the row, not its credential, not
+    /// the pointer.
     #[test]
     fn disconnect_leaves_nothing_that_could_bring_the_target_back() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
-        // A device that also still carries an older kind's leftovers, which is
-        // what switching backends over the years produces.
-        prefs.set(PREF_SFTP_HOST, "backup.example.test").unwrap();
-        f.secrets
-            .store(SECRET_ACCOUNT_SFTP, SecretSlot::Password, "sftp-password")
-            .unwrap();
-        legacy_webdav(&prefs, &f.secrets);
         let id = connect(
             &prefs,
             &accounts,
@@ -972,23 +820,191 @@ mod tests {
             f.secrets.retrieve(&id, SecretSlot::Password).is_err(),
             "the row's credential outlived the row",
         );
-        for (key, kind) in all_pref_keys() {
+    }
+
+    /// The built-in store as the target: the row every calendar without a
+    /// provider hangs off. Deleting it is refused, and that refusal used to
+    /// stop the whole disconnect, so the pointer survived and the next launch
+    /// resumed the sync. Only the pointer goes now. The folder stays, because
+    /// only the sync form can set one, and choosing the store again picks up
+    /// where it left off.
+    #[test]
+    fn disconnecting_the_built_in_store_keeps_it_and_its_folder() {
+        let f = Fixture::new();
+        let shared = f.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let accounts = AccountsRepo::new(&shared);
+        let id = connect(
+            &prefs,
+            &accounts,
+            &f.secrets,
+            &Plugins("local"),
+            "local",
+            &values(&[("remote_root", "/srv/aperio")]),
+        )
+        .unwrap();
+        assert_eq!(id, "local", "the folder is the built-in row's own");
+        assert_eq!(
+            summary(&prefs, &accounts).map(|s| s.removes_account),
+            Some(false),
+        );
+
+        disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+
+        assert_eq!(selected_account_id(&prefs), None);
+        assert!(
+            accounts.get("local").unwrap().is_some(),
+            "the built-in store went"
+        );
+        assert_eq!(
+            crate::account_local::load(&prefs, "local", &["remote_root".to_string()])
+                .get("remote_root")
+                .and_then(Value::as_str),
+            Some("/srv/aperio"),
+            "the folder went with the pointer",
+        );
+    }
+
+    /// A row the August migration wrote for a folder device: a second row the
+    /// built-in store serves, under the store's kind or its old one. It holds
+    /// the folder and nothing else, so letting go of it deletes it like any
+    /// other sync-only row.
+    #[test]
+    fn disconnecting_a_folder_row_from_the_august_migration_deletes_it() {
+        for kind in ["local", "local_folder"] {
+            let f = Fixture::new();
+            let shared = f.db.shared();
+            let prefs = UserPrefsRepo::new(&shared);
+            let accounts = AccountsRepo::new(&shared);
+            let row = accounts
+                .create(AdapterKind::new(kind), "aperio", "{}")
+                .unwrap();
+            crate::account_local::store(
+                &prefs,
+                &row.id,
+                &["remote_root".to_string()],
+                &values(&[("remote_root", "/srv/aperio")]),
+            )
+            .unwrap();
+            select_account(&prefs, Some(&row.id)).unwrap();
             assert_eq!(
-                prefs.get(key).unwrap(),
-                None,
-                "{kind} left {key} behind, and the legacy reader acts on it",
+                summary(&prefs, &accounts).map(|s| s.removes_account),
+                Some(true),
+                "{kind}",
             );
-        }
-        assert_eq!(prefs.get(PREF_ADAPTER_KIND).unwrap(), None);
-        for (pseudo_account, slot) in SECRET_SLOTS {
-            if *pseudo_account == SECRET_ACCOUNT_E2E {
-                continue;
-            }
+
+            disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+
+            assert_eq!(selected_account_id(&prefs), None, "{kind}");
             assert!(
-                f.secrets.retrieve(pseudo_account, *slot).is_err(),
-                "{pseudo_account} still holds a credential for a target the user left",
+                accounts.get(&row.id).unwrap().is_none(),
+                "{kind}: the row stayed"
+            );
+            assert!(
+                crate::account_local::load(&prefs, &row.id, &["remote_root".to_string()])
+                    .is_empty(),
+                "{kind}: the folder outlived its row",
+            );
+            assert!(
+                accounts.get("local").unwrap().is_some(),
+                "{kind}: the built-in store went"
             );
         }
+    }
+
+    /// The same device choosing the built-in store in the form writes the
+    /// folder onto the built-in row, and the August row it pointed at before
+    /// goes. Same kind, different row: comparing kinds would have kept it.
+    #[test]
+    fn choosing_the_built_in_store_lets_go_of_the_august_folder_row() {
+        let f = Fixture::new();
+        let shared = f.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let accounts = AccountsRepo::new(&shared);
+        let august = accounts
+            .create(AdapterKind::new("local"), "aperio", "{}")
+            .unwrap();
+        select_account(&prefs, Some(&august.id)).unwrap();
+
+        let id = connect(
+            &prefs,
+            &accounts,
+            &f.secrets,
+            &Plugins("local"),
+            "local",
+            &values(&[("remote_root", "/srv/aperio")]),
+        )
+        .unwrap();
+
+        assert_eq!(id, "local");
+        assert_eq!(selected_account_id(&prefs).as_deref(), Some("local"));
+        assert!(
+            accounts.get(&august.id).unwrap().is_none(),
+            "the August row stayed beside the built-in store",
+        );
+    }
+
+    /// An account the sync screen chose that also holds the user's calendars.
+    /// Stopping the sync must not delete it: the row going would take its
+    /// calendars, task lists and contacts with it, and its sign-in too.
+    ///
+    /// `googledrive` too: the Google adapter serves such a row as a Google
+    /// account, and after a reconnect it holds calendars like any other.
+    #[test]
+    fn disconnecting_an_account_that_holds_more_than_the_sync_keeps_it() {
+        for kind in ["google", "googledrive"] {
+            keeps_an_account_that_holds_more(kind);
+        }
+    }
+
+    fn keeps_an_account_that_holds_more(kind: &str) {
+        let f = Fixture::new();
+        let shared = f.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let accounts = AccountsRepo::new(&shared);
+        let google = accounts
+            .create(AdapterKind::new(kind), "anna@example.test", "{}")
+            .unwrap();
+        f.secrets
+            .store(&google.id, SecretSlot::RefreshToken, "r3fresh")
+            .unwrap();
+        crate::account_local::store(
+            &prefs,
+            &google.id,
+            &["calendar_color".to_string()],
+            &values(&[("calendar_color", "blue")]),
+        )
+        .unwrap();
+        select_account(&prefs, Some(&google.id)).unwrap();
+        assert_eq!(
+            summary(&prefs, &accounts),
+            Some(SyncTargetSummary {
+                account_id: google.id.clone(),
+                display_name: "anna@example.test".to_string(),
+                removes_account: false,
+            }),
+            "{kind}: a device syncing through it shows the card and its Disconnect",
+        );
+
+        disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+
+        assert_eq!(selected_account_id(&prefs), None, "{kind}");
+        assert!(
+            accounts.get(&google.id).unwrap().is_some(),
+            "{kind}: the account went"
+        );
+        assert_eq!(
+            f.secrets
+                .retrieve(&google.id, SecretSlot::RefreshToken)
+                .ok(),
+            Some("r3fresh".to_string()),
+            "{kind}",
+        );
+        assert!(
+            !crate::account_local::load(&prefs, &google.id, &["calendar_color".to_string()])
+                .is_empty(),
+            "{kind}: the account's own device-local half went",
+        );
     }
 
     /// The key is not a property of the target, and the ordinary
@@ -1091,12 +1107,63 @@ mod tests {
         );
     }
 
-    /// The renames the two hosts' wire shapes carry: both call it `path`, and
-    /// the plugins call it `remote_root` and `base_path`. A value under the
-    /// wrong key is not an error anywhere — no plugin sets
-    /// `deny_unknown_fields` — it is a field that silently takes its default.
+    /// The same rule on a switch: moving the sync off an account that also
+    /// holds calendars moves the pointer and leaves the account alone.
     #[test]
-    fn a_form_key_reaches_the_plugins_own_field_name() {
+    fn switching_away_from_an_account_that_holds_more_keeps_it() {
+        for kind in ["google", "googledrive"] {
+            switches_away_keeping(kind);
+        }
+    }
+
+    fn switches_away_keeping(kind: &str) {
+        let f = Fixture::new();
+        let shared = f.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let accounts = AccountsRepo::new(&shared);
+        let google = accounts
+            .create(AdapterKind::new(kind), "anna@example.test", "{}")
+            .unwrap();
+        f.secrets
+            .store(&google.id, SecretSlot::RefreshToken, "r3fresh")
+            .unwrap();
+        select_account(&prefs, Some(&google.id)).unwrap();
+
+        let webdav = connect(
+            &prefs,
+            &accounts,
+            &f.secrets,
+            &Plugins("webdav"),
+            "webdav",
+            &webdav_form(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            selected_account_id(&prefs).as_deref(),
+            Some(webdav.as_str()),
+            "{kind}",
+        );
+        assert!(
+            accounts.get(&google.id).unwrap().is_some(),
+            "{kind}: the account went"
+        );
+        assert_eq!(
+            f.secrets
+                .retrieve(&google.id, SecretSlot::RefreshToken)
+                .ok(),
+            Some("r3fresh".to_string()),
+            "{kind}",
+        );
+    }
+
+    /// Each value lands where the plugin's schema puts it: the folder in this
+    /// device's half, Dropbox's base path in the row, its client secret in the
+    /// keychain. The forms send the plugin's own keys, and a value under any
+    /// other key is not an error anywhere (no plugin sets
+    /// `deny_unknown_fields`); it is a field that silently takes its default.
+    #[test]
+    fn a_form_value_lands_where_the_schema_puts_it() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
@@ -1108,7 +1175,7 @@ mod tests {
             &f.secrets,
             &Plugins("local"),
             "local",
-            &values(&[("path", "/srv/aperio")]),
+            &values(&[("remote_root", "/srv/aperio")]),
         )
         .unwrap();
         // The local folder's one field is device-local, so the row that travels
@@ -1130,17 +1197,17 @@ mod tests {
             &values(&[
                 ("client_id", "app-key"),
                 ("client_secret", "app-secret"),
-                ("path", "/Apps/Aperio"),
+                ("base_path", "/Apps/Aperio"),
             ]),
         )
         .unwrap();
-        let config: Value =
-            serde_json::from_str(&accounts.get(&id).unwrap().unwrap().config_json).unwrap();
+        let account = accounts.get(&id).unwrap().unwrap();
+        assert_eq!(account.display_name, "Dropbox (/Apps/Aperio)");
+        let config: Value = serde_json::from_str(&account.config_json).unwrap();
         assert_eq!(
             config.get("base_path").and_then(Value::as_str),
             Some("/Apps/Aperio"),
         );
-        assert!(config.get("path").is_none(), "the plugin does not read it");
         assert_eq!(
             f.secrets
                 .retrieve(&id, SecretSlot::OauthClientSecret)
@@ -1151,46 +1218,8 @@ mod tests {
         );
     }
 
-    /// The refresh token an older build's sign-in wrote before there was a row
-    /// to write it to. Retiring the pseudo-account without carrying it across
-    /// would take the one credential a Dropbox target cannot be opened without.
-    #[test]
-    fn an_oauth_refresh_token_moves_onto_the_row_it_could_not_be_written_to() {
-        let f = Fixture::new();
-        let shared = f.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        let accounts = AccountsRepo::new(&shared);
-        f.secrets
-            .store(
-                SECRET_ACCOUNT_DROPBOX,
-                SecretSlot::RefreshToken,
-                "r3fresh-from-the-sign-in",
-            )
-            .unwrap();
-
-        let id = connect(
-            &prefs,
-            &accounts,
-            &f.secrets,
-            &Plugins("dropbox"),
-            "dropbox",
-            &values(&[("client_id", "app-key"), ("client_secret", "app-secret")]),
-        )
-        .unwrap();
-
-        assert_eq!(
-            f.secrets.retrieve(&id, SecretSlot::RefreshToken).ok(),
-            Some("r3fresh-from-the-sign-in".to_string()),
-        );
-        assert!(f
-            .secrets
-            .retrieve(SECRET_ACCOUNT_DROPBOX, SecretSlot::RefreshToken)
-            .is_err());
-    }
-
     /// A URL-only edit keeps the password. The credential the form leaves out
-    /// is the one already stored, and after the first connect that is the row's
-    /// — the legacy entry is gone by then.
+    /// is the one the row already holds.
     #[test]
     fn an_edit_that_omits_the_password_keeps_the_stored_one() {
         let f = Fixture::new();
@@ -1286,28 +1315,44 @@ mod tests {
     /// Some generators emit passwords with a trailing space and they survive a
     /// paste. Trimming one on an edit that never touched it turns a working
     /// target into an authentication failure against what looks like the right
-    /// password — and the form's own values ARE trimmed, so routing the
+    /// password, and the form's own values ARE trimmed, so routing the
     /// inherited one through the same split would have done exactly that.
     #[test]
-    fn an_inherited_credential_crosses_byte_for_byte() {
+    fn an_inherited_credential_stays_byte_for_byte() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
-        f.secrets
-            .store(SECRET_ACCOUNT_WEBDAV, SecretSlot::Password, " hunter2 ")
-            .unwrap();
-
         let id = connect(
             &prefs,
             &accounts,
             &f.secrets,
             &Plugins("webdav"),
             "webdav",
-            &values(&[("url", "https://cloud.example.test/dav/"), ("user", "anna")]),
+            &webdav_form(),
+        )
+        .unwrap();
+        // What a padded password looks like once it is stored: the form trims,
+        // so it can only be there from a paste into an older build or the
+        // keychain itself.
+        f.secrets
+            .store(&id, SecretSlot::Password, " hunter2 ")
+            .unwrap();
+
+        let again = connect(
+            &prefs,
+            &accounts,
+            &f.secrets,
+            &Plugins("webdav"),
+            "webdav",
+            &values(&[
+                ("url", "https://cloud.example.test/dav/aperio/"),
+                ("user", "anna"),
+            ]),
         )
         .unwrap();
 
+        assert_eq!(id, again);
         assert_eq!(
             f.secrets.retrieve(&id, SecretSlot::Password).ok(),
             Some(" hunter2 ".to_string()),
@@ -1341,27 +1386,17 @@ mod tests {
         assert_eq!(config["port"], serde_json::json!(2121));
     }
 
-    /// Where the hosts' builders look for the credential a form left out.
+    /// The card names the row the pointer names, and says whether disconnecting
+    /// removes it. A pointer at a row that is gone reads like no pointer: the
+    /// panel says nothing rather than something wrong.
     #[test]
-    fn the_stored_credential_is_found_before_and_after_the_move() {
+    fn the_summary_names_the_chosen_row_or_nothing() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
-        legacy_webdav(&prefs, &f.secrets);
 
-        assert_eq!(
-            stored_secret(
-                &prefs,
-                &accounts,
-                &f.secrets,
-                "webdav",
-                SecretSlot::Password
-            )
-            .as_deref(),
-            Some("old-password"),
-            "a device that has not connected through the account path yet",
-        );
+        assert_eq!(summary(&prefs, &accounts), None);
 
         let id = connect(
             &prefs,
@@ -1372,71 +1407,21 @@ mod tests {
             &webdav_form(),
         )
         .unwrap();
-        assert_eq!(
-            stored_secret(
-                &prefs,
-                &accounts,
-                &f.secrets,
-                "webdav",
-                SecretSlot::Password
-            )
-            .as_deref(),
-            Some("hunter2"),
-        );
-
-        // A sign-in that ran since: it has no row to write to, so it lands in
-        // the pseudo-account, and it is the newer of the two.
-        f.secrets
-            .store(SECRET_ACCOUNT_WEBDAV, SecretSlot::Password, "re-typed")
-            .unwrap();
-        assert_eq!(
-            stored_secret(
-                &prefs,
-                &accounts,
-                &f.secrets,
-                "webdav",
-                SecretSlot::Password
-            )
-            .as_deref(),
-            Some("re-typed"),
-        );
         assert_eq!(
             summary(&prefs, &accounts),
-            SummaryOutcome::Chosen("webdav".to_string(), "cloud.example.test".to_string()),
+            Some(SyncTargetSummary {
+                account_id: id.clone(),
+                display_name: "cloud.example.test".to_string(),
+                removes_account: true,
+            }),
         );
-        assert!(accounts.get(&id).unwrap().is_some());
-    }
 
-    /// A pointer to a row that is gone must not read like a device that never
-    /// chose one: the caller falls back to the legacy preferences on the
-    /// second, and on a migrated device those still name the pre-migration
-    /// target, so the panel would announce a server the round is not using.
-    #[test]
-    fn a_pointer_to_a_missing_row_is_not_an_unchosen_device() {
-        let f = Fixture::new();
-        let shared = f.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        let accounts = AccountsRepo::new(&shared);
-
-        assert_eq!(summary(&prefs, &accounts), SummaryOutcome::NotChosen);
-
-        let id = connect(
-            &prefs,
-            &accounts,
-            &f.secrets,
-            &Plugins("webdav"),
-            "webdav",
-            &webdav_form(),
-        )
-        .unwrap();
         accounts.delete(&id).unwrap();
-
-        assert_eq!(summary(&prefs, &accounts), SummaryOutcome::Missing);
+        assert_eq!(summary(&prefs, &accounts), None);
     }
 
-    /// The SFTP key passphrase sits in a pseudo-account of its own in the
-    /// `Password` slot and belongs in `KeyPassphrase` on a row that holds both.
-    /// Sharing one slot would make the second write win and the value come back
+    /// The SFTP key passphrase and the password are two slots on one row.
+    /// Sharing one would make the second write win and the value come back
     /// under both names.
     #[test]
     fn an_sftp_key_passphrase_does_not_become_a_password() {
@@ -1444,12 +1429,6 @@ mod tests {
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
-        f.secrets
-            .store(SECRET_ACCOUNT_SFTP, SecretSlot::Password, "pw")
-            .unwrap();
-        f.secrets
-            .store(SECRET_ACCOUNT_SFTP_KEY, SecretSlot::Password, "keypass")
-            .unwrap();
 
         let id = connect(
             &prefs,
@@ -1464,6 +1443,8 @@ mod tests {
                 ("path", "/srv/aperio"),
                 ("auth_method", "key"),
                 ("key_path", "/home/anna/.ssh/id_ed25519"),
+                ("password", "pw"),
+                ("key_passphrase", "keypass"),
             ]),
         )
         .unwrap();
@@ -1489,18 +1470,31 @@ mod tests {
         assert!(config.get("auth_method").is_none(), "{config}");
     }
 
-    /// Every kind this build serves must be connectable, or the form for it
-    /// leads nowhere.
+    /// Every kind the form may write must have a shipped schema to split by,
+    /// or the form for it leads nowhere.
     #[test]
-    fn every_kind_this_build_serves_resolves_to_an_account_kind() {
-        for (kind, _) in KINDS {
-            let account_kind =
-                account_kind_for(kind).unwrap_or_else(|| panic!("{kind} has no account kind"));
-            assert_eq!(stored_kind_for(account_kind), Some(*kind));
+    fn every_sync_target_kind_has_a_schema() {
+        for kind in SYNC_TARGET_KINDS {
+            assert!(is_sync_target_kind(kind));
             assert!(
                 !schema_for(kind).fields.is_empty(),
                 "{kind} declares no fields to split",
             );
+        }
+    }
+
+    /// The sync-only list is what the shipped manifests say: a kind the form
+    /// writes is on it exactly when its plugin can do nothing but sync. The
+    /// registry and the travel rule read the same capability.
+    #[test]
+    fn the_sync_only_kinds_are_the_sync_only_plugins() {
+        for kind in SYNC_TARGET_KINDS {
+            let capabilities = manifest_for(kind).capabilities;
+            let sync_only = !capabilities.is_empty()
+                && capabilities
+                    .iter()
+                    .all(|c| *c == plugin_core::capability::Capability::Sync);
+            assert_eq!(SYNC_ONLY_KINDS.contains(kind), sync_only, "{kind}");
         }
     }
 

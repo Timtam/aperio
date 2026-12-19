@@ -1184,6 +1184,7 @@
         "protocolCleared": "Sync-Protokoll geleert.",
         "adapterDisconnect": "Trennen",
         "adapterDisconnectConfirm": "Dieses Sync-Ziel trennen? Die Synchronisierung auf diesem Gerät stoppt, und das Konto wird mit seinen Zugangsdaten von diesem Gerät entfernt. Der Schlüssel für die Ende-zu-Ende-Verschlüsselung bleibt erhalten.",
+        "adapterDisconnectConfirmKeep": "Dieses Sync-Ziel trennen? Die Synchronisierung auf diesem Gerät stoppt. Das Konto selbst bleibt erhalten, ebenso der Schlüssel für die Ende-zu-Ende-Verschlüsselung.",
         "adapterDisconnected": "Sync-Ziel getrennt.",
         "adapterConnecting": "Verbinde …",
         "deviceName": "Gerätename",

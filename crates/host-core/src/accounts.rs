@@ -238,10 +238,6 @@ pub enum AccountsError {
 /// once and no host asks about a kind by name. For a limited kind the insert
 /// is conditional in SQL ([`AccountsRepo::create_sole`]): a double tap or two
 /// callers racing cannot both pass a check and then both insert.
-///
-/// Not for the one-shot sync-target migration, which must never be refused
-/// (a refusal would leave the target unmigrated): it creates with
-/// [`AccountsRepo::create`] directly, and no sync kind declares the limit.
 pub fn create_account(
     manager: &plugin_core::PluginManager,
     repo: &AccountsRepo<'_>,

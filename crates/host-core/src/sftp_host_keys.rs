@@ -11,8 +11,7 @@
 //! fingerprint" decision moved into the SFTP plugin (which
 //! receives the pinned fingerprint via init_config) — the host
 //! no longer implements `HostKeyVerifier`. What stays here is
-//! the pin store: peek (for `preview_sftp_host_key`'s
-//! comparison + the build_adapter_from_prefs path's pinned
+//! the pin store: peek (for the adapter-build paths' pinned
 //! lookup), record (for `trust_sftp_host_key`'s user-confirmed
 //! acceptance), and forget (for the "Vergessen" button).
 //!
@@ -59,8 +58,8 @@ impl UserPrefsHostKeyVerifier {
     /// into `None`.
     ///
     /// Only safe where an absent pin FAILS CLOSED: the adapter-build
-    /// paths (`sync_target::build`, `sync_target::from_account`, the
-    /// registry's [`crate::registry::HostKeyPins`]) reject an empty pin and
+    /// paths (`sync_target::from_account`, the registry's
+    /// [`crate::registry::HostKeyPins`]) reject an empty pin and
     /// refuse to connect, so the worst a failed read does there is
     /// send the user back to the trust dialog.
     ///

@@ -550,6 +550,8 @@ Siehe DESIGN §4.2.
   ↳ Prüfrunde 10, Grenzen: Eine Änderung, die 0.1.0 in seiner letzten Runde nach deren Push schrieb, gilt beim Beitritt und bei der Wiederaufnahme als oben, wenn der Sync-Speicher die Datei nicht mehr hat (die anderen Geräte übernehmen sie mit dem Rest, dieses Gerät nicht). Eine ausstehende Datei, die sich dauerhaft nicht lesen lässt (Zugriffsrechte), hält Beitritt und Wiederaufnahme auf, bis sie lesbar ist oder entfernt wird; das Protokoll nennt sie.
   ↳ Prüfrunde 9, Grenze: Was 0.1.0 nach seiner letzten erfolgreichen Runde noch per Push hochschob (der Push beim Beenden, auf dem Handy der nach jeder Änderung), gilt beim Beitritt und bei der Wiederaufnahme nicht als oben: Auf einer Zeile ohne bekannte Zeit gewinnt es über den Schnappschuss, während die anderen Geräte es schon übernommen und überholt haben.
   ↳ Lokale Termine und Kalender werden beim Start nicht ins Protokoll nachgetragen (anders als Aufgaben, Konten, Einstellungen): Was vor dem Beitritt da war, erreicht die anderen Geräte nie. Eigener Befund, prüfen.
+- [ ] Ersteinrichtung: Dropbox und Google als Sync-Ziel scheitern im Formular (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so). Die Liste bietet jede Art mit Sync-Fähigkeit an. Google lehnt `connect` als unbekannte Art ab, und Dropbox bekommt im Formular nie ein Anmelde-Token, sodass die Prüfung der Verbindung scheitert. Entweder beide aus der Liste nehmen oder über die Konto-Anmeldung führen und danach das Konto wählen (wie die Sync-Einstellungen).
+- [ ] Ordner des eingebauten Speichers setzen oder ändern (gefunden bei Paket C der Aufräumrunde, 2026-12-17, schon vorher so): Den Ordner setzt nur der Ersteinrichtungs-Assistent. Wer ihn dort nicht gesetzt hat, bekommt in der Kontenauswahl beim eingebauten Speicher nur „kein Ordner“, und ändern lässt sich ein gesetzter Ordner nirgends; die Kontenliste bearbeitet den eingebauten Speicher nicht. Trennen behält den Ordner (seit Paket C). Ein Gerät, das die August-Übernahme auf eine eigene Ordner-Zeile zeigen ließ, verliert diesen Ordner aber beim Trennen mit der Zeile (wie vorher) und kann danach ebenfalls keinen setzen. Ein Ordner-Feld in der Kontenauswahl, beide Oberflächen.
 ### B4 · Mini-Kalender-Sidebar-Widget (§5.3) `[ ]`
 - [ ] Optionales, ein-/ausblendbares Datums-Widget für schnelle Navigation in der Sidebar.
 
@@ -1461,29 +1463,9 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Die Pakete A und B sind gebaut
-(siehe Erledigt).
+gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B und C sind
+gebaut (siehe Erledigt).
 
-- [ ] **C · Übernahme der Sync-Einstellungen von vor August**
-      (`sync.adapter.*`, etwa 1.000 bis 1.500 Zeilen). Toni: entfernen; ein
-      Gerät, das seit August nicht lief, verbindet sein Sync-Ziel neu, seine
-      Daten bleiben. Bleibt: was `connect.rs` aus `migrate.rs` holt
-      (`account_kind_for`, `credential_routes`, `name_from`, `name_source`,
-      `schema_field_for`, `stored_kind_for`) und `FakeSecrets`. Mit weg:
-      der `PREF_ADAPTER_KIND`-Blick in `is_fresh_instance` und in cal-ffi der
-      letzte getippte Weg, `configure_sync_adapter_json` mit
-      `ConfigureSyncRequest`, `build_plain_sync_adapter` und
-      `persist_sync_config` (seit Paket B ohne Brücke). Viele Host-Tests
-      richten damit ihr Sync-Ziel ein. Kein Eins-zu-eins-Tausch: Ein Gerät,
-      das einem Ziel beitritt, nimmt `accept_remote_dataset_values_json`;
-      nur ein Test, der wirklich neu beginnt, nimmt
-      `adopt_local_dataset_values_json` (es löscht die Protokolle am Ziel);
-      Tests, die nur auf einen Ordner zeigen wollen, bekommen eine kleine
-      Hilfe ohne Einrichtung, mit dem eingebauten Speicher (`remote_root`).
-      Danach hat auch `sync_target::stored_secret` keinen
-      Aufrufer mehr, und das Mitnehmen des Anmelde-Tokens in `connect` keinen
-      Grund: Seit Paket B schreibt keine Anmeldung mehr unter die alten
-      Adressen.
 - [ ] **E · EWS-Altlasten** (etwa 1.000 Zeilen): der Leseweg über
       FindItem und CalendarView, den nur seine Tests erreichen, und die zwei
       abgeschalteten Testgeneratoren fertiger Live-Runden.
@@ -6487,6 +6469,40 @@ Entschieden (Toni, 2026-11-01):
   ging mit seiner Methode. Geblieben, wie die Prüfer sagten:
   `open_sync_plugin`, `HostSyncPlugins`, `connect_err`,
   `probe_activate_and_persist`.
+- [x] **C · Übernahme der Sync-Einstellungen von vor August.**
+  ↳ Gebaut 2026-12-17 (chore/cleanup-c-legacy-sync-prefs, auf B gestapelt).
+  Nichts liest mehr die `sync.adapter.*`-Einstellungen und die sieben alten
+  Schlüsselbund-Adressen. Ein Gerät, das seit August nicht lief, verbindet
+  sein Sync-Ziel neu; seine Daten bleiben. Die Reste bleiben auf den
+  Geräten liegen (Toni: „Liegen lassen“); `dev-secret-export` liest die
+  alten Adressen weiter, weil sie auf so einem Gerät die einzige Kopie der
+  Zugangsdaten sind. Weg sind `migrate.rs` und `persist.rs`, der alte
+  Bauweg (`build`, `build_configured`, `build_for_device`), die alten
+  Konstanten, `stored_secret`, das Mitnehmen alter Zugangsdaten in
+  `connect` und am Handy `configure_sync_adapter_json` mit
+  `ConfigureSyncRequest`, `build_plain_sync_adapter` und
+  `persist_sync_config`. Die Formulare schicken die Feldnamen der Plugins,
+  das Umbenennen entfiel. Die erlaubten Arten und die Namen neuer Konten
+  stehen jetzt in `sync_target/kinds.rs`. `is_fresh_instance` fragt den
+  Zeiger. 16 Handy-Tests, die das alte Einrichten nutzten, zeigen jetzt
+  über `sync_into_folder` auf den eingebauten Speicher (derselbe Zustand
+  wie vorher, darum ohne neue Gegenproben); die 10 Prüftests des alten
+  Einstiegs gingen mit ihm, der SFTP-Pin-Test prüft jetzt die Vorschau.
+  ↳ Zwei Fehler, die die Prüfer dabei fanden, sind mit behoben. Trennen
+  löschte jede Zeile, auf die der Zeiger zeigte: Bei einem Google-Konto als
+  Sync-Ziel wären dessen Kalender, Aufgaben und Kontakte mitgegangen; nur
+  die fehlende Karte verhinderte es. Und beim eingebauten Speicher scheiterte
+  Trennen ganz, sodass der nächste Start wieder synchronisierte. Jetzt
+  löscht Trennen (und ein Wechsel im Einrichtungsformular) nur Zeilen,
+  die das Ziel und sonst nichts halten: WebDAV, SFTP, FTP, Dropbox und die
+  Ordner-Zeilen, die die August-Übernahme neben den eingebauten Speicher
+  legte. Der
+  eingebaute Speicher bleibt samt Ordner, wer ihn wieder wählt,
+  synchronisiert in denselben Ordner. Jedes andere Konto bleibt, auch eine
+  `googledrive`-Zeile, die der Google-Adapter als Google-Konto führt. Die
+  Sync-Karte zeigt jedes gewählte Konto, auch Google, und die Rückfrage vor
+  dem Trennen sagt, ob das Konto bleibt (`removes_account`, die Wahl des
+  Textes in `shared/syncDisconnect.ts` für beide Oberflächen).
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

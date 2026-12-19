@@ -217,7 +217,7 @@ mod tests {
             "sync.adapter.sftp.keyPath",
             "sync.adapter.local.path",
             "sync.adapter.e2eEnabled",
-            "sync.target.accountId",
+            "sync.accountId",
         ] {
             assert!(
                 !is_synced_key(key),

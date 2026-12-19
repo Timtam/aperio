@@ -1728,19 +1728,19 @@ export type SyncResolutionChoice =
 export const getSyncStatus = () =>
   invoke<SyncStatus>('get_sync_status');
 
-/** Non-secret summary of the persisted adapter config. Returns
- *  `null` when no adapter is configured (or kind == none).
- *  Used by the Settings → Sync panel's "Verbunden mit X" card
- *  so the user sees what they're connected to without exposing
- *  the editable form. */
+/** The account this device syncs through, for the Settings → Sync panel's
+ *  "Verbunden mit X" card. `null` when it points at no account, or at one
+ *  that is gone. */
 export interface SyncAdapterSummary {
-  kind: string;
+  /** The account's display name. */
   detail: string;
-  /** The account row this device syncs through. `null` on a device still
-   *  reading the legacy `sync.adapter.*` preferences. The sync settings mark
-   *  the chosen row in their account list by ID rather than by name — two
+  /** The account row this device syncs through. The sync settings mark the
+   *  chosen row in their account list by ID rather than by name — two
    *  accounts may carry the same display name. */
-  account_id: string | null;
+  account_id: string;
+  /** Whether disconnecting deletes the account: false for the built-in store
+   *  and for an account that also holds calendars. */
+  removes_account: boolean;
 }
 export const getSyncAdapterSummary = () =>
   invoke<SyncAdapterSummary | null>('get_sync_adapter_summary');
@@ -1748,9 +1748,11 @@ export const getSyncAdapterSummary = () =>
 export const syncNow = () =>
   invoke<SyncRoundReport>('sync_now');
 
-/** Stop syncing on this device and forget the target: the account row it
- *  synced through, its credentials and the pointer. Data already on the
- *  target stays there, and so does the dataset's encryption key. */
+/** Stop syncing on this device. A sync-only account goes with its
+ *  credentials and its device-local half; the built-in store keeps its row
+ *  and its folder, and an account that also holds calendars stays as it is.
+ *  Data already on the target stays there, and so does the dataset's
+ *  encryption key. */
 export const disconnectSync = () => invoke<void>('disconnect_sync');
 
 /** Point this device at an account it ALREADY has, and sync through it.

@@ -454,14 +454,14 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  SyncTrigger ("manual"/"app_start"/"periodic"/…) recorded in the sync log. */
   syncNowJson(trigger: string): Promise<string>;
   /** Disconnect the configured sync target: deconfigure the orchestrator and
-   *  remove everything a restore could act on — the account row, its
-   *  credentials and device-local half, and the pointer at it. The dataset's
+   *  clear the pointer, so no restore can act on it. A sync-only account goes
+   *  with its credentials and device-local half; the built-in store and an
+   *  account that also holds calendars stay. The dataset's
    *  encryption key stays; it is not a property of the target. */
   disconnectSync(): Promise<void>;
-  /** Non-secret summary of the configured target as JSON (`null` or
-   *  `{kind, detail, account_id}`) for the Settings "connected" card.
-   *  `account_id` is the row this device syncs through, or `null` on a device
-   *  still reading the legacy `sync.adapter.*` preferences. */
+  /** The account this device syncs through as JSON (`null` or
+   *  `{detail, account_id, removes_account}`) for the Settings "connected"
+   *  card. */
   getSyncAdapterSummaryJson(): Promise<string>;
   /** Push local pending logs without fetching (RN AppState background); returns
    *  the number of logs pushed. `trigger` ("kick"/"app_exit"/…) is logged. */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { disconnectConfirmKey } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -95,10 +96,11 @@ export function SyncPanel() {
   // moved to Settings → General.
   const [busyCompact, setBusyCompact] = useState(false);
   const [busyDisconnect, setBusyDisconnect] = useState(false);
-  // Disconnecting is the one irreversible thing on this screen — it drops the
-  // account row and its credentials, not just the pointer — and it used to
-  // happen on a single unguarded press. The confirmation dialog says what is
-  // actually lost; its focus opens on Cancel.
+  // Disconnecting is the one irreversible thing on this screen — for a
+  // sync-only account it drops the row and its credentials, not just the
+  // pointer — and it used to happen on a single unguarded press. The
+  // confirmation dialog says whether the account goes (`removes_account`);
+  // its focus opens on Cancel.
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   // §19.7 passphrase rotation.
   const [oldPassphraseDraft, setOldPassphraseDraft] = useState('');
@@ -120,8 +122,8 @@ export function SyncPanel() {
   const [adoptRemotePpDraft, setAdoptRemotePpDraft] = useState('');
   const [busyAdoptRemote, setBusyAdoptRemote] = useState(false);
   const [adoptRemoteError, setAdoptRemoteError] = useState<string | null>(null);
-  // Compact non-secret summary of the persisted adapter config. `null` when no
-  // adapter is configured (the form takes over).
+  // The account this device syncs through, for the compact card. `null` when
+  // it points at none (the picker takes over).
   const [adapterSummary, setAdapterSummary] =
     useState<SyncAdapterSummary | null>(null);
 
@@ -534,8 +536,9 @@ export function SyncPanel() {
         )}
         {/* Which account holds the dataset. Rendered whether or not one is
             chosen: moving to another account is a swap the backend probes
-            before it commits, so making the user disconnect first — and lose
-            the account row on the way — was never the safer order. */}
+            before it commits, so making the user disconnect first — which
+            deletes a sync-only account on the way — was never the safer
+            order. */}
         <SyncTargetAccountPicker
           currentAccountId={adapterSummary?.account_id ?? null}
           // The ENGINE's answer, not the stored pointer's — so the picker can
@@ -720,17 +723,19 @@ export function SyncPanel() {
       {/* §19.9 detailed Sync-Protokoll. Always rendered. */}
       <SyncProtocolSection headingId={protocolHeadingId} />
 
-      {/* Disconnect drops the account row, its device-local half and its
-          credentials — everything except the dataset's encryption key. The
-          message says so, because "you can reconnect with one tap" is what
-          this used to promise and it has not been true since the target became
-          an account. Focus opens on Cancel. */}
+      {/* Disconnect drops a sync-only account with its device-local half and
+          its credentials; the built-in store and an account that also holds
+          calendars stay. The dataset's encryption key stays either way. The
+          message says which, because "you can reconnect with one tap" is what
+          this used to promise, and for a sync-only account it is not true: its
+          row and credentials go. A kept account can be chosen again in the
+          picker. Focus opens on Cancel. */}
       <ConfirmDialog
         isOpen={confirmDisconnect}
         onClose={() => setConfirmDisconnect(false)}
         onConfirm={() => void onDisconnect()}
         title={t('dialogs.settings.sync.adapterDisconnect')}
-        message={t('dialogs.settings.sync.adapterDisconnectConfirm')}
+        message={t(disconnectConfirmKey(adapterSummary))}
         confirmLabel={t('dialogs.settings.sync.adapterDisconnect')}
       />
     </div>

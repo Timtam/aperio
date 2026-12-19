@@ -4,7 +4,9 @@
 //!
 //!   - `select_sync_account(accountId)` — point this device at an account it
 //!     already has and sync through it. The settings panel's verb.
-//!   - `disconnect_sync()` — stop syncing and forget the target.
+//!   - `disconnect_sync()` — stop syncing and let go of the target: a
+//!     sync-only account goes, the built-in store and an account that also
+//!     holds calendars stay.
 //!   - `sync_now()` — manual trigger. Returns a `SyncRoundReport`
 //!     so the dialogue can show "12 events applied" without a
 //!     follow-up status fetch.
@@ -33,7 +35,7 @@
 //! (per §19.2.1) — they're device-local. The target is an account row
 //! now, and a sync-only account is excluded from both the event path
 //! and the snapshot (`accounts::travels_between_devices`); the pointer
-//! naming it, and everything still under `sync.adapter.*`, is excluded
+//! naming it, the encryption flag and the SFTP host-key pins are excluded
 //! by the user_prefs whitelist.
 
 use std::sync::Arc;
@@ -77,8 +79,8 @@ fn open_sync_plugin(
     config_json: String,
 ) -> CommandResult<Arc<dyn SyncAdapter>> {
     // The built-in store's sync half is linked in, not loaded. Every path that
-    // opens a sync adapter comes through here — the schema path, the legacy
-    // preferences, the onboarding preview — so this is the one gate it needs.
+    // opens a sync adapter comes through here (a chosen account, the
+    // onboarding preview), so this is the one gate it needs.
     if let Some(built) = host_core::builtin_adapters::open_sync(plugin_id, &config_json) {
         return built.map_err(|message| CommandError {
             code: "invalid_input",
@@ -131,12 +133,9 @@ pub async fn is_fresh_instance(
         return Ok(false);
     }
 
-    // A sync target configured.
-    let kind = UserPrefsRepo::new(&shared)
-        .get(PREF_ADAPTER_KIND)
-        .ok()
-        .flatten();
-    if !is_unconfigured(kind.as_deref()) {
+    // A sync target chosen. The built-in store counts too: a folder target is
+    // the `local` account itself, which the check above does not see.
+    if host_core::sync_target::selected_account_id(&UserPrefsRepo::new(&shared)).is_some() {
         return Ok(false);
     }
 
@@ -245,9 +244,7 @@ fn unbuildable_err(err: host_core::sync_target::Unbuildable) -> CommandError {
         U::HostKeyNotTrusted { .. } => "host_key_not_trusted",
         U::MissingCredential { .. } => "auth",
         U::AccountMissing { .. } => "not_found",
-        U::NotConfigured | U::Incomplete { .. } | U::Invalid { .. } | U::PluginRefused { .. } => {
-            "invalid_input"
-        }
+        U::NotConfigured | U::Incomplete { .. } | U::PluginRefused { .. } => "invalid_input",
     };
     CommandError {
         code,
@@ -324,7 +321,7 @@ fn delete_e2e_key() {
 /// If `key` is present, wrap the plain adapter in
 /// `EncryptingAdapter`. Otherwise return the plain adapter
 /// unchanged. Consolidates the "did we just configure E2E" check
-/// at every call site (configure, onboard, restore-from-prefs).
+/// at every call site (choosing an account, joining, starting a dataset).
 fn wrap_if_encrypted(
     plain: Arc<dyn SyncAdapter>,
     key: Option<[u8; KEY_LEN]>,
@@ -490,14 +487,14 @@ async fn probe_activate_and_persist(
     Ok(())
 }
 
-/// Stop syncing on this device and forget the target.
+/// Stop syncing on this device and let go of the target.
 ///
-/// Disconnect does not mean "delete the kind and leave everything else": that
-/// is precisely why a disconnected device came back up uploading to the target
-/// it had been told to stop using. Everything a restore path could act on goes
-/// — except the dataset's encryption key, which is not a property of the
-/// target. Reconnecting means re-entering the target, the price of "stopped
-/// means stopped". The phone's twin is `Host::disconnect_sync`.
+/// The pointer goes, so no restore path can act on it. A sync-only account
+/// goes with its credentials; the built-in store (with its folder) and an
+/// account that also holds calendars stay
+/// (`host_core::sync_target::disconnect`). The dataset's encryption key stays
+/// either way: it is not a property of the target. The phone's twin is
+/// `Host::disconnect_sync`.
 #[tauri::command]
 pub async fn disconnect_sync(
     db: State<'_, DbHandle>,
@@ -779,143 +776,41 @@ pub async fn get_sync_status(
     Ok(scheduler.current_status())
 }
 
-/// Non-secret summary of the persisted adapter configuration.
-/// Used by the Settings → Sync panel to render a compact
-/// "Verbunden mit X" card when the adapter is configured,
-/// instead of leaving the full editable form visible (which
-/// reads as "you can have multiple adapters" and prompts users
-/// to type into fields that won't apply unless they hit
-/// Configure again).
+/// What this device syncs through, for the Settings → Sync panel's compact
+/// "Verbunden mit X" card. Without it the full editable form would stay
+/// visible, which reads as "you can have multiple adapters".
 ///
-/// `detail` is intentionally a single display string — the
-/// frontend doesn't need to switch on the kind to render it,
-/// and we never put secrets (password, key passphrase,
-/// client_secret, refresh token) in there.
+/// Never a secret: the detail is the account's display name.
 #[derive(Debug, Serialize)]
 pub struct SyncAdapterSummary {
-    pub kind: String,
+    /// The account's display name.
     pub detail: String,
-    /// The account row this device syncs through, when it syncs through one.
-    ///
-    /// `None` on a device still reading the legacy `sync.adapter.*`
-    /// preferences. The settings panel needs the ID rather than the name: it
-    /// renders a list of the accounts that could hold the dataset and has to
-    /// mark the one that does — and two accounts may legitimately carry the
-    /// same display name.
-    pub account_id: Option<String>,
+    /// The account row this device syncs through. The settings panel needs
+    /// the ID rather than the name: it renders a list of the accounts that
+    /// could hold the dataset and has to mark the one that does, and two
+    /// accounts may legitimately carry the same display name.
+    pub account_id: String,
+    /// Whether disconnecting deletes the account, so the question before it
+    /// can say so: false for the built-in store and for an account that
+    /// also holds calendars.
+    pub removes_account: bool,
 }
 
-/// Build a [`SyncAdapterSummary`] from the persisted user_prefs.
-/// Returns `Ok(None)` when no adapter is configured (the form
-/// should be visible) or when the kind is `"none"` (explicitly
-/// disconnected).
+/// The account this device points at, or `None` when it points at nothing or
+/// at a row that is gone.
 #[tauri::command]
 pub fn get_sync_adapter_summary(
     db: State<'_, DbHandle>,
 ) -> CommandResult<Option<SyncAdapterSummary>> {
     let shared = db.shared();
-    let prefs = UserPrefsRepo::new(&shared);
-    // The account this device syncs through answers first, and answers alone:
-    // once the pointer is set the preferences below are a record nothing
-    // maintains, and rendering a card from them would show the target the user
-    // moved off.
-    match host_core::sync_target::summary(&prefs, &AccountsRepo::new(&shared)) {
-        host_core::sync_target::SummaryOutcome::Chosen(kind, detail) => {
-            return Ok(Some(SyncAdapterSummary {
-                kind,
-                detail,
-                account_id: host_core::sync_target::selected_account_id(&prefs),
-            }));
-        }
-        // The pointer names a row that is gone. Saying nothing is right: the
-        // preferences below are still complete on a migrated device, so falling
-        // through would announce the pre-migration target while the round is
-        // running somewhere else.
-        host_core::sync_target::SummaryOutcome::Missing => return Ok(None),
-        host_core::sync_target::SummaryOutcome::NotChosen => {}
-    }
-    let kind = prefs
-        .get(PREF_ADAPTER_KIND)
-        .map_err(internal)?
-        .filter(|stored| !is_unconfigured(Some(stored)));
-    let Some(kind) = kind else {
-        return Ok(None);
-    };
-    let detail = match kind.as_str() {
-        "local" => prefs
-            .get(PREF_LOCAL_PATH)
-            .map_err(internal)?
-            .unwrap_or_default(),
-        "webdav" => {
-            let url = prefs
-                .get(PREF_WEBDAV_URL)
-                .map_err(internal)?
-                .unwrap_or_default();
-            let user = prefs
-                .get(PREF_WEBDAV_USER)
-                .map_err(internal)?
-                .unwrap_or_default();
-            if user.is_empty() {
-                url
-            } else {
-                format!("{user}@{url}")
-            }
-        }
-        "sftp" => {
-            let host = prefs
-                .get(PREF_SFTP_HOST)
-                .map_err(internal)?
-                .unwrap_or_default();
-            let port = prefs
-                .get(PREF_SFTP_PORT)
-                .map_err(internal)?
-                .unwrap_or_else(|| "22".into());
-            let user = prefs
-                .get(PREF_SFTP_USER)
-                .map_err(internal)?
-                .unwrap_or_default();
-            let path = prefs
-                .get(PREF_SFTP_PATH)
-                .map_err(internal)?
-                .unwrap_or_default();
-            format!("{user}@{host}:{port}{path}")
-        }
-        "ftp" => {
-            let host = prefs
-                .get(PREF_FTP_HOST)
-                .map_err(internal)?
-                .unwrap_or_default();
-            let port = prefs
-                .get(PREF_FTP_PORT)
-                .map_err(internal)?
-                .unwrap_or_else(|| "21".into());
-            let user = prefs
-                .get(PREF_FTP_USER)
-                .map_err(internal)?
-                .unwrap_or_default();
-            let path = prefs
-                .get(PREF_FTP_PATH)
-                .map_err(internal)?
-                .unwrap_or_default();
-            format!("{user}@{host}:{port}{path}")
-        }
-        "dropbox" => prefs
-            .get(PREF_DROPBOX_PATH)
-            .map_err(internal)?
-            .unwrap_or_default(),
-        "googledrive" => prefs
-            .get(PREF_GOOGLEDRIVE_FOLDER_NAME)
-            .map_err(internal)?
-            .unwrap_or_default(),
-        "none" => return Ok(None),
-        _ => String::new(),
-    };
-    // The legacy reader answered, so there is no row to name.
-    Ok(Some(SyncAdapterSummary {
-        kind,
-        detail,
-        account_id: None,
-    }))
+    Ok(
+        host_core::sync_target::summary(&UserPrefsRepo::new(&shared), &AccountsRepo::new(&shared))
+            .map(|summary| SyncAdapterSummary {
+                detail: summary.display_name,
+                account_id: summary.account_id,
+                removes_account: summary.removes_account,
+            }),
+    )
 }
 
 /// Manually trigger a compaction round (Phase Sg, §19.10). Snapshots
@@ -1454,7 +1349,7 @@ pub async fn disable_sync_encryption(
     //     pref, so a concurrent account action no-ops instead of leaking;
     //     (2) a concurrent compaction dumps no credentials (same gate); and
     //     (3) the adapter we build in step 3 is genuinely unwrapped, because
-    //     `build_adapter_from_prefs` wraps in `EncryptingAdapter` only while
+    //     `rebuild_selected_adapter` wraps in `EncryptingAdapter` only while
     //     this pref says E2E is on. The orchestrator still holds the
     //     encrypting adapter until step 7, so the flush below stays encrypted.
     let shared = db.shared();
@@ -1474,7 +1369,7 @@ pub async fn disable_sync_encryption(
     //    an unwrapped handle to push plaintext bytes (the pref was cleared in
     //    2b, so the builder doesn't wrap it). Same builder the app-start path
     //    uses, so the auth + config bits are guaranteed to match.
-    let plain = build_adapter_from_prefs(&shared, plugin_manager.inner()).ok_or(CommandError {
+    let plain = rebuild_selected_adapter(&shared, plugin_manager.inner()).ok_or(CommandError {
         code: "not_configured",
         message: "couldn't rebuild the underlying plain adapter".into(),
     })?;
@@ -1807,8 +1702,8 @@ pub async fn adopt_remote_encryption(
 
 /// Restore what this device syncs through, for `lib.rs::setup` on app start.
 ///
-/// The migration, the choice of reader and the log line are
-/// `host_core::sync_target`'s, shared with the mobile host and tested there;
+/// The build and the log line are `host_core::sync_target`'s, shared with the
+/// mobile host and tested there;
 /// this host contributes the four arguments only it can produce — its database,
 /// its keyring, its host-key pin store, and `HostSyncPlugins`.
 ///
@@ -1827,34 +1722,24 @@ pub fn restore_sync_adapter(
     )
 }
 
-/// Rebuild the sync adapter this device is configured to open, WITHOUT the
-/// migration and without the start-up log line.
+/// Rebuild the sync adapter this device points at, without the start-up log
+/// line.
 ///
-/// Everything this used to do — the per-kind preference reads, the keychain
-/// lookups, assembling the plugin's init config, the SFTP host-key refusal, and
-/// the encryption wrap — now lives in `host_core::sync_target`, shared with the
-/// mobile host and tested there. What remains here is how THIS host opens a
-/// plugin and where it keeps its host-key pins.
+/// The encryption downgrade needs a second handle to the target the
+/// orchestrator already holds, at a moment where a second "restored the sync
+/// target" line would be a lie about what just happened. Everything else is
+/// `host_core::sync_target::build_selected`'s, shared with the mobile host;
+/// what remains here is how THIS host opens a plugin and where it keeps its
+/// host-key pins.
 ///
-/// Which of the two records answers is `build_for_device`'s decision, not this
-/// function's: the account row when this device points at one, and only then
-/// the `sync.adapter.*` preferences it has not moved off yet.
-///
-/// Start-up does not come through here any more — it calls
-/// [`restore_sync_adapter`]. What is left is the encryption downgrade, which
-/// needs a second handle to the target the orchestrator already holds, at a
-/// moment where the migration has long since run and a second "restored the
-/// sync target" line would be a lie about what just happened.
-///
-/// The reason it returns `None` rather than the reason it failed is that its
-/// caller has nowhere to put one; the reason is logged instead, which is more
-/// than either host did before.
-pub fn build_adapter_from_prefs(
+/// It returns `None` rather than the reason it failed because its caller has
+/// nowhere to put one; the reason is logged instead.
+pub fn rebuild_selected_adapter(
     db: &SharedConn,
     plugin_manager: &PluginManager,
 ) -> Option<Arc<dyn SyncAdapter>> {
     let prefs = UserPrefsRepo::new(db);
-    match host_core::sync_target::build_for_device(
+    match host_core::sync_target::build_selected(
         &prefs,
         &AccountsRepo::new(db),
         &crate::secrets::KeyringSecretStore,
@@ -1864,9 +1749,7 @@ pub fn build_adapter_from_prefs(
         Ok(adapter) => Some(adapter),
         Err(host_core::sync_target::Unbuildable::NotConfigured) => None,
         Err(err) => {
-            // Not silent any more. Every one of these used to be a bare `?`
-            // that left sync switched off with nothing said about it.
-            tracing::warn!(%err, "could not restore the configured sync target");
+            tracing::warn!(%err, "could not rebuild the configured sync target");
             None
         }
     }
@@ -2345,11 +2228,5 @@ pub async fn forget_sync_device(
 }
 
 /// The sync-target names, owned by `host_core::sync_target` so this host and
-/// the other one cannot drift apart. Aliased where the local spelling differed,
-/// which keeps this commit to the declarations themselves.
-use host_core::sync_target::{
-    is_unconfigured, PLUGIN_ID_SFTP, PREF_ADAPTER_KIND, PREF_DROPBOX_PATH, PREF_FTP_HOST,
-    PREF_FTP_PATH, PREF_FTP_PORT, PREF_FTP_USER, PREF_GOOGLEDRIVE_FOLDER_NAME, PREF_LOCAL_PATH,
-    PREF_SFTP_HOST, PREF_SFTP_PATH, PREF_SFTP_PORT, PREF_SFTP_USER, PREF_WEBDAV_URL,
-    PREF_WEBDAV_USER, SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT,
-};
+/// the other one cannot drift apart.
+use host_core::sync_target::{PLUGIN_ID_SFTP, SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT};
