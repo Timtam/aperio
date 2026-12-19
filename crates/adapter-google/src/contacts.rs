@@ -49,7 +49,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{
     delete_absolute, get_absolute, get_absolute_bytes, patch_absolute, post_absolute, put_absolute,
-    ApiState,
+    urlencoding, ApiState,
 };
 use crate::error::{GoogleError, GoogleResult};
 
@@ -1663,22 +1663,6 @@ struct ContactGroup {
 struct UpdateContactPhotoRequest {
     photo_bytes: String,
     person_fields: Option<String>,
-}
-
-/// Same percent-encoder pattern other adapters use for query
-/// parameters. RFC 3986 unreserved set passes through; everything
-/// else becomes `%HH`.
-fn urlencoding(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

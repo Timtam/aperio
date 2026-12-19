@@ -26,7 +26,7 @@
 //!   "task_lists":   [TaskList...],
 //!   "tasks":        [Task...],
 //!   "color_labels": [ColorLabel...],
-//!   "settings":     { "appearance.darkMode": "true", ... }
+//!   "settings":     { "view.startOnToday": "true", ... }
 //! }
 //! ```
 //!
@@ -487,7 +487,7 @@ mod tests {
         body.settings
             .insert("sync.deviceId".into(), "stolen-id".into());
         body.settings
-            .insert("appearance.darkMode".into(), "true".into());
+            .insert("view.startOnToday".into(), "true".into());
         let snap = Snapshot::new(
             Utc::now(),
             "1.0.0-test",
@@ -501,7 +501,7 @@ mod tests {
         let prefs = store.prefs.lock().unwrap();
         assert!(!prefs.contains_key("sync.deviceId"));
         assert_eq!(
-            prefs.get("appearance.darkMode").map(String::as_str),
+            prefs.get("view.startOnToday").map(String::as_str),
             Some("true")
         );
     }
@@ -596,7 +596,7 @@ mod tests {
     fn setting_key() -> RowKey {
         RowKey {
             kind: "setting",
-            id: "appearance.darkMode".into(),
+            id: "view.startOnToday".into(),
         }
     }
 
@@ -683,13 +683,13 @@ mod tests {
             .failing_pref_writes
             .lock()
             .unwrap()
-            .insert("appearance.darkMode".into());
+            .insert("view.startOnToday".into());
         let body = AperioSnapshotBody {
-            settings: BTreeMap::from([("appearance.darkMode".to_string(), "true".to_string())]),
+            settings: BTreeMap::from([("view.startOnToday".to_string(), "true".to_string())]),
             covered_event_ids: Some(vec!["ev-1".into()]),
             row_clocks: vec![SnapshotRowClock {
                 kind: "setting".into(),
-                id: "appearance.darkMode".into(),
+                id: "view.startOnToday".into(),
                 changed: Utc::now(),
                 written: None,
                 deleted: false,
@@ -720,7 +720,7 @@ mod tests {
             covered_event_ids: Some(vec!["ev-1".into()]),
             row_clocks: vec![SnapshotRowClock {
                 kind: "setting".into(),
-                id: "appearance.darkMode".into(),
+                id: "view.startOnToday".into(),
                 changed: Utc::now(),
                 written: None,
                 deleted: false,

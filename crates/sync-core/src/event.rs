@@ -336,12 +336,6 @@ pub enum SyncEvent {
     #[serde(rename = "credential.set")]
     CredentialSet(CredentialPayload),
 
-    /// A secret slot for an external account was cleared (E2E only —
-    /// same gating as `credential.set`). The applier removes that slot
-    /// from the receiving device's keychain.
-    #[serde(rename = "credential.cleared")]
-    CredentialCleared(CredentialSlotPayload),
-
     /// Keyboard shortcut for an action was set or rebound
     /// (§15.10 + §19.2.1).
     #[serde(rename = "shortcut.set")]
@@ -448,9 +442,6 @@ impl SyncEvent {
             SyncEvent::CredentialSet(p) => {
                 row("credential", &format!("{}/{}", p.account_id, p.slot))
             }
-            SyncEvent::CredentialCleared(p) => {
-                row("credential", &format!("{}/{}", p.account_id, p.slot))
-            }
             SyncEvent::SettingsUpdated(p) => row("setting", &p.key),
             SyncEvent::EventGroupSuggestionDeclined(_)
             | SyncEvent::ShortcutSet(_)
@@ -475,7 +466,6 @@ impl SyncEvent {
                 | SyncEvent::DayMarkerDeleted(_)
                 | SyncEvent::PluginUninstalled(_)
                 | SyncEvent::AccountDeleted(_)
-                | SyncEvent::CredentialCleared(_)
         )
     }
 
@@ -623,13 +613,6 @@ pub struct CredentialPayload {
     pub secret: String,
 }
 
-/// Payload for `credential.cleared` — the account + slot, no secret.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CredentialSlotPayload {
-    pub account_id: String,
-    pub slot: String,
-}
-
 /// Payload for `shortcut.set` — the action key plus the new
 /// binding. Keys come from the canonical action catalogue
 /// (`src/shortcuts.ts` etc.); the binding is the platform-neutral
@@ -731,14 +714,14 @@ mod tests {
         let env = EventEnvelope::new(
             fixture_device_id(),
             SyncEvent::SettingsUpdated(SettingsPayload {
-                key: "appearance.darkMode".into(),
+                key: "view.startOnToday".into(),
                 value: serde_json::json!(true),
             }),
         );
         let encoded = serde_json::to_string(&env).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(parsed["type"], "settings.updated");
-        assert_eq!(parsed["payload"]["key"], "appearance.darkMode");
+        assert_eq!(parsed["payload"]["key"], "view.startOnToday");
         assert_eq!(parsed["payload"]["value"], true);
     }
 
@@ -867,10 +850,6 @@ mod tests {
                 account_id: "acc-1".into(),
                 slot: "password".into(),
                 secret: "hunter2".into(),
-            }),
-            SyncEvent::CredentialCleared(CredentialSlotPayload {
-                account_id: "acc-1".into(),
-                slot: "password".into(),
             }),
             SyncEvent::ShortcutSet(ShortcutPayload {
                 action: "x".into(),

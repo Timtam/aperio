@@ -68,29 +68,21 @@ const APPLE_DEFAULT_ALARM: &str = "X-APPLE-DEFAULT-ALARM";
 /// chronologically sorted list of events. One VCALENDAR body may
 /// carry multiple VEVENTs (RFC 5545 allows it); we emit one
 /// `cal_core::Event` per top-level VEVENT.
+/// Each event's id is its bare UID; [`parse_calendar_data_as`] takes the
+/// resource href when there is one.
 pub fn parse_calendar_data(body: &str, calendar_id: &str) -> IcalResult<Vec<Event>> {
-    parse_calendar_data_with_href(body, calendar_id, None)
+    parse_calendar_data_as(body, calendar_id, None, &OwnIdentity::default())
 }
 
-/// Like [`parse_calendar_data`], but encodes the server's resource `href`
-/// into each event id as `{href}|{uid}` (the same shape `tasks`/`contacts`
-/// use). This gives the cache a `native_id` (= href) that an RFC 6578
-/// sync-collection deletion — reported by href — can match directly, so
-/// the events delta does per-resource removals instead of a full re-list.
-/// `href = None` falls back to the bare-UID id (back-compat for callers
-/// that don't have the href, e.g. unit tests).
-pub fn parse_calendar_data_with_href(
-    body: &str,
-    calendar_id: &str,
-    href: Option<&str>,
-) -> IcalResult<Vec<Event>> {
-    parse_calendar_data_as(body, calendar_id, href, &OwnIdentity::default())
-}
-
-/// [`parse_calendar_data_with_href`] for the account `own`: whether it
-/// organizes each event, and which of the event's rows are its own, is read
-/// from the server's own text (see `map_event`). An empty `own` knows no
-/// address: then an event with an ORGANIZER counts as someone else's.
+/// [`parse_calendar_data`] for the account `own`, with the server's resource
+/// `href` when there is one. The href goes into each event id as
+/// `{href}|{uid}` (the same shape `tasks`/`contacts` use). This gives the
+/// cache a `native_id` (= href) that an RFC 6578 sync-collection deletion —
+/// reported by href — can match directly, so the events delta does
+/// per-resource removals instead of a full re-list; `None` keeps the bare UID.
+/// Whether `own` organizes each event, and which of the event's rows are its
+/// own, is read from the server's own text (see `map_event`). An empty `own`
+/// knows no address: then an event with an ORGANIZER counts as someone else's.
 pub fn parse_calendar_data_as(
     body: &str,
     calendar_id: &str,
@@ -211,7 +203,8 @@ pub fn read_calendar_file(body: &str) -> IcalResult<CalendarFile> {
 }
 
 /// [`read_calendar_file`] on the device zone `device`.
-pub fn read_calendar_file_on(body: &str, device: Option<&str>) -> IcalResult<CalendarFile> {
+#[cfg(test)]
+fn read_calendar_file_on(body: &str, device: Option<&str>) -> IcalResult<CalendarFile> {
     read_calendar_file_in(body, || device)
 }
 
@@ -305,7 +298,7 @@ fn unescape_text(value: &str) -> String {
 /// Split an event id into `(Some(href), uid)` for the composite
 /// `{href}|{uid}` shape, or `(None, id)` for a bare UID (freshly created
 /// events before refetch, plus rows persisted by older Aperio versions).
-/// Mirrors `tasks::decode_id`.
+/// CalDAV task and contact ids have the same shape and are split here too.
 pub fn decode_event_id(event_id: &str) -> (Option<&str>, &str) {
     match event_id.split_once('|') {
         Some((href, uid)) if !href.is_empty() => (Some(href), uid),
@@ -2275,6 +2268,25 @@ mod tests {
     use super::*;
     use crate::fixtures::*;
 
+    /// One splitter for every CalDAV id: event, task and contact ids all use
+    /// the composite `{href}|{uid}` shape, and a bare UID stays whole.
+    #[test]
+    fn decode_event_id_splits_the_composite_form() {
+        assert_eq!(decode_event_id("todo-1@aperio"), (None, "todo-1@aperio"));
+        // Splits at the first pipe; the href can be any of the URL shapes a
+        // server might hand back.
+        assert_eq!(
+            decode_event_id("/calendars/alice/tasks/EE.ics|todo-1@aperio"),
+            (Some("/calendars/alice/tasks/EE.ics"), "todo-1@aperio"),
+        );
+        assert_eq!(
+            decode_event_id("/addressbooks/alice/main/abc.vcf|abc@aperio"),
+            (Some("/addressbooks/alice/main/abc.vcf"), "abc@aperio"),
+        );
+        // An empty href is no href.
+        assert_eq!(decode_event_id("|abc@aperio"), (None, "|abc@aperio"));
+    }
+
     /// A changed occurrence without guests of its own follows a series
     /// invited by file (review round 2, finding 3).
     #[test]
@@ -2890,10 +2902,11 @@ DTEND:20260520T143000Z\r
 END:VEVENT\r
 END:VCALENDAR\r
 ";
-        let events = parse_calendar_data_with_href(
+        let events = parse_calendar_data_as(
             body,
             "https://example.test/calendars/home/",
             Some("/calendars/home/other-name.ics"),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(events.len(), 2);
@@ -2934,9 +2947,13 @@ END:VEVENT\r
 END:VCALENDAR\r
 ";
         let href = "/calendars/home/series-1.ics";
-        let events =
-            parse_calendar_data_with_href(body, "https://example.test/calendars/home/", Some(href))
-                .unwrap();
+        let events = parse_calendar_data_as(
+            body,
+            "https://example.test/calendars/home/",
+            Some(href),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(events.len(), 2, "both the master and the override map");
 
         let master = events
@@ -3667,9 +3684,13 @@ END:VEVENT\r
 END:VCALENDAR\r
 ";
         let href = "/calendars/home/ABCDEF12-3456.ics";
-        let events =
-            parse_calendar_data_with_href(body, "https://example.test/calendars/home/", Some(href))
-                .unwrap();
+        let events = parse_calendar_data_as(
+            body,
+            "https://example.test/calendars/home/",
+            Some(href),
+            &Default::default(),
+        )
+        .unwrap();
         let ev = &events[0];
         // Precondition: the row id is the composite, not the bare uid.
         assert_eq!(ev.id, format!("{href}|REAL-UID-9876"));

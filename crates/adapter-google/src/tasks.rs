@@ -42,14 +42,13 @@
 //! the local date at `00:00:00.000Z` and read it back as a
 //! NaiveDate, discarding any returned time-of-day.
 
-use std::sync::Arc;
-
 use cal_core::{NewTask, Task, TaskList, TaskPriority, TaskRecurrence, TaskStatus};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex as _Mutex;
 
-use crate::api::{delete_absolute, get_absolute, patch_absolute, post_absolute, ApiState};
+use crate::api::{
+    delete_absolute, get_absolute, patch_absolute, post_absolute, urlencoding, ApiState,
+};
 use crate::error::GoogleResult;
 
 pub(crate) const TASKS_API_BASE: &str = "https://tasks.googleapis.com/tasks/v1";
@@ -530,27 +529,6 @@ fn combine_date_to_google(date: Option<NaiveDate>) -> Option<String> {
 fn format_google_datetime(ts: DateTime<Utc>) -> String {
     ts.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
-
-// ── Percent-encoding (kept local; api.rs has its own copy) ─────────────
-
-fn urlencoding(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
-}
-
-// Suppress the unused-import warning on `Arc`/`_Mutex` — we re-export
-// them via the `pub use` of ApiState elsewhere; the explicit import
-// here keeps the file self-contained for grep.
-#[allow(dead_code)]
-type _ArcMarker = Arc<_Mutex<()>>;
 
 #[cfg(test)]
 mod tests {

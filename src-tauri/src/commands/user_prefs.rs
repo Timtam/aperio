@@ -16,7 +16,7 @@
 //! Not every preference is meaningful across devices. Window size,
 //! local-only state (e.g. last-opened-view), and adapter
 //! credentials all stay on-device. The §19.2.1 whitelist names
-//! the ones that DO propagate — `appearance.darkMode`,
+//! the ones that DO propagate — `view.startOnToday`,
 //! `view.weekStart`, `locale`, sound configuration, default
 //! reminders, etc.
 //!
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn synced_keys_match_the_whitelist() {
         // Exact entries.
-        assert!(is_synced_key("appearance.darkMode"));
+        assert!(is_synced_key("view.startOnToday"));
         assert!(is_synced_key("locale"));
         assert!(is_synced_key("view.weekStart"));
         // Prefix entries.

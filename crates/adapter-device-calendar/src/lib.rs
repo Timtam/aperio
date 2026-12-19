@@ -32,15 +32,12 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cal_core::os_access::{settled_by_grant, OsAccess};
 use cal_core::{
-    rrule_to_task_recurrence, Adapter, AdapterSource, AuthToken, Calendar, CalendarFeature,
-    CalendarZones, Capability, ContainerColor, Credentials, DateRange, Error, Event, FreeBusy,
-    NewEvent, NewTask, Result, Task, TaskList, TaskPriority, TaskStatus, TasksFeature,
+    rrule_to_task_recurrence, Adapter, AuthToken, Calendar, CalendarFeature, CalendarZones,
+    Capability, ContainerColor, Credentials, DateRange, Error, Event, FreeBusy, NewEvent, NewTask,
+    Result, Task, TaskList, TaskPriority, TaskStatus, TasksFeature,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
-
-/// `AdapterSource` tag for every row this adapter owns.
-pub const SOURCE_ID: &str = "device";
 
 /// Synchronous bridge to the native device calendar/reminder store.
 ///
@@ -94,7 +91,6 @@ pub trait DeviceCalendarProvider: Send + Sync {
 /// The device-local calendar + reminders adapter.
 pub struct DeviceAdapter {
     provider: Arc<dyn DeviceCalendarProvider>,
-    source: AdapterSource,
     capabilities: Vec<Capability>,
     /// The zone names the platform listed last (P2), for the spelling a create
     /// sends ([`PlatformZones::spelling`]). Read from every calendar listing;
@@ -113,14 +109,9 @@ impl DeviceAdapter {
         }
         Self {
             provider,
-            source: AdapterSource::new(SOURCE_ID),
             capabilities,
             zones: Mutex::new(None),
         }
-    }
-
-    pub fn source(&self) -> &AdapterSource {
-        &self.source
     }
 
     /// Run the native permission prompt for the selected entity types.

@@ -15,7 +15,6 @@ futures.workspace = true
 quick-xml.workspace = true
 reqwest.workspace = true
 sync-core.workspace = true
-tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true
 url = "2"
 
@@ -24,7 +23,6 @@ url = "2"
 # build instants. Declared here so it does not ship in the cdylib.
 chrono.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-serde_json = "1"
 mockito = "1"
 
 [lints]

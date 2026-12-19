@@ -60,7 +60,6 @@ use cal_core::{
     Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask, Result as CoreResult, Task,
     TaskList, TasksFeature,
 };
-use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::api::SyncedFolderState;
@@ -72,24 +71,6 @@ pub use autodiscover::{discover, discover_client, DiscoveredEndpoints};
 pub use error::{EwsError, EwsResult};
 
 use crate::api::EwsClient;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EwsAccountConfig {
-    /// Endpoint URL, e.g. `https://mail.example.org/EWS/Exchange.asmx`.
-    /// Aperio asks the user for this directly — autodiscover comes
-    /// later (Phase 6f.2).
-    pub endpoint: String,
-    pub username: String,
-    #[serde(default)]
-    pub account_label: Option<String>,
-    /// Host-supplied directory the adapter may use to persist
-    /// per-account state (the SyncFolderItems cookie + cached
-    /// item set). Spliced in at `register_ews` time off the host's
-    /// data_dir. Absent on the test path / smoke-test ephemeral
-    /// instances; the adapter then keeps state in memory only.
-    #[serde(default)]
-    pub state_dir: Option<String>,
-}
 
 #[derive(Debug)]
 pub struct EwsAdapter {
@@ -292,13 +273,6 @@ impl EwsAdapter {
                 );
             }
         }
-    }
-
-    #[doc(hidden)]
-    pub fn with_listing_ttl(mut self, ttl: Duration) -> Self {
-        self.listing_ttl =
-            chrono::Duration::from_std(ttl).unwrap_or_else(|_| chrono::Duration::zero());
-        self
     }
 
     async fn cached_calendars(&self) -> Option<Vec<Calendar>> {

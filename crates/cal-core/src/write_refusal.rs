@@ -196,25 +196,10 @@ impl SeriesRewrite {
     /// The detail of [`WriteRefusal::ExceptionsWouldBeLost`]: this rewrite,
     /// and how many occurrences changed on their own and how many deleted ones
     /// it would lose — a changed one takes the series' details again, a
-    /// deleted one comes back: `slot:2:1` (decision 252).
+    /// deleted one comes back: `slot:2:1` (decision 252). The surfaces read
+    /// it (`shared/exceptionsLoss.ts`).
     pub fn detail(self, changed: usize, deleted: usize) -> String {
         format!("{}:{changed}:{deleted}", self.token())
-    }
-
-    /// The rewrite and the counts a detail names, as [`Self::detail`] writes
-    /// it; `None` for anything else.
-    pub fn parse_detail(detail: &str) -> Option<(Self, usize, usize)> {
-        let mut parts = detail.trim().split(':');
-        let token = parts.next()?;
-        let rewrite = [Self::Slot, Self::Zone, Self::Pattern]
-            .into_iter()
-            .find(|r| r.token() == token)?;
-        let changed = parts.next()?.parse().ok()?;
-        let deleted = parts.next()?.parse().ok()?;
-        parts
-            .next()
-            .is_none()
-            .then_some((rewrite, changed, deleted))
     }
 }
 
@@ -451,14 +436,13 @@ mod tests {
     }
 
     #[test]
-    fn a_series_rewrite_detail_comes_back() {
+    fn a_series_rewrite_detail_names_the_rewrite_and_both_counts() {
         for rewrite in [
             SeriesRewrite::Slot,
             SeriesRewrite::Zone,
             SeriesRewrite::Pattern,
         ] {
-            let detail = rewrite.detail(2, 1);
-            assert_eq!(SeriesRewrite::parse_detail(&detail), Some((rewrite, 2, 1)));
+            assert_eq!(rewrite.detail(2, 1), format!("{}:2:1", rewrite.token()));
             // The token is the serialized name the surfaces read.
             assert_eq!(
                 serde_json::to_value(rewrite).unwrap(),
@@ -471,11 +455,6 @@ mod tests {
             WriteRefusal::ExceptionsWouldBeLost.message(&SeriesRewrite::Zone.detail(1, 0)),
             "exceptions-would-be-lost: zone:1:0"
         );
-        assert_eq!(SeriesRewrite::parse_detail("slot"), None);
-        assert_eq!(SeriesRewrite::parse_detail("slot:3"), None);
-        assert_eq!(SeriesRewrite::parse_detail("slot:many:0"), None);
-        assert_eq!(SeriesRewrite::parse_detail("slot:1:0:9"), None);
-        assert_eq!(SeriesRewrite::parse_detail("moved:3:0"), None);
     }
 
     #[test]

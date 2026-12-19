@@ -4,7 +4,7 @@
 //! tokens) only ever leave the device through the sync log when
 //! **end-to-end encryption is enabled** — so a secret always lives inside
 //! an encrypted log blob, never plaintext on the remote. This module is
-//! the *only* place that turns a stored secret into a `credential.*`
+//! the *only* place that turns a stored secret into a `credential.set`
 //! event, so the E2E gate lives in exactly one auditable spot.
 //!
 //! The gate is stacked on purpose:
@@ -28,10 +28,7 @@
 //! The matching purge side — making sure these events never survive an
 //! E2E *downgrade* — lives in the `disable_sync_encryption` flow.
 
-use sync_core::{
-    CredentialPayload, CredentialSlotPayload, EventEnvelope, LogFile, Snapshot, SyncEvent,
-    SyncResult,
-};
+use sync_core::{CredentialPayload, EventEnvelope, LogFile, Snapshot, SyncEvent, SyncResult};
 use sync_engine::{EventLogWriter, SecretSlot, SecretStore};
 
 use crate::accounts::{AccountsRepo, AdapterKind};
@@ -58,12 +55,12 @@ pub fn e2e_enabled(conn: &SharedConn) -> bool {
 /// The kind stored for this account id, or `None` when this device holds no
 /// row under it.
 ///
-/// The two emitters below take an account id and need a kind; they already hold
-/// the connection the row lives in, so they read it rather than making nine call
-/// sites each derive an answer that only has to be wrong once. A read that fails
-/// is `None` for the same reason a missing row is: nothing on this device can
-/// say what kind that id names. The callers decide what to do about it — and
-/// they decide differently, see each one.
+/// [`emit_credential_set`] takes an account id and needs a kind; it already
+/// holds the connection the row lives in, so it reads it rather than making
+/// every call site derive an answer that only has to be wrong once. A read that
+/// fails is `None` for the same reason a missing row is: nothing on this device
+/// can say what kind that id names. The emitter treats `None` as "do not emit",
+/// because a secret never goes out on a guess.
 fn stored_adapter_kind(conn: &SharedConn, account_id: &str) -> Option<AdapterKind> {
     match AccountsRepo::new(conn).get(account_id) {
         Ok(account) => account.map(|account| account.adapter_kind),
@@ -117,44 +114,6 @@ pub fn emit_credential_set(
     }));
 }
 
-/// Emit a `credential.cleared` event for one slot (same gating as
-/// [`emit_credential_set`]). Use when a single secret slot is removed
-/// without deleting the whole account (account deletion already cascades
-/// via `account.deleted`).
-pub fn emit_credential_cleared(
-    event_log: &EventLogWriter,
-    conn: &SharedConn,
-    manager: &plugin_core::PluginManager,
-    account_id: &str,
-    slot: SecretSlot,
-) {
-    if SecretSlot::syncable_from_wire(slot.wire_name()).is_none() {
-        return;
-    }
-    if !e2e_enabled(conn) {
-        return;
-    }
-    match stored_adapter_kind(conn, account_id) {
-        // The ordinary case: the row is here and its kind answers.
-        Some(kind) if !crate::accounts::travels_between_devices(manager, kind.as_str()) => return,
-        Some(_) => {}
-        // No row — which a caller clearing a slot as part of tearing an account
-        // down would see, since the row may already be gone. This one goes the
-        // OTHER way from `emit_credential_set` above, and deliberately: the
-        // event carries no secret, so sending one that turns out to be
-        // unnecessary costs an id and a slot name inside an already-encrypted
-        // log, while dropping it leaves a revoked credential alive in another
-        // device's keychain with nothing left to say so.
-        None => tracing::debug!(
-            account_id,
-            "credential.cleared: no account row; emitting anyway (a clear must not be lost)",
-        ),
-    }
-    event_log.append(SyncEvent::CredentialCleared(CredentialSlotPayload {
-        account_id: account_id.to_string(),
-        slot: slot.wire_name().to_string(),
-    }));
-}
 /// `user_prefs` key recording which credential-slot generation this device has
 /// already pushed into the log. Bumping [`SLOT_BACKFILL_VERSION`] makes every
 /// device re-run [`emit_all_local_credentials`] exactly once.
@@ -274,12 +233,7 @@ pub fn strip_credential_events(log: &LogFile) -> SyncResult<LogFile> {
     let kept: Vec<EventEnvelope> = log
         .into_envelopes()?
         .into_iter()
-        .filter(|env| {
-            !matches!(
-                env.event,
-                SyncEvent::CredentialSet(_) | SyncEvent::CredentialCleared(_)
-            )
-        })
+        .filter(|env| !matches!(env.event, SyncEvent::CredentialSet(_)))
         .collect();
     LogFile::from_envelopes(log.name.device_id.clone(), log.name.timestamp, &kept)
 }
@@ -359,15 +313,6 @@ mod tests {
                 timestamp: ts(),
                 event: SyncEvent::AccountDeleted(IdPayload { id: "acc".into() }),
             },
-            EventEnvelope {
-                id: "4".into(),
-                device_id: dev.clone(),
-                timestamp: ts(),
-                event: SyncEvent::CredentialCleared(CredentialSlotPayload {
-                    account_id: "acc".into(),
-                    slot: "password".into(),
-                }),
-            },
         ];
         let log = LogFile::from_envelopes(dev.clone(), ts(), &envs).unwrap();
 
@@ -387,7 +332,6 @@ mod tests {
             "secret leaked into plaintext log"
         );
         assert!(!text.contains("credential.set"));
-        assert!(!text.contains("credential.cleared"));
     }
 
     #[test]
@@ -490,17 +434,9 @@ mod tests {
             SecretSlot::Password,
             SECRET,
         );
-        emit_credential_cleared(
-            &writer,
-            &shared,
-            &manager,
-            &account.id,
-            SecretSlot::Password,
-        );
 
         let text = flush_and_read(&tmp, writer).await;
         assert!(text.contains("credential.set"), "got: {text}");
-        assert!(text.contains("credential.cleared"), "got: {text}");
         assert!(text.contains(&account.id));
         assert!(
             text.contains(SECRET),
@@ -537,17 +473,9 @@ mod tests {
             SecretSlot::Password,
             SECRET,
         );
-        emit_credential_cleared(
-            &writer,
-            &shared,
-            &manager,
-            &account.id,
-            SecretSlot::Password,
-        );
 
         let text = flush_and_read(&tmp, writer).await;
         assert!(!text.contains("credential.set"), "got: {text}");
-        assert!(!text.contains("credential.cleared"), "got: {text}");
         assert!(!text.contains(&account.id));
         assert!(
             !text.contains(SECRET),
@@ -556,14 +484,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_clear_still_travels_when_the_account_row_is_already_gone() {
-        // The two emitters answer the missing row in opposite directions, which
-        // is the decision this test pins down. A `set` carries a secret and must
-        // never send one on a guess about a kind nothing here can name. A
-        // `cleared` carries none: dropping it would leave a revoked credential
-        // alive in another device's keychain with nothing left to say so, while
-        // sending one that turns out to be unnecessary is a delete of a slot the
-        // receiver does not have.
+    async fn a_credential_for_an_account_row_already_gone_is_not_emitted() {
+        // A `set` carries a secret and must never send one on a guess about a
+        // kind nothing here can name.
         let (tmp, db) = e2e_device();
         let shared = db.shared();
         let manager = manager_with_ical();
@@ -580,19 +503,8 @@ mod tests {
             SecretSlot::Password,
             SECRET,
         );
-        emit_credential_cleared(
-            &writer,
-            &shared,
-            &manager,
-            "already-deleted",
-            SecretSlot::Password,
-        );
 
         let text = flush_and_read(&tmp, writer).await;
-        assert!(
-            text.contains("credential.cleared"),
-            "a revocation must not be lost because the row it names is gone: {text}",
-        );
         assert!(!text.contains("credential.set"), "got: {text}");
         assert!(
             !text.contains(SECRET),

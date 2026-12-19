@@ -13,16 +13,11 @@
 //! shortcut only when asked: see `notification_shortcut` and DESIGN.md
 //! §14.3.
 //!
-//! What runs here, before the first window:
-//!   1. **Pin the identifier to the process**
-//!      (`SetCurrentProcessExplicitAppUserModelID`). It does not decide a
-//!      toast's id; it groups the window on the taskbar with the Start
-//!      menu shortcut. Not in a development build, whose toasts carry
-//!      PowerShell's id and whose window should not join the real pin.
-//!   2. **Remove the old registration** of `Aperio.Calendar`, an id Aperio
-//!      registered and pinned until 2026-10 on the premise that toasts
-//!      inherit the process id. They don't, and its `ShowInSettings` entry
-//!      could list a second "Aperio" in Windows' notification settings.
+//! What runs here, before the first window: **pin the identifier to the
+//! process** (`SetCurrentProcessExplicitAppUserModelID`). It does not decide
+//! a toast's id; it groups the window on the taskbar with the Start menu
+//! shortcut. Not in a development build, whose toasts carry PowerShell's id
+//! and whose window should not join the real pin.
 //!
 //! macOS and Linux need nothing similar: macOS uses the bundle
 //! identifier, Linux's notification daemons accept any sender.
@@ -61,9 +56,6 @@ pub(crate) fn is_dev_build() -> bool {
 pub fn setup(identifier: &str) {
     #[cfg(windows)]
     {
-        if let Err(err) = windows_impl::remove_legacy_registration() {
-            tracing::warn!(?err, "removing the old Aperio.Calendar registration failed");
-        }
         if !is_dev_build() {
             if let Err(err) = windows_impl::set_process_aumid(identifier) {
                 tracing::warn!(?err, identifier, "pinning the app id to the process failed");
@@ -78,23 +70,6 @@ pub fn setup(identifier: &str) {
 mod windows_impl {
     use ::windows::core::HSTRING;
     use ::windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
-    use winreg::enums::HKEY_CURRENT_USER;
-    use winreg::RegKey;
-
-    /// The key Aperio wrote for `Aperio.Calendar` until 2026-10.
-    const LEGACY_KEY: &str = r"Software\Classes\AppUserModelId\Aperio.Calendar";
-
-    /// Delete the old registration. Absent is the normal case.
-    pub fn remove_legacy_registration() -> std::io::Result<()> {
-        match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(LEGACY_KEY) {
-            Ok(()) => {
-                tracing::info!("removed the old Aperio.Calendar registration");
-                Ok(())
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(err),
-        }
-    }
 
     /// Pin `aumid` to the current process, for taskbar grouping.
     pub fn set_process_aumid(aumid: &str) -> ::windows::core::Result<()> {

@@ -173,13 +173,6 @@ impl VikunjaClient {
         }
     }
 
-    /// Read the canonicalised server root back out. Useful for
-    /// `Debug` output / tracing the `account_label` from a
-    /// `connect_vikunja_account` command.
-    pub fn server_root(&self) -> &str {
-        &self.server_root
-    }
-
     /// Build the auth + content-type headers used on every request.
     /// Kept private — callers go through `send_*` instead.
     fn auth_headers(&self) -> VikunjaResult<HeaderMap> {

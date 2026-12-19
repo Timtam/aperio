@@ -276,19 +276,6 @@ struct InteractiveAuthArgs {
     returned_state: Option<String>,
 }
 
-/// Validate the OAuth CSRF `state`: the redirect's returned state must be
-/// present, non-empty, and equal to the one issued at authorize. Fails CLOSED —
-/// a missing or empty value on either side is rejected, since this guards the
-/// token exchange.
-fn verify_oauth_state(issued: Option<&str>, returned: Option<&str>) -> Result<(), String> {
-    let issued = issued.unwrap_or_default().trim();
-    let returned = returned.unwrap_or_default().trim();
-    if issued.is_empty() || returned.is_empty() || issued != returned {
-        return Err("OAuth state mismatch (possible CSRF) — aborting".to_string());
-    }
-    Ok(())
-}
-
 async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
     let args: InteractiveAuthArgs = serde_json::from_str(&args_json)
         .map_err(|e| format!("malformed interactive_auth args: {e}"))?;
@@ -319,7 +306,7 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             let redirect_uri = args
                 .redirect_uri
                 .ok_or_else(|| "redirect_uri is required in the exchange phase".to_string())?;
-            verify_oauth_state(args.state.as_deref(), args.returned_state.as_deref())?;
+            plugin_sdk::verify_oauth_state(args.state.as_deref(), args.returned_state.as_deref())?;
             let http = reqwest::Client::new();
             let tokens = adapter_dropbox::oauth::exchange_code(
                 &http,

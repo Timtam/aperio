@@ -21,6 +21,7 @@
 //! collections get the per-resource win; the rarer delete pays one full
 //! re-list, still gated behind an actual change.
 
+use quick_xml::escape::partial_escape;
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::reader::Reader;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE};
@@ -63,7 +64,7 @@ pub async fn sync_collection(
   <d:sync-level>1</d:sync-level>
   <d:prop><d:getetag/></d:prop>
 </d:sync-collection>"#,
-        escape_xml(sync_token),
+        partial_escape(sync_token),
     );
     let xml = send_report(client, collection_url, body, credentials).await?;
     parse_sync_collection(&xml)
@@ -195,7 +196,7 @@ fn multiget_body(elem: &str, ns: &str, data_prop: &str, hrefs: &[String]) -> Str
     out.push_str(&format!("<{elem} {ns}>\n"));
     out.push_str(&format!("  <d:prop><d:getetag/>{data_prop}</d:prop>\n"));
     for href in hrefs {
-        out.push_str(&format!("  <d:href>{}</d:href>\n", escape_xml(href)));
+        out.push_str(&format!("  <d:href>{}</d:href>\n", partial_escape(href)));
     }
     out.push_str(&format!("</{elem}>"));
     out
@@ -322,12 +323,6 @@ pub fn parse_sync_collection(body: &str) -> CaldavResult<SyncCollection> {
     }
 
     Ok(out)
-}
-
-fn escape_xml(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 #[cfg(test)]

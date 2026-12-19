@@ -533,14 +533,6 @@ struct SectionEntry {
 struct TaskEntry {
     #[serde(default)]
     id: String,
-    /// Echoed back by Todoist on every task response. We pass the
-    /// list id alongside through the caller's `list_id` parameter
-    /// rather than trusting this field, so the value is unread —
-    /// but it stays in the struct so the wire shape stays
-    /// self-documenting.
-    #[allow(dead_code)]
-    #[serde(default)]
-    project_id: String,
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]
@@ -1296,7 +1288,6 @@ mod tests {
         let entry = TaskEntry {
             duration: None,
             id: "T1".into(),
-            project_id: "P1".into(),
             content: Some("Submit invoice".into()),
             description: Some("Q2 client".into()),
             is_completed: false,
@@ -1338,7 +1329,6 @@ mod tests {
         let entry = TaskEntry {
             duration: None,
             id: "T1".into(),
-            project_id: "P1".into(),
             content: Some("Done".into()),
             description: None,
             is_completed: true,
@@ -1363,7 +1353,6 @@ mod tests {
         let entry = TaskEntry {
             duration: None,
             id: "T1".into(),
-            project_id: "P1".into(),
             content: Some("Standup".into()),
             description: None,
             is_completed: false,
@@ -1474,7 +1463,6 @@ mod tests {
         let entry = TaskEntry {
             duration: None,
             id: "T1".into(),
-            project_id: "P1".into(),
             content: Some("Empty dishwasher".into()),
             description: body.description,
             is_completed: false,
@@ -1871,7 +1859,6 @@ mod tests {
     fn map_task_carries_section_id() {
         let entry = TaskEntry {
             id: "T1".into(),
-            project_id: "P1".into(),
             content: Some("Grouped".into()),
             parent_id: None,
             section_id: Some("S9".into()),
@@ -2359,7 +2346,6 @@ mod tests {
     fn a_duration_in_minutes_becomes_the_planned_end() {
         let entry = TaskEntry {
             id: "T1".into(),
-            project_id: "P1".into(),
             content: Some("Deep work".into()),
             due: Some(DueEntry {
                 date: Some("2026-08-12".into()),
@@ -2382,7 +2368,6 @@ mod tests {
     fn a_duration_in_days_is_not_a_block_this_model_can_hold() {
         let entry = TaskEntry {
             id: "T1".into(),
-            project_id: "P1".into(),
             content: Some("Sprint".into()),
             due: Some(DueEntry {
                 date: Some("2026-08-12".into()),

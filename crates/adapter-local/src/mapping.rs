@@ -3,7 +3,7 @@
 
 use cal_core::{ColorSource, ContainerColor, SoundConfig};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use rusqlite::{types::Type, Row};
+use rusqlite::Row;
 
 use crate::{map_json_err, map_sql_err};
 
@@ -141,16 +141,4 @@ pub(crate) fn read_bool(row: &Row<'_>, idx: usize) -> cal_core::Result<bool> {
 /// boundary makes it easier to grep for valid values.
 pub(crate) fn unknown_enum(field: &str, raw: &str) -> cal_core::Error {
     cal_core::Error::internal(format!("unknown {field} value: '{raw}'"))
-}
-
-#[allow(dead_code)]
-pub(crate) fn _ensure_type(actual: Type, expected: Type, idx: usize) -> cal_core::Result<()> {
-    if actual == expected {
-        Ok(())
-    } else {
-        Err(cal_core::Error::internal(format!(
-            "column {idx}: expected {:?}, got {:?}",
-            expected, actual
-        )))
-    }
 }

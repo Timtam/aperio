@@ -193,15 +193,7 @@ pub async fn refresh(
     if !client_secret.is_empty() {
         pairs.push(("client_secret", client_secret));
     }
-    let body = serde_urlencoded::to_string(&pairs)
-        .map_err(|e| DropboxError::Protocol(format!("encode refresh body: {e}")))?;
-
-    let response = http
-        .post(DROPBOX_TOKEN_URL)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
-        .send()
-        .await?;
+    let response = http.post(DROPBOX_TOKEN_URL).form(&pairs).send().await?;
     parse_token_response(response, now).await
 }
 
@@ -356,15 +348,7 @@ pub async fn exchange_code(
     if !client_secret.is_empty() {
         pairs.push(("client_secret", client_secret));
     }
-    let body = serde_urlencoded::to_string(&pairs)
-        .map_err(|e| DropboxError::Protocol(format!("encode token body: {e}")))?;
-
-    let response = http
-        .post(token_url)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
-        .send()
-        .await?;
+    let response = http.post(token_url).form(&pairs).send().await?;
     parse_token_response(response, now).await
 }
 
@@ -404,43 +388,6 @@ async fn parse_token_response(
         // before the strict expiry, saving a wasted 401.
         expires_at: requested_at + chrono::Duration::seconds((raw.expires_in - 30).max(0)),
     })
-}
-
-/// Mini in-house urlencoded body builder — avoids pulling in
-/// the `serde_urlencoded` crate as a direct dependency for one
-/// call. Mirrors the same helper in adapter-google's
-/// auth.rs.
-mod serde_urlencoded {
-    pub fn to_string(pairs: &[(&str, &str)]) -> Result<String, std::fmt::Error> {
-        use std::fmt::Write;
-        let mut out = String::new();
-        for (i, (k, v)) in pairs.iter().enumerate() {
-            if i > 0 {
-                out.push('&');
-            }
-            write!(out, "{}=", percent_encode(k))?;
-            write!(out, "{}", percent_encode(v))?;
-        }
-        Ok(out)
-    }
-
-    fn percent_encode(input: &str) -> String {
-        let mut out = String::with_capacity(input.len());
-        for byte in input.bytes() {
-            // RFC 3986 unreserved + the few "form-data is fine"
-            // characters; everything else goes percent-encoded.
-            match byte {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                    out.push(byte as char)
-                }
-                _ => {
-                    out.push('%');
-                    out.push_str(&format!("{byte:02X}"));
-                }
-            }
-        }
-        out
-    }
 }
 
 #[cfg(test)]

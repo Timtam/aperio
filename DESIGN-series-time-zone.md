@@ -2260,7 +2260,8 @@ Handy im selben PR.
   eines Termins in exakter Schreibweise (236, `tzdata_own_zone`), im
   Serienleser in jeder Schreibweise (`read_tzdata_name`, Lese-Regel 5), und
   trimmt die Kennung jetzt überall gleich, auch im Serienleser
-  (`read_series_zone`, Lese-Regel 8).
+  (`read_series_zone`, Lese-Regel 8; seit der Aufräumrunde im Dezember 2026
+  nur noch im Test, gelesen wird über `read_edges`).
 - **Versatz-Ansagen.** Toni hat die Form „UTC−04:00“ mit echtem Minuszeichen
   gewählt (Vorlese-Vergleich mit NVDA und VoiceOver, 15. September 2026). Mit
   NVDA ist die Liste der Gruppen gemessen (2026-11-22, „Gemessen“); mit

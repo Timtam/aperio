@@ -258,10 +258,7 @@ pub(crate) fn outgoing_log(log: LogFile, e2e_enabled: bool) -> Option<LogFile> {
         return None;
     }
     let is_credential = |envelope: &sync_core::EventEnvelope| {
-        matches!(
-            envelope.event,
-            sync_core::SyncEvent::CredentialSet(_) | sync_core::SyncEvent::CredentialCleared(_)
-        )
+        matches!(envelope.event, sync_core::SyncEvent::CredentialSet(_))
     };
     let credentials_stay = !e2e_enabled && envelopes.iter().any(is_credential);
     if !damaged && !credentials_stay {
@@ -646,16 +643,6 @@ impl SyncOrchestrator {
             // from a failed round.
             last_error_code: None,
         }
-    }
-
-    /// Borrow the stale-device latch. Used by the resume
-    /// command (clears it on a successful re-pull) and by tests
-    /// that need to assert the latched state.
-    pub fn stale_device_latch(&self) -> Option<DateTime<Utc>> {
-        *self
-            .stale_device_since
-            .lock()
-            .expect("stale_device_since mutex poison")
     }
 
     /// Holds rounds and pushes off while something outside a round reads and
@@ -2185,15 +2172,16 @@ mod tests {
         let at = Utc::now();
         let secret = sync_core::EventEnvelope::new(
             device.clone(),
-            sync_core::SyncEvent::CredentialCleared(sync_core::CredentialSlotPayload {
+            sync_core::SyncEvent::CredentialSet(sync_core::CredentialPayload {
                 account_id: "acc-1".into(),
                 slot: "password".into(),
+                secret: "s3cr3t".into(),
             }),
         );
         let setting = sync_core::EventEnvelope::new(
             device.clone(),
             sync_core::SyncEvent::SettingsUpdated(sync_core::SettingsPayload {
-                key: "appearance.darkMode".into(),
+                key: "view.startOnToday".into(),
                 value: serde_json::json!(true),
             }),
         );
@@ -2228,9 +2216,10 @@ mod tests {
         };
         let secret = sync_core::EventEnvelope::new(
             device.clone(),
-            sync_core::SyncEvent::CredentialCleared(sync_core::CredentialSlotPayload {
+            sync_core::SyncEvent::CredentialSet(sync_core::CredentialPayload {
                 account_id: "acc-1".into(),
                 slot: "password".into(),
+                secret: "s3cr3t".into(),
             }),
         );
         let (a, b) = (setting("a"), setting("b"));

@@ -1458,15 +1458,9 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E und F
+gilt, nicht der erste Entwurf der Kartierer. Die Pakete A, B, C, E, F und G
 sind gebaut (siehe Erledigt).
 
-- [ ] **G · Rust-Kleinkram** (etwa 1.500 Zeilen): ungenutzte Typen,
-      Konstruktoren und Abfragen in Kern, Host und Adaptern, doppelte
-      Hilfsfunktionen, `#[allow(dead_code)]`-Platzhalter und vier ungenutzte
-      Pakete (cal-ffi `aperio-db` + `rusqlite`, Desktop `anyhow`, webdav
-      `serde_json`). `step_detail_invited`/`step_detail_why` bleiben, Tests
-      anderer Crates brauchen sie.
 - [ ] **H · Reste für ältere Versionen** (etwa 650 Zeilen): die einmaligen
       Reparaturen aus dem Sommer, die bei jedem Desktop-Start laufen (nicht
       `force_backfill_local_task_events` und `replay_local_task_events`, die
@@ -1485,7 +1479,17 @@ sind gebaut (siehe Erledigt).
       aus der Kalender-Tabelle; `ABI_VERSION_MIN` im selben Schritt auf die
       neue Version. Mit Paket A hat auch `VcAdapter::test_connection` samt
       Platz in der Videokonferenz-Tabelle keinen Aufrufer mehr: weg oder mit
-      Grund behalten.
+      Grund behalten. Dazu die Helfer, die nur noch Tests brauchen (H8/H9,
+      aus Paket G hierher verschoben): `LoadedPlugin::runtime_id`,
+      `host_channel::handler_installed`, `unknown_kind` und `accepted`,
+      `VTABLE_SLOT_UNSET`, `CalendarVtablePtr`, `AdapterKind::is_well_formed`,
+      `builtin_oauth::baked_count` samt Zähler in `build.rs` und den Zeilen
+      65-66 im README, `Compatibility::is_incompatible` und `is_blocking`,
+      `AdapterVtable::has_any_surface`, `OpenInstanceResult::missing_hook`,
+      `PluginManager::by_type`, `AccountField::stays_on_this_device` und der
+      Rust-Spiegel `abi::AperioPluginType`. `StringCatalogue::has_fallback`
+      bleibt, nur seine Beschreibung wird richtig. `HOST_CHANNEL_THROTTLED`
+      darf als reservierter Wert bleiben.
 - [ ] **Behaltene Funde festhalten.** Nach Paket D die Suche laufen lassen
       und, was sie dann noch meldet und bewusst bleibt, als
       `scripts/scout-unused.keep.json` einchecken; die nächste Runde sieht
@@ -6532,6 +6536,35 @@ Entschieden (Toni, 2026-11-01):
   Geblieben, wie die Prüfer sagten: `intl/taskDay.ts`, die
   `shouldFireToday`-Umleitung, `useTaskStatusToggle` und `writeDayWindow`
   am Handy, weil Tests über diese Wege steuern.
+- [x] **G · Rust-Kleinkram.**
+  ↳ Gebaut 2026-12-18 (chore/cleanup-g-rust-small, auf F gestapelt). Im
+  Kern sind der Typ `AdapterSource` und die Traits `Reminderable` und
+  `Container` weg, drei ungenutzte Fehler-Konstruktoren und
+  `SeriesRewrite::parse_detail`; die Leseregel `read_series_zone` lebt nur
+  noch im Test. In den Adaptern gingen Konto-Strukturen, die niemand
+  speichert (Google, Graph, Todoist, EWS, Vikunja), Konstruktoren und
+  Abfragen ohne Aufrufer (`with_listing_ttl` bis auf CalDAV,
+  `current_tokens`, `smoke_test`, `refresh_discovery`, `server_root`,
+  `with_client`, die FTPS-Port-Hilfen, die SFTP-Vorschau samt `peek` und
+  `forget`) und die `#[allow(dead_code)]`-Platzhalter. Doppeltes ist
+  zusammengelegt: ein URL-Kodierer je Crate, ein Zerleger für CalDAV-Ids,
+  die XML-Escaper kommen aus quick-xml, die fünf Token-Anfragen nutzen
+  `reqwest`s `.form()` statt eigener Kodierer, und die OAuth-Prüfung des
+  `state` steht einmal in `plugin_sdk`. In Sync-Engine und Host sind die
+  drei leeren Plattform-Traits weg (`SyncBlobStore`, `Clock`,
+  `SyncProgressReporter`), drei Listen-Abfragen der Registry, vier
+  Cache-Schreiber für Kontakte, `stale_device_latch` und `apply_log_file`.
+  Das Sync-Ereignis `credential.cleared` ist weg; es wurde seit seiner
+  Einführung im Juni nie gesendet. Die Whitelist verliert vier Schlüssel
+  ohne Einstellung (`appearance.darkMode`, `appearance.colorScheme`,
+  `view.preferred`, `snooze.options`). Der Desktop löscht den alten
+  Registry-Schlüssel `Aperio.Calendar` nicht mehr. Ungenutzte Pakete sind
+  raus: cal-ffi `aperio-db` und `rusqlite`, Desktop `anyhow` und `winreg`,
+  webdav `tokio` und `serde_json`, ftp und sftp `serde`, webex
+  `serde_urlencoded`. Geblieben, wie die Prüfer sagten:
+  `step_detail_invited` und `step_detail_why` (Tests anderer Crates),
+  `ContainerColor::custom`, `MeetingRemoval::silent` und
+  `OwnIdentity::mail_addresses`.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

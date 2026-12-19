@@ -57,9 +57,9 @@ pub use device::{DeviceId, DEVICE_ID_PREF_KEY};
 pub use encrypting_adapter::EncryptingAdapter;
 pub use error::{SyncError, SyncResult};
 pub use event::{
-    AccountPayload, CredentialPayload, CredentialSlotPayload, EventEnvelope, EventId, EventPayload,
-    IdPayload, PartialPayload, PluginPayload, RowKey, SettingsPayload, ShortcutKeyPayload,
-    ShortcutPayload, SyncEvent,
+    AccountPayload, CredentialPayload, EventEnvelope, EventId, EventPayload, IdPayload,
+    PartialPayload, PluginPayload, RowKey, SettingsPayload, ShortcutKeyPayload, ShortcutPayload,
+    SyncEvent,
 };
 pub use log::{LogFile, LogFileName, PARSER_FINGERPRINT};
 pub use meta::{DeviceRecord, MetaJson, SCHEMA_VERSION};

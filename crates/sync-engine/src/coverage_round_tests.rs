@@ -65,7 +65,7 @@ impl SyncRoundHooks for RecordingHooks {
         mark_exact(&self.store);
         Ok(ApplyReport {
             applied: 3,
-            settings_keys: vec!["appearance.darkMode".into()],
+            settings_keys: vec!["view.startOnToday".into()],
             day_markers_touched: true,
             ..ApplyReport::default()
         })
@@ -183,10 +183,7 @@ async fn what_the_catch_up_applied_reaches_the_rounds_report() {
     let (_tmp, orchestrator, _hooks, _adapter) = device(fresh_meta(), false).await;
     let report = orchestrator.sync_now().await.expect("round");
     assert_eq!(report.applied, 3);
-    assert_eq!(
-        report.settings_keys,
-        vec!["appearance.darkMode".to_string()]
-    );
+    assert_eq!(report.settings_keys, vec!["view.startOnToday".to_string()]);
     assert!(report.day_markers_touched);
 }
 
@@ -335,7 +332,7 @@ fn pending_with_a_secret(device: &str, secs: i64) -> LogFile {
             device_id: device_id.clone(),
             timestamp: at,
             event: SyncEvent::SettingsUpdated(sync_core::SettingsPayload {
-                key: "appearance.darkMode".into(),
+                key: "view.startOnToday".into(),
                 value: serde_json::json!(true),
             }),
         },

@@ -29,12 +29,9 @@ pub const PREF_E2E_ENABLED: &str = "sync.adapter.e2eEnabled";
 /// matching any key that starts with them; bare entries are exact
 /// matches.
 pub const SYNC_WHITELIST: &[&str] = &[
-    // Appearance + locale (always-sync per §19.2.1).
-    "appearance.darkMode",
-    "appearance.colorScheme",
+    // Locale (always-sync per §19.2.1).
     "locale",
     // View defaults (always-sync).
-    "view.preferred",
     "view.weekStart",
     "view.weekNumbers",
     // On app launch, seed every view to today instead of restoring the
@@ -66,8 +63,6 @@ pub const SYNC_WHITELIST: &[&str] = &[
     // sync via the SyncAdapter's push_sound_asset path; the
     // user_prefs values reference them by hash.
     "sound.",
-    // Snooze options (configurable per §19.2.1).
-    "snooze.options",
     // The signature blocks (one JSON list). Their per-calendar BINDINGS
     // already travel under the `calendar.` prefix above — the list itself
     // did not, so a signature written on one device never reached the
@@ -124,8 +119,8 @@ mod tests {
     #[test]
     fn exact_matches_are_recognised() {
         assert!(is_synced_key("locale"));
-        assert!(is_synced_key("appearance.darkMode"));
-        assert!(is_synced_key("snooze.options"));
+        assert!(is_synced_key("view.startOnToday"));
+        assert!(is_synced_key("signatures.list"));
     }
 
     #[test]

@@ -1964,10 +1964,10 @@ struct HostKeyProbeResult {
     fingerprint: String,
 }
 
-/// Host-side mirror of the SFTP-adapter `HostKeyPreview` shape.
-/// Kept stable so the frontend's existing
-/// `{ host_port, fingerprint, status }` payload stays byte-
-/// identical after the plugin-routing migration.
+/// The wire shape the frontends read when they show a host key:
+/// `{ host_port, fingerprint, status }` (`src/api/client.ts`). The
+/// phone gets the same shape from cal-ffi's `classify_host_key`.
+/// The adapter crate has no twin of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostKeyPreview {
     pub host_port: String,
@@ -1976,9 +1976,8 @@ pub struct HostKeyPreview {
 }
 
 /// What the freshly-observed fingerprint means relative to
-/// whatever the user_prefs trust store has pinned. Tagged JSON
-/// shape that lines up with the adapter crate's enum so the
-/// frontend's discriminator stays unchanged.
+/// whatever the user_prefs trust store has pinned. Tagged by
+/// `kind`, which is the discriminator the frontends switch on.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HostKeyPreviewStatus {

@@ -187,17 +187,14 @@ pub async fn refresh(
     http: &reqwest::Client,
 ) -> GoogleDriveResult<TokenSet> {
     let now = Utc::now();
-    let body = serde_urlencoded::to_string(&[
-        ("grant_type", "refresh_token"),
-        ("refresh_token", refresh_token),
-        ("client_id", client_id),
-        ("client_secret", client_secret),
-    ])
-    .map_err(|e| GoogleDriveError::Protocol(format!("encode refresh body: {e}")))?;
     let response = http
         .post(GOOGLE_TOKEN_URL)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+        ])
         .send()
         .await?;
     parse_token_response(response, now).await
@@ -337,19 +334,16 @@ pub async fn exchange_code(
     redirect_uri: &str,
 ) -> GoogleDriveResult<TokenSet> {
     let now = Utc::now();
-    let body = serde_urlencoded::to_string(&[
-        ("grant_type", "authorization_code"),
-        ("code", code),
-        ("client_id", client_id),
-        ("client_secret", client_secret),
-        ("code_verifier", verifier),
-        ("redirect_uri", redirect_uri),
-    ])
-    .map_err(|e| GoogleDriveError::Protocol(format!("encode token body: {e}")))?;
     let response = http
         .post(token_url)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("code_verifier", verifier),
+            ("redirect_uri", redirect_uri),
+        ])
         .send()
         .await?;
     parse_token_response(response, now).await
@@ -381,40 +375,6 @@ async fn parse_token_response(
         refresh_token: raw.refresh_token,
         expires_at: requested_at + chrono::Duration::seconds((raw.expires_in - 30).max(0)),
     })
-}
-
-/// Mini in-house urlencoded body builder. Same helper as in
-/// adapter-google + adapter-dropbox; avoids pulling
-/// in `serde_urlencoded` as a direct dependency for one call.
-mod serde_urlencoded {
-    pub fn to_string(pairs: &[(&str, &str)]) -> Result<String, std::fmt::Error> {
-        use std::fmt::Write;
-        let mut out = String::new();
-        for (i, (k, v)) in pairs.iter().enumerate() {
-            if i > 0 {
-                out.push('&');
-            }
-            write!(out, "{}=", percent_encode(k))?;
-            write!(out, "{}", percent_encode(v))?;
-        }
-        Ok(out)
-    }
-
-    fn percent_encode(input: &str) -> String {
-        let mut out = String::with_capacity(input.len());
-        for byte in input.bytes() {
-            match byte {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                    out.push(byte as char)
-                }
-                _ => {
-                    out.push('%');
-                    out.push_str(&format!("{byte:02X}"));
-                }
-            }
-        }
-        out
-    }
 }
 
 #[cfg(test)]

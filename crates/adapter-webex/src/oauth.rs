@@ -84,11 +84,6 @@ pub fn loopback_redirect_uri() -> String {
     format!("http://127.0.0.1:{REDIRECT_PORT}{REDIRECT_PATH}")
 }
 
-/// The mobile redirect. Webex accepted this custom scheme at registration, so
-/// the mobile flow can use a native auth session exactly as the Google adapter
-/// does, rather than needing a loopback server on a phone.
-pub const MOBILE_REDIRECT_URI: &str = "aperio://oauth-callback";
-
 /// Ceiling on the consent dance. Webex expires unused authorization codes on a
 /// similar scale, and waiting longer means holding port 8080 hostage.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(300);
@@ -362,12 +357,9 @@ async fn post_token_form(
     sent_secret: bool,
 ) -> VcResult<TokenSet> {
     let now = Utc::now();
-    let body = serde_urlencoded::to_string(form)
-        .map_err(|e| VcError::Protocol(format!("encode token request: {e}")))?;
     let response = http
         .post(token_url)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(body)
+        .form(form)
         .send()
         .await
         .map_err(|e| VcError::Network(e.to_string()))?;

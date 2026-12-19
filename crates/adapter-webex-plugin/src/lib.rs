@@ -253,21 +253,6 @@ struct InteractiveAuthArgs {
     returned_state: Option<String>,
 }
 
-/// The OAuth CSRF check: the state that came back on the redirect must equal
-/// the one issued at authorize.
-///
-/// Fails CLOSED — an absent or empty value on either side is a rejection, not a
-/// skip. This guards token minting and account creation, which is precisely
-/// where a permissive check would be worth attacking.
-fn verify_oauth_state(issued: Option<&str>, returned: Option<&str>) -> Result<(), String> {
-    let issued = issued.unwrap_or_default().trim();
-    let returned = returned.unwrap_or_default().trim();
-    if issued.is_empty() || returned.is_empty() || issued != returned {
-        return Err("OAuth state mismatch (possible CSRF) — aborting".to_string());
-    }
-    Ok(())
-}
-
 /// The client secret, rejected when blank.
 ///
 /// Its own function because the two phases that need it fail for the same
@@ -318,7 +303,7 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             let redirect_uri = args
                 .redirect_uri
                 .ok_or_else(|| "redirect_uri is required in the exchange phase".to_string())?;
-            verify_oauth_state(args.state.as_deref(), args.returned_state.as_deref())?;
+            plugin_sdk::verify_oauth_state(args.state.as_deref(), args.returned_state.as_deref())?;
             let tokens = oauth::exchange_code(
                 &http,
                 oauth::WEBEX_TOKEN_URL,

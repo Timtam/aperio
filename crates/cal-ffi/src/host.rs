@@ -14721,7 +14721,8 @@ mod tests {
 
     /// A sign-in whose redirect carries another `state` than the authorize
     /// phase issued (CSRF) is refused before any token request, and leaves no
-    /// account behind. The check is the plugin's (`verify_oauth_state`), which
+    /// account behind. The check is the plugin's
+    /// (`plugin_sdk::verify_oauth_state`, shared by every OAuth plugin), which
     /// fails closed on an absent value as well as a different one. It was
     /// tested through the sync-target sign-in until cleanup B removed that
     /// path.

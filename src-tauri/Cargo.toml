@@ -59,7 +59,6 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
-anyhow.workspace = true
 
 # `zones` on: the world zone list's offsets are a command here
 # (src/commands/time_zones.rs), and so is the tzdata release the desktop
@@ -115,8 +114,7 @@ keyring.workspace = true
 # platform.rs), and the Start menu shortcut that carries it
 # (notification_shortcut/win.rs: IShellLinkW, IPersistFile, IPropertyStore,
 # PKEY_AppUserModel_ID). Every feature the code uses is listed, not left to
-# another crate's feature set. winreg only deletes the old Aperio.Calendar
-# registration.
+# another crate's feature set.
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_Shell",
@@ -131,7 +129,6 @@ windows = { version = "0.61", features = [
   "Win32_Storage_FileSystem",
   "Win32_Storage_EnhancedStorage",
 ] }
-winreg = "0.55"
 # Aperio's own toast (toast.rs): the crate tauri-plugin-notification uses
 # underneath, whose toast takes a click handler the plugin does not offer.
 # Already in the tree through the plugin, so nothing new is downloaded; keep

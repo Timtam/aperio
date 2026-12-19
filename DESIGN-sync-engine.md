@@ -52,7 +52,9 @@ Der Scheduler und die Commands sind plattform- und runtime-gebunden; die Engine 
 
 ## 3. Die Trait-Nahtstellen
 
-Fünf Traits kapseln die plattformspezifischen Abhängigkeiten. Desktop und Mobile liefern je eine Implementierung. (Genaue Methodenlisten ergeben sich aus dem Scoping; unten die Kategorien + Schlüsselmethoden.)
+Drei Traits kapseln die plattformspezifischen Abhängigkeiten: `SyncStore`, `SecretStore` und `SyncRoundHooks`. Geplant war je eine Implementierung für Desktop und Mobile; heute implementiert `host_core` `SyncStore` und `SyncRoundHooks` einmal für beide Apps, nur den `SecretStore` bringt jede Plattform selbst mit. (Genaue Methodenlisten ergeben sich aus dem Scoping; unten die Kategorien + Schlüsselmethoden.)
+
+Geplant waren fünf, und `SyncRoundHooks` kam erst bei der Umsetzung dazu. Drei der geplanten hat die Engine nie gebraucht: Arbeitsdateien (`SyncBlobStore`), Uhr (`Clock`) und Status-Callbacks (`SyncProgressReporter`). Die Engine schreibt ihre Pending-Logs selbst, die Sound-Dateien laufen über `SyncRoundHooks::sync_sound_assets`; die Zeit nimmt sie von `Utc::now()`, und ihren Stand meldet sie über den Rundenbericht. Die Aufräumrunde 2026-12 (Paket G) hat die drei leeren Traits entfernt. §5 beschreibt den damaligen Plan mit allen fünf.
 
 ### 3.1 `SyncStore` — Datenbank + lokaler Datenspeicher
 
@@ -73,46 +75,30 @@ Die größte Nahtstelle. Kapselt sowohl die sync-eigenen Tabellen als auch den l
 **Desktop-Impl:** dünner Wrapper um `SharedConn` + `LocalAdapter` + die bestehenden Repos.
 **Mobile-Impl:** eigenes `rusqlite` (gleiches Schema) im App-Sandbox.
 
-### 3.2 `SyncBlobStore` — Arbeitsdateien
-
-Die lokalen Sync-Arbeitsdateien (Pending-Logs unter `sync/log/pending/`, Sound-Assets unter `assets/sounds/`).
-
-- `write(path, bytes)`, `read(path)`, `list(prefix) -> [(path, size)]`, `delete(path)`, `rename(from, to)`.
-
-**Desktop:** `tokio::fs` über `resolve_data_dir()`.
-**Mobile:** App-Sandbox-Pfade (Android `filesDir`, iOS Application Support).
-**Hinweis:** Logs/Snapshots/`meta.json` auf der *Gegenstelle* gehören dem Sync-Adapter, nicht diesem Trait.
-
-### 3.3 `SecretStore` — Keychain
+### 3.2 `SecretStore` — Keychain
 
 - `store(account, slot, value)`, `retrieve(account, slot)`, `delete(account, slot)`, `delete_all(account)`.
 - Die **Allowlist** (`secrets.rs`: nur `password`, `refresh_token`, `api_token` dürfen über Sync-Events reisen; `access_token` und `sync_encryption_key` nie) bleibt in dieser Schicht erhalten.
 
 **Desktop:** `keyring`. **Mobile:** iOS-Keychain / Android-Keystore (über die UniFFI-Grenze nativ).
 
-### 3.4 `Clock`
+### 3.3 `SyncRoundHooks` — Schritte der Runde außerhalb der Engine
 
-- `now() -> DateTime<Utc>`. Injizierbar wegen der Zeitstempel-Invarianten (siehe §4) und für Testbarkeit (Zeit einfrieren).
+- `app_version()`, `heartbeat(...)` (`meta.json` und App-Version), `sync_sound_assets(adapter)`, `resume_from_stale(adapter)`, `catch_up(adapter)`, `cache_device_names(meta)`, `record_compaction(result, duration_ms)`.
+- Die optionalen Schritte haben Vorgaben, damit eine neue Plattform sie nach und nach übernehmen kann: `sync_sound_assets`, `cache_device_names` und `record_compaction` tun ohne Implementierung nichts. `resume_from_stale` meldet einen Fehler; dann endet die Runde mit `StaleDevice`, und der Dialog zum Fortsetzen übernimmt. `catch_up` meldet ebenfalls einen Fehler; die Runde läuft weiter und versucht es nach einer Stunde (`CATCH_UP_RETRY`) erneut.
 
-### 3.5 `SyncProgressReporter` — Status-/Fortschritts-Callbacks
-
-Ersetzt die direkten `app.emit(...)`-Aufrufe.
-
-- `on_status_changed(status, report?)`, `on_conflicts_detected(count)`, `on_sync_log_updated()`.
-
-**Desktop:** `TauriReporter` → `app.emit("sync-status" | "sync-conflicts-changed" | "sync-log-changed")`.
-**Mobile:** FFI-Callback an die JS-/RN-Schicht.
+**Desktop und Mobile:** `host_core::DesktopSyncRoundHooks` (Onboarding-Dienst, Sound-Dateien, Sync-Protokoll); das Handy erreicht sie über `cal-ffi`.
 
 ---
 
 ## 4. Zu wahrende Invarianten
 
-1. **Session-Datei-Zeitstempel = `boot_at`** des Orchestrators (verhindert eine Windows-`FILE_SHARE_DELETE`-Race bei leeren Stub-Dateien). Über `Clock` konsistent halten.
+1. **Session-Datei-Zeitstempel = `boot_at`** des Orchestrators (verhindert eine Windows-`FILE_SHARE_DELETE`-Race bei leeren Stub-Dateien).
 2. **Sekunden-Granularität** bei der Stale-Stub-Erkennung (`orchestrator.rs`) — Nanosekunden werden abgeschnitten.
 3. **Idempotenz** ausschließlich über `sync_applied_events` (kein Re-Apply bei Überlappung/Re-Fetch).
 4. **Feldweise Konfliktauflösung:** ein Feld kollidiert nur, wenn `local_updated_at > envelope.timestamp`; sonst Auto-Merge (remote gewinnt). Kollisionen landen in `sync_conflicts`.
 5. **E2E-Schicht sitzt ÜBER den Adaptern** (`EncryptingAdapter`): die Engine sieht nie Klartext-Secrets, wenn E2E an ist.
-6. **Keychain-Allowlist** (siehe §3.3) bleibt unverändert.
+6. **Keychain-Allowlist** (siehe §3.2) bleibt unverändert.
 
 ---
 
@@ -146,7 +132,7 @@ So bleibt die riskante, Desktop-berührende Umstrukturierung sauber isoliert und
 ## 7. Test- & Sicherheitsstrategie
 
 - **Sicherheitsnetz:** die bestehenden Desktop-Sync-Tests (Applier-Merge, Orchestrator-Runde, Compactor, Snapshot, E2E). Erfolgskriterium = **kein Verhaltensunterschied**.
-- **Trait-Conformance-Tests (optional, empfohlen):** ein Testset gegen die `SyncStore`/`SyncBlobStore`-Traits, das jede Implementierung erfüllen muss — jetzt die Desktop-Impl, später die Mobile-Impl. Fängt Drift früh.
+- **Trait-Conformance-Tests (optional, empfohlen):** ein Testset gegen die `SyncStore`/`SecretStore`-Traits, das jede Implementierung erfüllen muss — jetzt die Desktop-Impl, später die Mobile-Impl. Fängt Drift früh.
 - Pro Migrationsschritt ein eigener Commit; jeder Commit hält die Suite grün.
 
 ---
@@ -154,7 +140,7 @@ So bleibt die riskante, Desktop-berührende Umstrukturierung sauber isoliert und
 ## 8. Außerhalb des Scopes (Folgeschritte, eigene Branches/Phasen)
 
 - **Provider-Maschine** (cal-Adapter live auf Mobile — Vikunja/Todoist/… für das *treue* Desktop-Abbild). Zweite, separate Maschine; kommt **nach** der Engine.
-- **Mobile-Plattform-Impls** (rusqlite cross-compiled, Sandbox-BlobStore, Keychain/Keystore) + **Mobile-Scheduler** (`BGTaskScheduler`/`WorkManager`).
+- **Mobile-Plattform-Impls** (rusqlite cross-compiled, Keychain/Keystore) + **Mobile-Scheduler** (`BGTaskScheduler`/`WorkManager`).
 - **Barrierefreie Aufgaben-UI** (tasks-first).
 - **Build-Hygiene-TODOs** (`.easignore`, XCFramework via Git-LFS/Download) — unabhängig.
 
@@ -163,6 +149,6 @@ So bleibt die riskante, Desktop-berührende Umstrukturierung sauber isoliert und
 ## 9. Offene Punkte / Risiken
 
 - **Umfang:** der Applier (~1.900 Zeilen) und die breite `SyncStore`-Methodenliste machen den Refactor groß, aber **mechanisch**. Inkrementell + Tests grün entschärft das.
-- **async vs sync an der Grenze:** DB-Operationen bleiben synchron (single-threaded `SharedConn`), Adapter + BlobStore sind async. Die Trait-Signaturen spiegeln das.
+- **async vs sync an der Grenze:** DB-Operationen bleiben synchron (single-threaded `SharedConn`), nur die Adapter und `SyncRoundHooks` sind async. Die Trait-Signaturen spiegeln das.
 - **Typ-Umzug:** Konflikt-/Report-Typen (`ConflictKind`, `NewConflict`, `SyncRoundReport`, `SyncStatus`) müssen ggf. von `src-tauri` nach `sync-engine`/`sync-core` wandern; Einstiegspunkt für Schritt 1.
 - **Finalisierung der `SyncStore`-Methoden:** die exakte Methodensignatur-Liste wird beim Verschieben des ersten Moduls final festgezurrt (das Scoping liefert die vollständige Ausgangsliste mit `file:line`).

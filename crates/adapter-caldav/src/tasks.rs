@@ -28,8 +28,8 @@
 
 use cal_core::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,
-    rrule_to_task_recurrence, task_recurrence_to_rrule, AdapterSource, Calendar, NewTask, Task,
-    TaskList, TaskPriority, TaskStatus,
+    rrule_to_task_recurrence, task_recurrence_to_rrule, NewTask, Task, TaskList, TaskPriority,
+    TaskStatus,
 };
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use icalendar::{Calendar as ICalendar, CalendarDateTime, Component, DatePerhapsTime, Todo};
@@ -44,7 +44,10 @@ use crate::auth::auth_header;
 use crate::calendars;
 use crate::config::Credentials;
 use crate::error::{CaldavError, CaldavResult};
+use crate::events::urlencoding;
 use crate::http::SendRetrying;
+// A task id has the same `{href}|{uid}` shape as an event id.
+use crate::mapping::decode_event_id as decode_id;
 use crate::xml::{parse_multistatus, ResponseEntry};
 
 const TASK_LIST_PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -516,19 +519,6 @@ pub async fn delete_task(
         });
     }
     Ok(crate::events::DeleteOutcome::Deleted)
-}
-
-/// Resolve a [`Calendar`] (in CalDAV-land same as a task list, the
-/// adapter doesn't enforce the split) by walking the home set when
-/// the caller didn't keep the URL around. Used by the trait's
-/// `delete_task(task_id)` path which doesn't know the list id.
-pub async fn find_calendar_for_id(
-    client: &Client,
-    home_url: &Url,
-    credentials: &Credentials,
-) -> CaldavResult<Vec<Calendar>> {
-    // Tasks routing only needs the ids; the scheduling flag is irrelevant.
-    calendars::list_calendars(client, home_url, credentials, false).await
 }
 
 // ── iCal helpers ─────────────────────────────────────────────────────────
@@ -1270,17 +1260,6 @@ fn parent_uid_from_raw(raw: &str, uid: &str) -> Option<Option<String>> {
     None
 }
 
-/// Split a task id into `(Some(href), uid)` when it carries the
-/// composite `{href}|{uid}` we mint in `map_todo`, or `(None, id)`
-/// when it's a plain UID (freshly-created tasks before refetch, plus
-/// rows persisted by older Aperio versions).
-fn decode_id(task_id: &str) -> (Option<&str>, &str) {
-    match task_id.split_once('|') {
-        Some((href, uid)) if !href.is_empty() => (Some(href), uid),
-        _ => (None, task_id),
-    }
-}
-
 /// Resolve the absolute URL of the VTODO resource. Prefers the
 /// server-provided href encoded into the id by `map_todo`; falls back
 /// to the legacy `{list}/{uid}.ics` shape for tasks that haven't been
@@ -1294,19 +1273,6 @@ fn resource_url_for_task(list_url: &Url, task_id: &str) -> CaldavResult<Url> {
         return list_url.join(href).map_err(Into::into);
     }
     resource_url(list_url, uid)
-}
-
-fn urlencoding(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
 }
 
 fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
@@ -1323,12 +1289,6 @@ fn expect_write(response: &reqwest::Response) -> CaldavResult<Option<String>> {
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string()))
 }
-
-// AdapterSource isn't used here today but kept in the import set so
-// the future Aperio source-stamping at the persistence layer
-// compiles without re-importing.
-#[allow(dead_code)]
-fn _touch_adapter_source(_: AdapterSource) {}
 
 #[cfg(test)]
 mod tests {
@@ -2187,19 +2147,6 @@ END:VCALENDAR</c:calendar-data>
         m.assert_async().await;
         assert!(created.id.contains("@aperio"));
         assert_eq!(created.etag.as_deref(), Some("\"new\""));
-    }
-
-    #[test]
-    fn decode_id_splits_composite_form() {
-        // Plain UID stays plain — covers tasks created before this fix
-        // and freshly-created tasks before the next refetch.
-        assert_eq!(decode_id("todo-1@aperio"), (None, "todo-1@aperio"));
-        // Composite `{href}|{uid}` splits at the first pipe; the href
-        // can be any of the URL shapes a server might hand back.
-        assert_eq!(
-            decode_id("/calendars/alice/tasks/EE.ics|todo-1@aperio"),
-            (Some("/calendars/alice/tasks/EE.ics"), "todo-1@aperio"),
-        );
     }
 
     #[test]

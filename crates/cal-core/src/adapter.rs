@@ -12,30 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::ContainerColor;
 use crate::error::{Error, Result};
-use crate::reminder::SoundConfig;
 use crate::types::{
     AttendeeStatus, Calendar, Contact, ContactList, ContactPhoto, DateRange, Event, FreeBusy,
     MemberRight, NewContact, NewEvent, NewTask, Section, Task, TaskList, TaskListShare, TaskUser,
 };
-
-/// Stable identifier for the adapter source (e.g. "google", "caldav",
-/// "vikunja").
-///
-/// Tagged onto every data object so the frontend can filter and show
-/// source badges.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct AdapterSource(pub String);
-
-impl AdapterSource {
-    pub fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 /// Adapter capabilities. An adapter declares which feature traits it
 /// implements.
@@ -646,46 +626,5 @@ pub trait ContactsFeature: Adapter {
     /// adapters all hold HashMaps in memory and can't fail.
     async fn invalidate_contacts_cache(&self) -> Result<()> {
         Ok(())
-    }
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-// Sound inheritance traits (section 14.4)
-// ────────────────────────────────────────────────────────────────────────────
-
-/// Implemented by items that may carry reminders (`Event`, `Task`).
-pub trait Reminderable {
-    /// Sound override at the item level; `None` ⇒ inherit from container.
-    fn sound_override(&self) -> Option<&SoundConfig>;
-}
-
-/// Implemented by containers (`Calendar`, `TaskList`).
-pub trait Container {
-    /// Default sound for all items in this container; `None` ⇒ fall back
-    /// to the app-wide global default.
-    fn default_sound(&self) -> Option<&SoundConfig>;
-}
-
-impl Reminderable for crate::types::Event {
-    fn sound_override(&self) -> Option<&SoundConfig> {
-        self.sound.as_ref()
-    }
-}
-
-impl Reminderable for crate::types::Task {
-    fn sound_override(&self) -> Option<&SoundConfig> {
-        self.sound.as_ref()
-    }
-}
-
-impl Container for crate::types::Calendar {
-    fn default_sound(&self) -> Option<&SoundConfig> {
-        self.default_sound.as_ref()
-    }
-}
-
-impl Container for crate::types::TaskList {
-    fn default_sound(&self) -> Option<&SoundConfig> {
-        self.default_sound.as_ref()
     }
 }

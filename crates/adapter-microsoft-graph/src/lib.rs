@@ -28,30 +28,12 @@ use cal_core::{
     ContactList, ContactPhoto, ContactsFeature, ContainerColor, Credentials as CoreCredentials,
     DateRange, Error as CoreError, Event, FreeBusy, NewContact, NewEvent, Result as CoreResult,
 };
-use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 pub use auth::{TokenSet, DEFAULT_AUTHORITY};
 pub use error::{GraphError, GraphResult};
 
-use crate::api::ApiState;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GraphAccountConfig {
-    pub client_id: String,
-    /// `common` | `consumers` | `organizations` | tenant GUID. Most
-    /// users want `common` so both personal Microsoft accounts and
-    /// work/school accounts can authenticate; admins who want to
-    /// pin a tenant can override.
-    #[serde(default = "default_authority")]
-    pub authority: String,
-    #[serde(default)]
-    pub account_label: Option<String>,
-}
-
-fn default_authority() -> String {
-    DEFAULT_AUTHORITY.to_string()
-}
+use crate::api::{urlencoding, ApiState};
 
 #[derive(Debug)]
 pub struct MicrosoftGraphAdapter {
@@ -91,13 +73,6 @@ impl MicrosoftGraphAdapter {
             contacts_cache: Mutex::new(HashMap::new()),
             listing_ttl: chrono::Duration::minutes(5),
         }
-    }
-
-    #[doc(hidden)]
-    pub fn with_listing_ttl(mut self, ttl: Duration) -> Self {
-        self.listing_ttl =
-            chrono::Duration::from_std(ttl).unwrap_or_else(|_| chrono::Duration::zero());
-        self
     }
 
     pub async fn authenticate_interactive(
@@ -153,10 +128,6 @@ impl MicrosoftGraphAdapter {
             redirect_uri,
         )
         .await
-    }
-
-    pub async fn current_tokens(&self) -> TokenSet {
-        self.state.tokens.lock().await.clone()
     }
 
     async fn cached_calendars(&self) -> Option<Vec<Calendar>> {
@@ -633,22 +604,6 @@ impl ContactsFeature for MicrosoftGraphAdapter {
 /// backend guard is the authoritative gate.
 fn is_read_only_graph_list(list_id: &str) -> bool {
     list_id == contacts::GRAPH_SUGGESTED_PEOPLE_LIST_ID
-}
-
-/// Same percent-encoder pattern other modules use. We need it
-/// here for the `rename_contact_list` path encoding — every
-/// other contact route is built inside `contacts::*`.
-fn urlencoding(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
 }
 
 /// [`to_core_error`] for an update. A status with which the server turned the

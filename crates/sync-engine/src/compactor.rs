@@ -1882,9 +1882,10 @@ mod tests {
         let at = Utc::now() - ChronoDuration::hours(1);
         let secret = sync_core::EventEnvelope::new(
             device.clone(),
-            sync_core::SyncEvent::CredentialCleared(sync_core::CredentialSlotPayload {
+            sync_core::SyncEvent::CredentialSet(sync_core::CredentialPayload {
                 account_id: "acc-1".into(),
                 slot: "password".into(),
+                secret: "s3cr3t".into(),
             }),
         );
         let (kept, _) = log_of(at, "dev-this", 1);

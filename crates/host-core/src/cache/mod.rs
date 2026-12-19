@@ -1709,34 +1709,12 @@ impl CacheStore {
         self.invalidate(account, SyncScope::Tasks, list)
     }
 
-    pub fn upsert_contact(&self, account: &str, list: &str, contact: &Contact) -> DbResult<()> {
-        self.upsert_by_list(
-            "cache_contacts",
-            account,
-            list,
-            contact,
-            contact.id.as_str(),
-        )
-    }
-
-    pub fn remove_contact(&self, account: &str, list: &str, id: &str) -> DbResult<()> {
-        self.remove_by_list("cache_contacts", account, list, id)
-    }
-
     pub fn upsert_task_list(&self, account: &str, list: &TaskList) -> DbResult<()> {
         self.upsert_listing("cache_task_lists", account, list, list.id.as_str())
     }
 
     pub fn remove_task_list(&self, account: &str, id: &str) -> DbResult<()> {
         self.remove_listing("cache_task_lists", account, id)
-    }
-
-    pub fn upsert_contact_list(&self, account: &str, list: &ContactList) -> DbResult<()> {
-        self.upsert_listing("cache_contact_lists", account, list, list.id.as_str())
-    }
-
-    pub fn remove_contact_list(&self, account: &str, id: &str) -> DbResult<()> {
-        self.remove_listing("cache_contact_lists", account, id)
     }
 
     fn upsert_by_list<T: Serialize>(

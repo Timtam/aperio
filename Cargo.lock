@@ -148,7 +148,6 @@ dependencies = [
  "async-trait",
  "chrono",
  "rustls",
- "serde",
  "suppaftp",
  "sync-core",
  "tokio",
@@ -328,7 +327,6 @@ dependencies = [
  "futures",
  "russh",
  "russh-sftp",
- "serde",
  "sync-core",
  "tokio",
  "tracing",
@@ -435,7 +433,6 @@ dependencies = [
  "mockito",
  "quick-xml 0.36.2",
  "reqwest 0.12.28",
- "serde_json",
  "sync-core",
  "tokio",
  "tracing",
@@ -477,7 +474,6 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "serde_urlencoded",
  "sha2",
  "tokio",
  "tracing",
@@ -631,7 +627,6 @@ name = "aperio"
 version = "0.3.0"
 dependencies = [
  "adapter-local",
- "anyhow",
  "async-trait",
  "base64 0.22.1",
  "cal-core",
@@ -661,7 +656,6 @@ dependencies = [
  "uuid",
  "vc-core",
  "windows 0.61.3",
- "winreg 0.55.0",
 ]
 
 [[package]]
@@ -1287,7 +1281,6 @@ version = "0.3.0"
 dependencies = [
  "adapter-device-calendar",
  "adapter-local",
- "aperio-db",
  "async-trait",
  "base64 0.22.1",
  "cal-core",
@@ -1295,7 +1288,6 @@ dependencies = [
  "host-core",
  "host-plugins",
  "plugin-core",
- "rusqlite",
  "serde",
  "serde_json",
  "sync-core",

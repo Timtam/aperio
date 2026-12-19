@@ -9,7 +9,7 @@
 //!
 //! Unlike Vikunja (self-hosted, server URL is user-supplied), the
 //! Todoist API base URL is fixed (`https://api.todoist.com/rest/v2`)
-//! — the account config carries no URL, just a display label.
+//! — the plugin's config carries no URL, only the API token.
 //!
 //! Scope of Phase 6h.1:
 //!
@@ -36,25 +36,10 @@ use cal_core::{
     MemberRight, NewTask, Result as CoreResult, Section, Task, TaskList, TaskListShare, TaskUser,
     TasksFeature,
 };
-use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 pub use api::TodoistClient;
 pub use error::{TodoistError, TodoistResult};
-
-/// Persisted, non-secret half of a Todoist account's configuration.
-/// The API token itself lives in the platform keychain
-/// (`SecretSlot::ApiToken`). Todoist has no per-account server URL —
-/// the API is hosted, so the config struct exists mostly to keep
-/// the storage shape parallel with the other adapters and to hold
-/// an optional display label.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct TodoistAccountConfig {
-    /// Optional human-readable label captured at create time (e.g.
-    /// the Todoist account's email). Used for display only.
-    #[serde(default)]
-    pub account_label: Option<String>,
-}
 
 #[derive(Debug)]
 pub struct TodoistAdapter {
@@ -82,33 +67,6 @@ impl TodoistAdapter {
         }
     }
 
-    /// Test-only constructor that points the client at a mockito
-    /// stand-in instead of api.todoist.com. The integration tests
-    /// in `tasks.rs` use the lower-level `TodoistClient` directly;
-    /// this helper exists so smoke-test plumbing in the command
-    /// layer can swap in a stub if needed.
-    #[doc(hidden)]
-    pub fn with_base_url_for_tests(token: String, base_url: String) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("reqwest client");
-        Self {
-            client: TodoistClient::with_base_url_for_tests(token, http, base_url),
-            capabilities: vec![Capability::Tasks],
-            task_lists_cache: Mutex::new(None),
-            listing_ttl: chrono::Duration::minutes(5),
-        }
-    }
-
-    #[doc(hidden)]
-    pub fn with_listing_ttl(mut self, ttl: Duration) -> Self {
-        self.listing_ttl =
-            chrono::Duration::from_std(ttl).unwrap_or_else(|_| chrono::Duration::zero());
-        self
-    }
-
     async fn cached_task_lists(&self) -> Option<Vec<TaskList>> {
         let guard = self.task_lists_cache.lock().await;
         let (items, ts) = guard.as_ref()?;
@@ -118,20 +76,6 @@ impl TodoistAdapter {
         } else {
             None
         }
-    }
-
-    /// One-shot reachability + auth probe. `GET /projects` accepts
-    /// only an authenticated request — anything 2xx means the
-    /// token is valid and the API is reachable. The same code
-    /// path as `list_task_lists` keeps the request signature
-    /// honest; the result is discarded.
-    pub async fn smoke_test(&self) -> CoreResult<()> {
-        let _: serde_json::Value = self
-            .client
-            .get_json("/projects")
-            .await
-            .map_err(to_core_error)?;
-        Ok(())
     }
 }
 

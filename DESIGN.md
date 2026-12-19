@@ -1855,7 +1855,6 @@ pub struct TaskList {
     pub id: String,
     pub name: String,
     pub color: Option<ContainerColor>,
-    pub source: AdapterSource,
 
     /// Standard-Sound für Erinnerungen aller Aufgaben dieser Liste.
     /// Überschreibt den globalen Standard, kann pro Aufgabe weiter überschrieben werden.
@@ -3118,7 +3117,7 @@ Gemessen am 2026-10-31 mit Toni auf Windows 11 Insider 26220 (NVDA):
 - Jeder Toast geht unter dem Tauri-Identifier `com.aperio.app` hinaus (früher übergab ihn das Plugin 2.3.3 an `CreateToastNotifierWithId`, heute `toast.rs` nach derselben Regel). Liegt die exe in einem Cargo-Ordner `target\debug` oder `target\release`, nimmt Aperio stattdessen die Id von PowerShell: Entwicklungs-Builds erscheinen als „Windows PowerShell“.
 - Ohne Registrierung legt Windows jeden Toast ab und zeigt keinen: kein Banner, nichts im Benachrichtigungscenter. Ein Schlüssel `HKCU\Software\Classes\AppUserModelId\<id>` hilft auf diesem Build **nicht**.
 - Eine Verknüpfung `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Aperio.lnk` mit `System.AppUserModel.ID = com.aperio.app` ließ den nächsten Toast sofort erscheinen, ohne Neustart. Das ist dieselbe Verknüpfung, die Tauris NSIS-Installer schreibt; eine `ToastActivatorCLSID` trägt sie nicht. An dieser Stelle würden Klicks aus dem Benachrichtigungscenter andocken („Öffnen“, TODO A5).
-- Bis 2026-10 registrierte Aperio die Id `Aperio.Calendar` in HKCU und heftete sie an den Prozess (`platform.rs`), in der Annahme, Toasts erbten die Prozess-Id. Sie tun es nicht. Aperio löscht den alten Schlüssel `HKCU\Software\Classes\AppUserModelId\Aperio.Calendar` jetzt beim Start (sein `ShowInSettings` konnte in den Windows-Einstellungen ein zweites „Aperio“ zeigen) und heftet den Prozess an `com.aperio.app`, also an dieselbe Id wie der Toast. Das gruppiert nur das Fenster in der Taskleiste mit der Verknüpfung; über den Absender eines Toasts entscheidet es nicht. Entwicklungs-Builds heften nichts an.
+- Bis 2026-10 registrierte Aperio die Id `Aperio.Calendar` in HKCU und heftete sie an den Prozess (`platform.rs`), in der Annahme, Toasts erbten die Prozess-Id. Sie tun es nicht. Von 2026-10 bis 2026-12 löschte Aperio den alten Schlüssel `HKCU\Software\Classes\AppUserModelId\Aperio.Calendar` beim Start (sein `ShowInSettings` konnte in den Windows-Einstellungen ein zweites „Aperio“ zeigen); die Aufräumrunde 2026-12 hat das entfernt, weil jede Installation, die seither einmal lief, ihn los ist. Aperio heftet den Prozess an `com.aperio.app`, also an dieselbe Id wie der Toast. Das gruppiert nur das Fenster in der Taskleiste mit der Verknüpfung; über den Absender eines Toasts entscheidet es nicht. Entwicklungs-Builds heften nichts an.
 
 **Portabel zuerst** (Entscheidung Toni): Aperio legt die Verknüpfung **nie von selbst** an. Drei Wege führen hinein, alle drei nur unter Windows:
 
@@ -3140,7 +3139,7 @@ Gemessen am 2026-10-31 mit Toni auf Windows 11 Insider 26220 (NVDA):
 - Wird eingerichtet, während er wartet, entfällt er. „Nicht jetzt“ schließt ihn. Während das Einrichten läuft, tun Escape und „Nicht jetzt“ nichts; Erfolg schließt ihn, ein Fehler lässt ihn mit der Meldung offen.
 - Ersatz für die verlorene Erinnerung selbst gibt es in der App **nicht**.
 
-**Code**: `src-tauri/src/notification_shortcut.rs` (Zustände, Befehle `notification_shortcut_*`, Reparatur beim Start, Regeln des Hinweises in `HintGate`), `src-tauri/src/notification_shortcut/win.rs` (die `.lnk` lesen und schreiben über `IShellLinkW`, `IPersistFile` und `IPropertyStore`), `src-tauri/src/platform.rs` (Prozess-Id, Löschen von `Aperio.Calendar`, die Regel für Entwicklungs-Builds `toasts_use_powershell_id`). Oberfläche: `NotificationShortcutSection.tsx`, `NotificationShortcutHintChecker.tsx`, `NotificationShortcutHintDialog.tsx`, `FirstLaunchWizardDialog.tsx`.
+**Code**: `src-tauri/src/notification_shortcut.rs` (Zustände, Befehle `notification_shortcut_*`, Reparatur beim Start, Regeln des Hinweises in `HintGate`), `src-tauri/src/notification_shortcut/win.rs` (die `.lnk` lesen und schreiben über `IShellLinkW`, `IPersistFile` und `IPropertyStore`), `src-tauri/src/platform.rs` (Prozess-Id, die Regel für Entwicklungs-Builds `toasts_use_powershell_id`). Oberfläche: `NotificationShortcutSection.tsx`, `NotificationShortcutHintChecker.tsx`, `NotificationShortcutHintDialog.tsx`, `FirstLaunchWizardDialog.tsx`.
 
 **Handy**: Dort entscheidet die Berechtigung des Betriebssystems. `Einstellungen → Allgemein → Benachrichtigungstöne` zeigt, ob sie erteilt ist (erlaubt; noch nicht erlaubt; nicht erlaubt, nur die Systemeinstellungen können es erlauben; nicht prüfbar), mit „Benachrichtigungen erlauben“ (fragt das Betriebssystem; ein Ja plant die Erinnerungen sofort ein) oder sonst „Systemeinstellungen öffnen“. Neu gelesen, wenn der Bildschirm sichtbar wird und wenn die App in den Vordergrund zurückkehrt (`mobile/src/state/notificationPermission.ts`).
 
@@ -3246,7 +3245,7 @@ Da keiner der Adapter (Kalender, Aufgaben, Kontakte) Sound-Konfigurationen in se
 
 #### Speicher-Modell (einheitlich)
 
-Alle Override-Ebenen außer der Erinnerungs-Ebene liegen einheitlich in `user_prefs` unter dem Prefix `sound.` (steht in der Sync-Whitelist, Abschnitt 19.2.1). Das funktioniert identisch für **lokale und externe** Kalender/Items und überlebt einen Cache-Refresh. Die Erinnerungs-Ebene steckt im jeweiligen `Reminder`-Objekt. Die cal-core-Felder `Event.sound`/`Task.sound` und die Traits `Reminderable`/`Container` bleiben für lokale Adapter und Vorwärtskompatibilität erhalten, sind aber **nicht** die Auflösungsquelle.
+Alle Override-Ebenen außer der Erinnerungs-Ebene liegen einheitlich in `user_prefs` unter dem Prefix `sound.` (steht in der Sync-Whitelist, Abschnitt 19.2.1). Das funktioniert identisch für **lokale und externe** Kalender/Items und überlebt einen Cache-Refresh. Die Erinnerungs-Ebene steckt im jeweiligen `Reminder`-Objekt. Die cal-core-Felder `Event.sound`/`Task.sound` bleiben für lokale Adapter und Vorwärtskompatibilität erhalten, sind aber **nicht** die Auflösungsquelle. (Die Traits `Reminderable`/`Container`, die sie einst lasen, rief niemand; die Aufräumrunde 2026-12 hat sie entfernt.)
 
 #### Vererbungslogik
 
@@ -4029,7 +4028,6 @@ Jedes Gerät hat eine eindeutige `device_id` (UUID, beim ersten Start generiert)
 | `shortcut.cleared` | Tastaturkürzel bewusst ohne Ersatz entfernt |
 | `settings.updated` | App-Einstellungen geändert (nur synchronisierbare Einstellungen, siehe 19.2.1) |
 | `credential.set` | Account-Zugangsdaten gesetzt/geändert — **nur bei aktivem E2E** (§19.7); trägt das Secret und existiert daher ausschließlich im verschlüsselten Log |
-| `credential.cleared` | Ein Zugangsdaten-Slot eines Accounts entfernt (gleiche E2E-Kopplung wie `credential.set`) |
 
 #### 19.2.0 Termingruppen: warum die ganze Mitgliedschaft reist
 
@@ -4103,12 +4101,14 @@ Nicht alle Einstellungen sind geräteübergreifend sinnvoll. Sie werden in drei 
 | Systemintegration (.ics, webcal://) | ❌ Lokal | ❌ Nein |
 | Startmenü-Eintrag für Benachrichtigungen (Windows, §17.5) – eine Datei je Rechner und Windows-Benutzer, keine Einstellung | ❌ Lokal | ❌ Nein |
 | Geräte-ID | ❌ Lokal | ❌ Nein |
+| Darstellung Hell / Dunkel / System – bewusst je Gerät (`aperio.ui.themeMode` in `localStorage` bzw. AsyncStorage) | ❌ Lokal | ❌ Nein |
 | Adapter-Zugangsdaten (Sync-, Daten-, Videokonferenz-Adapter) | Lokal (Keychain); **bei aktivem E2E** zusätzlich Ende-zu-Ende-verschlüsselt synchronisiert (§19.7) | ❌ Fest an E2E gekoppelt |
 | **Konfigurierbar durch Nutzer** | | |
 | Sync-Adapter-Auswahl (welcher Adapter aktiv) | Standard: ✅ Sync | ✅ Ja |
 | Tastaturkürzel-Belegung | Standard: ✅ Sync (via `shortcut.*`-Ereignisse) | ✅ Ja |
-| Dark Mode / Farbschema | Standard: ✅ Sync | ✅ Ja |
 | Snooze-Optionen | Standard: ✅ Sync | ✅ Ja |
+
+Bevorzugte Ansicht und Snooze-Optionen gibt es als Einstellung noch nicht. Ihre Schlüssel (`view.preferred`, `snooze.options`) kommen erst in die Whitelist (`crates/sync-engine/src/whitelist.rs`), wenn es die Einstellung gibt. Die Darstellung Hell / Dunkel / System gibt es, sie bleibt aber bewusst auf dem Gerät (ein helles Büro und ein OLED-Laptop wollen Verschiedenes), also kommt `appearance.*` nicht in die Whitelist. Die Aufräumrunde 2026-12 hat die vorab eingetragenen Schlüssel entfernt.
 
 Konfigurierbare Einstellungen können unter `Einstellungen → Synchronisation → Einstellungen synchronisieren` individuell ein- oder ausgeschaltet werden. Das ermöglicht z.B. unterschiedliche Spracheinstellungen pro Gerät bei sonst vollständiger Synchronisation.
 
@@ -4249,7 +4249,7 @@ Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlü
 
 > **Hinweis:** Bei aktivierter E2E-Verschlüsselung ist eine Schlüsselwiederherstellung ohne das Passwort nicht möglich. Ein Hinweis darauf wird bei der Einrichtung prominent angezeigt.
 
-**Account-Zugangsdaten (nur bei E2E).** Adapter-Zugangsdaten (CalDAV-/WebDAV-Passwörter, OAuth-Refresh-Tokens, API-Tokens) liegen normalerweise ausschließlich lokal im OS-Keyring (§6.6). **Ist E2E aktiv, werden sie zusätzlich Ende-zu-Ende-verschlüsselt synchronisiert** — als `credential.set` / `credential.cleared`-Ereignisse im (dann verschlüsselten) Event-Log und im `credentials`-Block des (verschlüsselten) Snapshots —, damit Accounts auf allen Geräten ohne erneute Eingabe funktionieren. Die Kopplung ist **fest**: kein E2E → kein Credential-Sync; bei E2E-aus bleiben Zugangsdaten strikt lokal.
+**Account-Zugangsdaten (nur bei E2E).** Adapter-Zugangsdaten (CalDAV-/WebDAV-Passwörter, OAuth-Refresh-Tokens, API-Tokens) liegen normalerweise ausschließlich lokal im OS-Keyring (§6.6). **Ist E2E aktiv, werden sie zusätzlich Ende-zu-Ende-verschlüsselt synchronisiert** — als `credential.set`-Ereignisse im (dann verschlüsselten) Event-Log und im `credentials`-Block des (verschlüsselten) Snapshots —, damit Accounts auf allen Geräten ohne erneute Eingabe funktionieren. (Ein Gegenstück `credential.cleared` für einen einzeln entfernten Slot war vorgesehen, wurde aber nie gesendet; die Aufräumrunde 2026-12 hat es entfernt.) Die Kopplung ist **fest**: kein E2E → kein Credential-Sync; bei E2E-aus bleiben Zugangsdaten strikt lokal.
 
 - **Single Chokepoint:** Genau eine Stelle (`credential_sync.rs`) verwandelt ein Secret in ein Ereignis, doppelt gegated (E2E muss an sein **und** der Slot muss syncbar sein).
 - **Syncbare Slots:** nur `password`, `refresh_token`, `api_token`. Kurzlebige Access-Tokens (pro Gerät aus dem Refresh-Token neu ableitbar) und der E2E-Schlüssel selbst werden **nie** synchronisiert — sowohl beim Senden als auch beim Anwenden per Allowlist erzwungen.
@@ -5782,7 +5782,7 @@ Registry und Startmenü berührt Aperio nur benutzerspezifisch, ohne Admin-Recht
 
 - **Startmenü-Eintrag** für Benachrichtigungen unter Windows (§17.5): eine Datei `Aperio.lnk`, kein Registry-Eintrag, nur auf Anfrage angelegt. Beim Start richtet Aperio einen vorhandenen eigenen Eintrag auf sich selbst, legt aber keinen an. Vor dem Löschen des Ordners entfernt man ihn unter `Einstellungen → Allgemein → Windows-Benachrichtigungen`.
 - **Autostart** (§17.4): unter Windows ein Wert `Aperio` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, solange der Schalter an ist. Gibt es `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` (unter Windows 10 und 11 üblich), schreibt das Einschalten dort zusätzlich einen Binärwert `Aperio`; das Ausschalten löscht nur den Run-Wert, der Binärwert bleibt (`auto-launch` über `tauri-plugin-autostart`).
-- **Alter Schlüssel:** Beim Start löscht Aperio `HKCU\Software\Classes\AppUserModelId\Aperio.Calendar`, den Versionen bis 2026-10 geschrieben haben (§14.3). Neu geschrieben wird er nicht.
+- **Alter Schlüssel:** Versionen bis 2026-10 schrieben `HKCU\Software\Classes\AppUserModelId\Aperio.Calendar`, Versionen von 2026-10 bis 2026-12 löschten ihn beim Start (§14.3). Wer nach einer Version bis 2026-10 keine Version von 2026-10 bis 2026-12 mehr gestartet hat, löscht ihn von Hand.
 - Die übrigen Systemintegrations-Einträge (§17.1, §17.2) kommen erst mit ihnen dazu, auf Wunsch des Nutzers.
 
 Außerhalb des Ordners liegen außerdem das WebView-Profil und die Zugangsdaten im Schlüsselbund des Betriebssystems.

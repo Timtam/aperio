@@ -34,6 +34,7 @@
 
 use std::time::Duration;
 
+use quick_xml::escape::partial_escape;
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::reader::Reader;
 use reqwest::header::{HeaderValue, CONTENT_TYPE};
@@ -268,21 +269,8 @@ fn build_request_xml(email: &str) -> String {
             "</Request>",
             "</Autodiscover>"
         ),
-        email = escape_xml_text(email)
+        email = partial_escape(email)
     )
-}
-
-fn escape_xml_text(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 fn email_domain(email: &str) -> Option<&str> {

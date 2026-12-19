@@ -1601,10 +1601,7 @@ fn whole_lines_of(file: &LogFile) -> Vec<EventEnvelope> {
 
 /// Whether `envelope` changes an account's secret.
 fn is_credential(envelope: &EventEnvelope) -> bool {
-    matches!(
-        envelope.event,
-        sync_core::SyncEvent::CredentialSet(_) | sync_core::SyncEvent::CredentialCleared(_)
-    )
+    matches!(envelope.event, sync_core::SyncEvent::CredentialSet(_))
 }
 
 /// The envelopes of `files`; one that does not parse is left out.
@@ -3808,26 +3805,6 @@ mod tests {
         let (_tmp, db) = fresh_db();
         let at: DateTime<Utc> = "2026-10-19T07:58:29Z".parse().unwrap();
         let (svc, secrets, _pending) = an_own_credential_line(&db, at, older_password(), "newer");
-
-        svc.catch_up(&FakeAdapter::new()).await.unwrap();
-
-        assert_eq!(
-            secrets.retrieve("acc-1", SecretSlot::Password).unwrap(),
-            "newer"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_catch_up_with_e2e_off_clears_no_secret_of_its_own() {
-        // Review round 12 of #130: the same for a cleared secret.
-        use sync_engine::{SecretSlot, SecretStore};
-        let (_tmp, db) = fresh_db();
-        let at: DateTime<Utc> = "2026-10-19T07:58:29Z".parse().unwrap();
-        let cleared = sync_core::SyncEvent::CredentialCleared(sync_core::CredentialSlotPayload {
-            account_id: "acc-1".into(),
-            slot: "password".into(),
-        });
-        let (svc, secrets, _pending) = an_own_credential_line(&db, at, cleared, "newer");
 
         svc.catch_up(&FakeAdapter::new()).await.unwrap();
 

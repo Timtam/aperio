@@ -42,7 +42,7 @@ use cal_core::{Contact, ContactList, ContactPhoto, NewContact};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::api::ApiState;
+use crate::api::{urlencoding, ApiState};
 use crate::error::{GraphError, GraphResult};
 
 /// Sentinel id of the synthetic read-only "Suggested People" list
@@ -957,19 +957,6 @@ fn address_to_json(addr: &cal_core::ContactAddress) -> serde_json::Value {
 /// are doubled (`O'Brien` → `O''Brien`).
 fn odata_escape(s: &str) -> String {
     s.replace('\'', "''")
-}
-
-fn urlencoding(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
 }
 
 // ── JSON wire shapes ───────────────────────────────────────────────────
