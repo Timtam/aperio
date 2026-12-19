@@ -50,6 +50,9 @@ hex = "0.4"
 # The manager's bundled-dir walk + missing-manifest paths are
 # exercised via temp directories.
 tempfile = "3"
+# The host says in its log when a plugin's error names another kind than
+# its status; the ffi tests read that log.
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

@@ -15,7 +15,8 @@
 //! boilerplate so the plugin author writes a single closure
 //! that takes `&str` and returns `Result<T, String>` — the
 //! error half flows back through `OpenInstanceResult.error` as
-//! a UTF-8 detail the host renders verbatim.
+//! the `detail` of an error object (plugin ABI 6), which the host
+//! renders verbatim.
 
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
@@ -40,8 +41,8 @@ use crate::panic_guard::catching_panics_into;
 /// `instance` with `status = PLUGIN_OK`.
 ///
 /// On error: returns a NULL handle with the matching
-/// `PLUGIN_ERR_*` status and a UTF-8 error message in `error`
-/// (host frees + surfaces).
+/// `PLUGIN_ERR_*` status and an error object in `error`, the
+/// message its `detail` (host frees + surfaces).
 ///
 /// # Safety
 ///

@@ -40,6 +40,7 @@
 use std::os::raw::c_int;
 
 use cal_core::{ErrorClass, WriteError};
+use serde::Deserialize;
 use tracing::warn;
 
 /// Status codes returned in the `status` field of
@@ -117,36 +118,56 @@ pub const fn class_of(status: c_int) -> Option<ErrorClass> {
     })
 }
 
-/// The error object a failed call's payload holds, if it holds one: a
-/// payload that is not one is `None`. Where its class and the call's status
-/// disagree, the class wins, and the host says so in its log.
-pub fn error_object(status: c_int, payload: &[u8]) -> Option<WriteError> {
-    let err: WriteError = serde_json::from_slice(payload).ok()?;
-    if status_of(err.class) != status {
+/// What a failed call's payload says, as its parts: the kind its error
+/// object names, if this host knows that kind, and the object's text. An
+/// object of a kind this host does not know (a later revision's) still
+/// gives its text, and the call's status then names the kind. A payload
+/// that holds no object, from a plugin that sent bare text, gives no kind
+/// and its bytes as the text. Says nothing in the log: an account that
+/// fails to open reads its error here too, under a status of its own.
+pub fn failure_parts(payload: &[u8]) -> (Option<ErrorClass>, String) {
+    let object = match serde_json::from_slice::<serde_json::Value>(payload) {
+        Ok(serde_json::Value::Object(object)) if object.contains_key("class") => object,
+        _ => return (None, String::from_utf8_lossy(payload).into_owned()),
+    };
+    let class = object
+        .get("class")
+        .and_then(|class| ErrorClass::deserialize(class).ok());
+    let detail = object
+        .get("detail")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    (class, detail)
+}
+
+/// A failed call's payload as [`failure_parts`] reads it, under the call's
+/// status. Where the kind the object names and the status disagree, the
+/// kind wins, and the host says so in its log.
+pub fn read_failure(status: c_int, payload: &[u8]) -> (Option<ErrorClass>, String) {
+    let (class, detail) = failure_parts(payload);
+    if let Some(class) = class.filter(|class| status_of(*class) != status) {
         warn!(
             status,
-            class = err.class.code(),
+            class = class.code(),
             "a plugin's error names another kind than its status; the kind it names wins"
         );
     }
-    Some(err)
+    (class, detail)
 }
 
-/// The error a failed call answered with: its error object
-/// ([`error_object`]), or, from a plugin that sent none, its payload as the
-/// text of an error of the kind its status names. A status this host does
-/// not know is an internal error that names it.
+/// The error a failed call answered with ([`read_failure`]): the kind its
+/// error object names, else the kind its status names, with its text. A
+/// status this host does not know is an internal error that names it.
 pub fn decode_error(status: c_int, payload: &[u8]) -> WriteError {
-    error_object(status, payload).unwrap_or_else(|| {
-        let text = String::from_utf8_lossy(payload).into_owned();
-        match class_of(status) {
-            Some(class) => WriteError::new(class, text),
-            None => WriteError::new(
-                ErrorClass::Internal,
-                format!("plugin status {status}: {text}"),
-            ),
-        }
-    })
+    let (class, detail) = read_failure(status, payload);
+    match class.or(class_of(status)) {
+        Some(class) => WriteError::new(class, detail),
+        None => WriteError::new(
+            ErrorClass::Internal,
+            format!("plugin status {status}: {detail}"),
+        ),
+    }
 }
 
 /// Plugin-owned byte buffer crossing the FFI boundary.
@@ -228,8 +249,9 @@ impl PluginBytes {
 /// `status` is one of the `PLUGIN_CALL_*` constants. On
 /// [`PLUGIN_CALL_OK`] the payload is the JSON-encoded response
 /// (an empty buffer for `()` returns). On any non-zero status the
-/// payload is a UTF-8 error message; the shim wrappers wrap it
-/// into the matching variant of the host-side error type.
+/// payload is one JSON error object, `{"class": …, "detail": …}`
+/// (plugin ABI 6, [`decode_error`]); the shim wrappers turn it into
+/// the matching variant of the host-side error type.
 #[repr(C)]
 #[derive(Debug)]
 pub struct PluginCallResult {
@@ -332,9 +354,14 @@ mod tests {
                 let err = WriteError::new(class, detail);
                 let wire = serde_json::to_vec(&err).unwrap();
                 assert_eq!(decode_error(status_of(class), &wire), err);
-                assert_eq!(error_object(status_of(class), &wire), Some(err));
+                assert_eq!(failure_parts(&wire), (Some(class), detail.to_string()));
             }
         }
+        let spaced = b" \n{\"class\":\"not_found\",\"detail\":\"gone\"} ";
+        assert_eq!(
+            decode_error(PLUGIN_CALL_ERR_NOT_FOUND, spaced),
+            WriteError::new(ErrorClass::NotFound, "gone")
+        );
     }
 
     /// Where the status and the object disagree, the object's kind wins.
@@ -345,6 +372,38 @@ mod tests {
             decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
             WriteError::new(ErrorClass::Forbidden, "provider-busy: rate-limit")
         );
+        assert_eq!(
+            decode_error(42, wire),
+            WriteError::new(ErrorClass::Forbidden, "provider-busy: rate-limit")
+        );
+    }
+
+    /// An object of a kind this host does not know, a later revision's,
+    /// still gives its text, under the kind its status names; one whose text
+    /// is no string, the kind alone.
+    #[test]
+    fn an_unknown_kind_keeps_its_text_under_the_status() {
+        let wire = br#"{"class":"unreached","detail":"queued"}"#;
+        assert_eq!(
+            decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
+            WriteError::new(ErrorClass::Internal, "queued")
+        );
+        assert_eq!(failure_parts(wire), (None, "queued".to_string()));
+        assert_eq!(
+            decode_error(42, wire),
+            WriteError::new(ErrorClass::Internal, "plugin status 42: queued")
+        );
+        for wire in [
+            r#"{"class":"auth","detail":null}"#,
+            r#"{"class":"auth","detail":5}"#,
+            r#"{"class":"auth"}"#,
+        ] {
+            assert_eq!(
+                decode_error(PLUGIN_CALL_ERR_INTERNAL, wire.as_bytes()),
+                WriteError::new(ErrorClass::Auth, ""),
+                "{wire}"
+            );
+        }
     }
 
     /// A plugin that sends no error object is still read: its payload is the
@@ -366,7 +425,8 @@ mod tests {
         for body in [
             r#"{"error":"invalid_grant"}"#,
             r#"{"detail":"no kind"}"#,
-            r#"{"class":"busy","detail":"an unknown kind"}"#,
+            r#"["auth","an array"]"#,
+            r#""auth""#,
             "",
         ] {
             assert_eq!(
@@ -374,12 +434,62 @@ mod tests {
                 WriteError::new(ErrorClass::Auth, body),
                 "{body}"
             );
-            assert_eq!(error_object(PLUGIN_CALL_ERR_AUTH, body.as_bytes()), None);
+            assert_eq!(failure_parts(body.as_bytes()), (None, body.to_string()));
         }
         assert_eq!(
             decode_error(PLUGIN_CALL_ERR_NETWORK, &[0xff, b'x']),
             WriteError::new(ErrorClass::Network, "\u{fffd}x")
         );
+    }
+
+    /// Everything `run` logged, as text.
+    fn logged(run: impl FnOnce()) -> String {
+        use std::io::Write;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Default)]
+        struct Sink(Arc<Mutex<Vec<u8>>>);
+        impl Write for Sink {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let sink = Sink::default();
+        let writer = sink.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, run);
+        let bytes = sink.0.lock().unwrap().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    /// A kind that disagrees with its status is said in the log, once; a
+    /// kind that agrees, bare text, an unknown kind and an account's open
+    /// error are not.
+    #[test]
+    fn a_kind_against_its_status_is_logged_and_nothing_else() {
+        let forbidden = br#"{"class":"forbidden","detail":"x"}"#;
+        let log = logged(|| {
+            decode_error(PLUGIN_CALL_ERR_INTERNAL, forbidden);
+        });
+        assert_eq!(log.matches("names another kind").count(), 1, "{log}");
+        assert!(log.contains("status=10"), "{log}");
+        assert!(log.contains("class=\"forbidden\""), "{log}");
+        let quiet = logged(|| {
+            decode_error(PLUGIN_CALL_ERR_FORBIDDEN, forbidden);
+            decode_error(PLUGIN_CALL_ERR_INTERNAL, b"bare text");
+            decode_error(PLUGIN_CALL_ERR_INTERNAL, br#"{"class":"unreached"}"#);
+            failure_parts(forbidden);
+        });
+        assert_eq!(quiet, "");
     }
 
     #[test]

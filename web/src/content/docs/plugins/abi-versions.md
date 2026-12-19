@@ -19,8 +19,9 @@ update Aperio instead of shown an ABI error.
 ## v5 → v6
 
 A failure is one JSON object instead of bare text. No slot moved; what changed
-is the payload a failed call answers with, and the `error` of a failed
-`open_instance`:
+is the payload a failed call answers with, the `error` of a failed
+`open_instance`, and the `read_error` of `move_event`'s answer, which was a
+`code: text` string:
 
 ```json
 { "class": "not_found", "detail": "event e-1 is gone" }
@@ -37,16 +38,18 @@ So:
    already the object. If you build an error response yourself,
    `plugin_sdk::error_response(status, text)` still works and writes the
    object of the kind the status names; `plugin_sdk::write_error_response`
-   takes the object itself. An `interactive_auth` handler now returns
+   takes the object itself; a status no class has becomes `internal`, its
+   number kept in the text. An `interactive_auth` handler now returns
    `Result<Vec<u8>, plugin_sdk::AuthFailure>`: a text converts into a refused
    sign-in, so `?` on your text errors keeps working, and
    `plugin_sdk::auth_error` names a phase's failure.
 3. In C, write the object where you wrote the message, and send the status of
-   the class you name.
+   the class you name. A `move_event` whose read back failed sends that
+   failure's object as `read_error`.
 
-A host reading a 5 would take its bare text for the message of whatever kind
-its status names, and a 5 reading a 6 would show users JSON, so 5 no longer
-loads.
+A host would still read a 5's failures, as the text of the kind its status
+names. Its `read_error` string, though, would fail the whole answer of a move
+that landed, so 5 no longer loads.
 
 ## v4 → v5
 

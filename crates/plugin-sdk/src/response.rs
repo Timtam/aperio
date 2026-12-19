@@ -95,10 +95,18 @@ pub fn write_error_response(err: &WriteError) -> PluginCallResult {
 
 /// Error response with the given status + UTF-8 message: an error object
 /// of the kind the status names, the message its text. A status no kind
-/// has is an internal error.
+/// has, a success among them, is an internal error whose text names it,
+/// as a host reads such a status from a plugin that sends no object
+/// (`plugin_core::ffi::decode_error`).
 pub fn error_response(status: c_int, msg: &str) -> PluginCallResult {
-    let class = plugin_core::ffi::class_of(status).unwrap_or(ErrorClass::Internal);
-    write_error_response(&WriteError::new(class, msg))
+    let err = match plugin_core::ffi::class_of(status) {
+        Some(class) => WriteError::new(class, msg),
+        None => WriteError::new(
+            ErrorClass::Internal,
+            format!("plugin status {status}: {msg}"),
+        ),
+    };
+    write_error_response(&err)
 }
 
 /// An error object as the bytes that cross. Two strings cannot fail to
@@ -143,24 +151,52 @@ mod tests {
     }
 
     /// Every status crosses as the object of its kind, under its own
-    /// status; a status no kind has as an internal error.
+    /// status; a status no kind has, a success among them, as an internal
+    /// error that names it.
     #[test]
     fn every_status_crosses_as_the_object_of_its_kind() {
-        for status in 1..=10 {
+        let kinds = [
+            "unsupported",
+            "invalid_input",
+            "auth",
+            "network",
+            "not_found",
+            "protocol",
+            "io",
+            "conflict",
+            "forbidden",
+            "internal",
+        ];
+        for (status, kind) in (1..=10).zip(kinds) {
             let r = error_response(status, "x");
             assert_eq!(r.status, status);
-            let read = plugin_core::ffi::decode_error(r.status, unsafe { r.payload.as_slice() });
-            assert_eq!(read.class, plugin_core::ffi::class_of(status).unwrap());
-            assert_eq!(read.detail, "x");
+            let slice = unsafe { r.payload.as_slice() };
+            let expected = format!(r#"{{"class":"{kind}","detail":"x"}}"#);
+            assert_eq!(slice, expected.as_bytes(), "status {status}");
             let mut payload = r.payload;
             unsafe { payload.free_in_place() };
         }
-        let r = error_response(42, "odd");
-        assert_eq!(r.status, PLUGIN_CALL_ERR_INTERNAL);
-        let slice = unsafe { r.payload.as_slice() };
-        assert_eq!(slice, br#"{"class":"internal","detail":"odd"}"#);
-        let mut payload = r.payload;
-        unsafe { payload.free_in_place() };
+        for (status, expected) in [
+            (
+                42,
+                &br#"{"class":"internal","detail":"plugin status 42: odd"}"#[..],
+            ),
+            (
+                PLUGIN_CALL_OK,
+                br#"{"class":"internal","detail":"plugin status 0: odd"}"#,
+            ),
+        ] {
+            let r = error_response(status, "odd");
+            assert_eq!(r.status, PLUGIN_CALL_ERR_INTERNAL);
+            assert_eq!(unsafe { r.payload.as_slice() }, expected, "status {status}");
+            let read = plugin_core::ffi::decode_error(r.status, unsafe { r.payload.as_slice() });
+            assert_eq!(
+                read,
+                WriteError::new(ErrorClass::Internal, format!("plugin status {status}: odd"))
+            );
+            let mut payload = r.payload;
+            unsafe { payload.free_in_place() };
+        }
     }
 
     /// An empty text is left out of the object.

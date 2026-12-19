@@ -45,8 +45,8 @@ pub const PLUGIN_ERR_INTERNAL: c_int = 3;
 
 /// Return value of [`AperioPlugin::open_instance`]. Either carries a
 /// non-NULL `instance` handle with `status == PLUGIN_OK`, or a
-/// NULL handle with a non-OK status + an optional UTF-8 error
-/// message in `error`.
+/// NULL handle with a non-OK status + an optional error object in
+/// `error` (plugin ABI 6, the shape a failed call answers with).
 ///
 /// The plugin owns the bytes in `error` and the host releases
 /// them via [`PluginBytes::free_in_place`] after extracting the
@@ -61,9 +61,10 @@ pub struct OpenInstanceResult {
     /// `PLUGIN_OK` on success, or one of the `PLUGIN_ERR_*`
     /// codes on failure.
     pub status: c_int,
-    /// Optional plugin-owned UTF-8 error detail. Empty on
-    /// success. Released by the host via `free_in_place` after
-    /// it's been copied out.
+    /// Optional plugin-owned error object, `{"class": …, "detail": …}`,
+    /// whose `detail` the host shows; bare UTF-8 text is still read as
+    /// the detail. Empty on success. Released by the host via
+    /// `free_in_place` after it's been copied out.
     pub error: PluginBytes,
 }
 

@@ -11,7 +11,7 @@
  * ───────────────
  * - This header is versioned by `APERIO_PLUGIN_ABI_VERSION`. Aperio
  *   loads a plugin whose `abi_version` is in the range the host
- *   supports — currently just 5, the low end being the oldest
+ *   supports — currently just 6, the low end being the oldest
  *   revision whose layout matches its own. Anything ABOVE the
  *   host's own is refused, because a host cannot know whether a
  *   revision it has never seen merely added something or changed
@@ -121,9 +121,11 @@ extern "C" {
  *       removed one moved, so v3 and v4 plugins no longer load.
  * - v6: a failed call answers with one JSON error object instead of
  *       bare text (see `PluginCallResult`), and so does the `error`
- *       of a failed `open_instance`. No slot moved, but the payload
- *       of every failure means something else, so v5 plugins no
- *       longer load.
+ *       of a failed `open_instance`. The `read_error` of
+ *       `move_event`'s answer is that object too, where it was a
+ *       `code: text` string. No slot moved, but a v5 plugin's
+ *       `read_error` would fail the answer of a move that landed,
+ *       so v5 plugins no longer load.
  */
 #define APERIO_PLUGIN_ABI_VERSION 6u
 
@@ -236,12 +238,17 @@ typedef struct AperioPluginBytes {
  * "forbidden" (9), "internal" (10). Send the status of the class
  * you name; where the two disagree the host reads the class.
  * `detail` is the text the user may see, UTF-8, and may be left
- * out when empty. Members the host does not know are ignored.
+ * out when empty. Members the host does not know are ignored, and
+ * a class it does not know keeps its `detail` under the kind the
+ * status names.
  *
- * A payload that is not such an object is read as the text of an
- * error of the kind the status names, so a plugin that cannot
- * build one still reports a failure; the user then sees the bare
- * text.
+ * A payload that is not such an object (a JSON object with a
+ * `class` member) is read as the text of an error of the kind the
+ * status names, so a plugin that cannot build one still reports a
+ * failure; the user then sees the bare text.
+ *
+ * One success carries the object too: `move_event`'s answer names
+ * the failure of reading the moved event back as its `read_error`.
  */
 typedef struct PluginCallResult {
     int32_t            status;
@@ -281,7 +288,7 @@ typedef struct OpenInstanceResult {
  */
 typedef struct AperioPlugin {
     /* ABI version emitted by the plugin. The host accepts the range
-       it supports (just 5 today) and refuses anything above
+       it supports (just 6 today) and refuses anything above
        APERIO_PLUGIN_ABI_VERSION. MUST equal the `abi_version` in
        your plugin.json — the host cross-checks the two. */
     uint32_t abi_version;

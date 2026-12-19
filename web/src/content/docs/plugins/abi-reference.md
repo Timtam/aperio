@@ -103,19 +103,26 @@ object (since ABI 6):
   to wait, a save that stands in part) live at its start, as the SDK writes
   them.
 - **Members the host does not know are ignored**, so later revisions can add
-  some without breaking you.
+  some without breaking you. A class the host does not know keeps its
+  `detail`, and the status names the kind.
 
-A payload that is not such an object is still read: as the text of an error of
-the kind its status names, and a status the host does not know as an internal
-error that names it. That keeps a plugin that cannot build JSON in an error
-path working, but the user sees the bare text, so send the object.
+A payload that is not such an object (a JSON object with a `class` member) is
+still read: as the text of an error of the kind its status names, and a status
+the host does not know as an internal error that names it. That keeps a plugin
+that cannot build JSON in an error path working, but the user sees the bare
+text, so send the object.
 
 The `error` of a failed `open_instance` is the same object, its class
 `invalid_input` for `APERIO_PLUGIN_ERR_INVALID_CONFIG` and `internal`
 otherwise; the host shows its `detail`. The named exports
 (`interactive_auth`, `discover`, `probe_host_key`, `import_file`) answer a
-failure the same way. In Rust, `plugin_sdk::write_error_response` writes the
-object, and every helper in the SDK goes through it.
+failure the same way. In Rust the SDK writes the object for you:
+`plugin_sdk::write_error_response` for a call, and the same object in the
+`error` of a failed `open_instance`.
+
+One success carries the object too: when `move_event` moved an event but
+could not read it back at its new place, its answer's `read_error` is the
+object of that read's failure.
 
 ## Memory ownership
 

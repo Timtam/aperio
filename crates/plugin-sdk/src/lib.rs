@@ -94,7 +94,7 @@
 //!   stores and threads back into every vtable method.
 //! - [`open_instance`] — helper that turns a typed open closure
 //!   into the [`plugin_core::OpenInstanceResult`] the C ABI
-//!   expects, including UTF-8 error messages on failure.
+//!   expects, including the error object on failure.
 //! - [`response`] — build [`plugin_core::PluginCallResult`]s
 //!   (ok / error / empty payloads) the host can decode.
 //! - [`error_map`] — translate `cal_core::Error` /

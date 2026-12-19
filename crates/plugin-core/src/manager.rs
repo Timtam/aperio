@@ -1615,23 +1615,18 @@ fn plugin_auth_failure(status: i32, bytes: &[u8]) -> InteractiveAuthError {
 
 /// A failed hook call's status and text, as the hooks have always named
 /// them: the status of the kind its error object names, with its text, or,
-/// from a plugin that sent no object, the status it gave with its payload as
-/// the text (plugin ABI 6, [`crate::ffi::decode_error`]).
+/// where it names no kind this host knows or sent no object, the status it
+/// gave (plugin ABI 6, [`crate::ffi::read_failure`]).
 fn hook_failure(status: c_int, payload: &[u8]) -> (c_int, String) {
-    match crate::ffi::error_object(status, payload) {
-        Some(err) => (crate::ffi::status_of(err.class), err.detail),
-        None => (status, String::from_utf8_lossy(payload).into_owned()),
-    }
+    let (class, detail) = crate::ffi::read_failure(status, payload);
+    (class.map_or(status, crate::ffi::status_of), detail)
 }
 
 /// Why an account did not open, in the plugin's words: the text of its
 /// error object (whose kind its lifecycle status already says), or the bare
 /// text a plugin that sent no object gave.
 fn open_failure_text(payload: &[u8]) -> String {
-    match serde_json::from_slice::<cal_core::WriteError>(payload) {
-        Ok(err) => err.detail,
-        Err(_) => String::from_utf8_lossy(payload).into_owned(),
-    }
+    crate::ffi::failure_parts(payload).1
 }
 
 /// Reasons [`PluginManager::unload_plugin`] can fail.
@@ -2087,10 +2082,29 @@ mod tests {
             (42, r#"{"error":"invalid_grant"}"#.to_string())
         );
         assert_eq!(
+            hook_failure(42, br#"{"class":"network","detail":"no endpoint"}"#),
+            (
+                crate::ffi::PLUGIN_CALL_ERR_NETWORK,
+                "no endpoint".to_string()
+            )
+        );
+        assert_eq!(
+            hook_failure(
+                crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND,
+                br#"{"class":"unreached","detail":"queued"}"#
+            ),
+            (crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND, "queued".to_string())
+        );
+        assert_eq!(
             open_failure_text(br#"{"class":"invalid_input","detail":"bad config"}"#),
             "bad config"
         );
+        assert_eq!(
+            open_failure_text(br#"{"class":"unreached","detail":"bad config"}"#),
+            "bad config"
+        );
         assert_eq!(open_failure_text(b"bad config"), "bad config");
+        assert_eq!(open_failure_text(br#"["bad config"]"#), r#"["bad config"]"#);
     }
 
     /// A busy token endpoint's failure reaches the shells with its token

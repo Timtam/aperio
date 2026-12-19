@@ -638,18 +638,23 @@ mod tests {
                 detail: plugin_sdk::cal_core::BusyDetail::TooManyRequests,
                 retry_after,
             };
-            assert_eq!(
-                super::auth_failure("Microsoft Graph exchange", busy).message(),
-                said
+            let err = super::auth_failure("Microsoft Graph exchange", busy);
+            assert!(
+                matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
+                "{err:?}"
             );
+            assert_eq!(err.message(), said);
         }
         let other = adapter_microsoft_graph::GraphError::Http {
             status: 400,
             message: "invalid_grant".into(),
         };
-        assert!(super::auth_failure("Microsoft Graph exchange", other)
-            .message()
-            .starts_with("Microsoft Graph exchange: "));
+        let err = super::auth_failure("Microsoft Graph exchange", other);
+        assert!(
+            matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
+            "{err:?}"
+        );
+        assert!(err.message().starts_with("Microsoft Graph exchange: "));
     }
 
     use super::*;

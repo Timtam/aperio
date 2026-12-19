@@ -70,10 +70,12 @@ use crate::error::{PluginError, PluginResult};
 ///   of bare text: the class is what the host reads, and the status names the
 ///   same kind ([`crate::ffi::status_of`]). Members a host does not know are
 ///   ignored, so a later revision can add some without moving this number.
-///   No slot moved, but a host reading a 5 would read its text as the
-///   message of the wrong kind wherever the two disagree, and a 5 reading
-///   a 6's answers would show users JSON, so [`ABI_VERSION_MIN`] rose with
-///   it.
+///   One success changed with it: `move_event`'s `read_error`
+///   (`cal_core::MovedEvent`) is that object too, where it was a
+///   `code: text` string. No slot moved, and a 5's failures still read, as
+///   the text of the kind their status names; but a 5's `read_error`
+///   string would fail the whole answer of a move that landed, so
+///   [`ABI_VERSION_MIN`] rose with it.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them

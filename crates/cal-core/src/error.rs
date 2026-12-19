@@ -65,8 +65,9 @@ impl Error {
     /// The provider turned the request away because it is throttling, and
     /// the request wrote nothing (decision 270). Carried as a refusal, with
     /// the token [`crate::WriteRefusal::ProviderBusy`]: a plugin's error
-    /// crosses to the host as its status and its text only, and `forbidden`
-    /// is the status every surface reads as "never landed". So host code asks
+    /// crosses to the host as its kind and its text only (the error object of
+    /// plugin ABI 6, [`crate::WriteError`]), and `forbidden` is the kind
+    /// every surface reads as "never landed". So host code asks
     /// [`Self::is_provider_busy`] and never matches a variant. Only for a
     /// request that wrote nothing: an adapter wraps the error of a later
     /// request of a save with [`Self::after_landed`] before any refusal
@@ -134,10 +135,11 @@ impl Error {
     /// the read's own error says why, as [`Self::after_landed`] reads it — a
     /// busy read as busy, any other with its code, so a surface says it in
     /// words (review rounds 2 and 3 of #309). `read_error` is
-    /// [`crate::MovedEvent::read_error`].
+    /// [`crate::MovedEvent::read_error`]; its text is taken trimmed, as
+    /// adapters fill it from a provider's raw answer.
     pub fn read_back_failed(read_error: Option<&crate::WriteError>) -> Self {
         let read = match read_error {
-            Some(err) => Self::from(err.clone()),
+            Some(err) => Self::from(crate::WriteError::new(err.class, err.detail.trim())),
             None => Self::Internal("the moved event could not be read back".into()),
         };
         read.after_landed(READ_BACK_STEP)
@@ -553,6 +555,12 @@ mod tests {
         assert_eq!(
             Error::read_back_failed(Some(&os)).message(),
             "partly-saved: read-back forbidden: access-not-granted: calendar"
+        );
+        // A provider's raw answer is taken trimmed.
+        let raw = crate::WriteError::new(crate::ErrorClass::Auth, "\n <html>401</html>\r\n");
+        assert_eq!(
+            Error::read_back_failed(Some(&raw)).message(),
+            "partly-saved: read-back auth: <html>401</html>"
         );
         // A storage failure is an internal one; no error at all says so.
         let io = crate::WriteError::new(crate::ErrorClass::Io, "disk full");

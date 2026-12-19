@@ -728,7 +728,7 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   `ffi_update_task` der fünf Aufgaben-Plugins: CalDAV, EWS, Google, Todoist,
   Vikunja). Ohne neue Argumentform oder eigenen Eintrag in der
   Vtable käme die vorige Zeile dort nie an; dazu gehört die Frage nach der
-  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 5).
+  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 6).
 
 🚩 **Offen:** Ein späterer Durchlauf, nach dem zweiten Abhaken, stand 17 s
 still („error decoding response body“, 09:34:25 UTC). In dieser Zeit schwieg
@@ -1099,7 +1099,7 @@ Vorschläge sind nicht aufgenommen.
       oder den Code in den Text legen, ohne dass die Marke ihren ersten Platz
       verliert. Aus der Planung von PR 7 (2026-10-23).
 - [ ] **Plugins: Abgleich liest „verboten“ als Anmeldung.** Der Abgleich
-      eines Plugins (`plugin-core/src/shim/sync.rs`, `status_to_sync_error`)
+      eines Plugins (`plugin-core/src/shim/sync.rs`, `sync_error`)
       macht aus `FORBIDDEN` einen Anmeldefehler, auch wenn die Meldung eine
       Marke wie `provider-busy:` trägt; Kalender, Aufgaben und Kontakte
       behalten sie. Ebenso kommt „Zugriff nicht erteilt“ eines Plugins als

@@ -381,12 +381,20 @@ mod tests {
                 plugin_sdk::cal_core::WriteRefusal::ProviderBusy
                     .message(&plugin_sdk::cal_core::BusyDetail::TooManyRequests.detail(wait)),
             );
-            assert_eq!(super::auth_failure("Webex OAuth", busy).message(), said);
+            let err = super::auth_failure("Webex OAuth", busy);
+            assert!(
+                matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
+                "{err:?}"
+            );
+            assert_eq!(err.message(), said);
         }
         let other = plugin_sdk::vc_core::VcError::Network("reset".into());
-        assert!(super::auth_failure("Webex OAuth", other)
-            .message()
-            .starts_with("Webex OAuth: "));
+        let err = super::auth_failure("Webex OAuth", other);
+        assert!(
+            matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
+            "{err:?}"
+        );
+        assert!(err.message().starts_with("Webex OAuth: "));
     }
 
     /// The manifest ships beside this crate and is the ONLY thing that tells

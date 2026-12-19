@@ -2,10 +2,10 @@
 //! (`DESIGN-write-operations.md` §9.4.5a, Toni 2026-12-17): "if Google says
 //! it is full and asks for ten minutes, we wait ten minutes".
 //!
-//! Until `WriteError` carries it as a field (plugin ABI 6), the wait travels
-//! in the text every error already crosses the plugin boundary with: one
-//! trailing word `wait=<whole seconds>` behind the detail of
-//! [`crate::WriteRefusal::ProviderBusy`], of
+//! Until the wait is data of its own (stage 2-2c), it travels in the text
+//! an error crosses the plugin boundary with, the `detail` of its error
+//! object (plugin ABI 6): one trailing word `wait=<whole seconds>` behind
+//! the detail of [`crate::WriteRefusal::ProviderBusy`], of
 //! [`crate::WriteRefusal::DeletionsNotKept`] and of
 //! [`crate::WriteLeftover::CreatedMayStand`]. It is left out when the provider
 //! named none, and never written behind

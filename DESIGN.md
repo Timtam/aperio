@@ -4767,8 +4767,10 @@ aufrufen. v6 verschiebt keinen Slot, ändert aber, was ein Fehlschlag
 zurückgibt: statt blanken Texts **ein** JSON-Fehlerobjekt
 (`{"class": "not_found", "detail": "…"}`, `cal_core::WriteError`), auch im
 Fehlerpuffer von `open_instance` (DESIGN-write-operations.md §9.5, Stufe
-2-2b). Ein Host läse den Text eines v5-Plugins als Meldung der Art, die sein
-Status nennt, und ein v5-Plugin zeigte Nutzern JSON, darum hob v6
+2-2b), und ebenso das `read_error` in der Antwort von `move_event`, vorher ein
+Text `code: text`. Die Fehlschläge eines v5-Plugins läse ein Host noch, als
+Text der Art, die ihr Status nennt; sein `read_error` als Text aber ließe die
+ganze Antwort eines Verschiebens scheitern, das gelandet ist. Darum hob v6
 `ABI_VERSION_MIN` mit an.
 
 Bis v4 musste der Host exakt vergleichen, weil er die Länge einer fremden
