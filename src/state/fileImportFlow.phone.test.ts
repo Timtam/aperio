@@ -269,6 +269,25 @@ describe('importRouteId', () => {
       }),
     ).toBe('import-1:2');
   });
+
+  // Review round 10 of #324: a row the day-start review opens gets a route of
+  // its own, as a tapped reminder does, so it never lands in an editor that
+  // is already up.
+  it('gives every tap a token of its own, which the task editor takes as its route', async () => {
+    const { newTapToken, taskEditorRouteId } = (await import(
+      /* @vite-ignore */ ROUTE_ID_MODULE
+    )) as {
+      newTapToken: () => string;
+      taskEditorRouteId: (route: { params: Record<string, unknown> }) => string | undefined;
+    };
+    const first = newTapToken();
+    const second = newTapToken();
+    expect(second).not.toBe(first);
+    expect(taskEditorRouteId({ params: { taskId: 't1', listId: 'l', tapToken: first } })).toBe(
+      first,
+    );
+    expect(taskEditorRouteId({ params: { taskId: 't1', listId: 'l' } })).toBeUndefined();
+  });
 });
 
 describe('importProgress', () => {

@@ -446,6 +446,9 @@ export default function TaskEditorModal({
     const handed = pendingHandedSay.current;
     pendingHandedSay.current = null;
     if (handed != null) {
+      // Said once: a navigation state saved with it and restored on the next
+      // launch must not say it again.
+      navigation.setParams({ say: undefined });
       return sayAfterFocusMoveEverywhere(
         say != null && Platform.OS === 'ios' ? `${handed} ${say}` : handed,
       );
@@ -456,7 +459,7 @@ export default function TaskEditorModal({
     // route's task: turning into the edit of a task it created must not pull
     // focus away from what the editor says about it.
     if (taskIdParam == null) titleRef.current?.focus();
-  }, [loading, taskIdParam]);
+  }, [loading, taskIdParam, navigation]);
 
   // Make sure the selected list's sections are loaded so the section picker can
   // offer them (lazy + sticky in the store).

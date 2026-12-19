@@ -51,6 +51,8 @@ const h = vi.hoisted(() => {
     plan: null as null | Record<string, unknown>,
     // The day markers written, in order.
     fired: [] as string[],
+    // The day each marker was written with.
+    firedOn: {} as Record<string, string>,
     // The task as the host saves it: the copy sent, unless a test says.
     saveAs: null as null | ((task: Row) => Row),
     // Reads of a list's tasks held until the test lets them go.
@@ -133,7 +135,10 @@ vi.mock('../hooks/useCurrentDayKey', () => ({
   readFiredDayKey: () => null,
   shouldFireToday: (_trigger: unknown, fired: string | null, today: string) => fired !== today,
   useCurrentDayKey: () => h.hookDay,
-  writeFiredDayKey: (key: string) => h.fired.push(key),
+  writeFiredDayKey: (key: string, day: string) => {
+    h.fired.push(key);
+    h.firedOn[key] = day;
+  },
 }));
 vi.mock('../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({
@@ -168,6 +173,7 @@ afterEach(() => {
   h.local = false;
   h.plan = null;
   h.fired.length = 0;
+  h.firedOn = {};
   h.saveAs = null;
   h.holdReads = false;
   h.releases.length = 0;
@@ -399,6 +405,8 @@ describe('the silent deadline pin', () => {
     ]);
     // Its plans too: the pin's targets, the review, and what an undo leaves.
     expect(h.days).toEqual(['targets 2026-10-18', 'plan 2026-10-18', 'targets 2026-10-18']);
+    // And its markers: the next day's pass follows once it is due.
+    expect(h.firedOn).toEqual({ deadlinePin: '2026-10-18', dayStartReview: '2026-10-18' });
   });
 
   it("waits for the app's day where it lags the clock", async () => {
@@ -414,6 +422,7 @@ describe('the silent deadline pin', () => {
     expect(ids()).toEqual(['t1']);
     expect(h.sent[0].scheduled_date).toBe('2026-10-19');
     expect(h.days[0]).toBe('targets 2026-10-19');
+    expect(h.firedOn.deadlinePin).toBe('2026-10-19');
   });
 
   it('plans from a pinned task under the id its write came back with', async () => {

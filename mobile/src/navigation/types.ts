@@ -49,11 +49,15 @@ export type RootStackParamList = {
   TaskEditor: {
     taskId: string | null;
     listId: string;
-    // Set when a tapped reminder opened the editor: a route of its own, so the
-    // tap never lands in an editor that is already up (`taskEditorRouteId`).
+    // Set when a tapped reminder or a row of the day-start review opened the
+    // editor: a route of its own, so the tap never lands in an editor that is
+    // already up (`taskEditorRouteId`).
     tapToken?: string;
     // A sentence to say once the title has the focus: the morning pass's,
     // which the day-start review closed for this editor before saying it.
+    // Cleared once said, so a navigation state restored later never says it
+    // again. Only on a route of its own (`tapToken`): a reused editor would
+    // never read it.
     say?: string;
     parentId?: string | null;
     initialTitle?: string;

@@ -37,6 +37,7 @@ import type { Task } from '@aperio/shared';
 import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
 import { FOCUS_SAY_DELAY_MS, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { newTapToken } from '../navigation/importRouteId';
 import { navigateNested } from '../navigation/navigationRef';
 import { refreshRemindersSoon } from '../reminders/scheduler';
 import { snoozeDayStartReview } from '../state/dayStartSnooze';
@@ -281,12 +282,15 @@ export default function DayStartReviewModal({
   const openTaskEditor = useCallback(
     (task: Task) => {
       // The pass's sentence, where the opening has not said it: the editor
-      // says it once its title has the focus.
+      // says it once its title has the focus. A route of its own, as for a
+      // tapped reminder: an editor already up in the Tasks tab would be
+      // reused, its unsaved edits replaced and the sentence never read.
       const opening = leadOnClose();
       onClose();
       navigateNested('TasksTab', 'TaskEditor', {
         taskId: task.id,
         listId: task.list_id,
+        tapToken: newTapToken(),
         ...(opening != null ? { say: opening } : {}),
       });
     },
