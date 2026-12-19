@@ -250,6 +250,38 @@ export function filterDeadlinePinTargets(
   );
 }
 
+/** One day, however an empty one is spelled (`null`, absent, `''`). */
+export function sameTaskDay(a: string | null | undefined, b: string | null | undefined): boolean {
+  return (a || null) === (b || null);
+}
+
+/**
+ * Whether a task still stands as a silent day-start batch (the carry-over,
+ * the deadline pin) planned it: the same day, deadline and status. The batch
+ * writes one task after the other, so a write can go out long after the plan;
+ * a day the user set, a task completed or a deadline moved meanwhile is the
+ * user's, and the batch leaves that task alone. Desktop and phone ask this
+ * before each write.
+ */
+export function standsAsPlanned(now: Task, planned: Task): boolean {
+  return (
+    sameTaskDay(now.scheduled_date, planned.scheduled_date) &&
+    sameTaskDay(now.deadline_date, planned.deadline_date) &&
+    now.status === planned.status
+  );
+}
+
+/**
+ * What a silent carry-over announces: how many of its slipped rows (`roots`)
+ * it wrote — what each brought along is not counted, and a row it left alone
+ * was not carried. Where it left every row alone but wrote what one brought
+ * along, those tasks are what moved, and they are counted.
+ */
+export function carriedCount(roots: readonly Task[], written: readonly Task[]): number {
+  const rootsWritten = roots.filter((root) => written.includes(root)).length;
+  return rootsWritten > 0 ? rootsWritten : written.length;
+}
+
 // ── Day-start TASK REMINDERS ────────────────────────────────────────────────
 // Three reminders surfaced at the day-start trigger (alongside carry-over /
 // deadline-pin), each gated by its own Settings toggle. Same structural rules as

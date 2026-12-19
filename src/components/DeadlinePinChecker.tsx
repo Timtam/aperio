@@ -41,28 +41,32 @@ import { silentBatchReads, writeSilentBatch, type SilentBatchReads } from './sil
  * via `taskTimeOnDay`'s deadline-side path.
  *
  * Ordering vs. DayStartReviewChecker: both fire in the same pass, and
- * neither waits for the other. The day-start plan leaves every task the
- * pin owns to the pin (`cal_core::day_start::plan`): no silent carry-over
- * writes it and no review row asks about it, as on the phone, which pins
- * before it plans. The pin itself does not snooze: it's silent and
+ * neither waits for the other. No silent carry-over writes a task the pin
+ * owns to the backlog (`cal_core::day_start::plan`): it carries it to
+ * today, as the pin does, so whichever lands first, the task ends on
+ * today, and should the pin's write fail, the carry-over still puts it
+ * there. The second write finds the day changed and leaves the task alone
+ * (`writeSilentBatch`). The pin itself does not snooze: it's silent and
  * idempotent, so there's no pestering to suppress.
  */
 export function DeadlinePinChecker() {
   const { tasks, loading, taskListById } = useTasks();
   const currentUserByList = useCurrentUserByList(tasks);
-  const { mode: dialogMode, invalidateData } = useDialogState();
+  const { mode: dialogMode, frames, invalidateData } = useDialogState();
   const announce = useAnnouncer();
   const { t } = useTranslation();
   const { dayStartTrigger, hydrating } = useTaskCascadeEnabled();
   const todayKey = useCurrentDayKey();
   const firedRef = useRef<string | null>(readFiredDayKey('deadlinePin'));
-  // What the pin reads before each write (`writeSilentBatch`).
-  const dialogNow = useRef(dialogMode);
+  // What the pin reads before each write (`writeSilentBatch`): every open
+  // dialog, not only the top one.
+  const openFrames = useMemo(() => frames ?? [dialogMode], [frames, dialogMode]);
+  const dialogNow = useRef(openFrames);
   const tasksNow = useRef(tasks);
   useEffect(() => {
-    dialogNow.current = dialogMode;
+    dialogNow.current = openFrames;
     tasksNow.current = tasks;
-  }, [dialogMode, tasks]);
+  }, [openFrames, tasks]);
   const laneOf = useMemo(
     () => taskLane((listId) => taskListById.get(listId)?.account_id),
     [taskListById],

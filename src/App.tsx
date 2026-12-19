@@ -97,8 +97,9 @@ export function App() {
                           left to discuss.
                         - DeadlinePinChecker silently pins every task with
                           `deadline_date == today` to today. The day-start
-                          plan leaves those tasks to the pin, so no
-                          carry-over writes them whatever runs first. */}
+                          plan never carries those tasks to the backlog,
+                          only to today, so whatever runs first, they end
+                          on today. */}
                   <DayStartReviewChecker />
                   <DeadlinePinChecker />
                   {/* §19.11 first-launch wizard gate. On a genuinely fresh

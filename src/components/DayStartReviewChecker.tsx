@@ -2,7 +2,14 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 
-import { DAY_START_TAP_DATA, planDayStart, taskLane, writeAll } from '@aperio/shared';
+import {
+  carriedCount,
+  DAY_START_TAP_DATA,
+  planDayStart,
+  sameTaskDay,
+  taskLane,
+  writeAll,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
@@ -64,6 +71,7 @@ export function DayStartReviewChecker() {
   const currentUserByList = useCurrentUserByList(tasks);
   const {
     mode: dialogMode,
+    frames,
     openDayStartReview,
     invalidateData,
   } = useDialogState();
@@ -72,13 +80,15 @@ export function DayStartReviewChecker() {
   // What the dialog stack shows now, for the review a silent batch defers:
   // a dialog may have opened while the batch ran.
   const dialogKind = useRef(dialogMode.kind);
-  // What the silent batch reads before each write (`writeSilentBatch`).
-  const dialogNow = useRef(dialogMode);
+  // What the silent batch reads before each write (`writeSilentBatch`):
+  // every open dialog, not only the top one.
+  const openFrames = useMemo(() => frames ?? [dialogMode], [frames, dialogMode]);
+  const dialogNow = useRef(openFrames);
   const tasksNow = useRef(tasks);
   useEffect(() => {
-    dialogNow.current = dialogMode;
+    dialogNow.current = openFrames;
     tasksNow.current = tasks;
-  }, [dialogMode, tasks]);
+  }, [openFrames, tasks]);
   const laneOf = useMemo(
     () => taskLane((listId) => taskListById.get(listId)?.account_id),
     [taskListById],
@@ -244,7 +254,7 @@ export function DayStartReviewChecker() {
         if (todayRows.length > 0) {
           await runAutoCarryOverBatch({
             action: 'today',
-            roots: todayRows.length,
+            roots: todayRows,
             targets: plan.todayTargets,
             reads,
             announce,
@@ -256,7 +266,7 @@ export function DayStartReviewChecker() {
         if (backlogRows.length > 0) {
           await runAutoCarryOverBatch({
             action: 'backlog',
-            roots: backlogRows.length,
+            roots: backlogRows,
             targets: plan.backlogTargets,
             reads,
             announce,
@@ -314,7 +324,7 @@ export function DayStartReviewChecker() {
  * After a successful batch we surface a visible toast with an Undo
  * button. The Undo handler re-applies each task's original
  * `scheduled_date` (captured before the batch) so the user can
- * back out the silent change. We restore only that one field —
+ * back out the silent change; a day the user set since stays. We restore only that one field —
  * not the whole task snapshot — to minimise the blast radius of
  * a concurrent edit that happens during the 10-second toast
  * window.
@@ -325,8 +335,9 @@ export function DayStartReviewChecker() {
  */
 async function runAutoCarryOverBatch(args: {
   action: Exclude<CarryOverDefault, 'ask'>;
-  /** How many slipped rows the batch carries: what the announcement counts. */
-  roots: number;
+  /** The slipped rows the batch carries: the announcement counts the ones
+   *  it wrote. */
+  roots: readonly Task[];
   /** What the day-start plan says the batch writes. */
   targets: Task[];
   /** What each write reads right before it goes out. */
@@ -340,7 +351,7 @@ async function runAutoCarryOverBatch(args: {
     durationMs?: number;
   }) => string;
 }): Promise<void> {
-  const { action, roots, targets } = args;
+  const { action, targets } = args;
   if (targets.length === 0) return;
 
   const newDate = action === 'today' ? todayIsoKey() : null;
@@ -370,9 +381,11 @@ async function runAutoCarryOverBatch(args: {
     if (written.length > 0) args.invalidateData();
     return;
   }
-  // The count we announce is the number of *root* rows — descendants
-  // under coupling are implementation detail and shouldn't pad the
-  // human-facing count.
+  if (written.length === 0) return;
+  // The count we announce is the number of *root* rows the batch wrote
+  // (`carriedCount`) — descendants under coupling are implementation detail
+  // and shouldn't pad the human-facing count.
+  const roots = carriedCount(args.roots, written);
   const announceKey =
     action === 'today'
       ? 'dialogs.dayStartReview.carryOver.autoToday'
@@ -390,7 +403,9 @@ async function runAutoCarryOverBatch(args: {
     action === 'today'
       ? 'dialogs.dayStartReview.carryOver.autoTodayToast'
       : 'dialogs.dayStartReview.carryOver.autoBacklogToast';
-  // Only what the batch wrote is taken back.
+  // Only what the batch wrote is taken back, and only where the day is
+  // still the batch's (or the store has not caught up yet): a day the user
+  // set since stays.
   const restore = originalSchedules.filter(({ task }) => written.includes(task));
   args.showToast({
     message: args.t(toastKey, { count: roots }),
@@ -408,14 +423,21 @@ async function runAutoCarryOverBatch(args: {
         const { failure: undoFailure } = await writeAll(
           'undo',
           restore,
-          ({ task, previousScheduledDate }) =>
-            invoke<Task>('update_task', {
-              task: {
-                ...args.reads.latest(task),
-                scheduled_date: previousScheduledDate,
-                updated_at: undoNow,
-              },
-            }),
+          ({ task, previousScheduledDate }) => {
+            const now = args.reads.current(task);
+            if (
+              now == null ||
+              !(
+                sameTaskDay(now.scheduled_date, newDate) ||
+                sameTaskDay(now.scheduled_date, previousScheduledDate)
+              )
+            ) {
+              return Promise.resolve();
+            }
+            return invoke<Task>('update_task', {
+              task: { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
+            });
+          },
           { laneOf: ({ task }) => args.reads.laneOf(task) },
         );
         args.invalidateData();

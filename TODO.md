@@ -679,11 +679,11 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   mehr mit seinem alten Stand. Berührt `cal-core`, die Plugin-Schnittstelle,
   alle Adapter (Standard: den Parameter nicht beachten) und beide Hosts.
 
-  Bis dahin schreibt der stille Tagesstart am Handy (Übertrag, Anheften) die
-  Aufgabe so, wie er sie vor dem Stapel las: Wer währenddessen eine Aufgabe
-  weiter hinten im Stapel ändert, kann seine Änderung überschrieben bekommen.
-  Der Desktop liest jede Aufgabe vor ihrem Schreiben neu aus seinem Speicher
-  (#324), das Handy noch nicht.
+  Bis dahin liest der stille Tagesstart (Übertrag, Anheften) jede Aufgabe
+  vor ihrem Schreiben frisch, am Desktop aus dem Speicher, am Handy über die
+  Brücke, und lässt sie liegen, wenn sich Tag, Frist oder Status seit dem
+  Plan geändert haben (#324). Eine andere Änderung, die zwischen diesem
+  Lesen und dem Schreiben gespeichert wird, kann er noch überschreiben.
 
   Die Plugin-Schnittstelle ist der eigentliche Weg. Die Hosts rufen nur die
   beiden eingebauten Aufgaben-Adapter direkt auf, den lokalen Speicher
@@ -2234,14 +2234,19 @@ Vorteil.
       länger beschäftigt zu werden; andere Konten schreiben weiter, ein
       anderer Fehler hält nichts auf. Was zurückgehalten wurde, bleibt in
       der Liste, und der Satz nennt zuerst die Auslastung. Übertrag und
-      Anheften von selbst sagen nur an, wenn alles ankam; ein Fehler steht
-      im Protokoll, und am Handy öffnet die Übersicht trotzdem. Eine Aufgabe
-      mit Frist heute gehört allein dem Anheften (`cal_core::day_start`,
-      DESIGN §9.2): Am Desktop liefen beide gleichzeitig und schrieben sie
-      zweimal. Am Desktop liest jedes stille Schreiben die Aufgabe, wie sie
-      dann im Speicher steht, und lässt eine Aufgabe liegen, die gerade ein
-      Dialog offen hat. Die Kaskaden beim Abhaken einer Familie schrieben
-      schon vorher nacheinander. Prüfrunde 1 von #324.
+      Anheften von selbst sagen nur an, wenn kein Schreiben scheiterte, und
+      zählen nur, was sie schrieben; ein Fehler steht im Protokoll, und am
+      Handy öffnet die Übersicht trotzdem. Der Übertrag legt eine Aufgabe
+      mit Frist heute nie ins Backlog, er trägt sie auf heute wie das
+      Anheften (`cal_core::day_start`, DESIGN §9.2): Am Desktop liefen beide
+      gleichzeitig und schrieben sie einmal auf heute, einmal ins Backlog;
+      scheitert das Anheften, landet sie jetzt trotzdem auf heute. Jedes
+      stille Schreiben liest die Aufgabe vorher frisch und lässt sie liegen,
+      wenn sie weg, verschoben, offen (Desktop: in irgendeinem Dialog;
+      Handy: auf irgendeinem Bildschirm) oder seit dem Plan geändert ist;
+      das Rückgängig des Desktops lässt einen Tag stehen, den du seitdem
+      gesetzt hast. Die Kaskaden beim Abhaken einer Familie schrieben schon
+      vorher nacheinander. Prüfrunden 1 und 2 von #324.
 
 - [x] **Ausstehende Änderungen, Stufe 0: Doku aufräumen und Fragen
       stellen.** Toni beantwortete am 2026-12-19 alle 30 Fragen

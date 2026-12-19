@@ -3,21 +3,32 @@ import { act, render } from '@testing-library/react';
 
 import { refusedBesideMayStand } from '@aperio/shared';
 
+import i18n from '../i18n';
+
 /**
  * The review a silent carry-over batch opens once it is done: not on top of a
  * dialog that opened while the batch ran — a write's wait, a sync prompt —,
  * but once that dialog is closed.
  */
 
-const { dialog, gate, planned, gated, invokeMock, lists, toast } = vi.hoisted(() => {
+const { announced, dialog, gate, planned, gated, invokeMock, lists, store, toast, users } =
+  vi.hoisted(() => {
   const gate = { release: () => {} };
   const gated = () =>
     new Promise((resolve) => {
       gate.release = () => resolve({});
     });
+  type Row = { id: string; list_id: string; scheduled_date: string; title?: string };
+  type Frame = {
+    kind: string;
+    task?: { id: string; list_id: string };
+    target?: { kind: string; task?: { id: string; list_id: string } };
+  };
   return {
+    announced: [] as string[],
     dialog: {
-      mode: { kind: 'none' } as { kind: string; task?: { id: string; list_id: string } },
+      mode: { kind: 'none' } as Frame,
+      frames: undefined as Frame[] | undefined,
       openDayStartReview: vi.fn(),
       invalidateData: vi.fn(),
     },
@@ -26,6 +37,8 @@ const { dialog, gate, planned, gated, invokeMock, lists, toast } = vi.hoisted(()
     invokeMock: { fn: gated as (cmd: string, args: unknown) => Promise<unknown> },
     planned: {
       surfaced: 1,
+      // The slipped rows: the first target unless a test names them.
+      roots: null as Row[] | null,
       todayTargets: [{ id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' }] as {
         id: string;
         list_id: string;
@@ -36,9 +49,18 @@ const { dialog, gate, planned, gated, invokeMock, lists, toast } = vi.hoisted(()
       ['l1', { id: 'l1', account_id: 'a' }],
       ['l2', { id: 'l2', account_id: 'b' }],
     ]),
-    toast: { last: null as null | { undo?: { action: () => Promise<void> | void } } },
+    // The store's tasks: the planned copies unless a test says otherwise.
+    store: { tasks: null as Row[] | null },
+    toast: {
+      last: null as null | {
+        message: string;
+        undo?: { action: () => Promise<void> | void };
+      },
+    },
+    // Every list's user is known, so the checker plans.
+    users: { l1: null, l2: null },
   };
-});
+  });
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args: unknown) => invokeMock.fn(cmd, args),
@@ -46,7 +68,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('@aperio/shared', async () => ({
   ...(await vi.importActual<typeof import('@aperio/shared')>('@aperio/shared')),
   planDayStart: () => ({
-    todayRows: [{ id: 't1' }],
+    todayRows: planned.roots ?? [planned.todayTargets[0]],
     backlogRows: [],
     todayTargets: planned.todayTargets,
     backlogTargets: [],
@@ -56,11 +78,17 @@ vi.mock('@aperio/shared', async () => ({
 }));
 vi.mock('../intl/taskDay', () => ({ todayIsoKey: () => '2026-10-18' }));
 vi.mock('../state/useTasks', () => ({
-  useTasks: () => ({ tasks: [], loading: false, taskListById: lists }),
+  useTasks: () => ({
+    tasks: store.tasks ?? planned.todayTargets,
+    loading: false,
+    taskListById: lists,
+  }),
 }));
-vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
+vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => users }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => dialog }));
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (message: string) => announced.push(message),
+}));
 vi.mock('../state/toastContext', () => ({
   useToast: () => ({
     showToast: (input: (typeof toast)['last']) => {
@@ -96,11 +124,15 @@ const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 afterEach(() => {
   warn.mockClear();
+  announced.length = 0;
+  store.tasks = null;
+  dialog.frames = undefined;
   dialog.mode = { kind: 'none' };
   dialog.openDayStartReview.mockClear();
   dialog.invalidateData.mockClear();
   invokeMock.fn = gated;
   planned.todayTargets = [{ id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' }];
+  planned.roots = null;
   toast.last = null;
 });
 
@@ -255,6 +287,62 @@ describe('the silent carry-over batch', () => {
     await undone;
     expect(sent).toEqual(['t1', 't1']);
   });
+
+  it('sees an editor under a write\'s wait, and a task being moved', async () => {
+    planned.todayTargets = [
+      { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' },
+      { id: 't3', list_id: 'l1', scheduled_date: '2026-10-17' },
+    ];
+    const { sent, answer } = held();
+    const view = render(<DayStartReviewChecker />);
+    await started();
+    // t2's editor waits under a write's wait; t3 is in the move dialog.
+    dialog.frames = [
+      { kind: 'task', task: { id: 't2', list_id: 'l1' } },
+      { kind: 'stepWrite' },
+      { kind: 'moveCopy', target: { kind: 'task', task: { id: 't3', list_id: 'l1' } } },
+    ];
+    dialog.mode = dialog.frames[2];
+    view.rerender(<DayStartReviewChecker />);
+    await answer();
+    expect(sent).toEqual(['t1']);
+  });
+
+  it('leaves a task alone that changed or went meanwhile, and counts the roots it wrote', async () => {
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    const t2 = { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' };
+    const t3 = { id: 't3', list_id: 'l1', scheduled_date: '2026-10-17' };
+    const t4 = { id: 't4', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [t1, t2, t3, t4];
+    planned.roots = [t1, t3, t4];
+    const { sent, answer } = held();
+    const view = render(<DayStartReviewChecker />);
+    await started();
+    // Meanwhile the user plans t3 for another day, t4 is deleted, and t2
+    // gets a new title: t2 is written onto the store's copy.
+    store.tasks = [
+      t1,
+      { ...t2, title: 'renamed' },
+      { ...t3, scheduled_date: '2026-10-25' },
+    ];
+    view.rerender(<DayStartReviewChecker />);
+    let body: unknown = null;
+    invokeMock.fn = (_cmd, args) => {
+      body = (args as { task: unknown }).task;
+      sent.push((args as { task: { id: string } }).task.id);
+      return Promise.resolve({});
+    };
+    await answer();
+    expect(sent).toEqual(['t1', 't2']);
+    expect(body).toMatchObject({ id: 't2', title: 'renamed', scheduled_date: '2026-10-18' });
+    // One of the three roots was carried.
+    const said = i18n.t('dialogs.dayStartReview.carryOver.autoToday', { count: 1 });
+    expect(announced).toEqual([said]);
+    expect(toast.last?.message).toBe(
+      i18n.t('dialogs.dayStartReview.carryOver.autoTodayToast', { count: 1 }),
+    );
+  });
 });
 
 /**
@@ -316,5 +404,33 @@ describe('the undo of a silent carry-over', () => {
       (err: unknown) => err,
     );
     expect(refusedBesideMayStand(failure)?.step).toBe('undo');
+  });
+
+  it("keeps a day the user set since, and writes back onto the store's copy", async () => {
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    const t2 = { id: 't2', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [t1, t2];
+    const sent: { id: string; scheduled_date: string | null; title?: string }[] = [];
+    invokeMock.fn = (_cmd, args) => {
+      sent.push((args as { task: (typeof sent)[number] }).task);
+      return Promise.resolve({});
+    };
+    const view = render(<DayStartReviewChecker />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(sent.map((task) => task.id)).toEqual(['t1', 't2']);
+    // The store reads what the batch wrote; then the user renames t1 and
+    // plans t2 for another day.
+    store.tasks = [
+      { ...t1, scheduled_date: '2026-10-18', title: 'renamed' },
+      { ...t2, scheduled_date: '2026-10-25' },
+    ];
+    view.rerender(<DayStartReviewChecker />);
+    sent.length = 0;
+    await Promise.resolve(toast.last?.undo?.action());
+    expect(sent).toEqual([
+      expect.objectContaining({ id: 't1', scheduled_date: '2026-10-17', title: 'renamed' }),
+    ]);
   });
 });

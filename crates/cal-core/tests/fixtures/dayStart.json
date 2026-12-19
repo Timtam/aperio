@@ -551,8 +551,8 @@
       ]
     },
     {
-      "name": "a-task-due-today-is-the-pins",
-      "note": "A lapsed plan with the deadline today is the pin's (deadline_pin_targets moves it to today), so no carry-over writes it and no row asks about it: the phone pins before it plans, the desktop runs both at once. A project parent due today is no pin target and is carried as before.",
+      "name": "a-task-due-today-stays-slipped",
+      "note": "A lapsed plan with the deadline today stays a slipped row: the pin moves it to today, and should that write not land, the plan still carries it (to today, plan) or asks about it. A project parent due today is no pin target either way.",
       "input": {
         "today": "2026-05-20",
         "tasks": [
@@ -577,6 +577,7 @@
         ]
       },
       "expect": [
+        "a",
         "p",
         "b"
       ]

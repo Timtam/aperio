@@ -1150,8 +1150,8 @@
       }
     },
     {
-      "name": "a-task-due-today-is-pinned-not-carried",
-      "note": "The pin owns a task due today: a backlog list's silent batch leaves it alone (it used to write it to the backlog while the desktop's pin wrote it to today, and whichever answered last won), and it is reminded as due today.",
+      "name": "a-task-due-today-is-carried-to-today-not-the-backlog",
+      "note": "No silent batch writes a task due today to the backlog: a backlog list carries it to today, as the pin moves it, so a pin write that did not land still leaves it on today (it used to go to the backlog while the desktop's pin wrote it to today, and whichever answered last won). It is reminded as due today.",
       "input": {
         "today": "2026-05-20",
         "lists": {
@@ -1179,11 +1179,15 @@
       "expect": {
         "overdue": [],
         "ask": [],
-        "today": [],
+        "today": [
+          "b"
+        ],
         "backlog": [
           "a"
         ],
-        "todayTargets": [],
+        "todayTargets": [
+          "b"
+        ],
         "backlogTargets": [
           "a"
         ],
@@ -1197,7 +1201,7 @@
     },
     {
       "name": "a-coupled-root-leaves-a-subtask-due-today-to-the-pin",
-      "note": "A carried root brings its actionable tasks along, but not one the pin owns: that one goes to today.",
+      "note": "A root carried to the backlog brings its actionable tasks along, but none due today: those go to today, as the pin moves them (planned or not), and one planned for today already is left as it is.",
       "input": {
         "today": "2026-05-20",
         "lists": {
@@ -1223,6 +1227,18 @@
           {
             "id": "d",
             "parent_id": "r"
+          },
+          {
+            "id": "e",
+            "parent_id": "r",
+            "scheduled_date": "2026-05-19",
+            "deadline_date": "2026-05-20"
+          },
+          {
+            "id": "f",
+            "parent_id": "r",
+            "scheduled_date": "2026-05-20",
+            "deadline_date": "2026-05-20"
           }
         ]
       },
@@ -1233,15 +1249,58 @@
         "backlog": [
           "r"
         ],
-        "todayTargets": [],
+        "todayTargets": [
+          "c",
+          "e"
+        ],
         "backlogTargets": [
           "r",
           "d"
         ],
         "untimed": [],
         "dueToday": [
-          "c"
+          "c",
+          "e",
+          "f"
         ],
+        "countdown": [],
+        "surfaced": 3
+      }
+    },
+    {
+      "name": "an-asking-list-still-asks-about-a-task-due-today",
+      "note": "A slipped task due today in a list that asks stays a question: the pin moves it to today, and should that write not land, the review still has it.",
+      "input": {
+        "today": "2026-05-20",
+        "lists": {
+          "cascade": false,
+          "carryOverDefault": "ask"
+        },
+        "reminders": {
+          "remindUntimedToday": false,
+          "remindDeadlineArrived": false,
+          "remindDeadlineCountdown": false,
+          "deadlineCountdownDays": 3
+        },
+        "tasks": [
+          {
+            "id": "b",
+            "scheduled_date": "2026-05-19",
+            "deadline_date": "2026-05-20"
+          }
+        ]
+      },
+      "expect": {
+        "overdue": [],
+        "ask": [
+          "b"
+        ],
+        "today": [],
+        "backlog": [],
+        "todayTargets": [],
+        "backlogTargets": [],
+        "untimed": [],
+        "dueToday": [],
         "countdown": [],
         "surfaced": 1
       }
