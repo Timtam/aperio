@@ -148,10 +148,11 @@ fn scope_of(reach: BusyReach, call: Option<Family>) -> GateScope {
 
 /// How far behind an entry's anchor ([`GateEntry::anchored_at_ms`]) a clock
 /// may read before the gate takes it as set back, in milliseconds: one
-/// minute. A note stored while a read waited for the database, or by
-/// another process on the same file, comes seconds after the clock that
-/// reads it, never a minute. A clock set back by less is not told from
-/// that: its wait grows by the step back.
+/// minute. A note or a success reads its clock before it waits for the
+/// database, and another process on the same file may store a note
+/// meanwhile: that note comes seconds after the clock, never a minute. A
+/// clock set back by less is not told from that: its wait grows by the step
+/// back.
 pub const CLOCK_SLACK_MS: i64 = 60_000;
 
 /// The end of a wait a read saw pass: before any clock, so a clock set back
@@ -173,7 +174,8 @@ pub struct GateEntry {
     /// or the first read's after the clock went back behind it. A clock
     /// more than [`CLOCK_SLACK_MS`] behind it was set back.
     pub anchored_at_ms: i64,
-    /// What the provider last answered, where its error said it.
+    /// What the provider answered: the newest note's answer where it says
+    /// one, else the one kept.
     pub detail: Option<BusyDetail>,
 }
 
@@ -181,10 +183,11 @@ impl GateEntry {
     /// The entry after `note`, named at `now_ms`, joins `kept`, the scope's
     /// entry so far: the later end wins, so a shorter wait never shortens a
     /// longer one (the rule a run of steps keeps its waits by,
-    /// [`crate::NamedWait`]). The time of the note is the newest note's: the
-    /// new one, or the kept one where another process stored it a moment
-    /// later; so is the provider's answer, where the new note says one, and
-    /// the anchor.
+    /// [`crate::NamedWait`]). The time of the note and the anchor are the
+    /// newest note's: the new one, or the kept one where another process
+    /// stored it a moment later. The provider's answer is the new note's
+    /// where it says one, else the kept one's: of two notes a moment apart,
+    /// either may be the provider's later answer.
     pub fn noted(kept: Option<Self>, note: &GateNote, now_ms: i64) -> Self {
         let kept = kept.map(|kept| kept.at(now_ms));
         let ends = now_ms.saturating_add(ms_of(note.wait));

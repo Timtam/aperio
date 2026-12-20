@@ -219,6 +219,20 @@ impl DbHandle {
         f(&guard)
     }
 
+    /// [`Self::with_conn`] only where the writer is free at once: `None`
+    /// where another thread holds it, or this one further up its stack.
+    /// Never waits for it.
+    pub fn try_with_conn<F, R>(&self, f: F) -> Option<R>
+    where
+        F: FnOnce(&Connection) -> R,
+    {
+        match self.conn.try_lock() {
+            Ok(guard) => Some(f(&guard)),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+            Err(std::sync::TryLockError::Poisoned(_)) => panic!("db mutex poisoned"),
+        }
+    }
+
     /// Run a closure inside an exclusive write transaction.
     pub fn with_tx<F, R>(&self, f: F) -> DbResult<R>
     where

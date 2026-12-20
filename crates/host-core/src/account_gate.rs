@@ -64,8 +64,9 @@ impl AccountGates {
         self.note_when(account, call, err, now_ms)
     }
 
-    /// [`Self::note`] at `now_ms`.
-    pub fn note_at(
+    /// [`Self::note`] at `now_ms`, for tests: the clock is the gate's own.
+    #[cfg(test)]
+    pub(crate) fn note_at(
         &self,
         account: &str,
         call: Option<Family>,
@@ -113,8 +114,9 @@ impl AccountGates {
         self.succeeded_when(account, call, started_ms, now_ms)
     }
 
-    /// [`Self::succeeded`] at `now_ms`.
-    pub fn succeeded_at(
+    /// [`Self::succeeded`] at `now_ms`, for tests.
+    #[cfg(test)]
+    pub(crate) fn succeeded_at(
         &self,
         account: &str,
         call: Option<Family>,
@@ -163,16 +165,20 @@ impl AccountGates {
 
     /// Whether the gate holds a read of `family` at `account`: the scope and
     /// the entry that hold it longest, the whole account's or the family's;
-    /// `None` where neither does.
+    /// `None` where neither does. A read never waits for the database's
+    /// writer, so a caller may ask inside a transaction of its own. An entry
+    /// that reads otherwise now (passed, or a clock set back) is written
+    /// back as it reads, so its wait runs on from there, where the writer is
+    /// free at once; else a later read stores it, and until then a wait
+    /// taken up again after a clock set back runs from each read anew. A
+    /// write-back that fails is logged, and the answer stands.
     pub fn held(&self, account: &str, family: Family) -> DbResult<Option<(GateScope, GateEntry)>> {
         self.held_when(account, family, now_ms)
     }
 
-    /// [`Self::held`] at `now_ms`. An entry that reads otherwise at `now_ms`
-    /// (passed, or a clock set back) is written back as it reads, so its
-    /// wait runs on from there; a write-back that fails is logged, and the
-    /// answer stands.
-    pub fn held_at(
+    /// [`Self::held`] at `now_ms`, for tests.
+    #[cfg(test)]
+    pub(crate) fn held_at(
         &self,
         account: &str,
         family: Family,
@@ -204,16 +210,22 @@ impl AccountGates {
         for (scope, kept) in stored {
             let now = kept.at(now_ms);
             if now != kept {
-                if let Err(err) = self
+                match self
                     .db
-                    .with_conn(|c| write_back(c, account, scope, &kept, &now))
+                    .try_with_conn(|c| write_back(c, account, scope, &kept, &now))
                 {
-                    tracing::warn!(
+                    Some(Ok(_)) => {}
+                    Some(Err(err)) => tracing::warn!(
                         account,
                         scope = scope.word(),
                         error = %err,
                         "the account gate could not store how a wait reads now; the next read tries again"
-                    );
+                    ),
+                    None => tracing::debug!(
+                        account,
+                        scope = scope.word(),
+                        "the database's writer is busy; the next read stores how the wait reads now"
+                    ),
                 }
             }
             read.push((scope, now));
@@ -496,6 +508,59 @@ mod tests {
     }
 
     #[test]
+    fn a_read_never_waits_for_the_writer() {
+        let (_dir, db, gates) = gates();
+        gates
+            .note_at(
+                "acc",
+                Some(Family::Calendars),
+                &busy(BusyReach::Account, 10),
+                NOW,
+            )
+            .expect("note");
+        let noted = stored(&db, GateScope::Account).expect("kept");
+        // Another thread holds the writer while the wait passes.
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let writer = {
+            let db = db.clone();
+            std::thread::spawn(move || {
+                db.with_conn(|_| {
+                    held_tx.send(()).expect("held");
+                    release_rx.recv().expect("release");
+                })
+            })
+        };
+        held_rx.recv().expect("writer held");
+        let (answer_tx, answer_rx) = std::sync::mpsc::channel();
+        let reader = {
+            let gates = gates.clone();
+            std::thread::spawn(move || {
+                let answer = gates.held_at("acc", Family::Calendars, NOW + 11 * MIN);
+                answer_tx.send(answer).ok();
+            })
+        };
+        let answer = answer_rx.recv_timeout(Duration::from_secs(2));
+        release_tx.send(()).expect("release");
+        writer.join().expect("writer");
+        reader.join().expect("reader");
+        let answer = answer.expect("the read answered without the writer");
+        assert_eq!(answer.expect("held"), None);
+        // The row waits for a read with the writer free.
+        assert_eq!(stored(&db, GateScope::Account), Some(noted));
+        // This thread holding the writer itself, the read answers as well.
+        let inside = db.with_conn(|_| gates.held_at("acc", Family::Calendars, NOW + 11 * MIN));
+        assert_eq!(inside.expect("held"), None);
+        gates
+            .held_at("acc", Family::Calendars, NOW + 11 * MIN)
+            .expect("held");
+        assert_eq!(
+            stored(&db, GateScope::Account).map(|e| e.not_before_ms),
+            Some(i64::MIN)
+        );
+    }
+
+    #[test]
     fn another_process_is_waited_for_not_overwritten() {
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("aperio.sqlite");
@@ -697,8 +762,8 @@ mod tests {
 
     #[test]
     fn a_read_whose_clock_came_before_a_note_changes_nothing() {
-        // The note is stored while a read waits for the database: its clock
-        // comes a moment before the note, which is no clock set back.
+        // A clock a moment before the note (another process's note, stored
+        // after this process read its clock) is no clock set back.
         let (_dir, db, gates) = gates();
         gates
             .note_at(
