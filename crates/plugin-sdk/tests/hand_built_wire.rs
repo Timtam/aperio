@@ -309,6 +309,29 @@ async fn a_hand_written_error_reads_alike_in_every_family() {
         busy.provider_wait(),
         Some(std::time::Duration::from_secs(30))
     );
+    // A series written step by step names the answer behind its wait,
+    // which never makes it a busy answer; without the wait it is dropped.
+    set(
+        &CAL_NEXT,
+        4,
+        br#"{"class":"network","leftover":"created-may-stand","why":"busy","wait_ms":30000,"wait_busy":{"detail":"server-busy","reach":"account"}}"#,
+    );
+    let step_run = calendar.list_calendars().await.unwrap_err();
+    assert!(!step_run.is_provider_busy(), "{step_run:?}");
+    assert_eq!(
+        step_run.wait_busy(),
+        Some(cal_core::Busy {
+            detail: cal_core::BusyDetail::ServerBusy,
+            reach: cal_core::BusyReach::Account,
+        })
+    );
+    set(
+        &CAL_NEXT,
+        4,
+        br#"{"class":"network","leftover":"created-may-stand","why":"busy","wait_busy":{"detail":"server-busy"}}"#,
+    );
+    let unnamed = calendar.list_calendars().await.unwrap_err();
+    assert_eq!(unnamed.wait_busy(), None, "{unnamed:?}");
     // A text that merely spells the token is no busy answer.
     set(
         &CAL_NEXT,

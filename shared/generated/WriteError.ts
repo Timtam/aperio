@@ -89,6 +89,15 @@ busy?: Busy | null,
  */
 wait_ms?: number | null, 
 /**
+ * The busy answer whose wait a step-wise run carries, and how far it
+ * reaches, so the account's gate holds as far as that answer did (G7,
+ * stage 1b-1b-3b). Only with `wait_ms`, on
+ * [`WriteRefusal::DeletionsNotKept`] or
+ * [`WriteLeftover::CreatedMayStand`]; a busy refusal says its answer in
+ * `busy`. Not in the log text.
+ */
+wait_busy?: Busy | null, 
+/**
  * A step-wise run's reason, a machine word
  * ([`crate::step_write::OUT_OF_TIME`],
  * [`crate::step_write::PROVIDER_BUSY`], `no-occurrence`, …): only with

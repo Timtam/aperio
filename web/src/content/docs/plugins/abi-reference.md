@@ -132,6 +132,12 @@ object (since ABI 6):
     host keeps whole seconds, rounded up, at most what milliseconds hold in
     64 bits. Only with a busy answer and with a series written step by step
     (below).
+  - **`wait_busy`**: with a series written step by step that names a wait,
+    the busy answer that named it, shaped like `busy`: `{ "detail": <word>,
+    "reach": <reach> }`. The host holds the account as far as it reached
+    while the wait runs. It never makes the failure a busy answer, and the
+    host drops it without `wait_ms`. Left out, the wait holds only the kind
+    of data of the call.
   - **`leftover`**: what a failed write left behind (`created-may-stand`).
   - **`why`** and **`invited`**: the reason of a series written step by step
     that was taken back (`refusal` `deletions-not-kept`) or may stand
@@ -141,7 +147,8 @@ object (since ABI 6):
   In Rust, build these through `cal_core::Error`'s constructors
   (`provider_busy_waiting`, `refused`, `exceptions_would_be_lost`,
   `series_zone_not_storable`, `read_refused`, `deletions_not_kept`,
-  `created_may_stand`); the SDK writes them for you.
+  `created_may_stand`, and `with_wait_busy` for the answer behind a step
+  run's wait); the SDK writes them for you.
 - **A save that stands in part**: `leftover` `partly-saved`, class
   `network`, with **`step`**, the request that did not land (one word), and
   **`cause`**, why, as an error object of its own:

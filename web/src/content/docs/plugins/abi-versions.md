@@ -78,6 +78,10 @@ refusal reads without them: no question before a save that would make the
 provider drop occurrences of a series, and a zone the calendar cannot store
 said without its name.
 
+Within revision 6 too, a series written step by step that names a wait
+gained `wait_busy`, the busy answer behind it. A plugin built before that
+still loads; its wait holds only the kind of data of the call, as before.
+
 ## v4 → v5
 
 Deletions and a rebuild. Revision 5 removed vtable slots the host never called:

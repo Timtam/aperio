@@ -1635,6 +1635,10 @@ pub(crate) fn busy_detail(err: &EwsError) -> Option<cal_core::BusyDetail> {
     }
 }
 
+/// How far a busy Exchange answer reaches: the whole account, as Exchange
+/// throttles per mailbox (G7).
+pub(crate) const BUSY_REACH: cal_core::BusyReach = cal_core::BusyReach::Account;
+
 /// The wait a busy Exchange named ([`busy_detail`]): `Retry-After` on HTTP
 /// 429, `BackOffMilliseconds` with `ErrorServerBusy` in an answer or in a
 /// fault sent with HTTP 500 (DESIGN-write-operations.md §9.4.5a). `None`
@@ -1667,7 +1671,7 @@ fn to_core_error(err: EwsError) -> CoreError {
     if let Some(detail) = busy_detail(&err) {
         let wait = busy_wait(&err);
         tracing::debug!(detail = detail.word(), ?wait, %err, "Exchange is busy");
-        return CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Account, wait);
+        return CoreError::provider_busy_waiting(detail, BUSY_REACH, wait);
     }
     match err {
         // A later step failed after an earlier one landed (decision 277):
@@ -1692,13 +1696,15 @@ fn to_core_error(err: EwsError) -> CoreError {
             why,
             invited,
             wait,
-        } => CoreError::deletions_not_kept(&why, invited, wait),
+            answer,
+        } => CoreError::deletions_not_kept(&why, invited, wait).with_wait_busy(answer),
         NotKept {
             undone: false,
             why,
             invited,
             wait,
-        } => CoreError::created_may_stand(&why, invited, wait),
+            answer,
+        } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
             404 => CoreError::NotFound(message),
@@ -1719,7 +1725,7 @@ fn to_core_error(err: EwsError) -> CoreError {
         // Read by `busy_detail` above; never reached.
         Busy { wait } => CoreError::provider_busy_waiting(
             cal_core::BusyDetail::TooManyRequests,
-            cal_core::BusyReach::Account,
+            BUSY_REACH,
             wait,
         ),
         Protocol(m) => CoreError::Protocol(m),
@@ -1862,6 +1868,7 @@ mod create_error_tests {
             why: "after-control".into(),
             invited: true,
             wait: None,
+            answer: None,
         });
         assert_eq!(
             (core.code(), core.message()),
@@ -1872,6 +1879,25 @@ mod create_error_tests {
             Some(cal_core::WriteRefusal::DeletionsNotKept)
         );
         assert!(core.never_landed());
+        // While the wait still runs, the answer behind it comes along, and
+        // the outcome stays the run's refusal.
+        let mailbox = cal_core::Busy {
+            detail: cal_core::BusyDetail::ServerBusy,
+            reach: cal_core::BusyReach::Account,
+        };
+        let core = to_create_error(EwsError::NotKept {
+            undone: true,
+            why: "after-control".into(),
+            invited: false,
+            wait: Some(std::time::Duration::from_secs(5)),
+            answer: Some(mailbox),
+        });
+        assert_eq!(core.wait_busy(), Some(mailbox));
+        assert_eq!(core.busy(), None, "never a busy refusal");
+        assert_eq!(
+            core.refusal(),
+            Some(cal_core::WriteRefusal::DeletionsNotKept)
+        );
     }
 
     /// One that could not be deleted again may stand: never a refusing
@@ -1880,12 +1906,18 @@ mod create_error_tests {
     #[test]
     fn a_series_that_may_stand_is_never_a_refusal() {
         for why in ["no-occurrence", "create-answer-lost"] {
+            let mailbox = cal_core::Busy {
+                detail: cal_core::BusyDetail::ServerBusy,
+                reach: cal_core::BusyReach::Account,
+            };
             let core = to_create_error(EwsError::NotKept {
                 undone: false,
                 why: why.into(),
                 invited: false,
                 wait: Some(std::time::Duration::from_millis(29_001)),
+                answer: Some(mailbox),
             });
+            // The answer behind the wait goes along, never into the text.
             assert_eq!(
                 (core.code(), core.message()),
                 (
@@ -1893,6 +1925,7 @@ mod create_error_tests {
                     format!("created-may-stand: {why} wait=30").as_str()
                 )
             );
+            assert_eq!(core.wait_busy(), Some(mailbox));
             assert_eq!(core.refusal(), None, "{core:?}");
             assert_eq!(
                 core.facts().and_then(|facts| facts.leftover),

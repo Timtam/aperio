@@ -23,6 +23,8 @@
 
 use std::time::Duration;
 
+use crate::BusyReach;
+
 use chrono::{DateTime, NaiveDateTime, Utc};
 
 /// The key of the word that names the wait: `wait=600`.
@@ -61,21 +63,44 @@ fn http_date(value: &str) -> Option<DateTime<Utc>> {
 /// a shorter one never shortens it. What is left of it goes with the run's
 /// outcome. The run passes in how long it has been going (`now`); its clock
 /// stays with the adapter. The account gate keeps its waits by the same
-/// rule ([`crate::account_gate`]).
+/// rule ([`crate::account_gate`]). The busy answer that named the kept wait
+/// goes with it, so the gate holds as far as that answer reached (G7); one
+/// for the whole account widens it while its own wait still runs, so a
+/// wait named later for one kind of data never narrows a hold on the
+/// account.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NamedWait {
     /// When the kept wait ends, measured from the run's start.
     ends: Option<Duration>,
+    /// The busy answer that named it.
+    answer: Option<crate::Busy>,
 }
 
 impl NamedWait {
-    /// Keep the wait `asked`, named `now` into the run, unless the one kept
-    /// ends later.
-    pub fn note(&mut self, asked: Duration, now: Duration) {
+    /// Keep the wait `asked`, named `now` into the run by the busy answer
+    /// `answer`, unless the one kept ends later. Where both waits run at
+    /// once and either answer reached the whole account, the kept one does.
+    pub fn note(&mut self, asked: Duration, now: Duration, answer: crate::Busy) {
         let ends = now.saturating_add(asked);
+        let running = self.left(now).and(self.answer);
+        let reach = match running {
+            Some(kept) if kept.reach == BusyReach::Account => BusyReach::Account,
+            _ => answer.reach,
+        };
         if self.ends.is_none_or(|kept| ends >= kept) {
             self.ends = Some(ends);
+            self.answer = Some(crate::Busy { reach, ..answer });
+        } else if let Some(kept) = self.answer.as_mut() {
+            if answer.reach == BusyReach::Account && !asked.is_zero() {
+                kept.reach = BusyReach::Account;
+            }
         }
+    }
+
+    /// The busy answer that named the kept wait; `None` where none was
+    /// named.
+    pub fn answer(&self) -> Option<crate::Busy> {
+        self.answer
     }
 
     /// What is left of the kept wait `now` into the run: `None` once it has
@@ -96,15 +121,25 @@ mod tests {
         Duration::from_secs(n)
     }
 
+    const MAILBOX: crate::Busy = crate::Busy {
+        detail: BusyDetail::ServerBusy,
+        reach: BusyReach::Account,
+    };
+    const CALENDARS: crate::Busy = crate::Busy {
+        detail: BusyDetail::RateLimit,
+        reach: BusyReach::Family,
+    };
+
     #[test]
     fn a_run_keeps_no_wait_until_one_is_named() {
         assert_eq!(NamedWait::default().left(secs(5)), None);
+        assert_eq!(NamedWait::default().answer(), None);
     }
 
     #[test]
     fn a_named_wait_is_left_for_its_rest() {
         let mut wait = NamedWait::default();
-        wait.note(secs(60), secs(10));
+        wait.note(secs(60), secs(10), MAILBOX);
         assert_eq!(wait.left(secs(10)), Some(secs(60)));
         assert_eq!(wait.left(secs(40)), Some(secs(30)));
         assert_eq!(wait.left(secs(70)), None);
@@ -114,24 +149,55 @@ mod tests {
     #[test]
     fn a_shorter_wait_never_shortens_a_longer_one() {
         let mut wait = NamedWait::default();
-        wait.note(secs(60), secs(0));
+        wait.note(secs(60), secs(0), MAILBOX);
         // Ends at 25 s, before the kept one's 60 s.
-        wait.note(secs(5), secs(20));
+        wait.note(secs(5), secs(20), CALENDARS);
         assert_eq!(wait.left(secs(20)), Some(secs(40)));
+        // The answer that named the kept wait stays with it.
+        assert_eq!(wait.answer(), Some(MAILBOX));
     }
 
     #[test]
     fn a_wait_ending_later_replaces_the_kept_one() {
         let mut wait = NamedWait::default();
-        wait.note(secs(5), secs(0));
+        wait.note(secs(5), secs(0), CALENDARS);
         // Named while the first still runs, and ends later.
-        wait.note(secs(30), secs(2));
+        wait.note(secs(30), secs(2), MAILBOX);
         assert_eq!(wait.left(secs(2)), Some(secs(30)));
+        assert_eq!(wait.answer(), Some(MAILBOX));
         // A wait named after the kept one passed replaces it too.
         let mut passed = NamedWait::default();
-        passed.note(secs(5), secs(0));
-        passed.note(secs(1), secs(10));
+        passed.note(secs(5), secs(0), MAILBOX);
+        passed.note(secs(1), secs(10), CALENDARS);
         assert_eq!(passed.left(secs(10)), Some(secs(1)));
+        assert_eq!(passed.answer(), Some(CALENDARS));
+    }
+
+    #[test]
+    fn an_answer_for_the_whole_account_widens_a_wait_running_with_it() {
+        let account = |detail| crate::Busy {
+            detail,
+            reach: BusyReach::Account,
+        };
+        // The account's wait runs to 30 s; the calendars' one named at 10 s
+        // ends later and is kept, holding the account as well.
+        let mut later = NamedWait::default();
+        later.note(secs(30), secs(0), MAILBOX);
+        later.note(secs(60), secs(10), CALENDARS);
+        assert_eq!(later.left(secs(10)), Some(secs(60)));
+        assert_eq!(later.answer(), Some(account(BusyDetail::RateLimit)));
+        // The account's wait, named while a longer one for the calendars
+        // runs, widens the one kept.
+        let mut sooner = NamedWait::default();
+        sooner.note(secs(60), secs(0), CALENDARS);
+        sooner.note(secs(5), secs(10), MAILBOX);
+        assert_eq!(sooner.left(secs(10)), Some(secs(50)));
+        assert_eq!(sooner.answer(), Some(account(BusyDetail::RateLimit)));
+        // Once the account's wait has passed, a later one keeps its own.
+        let mut after = NamedWait::default();
+        after.note(secs(5), secs(0), MAILBOX);
+        after.note(secs(60), secs(10), CALENDARS);
+        assert_eq!(after.answer(), Some(CALENDARS));
     }
 
     fn at(s: &str) -> DateTime<Utc> {
