@@ -45,8 +45,11 @@ pub enum Error {
     AccessNotGranted(String),
 
     /// An error that says more than its kind and its text (stage 2-2c): a
-    /// refusal, a leftover, a busy provider and the wait it named, a
-    /// step-wise run's reason and its invitees. Built only from its object
+    /// refusal, a leftover (a save that stands in part with its step and
+    /// cause), a busy provider and the wait it named, a step-wise run's
+    /// reason and its invitees; or a request never sent
+    /// ([`crate::ErrorClass::Unreached`]), a kind no plain variant has, so it
+    /// is always carried (stage 2-2d). Built only from its object
     /// ([`crate::WriteError`], through `From` and the constructors below),
     /// which renders the text a shell reads once. Its `Display` starts with
     /// its kind's words, as every other variant's does, so a log line and a
@@ -199,7 +202,10 @@ impl Error {
     }
 
     /// Whether this error says anything beyond its kind and text: carried
-    /// facts, or an OS refusal.
+    /// facts, or an OS refusal. True for a request never sent too, which is
+    /// always carried; a reader that means "facts beyond a network error"
+    /// until stage 4 (G9) sets it apart by its class, as
+    /// `plugin_sdk::auth_error` does.
     pub fn has_facts(&self) -> bool {
         matches!(self, Self::Write(_) | Self::AccessNotGranted(_))
     }
@@ -473,7 +479,9 @@ pub const MEMBERS_STEP: &str = "members";
 /// The core error an error object names, read through
 /// [`crate::WriteError::normalized`]: one that says nothing beyond its kind
 /// is the plain variant of its kind with its text, so every fallback that
-/// matches a variant (an adapter's `Unsupported`) keeps matching; a
+/// matches a variant (an adapter's `Unsupported`) keeps matching — except a
+/// request never sent, which no plain variant holds, so it is
+/// [`Error::Write`] and never matches `Error::Network`; a
 /// forbidden OS refusal is [`Error::AccessNotGranted`]; any other fact, an
 /// OS refusal under another kind included, makes it [`Error::Write`], its
 /// text rendered once. A sync backend's storage failure is an internal

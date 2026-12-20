@@ -305,6 +305,8 @@ mod tests {
             (Error::NotFound("c".into()), "not_found", "c"),
             (Error::Conflict("d".into()), "conflict", "d"),
             (Error::Network("e".into()), "network", "e"),
+            // A request never sent is a network error until stage 4 (G9).
+            (Error::unreached("e"), "network", "e"),
             (Error::Protocol("f".into()), "protocol", "f"),
             (Error::InvalidInput("g".into()), "invalid_input", "g"),
             (Error::Unsupported("h".into()), "unsupported", "h"),
@@ -345,5 +347,8 @@ mod tests {
             (shell.code, shell.message.as_str()),
             ("protocol", "server-refused: HTTP 400")
         );
+        let never_sent = vc_core::VcError::from_core(cal_core::Error::unreached("reset"));
+        let shell = super::CommandError::from(never_sent);
+        assert_eq!((shell.code, shell.message.as_str()), ("network", "reset"));
     }
 }

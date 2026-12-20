@@ -168,7 +168,10 @@ linked build registers the hook with `register!(your_crate, import_file)`.
   `Result<Vec<u8>, plugin_sdk::AuthFailure>`: a text converts into a refused
   sign-in, so `?` on text errors works, and a phase says its failure through
   `plugin_sdk::auth_error`, which keeps an error that says more than its kind
-  (a busy token endpoint) as it is.
+  (a busy token endpoint) as it is. A token endpoint never reached
+  (`Error::unreached`) is a refused sign-in like any other,
+  `<phase>: network error: …`, until a later stage decides what a request
+  never sent means.
 - **Defaults:** trait methods you don't implement use `cal-core`'s defaults
   (e.g. `search_users` → empty, `add_task_list_member` → `Unsupported`), so
   you only wire the slots you actually support.

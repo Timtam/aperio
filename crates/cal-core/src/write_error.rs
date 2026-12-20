@@ -342,10 +342,10 @@ impl WriteError {
         }
         if self.leftover == Some(WriteLeftover::PartlySaved) {
             self.detail.clear();
+            // A step is one word, as the shells read it from the text.
             self.step = self
                 .step
-                .map(|step| step.trim().to_owned())
-                .filter(|step| !step.is_empty());
+                .and_then(|step| step.split_whitespace().next().map(str::to_owned));
             self.cause = self
                 .cause
                 .map(|cause| cause.normalized())
@@ -648,6 +648,37 @@ mod tests {
             parts(r#"{"class":7,"detail":"x"}"#),
             Some((None, WriteError::new(ErrorClass::Internal, "x")))
         );
+        // A cause is read as any object is; a step is text or nothing.
+        let partly = |step: serde_json::Value, cause: serde_json::Value| {
+            let object = serde_json::json!({
+                "class": "network",
+                "leftover": "partly-saved",
+                "step": step,
+                "cause": cause,
+            });
+            WriteError::parts_of(&object).unwrap().1
+        };
+        let later = partly(
+            "members".into(),
+            serde_json::json!({"class": "postponed", "detail": "q"}),
+        );
+        assert_eq!(later.step.as_deref(), Some("members"));
+        assert_eq!(
+            later.cause.as_deref(),
+            Some(&WriteError::new(ErrorClass::Internal, "q"))
+        );
+        for cause in [
+            serde_json::json!({"detail": "no kind"}),
+            serde_json::json!("auth: text"),
+            serde_json::Value::Null,
+        ] {
+            let read = partly("members".into(), cause.clone());
+            assert_eq!(read.step.as_deref(), Some("members"), "{cause}");
+            assert_eq!(read.cause, None, "{cause}");
+        }
+        let read = partly(5.into(), serde_json::json!({"class": "auth"}));
+        assert_eq!(read.step, None);
+        assert_eq!(read.leftover, Some(WriteLeftover::PartlySaved));
         for text in [
             r#"{"detail":"no kind"}"#,
             r#"["auth","an array"]"#,
@@ -921,6 +952,73 @@ mod tests {
         assert_eq!(stands.clone().normalized(), stands);
     }
 
+    /// A save that stands in part, as a plugin may send it, holds together
+    /// as the core builds one: no wait, reason or text of its own; a step of
+    /// one word, as the shells read it; a busy cause without its wait, a
+    /// step run's cause with its own; never a cause that stands in part
+    /// itself. A step or a cause without the leftover says nothing.
+    #[test]
+    fn a_save_in_part_holds_together() {
+        let partly = |step: &str, cause: WriteError| WriteError {
+            leftover: Some(WriteLeftover::PartlySaved),
+            step: Some(step.into()),
+            cause: Some(Box::new(cause)),
+            wait_ms: Some(30_000),
+            why: Some("time".into()),
+            invited: true,
+            ..WriteError::new(ErrorClass::Network, "said twice")
+        };
+        let busy = WriteError {
+            busy: Some(Busy {
+                detail: BusyDetail::TooManyRequests,
+                reach: BusyReach::Account,
+            }),
+            wait_ms: Some(60_000),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        let held = partly(" status later ", busy).normalized();
+        assert_eq!(held.detail, "");
+        assert_eq!(
+            (held.wait_ms, held.why.as_deref(), held.invited),
+            (None, None, false)
+        );
+        assert_eq!(held.step.as_deref(), Some("status"));
+        let cause = held.cause.as_deref().unwrap();
+        assert_eq!(cause.refusal, Some(WriteRefusal::ProviderBusy));
+        assert_eq!(cause.wait_ms, None);
+        assert_eq!(held.render(), "partly-saved: status");
+        let not_kept = WriteError {
+            refusal: Some(WriteRefusal::DeletionsNotKept),
+            why: Some("busy".into()),
+            wait_ms: Some(30_000),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        let held = partly("event", not_kept).normalized();
+        assert_eq!(held.cause.as_deref().unwrap().wait_ms, Some(30_000));
+        assert_eq!(
+            held.render(),
+            "partly-saved: event forbidden: deletions-not-kept: busy wait=30"
+        );
+        let nested = partly(
+            "parent",
+            partly("members", WriteError::new(ErrorClass::Auth, "no")),
+        );
+        let held = nested.normalized();
+        assert_eq!(held.cause, None);
+        assert_eq!(held.render(), "partly-saved: parent");
+        let blank = partly("  ", WriteError::new(ErrorClass::Auth, "no")).normalized();
+        assert_eq!(blank.step, None);
+        assert_eq!(blank.render(), "partly-saved: auth: no");
+        let stray = WriteError {
+            step: Some("members".into()),
+            cause: Some(Box::new(WriteError::new(ErrorClass::Auth, "no"))),
+            ..WriteError::new(ErrorClass::Network, "x")
+        }
+        .normalized();
+        assert_eq!(stray, WriteError::new(ErrorClass::Network, "x"));
+        assert!(!stray.has_facts());
+    }
+
     /// A wait longer than milliseconds hold is kept as the longest they hold,
     /// in whole seconds: some 584 million years, where the text builders
     /// wrote the seconds themselves. No surface says a wait.
@@ -963,8 +1061,7 @@ mod tests {
     /// `src/state/eventWriteError.test.ts` reads their text): the error
     /// object of each row renders its message, and its facts say what the
     /// surfaces read from that message. Only the rows the core never writes
-    /// and those that stand in part come without one, and the reader says
-    /// which.
+    /// come without one, and the reader says which.
     #[test]
     fn the_shared_rows_render_from_their_facts() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(

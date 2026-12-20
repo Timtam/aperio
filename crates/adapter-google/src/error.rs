@@ -12,9 +12,13 @@ pub enum GoogleError {
     #[error("network error: {0}")]
     Network(String),
 
-    /// A request that never left: no connection could be made. Nothing
-    /// reached Google, unlike [`GoogleError::Network`], where an answer was
-    /// lost and the request may have been carried out. The core's
+    /// A request that was not carried out: no connection could be made, so
+    /// nothing reached Google, unlike [`GoogleError::Network`], where an
+    /// answer was lost and the request may have been carried out. Also a
+    /// request Google answered 401 whose sign-in could not be renewed or
+    /// whose retry could not connect (`send_raw`, `send_with_refresh`): it
+    /// was sent, but not carried out; stage 4 checks that against what
+    /// "never sent" means (DESIGN-write-operations.md §4.3). The core's
     /// `Error::unreached`.
     #[error("network error: {0}")]
     Unreached(String),

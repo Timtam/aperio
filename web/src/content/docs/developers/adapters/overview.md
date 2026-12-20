@@ -430,17 +430,18 @@ starts with a token or names a wait; text built from pieces it cannot see.
   request that could not be built never left either, but would fail the
   same way again: a plain network error. Exchange and Google tell the two
   apart (`Unreached`, `NotBuilt`); a step run reads both as nothing sent.
-  Google's step-wise series also says unreached for a write it answered 401
-  whose sign-in could not be renewed (neither refused nor throttled):
-  nothing was carried out, and stage 4 checks that against what "never
-  sent" means. A sign-in phase that never reaches its token endpoint is a
+  Google also says unreached for a write it answered 401 whose sign-in could
+  not be renewed (neither refused nor throttled) or whose retry could not
+  connect: it was sent, but not carried out, and stage 4 checks that against
+  what "never sent" means. A sign-in phase that never reaches its token endpoint is a
   refused sign-in like any other, `<phase>: network error: …`.
 - **A walk or a fallback** stops at a busy answer: asking the next calendar,
   or falling back to a full read, meets the same throttle, and a read that
   gives up on part of the data must not be cached as the whole.
 - **A sign-in phase in a plugin** reports its failure through
   `plugin_sdk::auth_error(phase, error)`, which keeps an error that says more
-  than its kind (a busy token endpoint) as it is.
+  than its kind (a busy token endpoint) as it is; a token endpoint never
+  reached is a refused sign-in, `<phase>: network error: …` (above).
 
 ## The adapters
 

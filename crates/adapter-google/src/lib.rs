@@ -366,8 +366,8 @@ impl CalendarFeature for GoogleAdapter {
                     let e = to_write_error(e);
                     if e.never_landed() {
                         real_error = Some(e);
-                    } else if unsure.is_none() {
-                        unsure = Some(e);
+                    } else {
+                        keep_unsure(&mut unsure, e);
                     }
                 }
             }
@@ -525,7 +525,7 @@ impl TasksFeature for GoogleAdapter {
                 Err(e) => {
                     let e = to_write_error(e);
                     if !e.never_landed() {
-                        unsure = Some(e);
+                        keep_unsure(&mut unsure, e);
                     }
                 }
             }
@@ -772,6 +772,21 @@ fn server_refused(detail: String) -> CoreError {
 /// account stopped it — a busy provider (decision 270), a used-up limit (275):
 /// that answer, unless an earlier answer of the walk may have landed (a lost
 /// one), which then stays what it was rather than read as "nothing changed".
+/// Keeps, of the answers a walk met that may have landed (decision 277), the
+/// one that stands for the walk: the first that was sent, and a request never
+/// sent only until a sent one comes. Once any request of a walk may have
+/// landed, the walk as a whole may have changed something, and a request never
+/// sent must not stand for it: stage 4 would send it again (G9).
+fn keep_unsure(kept: &mut Option<CoreError>, met: CoreError) {
+    let unreached = |err: &CoreError| err.class() == cal_core::ErrorClass::Unreached;
+    if kept
+        .as_ref()
+        .is_none_or(|kept| unreached(kept) && !unreached(&met))
+    {
+        *kept = Some(met);
+    }
+}
+
 fn stopped_walk(stop: GoogleError, earlier: Option<CoreError>) -> CoreError {
     match earlier {
         Some(earlier) if !earlier.never_landed() => earlier,
@@ -1572,6 +1587,29 @@ mod delta_tests {
             refused.refusal(),
             Some(cal_core::WriteRefusal::ServerRefused)
         );
+    }
+
+    /// A walk keeps the first answer that may have landed, and a request
+    /// never sent only until a sent one comes, in either order: once a
+    /// request was sent and lost its answer, the walk may have changed
+    /// something (G9).
+    #[test]
+    fn a_walk_keeps_a_sent_answer_over_one_never_sent() {
+        let lost = |m: &str| CoreError::Network(m.into());
+        let never = |m: &str| CoreError::unreached(m);
+        for (met, kept) in [
+            (vec![lost("a"), never("b")], "a"),
+            (vec![never("a"), lost("b")], "b"),
+            (vec![never("a"), never("b")], "a"),
+            (vec![lost("a"), lost("b")], "a"),
+            (vec![never("a"), lost("b"), lost("c")], "b"),
+        ] {
+            let mut unsure = None;
+            for err in met {
+                keep_unsure(&mut unsure, err);
+            }
+            assert_eq!(unsure.unwrap().message(), kept);
+        }
     }
 
     /// A task delete whose list lost its answer stays unsure; one no list
