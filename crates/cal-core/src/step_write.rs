@@ -42,10 +42,24 @@ pub const SERIES_WITH_DELETIONS: SettleBudget = SettleBudget {
 /// adapter would have to abandon halfway.
 ///
 /// The first request of a take-back is sent whatever this says (226): without
-/// it nothing can be taken back at all.
+/// it nothing can be taken back at all. Only a wait the provider named that
+/// fits is sat out before it ([`take_back_wait`]).
 pub fn may_send(remaining: Duration, wait: Duration, slowest: Duration) -> bool {
     wait.checked_add(slowest)
         .is_some_and(|needed| needed <= remaining)
+}
+
+/// What a take-back sits out before its first request (G4, Toni
+/// 2026-12-19): what is left of the wait the provider named, where it and the
+/// slowest request so far fit the time kept to take back. A longer one is
+/// not waited: the first request goes out at once, since without it nothing
+/// can be taken back (226).
+pub fn take_back_wait(
+    left: Option<Duration>,
+    remaining: Duration,
+    slowest: Duration,
+) -> Option<Duration> {
+    left.filter(|wait| may_send(remaining, *wait, slowest))
 }
 
 /// The word the text of a step-wise write's outcome shows in front of its
@@ -204,6 +218,20 @@ mod tests {
         assert!(!may_send(Duration::ZERO, ms(1), Duration::ZERO));
         // A wait no clock could add up does not fit anything.
         assert!(!may_send(Duration::MAX, Duration::MAX, ms(1)));
+    }
+
+    #[test]
+    fn a_take_back_sits_out_only_a_named_wait_that_fits() {
+        let ms = Duration::from_millis;
+        assert_eq!(
+            take_back_wait(Some(ms(400)), ms(1000), ms(600)),
+            Some(ms(400))
+        );
+        // Too long for the time kept: the first request goes out at once.
+        assert_eq!(take_back_wait(Some(ms(401)), ms(1000), ms(600)), None);
+        assert_eq!(take_back_wait(Some(Duration::MAX), ms(1000), ms(1)), None);
+        // Nothing named, or already passed: nothing to sit out.
+        assert_eq!(take_back_wait(None, ms(1000), ms(1)), None);
     }
 
     #[test]

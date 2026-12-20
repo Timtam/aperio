@@ -498,6 +498,17 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         self.named.left(self.started.elapsed())
     }
 
+    /// Sit out what is left of the wait Exchange named before a take-back,
+    /// where it fits the time until `until` ([`cal_core::take_back_wait`]).
+    async fn sit_out_before_take_back(&mut self, until: Instant) {
+        let remaining = until.saturating_duration_since(Instant::now());
+        if let Some(wait) = cal_core::take_back_wait(self.wait_left(), remaining, self.slowest) {
+            self.waited += wait;
+            self.busy_waited += wait;
+            tokio::time::sleep(wait).await;
+        }
+    }
+
     /// The silent `CreateItem` (225), never cut short by the clock (226).
     /// Turned down before anything was saved, it is that error; where the
     /// series may have been saved but its id never arrived, nothing can be
@@ -993,6 +1004,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let body = crate::soap::delete_calendar_item(&self.master, None, self.invited);
         let read = crate::soap::get_calendar_items_with_recurrence(&[(self.master.clone(), None)]);
         let mut undone = false;
+        // A wait Exchange named that fits the time kept is sat out first
+        // (G4); a longer one is not, and the first delete goes out at once.
+        self.sit_out_before_take_back(until).await;
         // The first delete and the first read that confirms it are sent
         // whatever the budget says (226); a busy answer is waited out inside
         // it (critique 6).
@@ -2305,6 +2319,31 @@ mod tests {
             "{core:?}"
         );
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
+        assert!(!fake.exists());
+    }
+
+    /// A busy answer whose wait no longer fits the time to settle stops the
+    /// run; the take-back's time holds it, so it is sat out before the
+    /// delete (G4), and by the outcome it has passed.
+    #[tokio::test]
+    async fn a_take_back_sits_out_a_short_wait_first() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(3_000))),
+                (Probe, 1, Fault::Busy(Some(3_000))),
+            ],
+        );
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(undone);
+        assert_eq!(
+            core.facts().and_then(|facts| facts.why.as_deref()),
+            Some(cal_core::PROVIDER_BUSY)
+        );
+        assert_eq!(core.provider_wait(), None, "{core:?}");
+        assert_eq!(fake.bodies(DeleteSeries).len(), 1);
         assert!(!fake.exists());
     }
 

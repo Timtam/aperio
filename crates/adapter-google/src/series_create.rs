@@ -319,6 +319,17 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
         self.named.left(self.started.elapsed())
     }
 
+    /// Sit out what is left of the wait Google named before a take-back,
+    /// where it fits the time until `until` ([`cal_core::take_back_wait`]).
+    async fn sit_out_before_take_back(&mut self, until: Instant) {
+        let remaining = until.saturating_duration_since(Instant::now());
+        if let Some(wait) = cal_core::take_back_wait(self.wait_left(), remaining, self.slowest) {
+            self.waited += wait;
+            self.busy_waited += wait;
+            tokio::time::sleep(wait).await;
+        }
+    }
+
     fn send_updates(&self, notify: bool) -> &'static str {
         if notify {
             "all"
@@ -910,6 +921,9 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             urlencoding(&self.series)
         );
         let mut undone = false;
+        // A wait Google named that fits the time kept is sat out first (G4);
+        // a longer one is not, and the first delete goes out at once.
+        self.sit_out_before_take_back(until).await;
         // The first delete and the first read that confirms it are sent
         // whatever the budget says (226); an answer asking to slow down is
         // waited out inside it.
@@ -2180,6 +2194,29 @@ mod tests {
         assert!(left <= Duration::from_secs(30), "{detail:?}");
         // The take-back tells the invitees who heard of the series (212).
         assert!(fake.requests(Delete)[0].0.ends_with("sendUpdates=all"));
+    }
+
+    #[tokio::test]
+    async fn a_take_back_sits_out_a_short_wait_first() {
+        // Google asks for 250 ms on every cancel: the run waits it out while
+        // it fits, then stops with what is left of it. The take-back's time
+        // holds it, so it is sat out before the delete (G4), and by the
+        // outcome it has passed.
+        let shape = mondays();
+        let busy = || Fault::Busy429(Some(Duration::from_millis(250)));
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Cancel, 0, busy()),
+                (Cancel, 1, busy()),
+                (Cancel, 2, busy()),
+            ],
+        );
+        let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
+        assert!(undone);
+        assert_eq!(detail.why, cal_core::PROVIDER_BUSY);
+        assert_eq!(detail.wait, None, "{detail:?}");
+        assert_eq!(fake.requests(Delete).len(), 1);
     }
 
     #[tokio::test]
