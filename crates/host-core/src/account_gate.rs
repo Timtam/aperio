@@ -232,16 +232,18 @@ fn write_back(
     now: &GateEntry,
 ) -> rusqlite::Result<usize> {
     c.execute(
-        "UPDATE account_gates SET not_before_ms = ?3, noted_at_ms = ?4
+        "UPDATE account_gates SET not_before_ms = ?3, noted_at_ms = ?4, anchored_at_ms = ?5
          WHERE account_id = ?1 AND scope = ?2
-           AND not_before_ms = ?5 AND noted_at_ms IS ?6",
+           AND not_before_ms = ?6 AND noted_at_ms IS ?7 AND anchored_at_ms = ?8",
         params![
             account,
             scope.word(),
             now.not_before_ms,
             now.noted_at_ms,
+            now.anchored_at_ms,
             kept.not_before_ms,
-            kept.noted_at_ms
+            kept.noted_at_ms,
+            kept.anchored_at_ms
         ],
     )
 }
@@ -256,14 +258,15 @@ pub fn now_ms() -> i64 {
 /// know reads as none.
 fn entry(c: &Connection, account: &str, scope: GateScope) -> rusqlite::Result<Option<GateEntry>> {
     c.query_row(
-        "SELECT not_before_ms, noted_at_ms, detail FROM account_gates
+        "SELECT not_before_ms, noted_at_ms, anchored_at_ms, detail FROM account_gates
          WHERE account_id = ?1 AND scope = ?2",
         params![account, scope.word()],
         |r| {
-            let detail: Option<String> = r.get(2)?;
+            let detail: Option<String> = r.get(3)?;
             Ok(GateEntry {
                 not_before_ms: r.get(0)?,
                 noted_at_ms: r.get(1)?,
+                anchored_at_ms: r.get(2)?,
                 detail: detail.as_deref().and_then(detail_of),
             })
         },
@@ -278,17 +281,20 @@ fn write(
     entry: &GateEntry,
 ) -> rusqlite::Result<()> {
     c.execute(
-        "INSERT INTO account_gates (account_id, scope, not_before_ms, noted_at_ms, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO account_gates
+           (account_id, scope, not_before_ms, noted_at_ms, anchored_at_ms, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(account_id, scope) DO UPDATE SET
            not_before_ms = excluded.not_before_ms,
            noted_at_ms = excluded.noted_at_ms,
+           anchored_at_ms = excluded.anchored_at_ms,
            detail = excluded.detail",
         params![
             account,
             scope.word(),
             entry.not_before_ms,
             entry.noted_at_ms,
+            entry.anchored_at_ms,
             entry.detail.map(cal_core::BusyDetail::word)
         ],
     )?;
@@ -434,16 +440,104 @@ mod tests {
                 .expect("held"),
             None
         );
-        // The entry stays until a success lifts it, its end moved back to
-        // its note: a clock set back behind the note holds nothing again.
+        // The entry stays until a success lifts it, its end moved back
+        // before any clock: a clock set back behind the note holds nothing
+        // again, however often it goes back.
         assert_eq!(rows(&db), vec![("acc".to_owned(), "account".to_owned())]);
         let passed = stored(&db, GateScope::Account).expect("kept");
         assert_eq!(passed.not_before_ms, i64::MIN);
+        for back in [NOW - 60 * MIN, NOW - 90 * MIN] {
+            assert_eq!(
+                gates.held_at("acc", Family::Calendars, back).expect("held"),
+                None
+            );
+            assert_eq!(
+                stored(&db, GateScope::Account).map(|e| e.not_before_ms),
+                Some(i64::MIN)
+            );
+        }
+    }
+
+    #[test]
+    fn a_read_whose_write_back_fails_still_answers() {
+        let (_dir, db, gates) = gates();
+        gates
+            .note_at(
+                "acc",
+                Some(Family::Calendars),
+                &busy(BusyReach::Account, 10),
+                NOW,
+            )
+            .expect("note");
+        let noted = stored(&db, GateScope::Account).expect("kept");
+        db.with_conn(|c| {
+            c.execute_batch(
+                "CREATE TEMP TRIGGER refuse BEFORE UPDATE ON account_gates
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+        })
+        .expect("trigger");
+        // Passed: the read says so, and the row stays as it was.
         assert_eq!(
             gates
-                .held_at("acc", Family::Calendars, NOW - 60 * MIN)
+                .held_at("acc", Family::Calendars, NOW + 11 * MIN)
                 .expect("held"),
             None
+        );
+        assert_eq!(stored(&db, GateScope::Account), Some(noted));
+        // A clock set back: the wait holds again from there, unstored.
+        let back = NOW - 60 * MIN;
+        let (_, entry) = gates
+            .held_at("acc", Family::Calendars, back)
+            .expect("held")
+            .expect("holds");
+        assert_eq!(entry.left(back), Some(Duration::from_secs(10 * 60)));
+        assert_eq!(stored(&db, GateScope::Account), Some(noted));
+    }
+
+    #[test]
+    fn another_process_is_waited_for_not_overwritten() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("aperio.sqlite");
+        let db = DbHandle::open(&path).expect("db");
+        with_account(&db, "acc");
+        let gates = AccountGates::new(db.clone());
+        // Another process holds the writer, noting a longer wait a moment
+        // after this one's clock.
+        let other = Connection::open(&path).expect("other");
+        other.busy_timeout(Duration::from_secs(5)).expect("timeout");
+        other
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE;
+                 INSERT INTO account_gates
+                   (account_id, scope, not_before_ms, noted_at_ms, anchored_at_ms, detail)
+                 VALUES ('acc', 'account', {ends}, {at}, {at}, 'server-busy');",
+                ends = NOW + 30 * MIN,
+                at = NOW + 1_000,
+            ))
+            .expect("other's note");
+        let noting = std::thread::spawn(move || {
+            gates.note_at(
+                "acc",
+                Some(Family::Tasks),
+                &busy(BusyReach::Account, 10),
+                NOW,
+            )
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        other.execute_batch("COMMIT").expect("commit");
+        let scope = noting.join().expect("thread").expect("note");
+        assert_eq!(scope, Some(GateScope::Account));
+        // The two notes are joined: the later end, the newest note's time,
+        // and this note's answer.
+        assert_eq!(
+            stored(&db, GateScope::Account),
+            Some(GateEntry {
+                not_before_ms: NOW + 30 * MIN,
+                noted_at_ms: Some(NOW + 1_000),
+                anchored_at_ms: NOW + 1_000,
+                detail: Some(BusyDetail::RateLimit),
+            })
         );
     }
 
@@ -478,8 +572,9 @@ mod tests {
         let (_dir, db, gates) = gates();
         db.with_conn(|c| {
             c.execute(
-                "INSERT INTO account_gates (account_id, scope, not_before_ms, noted_at_ms, detail)
-                 VALUES ('acc', 'account', ?1, ?2, 'http-418')",
+                "INSERT INTO account_gates
+                   (account_id, scope, not_before_ms, noted_at_ms, anchored_at_ms, detail)
+                 VALUES ('acc', 'account', ?1, ?2, ?2, 'http-418')",
                 params![NOW + 10 * MIN, NOW],
             )
         })
