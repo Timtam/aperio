@@ -2641,16 +2641,12 @@ mod tests {
         assert_eq!(row.left_out[0].part, cal_core::TaskPart::Status);
         // Said as the busy server it met, not as a later step.
         let cause = row.left_out[0].cause.as_ref().unwrap();
-        assert!(
-            matches!(
-                cal_core::WriteRefusal::parse(&cause.message),
-                Some((cal_core::WriteRefusal::ProviderBusy, _))
-            ),
-            "{cause:?}"
-        );
         // The copy stands, so nothing waits for its close: the wait is not
         // kept (§9.4.5a).
-        assert_eq!(cause.message, "provider-busy: http-429");
+        assert_eq!(
+            (cause.code.as_str(), cause.message.as_str()),
+            ("forbidden", "provider-busy: http-429")
+        );
     }
 
     /// A busy server is no answer about a project's members.
@@ -2671,6 +2667,11 @@ mod tests {
         assert_eq!(
             core.provider_wait(),
             Some(std::time::Duration::from_secs(35))
+        );
+        // Todoist serves one family: its busy answer is the account's.
+        assert_eq!(
+            core.busy().map(|busy| busy.reach),
+            Some(cal_core::BusyReach::Account)
         );
     }
 

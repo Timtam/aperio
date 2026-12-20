@@ -1,10 +1,11 @@
 //! Why a read was refused, in a word both surfaces can translate.
 //!
 //! The reading twin of [`crate::WriteRefusal`], for the same reason: the
-//! refusal crosses an adapter error, the host's error type, a Tauri command or
-//! the phone's native module, and every one of them carries only text. So the
-//! message starts with a token from this enum, and the surfaces look the
-//! sentence up in their own locale files:
+//! refusal is a fact of its error ([`crate::WriteError`]'s `read_refusal`,
+//! [`crate::Error::read_refused`]), and it crosses a Tauri command or the
+//! phone's native module, which carry only text. So the text a shell reads
+//! starts with a token from this enum, written by the core's renderer alone,
+//! and the surfaces look the sentence up in their own locale files:
 //!
 //! ```text
 //! token-refused: users search (projects)
@@ -29,16 +30,14 @@ pub enum ReadRefusal {
 }
 
 impl ReadRefusal {
+    /// Every read refusal, once.
+    pub const ALL: [Self; 1] = [Self::TokenRefused];
+
     /// The token that starts the message.
     pub const fn token(self) -> &'static str {
         match self {
             Self::TokenRefused => "token-refused",
         }
-    }
-
-    /// The message an adapter hands over: the token, then the detail.
-    pub fn message(self, detail: &str) -> String {
-        format!("{}: {detail}", self.token())
     }
 }
 
@@ -55,9 +54,15 @@ mod tests {
             serialized,
             format!("\"{}\"", ReadRefusal::TokenRefused.token())
         );
+        let err = crate::Error::read_refused(
+            crate::ErrorClass::Forbidden,
+            ReadRefusal::TokenRefused,
+            "users search (projects)",
+        );
+        assert_eq!(err.message(), "token-refused: users search (projects)");
         assert_eq!(
-            ReadRefusal::TokenRefused.message("users search (projects)"),
-            "token-refused: users search (projects)"
+            err.facts().and_then(|facts| facts.read_refusal),
+            Some(ReadRefusal::TokenRefused)
         );
     }
 }

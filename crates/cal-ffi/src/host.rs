@@ -1754,8 +1754,9 @@ fn parse_day_key(day: &str) -> Result<chrono::NaiveDate, StoreError> {
 
 /// A credential probe's outcome as the phone reads it: a non-credential kind
 /// (Local / OAuth) is a silent skip, a missing/invalid field is an
-/// InvalidField, the adapter's own failure keeps its kind and its token first
-/// (a busy provider, decision 273), and anything else surfaces its message.
+/// InvalidField, the adapter's own failure keeps its kind and the text the
+/// core writes for it (a busy provider, decision 273), and anything else
+/// surfaces its message.
 fn probe_outcome(result: Result<(), host_core::registry::RegistryError>) -> Result<(), StoreError> {
     use host_core::registry::RegistryError as Re;
     match result {
@@ -9290,7 +9291,8 @@ fn meetings_err(err: host_core::meetings::MeetingsError) -> StoreError {
 
 /// A meeting adapter's error under the code the desktop gives it
 /// (`CommandError`'s `From<VcError>`), so both shells read a refusal token
-/// and a lost answer alike.
+/// and a lost answer alike; one that carries a core error, facts and all,
+/// as every core error ([`crate::map_store_err`]).
 fn vc_err(err: vc_core::VcError) -> StoreError {
     match err {
         vc_core::VcError::Authentication(detail) => StoreError::Auth { detail },
@@ -9304,6 +9306,7 @@ fn vc_err(err: vc_core::VcError) -> StoreError {
         vc_core::VcError::Protocol(detail) => StoreError::Protocol { detail },
         vc_core::VcError::Unsupported(detail) => StoreError::Unsupported { detail },
         vc_core::VcError::Internal(detail) => StoreError::Storage { detail },
+        vc_core::VcError::Provider(core) => crate::map_store_err(core),
     }
 }
 
@@ -9552,7 +9555,10 @@ mod tests {
     #[test]
     fn a_busy_probe_keeps_its_token() {
         use host_core::registry::RegistryError as Re;
-        let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
+        let busy = cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        );
         match super::probe_outcome(Err(Re::Probe(busy))) {
             Err(StoreError::Forbidden { detail }) => assert_eq!(detail, "provider-busy: http-429"),
             other => panic!("{other:?}"),
@@ -10535,6 +10541,7 @@ mod tests {
         async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
             Err(cal_core::Error::provider_busy(
                 cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
             ))
         }
     }
@@ -10633,7 +10640,10 @@ mod tests {
             let mut left_out = Vec::new();
             let mut assignees = new.assignees;
             if self.1 {
-                let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
+                let busy = cal_core::Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                );
                 if !new.keep_what_landed {
                     return Err(busy.after_landed("assignees"));
                 }
@@ -10806,8 +10816,15 @@ mod tests {
     #[test]
     fn a_meeting_error_keeps_its_code() {
         assert!(matches!(
-            vc_err(vc_core::VcError::Forbidden("provider-busy: http-429".into())),
+            vc_err(vc_core::VcError::from_core(cal_core::Error::provider_busy(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+            ))),
             StoreError::Forbidden { detail } if detail == "provider-busy: http-429"
+        ));
+        assert!(matches!(
+            vc_err(vc_core::VcError::Forbidden("room locked".into())),
+            StoreError::Forbidden { detail } if detail == "room locked"
         ));
         assert!(matches!(
             vc_err(vc_core::VcError::Network("reset".into())),
@@ -10905,9 +10922,9 @@ mod tests {
     #[test]
     fn a_failed_external_create_still_invalidates_its_calendar() {
         for fail in [
-            (|| cal_core::Error::Network("created-may-stand: no-occurrence".into()))
+            (|| cal_core::Error::created_may_stand("no-occurrence", false, None))
                 as fn() -> cal_core::Error,
-            || cal_core::Error::Forbidden("deletions-not-kept: after-control".into()),
+            || cal_core::Error::deletions_not_kept("after-control", false, None),
         ] {
             let (_dir, host, _) = open_host();
             host.registry.register_host_adapter(

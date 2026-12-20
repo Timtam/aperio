@@ -228,7 +228,11 @@ fn to_core_error(err: TodoistError) -> CoreError {
         // wait Todoist named (§9.4.5a).
         Busy { retry_after } => {
             tracing::debug!(?retry_after, "todoist is busy");
-            CoreError::provider_busy_waiting(cal_core::BusyDetail::TooManyRequests, retry_after)
+            CoreError::provider_busy_waiting(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+                retry_after,
+            )
         }
         Network(m) => CoreError::Network(m),
         // A later step failed after an earlier one landed (decision 277):

@@ -955,7 +955,7 @@ mod tests {
         .await
         .expect_err("must fail");
         assert!(
-            matches!(&err, VcError::Forbidden(m) if m == "provider-busy: http-429 wait=45"),
+            matches!(&err, VcError::Provider(core) if core.message() == "provider-busy: http-429 wait=45"),
             "got {err}"
         );
     }

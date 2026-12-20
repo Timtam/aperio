@@ -292,7 +292,12 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
         (|| Ok(()), false, None),
         (|| Err(cal_core::Error::Network("reset".into())), true, None),
         (
-            || Err(cal_core::Error::provider_busy(BusyDetail::TooManyRequests)),
+            || {
+                Err(cal_core::Error::provider_busy(
+                    BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                ))
+            },
             true,
             Some("L1"),
         ),

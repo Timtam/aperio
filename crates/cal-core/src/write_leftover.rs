@@ -2,14 +2,17 @@
 //! surfaces can translate.
 //!
 //! The opposite of a [`crate::WriteRefusal`]: a refusal says nothing was
-//! written, a leftover says something was and may still stand. It travels the
-//! same way, as the token at the start of an error's message:
+//! written, a leftover says something was and may still stand. It is shown
+//! the same way, as the token at the start of the text a shell reads:
 //!
 //! ```text
 //! created-may-stand: invited no-occurrence
 //! ```
 //!
-//! but always as [`crate::Error::Network`], the one error that says "this may
+//! A series that may stand is a fact of its error ([`crate::WriteError`]'s
+//! `leftover`, [`crate::Error::created_may_stand`]); a save that stands in
+//! part is still its text ([`crate::Error::partly_saved`]) until stage 2-2d.
+//! Both are network errors, the one kind that says "this may
 //! have landed" and keeps its message through the plugin boundary, the
 //! desktop's command error and the phone's native module. Never as a refusing
 //! error: a surface that reads a write as never landed undoes the rest of it —
@@ -25,9 +28,9 @@ pub enum WriteLeftover {
     /// A new series was written and could not be completed — its deleted
     /// occurrences could not all be deleted again, or the answer to its
     /// creation was lost — nor deleted again, so it may stand in the calendar
-    /// beside the old one (decisions 203, 210). The detail is
-    /// [`crate::step_write::step_detail`], as for
-    /// [`crate::WriteRefusal::DeletionsNotKept`].
+    /// beside the old one (decisions 203, 210). It carries a reason, its
+    /// invitees and a wait, as [`crate::WriteRefusal::DeletionsNotKept`]
+    /// does.
     CreatedMayStand,
     /// A save of several requests failed at a later request after an earlier
     /// one of it had landed (decision 277; any cause since Toni, 2026-12-16):
@@ -45,6 +48,9 @@ pub enum WriteLeftover {
 }
 
 impl WriteLeftover {
+    /// Every leftover, once.
+    pub const ALL: [Self; 2] = [Self::CreatedMayStand, Self::PartlySaved];
+
     /// The token that starts the message.
     pub const fn token(self) -> &'static str {
         match self {
@@ -53,8 +59,10 @@ impl WriteLeftover {
         }
     }
 
-    /// The message: the token, and the detail behind a colon when there is one.
-    pub fn message(self, detail: &str) -> String {
+    /// The message: the token, and the detail behind a colon when there is
+    /// one. Only the core writes it, for a save that stands in part until
+    /// stage 2-2d and in its own tests.
+    pub(crate) fn message(self, detail: &str) -> String {
         let detail = detail.trim();
         if detail.is_empty() {
             self.token().to_string()
@@ -64,7 +72,8 @@ impl WriteLeftover {
     }
 
     /// The leftover a message names, and its detail, read from the start of
-    /// the message as [`crate::WriteRefusal::parse`] reads a refusal.
+    /// the message: how the core reads a save that stands in part until it is
+    /// a fact (stage 2-2d).
     pub fn parse(message: &str) -> Option<(Self, &str)> {
         let message = message.trim();
         for leftover in [Self::CreatedMayStand, Self::PartlySaved] {
@@ -84,8 +93,6 @@ impl WriteLeftover {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::step_write::{step_detail_invited, step_detail_why};
-    use crate::WriteRefusal;
 
     #[test]
     fn the_token_is_the_serialized_name_and_comes_back() {
@@ -117,7 +124,6 @@ mod tests {
             WriteLeftover::parse(&msg),
             Some((WriteLeftover::PartlySaved, "members"))
         );
-        assert_eq!(WriteRefusal::parse(&msg), None);
         assert_eq!(
             serde_json::to_value(WriteLeftover::PartlySaved).unwrap(),
             serde_json::json!("partly-saved")
@@ -125,53 +131,43 @@ mod tests {
     }
 
     #[test]
-    fn a_leftover_is_never_a_refusal_nor_a_refusal_a_leftover() {
-        assert_eq!(WriteRefusal::parse("created-may-stand: time"), None);
+    fn a_refusal_is_never_a_leftover() {
         assert_eq!(WriteLeftover::parse("deletions-not-kept: time"), None);
         assert_eq!(WriteLeftover::parse("created-may-stand-elsewhere: x"), None);
     }
 
     /// The rows both surfaces read the same messages by (`writeOutcome.json`;
-    /// `src/state/eventWriteError.test.ts` reads it too).
+    /// `src/state/eventWriteError.test.ts` reads it too): a save that stands
+    /// in part, which carries no error object yet, reads by its text. The
+    /// rows with one are read by their facts (`write_error.rs`).
     #[test]
-    fn the_shared_rows_read_as_they_say() {
+    fn a_shared_row_partly_saved_reads_by_its_text() {
         let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/writeOutcome.json"
         )))
         .unwrap();
-        let rows = rows["rows"].as_array().unwrap();
-        assert!(rows.len() >= 6, "the fixture lost its rows");
-        for row in rows {
+        let partly: Vec<_> = rows["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["leftover"] == "partly-saved")
+            .collect();
+        assert!(!partly.is_empty(), "the fixture lost its partly-saved rows");
+        for row in partly {
             let message = row["message"].as_str().unwrap();
-            let refusal = WriteRefusal::parse(message);
-            let leftover = WriteLeftover::parse(message);
-            assert_eq!(
-                refusal.map(|(r, _)| serde_json::to_value(r).unwrap()),
-                (!row["refusal"].is_null()).then(|| row["refusal"].clone()),
+            assert!(row["error"].is_null(), "{message}");
+            assert!(
+                matches!(
+                    WriteLeftover::parse(message),
+                    Some((WriteLeftover::PartlySaved, _))
+                ),
                 "{message}"
             );
-            assert_eq!(
-                leftover.map(|(l, _)| serde_json::to_value(l).unwrap()),
-                (!row["leftover"].is_null()).then(|| row["leftover"].clone()),
-                "{message}"
-            );
-            let detail = refusal.map(|(_, d)| d).or(leftover.map(|(_, d)| d));
-            assert_eq!(
-                detail.is_some_and(step_detail_invited),
-                row["invited"].as_bool().unwrap(),
-                "{message}"
-            );
-            assert_eq!(
-                detail.map(step_detail_why),
-                row["why"].as_str(),
-                "{message}"
-            );
-            assert_eq!(
-                crate::provider_wait_in(message).map(|wait| wait.as_secs()),
-                row.get("wait").and_then(serde_json::Value::as_u64),
-                "{message}"
-            );
+            let err = crate::Error::Network(message.to_owned());
+            assert!(err.is_partly_saved(), "{message}");
+            assert!(!err.never_landed(), "{message}");
+            assert_eq!(err.provider_wait(), None, "{message}");
         }
     }
 }

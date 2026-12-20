@@ -138,11 +138,11 @@ impl NotStorable {
         }
     }
 
-    /// The refusal of a write that would store `zone`, a canonical tzdata
-    /// name, for this reason (decision 98a): its message carries the zone and
-    /// this word.
-    pub fn refusal(self, zone: &str) -> String {
-        cal_core::WriteRefusal::SeriesZoneNotStorable.message(&format!("{zone} {}", self.token()))
+    /// What the refusal of a write that would store `zone`, a canonical
+    /// tzdata name, says for this reason (decision 98a): the zone and this
+    /// word, the detail of [`cal_core::WriteRefusal::SeriesZoneNotStorable`].
+    pub fn detail(self, zone: &str) -> String {
+        format!("{zone} {}", self.token())
     }
 }
 

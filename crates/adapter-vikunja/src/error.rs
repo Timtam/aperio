@@ -39,11 +39,15 @@ pub enum VikunjaError {
     #[error("invalid configuration: {0}")]
     Config(String),
 
-    /// The server refused a read the account may not make, as a message that
-    /// starts with a `cal_core::ReadRefusal` token for the surfaces to
-    /// translate.
-    #[error("refused: {0}")]
-    Refused(String),
+    /// The server refused a read the account may not make, for a reason the
+    /// core names: what `detail` says was refused. It reaches the core as
+    /// these facts, never as a text to read back
+    /// (DESIGN-write-operations.md §9.5, stage 2-2c).
+    #[error("refused ({}): {detail}", .refusal.token())]
+    Refused {
+        refusal: cal_core::ReadRefusal,
+        detail: String,
+    },
 
     /// Vikunja refused to file a task in a kanban bucket at its task limit
     /// (its code 10004): nothing was written. The text is Vikunja's, for the

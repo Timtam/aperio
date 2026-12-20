@@ -471,19 +471,20 @@ impl RefreshCause {
 }
 
 /// What a failed refresh was, as recorded in `cache_sync_state.failure_kind`.
-/// Decided from the error itself; the text heuristic ([`is_auth_shaped`])
-/// remains only for errors that arrive as text (plugins, older rows). A busy
-/// provider's token wins over the kind of error that carries it (decision
-/// 270): its text may hold "403" and must never read as a login problem.
+/// Decided from the error's kind and facts; `None` for every other failure,
+/// whose row the text heuristic ([`is_auth_shaped`]) reads, as it reads an
+/// older row recorded without a kind.
+/// A busy provider's refusal wins over the kind of error that carries it
+/// (decision 270): its text may hold "403" and must never read as a login
+/// problem.
 pub fn failure_kind(err: &cal_core::Error) -> Option<&'static str> {
     if err.is_provider_busy() {
         return Some(FAILURE_BUSY);
     }
-    match err {
-        cal_core::Error::AccessNotGranted(_) => Some(FAILURE_ACCESS),
-        cal_core::Error::Authentication(_) => Some(FAILURE_AUTH),
-        _ => None,
+    if err.refusal() == Some(cal_core::WriteRefusal::AccessNotGranted) {
+        return Some(FAILURE_ACCESS);
     }
+    (err.class() == cal_core::ErrorClass::Auth).then_some(FAILURE_AUTH)
 }
 
 const FAILURE_ACCESS: &str = "access";

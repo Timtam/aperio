@@ -2,15 +2,16 @@
 //! (`DESIGN-write-operations.md` §9.4.5a, Toni 2026-12-17): "if Google says
 //! it is full and asks for ten minutes, we wait ten minutes".
 //!
-//! Until the wait is data of its own (stage 2-2c), it travels in the text
-//! an error crosses the plugin boundary with, the `detail` of its error
-//! object (plugin ABI 6): one trailing word `wait=<whole seconds>` behind
-//! the detail of [`crate::WriteRefusal::ProviderBusy`], of
-//! [`crate::WriteRefusal::DeletionsNotKept`] and of
-//! [`crate::WriteLeftover::CreatedMayStand`]. It is left out when the provider
-//! named none, and never written behind
-//! [`crate::WriteLeftover::PartlySaved`], whose detail the surfaces read as
-//! the step that failed. An older plugin simply names no wait.
+//! The wait is a fact of the error that names it ([`crate::WriteError`]'s
+//! `wait_ms`, stage 2-2c), carried with a busy refusal
+//! ([`crate::WriteRefusal::ProviderBusy`]), a series whose deletions were not
+//! kept ([`crate::WriteRefusal::DeletionsNotKept`]) and a create that may
+//! stand ([`crate::WriteLeftover::CreatedMayStand`]); the core reads it there
+//! ([`crate::Error::provider_wait`]). The text the shells and the log read
+//! shows it as one trailing word, `wait=<whole seconds>`, which the core's
+//! renderer alone writes: left out when the provider named none, and never
+//! behind [`crate::WriteLeftover::PartlySaved`], whose detail the surfaces
+//! read as the step that failed.
 //!
 //! This module reads no clock: an adapter passes the time it measured, and
 //! the core only carries durations.
@@ -20,27 +21,7 @@ use std::time::Duration;
 use chrono::{DateTime, NaiveDateTime, Utc};
 
 /// The key of the word that names the wait: `wait=600`.
-pub const WAIT_KEY: &str = "wait";
-
-/// The word that names `wait`, in whole seconds rounded up, or `None` for a
-/// wait that rounds to nothing: then Aperio's own pause applies, as for a
-/// provider that named none.
-pub fn wait_token(wait: Duration) -> Option<String> {
-    let secs = wait
-        .as_secs()
-        .saturating_add(u64::from(wait.subsec_nanos() > 0));
-    (secs > 0).then(|| format!("{WAIT_KEY}={secs}"))
-}
-
-/// `detail` with the word that names `wait` behind it, when there is one.
-pub fn with_wait(detail: &str, wait: Option<Duration>) -> String {
-    let detail = detail.trim();
-    match wait.and_then(wait_token) {
-        Some(token) if detail.is_empty() => token,
-        Some(token) => format!("{detail} {token}"),
-        None => detail.to_string(),
-    }
-}
+pub(crate) const WAIT_KEY: &str = "wait";
 
 /// The seconds a word names when it is a wait word, `wait=` and digits only.
 fn wait_secs(word: &str) -> Option<Option<u64>> {
@@ -56,13 +37,6 @@ fn wait_secs(word: &str) -> Option<Option<u64>> {
 /// Whether a word is the wait word of this grammar.
 pub fn is_wait_word(word: &str) -> bool {
     wait_secs(word).is_some()
-}
-
-/// The wait the last word of a detail names, or `None` when it names none,
-/// zero, or more seconds than a number holds.
-pub fn named_wait(detail: &str) -> Option<Duration> {
-    let secs = wait_secs(detail.split_whitespace().last()?)??;
-    (secs > 0).then(|| Duration::from_secs(secs))
 }
 
 /// A detail without the wait word at its end: what it said before the wait
@@ -134,26 +108,10 @@ impl NamedWait {
     }
 }
 
-/// The wait an error's message names: the wait word behind the detail of a
-/// busy refusal, of a series whose deletions were not kept, or of a create
-/// that may stand. `None` for every other message, `partly-saved` too.
-pub fn provider_wait_in(message: &str) -> Option<Duration> {
-    use crate::{WriteLeftover, WriteRefusal};
-    let detail = match WriteRefusal::parse(message) {
-        Some((WriteRefusal::ProviderBusy | WriteRefusal::DeletionsNotKept, detail)) => detail,
-        Some(_) => return None,
-        None => match WriteLeftover::parse(message) {
-            Some((WriteLeftover::CreatedMayStand, detail)) => detail,
-            _ => return None,
-        },
-    };
-    named_wait(detail)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BusyDetail, Error, WriteLeftover, WriteRefusal};
+    use crate::{BusyDetail, BusyReach, Error, ErrorClass, WriteLeftover, WriteRefusal};
 
     const fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -197,59 +155,18 @@ mod tests {
         assert_eq!(passed.left(secs(10)), Some(secs(1)));
     }
 
+    /// A wait word is the key, `=` and digits, nothing else; too many digits
+    /// for a number is still one.
     #[test]
-    fn a_wait_is_written_in_whole_seconds_rounded_up() {
-        assert_eq!(
-            wait_token(Duration::from_secs(600)).as_deref(),
-            Some("wait=600")
-        );
-        assert_eq!(
-            wait_token(Duration::from_millis(1500)).as_deref(),
-            Some("wait=2")
-        );
-        assert_eq!(
-            wait_token(Duration::from_millis(1)).as_deref(),
-            Some("wait=1")
-        );
-        assert_eq!(wait_token(Duration::ZERO), None);
-        assert_eq!(
-            wait_token(Duration::MAX).as_deref(),
-            Some(format!("wait={}", u64::MAX).as_str())
-        );
-    }
-
-    #[test]
-    fn a_detail_takes_the_wait_behind_it() {
-        assert_eq!(
-            with_wait("http-429", Some(Duration::from_secs(600))),
-            "http-429 wait=600"
-        );
-        assert_eq!(with_wait(" http-429 ", None), "http-429");
-        assert_eq!(with_wait("http-429", Some(Duration::ZERO)), "http-429");
-        assert_eq!(with_wait("", Some(Duration::from_secs(5))), "wait=5");
-    }
-
-    #[test]
-    fn only_the_last_word_names_the_wait() {
-        assert_eq!(
-            named_wait("http-429 wait=600"),
-            Some(Duration::from_secs(600))
-        );
-        assert_eq!(named_wait("wait=42"), Some(Duration::from_secs(42)));
-        assert_eq!(
-            named_wait("invited busy wait=42 "),
-            Some(Duration::from_secs(42))
-        );
-        assert_eq!(named_wait("http-429"), None);
-        assert_eq!(named_wait(""), None);
-        assert_eq!(named_wait("wait=600 http-429"), None);
-        assert_eq!(named_wait("http-429 wait=0"), None);
-        assert_eq!(named_wait("http-429 wait=x"), None);
-        assert_eq!(named_wait("http-429 wait=+5"), None);
-        assert_eq!(named_wait("http-429 wait=-5"), None);
-        assert_eq!(named_wait("http-429 wait="), None);
-        assert_eq!(named_wait("http-429 waits=5"), None);
-        assert_eq!(named_wait("http-429 wait=99999999999999999999999"), None);
+    fn a_wait_word_is_its_key_and_digits_only() {
+        for word in ["wait=600", "wait=0", "wait=99999999999999999999999"] {
+            assert!(is_wait_word(word), "{word}");
+        }
+        for word in [
+            "wait=x", "wait=+5", "wait=-5", "wait=", "waits=5", "http-429",
+        ] {
+            assert!(!is_wait_word(word), "{word}");
+        }
     }
 
     #[test]
@@ -303,40 +220,58 @@ mod tests {
         assert_eq!(retry_after("Saturday, 19-Dec-26 09:00:00 GMT", now), None);
     }
 
+    /// The wait is read from the facts of a busy answer and of a step-wise
+    /// outcome only; a text that merely spells one says nothing.
     #[test]
     fn the_wait_is_read_from_busy_answers_and_step_outcomes_only() {
         let wait = Some(Duration::from_secs(600));
-        let busy = Error::provider_busy_waiting(BusyDetail::TooManyRequests, wait);
+        let busy =
+            Error::provider_busy_waiting(BusyDetail::TooManyRequests, BusyReach::Account, wait);
         assert_eq!(busy.message(), "provider-busy: http-429 wait=600");
-        assert_eq!(provider_wait_in(busy.message()), wait);
         assert_eq!(busy.provider_wait(), wait);
         assert_eq!(
-            provider_wait_in(&WriteRefusal::DeletionsNotKept.message("invited busy wait=42")),
-            Some(Duration::from_secs(42))
+            Error::deletions_not_kept(crate::PROVIDER_BUSY, true, Some(secs(42))).provider_wait(),
+            Some(secs(42))
         );
         assert_eq!(
-            provider_wait_in(&WriteLeftover::CreatedMayStand.message("busy wait=30")),
-            Some(Duration::from_secs(30))
+            Error::created_may_stand(crate::PROVIDER_BUSY, false, Some(secs(30))).provider_wait(),
+            Some(secs(30))
         );
+        assert_eq!(Error::partly_saved("status").provider_wait(), None);
         assert_eq!(
-            provider_wait_in(&WriteLeftover::PartlySaved.message("status wait=30")),
+            Error::refused(
+                ErrorClass::Forbidden,
+                WriteRefusal::ServerRefused,
+                "wait=30"
+            )
+            .provider_wait(),
             None
         );
         assert_eq!(
-            provider_wait_in(&WriteRefusal::ServerRefused.message("wait=30")),
+            Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account).provider_wait(),
             None
         );
-        assert_eq!(provider_wait_in("HTTP 429 wait=30"), None);
-        assert_eq!(
-            Error::provider_busy(BusyDetail::TooManyRequests).provider_wait(),
-            None
-        );
+        for text in [
+            "provider-busy: http-429 wait=30",
+            "deletions-not-kept: busy wait=30",
+            "HTTP 429 wait=30",
+        ] {
+            assert_eq!(
+                Error::Forbidden(text.into()).provider_wait(),
+                None,
+                "{text}"
+            );
+            assert_eq!(Error::Network(text.into()).provider_wait(), None, "{text}");
+        }
     }
 
     #[test]
     fn a_wait_never_reaches_a_partly_saved_answer() {
-        let busy =
-            Error::provider_busy_waiting(BusyDetail::RateLimit, Some(Duration::from_secs(60)));
+        let busy = Error::provider_busy_waiting(
+            BusyDetail::RateLimit,
+            BusyReach::Family,
+            Some(Duration::from_secs(60)),
+        );
         let later = busy.after_landed("assignees");
         assert_eq!(
             later.message(),

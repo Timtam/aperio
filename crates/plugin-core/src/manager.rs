@@ -1599,34 +1599,41 @@ impl PluginManager {
     }
 }
 
-/// A sign-in phase's failure as the plugin said it. A message that starts
-/// with a refusal or a leftover token (`plugin_sdk::auth_error`) keeps it
-/// first, so the shells read it: a busy token endpoint says the provider is
-/// busy, not "sign in again" (decision 270). Anything else names the status.
+/// A sign-in phase's failure as the plugin said it. One that says more than
+/// its kind (`plugin_sdk::auth_error`) is the text the shells read it by,
+/// so a busy token endpoint says the provider is busy, not "sign in again"
+/// (decision 270). Anything else names the status.
 fn plugin_auth_failure(status: i32, bytes: &[u8]) -> InteractiveAuthError {
-    let (status, msg) = hook_failure(status, bytes);
-    if cal_core::WriteRefusal::parse(&msg).is_some()
-        || cal_core::WriteLeftover::parse(&msg).is_some()
-    {
-        return InteractiveAuthError::Plugin(msg);
+    let (status, error) = hook_error(status, bytes);
+    if error.has_facts() {
+        return InteractiveAuthError::Plugin(error.shell_text());
     }
-    InteractiveAuthError::Plugin(format!("plugin status {status}: {msg}"))
+    InteractiveAuthError::Plugin(format!("plugin status {status}: {}", error.shell_text()))
 }
 
-/// A failed hook call's status and text, as the hooks have always named
-/// them: the status of the kind its error object names, with its text, or,
-/// where it names no kind this host knows or sent no object, the status it
-/// gave (plugin ABI 6, [`crate::ffi::read_failure`]).
+/// A failed hook call's status and core error, as the hooks have always
+/// named them: the status of the kind its error object names, with its
+/// facts, or, where it names no kind this host knows or sent no object, the
+/// status it gave (plugin ABI 6, [`crate::ffi::read_failure`]).
+fn hook_error(status: c_int, payload: &[u8]) -> (c_int, cal_core::Error) {
+    let (class, error) = crate::ffi::read_failure(status, payload);
+    (
+        class.map_or(status, crate::ffi::status_of),
+        cal_core::Error::from(error),
+    )
+}
+
+/// [`hook_error`] with the text the shells read the error by.
 fn hook_failure(status: c_int, payload: &[u8]) -> (c_int, String) {
-    let (class, detail) = crate::ffi::read_failure(status, payload);
-    (class.map_or(status, crate::ffi::status_of), detail)
+    let (status, error) = hook_error(status, payload);
+    (status, error.shell_text())
 }
 
 /// Why an account did not open, in the plugin's words: the text of its
 /// error object (whose kind its lifecycle status already says), or the bare
 /// text a plugin that sent no object gave.
 fn open_failure_text(payload: &[u8]) -> String {
-    crate::ffi::failure_parts(payload).1
+    crate::ffi::failure_parts(payload).1.detail
 }
 
 /// Reasons [`PluginManager::unload_plugin`] can fail.
@@ -2107,14 +2114,28 @@ mod tests {
         assert_eq!(open_failure_text(br#"["bad config"]"#), r#"["bad config"]"#);
     }
 
-    /// A busy token endpoint's failure reaches the shells with its token
-    /// first (decision 270); any other failure names the plugin's status.
+    /// A busy token endpoint's failure reaches the shells as the busy
+    /// provider it is, by its facts (decision 270); any other failure names
+    /// the plugin's status, a token in a bare text too.
     #[test]
-    fn a_sign_in_failure_keeps_a_token_first() {
-        let busy = cal_core::WriteRefusal::ProviderBusy
-            .message(cal_core::BusyDetail::TooManyRequests.word());
-        match plugin_auth_failure(crate::ffi::PLUGIN_CALL_ERR_AUTH, busy.as_bytes()) {
-            InteractiveAuthError::Plugin(msg) => assert_eq!(msg, busy),
+    fn a_sign_in_failure_keeps_what_its_error_says() {
+        let busy = cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        );
+        let object = serde_json::to_vec(&busy.to_write_error()).unwrap();
+        match plugin_auth_failure(crate::ffi::PLUGIN_CALL_ERR_FORBIDDEN, &object) {
+            InteractiveAuthError::Plugin(msg) => assert_eq!(msg, "provider-busy: http-429"),
+            other => panic!("{other:?}"),
+        }
+        match plugin_auth_failure(crate::ffi::PLUGIN_CALL_ERR_AUTH, b"provider-busy: http-429") {
+            InteractiveAuthError::Plugin(msg) => assert_eq!(
+                msg,
+                format!(
+                    "plugin status {}: provider-busy: http-429",
+                    crate::ffi::PLUGIN_CALL_ERR_AUTH
+                )
+            ),
             other => panic!("{other:?}"),
         }
         match plugin_auth_failure(crate::ffi::PLUGIN_CALL_ERR_AUTH, b"invalid_grant") {

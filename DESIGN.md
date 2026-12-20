@@ -1557,24 +1557,34 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     „Es wurde nichts geändert“, beim Lesen nie, und nie, wie lange (272,
     278). Seit Stufe 1b-1a der ausstehenden Änderungen (2026-12-19) reist
     eine Wartezeit, die der Anbieter nennt, im Fehler mit: Google,
-    Microsoft Graph, Exchange und Webex hängen sie als letztes Wort
-    `wait=<Sekunden, aufgerundet>` an (`Retry-After` als Sekunden oder
+    Microsoft Graph, Exchange und Webex (`Retry-After` als Sekunden oder
     HTTP-Datum, Exchanges `BackOffMilliseconds`), seit Stufe 1b-2 auch
     CalDAV (`Retry-After` bei 429 und bei der 503 eines Lesens), Vikunja
     (bei 429 die spätere von `Retry-After` und `x-ratelimit-reset`) und
     Todoist (bei 429 die längere von `Retry-After` und
     `error_extra.retry_after`) und die iCal-Abos (`Retry-After` bei 429
-    und bei einer 503, G6), hinter `provider-busy:`,
-    `deletions-not-kept:` und `created-may-stand:`, nie hinter
-    `partly-saved:`. `cal_core::provider_wait` schreibt und liest das Wort
-    (`with_wait`, `named_wait`, `provider_wait_in`, `retry_after`); wer das
-    Detail liest, überliest es (`step_detail_why`, TS `stepDetail`), und ein
-    Wartewort wie `wait=401` gilt nie als Anmeldefehler. Die Sätze nennen die
-    Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende
+    und bei einer 503, G6). Seit Stufe 2-2c (2026-12-19) ist sie eine
+    Tatsache des Fehlers (`WriteError::wait_ms`, ganze Sekunden,
+    aufgerundet), wie die Ablehnung selbst, das Auslastungswort mit seiner
+    Reichweite (`BusyReach`: das ganze Konto, bei CalDAV und Googles APIs
+    nur die Datenart des Aufrufs, G7) und Grund und Eingeladene eines
+    Schrittlaufs; der Kern liest sie dort (`Error::provider_wait`,
+    `is_provider_busy`, `refusal`), nie am Text. Den Text, den die
+    Oberflächen lesen, schreibt allein der Kern daraus
+    (`WriteError::render`): die Zeit als letztes Wort `wait=<Sekunden>`
+    hinter `provider-busy:`, `deletions-not-kept:` und
+    `created-may-stand:`, nie hinter `partly-saved:`. Ein Wächtertest
+    (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo eine
+    Zeichenkette im Produktionscode außerhalb des Kerns (auch in
+    Attributen wie `#[error("…")]`) mit einer Marke beginnt oder eine
+    Wartezeit nennt; aus Stücken zusammengesetzten Text sieht er nicht. Wer den
+    Text liest, überliest das Wort (TS `stepDetail`), und ein Wartewort wie
+    `wait=401` gilt nie als Anmeldefehler (`is_auth_shaped`). Die Sätze
+    nennen die Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende
     Änderungen“). Die Schrittläufe beim Anlegen einer Serie (Google,
     Exchange) merken sich von den genannten Zeiten die, die am spätesten
     endet: Googles Nachlesen wartet eine kurze ab und liest eine lange
-    nicht durch, und was davon übrig ist, steht im Detail, beim
+    nicht durch, und was davon übrig ist, reist mit dem Ergebnis, beim
     Zurücknehmen wie nach einer verlorenen Antwort aufs Anlegen. Ein Teil,
     den eine Kopie beim Verschieben ohne sich anlegt, nennt seine Ursache
     ohne Zeit: die Kopie steht (`LeftOut::new`). Das Konto bis dahin

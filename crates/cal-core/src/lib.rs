@@ -135,8 +135,8 @@ pub use day_start::{
     DayStartPlan, DayStartQuestion, DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
 };
 pub use error::{
-    is_auth_shaped, partly_saved_step, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
-    PARTLY_SAVED_PARTS, SECTION_STEP, STATUS_STEP,
+    is_auth_shaped, partly_saved_step, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP,
+    PARENT_STEP, PARTLY_SAVED_PARTS, SECTION_STEP, STATUS_STEP,
 };
 pub use event_anchor::{
     all_day_slot_day, plan_repairs, plan_repairs_with, series_master_id, split_override_id,
@@ -185,9 +185,7 @@ pub use meeting_link_grouping::{
     find_meeting_link_pairs, find_meeting_link_pairs_json, normalize_join_url, LinkableEvent,
     MeetingLinkPair,
 };
-pub use provider_wait::{
-    named_wait, provider_wait_in, retry_after, with_wait, without_wait, NamedWait, WAIT_KEY,
-};
+pub use provider_wait::{retry_after, without_wait, NamedWait};
 pub use read_refusal::ReadRefusal;
 pub use recurrence::{rrule_to_task_recurrence, rrule_until_instant, task_recurrence_to_rrule};
 pub use recurrence_summary::{
@@ -221,8 +219,7 @@ pub use signatures::{
 pub use spawn::{advance, completion_record_for, next_recurrence_instance};
 pub use step_write::{
     all_day_deletion_day, busy_used_up, deletions_from_today, may_send, out_of_time_reason,
-    step_detail, step_detail_invited, step_detail_waiting, step_detail_why, DeletionsFromToday,
-    SettleBudget, INVITED, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
+    DeletionsFromToday, SettleBudget, INVITED, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
 pub use tail_exceptions::{
@@ -284,7 +281,7 @@ pub use wall_clock::{
     instant_of, series_end_instant, series_end_on_clock, until_on, until_through, wall_clock,
     wall_clock_json, wall_of, WallClockAnswer, WallClockQuestion, WallReading,
 };
-pub use write_error::{ErrorClass, WriteError};
+pub use write_error::{Busy, BusyReach, ErrorClass, WriteError};
 pub use write_leftover::WriteLeftover;
 pub use write_refusal::{BusyDetail, SeriesRewrite, WriteRefusal};
 #[cfg(feature = "zones")]

@@ -41,10 +41,10 @@ use std::sync::Arc;
 use vc_core::{Meeting, VcAdapter};
 
 /// A meeting adapter's error as the calendar error of the same kind, its text
-/// kept: a refusal token stays first, so a busy provider reads as busy —
-/// paused, not counted, never "sign in again" (decisions 270, 271) — and a
-/// rejected sign-in as one. As one `Internal` text it read as an access
-/// problem by its words.
+/// kept, and one that says more than its kind as the core error it carries:
+/// a busy provider reads as busy by its facts — paused, not counted, never
+/// "sign in again" (decisions 270, 271) — and a rejected sign-in as one. As
+/// one `Internal` text it read as an access problem by its words.
 fn meeting_error(err: vc_core::VcError) -> Error {
     use vc_core::VcError;
     match err {
@@ -56,6 +56,7 @@ fn meeting_error(err: vc_core::VcError) -> Error {
         VcError::InvalidInput(message) => Error::InvalidInput(message),
         VcError::Unsupported(message) => Error::Unsupported(message),
         VcError::Internal(message) => Error::Internal(message),
+        VcError::Provider(core) => core,
     }
 }
 
@@ -450,8 +451,11 @@ mod tests {
             Arc::new(FakeVc {
                 meetings: Vec::new(),
                 listed: Mutex::new(Vec::new()),
-                fails: Mutex::new(Some(vc_core::VcError::Forbidden(
-                    "provider-busy: http-429".into(),
+                fails: Mutex::new(Some(vc_core::VcError::from_core(
+                    cal_core::Error::provider_busy(
+                        cal_core::BusyDetail::TooManyRequests,
+                        cal_core::BusyReach::Account,
+                    ),
                 ))),
             }),
         );
@@ -474,5 +478,23 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code(), "auth", "{err:?}");
+        // A plain refusal stays a plain refusal, with its text.
+        let locked = VcCalendar::new(
+            "acc-1",
+            "Webex (work)",
+            Arc::new(FakeVc {
+                meetings: Vec::new(),
+                listed: Mutex::new(Vec::new()),
+                fails: Mutex::new(Some(vc_core::VcError::Forbidden("room locked".into()))),
+            }),
+        );
+        let err = locked
+            .get_events(&calendar_id_for("acc-1"), window())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, cal_core::Error::Forbidden(text) if text == "room locked"),
+            "{err:?}"
+        );
     }
 }

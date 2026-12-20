@@ -57,8 +57,8 @@ to API v1 (TODO), no Todoist account works.
 ## A busy server
 
 HTTP 429 is a busy provider (`TodoistError::Busy`, decision 270): the request
-did nothing. It carries the wait Todoist names (`api::failure`), as
-`wait=<seconds, rounded up>` behind the busy word: the longer of its
+did nothing, and it reaches the whole account. It carries the wait Todoist
+names (`api::failure`), in whole seconds rounded up: the longer of its
 `Retry-After` (in seconds or as an HTTP date) and the error body's
 `error_extra.retry_after` (seconds, a fraction allowed). Todoist often names
 none, and then Aperio's own pause applies. A `retry_after` on any other answer

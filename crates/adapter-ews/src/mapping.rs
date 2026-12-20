@@ -2161,7 +2161,7 @@ pub(crate) fn created_zones(
             WindowsZoneWrite::Id(id) => Ok(zone.map(|zone| (id, zone.to_string()))),
             WindowsZoneWrite::NoZone => Ok(None),
             WindowsZoneWrite::NotStorable { zone, reason } if repeats => {
-                Err(EwsError::Protocol(reason.refusal(zone)))
+                Err(EwsError::zone_not_storable(reason, zone))
             }
             WindowsZoneWrite::NotStorable { zone, reason } => {
                 tracing::warn!(
@@ -2189,11 +2189,11 @@ pub(crate) fn created_zones(
         match (own, other) {
             (Some((id, zone)), _) => Ok((id, Some(zone.clone()))),
             (None, _) if utc_listed => Ok((UTC_WINDOWS_ZONE, None)),
-            (None, _) if repeats && edge == Edge::Start => Err(EwsError::Protocol(
+            (None, _) if repeats && edge == Edge::Start => Err(EwsError::zone_not_storable(
                 crate::windows_tz::NotStorable::NotOnServer {
                     windows: UTC_WINDOWS_ZONE,
-                }
-                .refusal("UTC"),
+                },
+                "UTC",
             )),
             (None, Some((id, zone))) => {
                 tracing::warn!(
@@ -2311,7 +2311,7 @@ fn zone_pair_for_update(
             return Ok(EdgeId::Held);
         }
         if repeats {
-            return Err(EwsError::Protocol(reason.refusal(zone)));
+            return Err(EwsError::zone_not_storable(reason, zone));
         }
         tracing::warn!(
             target: "adapter_ews::zones",
@@ -2367,11 +2367,11 @@ fn zone_pair_for_update(
             return Ok(Some(UTC_WINDOWS_ZONE));
         }
         if repeats && edge == Edge::Start {
-            return Err(EwsError::Protocol(
+            return Err(EwsError::zone_not_storable(
                 crate::windows_tz::NotStorable::NotOnServer {
                     windows: UTC_WINDOWS_ZONE,
-                }
-                .refusal("UTC"),
+                },
+                "UTC",
             ));
         }
         let kept = match servers(edge).flatten().map(Some).map(id_of) {
@@ -3863,7 +3863,7 @@ fn all_day_boundary<D: TimeZone>(
 }
 
 fn day_zone_refusal(detail: &str) -> EwsError {
-    EwsError::Protocol(cal_core::WriteRefusal::DayZoneUnreadable.message(detail))
+    EwsError::refused(cal_core::WriteRefusal::DayZoneUnreadable, detail)
 }
 
 /// The zone a create writes a series with, as a clock: the tzdata zone behind
@@ -5416,6 +5416,14 @@ pub fn parse_server_time_zones(xml: &str) -> EwsResult<ServerTimeZones> {
 mod tests {
     use super::*;
 
+    /// The refusal `err` is, with its detail: `None` for any other error.
+    fn refusal_of(err: &EwsError) -> Option<(cal_core::WriteRefusal, &str)> {
+        match err {
+            EwsError::Refused { refusal, detail } => Some((*refusal, detail.as_str())),
+            _ => None,
+        }
+    }
+
     // ── reminders after the start (TODO B7 222) ───────────────────────────
     fn after_start_rel(minutes_before: i64) -> Reminder {
         Reminder {
@@ -5950,13 +5958,13 @@ mod tests {
             });
             create.tzid = Some(tzid.into());
             create.end_tzid = create.tzid.clone();
-            let want = cal_core::WriteRefusal::SeriesZoneNotStorable.message(detail);
+            let want = Some((cal_core::WriteRefusal::SeriesZoneNotStorable, detail));
             match new_event_to_calendar_item_xml(&create) {
-                Err(EwsError::Protocol(message)) => assert_eq!(message, want, "create {tzid}"),
+                Err(err) => assert_eq!(refusal_of(&err), want, "create {tzid}"),
                 other => panic!("create {tzid}: {other:?}"),
             }
             match event_to_update_field_xml(&zoned_master(Some(tzid))) {
-                Err(EwsError::Protocol(message)) => assert_eq!(message, want, "update {tzid}"),
+                Err(err) => assert_eq!(refusal_of(&err), want, "update {tzid}"),
                 other => panic!("update {tzid}: {other:?}"),
             }
         }
@@ -6077,13 +6085,15 @@ mod tests {
         assert!(xml.contains(start), "create Berlin: {xml}");
         assert!(set.contains(start), "update Berlin: {set}");
 
-        let want =
-            cal_core::WriteRefusal::SeriesZoneNotStorable.message("Africa/Sao_Tome not-on-server");
+        let want = Some((
+            cal_core::WriteRefusal::SeriesZoneNotStorable,
+            "Africa/Sao_Tome not-on-server",
+        ));
         let (xml, set) = written("Africa/Sao_Tome", Some(&server));
         match (xml, set) {
-            (Err(EwsError::Protocol(create)), Err(EwsError::Protocol(update))) => {
-                assert_eq!(create, want, "create Sao Tome");
-                assert_eq!(update, want, "update Sao Tome");
+            (Err(create), Err(update)) => {
+                assert_eq!(refusal_of(&create), want, "create Sao Tome");
+                assert_eq!(refusal_of(&update), want, "update Sao Tome");
             }
             other => panic!("Sao Tome: {other:?}"),
         }
@@ -6724,7 +6734,7 @@ mod tests {
             WindowsZoneWrite::Id(windows) => Ok(Some(windows)),
             WindowsZoneWrite::NoZone => Ok(None),
             WindowsZoneWrite::NotStorable { zone, reason } => {
-                Err(EwsError::Protocol(reason.refusal(zone)))
+                Err(EwsError::zone_not_storable(reason, zone))
             }
         }
     }
@@ -11137,8 +11147,10 @@ mod tests {
     #[test]
     fn only_a_new_unstorable_zone_is_refused() {
         let troll = zoned_master(Some("Antarctica/Troll"));
-        let refusal = cal_core::WriteRefusal::SeriesZoneNotStorable
-            .message("Antarctica/Troll no-windows-zone");
+        let refusal = Some((
+            cal_core::WriteRefusal::SeriesZoneNotStorable,
+            "Antarctica/Troll no-windows-zone",
+        ));
         let update = |edit: &Event, before: Option<&Event>| {
             event_to_update_field_xml_on(edit, before, None, EventIdKind::RecurringMaster)
         };
@@ -11158,13 +11170,13 @@ mod tests {
 
         // Without the server's copy nothing says the zone is the server's.
         match update(&moved, None) {
-            Err(EwsError::Protocol(message)) => assert_eq!(message, refusal),
+            Err(err) => assert_eq!(refusal_of(&err), refusal),
             other => panic!("blind move: {other:?}"),
         }
         // A series switched to the zone is refused.
         let berlin = zoned_master(Some("Europe/Berlin"));
         match update(&troll, Some(&berlin)) {
-            Err(EwsError::Protocol(message)) => assert_eq!(message, refusal),
+            Err(err) => assert_eq!(refusal_of(&err), refusal),
             other => panic!("switch: {other:?}"),
         }
     }
@@ -11229,9 +11241,12 @@ mod tests {
             Some(&before),
             Some(&without_utc),
         ) {
-            Err(EwsError::Protocol(message)) => assert_eq!(
-                message,
-                cal_core::WriteRefusal::SeriesZoneNotStorable.message("UTC not-on-server")
+            Err(err) => assert_eq!(
+                refusal_of(&err),
+                Some((
+                    cal_core::WriteRefusal::SeriesZoneNotStorable,
+                    "UTC not-on-server"
+                ))
             ),
             other => panic!("{other:?}"),
         }
@@ -11262,9 +11277,12 @@ mod tests {
             Some(&server),
             &crate::test_zone("Europe/Berlin"),
         ) {
-            Err(EwsError::Protocol(message)) => assert_eq!(
-                message,
-                cal_core::WriteRefusal::SeriesZoneNotStorable.message("Asia/Tokyo not-on-server")
+            Err(err) => assert_eq!(
+                refusal_of(&err),
+                Some((
+                    cal_core::WriteRefusal::SeriesZoneNotStorable,
+                    "Asia/Tokyo not-on-server"
+                ))
             ),
             other => panic!("{other:?}"),
         }
@@ -11632,11 +11650,8 @@ mod tests {
             &device,
         )
         .unwrap_err();
-        let EwsError::Protocol(message) = err else {
-            panic!("expected a refusal, got {err:?}");
-        };
         assert_eq!(
-            cal_core::WriteRefusal::parse(&message),
+            refusal_of(&err),
             Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone"))
         );
         let mut renamed = before.clone();
@@ -12232,11 +12247,8 @@ mod tests {
             &crate::test_zone("Europe/Berlin"),
         )
         .unwrap_err();
-        let EwsError::Protocol(message) = err else {
-            panic!("expected a refusal, got {err:?}");
-        };
         assert_eq!(
-            cal_core::WriteRefusal::parse(&message),
+            refusal_of(&err),
             Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone"))
         );
     }
@@ -12648,11 +12660,8 @@ mod tests {
         };
         for until in ["20261105T065959Z", "20261104T235959Z"] {
             let err = write(until, true).unwrap_err();
-            let EwsError::Protocol(message) = err else {
-                panic!("{until}: expected a refusal, got {err:?}");
-            };
             assert_eq!(
-                cal_core::WriteRefusal::parse(&message),
+                refusal_of(&err),
                 Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone")),
                 "{until}"
             );
@@ -13635,9 +13644,12 @@ mod tests {
             &new_series_in(None, Some("America/New_York")),
             Some(&without_utc()),
         ) {
-            Err(EwsError::Protocol(message)) => assert_eq!(
-                message,
-                cal_core::WriteRefusal::SeriesZoneNotStorable.message("UTC not-on-server")
+            Err(err) => assert_eq!(
+                refusal_of(&err),
+                Some((
+                    cal_core::WriteRefusal::SeriesZoneNotStorable,
+                    "UTC not-on-server"
+                ))
             ),
             other => panic!("{other:?}"),
         }
@@ -13688,9 +13700,9 @@ mod tests {
             ),
         ] {
             match create_xml(&new_series_in(Some(start), Some(end)), server) {
-                Err(EwsError::Protocol(message)) => assert_eq!(
-                    message,
-                    cal_core::WriteRefusal::SeriesZoneNotStorable.message(detail),
+                Err(err) => assert_eq!(
+                    refusal_of(&err),
+                    Some((cal_core::WriteRefusal::SeriesZoneNotStorable, detail)),
                     "{start} {end}"
                 ),
                 other => panic!("{start} {end}: {other:?}"),
@@ -14348,9 +14360,12 @@ mod tests {
             Some(&server),
             EventIdKind::RecurringMaster,
         ) {
-            Err(EwsError::Protocol(message)) => assert_eq!(
-                message,
-                cal_core::WriteRefusal::SeriesZoneNotStorable.message("Asia/Tokyo not-on-server")
+            Err(err) => assert_eq!(
+                refusal_of(&err),
+                Some((
+                    cal_core::WriteRefusal::SeriesZoneNotStorable,
+                    "Asia/Tokyo not-on-server"
+                ))
             ),
             other => panic!("{other:?}"),
         }

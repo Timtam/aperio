@@ -13,8 +13,9 @@
 //!
 //! What the steps may take, which deletions are written again and how the
 //! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
-//! [`cal_core::deletions_from_today`], [`cal_core::step_detail`]); the clock,
-//! the pacing and the requests are the adapter's.
+//! [`cal_core::deletions_from_today`], [`cal_core::Error::deletions_not_kept`],
+//! [`cal_core::Error::created_may_stand`]); the clock, the pacing and the
+//! requests are the adapter's.
 //!
 //! Google's own listing of the new series says where its rule makes an
 //! occurrence (269): a deleted slot with no occurrence there, after a second
@@ -488,11 +489,9 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
         self.log_lost("create-answer-lost");
         Err(GoogleError::NotKept {
             undone: false,
-            detail: cal_core::step_detail_waiting(
-                "create-answer-lost",
-                self.invited,
-                self.wait_left(),
-            ),
+            why: "create-answer-lost".to_owned(),
+            invited: self.invited,
+            wait: self.wait_left(),
         })
     }
 
@@ -977,7 +976,6 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
                 _ => break,
             }
         }
-        let detail = cal_core::step_detail_waiting(&failure.why, self.invited, self.wait_left());
         tracing::warn!(
             target: "adapter_google::write",
             asked = self.wanted.len(),
@@ -994,7 +992,12 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             elapsed_ms = self.started.elapsed().as_millis() as u64,
             "google series taken back: a deletion was not kept",
         );
-        GoogleError::NotKept { undone, detail }
+        GoogleError::NotKept {
+            undone,
+            why: failure.why,
+            invited: self.invited,
+            wait: self.wait_left(),
+        }
     }
 
     /// The create's answer was lost: nothing is taken back, so this is the
@@ -1181,7 +1184,12 @@ fn log_if_busy(step: &str, answer: &Answer) {
 /// quota used up for a while, which waiting seconds does not help.
 fn rate_limited(answer: &Answer) -> bool {
     matches!(
-        crate::api::throttled(answer.status, answer.retry_after, &answer.body),
+        crate::api::throttled(
+            answer.status,
+            answer.retry_after,
+            &answer.body,
+            cal_core::BusyReach::Family,
+        ),
         Some(GoogleError::Busy { .. })
     )
 }
@@ -1208,11 +1216,15 @@ fn why_of_error(err: &GoogleError) -> String {
 /// An answer that is no success, as the error a create gives back: its
 /// status, and the start of what Google said.
 fn answer_error(answer: &Answer) -> GoogleError {
-    crate::api::throttled(answer.status, answer.retry_after, &answer.body).unwrap_or_else(|| {
-        GoogleError::Http {
-            status: answer.status,
-            message: answer.body.chars().take(300).collect(),
-        }
+    crate::api::throttled(
+        answer.status,
+        answer.retry_after,
+        &answer.body,
+        cal_core::BusyReach::Family,
+    )
+    .unwrap_or_else(|| GoogleError::Http {
+        status: answer.status,
+        message: answer.body.chars().take(300).collect(),
     })
 }
 
@@ -1669,6 +1681,7 @@ mod tests {
                 Some(Fault::TokenBusy(after)) => Err(GoogleError::Busy {
                     detail: cal_core::BusyDetail::TooManyRequests,
                     retry_after: after,
+                    reach: cal_core::BusyReach::Account,
                 }),
                 Some(Fault::Http(status)) => {
                     answer(status, serde_json::json!({ "error": { "code": status } }))
@@ -1855,11 +1868,41 @@ mod tests {
         .await
     }
 
-    fn not_kept(result: GoogleResult<Event>) -> (bool, String) {
-        match result {
-            Err(GoogleError::NotKept { undone, detail }) => (undone, detail),
-            other => panic!("expected NotKept, got {other:?}"),
-        }
+    /// What a series not kept tells (stage 2-2c): the text the shells read
+    /// behind its token, and the facts it carries.
+    #[derive(Debug)]
+    struct Told {
+        text: String,
+        why: String,
+        invited: bool,
+        wait: Option<Duration>,
+    }
+
+    /// A series not kept: whether it was taken back, and what it tells.
+    fn not_kept(result: GoogleResult<Event>) -> (bool, Told) {
+        let err = result.expect_err("expected NotKept");
+        let GoogleError::NotKept { undone, .. } = &err else {
+            panic!("expected NotKept, got {err:?}");
+        };
+        let undone = *undone;
+        let core = crate::core_error(err);
+        let token = if undone {
+            "deletions-not-kept: "
+        } else {
+            "created-may-stand: "
+        };
+        let facts = core.facts().expect("a series not kept carries its facts");
+        let told = Told {
+            text: core
+                .message()
+                .strip_prefix(token)
+                .unwrap_or_else(|| panic!("{core:?}"))
+                .to_string(),
+            why: facts.why.clone().unwrap_or_default(),
+            invited: facts.invited,
+            wait: core.provider_wait(),
+        };
+        (undone, told)
     }
 
     // ── success ─────────────────────────────────────────────────────────
@@ -2023,7 +2066,7 @@ mod tests {
         let fake = Fake::new(shape.clone(), vec![]).with(|s| s.extra_line = true);
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], false)).await);
         assert!(undone);
-        assert_eq!(detail, "control");
+        assert_eq!(detail.text, "control");
         assert!(fake.standing().is_none());
     }
 
@@ -2048,7 +2091,7 @@ mod tests {
         let (undone, detail) =
             not_kept(run(&fake, series(vec![at("2026-11-09T09:00:00Z")], false)).await);
         assert!(undone);
-        assert_eq!(detail, "control");
+        assert_eq!(detail.text, "control");
     }
 
     #[tokio::test]
@@ -2071,7 +2114,7 @@ mod tests {
             let (undone, detail) =
                 not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
             assert!(undone, "{fault:?}");
-            assert_eq!(detail, "control", "{fault:?}");
+            assert_eq!(detail.text, "control", "{fault:?}");
             assert!(fake.standing().is_none());
         }
     }
@@ -2103,7 +2146,7 @@ mod tests {
         );
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
-        assert_eq!(detail, "google-quotaExceeded");
+        assert_eq!(detail.text, "google-quotaExceeded");
         assert_eq!(fake.requests(Cancel).len(), 1);
     }
 
@@ -2125,11 +2168,11 @@ mod tests {
         assert!(undone);
         // The provider was busy, not the run slow (276), and what is left of
         // the wait it named goes with the outcome (§9.4.5a).
-        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
-        assert!(cal_core::step_detail_invited(&detail), "{detail}");
-        let left = cal_core::named_wait(&detail).unwrap();
-        assert!(left > Duration::from_secs(26), "{detail}");
-        assert!(left <= Duration::from_secs(30), "{detail}");
+        assert_eq!(detail.why, cal_core::PROVIDER_BUSY);
+        assert!(detail.invited, "{detail:?}");
+        let left = detail.wait.unwrap();
+        assert!(left > Duration::from_secs(26), "{detail:?}");
+        assert!(left <= Duration::from_secs(30), "{detail:?}");
         // The take-back tells the invitees who heard of the series (212).
         assert!(fake.requests(Delete)[0].0.ends_with("sendUpdates=all"));
     }
@@ -2147,8 +2190,8 @@ mod tests {
             ],
         );
         let (_, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
-        let left = cal_core::named_wait(&detail).unwrap();
-        assert!(left > Duration::from_secs(26), "{detail}");
+        let left = detail.wait.unwrap();
+        assert!(left > Duration::from_secs(26), "{detail:?}");
     }
 
     #[tokio::test]
@@ -2161,9 +2204,9 @@ mod tests {
             vec![(Cancel, 0, Fault::TokenBusy(Some(Duration::from_secs(30))))],
         );
         let (_, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
-        let left = cal_core::named_wait(&detail).unwrap();
-        assert!(left > Duration::from_secs(26), "{detail}");
-        assert!(left <= Duration::from_secs(30), "{detail}");
+        let left = detail.wait.unwrap();
+        assert!(left > Duration::from_secs(26), "{detail:?}");
+        assert!(left <= Duration::from_secs(30), "{detail:?}");
     }
 
     #[tokio::test]
@@ -2179,7 +2222,7 @@ mod tests {
             ],
         );
         let (_, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
-        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
+        assert_eq!(detail.wait, None, "{detail:?}");
     }
 
     #[tokio::test]
@@ -2205,11 +2248,11 @@ mod tests {
             fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
             1
         );
-        assert_eq!(cal_core::step_detail_why(&detail), "create-answer-lost");
-        assert!(cal_core::step_detail_invited(&detail));
-        let left = cal_core::named_wait(&detail).unwrap();
-        assert!(left > Duration::from_secs(3), "{detail}");
-        assert!(left <= Duration::from_secs(5), "{detail}");
+        assert_eq!(detail.why, "create-answer-lost");
+        assert!(detail.invited);
+        let left = detail.wait.unwrap();
+        assert!(left > Duration::from_secs(3), "{detail:?}");
+        assert!(left <= Duration::from_secs(5), "{detail:?}");
         // A short one is waited out, then read again.
         let fake = Fake::new(
             shape.clone(),
@@ -2242,8 +2285,8 @@ mod tests {
         );
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
-        assert_eq!(detail, cal_core::OUT_OF_TIME);
-        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
+        assert_eq!(detail.text, cal_core::OUT_OF_TIME);
+        assert_eq!(detail.wait, None, "{detail:?}");
         // The read-back reads again after its own short pause, not the
         // failure's.
         let fake = Fake::new(
@@ -2269,8 +2312,8 @@ mod tests {
             fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
             2
         );
-        assert_eq!(cal_core::step_detail_why(&detail), "create-answer-lost");
-        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
+        assert_eq!(detail.why, "create-answer-lost");
+        assert_eq!(detail.wait, None, "{detail:?}");
     }
 
     #[tokio::test]
@@ -2295,9 +2338,9 @@ mod tests {
             fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
             1
         );
-        let left = cal_core::named_wait(&detail).unwrap();
-        assert!(left > Duration::from_secs(3), "{detail}");
-        assert!(left <= Duration::from_secs(5), "{detail}");
+        let left = detail.wait.unwrap();
+        assert!(left > Duration::from_secs(3), "{detail:?}");
+        assert!(left <= Duration::from_secs(5), "{detail:?}");
         // A short one is waited out, then read again.
         let fake = Fake::new(
             shape.clone(),
@@ -2334,7 +2377,7 @@ mod tests {
         let deleted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
         let (undone, detail) = not_kept(run(&fake, series(deleted, false)).await);
         assert!(undone);
-        assert_eq!(detail, cal_core::PROVIDER_BUSY);
+        assert_eq!(detail.text, cal_core::PROVIDER_BUSY);
         // Without the waits, the same slow run is just out of time.
         let fake = Fake::new(
             shape.clone(),
@@ -2343,7 +2386,7 @@ mod tests {
         let deleted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
         let (undone, detail) = not_kept(run(&fake, series(deleted, false)).await);
         assert!(undone);
-        assert_eq!(detail, cal_core::OUT_OF_TIME);
+        assert_eq!(detail.text, cal_core::OUT_OF_TIME);
     }
 
     #[tokio::test]
@@ -2366,7 +2409,7 @@ mod tests {
         let fake = Fake::new(shape.clone(), vec![(Insert, 0, Fault::Http(503))]);
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
         assert!(!undone);
-        assert_eq!(detail, "invited create-answer-lost");
+        assert_eq!(detail.text, "invited create-answer-lost");
     }
 
     #[tokio::test]
@@ -2377,8 +2420,8 @@ mod tests {
             let (undone, detail) =
                 not_kept(run(&fake, series(vec![slot_at(&shape, 2)], notify)).await);
             assert!(!undone);
-            assert_eq!(cal_core::step_detail_why(&detail), "create-answer-lost");
-            assert_eq!(cal_core::step_detail_invited(&detail), notify);
+            assert_eq!(detail.why, "create-answer-lost");
+            assert_eq!(detail.invited, notify);
             assert_eq!(fake.requests(Insert).len(), 1, "never created twice");
             assert_eq!(
                 fake.requests(GetSeries).len() + fake.requests(GetOccurrence).len(),
@@ -2515,7 +2558,7 @@ mod tests {
         let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::Pretend)]);
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
-        assert_eq!(detail, "after-control");
+        assert_eq!(detail.text, "after-control");
         assert_eq!(
             fake.requests(List).len(),
             3,
@@ -2535,7 +2578,7 @@ mod tests {
         let fake = Fake::new(shape.clone(), vec![(List, 1, Fault::EmptyList)]);
         let (undone, detail) = not_kept(run(&fake, series(deleted, false)).await);
         assert!(undone);
-        assert!(detail.contains("control"), "{detail}");
+        assert!(detail.text.contains("control"), "{detail:?}");
         assert!(fake.requests(Cancel).is_empty());
     }
 
@@ -2555,7 +2598,7 @@ mod tests {
         );
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
-        assert_eq!(detail, "after-control");
+        assert_eq!(detail.text, "after-control");
     }
 
     #[tokio::test]
@@ -2568,7 +2611,7 @@ mod tests {
             let deleted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
             let (undone, detail) = not_kept(run(&fake, series(deleted, false)).await);
             assert!(undone, "{hide}");
-            assert_eq!(detail, "foreign-deletion", "{hide}");
+            assert_eq!(detail.text, "foreign-deletion", "{hide}");
         }
     }
 
@@ -2600,7 +2643,7 @@ mod tests {
         let fake = Fake::new(shape.clone(), faults);
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
-        assert_eq!(detail, cal_core::OUT_OF_TIME);
+        assert_eq!(detail.text, cal_core::OUT_OF_TIME);
         assert!(
             fake.requests(List).len() > 2,
             "{}",
@@ -2623,7 +2666,7 @@ mod tests {
             started.elapsed()
         );
         assert!(undone);
-        assert_eq!(detail, "time");
+        assert_eq!(detail.text, "time");
     }
 
     #[tokio::test]
@@ -2632,7 +2675,7 @@ mod tests {
         let fake = Fake::new(shape.clone(), vec![(Cancel, 0, Fault::RefreshRefused)]);
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
-        assert_eq!(detail, "http-401");
+        assert_eq!(detail.text, "http-401");
     }
 
     #[tokio::test]
@@ -2645,7 +2688,7 @@ mod tests {
         );
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
-        assert_eq!(detail, "http-404");
+        assert_eq!(detail.text, "http-404");
         assert!(fake.standing().is_none());
         // Turned down: it stands, with the invitees told of it (228).
         let fake = Fake::new(
@@ -2654,7 +2697,7 @@ mod tests {
         );
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
         assert!(!undone);
-        assert_eq!(detail, "invited http-404");
+        assert_eq!(detail.text, "invited http-404");
         assert!(fake.standing().is_some());
     }
 
@@ -2704,16 +2747,14 @@ mod tests {
                                     "{case}"
                                 );
                             }
-                            Err(GoogleError::NotKept { undone, detail }) => {
+                            Err(GoogleError::NotKept {
+                                undone, invited, ..
+                            }) => {
                                 if undone {
                                     assert!(fake.standing().is_none(), "{case}");
                                 }
                                 // Invited exactly where a create told them.
-                                assert_eq!(
-                                    cal_core::step_detail_invited(&detail),
-                                    notify && inserted,
-                                    "{case}"
-                                );
+                                assert_eq!(invited, notify && inserted, "{case}");
                             }
                             Err(err) => {
                                 // Only the create's own refusal: nothing stands.
@@ -2820,15 +2861,13 @@ mod tests {
                                     "{case}"
                                 );
                             }
-                            Err(GoogleError::NotKept { undone, detail }) => {
+                            Err(GoogleError::NotKept {
+                                undone, invited, ..
+                            }) => {
                                 if undone {
                                     assert!(fake.standing().is_none(), "{case}");
                                 }
-                                assert_eq!(
-                                    cal_core::step_detail_invited(&detail),
-                                    notify && inserted,
-                                    "{case}"
-                                );
+                                assert_eq!(invited, notify && inserted, "{case}");
                             }
                             Err(err) => {
                                 assert!(fake.standing().is_none(), "{case}: {err:?}");

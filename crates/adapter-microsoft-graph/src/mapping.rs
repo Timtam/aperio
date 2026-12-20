@@ -1383,9 +1383,10 @@ fn series_recurrence<D: TimeZone>(
         ) {
             Some(day) => Some(day),
             None if cut && cal_core::utc_until(rrule).is_some() => {
-                return Err(GraphError::Protocol(
-                    cal_core::WriteRefusal::DayZoneUnreadable.message("no-wall"),
-                ));
+                return Err(GraphError::Refused {
+                    refusal: cal_core::WriteRefusal::DayZoneUnreadable,
+                    detail: "no-wall".into(),
+                });
             }
             None => None,
         }

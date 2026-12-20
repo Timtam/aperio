@@ -255,8 +255,8 @@ async fn a_hand_written_error_reads_alike_in_every_family() {
     let cases: [(c_int, &[u8], Error); 8] = [
         (
             10,
-            br#"{"class":"forbidden","detail":"provider-busy: http-429 wait=30"}"#,
-            Error::Forbidden("provider-busy: http-429 wait=30".into()),
+            br#"{"class":"forbidden","detail":"no access"}"#,
+            Error::Forbidden("no access".into()),
         ),
         (
             7,
@@ -301,10 +301,23 @@ async fn a_hand_written_error_reads_alike_in_every_family() {
     set(
         &CAL_NEXT,
         10,
-        br#"{"class":"forbidden","detail":"provider-busy: http-429 wait=30"}"#,
+        br#"{"class":"forbidden","busy":{"detail":"http-429"},"wait_ms":30000}"#,
     );
     let busy = calendar.list_calendars().await.unwrap_err();
     assert!(busy.is_provider_busy(), "{busy:?}");
+    assert_eq!(
+        busy.provider_wait(),
+        Some(std::time::Duration::from_secs(30))
+    );
+    // A text that merely spells the token is no busy answer.
+    set(
+        &CAL_NEXT,
+        10,
+        br#"{"class":"forbidden","detail":"provider-busy: http-429 wait=30"}"#,
+    );
+    let text = calendar.list_calendars().await.unwrap_err();
+    assert!(!text.is_provider_busy(), "{text:?}");
+    assert_eq!(text.provider_wait(), None);
 }
 
 /// A meeting provider's and a sync backend's failure, written by hand: the
@@ -341,11 +354,23 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     set(
         &AUTH_NEXT,
         10,
-        br#"{"class":"forbidden","detail":"provider-busy: rate-limit"}"#,
+        br#"{"class":"forbidden","busy":{"detail":"rate-limit"}}"#,
     );
     match manager.interactive_auth(id, "{}").await {
         Err(InteractiveAuthError::Plugin(text)) => assert_eq!(text, "provider-busy: rate-limit"),
         other => panic!("busy sign-in: {other:?}"),
+    }
+    // The same words as a bare detail are no fact: they keep the status.
+    set(
+        &AUTH_NEXT,
+        10,
+        br#"{"class":"forbidden","detail":"provider-busy: rate-limit"}"#,
+    );
+    match manager.interactive_auth(id, "{}").await {
+        Err(InteractiveAuthError::Plugin(text)) => {
+            assert_eq!(text, "plugin status 9: provider-busy: rate-limit")
+        }
+        other => panic!("busy words as text: {other:?}"),
     }
     set(
         &AUTH_NEXT,
@@ -438,7 +463,7 @@ async fn a_moved_event_brings_its_read_error_as_an_object() {
     set(
         &MOVE_NEXT,
         0,
-        br#"{"id":"ev-1","calendar_id":"cal-b","read_error":{"class":"forbidden","detail":"provider-busy: http-429"}}"#,
+        br#"{"id":"ev-1","calendar_id":"cal-b","read_error":{"class":"forbidden","busy":{"detail":"http-429"}}}"#,
     );
     let moved = calendar
         .move_event("ev-1", "cal-a", "cal-b")

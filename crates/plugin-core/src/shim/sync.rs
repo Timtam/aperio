@@ -134,9 +134,10 @@ impl FfiSyncAdapter {
 
 /// The sync error a plugin failed with, by its kind: folded where the sync
 /// error has no variant of its own, the words in front saying what it was.
+/// A sync error has no place for facts; it keeps the text they read as.
 fn sync_error(err: WriteError) -> SyncError {
-    let WriteError { class, detail } = err;
-    match class {
+    let detail = err.text();
+    match err.class {
         ErrorClass::Unsupported => SyncError::Protocol(format!("plugin missing method: {detail}")),
         ErrorClass::InvalidInput => SyncError::Protocol(format!("plugin rejected args: {detail}")),
         ErrorClass::Auth | ErrorClass::Forbidden => SyncError::Auth(detail),
@@ -298,5 +299,24 @@ mod tests {
                 "{class:?}"
             );
         }
+    }
+
+    /// A sync error has no place for facts: it keeps the text they read as,
+    /// never an empty one.
+    #[test]
+    fn a_sync_plugin_error_with_facts_keeps_their_text() {
+        let busy: WriteError = serde_json::from_value(serde_json::json!({
+            "class": "network",
+            "busy": { "detail": "http-429" },
+            "wait_ms": 30000
+        }))
+        .unwrap();
+        assert_eq!(
+            format!("{:?}", sync_error(busy)),
+            format!(
+                "{:?}",
+                SyncError::Network("provider-busy: http-429 wait=30".into())
+            )
+        );
     }
 }

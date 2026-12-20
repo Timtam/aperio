@@ -296,8 +296,7 @@ impl MeetingRemoval {
 /// its underlying API errors onto. Mirrors the shape of
 /// `cal_core::Error` + `sync_core::SyncError` so the command
 /// layer can pattern-match consistently across all three.
-#[derive(Debug, thiserror::Error, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, thiserror::Error)]
 pub enum VcError {
     /// Provider rejected the credentials (expired access
     /// token, revoked OAuth grant, …). The host surfaces this
@@ -352,6 +351,56 @@ pub enum VcError {
     /// gets surfaced to the user verbatim.
     #[error("internal: {0}")]
     Internal(String),
+
+    /// A provider's error that says more than its kind (stage 2-2c): a busy
+    /// provider, how far its refusal reaches and the wait it named. The
+    /// core's error as it is, so a host reads its facts and its text the
+    /// shells read; its own text names its kind in this error's words.
+    /// Built with [`VcError::from_core`].
+    #[error("{}: {}", kind_word(.0.class()), .0.message())]
+    Provider(cal_core::Error),
+}
+
+/// The words in front of a [`VcError`]'s text, by the kind of the core
+/// error it carries.
+fn kind_word(class: cal_core::ErrorClass) -> &'static str {
+    use cal_core::ErrorClass as C;
+    match class {
+        C::Auth => "authentication",
+        C::Forbidden => "forbidden",
+        C::NotFound => "not found",
+        C::Conflict => "conflict",
+        C::Network => "network",
+        C::Protocol => "protocol",
+        C::InvalidInput => "invalid input",
+        C::Unsupported => "unsupported",
+        C::Internal | C::Io => "internal",
+    }
+}
+
+impl VcError {
+    /// A core error as a meeting provider's: one that says nothing beyond
+    /// its kind as the variant of that kind with its text (a conflict, which
+    /// has none, as a protocol error that says so), any other as
+    /// [`VcError::Provider`], facts and all.
+    pub fn from_core(err: cal_core::Error) -> Self {
+        use cal_core::ErrorClass as C;
+        if err.has_facts() {
+            return Self::Provider(err);
+        }
+        let message = err.message().to_owned();
+        match err.class() {
+            C::Auth => Self::Authentication(message),
+            C::Forbidden => Self::Forbidden(message),
+            C::NotFound => Self::NotFound(message),
+            C::Conflict => Self::Protocol(format!("conflict: {message}")),
+            C::Network => Self::Network(message),
+            C::Protocol => Self::Protocol(message),
+            C::InvalidInput => Self::InvalidInput(message),
+            C::Unsupported => Self::Unsupported(message),
+            C::Internal | C::Io => Self::Internal(message),
+        }
+    }
 }
 
 /// Convenience alias to match the cal-core / sync-core
@@ -444,5 +493,37 @@ pub trait VcAdapter: Send + Sync {
         Err(VcError::Unsupported(
             "this provider cannot list meetings".into(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A core error that says nothing beyond its kind is the variant of that
+    /// kind with its text; one that says more keeps it all.
+    #[test]
+    fn a_core_error_is_a_meeting_error_of_its_kind_or_carried_whole() {
+        let plain = VcError::from_core(cal_core::Error::Authentication("no".into()));
+        assert!(matches!(&plain, VcError::Authentication(m) if m == "no"));
+        let conflict = VcError::from_core(cal_core::Error::Conflict("etag".into()));
+        assert!(matches!(&conflict, VcError::Protocol(m) if m == "conflict: etag"));
+        let busy = VcError::from_core(cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+            Some(std::time::Duration::from_secs(120)),
+        ));
+        let VcError::Provider(core) = &busy else {
+            panic!("{busy:?}");
+        };
+        assert!(core.is_provider_busy());
+        assert_eq!(
+            core.provider_wait(),
+            Some(std::time::Duration::from_secs(120))
+        );
+        assert_eq!(
+            busy.to_string(),
+            "forbidden: provider-busy: http-429 wait=120"
+        );
     }
 }

@@ -51,6 +51,16 @@ A host would still read a 5's failures, as the text of the kind its status
 names. Its `read_error` string, though, would fail the whole answer of a move
 that landed, so 5 no longer loads.
 
+Within revision 6 the object gained the members a failure says beyond its
+kind (`refusal`, `busy`, `wait_ms` and the rest, see the
+[ABI reference](/plugins/abi-reference/#when-a-call-fails)), and the host
+stopped reading a busy answer or a refusal from `detail`. That changes what a
+failure means, which needs a new revision once one has shipped (below);
+revision 6 had not shipped yet, so it came within it. A plugin built from
+revision 6 before the members still loads, but its busy answers and refusals
+read as plain failures, and a busy token endpoint during sign-in as a failed
+sign-in: rebuild against the current SDK.
+
 ## v4 → v5
 
 Deletions and a rebuild. Revision 5 removed vtable slots the host never called:

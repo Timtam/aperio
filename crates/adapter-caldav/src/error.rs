@@ -36,17 +36,23 @@ pub enum CaldavError {
     #[error("invalid configuration: {0}")]
     Config(String),
 
-    /// The server, or the adapter on its behalf, refused a write the account
-    /// may not make: a scheduling precondition (RFC 6638 §3.2.2.1, e.g.
-    /// `allowed-attendee-scheduling-object-change`) or a change only the
-    /// organizer can make. Starts with a stable token
-    /// (`reply-only-invitation:`, `server-refused:`), followed by the detail,
-    /// so a frontend can tell the two refusals apart. The frontends do not
-    /// translate it yet and show the message as it is (TODO).
-    /// A 403 on a read or during discovery stays [`CaldavError::Http`]:
-    /// there it means the credentials.
-    #[error("refused: {0}")]
-    Forbidden(String),
+    /// The server, or the adapter on its behalf, turned a write down for a
+    /// reason the core names, and nothing was written: a scheduling
+    /// precondition (RFC 6638 §3.2.2.1, e.g.
+    /// `allowed-attendee-scheduling-object-change`), a change only the
+    /// organizer can make, a resource Aperio cannot write safely, a kept UID
+    /// the calendar holds already. It reaches the core as these facts, never
+    /// as a text to read back (DESIGN-write-operations.md §9.5, stage 2-2c);
+    /// `class` is the kind the shells read it as. A 403 on a read or during
+    /// discovery stays [`CaldavError::Http`]: there it means the credentials.
+    /// Its own text names the refusal as the core renders it, behind
+    /// "refused:", as it read before 2-2c.
+    #[error("refused: {}", refused_text(.class, .refusal, .detail))]
+    Refused {
+        class: cal_core::ErrorClass,
+        refusal: cal_core::WriteRefusal,
+        detail: String,
+    },
 
     /// A request the server turned away for throttling (decision 270): a 429,
     /// which did nothing, and a read's 503 with `Retry-After`. Never a
@@ -61,7 +67,30 @@ pub enum CaldavError {
     },
 }
 
+/// A refusal's text as the core renders it (`server-refused: <detail>`).
+fn refused_text(
+    class: &cal_core::ErrorClass,
+    refusal: &cal_core::WriteRefusal,
+    detail: &str,
+) -> String {
+    cal_core::WriteError {
+        refusal: Some(*refusal),
+        ..cal_core::WriteError::new(*class, detail)
+    }
+    .text()
+}
+
 impl CaldavError {
+    /// A write turned down as forbidden, for `refusal`: what `detail` names
+    /// was refused.
+    pub(crate) fn refused(refusal: cal_core::WriteRefusal, detail: impl Into<String>) -> Self {
+        CaldavError::Refused {
+            class: cal_core::ErrorClass::Forbidden,
+            refusal,
+            detail: detail.into(),
+        }
+    }
+
     /// How the server turned the request away for throttling, and the wait
     /// it named: `None` for every other error.
     pub(crate) fn busy(&self) -> Option<(cal_core::BusyDetail, Option<std::time::Duration>)> {

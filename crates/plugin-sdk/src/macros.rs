@@ -213,7 +213,8 @@ macro_rules! declare_lifecycle {
 ///
 /// The plugin author writes a single typed handler. Its error is an
 /// [`AuthFailure`](crate::AuthFailure): a bare text is a refused sign-in, and
-/// [`auth_error`](crate::auth_error) names a phase's core error, token first.
+/// [`auth_error`](crate::auth_error) names a phase's core error, or keeps one
+/// that says more than its kind (a busy token endpoint).
 ///
 /// ```ignore
 /// async fn run_oauth(json: String) -> Result<Vec<u8>, plugin_sdk::AuthFailure> {
@@ -221,7 +222,7 @@ macro_rules! declare_lifecycle {
 ///         .map_err(|e| e.to_string())?;
 ///     let tokens = my_oauth_runner(&cfg.client_id, &cfg.client_secret)
 ///         .await
-///         .map_err(|e| plugin_sdk::auth_error("My OAuth", &e))?;
+///         .map_err(|e| plugin_sdk::auth_error("My OAuth", e))?;
 ///     Ok(serde_json::to_vec(&tokens).unwrap())
 /// }
 ///

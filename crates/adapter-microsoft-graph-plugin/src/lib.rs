@@ -605,13 +605,14 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sd
     }
 }
 
-/// A sign-in phase's failure, with the token first where the error carries
-/// one (a busy token endpoint, decision 270), as the Google plugin says it.
+/// A sign-in phase's failure: a busy token endpoint the busy provider it is
+/// (decision 270), anything else a refused sign-in named by its phase, as
+/// the Google plugin says it.
 fn auth_failure(
     phase: &str,
     err: adapter_microsoft_graph::GraphError,
 ) -> plugin_sdk::cal_core::Error {
-    plugin_sdk::auth_error(phase, &adapter_microsoft_graph::core_error(err))
+    plugin_sdk::auth_error(phase, adapter_microsoft_graph::core_error(err))
 }
 
 plugin_sdk::declare_interactive_auth! {
@@ -620,11 +621,11 @@ plugin_sdk::declare_interactive_auth! {
 
 #[cfg(test)]
 mod tests {
-    /// A busy token endpoint keeps its token first in the auth failure the
-    /// host carries, so the surfaces say the provider is busy, not "sign in
-    /// again" (decision 270), and the wait it named goes along
-    /// (DESIGN-write-operations.md §9.4.5a); any other failure is named by
-    /// its phase.
+    /// A busy token endpoint is the busy provider it is in the auth failure
+    /// the host carries, so the surfaces say the provider is busy, not "sign
+    /// in again" (decision 270), and the wait it named goes along
+    /// (DESIGN-write-operations.md §9.4.5a); any other failure is a refused
+    /// sign-in named by its phase.
     #[test]
     fn a_busy_sign_in_keeps_its_token_first() {
         for (retry_after, said) in [
@@ -639,10 +640,7 @@ mod tests {
                 retry_after,
             };
             let err = super::auth_failure("Microsoft Graph exchange", busy);
-            assert!(
-                matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
-                "{err:?}"
-            );
+            assert!(err.is_provider_busy(), "{err:?}");
             assert_eq!(err.message(), said);
         }
         let other = adapter_microsoft_graph::GraphError::Http {

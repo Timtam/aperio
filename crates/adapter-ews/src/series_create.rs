@@ -12,8 +12,9 @@
 //!
 //! What the steps may take, which deletions are written again and how the
 //! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
-//! [`cal_core::deletions_from_today`], [`cal_core::step_detail`]); the clock,
-//! the pacing and the requests are the adapter's.
+//! [`cal_core::deletions_from_today`], [`cal_core::Error::deletions_not_kept`],
+//! [`cal_core::Error::created_may_stand`]); the clock, the pacing and the
+//! requests are the adapter's.
 //!
 //! An occurrence is found by its slot, never by an index alone: the index
 //! Aperio computes from the rule is a guess ([`crate::mapping::nominal_occurrence_index`]
@@ -347,7 +348,9 @@ fn why_of(err: &EwsError) -> String {
         EwsError::Busy { .. } => "http-429".to_string(),
         EwsError::Soap { code, .. } => format!("ews-{}", bare_code(code)),
         EwsError::Network(_) | EwsError::Unreached(_) => "network".to_string(),
-        EwsError::Protocol(_) => "unreadable".to_string(),
+        // A refusal was a protocol error's text until stage 2-2c, and keeps
+        // its word.
+        EwsError::Protocol(_) | EwsError::Refused { .. } => "unreadable".to_string(),
         EwsError::Config(_) | EwsError::DiscoveryFailed(_) => "config".to_string(),
         EwsError::NotKept { .. } => "not-kept".to_string(),
         EwsError::PartlySaved { step, .. } => format!("partly-saved-{step}"),
@@ -512,7 +515,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             .await;
         let lost = |why: &str| EwsError::NotKept {
             undone: false,
-            detail: cal_core::step_detail(why, false),
+            why: why.to_owned(),
+            invited: false,
+            wait: None,
         };
         let response = match answer {
             Ok(response) => response,
@@ -1022,7 +1027,6 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 }
             }
         }
-        let detail = cal_core::step_detail_waiting(&failure.why, self.invited, self.wait_left());
         tracing::warn!(
             target: "adapter_ews::write",
             asked = self.wanted.len(),
@@ -1039,7 +1043,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             elapsed_ms = self.started.elapsed().as_millis() as u64,
             "exchange series taken back: a deletion was not kept",
         );
-        EwsError::NotKept { undone, detail }
+        EwsError::NotKept {
+            undone,
+            why: failure.why,
+            invited: self.invited,
+            wait: self.wait_left(),
+        }
     }
 
     /// The create's answer was lost: nothing is taken back, so this is the
@@ -1753,11 +1762,14 @@ mod tests {
         run_on(fake, event, &Utc, today(), BUDGET).await
     }
 
-    fn not_kept(result: EwsResult<Event>) -> (bool, String) {
-        match result {
-            Err(EwsError::NotKept { undone, detail }) => (undone, detail),
-            other => panic!("expected NotKept, got {other:?}"),
-        }
+    /// A series not kept: whether it was taken back, and the error the
+    /// shells read of it.
+    fn not_kept(result: EwsResult<Event>) -> (bool, cal_core::Error) {
+        let err = result.expect_err("expected NotKept");
+        let EwsError::NotKept { undone, .. } = &err else {
+            panic!("expected NotKept, got {err:?}");
+        };
+        (*undone, crate::to_core_error_for_tests(err))
     }
 
     use Kind::*;
@@ -2145,9 +2157,9 @@ mod tests {
             shape.clone(),
             vec![(Probe, 0, Fault::Soap("ErrorAccessDenied"))],
         );
-        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
-        assert_eq!(detail, "unreadable");
+        assert_eq!(core.message(), "deletions-not-kept: unreadable");
         assert!(fake.bodies(DeleteOccurrence).is_empty());
         assert_eq!(fake.bodies(DeleteSeries).len(), 1);
         assert!(!fake.exists());
@@ -2156,9 +2168,9 @@ mod tests {
         // delete: something else is writing to it.
         let fake = Fake::new(shape, Vec::new());
         fake.state.lock().unwrap().deleted.insert(2);
-        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
-        assert_eq!(detail, "control");
+        assert_eq!(core.message(), "deletions-not-kept: control");
     }
 
     #[tokio::test]
@@ -2167,9 +2179,13 @@ mod tests {
         let second = shape.slots[1];
         for fault in [Fault::Pretend, Fault::Other(3)] {
             let fake = Fake::new(shape.clone(), vec![(DeleteOccurrence, 0, fault.clone())]);
-            let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+            let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
             assert!(undone, "{fault:?}");
-            assert_eq!(detail, "after-control", "{fault:?}");
+            assert_eq!(
+                core.message(),
+                "deletions-not-kept: after-control",
+                "{fault:?}"
+            );
             assert!(!fake.exists(), "{fault:?}");
         }
     }
@@ -2218,17 +2234,27 @@ mod tests {
                 (DeleteSeries, 0, Fault::Busy(Some(5))),
             ],
         );
-        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
         // The provider was busy, not the run slow (276).
-        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
+        assert!(
+            core.message().starts_with(&format!(
+                "deletions-not-kept: {} wait=",
+                cal_core::PROVIDER_BUSY
+            )),
+            "{core:?}"
+        );
+        assert_eq!(
+            core.facts().and_then(|facts| facts.why.as_deref()),
+            Some(cal_core::PROVIDER_BUSY)
+        );
         // What is left of the longest wait Exchange named goes along, for the
         // account (DESIGN-write-operations.md §9.4.5a); the take-back's own
         // shorter one never shortens it.
-        let left = cal_core::named_wait(&detail).expect(&detail);
+        let left = core.provider_wait().expect("a wait");
         assert!(
             left > Duration::from_secs(55) && left <= Duration::from_secs(60),
-            "{detail}"
+            "{core:?}"
         );
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
@@ -2247,13 +2273,23 @@ mod tests {
                 (DeleteSeries, 0, Fault::TooMany(Some(5))),
             ],
         );
-        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
-        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
-        let left = cal_core::named_wait(&detail).expect(&detail);
+        assert!(
+            core.message().starts_with(&format!(
+                "deletions-not-kept: {} wait=",
+                cal_core::PROVIDER_BUSY
+            )),
+            "{core:?}"
+        );
+        assert_eq!(
+            core.facts().and_then(|facts| facts.why.as_deref()),
+            Some(cal_core::PROVIDER_BUSY)
+        );
+        let left = core.provider_wait().expect("a wait");
         assert!(
             left > Duration::from_secs(55) && left <= Duration::from_secs(60),
-            "{detail}"
+            "{core:?}"
         );
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
@@ -2272,10 +2308,10 @@ mod tests {
                 (DeleteOccurrence, 0, Fault::Pretend),
             ],
         );
-        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
-        assert_eq!(detail, "after-control");
-        assert_eq!(cal_core::named_wait(&detail), None, "{detail}");
+        assert_eq!(core.message(), "deletions-not-kept: after-control");
+        assert_eq!(core.provider_wait(), None, "{core:?}");
     }
 
     #[tokio::test]
@@ -2301,9 +2337,13 @@ mod tests {
             Fault::Garbled,
         ] {
             let fake = Fake::new(shape.clone(), vec![(Create, 0, fault.clone())]);
-            let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+            let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
             assert!(!undone, "{fault:?}");
-            assert_eq!(detail, "create-answer-lost", "{fault:?}");
+            assert_eq!(
+                core.message(),
+                "created-may-stand: create-answer-lost",
+                "{fault:?}"
+            );
             assert_eq!(fake.kinds(), vec![Create], "{fault:?}");
         }
         // Never sent, or turned down before saving: that error, nothing stands.
@@ -2353,9 +2393,9 @@ mod tests {
         let shape = mondays();
         let second = shape.slots[1];
         let fake = Fake::new(shape, vec![(Invite, 0, Fault::Unreached)]);
-        let (undone, detail) = not_kept(run(&fake, invited(series(vec![second], false))).await);
+        let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
         assert!(undone);
-        assert_eq!(detail, "invitation");
+        assert_eq!(core.message(), "deletions-not-kept: invitation");
         assert!(fake.bodies(DeleteSeries)[0].contains(r#"SendMeetingCancellations="SendToNone""#));
     }
 
@@ -2373,7 +2413,7 @@ mod tests {
             settle: Duration::from_millis(200),
             undo: Duration::from_secs(2),
         };
-        let (undone, detail) = not_kept(
+        let (undone, core) = not_kept(
             run_on(
                 &fake,
                 invited(series(vec![second], false)),
@@ -2384,7 +2424,10 @@ mod tests {
             .await,
         );
         assert!(undone);
-        assert_eq!(detail, cal_core::OUT_OF_TIME);
+        assert_eq!(
+            core.message(),
+            format!("deletions-not-kept: {}", cal_core::OUT_OF_TIME)
+        );
         assert!(!fake.kinds().contains(&Invite));
         assert!(fake.bodies(DeleteSeries)[0].contains(r#"SendMeetingCancellations="SendToNone""#));
     }
@@ -2403,13 +2446,23 @@ mod tests {
                 (DeleteSeries, 0, Fault::Busy(Some(600_000))),
             ],
         );
-        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
-        assert!(!undone, "{detail}");
-        assert_eq!(cal_core::step_detail_why(&detail), cal_core::PROVIDER_BUSY);
-        let left = cal_core::named_wait(&detail).expect(&detail);
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(!undone, "{core:?}");
+        assert!(
+            core.message().starts_with(&format!(
+                "created-may-stand: {} wait=",
+                cal_core::PROVIDER_BUSY
+            )),
+            "{core:?}"
+        );
+        assert_eq!(
+            core.facts().and_then(|facts| facts.why.as_deref()),
+            Some(cal_core::PROVIDER_BUSY)
+        );
+        let left = core.provider_wait().expect("a wait");
         assert!(
             left > Duration::from_secs(590) && left <= Duration::from_secs(600),
-            "{detail}"
+            "{core:?}"
         );
         assert!(fake.exists());
     }
@@ -2437,9 +2490,9 @@ mod tests {
                 (Read, 1, Fault::Http(500)),
             ],
         );
-        let (undone, detail) = not_kept(run(&fake, series(vec![second], false)).await);
+        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(!undone);
-        assert_eq!(detail, "unreadable");
+        assert_eq!(core.message(), "created-may-stand: unreadable");
         assert!(fake.exists());
     }
 
@@ -2453,12 +2506,12 @@ mod tests {
             undo: Duration::from_secs(2),
         };
         let started = std::time::Instant::now();
-        let (undone, detail) =
+        let (undone, core) =
             not_kept(run_on(&fake, series(vec![second], false), &Utc, today(), budget).await);
         assert!(undone);
         // The probe was cut off at the budget, read as unanswered, long before
         // its answer would have come.
-        assert_eq!(detail, "unreadable");
+        assert_eq!(core.message(), "deletions-not-kept: unreadable");
         assert!(
             started.elapsed() < Duration::from_secs(3),
             "{:?}",
@@ -2504,9 +2557,9 @@ mod tests {
         let second = shape.slots[1];
         // Lost: it may have gone out. The take-back cancels.
         let fake = Fake::new(shape.clone(), vec![(Invite, 0, Fault::Http(503))]);
-        let (undone, detail) = not_kept(run(&fake, invited(series(vec![second], false))).await);
+        let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
         assert!(undone);
-        assert_eq!(detail, "invited invitation");
+        assert_eq!(core.message(), "deletions-not-kept: invited invitation");
         assert!(fake.bodies(DeleteSeries)[0]
             .contains(r#"SendMeetingCancellations="SendToAllAndSaveCopy""#));
         // Turned down whole: nothing went out, the take-back is silent.
@@ -2514,9 +2567,9 @@ mod tests {
             shape,
             vec![(Invite, 0, Fault::Soap("ErrorSchemaValidation"))],
         );
-        let (undone, detail) = not_kept(run(&fake, invited(series(vec![second], false))).await);
+        let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
         assert!(undone);
-        assert_eq!(detail, "invitation");
+        assert_eq!(core.message(), "deletions-not-kept: invitation");
         assert!(fake.bodies(DeleteSeries)[0].contains(r#"SendMeetingCancellations="SendToNone""#));
     }
 

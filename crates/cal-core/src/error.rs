@@ -43,6 +43,38 @@ pub enum Error {
     /// grants it in the system settings (decisions 166 and 171).
     #[error("access not granted by the operating system: {0}")]
     AccessNotGranted(String),
+
+    /// An error that says more than its kind and its text (stage 2-2c): a
+    /// refusal, a leftover, a busy provider and the wait it named, a
+    /// step-wise run's reason and its invitees. Built only from its object
+    /// ([`crate::WriteError`], through `From` and the constructors below),
+    /// which renders the text a shell reads once. Its `Display` starts with
+    /// its kind's words, as every other variant's does, so a log line and a
+    /// stored row read as they always have.
+    #[error("{0}")]
+    Write(Carried),
+}
+
+/// The facts of [`Error::Write`] and the text rendered from them. Only
+/// `From<crate::WriteError>` builds one, so the text never says other than
+/// the facts.
+#[derive(Debug)]
+pub struct Carried {
+    error: Box<crate::WriteError>,
+    text: String,
+}
+
+impl Carried {
+    /// What the error says, as its object.
+    pub fn error(&self) -> &crate::WriteError {
+        &self.error
+    }
+}
+
+impl std::fmt::Display for Carried {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.error.class.prefix(), self.text)
+    }
 }
 
 impl Error {
@@ -63,43 +95,140 @@ impl Error {
     }
 
     /// The provider turned the request away because it is throttling, and
-    /// the request wrote nothing (decision 270). Carried as a refusal, with
-    /// the token [`crate::WriteRefusal::ProviderBusy`]: a plugin's error
-    /// crosses to the host as its kind and its text only (the error object of
-    /// plugin ABI 6, [`crate::WriteError`]), and `forbidden` is the kind
-    /// every surface reads as "never landed". So host code asks
-    /// [`Self::is_provider_busy`] and never matches a variant. Only for a
-    /// request that wrote nothing: an adapter wraps the error of a later
-    /// request of a save with [`Self::after_landed`] before any refusal
+    /// the request wrote nothing (decision 270): a refusal,
+    /// [`crate::WriteRefusal::ProviderBusy`], of the kind `forbidden` every
+    /// surface reads as "never landed", with the provider's answer and how
+    /// far it reaches (`reach`, G7: the adapter knows its provider's limits).
+    /// Host code asks [`Self::is_provider_busy`] and never matches a variant.
+    /// Only for a request that wrote nothing: an adapter wraps the error of a
+    /// later request of a save with [`Self::after_landed`] before any refusal
     /// mapping, which turns a throttle there into [`Self::partly_saved`].
-    pub fn provider_busy(detail: crate::BusyDetail) -> Self {
-        Self::provider_busy_waiting(detail, None)
+    pub fn provider_busy(detail: crate::BusyDetail, reach: crate::BusyReach) -> Self {
+        Self::provider_busy_waiting(detail, reach, None)
     }
 
-    /// [`Self::provider_busy`] with the wait the provider named, carried as
-    /// the last word of the detail (`provider-busy: http-429 wait=600`,
-    /// [`crate::provider_wait`]): an older host reads the same refusal.
+    /// [`Self::provider_busy`] with the wait the provider named, kept in
+    /// whole seconds rounded up (§9.4.5a); a shell reads it as the last word
+    /// of the text, `provider-busy: http-429 wait=600`.
     pub fn provider_busy_waiting(
         detail: crate::BusyDetail,
+        reach: crate::BusyReach,
         wait: Option<std::time::Duration>,
     ) -> Self {
-        Self::Forbidden(crate::WriteRefusal::ProviderBusy.message(&detail.detail(wait)))
+        Self::from(crate::WriteError {
+            refusal: Some(crate::WriteRefusal::ProviderBusy),
+            busy: Some(crate::Busy { detail, reach }),
+            wait_ms: wait.and_then(crate::write_error::wait_ms_of),
+            ..crate::WriteError::new(crate::ErrorClass::Forbidden, "")
+        })
     }
 
-    /// The wait the provider named with this error: behind a busy refusal,
-    /// a series whose deletions were not kept, or a create that may stand
-    /// ([`crate::provider_wait_in`]). `None` where it named none.
+    /// A write refused for `refusal`, which certainly changed nothing, as an
+    /// error of `class`: the kind the path that met it has always given it
+    /// (a CalDAV 409 for a taken UID is a conflict, a zone Exchange cannot
+    /// read is a protocol error where it was read). `detail` is for the log,
+    /// behind the token. A busy provider and a series whose deletions were
+    /// not kept have constructors of their own, which carry what they say.
+    pub fn refused(
+        class: crate::ErrorClass,
+        refusal: crate::WriteRefusal,
+        detail: impl Into<String>,
+    ) -> Self {
+        debug_assert!(
+            !matches!(
+                refusal,
+                crate::WriteRefusal::ProviderBusy | crate::WriteRefusal::DeletionsNotKept
+            ),
+            "{refusal:?} has a constructor of its own"
+        );
+        Self::from(crate::WriteError {
+            refusal: Some(refusal),
+            ..crate::WriteError::new(class, detail)
+        })
+    }
+
+    /// A read refused for `refusal`, as an error of `class`; `detail` names
+    /// what the provider wanted, in its own words.
+    pub fn read_refused(
+        class: crate::ErrorClass,
+        refusal: crate::ReadRefusal,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self::from(crate::WriteError {
+            read_refusal: Some(refusal),
+            ..crate::WriteError::new(class, detail)
+        })
+    }
+
+    /// A new series written step by step whose deletions could not all be
+    /// kept, and that was deleted again, so nothing stands (decisions
+    /// 202-213): [`crate::WriteRefusal::DeletionsNotKept`], with the run's
+    /// reason `why` ([`crate::step_write`]), whether its invitees may have
+    /// heard of it, and what is left of the wait the provider named.
+    pub fn deletions_not_kept(why: &str, invited: bool, wait: Option<std::time::Duration>) -> Self {
+        Self::from(crate::WriteError {
+            refusal: Some(crate::WriteRefusal::DeletionsNotKept),
+            why: Some(why.to_owned()),
+            invited,
+            wait_ms: wait.and_then(crate::write_error::wait_ms_of),
+            ..crate::WriteError::new(crate::ErrorClass::Forbidden, "")
+        })
+    }
+
+    /// A new series that could neither be completed nor deleted again, so it
+    /// may stand (decisions 203, 210): [`crate::WriteLeftover::CreatedMayStand`]
+    /// as a network error, the one kind that says "this may have landed",
+    /// with what [`Self::deletions_not_kept`] carries.
+    pub fn created_may_stand(why: &str, invited: bool, wait: Option<std::time::Duration>) -> Self {
+        Self::from(crate::WriteError {
+            leftover: Some(crate::WriteLeftover::CreatedMayStand),
+            why: Some(why.to_owned()),
+            invited,
+            wait_ms: wait.and_then(crate::write_error::wait_ms_of),
+            ..crate::WriteError::new(crate::ErrorClass::Network, "")
+        })
+    }
+
+    /// What this error says beyond its kind and text, as its object; `None`
+    /// for an error that says nothing more.
+    pub fn facts(&self) -> Option<&crate::WriteError> {
+        match self {
+            Self::Write(carried) => Some(carried.error()),
+            _ => None,
+        }
+    }
+
+    /// Whether this error says anything beyond its kind and text: carried
+    /// facts, or an OS refusal.
+    pub fn has_facts(&self) -> bool {
+        matches!(self, Self::Write(_) | Self::AccessNotGranted(_))
+    }
+
+    /// The refusal this error says, if it says one.
+    pub fn refusal(&self) -> Option<crate::WriteRefusal> {
+        match self {
+            Self::Write(carried) => carried.error().refusal,
+            Self::AccessNotGranted(_) => Some(crate::WriteRefusal::AccessNotGranted),
+            _ => None,
+        }
+    }
+
+    /// A busy provider's answer and how far it reaches, where this error is
+    /// one ([`Self::provider_busy`]).
+    pub fn busy(&self) -> Option<crate::Busy> {
+        self.facts().and_then(|facts| facts.busy)
+    }
+
+    /// The wait the provider named with this error: with a busy refusal, a
+    /// series whose deletions were not kept, or a create that may stand.
+    /// `None` where it named none.
     pub fn provider_wait(&self) -> Option<std::time::Duration> {
-        crate::provider_wait_in(self.message())
+        self.facts().and_then(crate::WriteError::wait)
     }
 
-    /// Whether this error says the provider is busy (decision 270), whichever
-    /// error carries the token.
+    /// Whether this error says the provider is busy (decision 270).
     pub fn is_provider_busy(&self) -> bool {
-        matches!(
-            crate::WriteRefusal::parse(self.message()),
-            Some((crate::WriteRefusal::ProviderBusy, _))
-        )
+        self.refusal() == Some(crate::WriteRefusal::ProviderBusy)
     }
 
     /// A save of several requests turned away by a busy provider after an
@@ -135,11 +264,14 @@ impl Error {
     /// the read's own error says why, as [`Self::after_landed`] reads it — a
     /// busy read as busy, any other with its code, so a surface says it in
     /// words (review rounds 2 and 3 of #309). `read_error` is
-    /// [`crate::MovedEvent::read_error`]; its text is taken trimmed, as
-    /// adapters fill it from a provider's raw answer.
+    /// [`crate::MovedEvent::read_error`], facts and all; its text is taken
+    /// trimmed, as adapters fill it from a provider's raw answer.
     pub fn read_back_failed(read_error: Option<&crate::WriteError>) -> Self {
         let read = match read_error {
-            Some(err) => Self::from(crate::WriteError::new(err.class, err.detail.trim())),
+            Some(err) => Self::from(crate::WriteError {
+                detail: err.detail.trim().to_owned(),
+                ..err.clone()
+            }),
             None => Self::Internal("the moved event could not be read back".into()),
         };
         read.after_landed(READ_BACK_STEP)
@@ -181,7 +313,15 @@ impl Error {
         if self.is_provider_busy() {
             return Self::partly_saved(step);
         }
-        if crate::WriteLeftover::parse(self.message()).is_some() {
+        if let Self::Write(carried) = &self {
+            if carried.error().leftover.is_some() {
+                return Self::from(crate::WriteError {
+                    class: crate::ErrorClass::Network,
+                    ..carried.error().clone()
+                });
+            }
+        }
+        if self.is_partly_saved() {
             return match self {
                 stands @ Self::Network(_) => stands,
                 other => Self::Network(other.message().to_string()),
@@ -191,21 +331,28 @@ impl Error {
     }
 
     /// Whether this error says a write certainly changed nothing at the
-    /// provider: a refusal token, or a refusing kind — and never a leftover,
-    /// which says something stands. Anything else (a lost answer, an
+    /// provider: a refusal among its facts, or a refusing kind — and never a
+    /// leftover, which says something stands (a save that stands in part is
+    /// still read by its text until stage 2-2d). A read refusal is decided by
+    /// its kind, as the shells decide it. Anything else (a lost answer, an
     /// unreadable one, an internal failure) may have reached the provider. The
     /// rule `writeNeverLanded` (shared/eventWriteError.ts) reads on the
     /// shells; both read the `landed` rows of `writeOutcome.json`.
     pub fn never_landed(&self) -> bool {
-        if crate::WriteLeftover::parse(self.message()).is_some() {
+        if let Some(facts) = self.facts() {
+            if facts.leftover.is_some() {
+                return false;
+            }
+            if facts.refusal.is_some() {
+                return true;
+            }
+        }
+        if self.is_partly_saved() {
             return false;
         }
-        if crate::WriteRefusal::parse(self.message()).is_some() {
-            return true;
-        }
         !matches!(
-            self,
-            Self::Network(_) | Self::Protocol(_) | Self::Internal(_)
+            self.class(),
+            crate::ErrorClass::Network | crate::ErrorClass::Protocol | crate::ErrorClass::Internal
         )
     }
 
@@ -224,6 +371,7 @@ impl Error {
             Self::InvalidInput(_) => C::InvalidInput,
             Self::Unsupported(_) => C::Unsupported,
             Self::Internal(_) => C::Internal,
+            Self::Write(carried) => carried.error().class,
         }
     }
 
@@ -240,16 +388,24 @@ impl Error {
     /// (decision 273).
     pub fn shell_text(&self) -> String {
         match self {
-            Self::AccessNotGranted(m) => crate::WriteRefusal::AccessNotGranted.message(m),
+            Self::AccessNotGranted(_) => self.to_write_error().render(),
             other => other.message().to_string(),
         }
     }
 
-    /// This error as one object, its kind and the text a shell reads
-    /// ([`Self::shell_text`], so an OS refusal keeps its token): what crosses
-    /// the plugin boundary. `From` reads it back.
+    /// This error as one object: what crosses the plugin boundary, and what
+    /// `From` reads back into the same error. Carried facts as they are; an
+    /// OS refusal as the refusal it is, with its detail; any other error as
+    /// its kind and its text.
     pub fn to_write_error(&self) -> crate::WriteError {
-        crate::WriteError::new(self.class(), self.shell_text())
+        match self {
+            Self::Write(carried) => carried.error().clone(),
+            Self::AccessNotGranted(m) => crate::WriteError {
+                refusal: Some(crate::WriteRefusal::AccessNotGranted),
+                ..crate::WriteError::new(crate::ErrorClass::Forbidden, m.clone())
+            },
+            other => crate::WriteError::new(other.class(), other.message()),
+        }
     }
 
     /// The text the error carries, without its kind.
@@ -265,6 +421,7 @@ impl Error {
             | Self::Unsupported(m)
             | Self::Internal(m)
             | Self::AccessNotGranted(m) => m,
+            Self::Write(carried) => &carried.text,
         }
     }
 }
@@ -339,14 +496,33 @@ pub fn partly_saved_step(detail: &str) -> &str {
     detail.split_whitespace().next().unwrap_or("")
 }
 
-/// The core error an error object names: the variant of its kind, with its
-/// text. An OS refusal comes back as the refusal it crossed as, its token in
-/// its text; a sync backend's storage failure as an internal error.
+/// The core error an error object names, read through
+/// [`crate::WriteError::normalized`]: one that says nothing beyond its kind
+/// is the plain variant of its kind with its text, so every fallback that
+/// matches a variant (an adapter's `Unsupported`) keeps matching; a
+/// forbidden OS refusal is [`Error::AccessNotGranted`]; any other fact, an
+/// OS refusal under another kind included, makes it [`Error::Write`], its
+/// text rendered once. A sync backend's storage failure is an internal
+/// error.
 impl From<crate::WriteError> for Error {
     fn from(err: crate::WriteError) -> Self {
         use crate::ErrorClass as C;
-        let crate::WriteError { class, detail } = err;
-        match class {
+        let mut err = err.normalized();
+        if err.class == C::Io {
+            err.class = C::Internal;
+        }
+        if err.class == C::Forbidden && err.refusal == Some(crate::WriteRefusal::AccessNotGranted) {
+            return Self::AccessNotGranted(err.detail);
+        }
+        if err.has_facts() {
+            let text = err.render();
+            return Self::Write(Carried {
+                error: Box::new(err),
+                text,
+            });
+        }
+        let detail = err.detail;
+        match err.class {
             C::Auth => Self::Authentication(detail),
             C::Forbidden => Self::Forbidden(detail),
             C::NotFound => Self::NotFound(detail),
@@ -363,33 +539,230 @@ impl From<crate::WriteError> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BusyDetail, WriteRefusal};
+    use crate::{BusyDetail, BusyReach, ErrorClass, ReadRefusal, WriteError, WriteRefusal};
 
+    /// A busy provider is a refusal by its facts: busy, never landed, how
+    /// far it reaches, its text the shells read.
     #[test]
-    fn a_busy_provider_is_a_refusal_with_its_token() {
-        let err = Error::provider_busy(BusyDetail::TooManyRequests);
-        assert!(matches!(&err, Error::Forbidden(m) if m == "provider-busy: http-429"));
+    fn a_busy_provider_is_a_refusal_by_its_facts() {
+        let err = Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Family);
+        assert!(matches!(&err, Error::Write(_)), "{err:?}");
+        assert_eq!(err.class(), ErrorClass::Forbidden);
+        assert_eq!(err.message(), "provider-busy: http-429");
         assert!(err.is_provider_busy());
+        assert!(err.never_landed());
+        assert_eq!(err.refusal(), Some(WriteRefusal::ProviderBusy));
         assert_eq!(
-            WriteRefusal::parse(err.message()),
-            Some((WriteRefusal::ProviderBusy, "http-429"))
+            err.busy(),
+            Some(crate::Busy {
+                detail: BusyDetail::TooManyRequests,
+                reach: BusyReach::Family
+            })
+        );
+        assert_eq!(err.provider_wait(), None);
+        let waiting = Error::provider_busy_waiting(
+            BusyDetail::RateLimit,
+            BusyReach::Account,
+            Some(std::time::Duration::from_millis(119_001)),
+        );
+        assert_eq!(waiting.message(), "provider-busy: rate-limit wait=120");
+        assert_eq!(
+            waiting.provider_wait(),
+            Some(std::time::Duration::from_secs(120))
         );
     }
 
+    /// An error says what it is by its facts or not at all: one that says
+    /// nothing beyond its kind is its kind's plain variant, so every
+    /// fallback that matches a variant keeps matching; an OS refusal is
+    /// the refusal it is; any fact makes it carried.
     #[test]
-    fn the_busy_token_is_read_whatever_carries_it() {
-        for err in [
-            Error::Forbidden("provider-busy: rate-limit".into()),
-            Error::Network("provider-busy: server-busy".into()),
-            Error::Protocol("provider-busy".into()),
+    fn an_error_without_facts_is_its_plain_variant() {
+        for (class, plain) in [
+            (ErrorClass::Auth, "Authentication(\"x\")"),
+            (ErrorClass::Forbidden, "Forbidden(\"x\")"),
+            (ErrorClass::NotFound, "NotFound(\"x\")"),
+            (ErrorClass::Conflict, "Conflict(\"x\")"),
+            (ErrorClass::Network, "Network(\"x\")"),
+            (ErrorClass::Protocol, "Protocol(\"x\")"),
+            (ErrorClass::InvalidInput, "InvalidInput(\"x\")"),
+            (ErrorClass::Unsupported, "Unsupported(\"x\")"),
+            (ErrorClass::Internal, "Internal(\"x\")"),
+            (ErrorClass::Io, "Internal(\"x\")"),
         ] {
+            let err = Error::from(WriteError::new(class, "x"));
+            assert_eq!(format!("{err:?}"), plain);
+            assert!(!err.has_facts());
+            // Facts that do not hold without a marker leave it plain too.
+            let stray = Error::from(WriteError {
+                wait_ms: Some(5000),
+                why: Some("time".into()),
+                invited: true,
+                ..WriteError::new(class, "x")
+            });
+            assert_eq!(format!("{stray:?}"), plain);
+        }
+        let os = Error::from(WriteError {
+            refusal: Some(WriteRefusal::AccessNotGranted),
+            ..WriteError::new(ErrorClass::Forbidden, "calendar")
+        });
+        assert!(
+            matches!(&os, Error::AccessNotGranted(m) if m == "calendar"),
+            "{os:?}"
+        );
+        let carried = Error::refused(ErrorClass::Protocol, WriteRefusal::AccessNotGranted, "x");
+        assert!(matches!(&carried, Error::Write(_)), "{carried:?}");
+        assert_eq!(carried.message(), "access-not-granted: x");
+    }
+
+    /// Every error comes back from its object as the same error: a plain
+    /// one as its variant, an OS refusal as the refusal, a carried one with
+    /// the same facts and text.
+    #[test]
+    fn every_error_comes_back_from_its_object_as_the_same_error() {
+        let wait = Some(std::time::Duration::from_secs(30));
+        for err in [
+            Error::Authentication("a".into()),
+            Error::Forbidden("b".into()),
+            Error::NotFound("c".into()),
+            Error::Conflict("d".into()),
+            Error::Network("partly-saved: assignees auth: e".into()),
+            Error::Protocol("f".into()),
+            Error::InvalidInput("".into()),
+            Error::Unsupported("h".into()),
+            Error::Internal("i".into()),
+            Error::AccessNotGranted("calendar".into()),
+            Error::provider_busy_waiting(BusyDetail::ServerBusy, BusyReach::Account, wait),
+            Error::refused(ErrorClass::Conflict, WriteRefusal::UidTaken, "uid-1"),
+            Error::read_refused(ErrorClass::Auth, ReadRefusal::TokenRefused, "users"),
+            Error::deletions_not_kept("busy", true, wait),
+            Error::created_may_stand("time", false, None),
+        ] {
+            let back = Error::from(err.to_write_error());
+            assert_eq!(format!("{back:?}"), format!("{err:?}"));
+            assert_eq!(back.to_string(), err.to_string());
+        }
+    }
+
+    /// A carried error reads in a log and a stored row as the same text
+    /// with its kind's words in front, the words every plain error of that
+    /// kind has.
+    #[test]
+    fn a_carried_error_reads_as_its_kind_always_has() {
+        for class in [
+            ErrorClass::Auth,
+            ErrorClass::Forbidden,
+            ErrorClass::NotFound,
+            ErrorClass::Conflict,
+            ErrorClass::Network,
+            ErrorClass::Protocol,
+            ErrorClass::InvalidInput,
+            ErrorClass::Unsupported,
+            ErrorClass::Internal,
+        ] {
+            let plain = Error::from(WriteError::new(class, "x"));
+            let carried = Error::refused(class, WriteRefusal::ServerRefused, "x");
+            assert_eq!(plain.to_string(), format!("{}: x", class.prefix()));
+            assert_eq!(
+                carried.to_string(),
+                format!("{}: server-refused: x", class.prefix())
+            );
+        }
+        let busy = Error::provider_busy_waiting(
+            BusyDetail::TooManyRequests,
+            BusyReach::Family,
+            Some(std::time::Duration::from_secs(600)),
+        );
+        assert_eq!(
+            busy.to_string(),
+            "access denied: provider-busy: http-429 wait=600"
+        );
+        assert_eq!(
+            Error::created_may_stand("busy", true, Some(std::time::Duration::from_secs(30)))
+                .to_string(),
+            "network error: created-may-stand: invited busy wait=30"
+        );
+    }
+
+    /// A step-wise run's outcome: a refusal or a leftover by its facts, its
+    /// reason, its invitees and its wait.
+    #[test]
+    fn a_step_wise_outcome_says_its_reason_by_its_facts() {
+        let wait = Some(std::time::Duration::from_millis(41_001));
+        let not_kept = Error::deletions_not_kept(crate::PROVIDER_BUSY, true, wait);
+        assert_eq!(not_kept.class(), ErrorClass::Forbidden);
+        assert!(not_kept.never_landed());
+        assert_eq!(
+            not_kept.message(),
+            "deletions-not-kept: invited busy wait=42"
+        );
+        let facts = not_kept.facts().unwrap();
+        assert_eq!(
+            (
+                facts.why.as_deref(),
+                facts.invited,
+                not_kept.provider_wait()
+            ),
+            (
+                Some(crate::PROVIDER_BUSY),
+                true,
+                Some(std::time::Duration::from_secs(42))
+            )
+        );
+        let stands = Error::created_may_stand("create-answer-lost", false, None);
+        assert_eq!(stands.class(), ErrorClass::Network);
+        assert!(!stands.never_landed());
+        assert_eq!(stands.message(), "created-may-stand: create-answer-lost");
+        assert_eq!(
+            stands.facts().unwrap().leftover,
+            Some(crate::WriteLeftover::CreatedMayStand)
+        );
+    }
+
+    /// A read refusal says nothing landed only where its kind refuses, as
+    /// the shells read it; a text that spells a leftover other than a save
+    /// that stands in part is no leftover.
+    #[test]
+    fn a_read_refusal_and_a_spelled_leftover_are_read_by_their_kind() {
+        use crate::ReadRefusal;
+        let forbidden = Error::read_refused(ErrorClass::Forbidden, ReadRefusal::TokenRefused, "x");
+        assert!(forbidden.never_landed());
+        let network = Error::read_refused(ErrorClass::Network, ReadRefusal::TokenRefused, "x");
+        assert!(!network.never_landed());
+        let spelled = Error::Forbidden("created-may-stand: time".into());
+        assert!(spelled.never_landed());
+        assert_eq!(
+            spelled.after_landed("move").message(),
+            "partly-saved: move forbidden: created-may-stand: time"
+        );
+    }
+
+    /// A busy provider is said by the facts, whichever kind carries them,
+    /// and never by a text that merely spells its token.
+    #[test]
+    fn only_the_facts_say_the_provider_is_busy() {
+        let busy = Error::provider_busy(BusyDetail::RateLimit, BusyReach::Account);
+        for class in [
+            ErrorClass::Forbidden,
+            ErrorClass::Network,
+            ErrorClass::Protocol,
+        ] {
+            let err = Error::from(WriteError {
+                class,
+                ..busy.to_write_error()
+            });
             assert!(err.is_provider_busy(), "{err:?}");
         }
         for err in [
             Error::Authentication("rateLimitExceeded".into()),
-            Error::Forbidden("server-refused: ErrorServerBusy".into()),
+            Error::refused(
+                ErrorClass::Forbidden,
+                WriteRefusal::ServerRefused,
+                "ErrorServerBusy",
+            ),
             Error::Protocol("Google HTTP 429: too many".into()),
-            Error::Forbidden("provider-busy-elsewhere: x".into()),
+            Error::Forbidden("provider-busy: rate-limit".into()),
+            Error::Network("provider-busy: server-busy".into()),
         ] {
             assert!(!err.is_provider_busy(), "{err:?}");
         }
@@ -402,8 +775,8 @@ mod tests {
     #[test]
     fn a_request_after_a_landed_one_never_reads_as_never_landed() {
         for busy in [
-            Error::provider_busy(BusyDetail::RateLimit),
-            Error::Network("provider-busy: server-busy".into()),
+            Error::provider_busy(BusyDetail::RateLimit, BusyReach::Family),
+            Error::provider_busy(BusyDetail::ServerBusy, BusyReach::Account),
         ] {
             let busy = busy.after_landed("move");
             assert!(
@@ -420,13 +793,26 @@ mod tests {
             "partly-saved: move network: identity-unknown: you"
         );
         // A leftover stays one, whatever kind carried it.
-        let stands = Error::Network("created-may-stand: time".into()).after_landed("move");
-        assert!(matches!(&stands, Error::Network(m) if m == "created-may-stand: time"));
+        let stands = Error::created_may_stand("time", false, None).after_landed("move");
+        assert_eq!(
+            (stands.class(), stands.message()),
+            (ErrorClass::Network, "created-may-stand: time")
+        );
+        assert!(stands.facts().is_some_and(|facts| facts.leftover.is_some()));
+        let forbidden = Error::from(WriteError {
+            class: ErrorClass::Forbidden,
+            ..Error::created_may_stand("time", true, None).to_write_error()
+        })
+        .after_landed("move");
+        assert_eq!(
+            (forbidden.class(), forbidden.message()),
+            (ErrorClass::Network, "created-may-stand: invited time")
+        );
         let partly = Error::Forbidden("partly-saved: members".into()).after_landed("move");
         assert!(matches!(&partly, Error::Network(m) if m == "partly-saved: members"));
         for err in [
             Error::Authentication("token refused".into()),
-            Error::Forbidden("server-refused: x".into()),
+            Error::refused(ErrorClass::Forbidden, WriteRefusal::ServerRefused, "x"),
             Error::AccessNotGranted("calendar".into()),
             Error::NotFound("gone".into()),
             Error::Conflict("etag".into()),
@@ -440,7 +826,7 @@ mod tests {
             let after = err.after_landed("move");
             assert!(matches!(&after, Error::Network(_)), "{was}: {after:?}");
             assert!(!after.never_landed(), "{was}");
-            assert_eq!(WriteRefusal::parse(after.message()), None, "{was}");
+            assert_eq!(after.refusal(), None, "{was}");
             assert!(after.is_partly_saved(), "{was}");
             // The step, then the code and text of what went wrong.
             assert_eq!(
@@ -540,7 +926,7 @@ mod tests {
     /// without a cause (review rounds 2 and 3 of #309).
     #[test]
     fn a_failed_read_back_says_its_own_cause() {
-        let busy = Error::provider_busy(BusyDetail::RateLimit).to_write_error();
+        let busy = Error::provider_busy(BusyDetail::RateLimit, BusyReach::Family).to_write_error();
         assert_eq!(
             Error::read_back_failed(Some(&busy)).message(),
             "partly-saved: read-back"
@@ -579,7 +965,7 @@ mod tests {
     fn an_error_comes_back_from_its_object_as_it_went() {
         for err in [
             Error::Authentication("a".into()),
-            Error::Forbidden("provider-busy: http-429 wait=30".into()),
+            Error::Forbidden("b".into()),
             Error::NotFound("c".into()),
             Error::Conflict("d".into()),
             Error::Network("partly-saved: assignees auth: e".into()),
@@ -591,14 +977,16 @@ mod tests {
             let object = err.to_write_error();
             assert_eq!(object.class, err.class(), "{err:?}");
             assert_eq!(object.detail, err.message(), "{err:?}");
+            assert!(!object.has_facts(), "{err:?}");
             assert_eq!(format!("{:?}", Error::from(object)), format!("{err:?}"));
         }
-        let os = Error::AccessNotGranted("calendar".into());
+        let os = Error::AccessNotGranted("calendar".into()).to_write_error();
         assert_eq!(
-            format!("{:?}", Error::from(os.to_write_error())),
-            format!(
-                "{:?}",
-                Error::Forbidden("access-not-granted: calendar".into())
+            (os.class, os.refusal, os.detail.as_str()),
+            (
+                ErrorClass::Forbidden,
+                Some(WriteRefusal::AccessNotGranted),
+                "calendar"
             )
         );
     }
@@ -608,7 +996,7 @@ mod tests {
     /// word of the detail.
     #[test]
     fn the_step_is_read_before_the_cause() {
-        let busy = Error::provider_busy(BusyDetail::RateLimit);
+        let busy = Error::provider_busy(BusyDetail::RateLimit, BusyReach::Account);
         assert!(Error::Authentication("no".into())
             .after_landed(ASSIGNEES_STEP)
             .status_landed());
@@ -638,6 +1026,27 @@ mod tests {
         }
     }
 
+    /// The error a row's input is: its error object where it has one, which
+    /// must give the row's code and text, else its text under its code (a
+    /// save that stands in part, which the core still carries as its text).
+    fn row_error(row: &serde_json::Value) -> Error {
+        let code = row["code"].as_str().unwrap();
+        let message = row["message"].as_str().unwrap();
+        if row["error"].is_null() {
+            return from_code(code, message.into());
+        }
+        let err = Error::from(serde_json::from_value::<WriteError>(row["error"].clone()).unwrap());
+        assert_eq!((err.code(), err.shell_text().as_str()), (code, message));
+        err
+    }
+
+    /// The rows of a section that come without an error object.
+    fn without_error(rows: &[serde_json::Value]) -> Vec<usize> {
+        (0..rows.len())
+            .filter(|&index| rows[index]["error"].is_null())
+            .collect()
+    }
+
     /// What a later request's error becomes after an earlier one of the save
     /// landed (decision 277), as both shells read the same rows
     /// (`writeOutcome.json`; `afterLanded` in `shared/eventWriteError.ts`).
@@ -650,10 +1059,11 @@ mod tests {
         .unwrap();
         let rows = rows["after_landed"].as_array().unwrap();
         assert!(rows.len() >= 14, "the fixture lost its rows");
+        assert_eq!(without_error(rows), [4, 6]);
         for row in rows {
             let code = row["code"].as_str().unwrap();
             let message = row["message"].as_str().unwrap();
-            let after = from_code(code, message.into()).after_landed(row["step"].as_str().unwrap());
+            let after = row_error(row).after_landed(row["step"].as_str().unwrap());
             assert_eq!(
                 (after.code(), after.message()),
                 (
@@ -678,11 +1088,12 @@ mod tests {
         .unwrap();
         let rows = rows["status_landed"].as_array().unwrap();
         assert!(rows.len() >= 7, "the fixture lost its rows");
+        assert_eq!(without_error(rows), [0, 1, 2, 3, 4, 5]);
         for row in rows {
             let code = row["code"].as_str().unwrap();
             let message = row["message"].as_str().unwrap();
             assert_eq!(
-                from_code(code, message.into()).status_landed(),
+                row_error(row).status_landed(),
                 row["status_landed"].as_bool().unwrap(),
                 "{code}: {message}"
             );
@@ -723,10 +1134,11 @@ mod tests {
         .unwrap();
         let rows = rows["landed"].as_array().unwrap();
         assert!(rows.len() >= 12, "the fixture lost its rows");
+        assert_eq!(without_error(rows), [3, 5]);
         for row in rows {
             let code = row["code"].as_str().unwrap();
             let message = row["message"].as_str().unwrap().to_string();
-            let err = from_code(code, message.clone());
+            let err = row_error(row);
             assert_eq!(err.code(), code);
             assert_eq!(
                 err.never_landed(),
@@ -743,21 +1155,21 @@ mod tests {
     #[test]
     fn a_busy_text_never_reads_as_a_login_problem() {
         for detail in BusyDetail::ALL {
-            let err = Error::provider_busy(detail);
+            let err = Error::provider_busy(detail, BusyReach::Account);
             assert!(!is_auth_shaped(&err.to_string()), "{err}");
             assert!(!is_auth_shaped(err.message()), "{err}");
             // The wait is seconds, never a status: not even 401 or 403.
             for secs in [401, 403, 1403, 4030, 4011] {
                 let wait = Some(std::time::Duration::from_secs(secs));
-                let err = Error::provider_busy_waiting(detail, wait);
+                let err = Error::provider_busy_waiting(detail, BusyReach::Account, wait);
                 assert!(!is_auth_shaped(&err.to_string()), "{err}");
                 assert!(!is_auth_shaped(err.message()), "{err}");
             }
         }
-        for secs in ["401", "403"] {
-            let outcome =
-                crate::WriteRefusal::DeletionsNotKept.message(&format!("invited busy wait={secs}"));
-            assert!(!is_auth_shaped(&outcome), "{outcome}");
+        for secs in [401, 403] {
+            let wait = Some(std::time::Duration::from_secs(secs));
+            let outcome = Error::deletions_not_kept(crate::PROVIDER_BUSY, true, wait);
+            assert!(!is_auth_shaped(&outcome.to_string()), "{outcome}");
         }
         assert!(is_auth_shaped("HTTP 401 Unauthorized"));
         assert!(is_auth_shaped("HTTP 403 wait=5"));
@@ -780,7 +1192,9 @@ mod tests {
         assert!(Error::partly_saved("parent").status_landed());
         assert!(Error::partly_saved("assignees").status_landed());
         assert!(!Error::partly_saved(STATUS_STEP).status_landed());
-        assert!(!Error::provider_busy(crate::BusyDetail::TooManyRequests).status_landed());
+        assert!(
+            !Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account).status_landed()
+        );
         assert!(!Error::Network("reset".into()).status_landed());
     }
 }

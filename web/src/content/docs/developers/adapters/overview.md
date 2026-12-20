@@ -361,19 +361,36 @@ being written somewhere they could not round-trip.
 ## When a provider is busy, or a save lands in part
 
 The surfaces translate a few error shapes into sentences; an adapter produces
-them through `cal_core` and never writes the token text itself.
+them through `cal_core` and never writes the token text itself. Each shape is
+a fact of the error (`cal_core::WriteError`: its refusal, a busy answer's word
+and reach, the wait, a step run's reason and invitees, a leftover), built by
+the core's constructors and read by the core from there, never from the text;
+only a save that stands in part is still read from its text, until a later
+stage makes it a fact too.
+The core alone writes the text the surfaces read from those facts. A guard
+test (`crates/host-plugins/tests/no_marker_text.rs`) fails on any production
+string literal outside `cal-core/src`, attribute arguments included, that
+starts with a token or names a wait; text built from pieces it cannot see.
 
-- **A busy provider** is `cal_core::Error::provider_busy(BusyDetail)`: a
-  `forbidden` whose message starts with `provider-busy:`. Use it only for a
+- **A busy provider** is `cal_core::Error::provider_busy(BusyDetail, BusyReach)`:
+  a `forbidden` whose text starts with `provider-busy:`. The reach says what
+  else the throttle turns away: `Account` for a provider that throttles the
+  whole account or mailbox (and every adapter that serves one kind of data),
+  `Family` where kinds of data sit on limits or servers of their own:
+  Google's APIs (Calendar, Tasks and People are limited apart) and CalDAV,
+  whose address books may sit on a server of their own (its calendars and
+  task lists share one: a busy answer for one of them is met again by the
+  other's first call). Use it only for a
   request that did nothing — HTTP 429, a provider's own throttling answer
   (Google's `rateLimitExceeded`, Exchange's `ErrorServerBusy`), or a 503 with
   `Retry-After` on a request that writes nothing. A write answered 503 may
   have been carried out, and a replayed write's answer may be about its first
   attempt: both stay unsure (a network error). A quota used up for hours is no
   throttle. Where the provider names how long to wait, pass it:
-  `Error::provider_busy_waiting(detail, Some(wait))` adds the word
-  `wait=<seconds, rounded up>` behind the detail (`cal_core::retry_after`
-  reads a `Retry-After` in seconds or as an HTTP date). Read a provider's own
+  `Error::provider_busy_waiting(detail, reach, Some(wait))` keeps it, in
+  whole seconds rounded up, and the text shows it as `wait=<seconds>` behind
+  the word (`cal_core::retry_after` reads a `Retry-After` in seconds or as an
+  HTTP date). Read a provider's own
   wait (a reset time, a field in its error body) on the busy answer only: some
   send it on every answer. Where it names a point in time on the server's
   clock, measure it against the answer's own `Date`. Where one answer names
@@ -382,8 +399,8 @@ them through `cal_core` and never writes the token text itself.
   (`LeftOut::new`) drops it: nothing waits for that part. A gate per account that honours it
   follows (stage 1b-1b of the pending-changes arc). Log one line at `info` per busy
   answer as well, with the `Retry-After` (or the provider's own back-off).
-  A step run that gives up names what is left of the wait in its detail
-  (`cal_core::step_detail_waiting`).
+  A step run that gives up passes on what is left of the wait with its
+  outcome (`Error::deletions_not_kept`, `Error::created_may_stand`).
 - **A status the server turned a write down with** is read through
   `WriteRefusal::turned_down_by_status`: `ProviderBusy` for 429,
   `ServerRefused` for 400, 413, 415, 422 and 507, `None` otherwise. Check it
@@ -411,7 +428,8 @@ them through `cal_core` and never writes the token text itself.
   or falling back to a full read, meets the same throttle, and a read that
   gives up on part of the data must not be cached as the whole.
 - **A sign-in phase in a plugin** reports its failure through
-  `plugin_sdk::auth_error(phase, &error)`, which keeps a token first.
+  `plugin_sdk::auth_error(phase, error)`, which keeps an error that says more
+  than its kind (a busy token endpoint) as it is.
 
 ## The adapters
 

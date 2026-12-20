@@ -103,6 +103,7 @@ impl From<vc_core::VcError> for CommandError {
     fn from(err: vc_core::VcError) -> Self {
         use vc_core::VcError::*;
         let (code, message) = match err {
+            Provider(core) => return Self::from(core),
             Authentication(m) => ("auth", m),
             Forbidden(m) => ("forbidden", m),
             NotFound(m) => ("not_found", m),
@@ -256,7 +257,10 @@ mod tests {
         use cal_core::Error;
         for (err, message) in [
             (
-                Error::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                ),
                 "partly-saved: event",
             ),
             (
@@ -314,5 +318,32 @@ mod tests {
             let shell = super::CommandError::from(err);
             assert_eq!((shell.code, shell.message.as_str()), (code, message));
         }
+    }
+
+    /// A meeting provider's error that carries a core error reaches the
+    /// shell as that core error: a busy Webex under `forbidden` with the
+    /// text the core writes, its wait included.
+    #[test]
+    fn a_meeting_error_carrying_a_core_error_reaches_the_shell_as_it() {
+        let busy = vc_core::VcError::from_core(cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+            Some(std::time::Duration::from_secs(30)),
+        ));
+        let shell = super::CommandError::from(busy);
+        assert_eq!(
+            (shell.code, shell.message.as_str()),
+            ("forbidden", "provider-busy: http-429 wait=30")
+        );
+        let refused = vc_core::VcError::from_core(cal_core::Error::refused(
+            cal_core::ErrorClass::Protocol,
+            cal_core::WriteRefusal::ServerRefused,
+            "HTTP 400",
+        ));
+        let shell = super::CommandError::from(refused);
+        assert_eq!(
+            (shell.code, shell.message.as_str()),
+            ("protocol", "server-refused: HTTP 400")
+        );
     }
 }

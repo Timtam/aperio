@@ -3124,8 +3124,32 @@ fn a_withheld_os_grant_is_one_fact_per_family_and_never_a_login_problem() {
     assert_eq!(shown, vec![("calendars", ""), ("task_lists", "")]);
 }
 
+/// A plugin's error that carries facts reads by them and by its kind: a
+/// refused token (a read refusal under auth) is a login problem, an access
+/// refusal under any kind a withheld grant.
+#[test]
+fn a_carried_error_reads_as_its_refusal_and_its_kind_say() {
+    let token = cal_core::Error::read_refused(
+        cal_core::ErrorClass::Auth,
+        cal_core::ReadRefusal::TokenRefused,
+        "tasks:read",
+    );
+    assert!(matches!(token, cal_core::Error::Write(_)), "{token:?}");
+    assert_eq!(super::failure_kind(&token), Some(super::FAILURE_AUTH));
+    let access = cal_core::Error::refused(
+        cal_core::ErrorClass::Auth,
+        cal_core::WriteRefusal::AccessNotGranted,
+        "calendars",
+    );
+    assert!(matches!(access, cal_core::Error::Write(_)), "{access:?}");
+    assert_eq!(super::failure_kind(&access), Some(super::FAILURE_ACCESS));
+}
+
 fn busy() -> cal_core::Error {
-    cal_core::Error::provider_busy(cal_core::BusyDetail::RateLimit)
+    cal_core::Error::provider_busy(
+        cal_core::BusyDetail::RateLimit,
+        cal_core::BusyReach::Account,
+    )
 }
 
 /// How many failures the row of `scope`/`container` has counted.
@@ -3347,12 +3371,19 @@ fn an_account_ranks_busy_between_other_and_auth() {
 #[test]
 fn a_busy_row_never_reads_as_a_login_problem() {
     let store = setup();
+    // A plugin's busy answer that names no word of its own, its detail as
+    // the provider said it.
+    let busy = cal_core::Error::from(cal_core::WriteError {
+        refusal: Some(cal_core::WriteRefusal::ProviderBusy),
+        ..cal_core::WriteError::new(cal_core::ErrorClass::Forbidden, "user-rate-limit (403)")
+    });
+    assert_eq!(busy.message(), "provider-busy: user-rate-limit (403)");
     store
         .mark_failure(
             ACC,
             SyncScope::Events,
             CAL,
-            &cal_core::Error::Forbidden("provider-busy: user-rate-limit (403)".into()),
+            &busy,
             Attempt::Forced { generation: 0 },
         )
         .unwrap();
@@ -3527,6 +3558,7 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
     let busy = |secs| {
         cal_core::Error::provider_busy_waiting(
             cal_core::BusyDetail::ServerBusy,
+            cal_core::BusyReach::Account,
             Some(std::time::Duration::from_secs(secs)),
         )
     };
@@ -3545,6 +3577,7 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
     assert!(!mark(&busy(25)));
     assert!(!mark(&cal_core::Error::provider_busy_waiting(
         cal_core::BusyDetail::ServerBusy,
+        cal_core::BusyReach::Account,
         None
     )));
     assert!(mark(&busy_otherwise()));
@@ -3554,6 +3587,7 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
 fn busy_otherwise() -> cal_core::Error {
     cal_core::Error::provider_busy_waiting(
         cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
         Some(std::time::Duration::from_secs(30)),
     )
 }

@@ -872,7 +872,11 @@ impl CaldavAdapter {
         )
         .await;
         if let Some((detail, wait)) = scheduling.busy {
-            return Err(CoreError::provider_busy_waiting(detail, wait));
+            return Err(CoreError::provider_busy_waiting(
+                detail,
+                cal_core::BusyReach::Family,
+                wait,
+            ));
         }
         if scheduling.failed {
             return Err(CoreError::Network(
@@ -972,8 +976,10 @@ fn to_update_error(err: CaldavError) -> CoreError {
             ) =>
         {
             tracing::warn!(status, %message, "the server refused the update");
-            CoreError::Forbidden(
-                cal_core::WriteRefusal::ServerRefused.message(&format!("HTTP {status}")),
+            CoreError::refused(
+                cal_core::ErrorClass::Forbidden,
+                cal_core::WriteRefusal::ServerRefused,
+                format!("HTTP {status}"),
             )
         }
         other => to_core_error(other),
@@ -1008,7 +1014,7 @@ fn to_core_error(err: CaldavError) -> CoreError {
             retry_after,
         } => {
             tracing::debug!(detail = detail.word(), ?retry_after, "the server is busy");
-            CoreError::provider_busy_waiting(detail, retry_after)
+            CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Family, retry_after)
         }
         CaldavError::Network(msg) => CoreError::Network(msg),
         CaldavError::Http { status, message } => match status {
@@ -1020,7 +1026,11 @@ fn to_core_error(err: CaldavError) -> CoreError {
         CaldavError::Protocol(msg) => CoreError::Protocol(msg),
         CaldavError::Discovery(msg) => CoreError::Protocol(format!("discovery: {msg}")),
         CaldavError::Config(msg) => CoreError::InvalidInput(msg),
-        CaldavError::Forbidden(msg) => CoreError::Forbidden(msg),
+        CaldavError::Refused {
+            class,
+            refusal,
+            detail,
+        } => CoreError::refused(class, refusal, detail),
     }
 }
 
@@ -1943,15 +1953,18 @@ mod update_refusal_tests {
             "provider-busy: http-429"
         );
         for status in [400, 413, 415, 422, 507] {
-            match to_update_error(CaldavError::Http {
+            let core = to_update_error(CaldavError::Http {
                 status,
                 message: "no".into(),
-            }) {
-                CoreError::Forbidden(msg) => {
-                    assert_eq!(msg, format!("server-refused: HTTP {status}"))
-                }
-                other => panic!("{status}: {other:?}"),
-            }
+            });
+            assert_eq!(
+                (core.code(), core.message()),
+                (
+                    "forbidden",
+                    format!("server-refused: HTTP {status}").as_str()
+                )
+            );
+            assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
         }
         let http = |status| CaldavError::Http {
             status,
@@ -2118,6 +2131,10 @@ mod tests {
             wait_of(&err),
             Some(45),
             "the probe asked again names its wait"
+        );
+        assert_eq!(
+            err.busy().map(|busy| busy.reach),
+            Some(cal_core::BusyReach::Family)
         );
         busy.assert_async().await;
     }
@@ -2358,7 +2375,14 @@ mod tests {
                 .await
                 .unwrap_err();
             match said {
-                Some(said) => assert_eq!(err.message(), said, "{status} {header:?}"),
+                Some(said) => {
+                    assert_eq!(err.message(), said, "{status} {header:?}");
+                    // Calendars and contacts may sit on servers of their own.
+                    assert_eq!(
+                        err.busy().map(|busy| busy.reach),
+                        Some(cal_core::BusyReach::Family)
+                    );
+                }
                 None => {
                     assert!(!err.is_provider_busy(), "{status} {header:?}: {err:?}");
                     assert_eq!(err.provider_wait(), None);

@@ -27,11 +27,14 @@ pub enum GoogleError {
 
     /// Google turned the request away for throttling and did nothing: 429,
     /// or 403 for a rate limit (decision 270). `retry_after` is what it asked
-    /// to wait, where it said.
+    /// to wait, where it said; `reach` how far the throttle goes (G7): only
+    /// the kind of data of the call for an API, this account for the token
+    /// endpoint.
     #[error("google is busy ({}){}", detail.word(), wait_note(retry_after))]
     Busy {
         detail: cal_core::BusyDetail,
         retry_after: Option<std::time::Duration>,
+        reach: cal_core::BusyReach,
     },
 
     /// Google turned the request away because a usage limit is used up for a
@@ -45,6 +48,18 @@ pub enum GoogleError {
     /// response shape or returned an error envelope we don't recognise.
     #[error("malformed response: {0}")]
     Protocol(String),
+
+    /// Google, or the adapter on its behalf, turned a write down for a
+    /// reason the core names, and nothing was written: a kept UID the
+    /// calendar holds already. It reaches the core as these facts, never as
+    /// a text to read back (DESIGN-write-operations.md §9.5, stage 2-2c);
+    /// `class` is the kind the shells read it as.
+    #[error("refused ({}): {detail}", .refusal.token())]
+    Refused {
+        class: cal_core::ErrorClass,
+        refusal: cal_core::WriteRefusal,
+        detail: String,
+    },
 
     /// OAuth flow failed at the consent screen (user clicked deny,
     /// closed the tab, etc.). The string is the `error` query
@@ -76,13 +91,18 @@ pub enum GoogleError {
 
     /// A new series was created, its deleted occurrences could not all be
     /// cancelled (decisions 202, 203), and it was deleted again (`undone`) or
-    /// could not be (`!undone`, it may stand). `detail` is
-    /// [`cal_core::step_detail_waiting`]: a step detail, with what is left
-    /// of the wait Google named that ends last, if any. Mapped to a refusal
-    /// or a leftover, never to an error a caller reads as "never landed"
-    /// when something may stand.
-    #[error("the new series kept not its deleted occurrences ({detail})")]
-    NotKept { undone: bool, detail: String },
+    /// could not be (`!undone`, it may stand). `why` is the step's reason,
+    /// `invited` whether invitations may have gone out, and `wait` what is
+    /// left of the wait Google named that ends last, if any. Mapped to a
+    /// refusal or a leftover, never to an error a caller reads as "never
+    /// landed" when something may stand.
+    #[error("the new series kept not its deleted occurrences ({why})")]
+    NotKept {
+        undone: bool,
+        why: String,
+        invited: bool,
+        wait: Option<std::time::Duration>,
+    },
 
     /// A save of several requests failed after an earlier one had landed
     /// (decision 277): the change stands in part. `step` names the request

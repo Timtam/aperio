@@ -51,6 +51,17 @@ pub enum EwsError {
     #[error("malformed response: {0}")]
     Protocol(String),
 
+    /// Aperio turned the write down before sending anything, for a reason
+    /// the core names: an all-day day or a cut on a zone it cannot read, a
+    /// copy it could not read, occurrences a rewrite would drop, a zone
+    /// Exchange cannot store. It reaches the core as these facts, never as a
+    /// text to read back (DESIGN-write-operations.md §9.5, stage 2-2c).
+    #[error("refused ({}): {detail}", .refusal.token())]
+    Refused {
+        refusal: cal_core::WriteRefusal,
+        detail: String,
+    },
+
     #[error("invalid configuration: {0}")]
     Config(String),
 
@@ -63,13 +74,18 @@ pub enum EwsError {
 
     /// A new series was created, its deleted occurrences could not all be
     /// deleted again (decisions 202, 203), and it was deleted again
-    /// (`undone`) or could not be (`!undone`, it may stand). `detail` is
-    /// [`cal_core::step_detail_waiting`]: a step detail, with what is left
-    /// of the wait Exchange named that ends last, if any. Mapped to a
-    /// refusal or a leftover, never to an error a caller reads as "never
-    /// landed" when something may stand.
-    #[error("the new series kept not its deleted occurrences ({detail})")]
-    NotKept { undone: bool, detail: String },
+    /// (`undone`) or could not be (`!undone`, it may stand). `why` is the
+    /// step's reason, `invited` whether invitations may have gone out, and
+    /// `wait` what is left of the wait Exchange named that ends last, if
+    /// any. Mapped to a refusal or a leftover, never to an error a caller
+    /// reads as "never landed" when something may stand.
+    #[error("the new series kept not its deleted occurrences ({why})")]
+    NotKept {
+        undone: bool,
+        why: String,
+        invited: bool,
+        wait: Option<std::time::Duration>,
+    },
 
     /// A save of several requests failed after an earlier one had landed
     /// (decision 277): the change stands in part. `step` names the request
@@ -96,6 +112,24 @@ pub enum EwsError {
 pub type EwsResult<T> = std::result::Result<T, EwsError>;
 
 impl EwsError {
+    /// A write turned down for `refusal`, nothing sent: what `detail` names
+    /// was refused.
+    pub(crate) fn refused(refusal: cal_core::WriteRefusal, detail: impl Into<String>) -> Self {
+        EwsError::Refused {
+            refusal,
+            detail: detail.into(),
+        }
+    }
+
+    /// A write turned down because Exchange cannot store `zone` for `reason`
+    /// (decision 98a).
+    pub(crate) fn zone_not_storable(reason: crate::windows_tz::NotStorable, zone: &str) -> Self {
+        Self::refused(
+            cal_core::WriteRefusal::SeriesZoneNotStorable,
+            reason.detail(zone),
+        )
+    }
+
     /// This error, met by the `step` of a save after an earlier step landed.
     pub(crate) fn after_landed(self, step: &'static str) -> Self {
         EwsError::PartlySaved {

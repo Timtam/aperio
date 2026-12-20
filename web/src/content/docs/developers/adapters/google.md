@@ -245,15 +245,15 @@ through `series_create` (decisions 202-213, 263-269):
   says the provider was busy. Of the waits Google named, the one ending
   last is kept (`cal_core::NamedWait`; a shorter one never shortens it):
   the read after a lost answer waits out a short one and does not read
-  through a longer one, and what is left of it goes behind the outcome's
-  detail (`wait=<seconds>`), the take-back's and the lost create's alike,
+  through a longer one, and what is left of it travels with the outcome as
+  its wait, the take-back's and the lost create's alike,
   for the account's gate (which honours it from stage
   1b-1b of the pending-changes arc on).
 - Any failure deletes the series again inside the 15 s kept for that,
   telling the invitees exactly when the create told them (212, 264):
   `deletions-not-kept` when it is gone, `created-may-stand` when it may
-  stand, the detail starting with `invited` where the invitees may have
-  heard of it. With notify on they may also have got a cancellation for
+  stand, saying where the invitees may have heard of it (`invited` in its
+  text). With notify on they may also have got a cancellation for
   each occurrence cancelled before.
 - On `adapter_google::write`, never with an id: one INFO line per skipped
   slot; on success one INFO line with the counts, the time and every slot;
@@ -279,9 +279,11 @@ through `series_create` (decisions 202-213, 263-269):
   (`cal_core::Error::provider_busy_waiting`, decision 270): a write was
   turned away and nothing changed, a read failed. Where Google named a wait
   (`Retry-After`, in seconds or as an HTTP date, `cal_core::retry_after`),
-  it goes behind the busy word as `wait=<seconds>` for the account's gate
-  (which honours it from stage 1b-1b of the pending-changes arc on); no
-  sentence says it (278). The contact typeahead says so only when none of
+  it travels with the refusal as its wait for the account's gate (which
+  honours it from stage 1b-1b of the pending-changes arc on); no sentence
+  says it (278). A busy API answer reaches only its kind of data
+  (`BusyReach::Family`: Calendar, Tasks and People are limited apart); a busy
+  token endpoint reaches the whole account. The contact typeahead says so only when none of
   its three sources answered and one was busy; any answer gives what it
   found. A group's member lookup fails where a source gave no answer, a busy
   one first. Both name the longest wait any source named.

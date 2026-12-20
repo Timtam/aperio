@@ -23,24 +23,21 @@ use crate::response::write_error_response;
 /// Map a `cal_core::Error` into a [`PluginCallResult`]: its object
 /// ([`CalError::to_write_error`]), its kind and the text the core hands on
 /// with it. No plugin holds an OS permission today; if one ever does, it
-/// crosses as a refusal the host already reads (the token in front), so the
-/// plugin ABI needs no new kind. Used by every CalendarFeature /
+/// crosses as the refusal it is, a fact of its object, so the plugin ABI
+/// needs no new kind. Used by every CalendarFeature /
 /// TasksFeature / ContactsFeature FFI fn the SDK generates.
 pub fn cal_error_to_response(err: CalError) -> PluginCallResult {
     write_error_response(&err.to_write_error())
 }
 
 /// A plugin's interactive-auth error, from the core error its adapter maps
-/// to. A message that starts with a refusal or a leftover token stays as it
-/// is, token first, so the host and the shells still read it: a busy token
-/// endpoint says the provider is busy, not "sign in again" (decision 270).
-/// Anything else reads `prefix: error`. Either way a refused sign-in.
-pub fn auth_error(prefix: &str, err: &CalError) -> CalError {
-    let message = err.message();
-    if cal_core::WriteRefusal::parse(message).is_some()
-        || cal_core::WriteLeftover::parse(message).is_some()
-    {
-        CalError::Authentication(message.to_string())
+/// to. One that says more than its kind stays as it is, so the host and the
+/// shells read its facts: a busy token endpoint says the provider is busy,
+/// not "sign in again" (decision 270). Anything else is a refused sign-in
+/// that reads `prefix: error`.
+pub fn auth_error(prefix: &str, err: CalError) -> CalError {
+    if err.has_facts() {
+        err
     } else {
         CalError::Authentication(format!("{prefix}: {err}"))
     }
@@ -83,9 +80,11 @@ pub fn sync_error_to_response(err: SyncError) -> PluginCallResult {
 
 /// Map a `vc_core::VcError` into a [`PluginCallResult`]. One-to-
 /// one mapping — the VC trait error enum was modelled on the
-/// same variant set, so each maps cleanly to a kind.
+/// same variant set, so each maps cleanly to a kind; a provider's error
+/// that says more crosses as the core error it carries, facts and all.
 pub fn vc_error_to_response(err: VcError) -> PluginCallResult {
     let (class, detail) = match err {
+        VcError::Provider(core) => return write_error_response(&core.to_write_error()),
         VcError::Authentication(m) => (ErrorClass::Auth, m),
         VcError::Forbidden(m) => (ErrorClass::Forbidden, m),
         VcError::NotFound(m) => (ErrorClass::NotFound, m),
@@ -120,8 +119,9 @@ mod tests {
     }
 
     /// Every core error crosses as its object under the status of its kind,
-    /// its text byte for byte, an OS refusal as forbidden with its token in
-    /// front; busy and partly saved keep their tokens.
+    /// and reads on the host as the same text byte for byte: an OS refusal
+    /// and a busy provider as forbidden with their facts, a save partly made
+    /// with its token.
     #[test]
     fn every_core_error_crosses_with_its_status_and_text() {
         for (err, status, class, message) in [
@@ -186,7 +186,10 @@ mod tests {
                 "access-not-granted: calendar",
             ),
             (
-                CalError::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                CalError::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                ),
                 PLUGIN_CALL_ERR_FORBIDDEN,
                 ErrorClass::Forbidden,
                 "provider-busy: http-429",
@@ -198,35 +201,47 @@ mod tests {
                 "partly-saved: members",
             ),
             (
-                CalError::Forbidden("deletions-not-kept: invited after-control".into()),
+                CalError::deletions_not_kept("after-control", true, None),
                 PLUGIN_CALL_ERR_FORBIDDEN,
                 ErrorClass::Forbidden,
                 "deletions-not-kept: invited after-control",
             ),
             (
-                CalError::Network("created-may-stand: create-answer-lost".into()),
+                CalError::created_may_stand("create-answer-lost", false, None),
                 PLUGIN_CALL_ERR_NETWORK,
                 ErrorClass::Network,
                 "created-may-stand: create-answer-lost",
             ),
         ] {
-            assert_eq!(
-                read(cal_error_to_response(err)),
-                (status, WriteError::new(class, message)),
-                "{message}"
-            );
+            let facts = err.has_facts();
+            let (read_status, object) = read(cal_error_to_response(err));
+            assert_eq!((read_status, object.class), (status, class), "{message}");
+            assert_eq!(object.has_facts(), facts, "{message}");
+            assert_eq!(CalError::from(object).shell_text(), message);
         }
     }
 
-    /// An interactive-auth error keeps a token first; anything else is
-    /// named by its phase. Either way a refused sign-in.
+    /// An interactive-auth error that says more than its kind stays as it
+    /// is; anything else is a refused sign-in named by its phase, a token in
+    /// its text too.
     #[test]
-    fn auth_error_keeps_a_token_first() {
-        let busy = CalError::provider_busy(cal_core::BusyDetail::RateLimit);
-        let said = auth_error("Google exchange", &busy);
-        assert!(matches!(&said, CalError::Authentication(m) if m == "provider-busy: rate-limit"));
+    fn auth_error_keeps_what_an_error_says() {
+        let busy = CalError::provider_busy(
+            cal_core::BusyDetail::RateLimit,
+            cal_core::BusyReach::Account,
+        );
+        let said = auth_error("Google exchange", busy);
+        assert!(said.is_provider_busy(), "{said:?}");
+        assert_eq!(said.message(), "provider-busy: rate-limit");
+        let text = CalError::Forbidden("provider-busy: rate-limit".into());
+        let said = auth_error("Google exchange", text);
+        assert!(matches!(
+            &said,
+            CalError::Authentication(m)
+                if m == "Google exchange: access denied: provider-busy: rate-limit"
+        ));
         let refused = CalError::Authentication("invalid_grant".into());
-        let said = auth_error("Google exchange", &refused);
+        let said = auth_error("Google exchange", refused);
         assert!(matches!(
             &said,
             CalError::Authentication(m)
@@ -286,10 +301,10 @@ mod tests {
                 "no recording on free tier",
             ),
             (
-                VcError::Forbidden("provider-busy: http-429 wait=30".into()),
+                VcError::Forbidden("room locked".into()),
                 PLUGIN_CALL_ERR_FORBIDDEN,
                 ErrorClass::Forbidden,
-                "provider-busy: http-429 wait=30",
+                "room locked",
             ),
         ] {
             assert_eq!(

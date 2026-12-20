@@ -1445,9 +1445,7 @@ fn to_update_error(err: EwsError) -> CoreError {
     match err {
         EwsError::Http { status, message } if cal_core::WriteRefusal::refused_status(status) => {
             tracing::warn!(status, %message, "Exchange refused the update");
-            CoreError::Forbidden(
-                cal_core::WriteRefusal::ServerRefused.message(&format!("HTTP {status}")),
-            )
+            server_refused(format!("HTTP {status}"))
         }
         EwsError::Http {
             status: 500,
@@ -1458,7 +1456,7 @@ fn to_update_error(err: EwsError) -> CoreError {
             }) if refused_update_code(&code).is_some() => {
                 let code = refused_update_code(&code).unwrap_or_default();
                 tracing::warn!(%code, %why, "Exchange refused the update");
-                CoreError::Forbidden(cal_core::WriteRefusal::ServerRefused.message(code))
+                server_refused(code)
             }
             _ => to_core_error(EwsError::Http {
                 status: 500,
@@ -1468,7 +1466,7 @@ fn to_update_error(err: EwsError) -> CoreError {
         EwsError::Soap { code, message, .. } if refused_update_code(&code).is_some() => {
             let code = refused_update_code(&code).unwrap_or_default();
             tracing::warn!(%code, %message, "Exchange refused the update");
-            CoreError::Forbidden(cal_core::WriteRefusal::ServerRefused.message(code))
+            server_refused(code)
         }
         // Nothing was sent: an all-day day, or a cut's end, counted on a zone
         // Aperio cannot read (decisions 237, 256), an item or series whose
@@ -1477,21 +1475,24 @@ fn to_update_error(err: EwsError) -> CoreError {
         // drop occurrences of the series without the user's consent
         // (246-253). Forbidden, so the phone keeps the message and a split
         // knows the write never landed.
-        EwsError::Protocol(message)
-            if matches!(
-                cal_core::WriteRefusal::parse(&message),
-                Some((
-                    cal_core::WriteRefusal::DayZoneUnreadable
-                        | cal_core::WriteRefusal::CopyUnreadable
-                        | cal_core::WriteRefusal::ExceptionsWouldBeLost,
-                    _
-                ))
-            ) =>
-        {
-            CoreError::Forbidden(message)
-        }
+        EwsError::Refused {
+            refusal:
+                refusal @ (cal_core::WriteRefusal::DayZoneUnreadable
+                | cal_core::WriteRefusal::CopyUnreadable
+                | cal_core::WriteRefusal::ExceptionsWouldBeLost),
+            detail,
+        } => CoreError::refused(cal_core::ErrorClass::Forbidden, refusal, detail),
         other => to_core_error(other),
     }
+}
+
+/// The server turned a write down whole, for `detail`: a status or a code.
+fn server_refused(detail: impl Into<String>) -> CoreError {
+    CoreError::refused(
+        cal_core::ErrorClass::Forbidden,
+        cal_core::WriteRefusal::ServerRefused,
+        detail,
+    )
 }
 
 /// [`to_core_error`] for a create, and for a new series' deletions written
@@ -1504,14 +1505,10 @@ fn to_update_error(err: EwsError) -> CoreError {
 /// that the server refused it, where both said a protocol error.
 fn to_create_error(err: EwsError) -> CoreError {
     match err {
-        EwsError::Protocol(message)
-            if matches!(
-                cal_core::WriteRefusal::parse(&message),
-                Some((cal_core::WriteRefusal::DayZoneUnreadable, _))
-            ) =>
-        {
-            CoreError::Forbidden(message)
-        }
+        EwsError::Refused {
+            refusal: refusal @ cal_core::WriteRefusal::DayZoneUnreadable,
+            detail,
+        } => CoreError::refused(cal_core::ErrorClass::Forbidden, refusal, detail),
         err @ EwsError::NotKept { .. } => to_core_error(err),
         err if turned_down_whole(&err) => to_update_error(err),
         other => to_core_error(other),
@@ -1603,6 +1600,7 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
         | EwsError::Network(_)
         | EwsError::Unreached(_)
         | EwsError::Protocol(_)
+        | EwsError::Refused { .. }
         | EwsError::Config(_)
         | EwsError::NotKept { .. }
         | EwsError::PartlySaved { .. }
@@ -1664,7 +1662,7 @@ fn to_core_error(err: EwsError) -> CoreError {
     if let Some(detail) = busy_detail(&err) {
         let wait = busy_wait(&err);
         tracing::debug!(detail = detail.word(), ?wait, %err, "Exchange is busy");
-        return CoreError::provider_busy_waiting(detail, wait);
+        return CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Account, wait);
     }
     match err {
         // A later step failed after an earlier one landed (decision 277):
@@ -1677,9 +1675,7 @@ fn to_core_error(err: EwsError) -> CoreError {
         // busy Exchange says so, as trying again later may work.
         TakenBack { step, cause } => match to_core_error(*cause) {
             busy if busy.is_provider_busy() => busy,
-            other => CoreError::Forbidden(
-                cal_core::WriteRefusal::ServerRefused.message(&format!("{step}: {other}")),
-            ),
+            other => server_refused(format!("{step}: {other}")),
         },
         Network(m) | Unreached(m) => CoreError::Network(m),
         // Taken back, nothing stands: a refusal (203). Not taken back, the
@@ -1687,12 +1683,16 @@ fn to_core_error(err: EwsError) -> CoreError {
         // surface reads as "never landed" (210).
         NotKept {
             undone: true,
-            detail,
-        } => CoreError::Forbidden(cal_core::WriteRefusal::DeletionsNotKept.message(&detail)),
+            why,
+            invited,
+            wait,
+        } => CoreError::deletions_not_kept(&why, invited, wait),
         NotKept {
             undone: false,
-            detail,
-        } => CoreError::Network(cal_core::WriteLeftover::CreatedMayStand.message(&detail)),
+            why,
+            invited,
+            wait,
+        } => CoreError::created_may_stand(&why, invited, wait),
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
             404 => CoreError::NotFound(message),
@@ -1711,10 +1711,17 @@ fn to_core_error(err: EwsError) -> CoreError {
         }
         Soap { code, message, .. } => CoreError::Protocol(format!("EWS SOAP {code}: {message}")),
         // Read by `busy_detail` above; never reached.
-        Busy { wait } => {
-            CoreError::provider_busy_waiting(cal_core::BusyDetail::TooManyRequests, wait)
-        }
+        Busy { wait } => CoreError::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+            wait,
+        ),
         Protocol(m) => CoreError::Protocol(m),
+        // Turned down before anything was sent; the update and create
+        // mappers name the ones a caller reads as refused by the account.
+        Refused { refusal, detail } => {
+            CoreError::refused(cal_core::ErrorClass::Protocol, refusal, detail)
+        }
         Config(m) => CoreError::InvalidInput(m),
         DiscoveryFailed(m) => CoreError::NotFound(m),
     }
@@ -1724,6 +1731,65 @@ fn to_core_error(err: EwsError) -> CoreError {
 mod create_error_tests {
     //! How a create reports what stands (decisions 202-213, critique 13).
     use super::*;
+
+    /// A write Aperio turned down before sending anything reaches the core as
+    /// its facts (stage 2-2c): forbidden where the create or update mapper
+    /// names the refusal, a protocol error otherwise, never landed either way,
+    /// and in the words it always had.
+    #[test]
+    fn a_refusal_before_sending_reaches_the_core_as_its_facts() {
+        use cal_core::WriteRefusal::*;
+        let refused = |refusal, detail: &str| EwsError::refused(refusal, detail);
+        let cases = [
+            (
+                to_create_error(refused(DayZoneUnreadable, "no-zone")),
+                "forbidden",
+                DayZoneUnreadable,
+                "day-zone-unreadable: no-zone",
+            ),
+            (
+                to_create_error(refused(SeriesZoneNotStorable, "UTC not-on-server")),
+                "protocol",
+                SeriesZoneNotStorable,
+                "series-zone-not-storable: UTC not-on-server",
+            ),
+            (
+                to_update_error(refused(DayZoneUnreadable, "no-midnight")),
+                "forbidden",
+                DayZoneUnreadable,
+                "day-zone-unreadable: no-midnight",
+            ),
+            (
+                to_update_error(refused(CopyUnreadable, "gone")),
+                "forbidden",
+                CopyUnreadable,
+                "copy-unreadable: gone",
+            ),
+            (
+                to_update_error(refused(ExceptionsWouldBeLost, "zone:1:0")),
+                "forbidden",
+                ExceptionsWouldBeLost,
+                "exceptions-would-be-lost: zone:1:0",
+            ),
+            (
+                to_update_error(refused(OccurrenceNotWritable, "own-copy-unreadable")),
+                "protocol",
+                OccurrenceNotWritable,
+                "occurrence-not-writable: own-copy-unreadable",
+            ),
+            (
+                to_core_error(refused(DayZoneUnreadable, "no-zone")),
+                "protocol",
+                DayZoneUnreadable,
+                "day-zone-unreadable: no-zone",
+            ),
+        ];
+        for (core, code, refusal, text) in cases {
+            assert_eq!((core.code(), core.message()), (code, text));
+            assert_eq!(core.refusal(), Some(refusal), "{text}");
+            assert!(core.never_landed(), "{text}");
+        }
+    }
 
     fn soap(code: &str) -> EwsError {
         EwsError::Soap {
@@ -1737,19 +1803,21 @@ mod create_error_tests {
     /// stands, a refusal the surfaces read back (203).
     #[test]
     fn a_series_taken_back_is_a_refusal() {
-        match to_create_error(EwsError::NotKept {
+        let core = to_create_error(EwsError::NotKept {
             undone: true,
-            detail: "invited after-control".into(),
-        }) {
-            CoreError::Forbidden(msg) => assert_eq!(
-                cal_core::WriteRefusal::parse(&msg),
-                Some((
-                    cal_core::WriteRefusal::DeletionsNotKept,
-                    "invited after-control"
-                ))
-            ),
-            other => panic!("{other:?}"),
-        }
+            why: "after-control".into(),
+            invited: true,
+            wait: None,
+        });
+        assert_eq!(
+            (core.code(), core.message()),
+            ("forbidden", "deletions-not-kept: invited after-control")
+        );
+        assert_eq!(
+            core.refusal(),
+            Some(cal_core::WriteRefusal::DeletionsNotKept)
+        );
+        assert!(core.never_landed());
     }
 
     /// One that could not be deleted again may stand: never a refusing
@@ -1757,27 +1825,26 @@ mod create_error_tests {
     /// of the split — but a network error naming the leftover (210).
     #[test]
     fn a_series_that_may_stand_is_never_a_refusal() {
-        for err in [
-            EwsError::NotKept {
+        for why in ["no-occurrence", "create-answer-lost"] {
+            let core = to_create_error(EwsError::NotKept {
                 undone: false,
-                detail: "no-occurrence".into(),
-            },
-            EwsError::NotKept {
-                undone: false,
-                detail: "create-answer-lost".into(),
-            },
-        ] {
-            match to_create_error(err) {
-                CoreError::Network(msg) => {
-                    assert!(cal_core::WriteRefusal::parse(&msg).is_none(), "{msg}");
-                    assert_eq!(
-                        cal_core::WriteLeftover::parse(&msg).map(|(l, _)| l),
-                        Some(cal_core::WriteLeftover::CreatedMayStand),
-                        "{msg}"
-                    );
-                }
-                other => panic!("{other:?}"),
-            }
+                why: why.into(),
+                invited: false,
+                wait: Some(std::time::Duration::from_millis(29_001)),
+            });
+            assert_eq!(
+                (core.code(), core.message()),
+                (
+                    "network",
+                    format!("created-may-stand: {why} wait=30").as_str()
+                )
+            );
+            assert_eq!(core.refusal(), None, "{core:?}");
+            assert_eq!(
+                core.facts().and_then(|facts| facts.leftover),
+                Some(cal_core::WriteLeftover::CreatedMayStand)
+            );
+            assert!(!core.never_landed());
         }
     }
 
@@ -1786,16 +1853,15 @@ mod create_error_tests {
     /// A busy server says so as itself (decision 270).
     #[test]
     fn a_create_turned_down_whole_is_a_server_refusal() {
-        match to_create_error(soap("ErrorCalendarInvalidRecurrence")) {
-            CoreError::Forbidden(msg) => assert_eq!(
-                cal_core::WriteRefusal::parse(&msg),
-                Some((
-                    cal_core::WriteRefusal::ServerRefused,
-                    "ErrorCalendarInvalidRecurrence"
-                ))
-            ),
-            other => panic!("{other:?}"),
-        }
+        let core = to_create_error(soap("ErrorCalendarInvalidRecurrence"));
+        assert_eq!(
+            (core.code(), core.message()),
+            (
+                "forbidden",
+                "server-refused: ErrorCalendarInvalidRecurrence"
+            )
+        );
+        assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
         for (err, word) in [
             (soap("ErrorServerBusy"), "server-busy"),
             (EwsError::Busy { wait: None }, "http-429"),
@@ -1812,12 +1878,9 @@ mod create_error_tests {
             assert_eq!(core.message(), format!("provider-busy: {word}"));
         }
         // Never sent: a plain network error, nothing that may stand.
-        match to_create_error(EwsError::Unreached("refused".into())) {
-            CoreError::Network(msg) => {
-                assert!(cal_core::WriteLeftover::parse(&msg).is_none(), "{msg}")
-            }
-            other => panic!("{other:?}"),
-        }
+        let core = to_create_error(EwsError::Unreached("refused".into()));
+        assert!(matches!(core, CoreError::Network(_)), "{core:?}");
+        assert!(!core.has_facts(), "{core:?}");
         // The sign-in and a gone folder keep their errors.
         assert!(matches!(
             to_create_error(soap("ErrorAccessDenied")),
@@ -1852,10 +1915,12 @@ mod update_refusal_tests {
             "ErrorCalendarInvalidRecurrence",
             "ErrorItemSavePropertyError",
         ] {
-            match to_update_error(soap(code)) {
-                CoreError::Forbidden(msg) => assert_eq!(msg, format!("server-refused: {code}")),
-                other => panic!("{code}: {other:?}"),
-            }
+            let core = to_update_error(soap(code));
+            assert_eq!(
+                (core.code(), core.message()),
+                ("forbidden", format!("server-refused: {code}").as_str())
+            );
+            assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
         }
         assert_eq!(
             to_update_error(soap("ErrorServerBusy")).message(),
@@ -1865,13 +1930,15 @@ mod update_refusal_tests {
             to_update_error(EwsError::Busy { wait: None }).message(),
             "provider-busy: http-429"
         );
-        match to_update_error(EwsError::Http {
+        let core = to_update_error(EwsError::Http {
             status: 400,
             message: "bad".into(),
-        }) {
-            CoreError::Forbidden(msg) => assert_eq!(msg, "server-refused: HTTP 400"),
-            other => panic!("{other:?}"),
-        }
+        });
+        assert_eq!(
+            (core.code(), core.message()),
+            ("forbidden", "server-refused: HTTP 400")
+        );
+        assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
     }
 
     /// ...but any other code may come after the item was saved — a meeting
@@ -1993,8 +2060,14 @@ mod update_refusal_tests {
             to_create_error(fault_500("ErrorServerBusy")),
             to_core_error(fault_500("ErrorServerBusy")),
         ] {
-            assert!(matches!(core, CoreError::Forbidden(_)), "{core:?}");
-            assert_eq!(core.message(), "provider-busy: server-busy");
+            assert_eq!(
+                (core.code(), core.message()),
+                ("forbidden", "provider-busy: server-busy")
+            );
+            assert_eq!(
+                core.busy().map(|busy| busy.reach),
+                Some(cal_core::BusyReach::Account)
+            );
         }
         assert!(matches!(
             to_update_error(fault_500("ErrorInternalServerError")),
@@ -3261,6 +3334,15 @@ mod server_zone_tests {
     //! own). An id it does not know refuses a series' write by name (decision
     //! 98a) and falls away from a single's (F3).
     use super::*;
+
+    /// The refusal a forbidden error says, with its detail: `None` for any
+    /// other error.
+    fn forbidden(err: &CoreError) -> Option<(cal_core::WriteRefusal, &str)> {
+        let facts = err.facts().filter(|_| err.code() == "forbidden")?;
+        facts
+            .refusal
+            .map(|refusal| (refusal, facts.detail.as_str()))
+    }
     use cal_core::EventRecurrence;
     use chrono::{DateTime, Utc};
     use mockito::Server;
@@ -4172,11 +4254,8 @@ mod server_zone_tests {
             .update_event(opened_and_edited(&stored, switch))
             .await
             .unwrap_err();
-        let CoreError::Forbidden(message) = err else {
-            panic!("expected Forbidden, got {err:?}");
-        };
         assert_eq!(
-            cal_core::WriteRefusal::parse(&message),
+            forbidden(&err),
             Some((cal_core::WriteRefusal::ExceptionsWouldBeLost, "zone:1:0"))
         );
         assert!(
@@ -4990,11 +5069,8 @@ mod server_zone_tests {
         let requests = serve_stored(&mut server, CREATED.to_string()).await;
         let adapter = EwsAdapter::new(server.url(), alice());
         let err = adapter.update_event(edit).await.unwrap_err();
-        let CoreError::Forbidden(message) = err else {
-            panic!("expected Forbidden, got {err:?}");
-        };
         assert_eq!(
-            cal_core::WriteRefusal::parse(&message).map(|(refusal, _)| refusal),
+            forbidden(&err).map(|(refusal, _)| refusal),
             Some(cal_core::WriteRefusal::CopyUnreadable)
         );
         assert!(
@@ -5051,11 +5127,8 @@ mod server_zone_tests {
         .await;
         let adapter = EwsAdapter::new(server.url(), alice());
         let err = adapter.update_event(moved_to_tuesday()).await.unwrap_err();
-        let CoreError::Forbidden(message) = err else {
-            panic!("expected Forbidden, got {err:?}");
-        };
         assert_eq!(
-            cal_core::WriteRefusal::parse(&message),
+            forbidden(&err),
             Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone"))
         );
         assert!(
@@ -5079,11 +5152,8 @@ mod server_zone_tests {
         let requests = serve_stored(&mut server, CREATED.to_string()).await;
         let adapter = EwsAdapter::new(server.url(), alice());
         let err = adapter.update_event(moved_to_tuesday()).await.unwrap_err();
-        let CoreError::Forbidden(message) = err else {
-            panic!("expected Forbidden, got {err:?}");
-        };
         assert_eq!(
-            cal_core::WriteRefusal::parse(&message),
+            forbidden(&err),
             Some((
                 cal_core::WriteRefusal::CopyUnreadable,
                 "the server answered without the item"
@@ -5115,10 +5185,7 @@ mod server_zone_tests {
             .await;
         let adapter = EwsAdapter::new(server.url(), alice());
         let err = adapter.update_event(moved_to_tuesday()).await.unwrap_err();
-        let CoreError::Forbidden(message) = err else {
-            panic!("expected Forbidden, got {err:?}");
-        };
-        let (refusal, why) = cal_core::WriteRefusal::parse(&message).expect("a refusal");
+        let (refusal, why) = forbidden(&err).expect("a refusal");
         assert_eq!(refusal, cal_core::WriteRefusal::CopyUnreadable);
         assert!(why.contains("503"), "the read's own error: {why}");
         assert!(

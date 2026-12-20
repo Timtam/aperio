@@ -140,7 +140,7 @@ mod refusing {
 }
 
 /// What the sign-in, discover, probe and import hooks answer with next.
-static AUTH_NEXT: Mutex<Option<String>> = Mutex::new(None);
+static AUTH_NEXT: Mutex<Option<cal_core::Error>> = Mutex::new(None);
 static DISCOVER_NEXT: Mutex<Option<String>> = Mutex::new(None);
 static PROBE_NEXT: Mutex<Option<String>> = Mutex::new(None);
 static IMPORT_NEXT: Mutex<Option<String>> = Mutex::new(None);
@@ -302,30 +302,58 @@ fn read(err: &cal_core::Error) -> String {
     format!("{err:?} / {err}")
 }
 
+/// The error objects of the shared outcome rows (`writeOutcome.json`): the
+/// facts a core error says beyond its kind.
+fn fact_samples() -> Vec<cal_core::WriteError> {
+    let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../cal-core/tests/fixtures/writeOutcome.json"
+    )))
+    .unwrap();
+    let mut samples = Vec::new();
+    for section in ["rows", "landed", "after_landed", "status_landed"] {
+        for row in rows[section].as_array().unwrap() {
+            if !row["error"].is_null() {
+                samples.push(serde_json::from_value(row["error"].clone()).unwrap());
+            }
+        }
+    }
+    assert!(samples.len() >= 40, "the fixture lost its objects");
+    samples
+}
+
 /// Every core error a plugin's calendar, tasks or contacts method answers
-/// with reaches the host as the same variant with the same text; an OS
-/// refusal as `Forbidden` with its token in front.
+/// with reaches the host as the same error: the same variant with the same
+/// text, an OS refusal as the refusal, and every fact it carries.
 #[tokio::test]
 async fn a_core_error_crosses_every_family_as_it_was_sent() {
     let manager = manager();
     let calendar = FfiCalendarAdapter::new(instance(&manager)).expect("calendar slot");
     let tasks = FfiTasksAdapter::new(instance(&manager)).expect("tasks slot");
     let contacts = FfiContactsAdapter::new(instance(&manager)).expect("contacts slot");
-    let mut samples = cal_samples();
-    samples.push(("access_not_granted".into(), "calendars: Denied".into()));
-    for (code, message) in samples {
-        let sent = || {
-            if code == "access_not_granted" {
+    let mut samples: Vec<(String, String, Option<cal_core::WriteError>)> = cal_samples()
+        .into_iter()
+        .map(|(code, message)| (code, message, None))
+        .collect();
+    samples.push((
+        "access_not_granted".into(),
+        "calendars: Denied".into(),
+        None,
+    ));
+    samples.extend(
+        fact_samples()
+            .into_iter()
+            .map(|object| ("facts".into(), object.to_string(), Some(object))),
+    );
+    for (code, message, object) in samples {
+        let sent = || match &object {
+            Some(object) => cal_core::Error::from(object.clone()),
+            None if code == "access_not_granted" => {
                 cal_core::Error::AccessNotGranted(message.clone())
-            } else {
-                from_code(&code, &message)
             }
+            None => from_code(&code, &message),
         };
-        let expected = if code == "access_not_granted" {
-            from_code("forbidden", &format!("access-not-granted: {message}"))
-        } else {
-            from_code(&code, &message)
-        };
+        let expected = sent();
         *CAL_NEXT.lock().unwrap() = Some(sent());
         let got = calendar.list_calendars().await.unwrap_err();
         assert_eq!(read(&got), read(&expected), "calendar {code}: {message:?}");
@@ -351,8 +379,8 @@ async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
             VcError::Authentication("expired".into()),
         ),
         (
-            VcError::Forbidden("provider-busy: http-429 wait=30".into()),
-            VcError::Forbidden("provider-busy: http-429 wait=30".into()),
+            VcError::Forbidden("room locked".into()),
+            VcError::Forbidden("room locked".into()),
         ),
         (
             VcError::NotFound("gone".into()),
@@ -389,6 +417,21 @@ async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
         let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
         assert_eq!(format!("{got:?}"), format!("{expected:?}"), "{was}");
     }
+    // A busy provider crosses as the core error it carries, facts and all.
+    let busy = || {
+        VcError::from_core(cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+            Some(std::time::Duration::from_secs(30)),
+        ))
+    };
+    *VC_NEXT.lock().unwrap() = Some(busy());
+    let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
+    assert_eq!(format!("{got:?}"), format!("{:?}", busy()));
+    assert_eq!(
+        got.to_string(),
+        "forbidden: provider-busy: http-429 wait=30"
+    );
 }
 
 /// A sync backend's error reaches the host as the variant of its status,
@@ -450,19 +493,34 @@ async fn a_sync_error_crosses_as_the_host_has_always_read_it() {
 }
 
 /// The sign-in, discover, probe and import hooks: what the host says for a
-/// plugin's failure, a busy token endpoint first.
+/// plugin's failure, a busy token endpoint first. A busy provider is told by
+/// its facts (stage 2-2c): the same words as a bare text are a refused
+/// sign-in under the status the plugin gave.
 #[tokio::test]
 async fn a_hook_failure_reads_as_the_host_has_always_said_it() {
     let manager = manager();
     let id = "test.error-wire";
 
-    *AUTH_NEXT.lock().unwrap() = Some("provider-busy: rate-limit".into());
+    *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::provider_busy(
+        cal_core::BusyDetail::RateLimit,
+        cal_core::BusyReach::Account,
+    ));
     match manager.interactive_auth(id, "{}").await {
         Err(InteractiveAuthError::Plugin(text)) => assert_eq!(text, "provider-busy: rate-limit"),
         other => panic!("busy sign-in: {other:?}"),
     }
-    *AUTH_NEXT.lock().unwrap() =
-        Some("Google exchange: authentication failed: invalid_grant".into());
+    *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::Authentication(
+        "provider-busy: rate-limit".into(),
+    ));
+    match manager.interactive_auth(id, "{}").await {
+        Err(InteractiveAuthError::Plugin(text)) => {
+            assert_eq!(text, "plugin status 3: provider-busy: rate-limit")
+        }
+        other => panic!("busy words as text: {other:?}"),
+    }
+    *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::Authentication(
+        "Google exchange: authentication failed: invalid_grant".into(),
+    ));
     match manager.interactive_auth(id, "{}").await {
         Err(InteractiveAuthError::Plugin(text)) => assert_eq!(
             text,

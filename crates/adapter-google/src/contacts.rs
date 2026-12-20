@@ -459,6 +459,35 @@ fn busy_wait(err: &GoogleError) -> Option<std::time::Duration> {
     }
 }
 
+/// Of several busy sources, the one to say: the longest wait one named is
+/// the account's (§9.4.5a; a later source wins a tie), and the widest reach
+/// any named, so a throttled sign-in, which holds back every family, is
+/// never said as the contacts' alone.
+fn keep_busy(kept: Option<GoogleError>, err: GoogleError) -> GoogleError {
+    let account_wide = [Some(&err), kept.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|busy| {
+            matches!(
+                busy,
+                GoogleError::Busy {
+                    reach: cal_core::BusyReach::Account,
+                    ..
+                }
+            )
+        });
+    let mut said = match kept {
+        Some(kept) if busy_wait(&err) < busy_wait(&kept) => kept,
+        _ => err,
+    };
+    if let GoogleError::Busy { reach, .. } = &mut said {
+        if account_wide {
+            *reach = cal_core::BusyReach::Account;
+        }
+    }
+    said
+}
+
 /// [`search_contacts`]; `strict` for finding a group's members (decision
 /// 270): a source that answered "nothing for this account" — a 4xx other
 /// than a refused sign-in — still gives no hits, but one that gave no
@@ -493,14 +522,7 @@ async fn search_sources(state: &ApiState, query: &str, strict: bool) -> GoogleRe
             // No directory for this account: no answer to the query.
             Ok(None) => continue,
             Err(err @ GoogleError::Busy { .. }) => {
-                // Several busy sources: the longest wait one named is the
-                // account's (§9.4.5a).
-                if busy
-                    .as_ref()
-                    .is_none_or(|kept| busy_wait(&err) >= busy_wait(kept))
-                {
-                    busy = Some(err);
-                }
+                busy = Some(keep_busy(busy.take(), err));
                 continue;
             }
             Err(err) if strict && !answered_with_nothing(&err) => {
@@ -1694,6 +1716,47 @@ struct UpdateContactPhotoRequest {
 
 #[cfg(test)]
 mod tests {
+    /// Of several busy sources, the longest wait and the widest reach.
+    #[test]
+    fn several_busy_sources_say_the_longest_wait_and_the_widest_reach() {
+        use cal_core::{BusyDetail, BusyReach};
+        let busy = |secs: Option<u64>, reach| GoogleError::Busy {
+            detail: BusyDetail::TooManyRequests,
+            retry_after: secs.map(std::time::Duration::from_secs),
+            reach,
+        };
+        let said = |err: GoogleError| match err {
+            GoogleError::Busy {
+                retry_after, reach, ..
+            } => (retry_after.map(|w| w.as_secs()), reach),
+            other => panic!("{other:?}"),
+        };
+        // An API source with the longer wait, a throttled sign-in with a
+        // shorter one: the longer wait, the account's reach.
+        let kept = super::keep_busy(None, busy(Some(30), BusyReach::Account));
+        assert_eq!(
+            said(super::keep_busy(
+                Some(kept),
+                busy(Some(90), BusyReach::Family)
+            )),
+            (Some(90), BusyReach::Account)
+        );
+        let kept = super::keep_busy(None, busy(Some(90), BusyReach::Family));
+        assert_eq!(
+            said(super::keep_busy(Some(kept), busy(None, BusyReach::Family))),
+            (Some(90), BusyReach::Family)
+        );
+        // A tie goes to the later source.
+        let kept = super::keep_busy(None, busy(Some(5), BusyReach::Family));
+        assert_eq!(
+            said(super::keep_busy(
+                Some(kept),
+                busy(Some(5), BusyReach::Account)
+            )),
+            (Some(5), BusyReach::Account)
+        );
+    }
+
     use super::*;
 
     #[test]

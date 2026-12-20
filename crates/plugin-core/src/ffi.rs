@@ -118,27 +118,33 @@ pub const fn class_of(status: c_int) -> Option<ErrorClass> {
     })
 }
 
-/// What a failed call's payload says, as its parts
-/// ([`WriteError::parts_of`]): the kind its error object names, if this
-/// host knows that kind, and the object's text. An object of a kind this
-/// host does not know (a later revision's) still gives its text, and the
-/// call's status then names the kind. A payload that holds no object, from
-/// a plugin that sent bare text, gives no kind and its bytes as the text.
-/// Says nothing in the log: an account that fails to open reads its error
-/// here too, under a lifecycle status that is no call status.
-pub fn failure_parts(payload: &[u8]) -> (Option<ErrorClass>, String) {
+/// What a failed call's payload says ([`WriteError::parts_of`]): the kind
+/// its error object names, if this host knows that kind, and the object as
+/// far as this host reads it, facts and all. An object of a kind this host
+/// does not know (a later revision's) still gives the rest, its kind
+/// internal until the caller puts in the one the call's status names. A
+/// payload that holds no object, from a plugin that sent bare text, gives no
+/// kind and its bytes as the text. Says nothing in the log: an account that
+/// fails to open reads its error here too, under a lifecycle status that is
+/// no call status.
+pub fn failure_parts(payload: &[u8]) -> (Option<ErrorClass>, WriteError) {
     serde_json::from_slice::<serde_json::Value>(payload)
         .ok()
         .as_ref()
         .and_then(WriteError::parts_of)
-        .unwrap_or_else(|| (None, String::from_utf8_lossy(payload).into_owned()))
+        .unwrap_or_else(|| {
+            (
+                None,
+                WriteError::new(ErrorClass::Internal, String::from_utf8_lossy(payload)),
+            )
+        })
 }
 
 /// A failed call's payload as [`failure_parts`] reads it, under the call's
 /// status. Where the kind the object names and the status disagree, the
 /// kind wins, and the host says so in its log.
-pub fn read_failure(status: c_int, payload: &[u8]) -> (Option<ErrorClass>, String) {
-    let (class, detail) = failure_parts(payload);
+pub fn read_failure(status: c_int, payload: &[u8]) -> (Option<ErrorClass>, WriteError) {
+    let (class, error) = failure_parts(payload);
     if let Some(class) = class.filter(|class| status_of(*class) != status) {
         warn!(
             status,
@@ -146,21 +152,20 @@ pub fn read_failure(status: c_int, payload: &[u8]) -> (Option<ErrorClass>, Strin
             "a plugin's error names another kind than its status; the kind it names wins"
         );
     }
-    (class, detail)
+    (class, error)
 }
 
 /// The error a failed call answered with ([`read_failure`]): the kind its
-/// error object names, else the kind its status names, with its text. A
-/// status this host does not know is an internal error that names it.
+/// error object names, else the kind its status names, with its text and its
+/// facts. A status this host does not know is an internal error that names
+/// it.
 pub fn decode_error(status: c_int, payload: &[u8]) -> WriteError {
-    let (class, detail) = read_failure(status, payload);
+    let (class, mut error) = read_failure(status, payload);
     match class.or(class_of(status)) {
-        Some(class) => WriteError::new(class, detail),
-        None => WriteError::new(
-            ErrorClass::Internal,
-            format!("plugin status {status}: {detail}"),
-        ),
+        Some(class) => error.class = class,
+        None => error.detail = format!("plugin status {status}: {}", error.detail),
     }
+    error
 }
 
 /// Plugin-owned byte buffer crossing the FFI boundary.
@@ -347,9 +352,18 @@ mod tests {
                 let err = WriteError::new(class, detail);
                 let wire = serde_json::to_vec(&err).unwrap();
                 assert_eq!(decode_error(status_of(class), &wire), err);
-                assert_eq!(failure_parts(&wire), (Some(class), detail.to_string()));
+                assert_eq!(failure_parts(&wire), (Some(class), err));
             }
         }
+        // Its facts too.
+        let busy = cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Family,
+            Some(std::time::Duration::from_secs(120)),
+        )
+        .to_write_error();
+        let wire = serde_json::to_vec(&busy).unwrap();
+        assert_eq!(decode_error(PLUGIN_CALL_ERR_FORBIDDEN, &wire), busy);
         let spaced = b" \n{\"class\":\"not_found\",\"detail\":\"gone\"} ";
         assert_eq!(
             decode_error(PLUGIN_CALL_ERR_NOT_FOUND, spaced),
@@ -360,14 +374,14 @@ mod tests {
     /// Where the status and the object disagree, the object's kind wins.
     #[test]
     fn the_kind_the_object_names_wins_over_the_status() {
-        let wire = br#"{"class":"forbidden","detail":"provider-busy: rate-limit"}"#;
+        let wire = br#"{"class":"forbidden","detail":"no access"}"#;
         assert_eq!(
             decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
-            WriteError::new(ErrorClass::Forbidden, "provider-busy: rate-limit")
+            WriteError::new(ErrorClass::Forbidden, "no access")
         );
         assert_eq!(
             decode_error(42, wire),
-            WriteError::new(ErrorClass::Forbidden, "provider-busy: rate-limit")
+            WriteError::new(ErrorClass::Forbidden, "no access")
         );
     }
 
@@ -381,7 +395,10 @@ mod tests {
             decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
             WriteError::new(ErrorClass::Internal, "queued")
         );
-        assert_eq!(failure_parts(wire), (None, "queued".to_string()));
+        assert_eq!(
+            failure_parts(wire),
+            (None, WriteError::new(ErrorClass::Internal, "queued"))
+        );
         assert_eq!(
             decode_error(42, wire),
             WriteError::new(ErrorClass::Internal, "plugin status 42: queued")
@@ -427,7 +444,10 @@ mod tests {
                 WriteError::new(ErrorClass::Auth, body),
                 "{body}"
             );
-            assert_eq!(failure_parts(body.as_bytes()), (None, body.to_string()));
+            assert_eq!(
+                failure_parts(body.as_bytes()),
+                (None, WriteError::new(ErrorClass::Internal, body))
+            );
         }
         assert_eq!(
             decode_error(PLUGIN_CALL_ERR_NETWORK, &[0xff, b'x']),

@@ -246,7 +246,11 @@ fn to_core_error(err: VikunjaError) -> CoreError {
         // wait Vikunja named (§9.4.5a).
         Busy { retry_after } => {
             tracing::debug!(?retry_after, "vikunja is busy");
-            CoreError::provider_busy_waiting(cal_core::BusyDetail::TooManyRequests, retry_after)
+            CoreError::provider_busy_waiting(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+                retry_after,
+            )
         }
         Network(m) => CoreError::Network(m),
         // A later step failed after an earlier one landed (decision 277):
@@ -259,7 +263,11 @@ fn to_core_error(err: VikunjaError) -> CoreError {
         // status: nothing was written, and it is no conflict.
         BucketFull(m) => {
             tracing::debug!(%m, "vikunja bucket is full");
-            CoreError::Forbidden(cal_core::WriteRefusal::SectionFull.message("vikunja-10004"))
+            CoreError::refused(
+                cal_core::ErrorClass::Forbidden,
+                cal_core::WriteRefusal::SectionFull,
+                "vikunja-10004",
+            )
         }
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
@@ -271,6 +279,8 @@ fn to_core_error(err: VikunjaError) -> CoreError {
         },
         Protocol(m) => CoreError::Protocol(m),
         Config(m) => CoreError::InvalidInput(m),
-        Refused(m) => CoreError::Forbidden(m),
+        Refused { refusal, detail } => {
+            CoreError::read_refused(cal_core::ErrorClass::Forbidden, refusal, detail)
+        }
     }
 }

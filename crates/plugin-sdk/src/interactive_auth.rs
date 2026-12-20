@@ -40,7 +40,7 @@ use crate::runtime::PluginRuntime;
 /// Why a sign-in failed: the core error it ends in, which crosses as its
 /// error object (plugin ABI 6). A bare text is a refused sign-in
 /// (`Authentication`), so `?` on a `Result<_, String>` keeps working in a
-/// handler; [`crate::auth_error`] names a phase's failure, token first.
+/// handler; [`crate::auth_error`] names a phase's failure, its facts kept.
 #[derive(Debug)]
 pub struct AuthFailure(pub cal_core::Error);
 

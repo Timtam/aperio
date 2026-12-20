@@ -1,8 +1,16 @@
 //! A core error as data (DESIGN-write-operations.md §9.5): its kind, which a
-//! host reads instead of naming a variant (stage 2-2a), and the one object
-//! that carries it with its text between plugin and host (stage 2-2b).
+//! host reads instead of naming a variant (stage 2-2a), the one object that
+//! carries it with its text between plugin and host (stage 2-2b), and what it
+//! says beyond its kind (stage 2-2c): a refusal, a leftover, a busy provider
+//! and the wait it named, a step-wise run's reason. The one renderer of the
+//! text the shells read lives here too ([`WriteError::render`]).
 
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use crate::{BusyDetail, ReadRefusal, WriteLeftover, WriteRefusal};
 
 /// The kind of an error, as a host hands it to a shell: the word
 /// [`Self::code`] gives, which is also its name on the plugin wire. The
@@ -53,25 +61,147 @@ impl ErrorClass {
             Self::Io => "io",
         }
     }
+
+    /// The words a core error of this kind starts its `Display` with: a log
+    /// line, and the text a failed refresh row keeps. One per kind, the same
+    /// for an error that says more than its kind ([`crate::Error::Write`]).
+    /// A sync backend's storage failure reads as an internal one.
+    pub(crate) const fn prefix(self) -> &'static str {
+        match self {
+            Self::Auth => "authentication failed",
+            Self::Forbidden => "access denied",
+            Self::NotFound => "resource not found",
+            Self::Conflict => "conflict (ETag / precondition failed)",
+            Self::Network => "network error",
+            Self::Protocol => "protocol error",
+            Self::InvalidInput => "invalid input",
+            Self::Unsupported => "operation not supported by adapter",
+            Self::Internal | Self::Io => "internal error",
+        }
+    }
 }
 
-/// An error as one object: its kind and its text. What a plugin answers a
-/// failed call with (plugin ABI 6), and what a moved event's failed read back
-/// says ([`crate::MovedEvent::read_error`]). Built from a core error with
-/// [`crate::Error::to_write_error`], read back into one with `From`.
+/// How far a busy provider's refusal reaches (G7): what else it turns away
+/// for the wait it named. The adapter knows its provider's limits, so it
+/// says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BusyReach {
+    /// The whole account: a provider that throttles per account or mailbox
+    /// (Exchange, Microsoft Graph, a sign-in's token endpoint), and every
+    /// adapter that serves one kind of data. What a refusal that names no
+    /// reach reads as.
+    #[default]
+    Account,
+    /// Only the kind of data of the call that met it (calendars, tasks or
+    /// contacts): Google's APIs, whose kinds are limited apart, and CalDAV,
+    /// whose address books may sit on a server of their own. CalDAV's
+    /// calendars and task lists share one, so a busy answer for one of them
+    /// is met again by the other's first call rather than held back for it.
+    Family,
+}
+
+/// What a busy provider answered, and how far its refusal reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Busy {
+    pub detail: BusyDetail,
+    #[serde(default)]
+    pub reach: BusyReach,
+}
+
+/// An error as one object: its kind, its text, and what it says beyond them.
+/// What a plugin answers a failed call with (plugin ABI 6), and what a moved
+/// event's failed read back says ([`crate::MovedEvent::read_error`]). Built
+/// from a core error with [`crate::Error::to_write_error`], read back into
+/// one with `From`, which keeps every fact ([`crate::Error::Write`]).
 ///
-/// On the wire: `{"class": "not_found", "detail": "event gone"}`. `detail`
-/// may be left out when it is empty; members a reader does not know are
-/// ignored, so a later stage can add some without a new ABI. What crosses
-/// from a plugin is read with [`Self::parts_of`], which a later revision's
-/// kind does not fail; the derived reader is strict.
+/// On the wire: `{"class": "not_found", "detail": "event gone"}`, or
+/// `{"class": "forbidden", "refusal": "provider-busy", "busy": {"detail":
+/// "http-429", "reach": "family"}, "wait_ms": 600000}`. A member that is
+/// empty may be left out; members a reader does not know are ignored, so a
+/// later stage can add some without a new ABI. What crosses from a plugin is
+/// read with [`Self::parts_of`], which a later revision's words do not fail;
+/// the derived reader is strict.
+///
+/// The facts hold together as [`Self::normalized`] says; `From` reads every
+/// object through it, so a plugin cannot make an error say two things.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WriteError {
     pub class: ErrorClass,
-    /// The text that goes with it, tokens and all: what
-    /// [`crate::Error::shell_text`] gives.
+    /// The text that goes with it: an error's own words, the detail behind a
+    /// refusal's token for the log. An error that says nothing beyond its
+    /// kind (and a plugin before stage 2-2c) carries its whole text here,
+    /// tokens and all: what [`crate::Error::shell_text`] gives.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// Why a write was refused: it certainly changed nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<WriteRefusal>,
+    /// Why a read was refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_refusal: Option<ReadRefusal>,
+    /// What a write left behind that it could not take back: a series that
+    /// may stand ([`WriteLeftover::CreatedMayStand`]). A save that stands in
+    /// part is still carried as its text until stage 2-2d.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leftover: Option<WriteLeftover>,
+    /// A busy provider's answer and how far it reaches, with the refusal
+    /// [`WriteRefusal::ProviderBusy`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<Busy>,
+    /// The wait the provider named, in milliseconds: a whole number of
+    /// seconds, rounded up from what it named, and never zero. Only a busy
+    /// refusal, a series whose deletions were not kept and a create that may
+    /// stand carry one (§9.4.5a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    /// A step-wise run's reason, a machine word
+    /// ([`crate::step_write::OUT_OF_TIME`],
+    /// [`crate::step_write::PROVIDER_BUSY`], `no-occurrence`, …): only with
+    /// [`WriteRefusal::DeletionsNotKept`] or
+    /// [`WriteLeftover::CreatedMayStand`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Whether the invitees of a step-wise run may have heard of it
+    /// ([`crate::step_write::INVITED`]): with the same two as `why`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invited: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// A member of a plugin's error object, if this reader can read it.
+fn member<T: DeserializeOwned>(
+    object: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Option<T> {
+    object.get(key).and_then(|value| T::deserialize(value).ok())
+}
+
+/// The milliseconds of a wait: whole seconds, rounded up (a provider's
+/// `Retry-After` may name a fraction), `None` for a wait that rounds to
+/// nothing. A wait past what milliseconds hold keeps the most they hold.
+pub(crate) fn wait_ms_of(wait: Duration) -> Option<u64> {
+    let secs = wait
+        .as_secs()
+        .saturating_add(u64::from(wait.subsec_nanos() > 0));
+    whole_seconds(secs)
+}
+
+/// `secs` as milliseconds, `None` for zero.
+fn whole_seconds(secs: u64) -> Option<u64> {
+    (secs > 0).then(|| secs.checked_mul(1000).unwrap_or(u64::MAX / 1000 * 1000))
+}
+
+/// `token`, and `words` behind a colon where there are any.
+fn marked(token: &str, words: &str) -> String {
+    if words.is_empty() {
+        token.to_owned()
+    } else {
+        format!("{token}: {words}")
+    }
 }
 
 impl WriteError {
@@ -79,30 +209,173 @@ impl WriteError {
         Self {
             class,
             detail: detail.into(),
+            refusal: None,
+            read_refusal: None,
+            leftover: None,
+            busy: None,
+            wait_ms: None,
+            why: None,
+            invited: false,
+        }
+    }
+
+    /// The wait this error names, where it names one.
+    pub fn wait(&self) -> Option<Duration> {
+        self.wait_ms.map(Duration::from_millis)
+    }
+
+    /// Whether it says anything beyond its kind and text.
+    pub fn has_facts(&self) -> bool {
+        self.refusal.is_some()
+            || self.read_refusal.is_some()
+            || self.leftover.is_some()
+            || self.busy.is_some()
+            || self.wait_ms.is_some()
+            || self.why.is_some()
+            || self.invited
+    }
+
+    /// The facts as they hold together, which is how every error object is
+    /// read into a core error:
+    /// - one marker: a leftover before a refusal, a refusal before a read
+    ///   refusal, as one token started a text;
+    /// - a busy answer is a busy refusal ([`WriteRefusal::ProviderBusy`]);
+    ///   a busy refusal without one is busy all the same, its reach the
+    ///   account's;
+    /// - a wait only with a busy refusal, a series whose deletions were not
+    ///   kept and a create that may stand, in whole seconds rounded up;
+    /// - a reason and its invitees only with the last two, the reason
+    ///   trimmed and left out where it is empty.
+    pub fn normalized(mut self) -> Self {
+        if self.leftover.is_some() {
+            self.refusal = None;
+            self.read_refusal = None;
+            self.busy = None;
+        } else if self.busy.is_some() {
+            self.refusal = Some(WriteRefusal::ProviderBusy);
+        }
+        if self.refusal.is_some() {
+            self.read_refusal = None;
+        }
+        let step_wise = self.refusal == Some(WriteRefusal::DeletionsNotKept)
+            || self.leftover == Some(WriteLeftover::CreatedMayStand);
+        if !step_wise && self.refusal != Some(WriteRefusal::ProviderBusy) {
+            self.wait_ms = None;
+        }
+        self.wait_ms = self.wait_ms.and_then(|ms| whole_seconds(ms.div_ceil(1000)));
+        if step_wise {
+            self.why = self
+                .why
+                .map(|why| why.trim().to_owned())
+                .filter(|why| !why.is_empty());
+        } else {
+            self.why = None;
+            self.invited = false;
+        }
+        self
+    }
+
+    /// The text a shell reads this object by, its facts kept together first
+    /// ([`Self::normalized`]): what the core error read from it says, for an
+    /// object as a plugin sent it too.
+    pub fn text(&self) -> String {
+        self.clone().normalized().render()
+    }
+
+    /// The text a shell reads this error by, its facts written as the words
+    /// both shells parse (`shared/eventWriteError.ts`): a marker's token
+    /// first, then its words behind a colon — a busy word, a step-wise run's
+    /// [`crate::step_write::INVITED`] and reason, a refusal's detail — and a
+    /// wait last as `wait=<seconds>`. The one place in Rust that writes them;
+    /// a core error renders once, when it is built ([`crate::Error::Write`]).
+    pub(crate) fn render(&self) -> String {
+        let wait = self
+            .wait_ms
+            .map(|ms| format!("{}={}", crate::provider_wait::WAIT_KEY, ms / 1000));
+        let words = |first: &[&str]| {
+            first
+                .iter()
+                .copied()
+                .chain(wait.as_deref())
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let step_words = || {
+            words(&[
+                if self.invited {
+                    crate::step_write::INVITED
+                } else {
+                    ""
+                },
+                self.why.as_deref().unwrap_or_default().trim(),
+            ])
+        };
+        if let Some(leftover) = self.leftover {
+            return match leftover {
+                WriteLeftover::CreatedMayStand => marked(leftover.token(), &step_words()),
+                WriteLeftover::PartlySaved => marked(leftover.token(), self.detail.trim()),
+            };
+        }
+        match self.refusal {
+            Some(refusal @ WriteRefusal::ProviderBusy) => {
+                let word = self
+                    .busy
+                    .map_or_else(|| self.detail.trim(), |busy| busy.detail.word());
+                marked(refusal.token(), &words(&[word]))
+            }
+            Some(refusal @ WriteRefusal::DeletionsNotKept) => {
+                marked(refusal.token(), &step_words())
+            }
+            Some(refusal) => marked(refusal.token(), self.detail.trim()),
+            None => match self.read_refusal {
+                Some(read) => format!("{}: {}", read.token(), self.detail),
+                None => self.detail.clone(),
+            },
         }
     }
 
     /// An error object as every reader of a plugin's answer takes it, so a
     /// later revision's words never fail what carries them: the kind it
-    /// names, if this reader knows that kind, and its text (`""` where the
-    /// text is missing or no string). `None` for anything that is no error
-    /// object: a value that is no JSON object, or one without a `class`.
-    /// What stands in for a kind it does not know is the caller's: a failed
-    /// call's status, or internal for a moved event's read error
-    /// ([`crate::MovedEvent::read_error`]).
-    pub fn parts_of(value: &serde_json::Value) -> Option<(Option<ErrorClass>, String)> {
+    /// names, if this reader knows that kind, and the object as far as this
+    /// reader reads it — its text `""` where it is missing or no string, a
+    /// fact it cannot read left out, a busy answer of a reach it does not
+    /// know the account's. Its kind is internal where it names none this
+    /// reader knows: what stands in is the caller's, a failed call's status,
+    /// or internal for a moved event's read error
+    /// ([`crate::MovedEvent::read_error`]). `None` for anything that is no
+    /// error object: a value that is no JSON object, or one without a
+    /// `class`.
+    pub fn parts_of(value: &serde_json::Value) -> Option<(Option<ErrorClass>, Self)> {
         let object = value
             .as_object()
             .filter(|object| object.contains_key("class"))?;
-        let class = object
-            .get("class")
-            .and_then(|class| ErrorClass::deserialize(class).ok());
-        let detail = object
-            .get("detail")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        Some((class, detail))
+        let class = member::<ErrorClass>(object, "class");
+        let busy = object
+            .get("busy")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|busy| {
+                Some(Busy {
+                    detail: member(busy, "detail")?,
+                    reach: member(busy, "reach").unwrap_or_default(),
+                })
+            });
+        let text = |key: &str| object.get(key).and_then(serde_json::Value::as_str);
+        let error = Self {
+            class: class.unwrap_or(ErrorClass::Internal),
+            detail: text("detail").unwrap_or_default().to_owned(),
+            refusal: member(object, "refusal"),
+            read_refusal: member(object, "read_refusal"),
+            leftover: member(object, "leftover"),
+            busy,
+            wait_ms: object.get("wait_ms").and_then(serde_json::Value::as_u64),
+            why: text("why").map(str::to_owned),
+            invited: object
+                .get("invited")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+        };
+        Some((class, error))
     }
 }
 
@@ -118,22 +391,21 @@ where
     let Some(value) = Option::<serde_json::Value>::deserialize(deserializer)? else {
         return Ok(None);
     };
-    let (class, detail) = WriteError::parts_of(&value)
+    let (_, error) = WriteError::parts_of(&value)
         .ok_or_else(|| serde::de::Error::custom("read_error is no error object"))?;
-    Ok(Some(WriteError::new(
-        class.unwrap_or(ErrorClass::Internal),
-        detail,
-    )))
+    Ok(Some(error))
 }
 
-/// `code: detail`, or the code alone where there is no detail: how a log
-/// line names the error.
+/// `code: text`, or the code alone where there is no text: how a log line
+/// names the error, its facts written as a shell reads them
+/// ([`WriteError::render`]).
 impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.detail.is_empty() {
+        let text = self.text();
+        if text.is_empty() {
             f.write_str(self.class.code())
         } else {
-            write!(f, "{}: {}", self.class.code(), self.detail)
+            write!(f, "{}: {text}", self.class.code())
         }
     }
 }
@@ -211,18 +483,22 @@ mod tests {
     }
 
     /// A reader of a plugin's answer takes what it can: a kind it does not
-    /// know is no kind, a text that is no string is empty, and only an object
-    /// with a `class` is an error object.
+    /// know is no kind (internal, for the caller to replace), a text that is
+    /// no string is empty, and only an object with a `class` is an error
+    /// object.
     #[test]
     fn a_plugin_s_object_is_read_for_what_it_can_say() {
         let parts = |text: &str| WriteError::parts_of(&serde_json::from_str(text).unwrap());
         assert_eq!(
             parts(r#"{"class":"not_found","detail":"gone","later":1}"#),
-            Some((Some(ErrorClass::NotFound), "gone".into()))
+            Some((
+                Some(ErrorClass::NotFound),
+                WriteError::new(ErrorClass::NotFound, "gone")
+            ))
         );
         assert_eq!(
             parts(r#"{"class":"unreached","detail":"queued"}"#),
-            Some((None, "queued".into()))
+            Some((None, WriteError::new(ErrorClass::Internal, "queued")))
         );
         for text in [
             r#"{"class":"auth"}"#,
@@ -231,13 +507,16 @@ mod tests {
         ] {
             assert_eq!(
                 parts(text),
-                Some((Some(ErrorClass::Auth), String::new())),
+                Some((
+                    Some(ErrorClass::Auth),
+                    WriteError::new(ErrorClass::Auth, "")
+                )),
                 "{text}"
             );
         }
         assert_eq!(
             parts(r#"{"class":7,"detail":"x"}"#),
-            Some((None, "x".into()))
+            Some((None, WriteError::new(ErrorClass::Internal, "x")))
         );
         for text in [
             r#"{"detail":"no kind"}"#,
@@ -310,5 +589,547 @@ mod tests {
             "not_found: event gone"
         );
         assert_eq!(WriteError::new(ErrorClass::Io, "").to_string(), "io");
+        let busy = WriteError {
+            refusal: Some(WriteRefusal::ProviderBusy),
+            busy: Some(Busy {
+                detail: BusyDetail::TooManyRequests,
+                reach: BusyReach::Family,
+            }),
+            wait_ms: Some(600_000),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        assert_eq!(
+            busy.to_string(),
+            "forbidden: provider-busy: http-429 wait=600"
+        );
+    }
+
+    /// The facts on the wire: each by its own name, an empty one left out,
+    /// and every one back as it went.
+    #[test]
+    fn the_facts_come_back_from_the_wire_as_they_went() {
+        let busy = WriteError {
+            refusal: Some(WriteRefusal::ProviderBusy),
+            busy: Some(Busy {
+                detail: BusyDetail::RateLimit,
+                reach: BusyReach::Family,
+            }),
+            wait_ms: Some(600_000),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        let wire = serde_json::to_value(&busy).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({
+                "class": "forbidden",
+                "refusal": "provider-busy",
+                "busy": {"detail": "rate-limit", "reach": "family"},
+                "wait_ms": 600_000,
+            })
+        );
+        let not_kept = WriteError {
+            refusal: Some(WriteRefusal::DeletionsNotKept),
+            why: Some("busy".into()),
+            invited: true,
+            wait_ms: Some(42_000),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        let read = WriteError {
+            read_refusal: Some(ReadRefusal::TokenRefused),
+            ..WriteError::new(ErrorClass::Forbidden, "users search (projects)")
+        };
+        let stands = WriteError {
+            leftover: Some(WriteLeftover::CreatedMayStand),
+            why: Some("time".into()),
+            ..WriteError::new(ErrorClass::Network, "")
+        };
+        for err in [busy, not_kept, read, stands] {
+            let wire = serde_json::to_string(&err).unwrap();
+            assert_eq!(serde_json::from_str::<WriteError>(&wire).unwrap(), err);
+            assert_eq!(
+                WriteError::parts_of(&serde_json::from_str(&wire).unwrap()),
+                Some((Some(err.class), err.clone())),
+                "{wire}"
+            );
+            assert!(!wire.contains("null") && !wire.contains("false"), "{wire}");
+        }
+        // A busy answer that names no reach is the account's.
+        let account: Busy = serde_json::from_str(r#"{"detail":"http-503"}"#).unwrap();
+        assert_eq!(account.reach, BusyReach::Account);
+    }
+
+    /// A later revision's facts never fail what carries them: a fact this
+    /// reader cannot read is left out, a busy answer of an unknown reach is
+    /// the account's, one of an unknown word is no busy answer.
+    #[test]
+    fn a_fact_this_reader_cannot_read_is_left_out() {
+        let read = |text: &str| {
+            WriteError::parts_of(&serde_json::from_str(text).unwrap())
+                .unwrap()
+                .1
+        };
+        let later = read(
+            r#"{"class":"forbidden","detail":"x","refusal":"later-refusal","read_refusal":7,
+                "leftover":"later-leftover","wait_ms":"soon","why":3,"invited":"yes"}"#,
+        );
+        assert_eq!(later, WriteError::new(ErrorClass::Forbidden, "x"));
+        let reach = read(
+            r#"{"class":"forbidden","refusal":"provider-busy",
+                "busy":{"detail":"http-429","reach":"planet"}}"#,
+        );
+        assert_eq!(
+            reach.busy,
+            Some(Busy {
+                detail: BusyDetail::TooManyRequests,
+                reach: BusyReach::Account
+            })
+        );
+        let word =
+            read(r#"{"class":"forbidden","refusal":"provider-busy","busy":{"detail":"http-418"}}"#);
+        assert_eq!(word.busy, None);
+        assert_eq!(word.refusal, Some(WriteRefusal::ProviderBusy));
+    }
+
+    /// How the facts hold together, whatever a plugin sent.
+    #[test]
+    fn the_facts_hold_together() {
+        let busy = Busy {
+            detail: BusyDetail::TooManyRequests,
+            reach: BusyReach::Family,
+        };
+        // A busy answer is a busy refusal, over any other refusal.
+        let forced = WriteError {
+            refusal: Some(WriteRefusal::ServerRefused),
+            busy: Some(busy),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        }
+        .normalized();
+        assert_eq!(forced.refusal, Some(WriteRefusal::ProviderBusy));
+        // One marker: a leftover before a refusal, a refusal before a read
+        // refusal.
+        let stands = WriteError {
+            leftover: Some(WriteLeftover::CreatedMayStand),
+            refusal: Some(WriteRefusal::ProviderBusy),
+            read_refusal: Some(ReadRefusal::TokenRefused),
+            busy: Some(busy),
+            ..WriteError::new(ErrorClass::Network, "")
+        }
+        .normalized();
+        assert_eq!(
+            (
+                stands.leftover,
+                stands.refusal,
+                stands.read_refusal,
+                stands.busy
+            ),
+            (Some(WriteLeftover::CreatedMayStand), None, None, None)
+        );
+        let refused = WriteError {
+            refusal: Some(WriteRefusal::UidTaken),
+            read_refusal: Some(ReadRefusal::TokenRefused),
+            ..WriteError::new(ErrorClass::Conflict, "")
+        }
+        .normalized();
+        assert_eq!(refused.read_refusal, None);
+        // A wait only where one is carried, rounded up to whole seconds,
+        // never zero.
+        let waits = |refusal, wait_ms| {
+            WriteError {
+                refusal,
+                wait_ms,
+                ..WriteError::new(ErrorClass::Forbidden, "")
+            }
+            .normalized()
+            .wait_ms
+        };
+        let busy_refusal = Some(WriteRefusal::ProviderBusy);
+        assert_eq!(waits(busy_refusal, Some(1)), Some(1000));
+        assert_eq!(waits(busy_refusal, Some(1000)), Some(1000));
+        assert_eq!(waits(busy_refusal, Some(1001)), Some(2000));
+        assert_eq!(waits(busy_refusal, Some(0)), None);
+        assert_eq!(
+            waits(busy_refusal, Some(u64::MAX)),
+            Some(u64::MAX / 1000 * 1000)
+        );
+        assert_eq!(
+            waits(Some(WriteRefusal::DeletionsNotKept), Some(41_500)),
+            Some(42_000)
+        );
+        assert_eq!(waits(Some(WriteRefusal::ServerRefused), Some(30_000)), None);
+        assert_eq!(waits(None, Some(30_000)), None);
+        // A reason and its invitees only with a step-wise run's outcome.
+        let step = |refusal, leftover| {
+            let err = WriteError {
+                refusal,
+                leftover,
+                why: Some(" busy ".into()),
+                invited: true,
+                ..WriteError::new(ErrorClass::Forbidden, "")
+            }
+            .normalized();
+            (err.why, err.invited)
+        };
+        assert_eq!(
+            step(Some(WriteRefusal::DeletionsNotKept), None),
+            (Some("busy".into()), true)
+        );
+        assert_eq!(
+            step(None, Some(WriteLeftover::CreatedMayStand)),
+            (Some("busy".into()), true)
+        );
+        assert_eq!(step(Some(WriteRefusal::ProviderBusy), None), (None, false));
+        assert_eq!(step(None, None), (None, false));
+        let empty = WriteError {
+            refusal: Some(WriteRefusal::DeletionsNotKept),
+            why: Some("  ".into()),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        }
+        .normalized();
+        assert_eq!(empty.why, None);
+        // Normalizing twice changes nothing more.
+        assert_eq!(forced.clone().normalized(), forced);
+        assert_eq!(stands.clone().normalized(), stands);
+    }
+
+    /// A wait longer than milliseconds hold is kept as the longest they hold,
+    /// in whole seconds: some 584 million years, where the text builders
+    /// wrote the seconds themselves. No surface says a wait.
+    #[test]
+    fn the_longest_wait_is_the_longest_milliseconds_hold() {
+        let busy = crate::Error::provider_busy_waiting(
+            BusyDetail::TooManyRequests,
+            BusyReach::Account,
+            Some(std::time::Duration::MAX),
+        );
+        assert_eq!(
+            busy.message(),
+            "provider-busy: http-429 wait=18446744073709551"
+        );
+        assert_eq!(
+            busy.provider_wait(),
+            Some(std::time::Duration::from_secs(u64::MAX / 1000))
+        );
+    }
+
+    /// The text of an object as a plugin sent it is the text of the error
+    /// read from it, its facts kept together first.
+    #[test]
+    fn an_object_as_sent_reads_as_the_error_read_from_it() {
+        let sent: WriteError = serde_json::from_value(serde_json::json!({
+            "class": "forbidden",
+            "busy": { "detail": "http-429" },
+            "wait_ms": 1500
+        }))
+        .unwrap();
+        assert_eq!(sent.text(), "provider-busy: http-429 wait=2");
+        assert_eq!(
+            sent.to_string(),
+            "forbidden: provider-busy: http-429 wait=2"
+        );
+        assert_eq!(sent.text(), crate::Error::from(sent.clone()).shell_text());
+    }
+
+    /// The rows both surfaces read the same messages by (`writeOutcome.json`;
+    /// `src/state/eventWriteError.test.ts` reads their text): the error
+    /// object of each row renders its message, and its facts say what the
+    /// surfaces read from that message. Only the rows the core never writes
+    /// and those that stand in part come without one, and the reader says
+    /// which.
+    #[test]
+    fn the_shared_rows_render_from_their_facts() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/writeOutcome.json"
+        )))
+        .unwrap();
+        let rows = fixture["rows"].as_array().unwrap();
+        assert!(rows.len() >= 22, "the fixture lost its rows");
+        let mut without = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            let message = row["message"].as_str().unwrap();
+            if row["error"].is_null() {
+                without.push(index);
+                continue;
+            }
+            let object: WriteError = serde_json::from_value(row["error"].clone()).unwrap();
+            let err = crate::Error::from(object);
+            assert_eq!(err.shell_text(), message);
+            let facts = err.to_write_error();
+            let name = |value: Option<String>| value.map_or(serde_json::Value::Null, Into::into);
+            assert_eq!(
+                name(facts.refusal.map(|r| r.token().into())),
+                row["refusal"],
+                "{message}"
+            );
+            assert_eq!(
+                name(facts.leftover.map(|l| l.token().into())),
+                row["leftover"],
+                "{message}"
+            );
+            assert_eq!(
+                facts.invited,
+                row["invited"].as_bool().unwrap(),
+                "{message}"
+            );
+            let step_wise = facts.refusal == Some(WriteRefusal::DeletionsNotKept)
+                || facts.leftover == Some(WriteLeftover::CreatedMayStand);
+            let why = if step_wise {
+                Some(facts.why.clone().unwrap_or_default())
+            } else if facts.refusal.is_some() {
+                Some(facts.busy.map_or(facts.detail.trim().to_owned(), |busy| {
+                    busy.detail.word().to_owned()
+                }))
+            } else {
+                None
+            };
+            assert_eq!(why.as_deref(), row["why"].as_str(), "{message}");
+            assert_eq!(
+                err.provider_wait().map(|wait| wait.as_secs()),
+                row.get("wait").and_then(serde_json::Value::as_u64),
+                "{message}"
+            );
+        }
+        // A wait of zero and a wait behind a refusal that carries none the
+        // core never writes; a save that stands in part is text until 2-2d.
+        assert_eq!(without, [12, 16, 19]);
+        // Two busy answers that differ only in their reach read alike.
+        let reaches: Vec<_> = rows
+            .iter()
+            .filter(|row| row["error"]["busy"]["detail"] == "rate-limit")
+            .map(|row| {
+                (
+                    row["message"].as_str().unwrap(),
+                    row["error"]["busy"]["reach"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            reaches,
+            [
+                ("provider-busy: rate-limit wait=120", "account"),
+                ("provider-busy: rate-limit wait=120", "family")
+            ]
+        );
+    }
+
+    /// What the renderer writes, frozen from the text builders it replaced
+    /// in stage 2-2c, byte for byte: every busy word with every wait, every
+    /// reason with and without its invitees and a wait, every other refusal
+    /// with and without a detail, and a read refusal. The shells have read
+    /// these texts all along.
+    #[test]
+    fn the_renderer_writes_what_the_shells_have_always_read() {
+        use std::time::Duration;
+        // A wait, the word it renders, and the whole seconds it reads back as.
+        let waits = [
+            (None, "", None),
+            (Some(Duration::from_nanos(1)), " wait=1", Some(1)),
+            (Some(Duration::from_millis(999)), " wait=1", Some(1)),
+            (Some(Duration::from_secs(1)), " wait=1", Some(1)),
+            (Some(Duration::new(1, 500)), " wait=2", Some(2)),
+            (Some(Duration::from_secs(401)), " wait=401", Some(401)),
+            (Some(Duration::from_secs(403)), " wait=403", Some(403)),
+            (Some(Duration::from_secs(600)), " wait=600", Some(600)),
+        ];
+        let words = [
+            (BusyDetail::TooManyRequests, "http-429"),
+            (BusyDetail::Unavailable, "http-503"),
+            (BusyDetail::RateLimit, "rate-limit"),
+            (BusyDetail::UserRateLimit, "user-rate-limit"),
+            (BusyDetail::ServerBusy, "server-busy"),
+        ];
+        assert_eq!(words.len(), BusyDetail::ALL.len());
+        for (detail, word) in words {
+            for reach in [BusyReach::Account, BusyReach::Family] {
+                for (wait, said, secs) in waits {
+                    let busy = crate::Error::provider_busy_waiting(detail, reach, wait);
+                    assert_eq!(busy.message(), format!("provider-busy: {word}{said}"));
+                    assert_eq!(busy.provider_wait(), secs.map(Duration::from_secs));
+                }
+            }
+        }
+        // A step-wise outcome's reason, its invitees and its wait, and what
+        // follows its token.
+        let steps = [
+            ("", false, None, ""),
+            ("", false, Some(Duration::from_nanos(1)), ": wait=1"),
+            ("", false, Some(Duration::from_secs(42)), ": wait=42"),
+            ("", true, None, ": invited"),
+            ("", true, Some(Duration::from_nanos(1)), ": invited wait=1"),
+            ("", true, Some(Duration::from_secs(42)), ": invited wait=42"),
+            ("time", false, None, ": time"),
+            (
+                "time",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": time wait=1",
+            ),
+            (
+                "time",
+                false,
+                Some(Duration::from_secs(42)),
+                ": time wait=42",
+            ),
+            ("time", true, None, ": invited time"),
+            (
+                "time",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited time wait=1",
+            ),
+            (
+                "time",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited time wait=42",
+            ),
+            ("busy", false, None, ": busy"),
+            (
+                "busy",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": busy wait=1",
+            ),
+            (
+                "busy",
+                false,
+                Some(Duration::from_secs(42)),
+                ": busy wait=42",
+            ),
+            ("busy", true, None, ": invited busy"),
+            (
+                "busy",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited busy wait=1",
+            ),
+            (
+                "busy",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited busy wait=42",
+            ),
+            (" no-occurrence ", false, None, ": no-occurrence"),
+            (
+                " no-occurrence ",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": no-occurrence wait=1",
+            ),
+            (
+                " no-occurrence ",
+                false,
+                Some(Duration::from_secs(42)),
+                ": no-occurrence wait=42",
+            ),
+            (" no-occurrence ", true, None, ": invited no-occurrence"),
+            (
+                " no-occurrence ",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited no-occurrence wait=1",
+            ),
+            (
+                " no-occurrence ",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited no-occurrence wait=42",
+            ),
+            ("after-control", false, None, ": after-control"),
+            (
+                "after-control",
+                false,
+                Some(Duration::from_nanos(1)),
+                ": after-control wait=1",
+            ),
+            (
+                "after-control",
+                false,
+                Some(Duration::from_secs(42)),
+                ": after-control wait=42",
+            ),
+            ("after-control", true, None, ": invited after-control"),
+            (
+                "after-control",
+                true,
+                Some(Duration::from_nanos(1)),
+                ": invited after-control wait=1",
+            ),
+            (
+                "after-control",
+                true,
+                Some(Duration::from_secs(42)),
+                ": invited after-control wait=42",
+            ),
+        ];
+        for (why, invited, wait, said) in steps {
+            assert_eq!(
+                crate::Error::deletions_not_kept(why, invited, wait).message(),
+                format!("deletions-not-kept{said}"),
+            );
+            assert_eq!(
+                crate::Error::created_may_stand(why, invited, wait).message(),
+                format!("created-may-stand{said}"),
+            );
+        }
+        let tokens = [
+            (WriteRefusal::ReplyOnlyInvitation, "reply-only-invitation"),
+            (WriteRefusal::ServerRefused, "server-refused"),
+            (WriteRefusal::IdentityUnknown, "identity-unknown"),
+            (
+                WriteRefusal::OccurrenceNotWritable,
+                "occurrence-not-writable",
+            ),
+            (WriteRefusal::UnsafeToWrite, "unsafe-to-write"),
+            (WriteRefusal::AccessNotGranted, "access-not-granted"),
+            (WriteRefusal::DayZoneUnreadable, "day-zone-unreadable"),
+            (WriteRefusal::CopyUnreadable, "copy-unreadable"),
+            (
+                WriteRefusal::ExceptionsWouldBeLost,
+                "exceptions-would-be-lost",
+            ),
+            (WriteRefusal::UidTaken, "uid-taken"),
+            (
+                WriteRefusal::SeriesZoneNotStorable,
+                "series-zone-not-storable",
+            ),
+            (WriteRefusal::SectionFull, "section-full"),
+        ];
+        assert_eq!(tokens.len() + 2, WriteRefusal::ALL.len());
+        let details = [
+            ("", ""),
+            ("detail", ": detail"),
+            (" padded ", ": padded"),
+            ("HTTP 400: bad", ": HTTP 400: bad"),
+        ];
+        for (refusal, token) in tokens {
+            for (detail, said) in details {
+                for class in [ErrorClass::Forbidden, ErrorClass::Protocol] {
+                    assert_eq!(
+                        crate::Error::refused(class, refusal, detail).shell_text(),
+                        format!("{token}{said}"),
+                        "{refusal:?} {detail:?}"
+                    );
+                }
+            }
+        }
+        for (detail, said) in [
+            (
+                "users search (projects)",
+                "token-refused: users search (projects)",
+            ),
+            ("", "token-refused: "),
+            (" x ", "token-refused:  x "),
+        ] {
+            assert_eq!(
+                crate::Error::read_refused(
+                    ErrorClass::Forbidden,
+                    ReadRefusal::TokenRefused,
+                    detail
+                )
+                .message(),
+                said
+            );
+        }
     }
 }

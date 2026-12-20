@@ -481,7 +481,7 @@ fn to_core_error(err: IcalError) -> Error {
         Busy {
             detail,
             retry_after,
-        } => Error::provider_busy_waiting(detail, retry_after),
+        } => Error::provider_busy_waiting(detail, cal_core::BusyReach::Account, retry_after),
         Auth(_) => Error::Authentication(err.to_string()),
         Url(_) | Config(_) => Error::InvalidInput(err.to_string()),
         Parse(_) => Error::Protocol(err.to_string()),
@@ -767,10 +767,12 @@ mod tests {
                     Some(detail) => {
                         let expected = Error::provider_busy_waiting(
                             detail,
+                            cal_core::BusyReach::Account,
                             wait.map(std::time::Duration::from_secs),
                         );
                         assert_eq!(err.to_string(), expected.to_string(), "{case}");
                         assert!(err.is_provider_busy(), "{case}");
+                        assert_eq!(err.busy(), expected.busy(), "{case}");
                     }
                     None => {
                         assert!(matches!(err, Error::Network(_)), "{case}");
