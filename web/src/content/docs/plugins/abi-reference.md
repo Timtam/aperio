@@ -132,8 +132,9 @@ object (since ABI 6):
     host keeps whole seconds, rounded up, at most what milliseconds hold in
     64 bits. Only with a busy answer and with a series written step by step
     (below). While it runs, at most an hour, the host asks nothing of what
-    the answer reached of its own accord (its reminders follow in stage
-    1b-1b-5 of the pending-changes arc); what the user starts still asks.
+    the answer reached of its own accord (its reminders, a task list's own
+    person and the desktop's sections follow in stage 1b-1b-5 of the
+    pending-changes arc); what the user starts still asks.
   - **`wait_busy`**: with a series written step by step that names a wait,
     the busy answer that named it, shaped like `busy`: `{ "detail": <word>,
     "reach": <reach> }`. The host holds the account as far as it reached

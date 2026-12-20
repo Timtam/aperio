@@ -74,18 +74,19 @@ before anything else, wherever Aperio names only one of them. An account that
 is already failing is announced again only when its cause grows more severe.
 
 When the provider is busy — it turns requests away because many arrived in a
-short time — the warning says so, and that you need do nothing: on the
-desktop Aperio tries again by itself, on the phone the next time it updates,
-for instance when you open the app again. Its rows say "The provider is
+short time — the warning says so, and that you need do nothing: Aperio
+tries again by itself, on the phone the next time it updates, for instance
+when you open the app again. Its rows say "The provider is
 busy." While it is busy, the views stop asking the provider for what they
 already show; a week or month that was never loaded, or a list that never
 loaded, is still asked for, once.
 
 When the provider says how long to wait, Aperio asks nothing of the account
 by itself until then, for an hour at most: not when it updates automatically
-and not in the views, not even for a week or list that was never loaded;
-only the reminders still ask in this version. An
-update you start, **Sync contacts now** and a change to an account still ask,
+and not in the views, not even for a week or list that was never loaded.
+In this version only the reminders still ask, on the desktop a list's
+sections too, and Aperio still asks who you are in a task list (for the
+tasks assigned to you). An update you start, **Sync contacts now** and a change to an account still ask,
 as does anything you open or look up yourself, such as availability, a
 list's members or a meeting. If a sync or a save succeeds meanwhile, the wait
 is over for that kind of data, and one for the whole account too; a lookup

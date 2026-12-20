@@ -1623,11 +1623,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Besprechungen auflisten, schreiben), nicht die Listen, die Plugins
     einige Minuten halten. Solange es eine Datenart hält, fragen der
     Abgleich und das Nachladen der Ansichten sie nicht, auch keinen nie
-    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen
-    und am Desktop die Bereiche einer Liste fragen bis 1b-1b-5 noch); ein
-    Abgleich von
-    Hand, „Kontakte jetzt abgleichen“ für die Kontakte und eine
-    Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`), und
+    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen,
+    die eigene Person einer Aufgabenliste und am Desktop die Abschnitte
+    einer Liste fragen bis 1b-1b-5 noch). Ein Abgleich von Hand, „Kontakte
+    jetzt abgleichen“ für die Kontakte und eine Kontoänderung für ihr Konto
+    fragen trotzdem (G5, G13, `Forcing`), und
     was du selbst öffnest, auch (G14). Eine Runde, die das Tor zurückhielt,
     zählt wie eine, die auf Auslastung traf, mit dem Wort, das das Tor
     behielt (G15, `CacheStore::held_round`), auch auf einem Behälter, den
@@ -1643,7 +1643,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Zeit und eine zurückgehaltene Runde halten nach 271 nichts an: Ist der
     Eintrag weg, abgelaufen und geräumt oder von einem Erfolg aufgehoben,
     fragt das nächste Lesen jedes solchen Behälters
-    (`CacheStore::busy_paused`).
+    (`CacheStore::busy_paused`). Einen Behälter, den 271 schon vor der Zeit
+    anhielt, lässt eine zurückgehaltene Runde der Pause: Sie gilt wieder,
+    sobald das Tor loslässt. Dass das Tor einen Behälter regelt, steht nur
+    im Speicher (`gate_marks`): Nach einem Neustart hält 271 ihn wieder an,
+    bis der Abgleich ihn liest.
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein

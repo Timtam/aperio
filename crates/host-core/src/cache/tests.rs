@@ -3977,6 +3977,101 @@ fn a_registration_that_fails_part_way_keeps_the_cache() {
     assert!(!store.refresh_errors().unwrap().is_empty(), "error kept");
 }
 
+/// A busy answer that named a wait pauses nothing under decision 271 by
+/// itself, with no held round between: once a success lifts the wait, the
+/// next read asks. One that named none stays paused (review round 2 of
+/// #344).
+#[test]
+fn a_busy_answer_that_named_a_wait_is_not_paused_once_lifted() {
+    use cal_core::account_gate::Family;
+    let store = setup();
+    let named = cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Family,
+        Some(std::time::Duration::from_secs(600)),
+    );
+    store.gates.note(ACC, Some(Family::Tasks), &named).unwrap();
+    for (list, err) in [("l1", &named), ("l2", &busy())] {
+        store
+            .mark_failure(
+                ACC,
+                SyncScope::Tasks,
+                list,
+                err,
+                Attempt::Read { generation: 0 },
+            )
+            .unwrap();
+    }
+    store
+        .gates
+        .succeeded(ACC, Some(Family::Tasks), crate::account_gate::now_ms())
+        .unwrap();
+    assert!(
+        !store.busy_paused(ACC, SyncScope::Tasks, "l1"),
+        "named a wait"
+    );
+    assert!(store.busy_paused(ACC, SyncScope::Tasks, "l2"), "named none");
+}
+
+/// A container decision 271 paused before a wait was named stays its: a
+/// round the gate held counts there and leaves the pause, so once a busy
+/// answer without a wait drops the passed entry, the pause governs again. A
+/// container the gate held with no busy failure before is not paused then
+/// (review round 2 of #344).
+#[test]
+fn a_held_round_leaves_a_pause_from_before_the_wait() {
+    use cal_core::account_gate::Family;
+    let store = setup();
+    let t0 = crate::account_gate::now_ms();
+    store
+        .mark_failure(
+            ACC,
+            SyncScope::Tasks,
+            "l0",
+            &busy(),
+            Attempt::Read { generation: 0 },
+        )
+        .unwrap();
+    assert!(store.busy_paused(ACC, SyncScope::Tasks, "l0"));
+    let named = cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Family,
+        Some(std::time::Duration::from_secs(600)),
+    );
+    store
+        .gates
+        .note_at(ACC, Some(Family::Tasks), &named, t0)
+        .unwrap();
+    let (gate, entry) = store
+        .gates
+        .held_at(ACC, Family::Tasks, t0 + 1_000)
+        .unwrap()
+        .expect("held");
+    store.held_round(ACC, Family::Tasks, gate, &entry).unwrap();
+    store
+        .held_container(ACC, SyncScope::Tasks, "l1", gate, &entry)
+        .unwrap();
+    assert_eq!(
+        counted(&store, SyncScope::Tasks, "l0"),
+        1,
+        "the round counts"
+    );
+    // The wait passes; a busy answer without one drops its entry.
+    store
+        .gates
+        .unnamed_at(ACC, Some(Family::Tasks), &busy(), t0 + 700_000)
+        .unwrap();
+    assert!(!store.gates.names_wait(ACC, Family::Tasks).unwrap());
+    assert!(
+        store.busy_paused(ACC, SyncScope::Tasks, "l0"),
+        "the pause from before governs again"
+    );
+    assert!(
+        !store.busy_paused(ACC, SyncScope::Tasks, "l1"),
+        "what the gate held alone is not paused"
+    );
+}
+
 /// A busy answer that named a wait, and a round the gate held, pause
 /// nothing under decision 271: the gate governs them, so once its entry is
 /// gone, lifted by a success, the next read of every such container asks

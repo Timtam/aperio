@@ -337,9 +337,10 @@ Siehe DESIGN §4.2.
         2026-12-20: der Abgleich und das Nachladen der Ansichten warten,
         ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
         zurückgehaltene Runde zählt als ausgelastet; offen 1b-1b-5: die
-        Erinnerungen eines wartenden Kontos, am Desktop die Bereiche einer
-        Liste, am Handy die erteilte Kalenderberechtigung und das Beitreten
-        zu einem Datensatz, die Vorschläge für Antwortadressen. Die
+        Erinnerungen und die eigene Person eines wartenden Kontos, am
+        Desktop die Abschnitte einer Liste, am Handy die erteilte
+        Kalenderberechtigung und das Beitreten zu einem Datensatz, die
+        Vorschläge für Antwortadressen. Die
         Kontaktsuche über alle Konten fragt bisher weiter, denn sie startet
         der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste

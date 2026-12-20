@@ -81,9 +81,9 @@ Konto, das schon ausfällt, wird nur dann noch einmal angesagt, wenn seine
 Ursache schwerer wird.
 
 Ist der Anbieter ausgelastet — er weist Anfragen ab, weil in kurzer Zeit
-viele kamen —, sagt die Warnung das, und dass du nichts tun musst: Am Desktop
-versucht Aperio es von selbst erneut, am Handy beim nächsten Aktualisieren,
-zum Beispiel wenn du die App wieder öffnest. Seine Zeilen sagen „Der Anbieter
+viele kamen —, sagt die Warnung das, und dass du nichts tun musst: Aperio
+versucht es von selbst erneut, am Handy beim nächsten Aktualisieren, zum
+Beispiel wenn du die App wieder öffnest. Seine Zeilen sagen „Der Anbieter
 ist ausgelastet.“ Solange er ausgelastet ist, fragen die Ansichten ihn nicht
 nach dem, was sie schon zeigen; eine Woche oder ein Monat, die noch nie
 geladen wurden, oder eine Liste, die noch nie geladen wurde, werden trotzdem
@@ -92,8 +92,10 @@ einmal angefragt.
 Nennt der Anbieter, wie lange er warten lässt, fragt Aperio das Konto bis
 dahin gar nicht von sich aus, höchstens eine Stunde lang: weder beim
 automatischen Aktualisieren noch in den Ansichten, auch nicht für eine Woche
-oder Liste, die noch nie geladen wurde; nur die Erinnerungen fragen in dieser
-Version noch nach. Eine Aktualisierung, die du startest,
+oder Liste, die noch nie geladen wurde. In dieser Version fragen nur die
+Erinnerungen noch nach, am Desktop auch die Abschnitte einer Liste, und
+Aperio fragt weiter, wer du in einer Aufgabenliste bist (für die Aufgaben,
+die dir zugewiesen sind). Eine Aktualisierung, die du startest,
 **Kontakte jetzt abgleichen** und die Änderung eines Kontos fragen trotzdem,
 ebenso alles, was du selbst öffnest oder nachschlägst, etwa die
 Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting. Gelingt dabei ein

@@ -403,7 +403,8 @@ starts with a token or names a wait; text built from pieces it cannot see.
   (`LeftOut::new`) drops it: nothing waits for that part. The host keeps it in a gate
   per account: until it has passed, Aperio's own reads of what the answer reached do
   not ask, while what the user starts still does (stage 1b-1b of the pending-changes
-  arc; the reminders follow in 1b-1b-5). Log one line at `info` per busy
+  arc; the reminders, a task list's own person and the desktop's sections
+  follow in 1b-1b-5). Log one line at `info` per busy
   answer as well, with the `Retry-After` (or the provider's own back-off).
   A step run that gives up passes on what is left of the wait with its
   outcome (`Error::deletions_not_kept`, `Error::created_may_stand`), and the

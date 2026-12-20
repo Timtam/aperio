@@ -1019,12 +1019,24 @@ impl CacheRefresher {
             return;
         }
         // Nor while the gate holds it: a wait named since the listing, in
-        // this pass or by a read beside it (G1). Unasked, its round counts
-        // there as one that met the busy provider (G15).
+        // this pass or by a read beside it (G1). Unasked, the round counts as
+        // one that met the busy provider (G15), and as that one would: on
+        // the first container held, the rest of what the wait reaches spared
+        // (review round 2 of #344). Never on a list's sections: they are
+        // read beside its tasks, of no provider where the adapter has none.
         let (account, family) = target.account_family();
         if let Some((gate, entry)) = self.held(account, family) {
             self.pass_held.store(true, Ordering::Relaxed);
             let (scope, container) = target.scope_container();
+            if scope == SyncScope::Sections {
+                return;
+            }
+            {
+                let mut busy = self.busy_families.lock().expect("busy families poisoned");
+                for family in gate.families() {
+                    busy.insert((account.to_string(), family));
+                }
+            }
             if let Err(err) = self
                 .cache
                 .held_container(account, scope, container, gate, &entry)
@@ -2093,6 +2105,53 @@ mod tests {
         }
     }
 
+    #[async_trait]
+    impl TasksFeature for NamedWhileListing {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<cal_core::TaskList>> {
+            Ok(["list-1", "list-2", "list-3"]
+                .into_iter()
+                .map(|id| cal_core::TaskList {
+                    id: id.into(),
+                    name: id.into(),
+                    color: None,
+                    read_only: false,
+                    parent_id: None,
+                    color_label: None,
+                    default_sound: None,
+                    embedded_in_calendar: None,
+                })
+                .collect())
+        }
+        async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<cal_core::Task>> {
+            // A read beside the pass names a wait while the first list is
+            // read: the sections read beside that list are held next.
+            if self.events_asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                self.cache
+                    .gates
+                    .note(
+                        "acc-1",
+                        Some(Family::Tasks),
+                        &named_wait(cal_core::BusyReach::Family),
+                    )
+                    .unwrap();
+            }
+            Ok(Vec::new())
+        }
+        async fn create_task(
+            &self,
+            _: &str,
+            _: cal_core::NewTask,
+        ) -> cal_core::Result<cal_core::Task> {
+            unreachable!()
+        }
+        async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
+            unreachable!()
+        }
+        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+            unreachable!()
+        }
+    }
+
     /// A wait named after the listing holds the rest of an automatic pass,
     /// not one by hand (G1, G5); the container it held counts its round
     /// there, as one that met the busy provider (G15).
@@ -2130,6 +2189,52 @@ mod tests {
                 .unwrap();
             assert_eq!(busy, 1 - i64::from(asked), "forced: {forced}");
         }
+    }
+
+    /// A wait named during the pass counts the round once, as a busy answer
+    /// would: on the first list it held, never on the sections read beside a
+    /// list, which an adapter without sections asks of no provider (review
+    /// round 2 of #344).
+    #[tokio::test]
+    async fn a_wait_named_during_the_pass_counts_its_round_once() {
+        let (refresher, _gated, _statuses) = refresher();
+        let named = Arc::new(NamedWhileListing {
+            cache: Arc::clone(&refresher.cache),
+            events_asked: AtomicU32::new(0),
+        });
+        // A tasks account alone: the gated calendars would hold the pass.
+        refresher.registry.unregister("acc-1");
+        refresher.registry.register_host_adapter(
+            "acc-1",
+            None,
+            Some(Arc::clone(&named) as Arc<dyn TasksFeature>),
+        );
+        refresher.warm_all(false).await;
+        assert_eq!(
+            named.events_asked.load(Ordering::SeqCst),
+            1,
+            "only the first list asked"
+        );
+        let busy = |scope: SyncScope| -> i64 {
+            refresher
+                .cache
+                .db
+                .with_conn(|c| {
+                    c.query_row(
+                        "SELECT COUNT(*) FROM cache_sync_state
+                         WHERE account_id = 'acc-1' AND scope = ?1 AND failure_kind = 'busy'",
+                        [scope.as_str()],
+                        |r| r.get(0),
+                    )
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            busy(SyncScope::Tasks),
+            1,
+            "the second list counts the round"
+        );
+        assert_eq!(busy(SyncScope::Sections), 0, "never the sections");
     }
 
     #[tokio::test]

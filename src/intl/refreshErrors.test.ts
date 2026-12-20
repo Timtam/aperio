@@ -203,10 +203,19 @@ describe('a busy provider on the refresh surfaces (decisions 271, 272)', () => {
     }
     expect(de('refreshErrors.busyHint')).toMatch(/wenn du die App wieder öffnest/);
     expect(de('dialogs.accounts.refreshErrors.busyHint')).toMatch(/von selbst erneut/);
+    // Both devices try again by themselves; neither says when (review round
+    // 2 of #344: reopening the app asks nothing while a named wait holds).
+    for (const key of [
+      'refreshErrors.announceBusy',
+      'dialogs.accounts.refreshErrors.announceBusy',
+    ]) {
+      expect(de(key), key).toMatch(/von selbst erneut/);
+      expect(en(key), key).toMatch(/tries again by itself/);
+    }
     // A named wait is sat out first (stage 1b-1b-4), on both devices.
-    expect(de('refreshErrors.busyHint')).toMatch(/Wartezeit genannt, erst wenn sie vorbei ist/);
-    expect(de('dialogs.accounts.refreshErrors.busyHint')).toMatch(
-      /Wartezeit genannt, erst wenn sie vorbei ist/,
-    );
+    for (const key of ['refreshErrors.busyHint', 'dialogs.accounts.refreshErrors.busyHint']) {
+      expect(de(key), key).toMatch(/Wartezeit genannt, erst wenn sie vorbei ist/);
+      expect(en(key), key).toMatch(/if the provider named a wait, only once it is over/);
+    }
   });
 });
