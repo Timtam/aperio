@@ -3976,3 +3976,107 @@ fn a_registration_that_fails_part_way_keeps_the_cache() {
     assert_eq!(store.read_contacts(ACC, BOOK).unwrap().len(), 1);
     assert!(!store.refresh_errors().unwrap().is_empty(), "error kept");
 }
+
+/// A busy answer that named a wait, and a round the gate held, pause
+/// nothing under decision 271: the gate governs them, so once its entry is
+/// gone, lifted by a success, the next read of every such container asks
+/// (stage 1b-1b-4). A held round counts on the family's busy containers,
+/// else on its listing, with the answer the gate kept (G15). A busy answer
+/// without a wait pauses as ever.
+#[test]
+fn what_the_gate_governs_is_not_paused_once_it_lets_go() {
+    use cal_core::account_gate::Family;
+    let store = setup();
+    let named = |reach| {
+        cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            reach,
+            Some(std::time::Duration::from_secs(600)),
+        )
+    };
+    // Two lists read beside each other meet a wait named for the tasks.
+    let tasks = named(cal_core::BusyReach::Family);
+    store.gates.note(ACC, Some(Family::Tasks), &tasks).unwrap();
+    for list in ["l1", "l2"] {
+        store
+            .mark_failure(
+                ACC,
+                SyncScope::Tasks,
+                list,
+                &tasks,
+                Attempt::Read { generation: 0 },
+            )
+            .unwrap();
+        assert_eq!(counted(&store, SyncScope::Tasks, list), 0, "{list}");
+    }
+    // A held round counts on each of them, not on the listing.
+    let (gate, entry) = store.held(ACC, SyncScope::Tasks).expect("held");
+    store.held_round(ACC, Family::Tasks, gate, &entry).unwrap();
+    for list in ["l1", "l2"] {
+        assert_eq!(counted(&store, SyncScope::Tasks, list), 1, "{list}");
+    }
+    let listing_failed: i64 = store
+        .db
+        .with_conn(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM cache_sync_state
+                 WHERE account_id = ?1 AND scope = ?2 AND last_error IS NOT NULL",
+                params![ACC, SyncScope::TaskLists.as_str()],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(listing_failed, 0, "not on the listing");
+    // A success of the family lifts the wait: neither list is paused.
+    store
+        .gates
+        .succeeded(ACC, Some(Family::Tasks), crate::account_gate::now_ms())
+        .unwrap();
+    assert!(store.held(ACC, SyncScope::Tasks).is_none());
+    for list in ["l1", "l2"] {
+        assert!(!store.busy_paused(ACC, SyncScope::Tasks, list), "{list}");
+    }
+    // A busy answer without a wait pauses as ever.
+    store
+        .mark_failure(
+            ACC,
+            SyncScope::Tasks,
+            "l2",
+            &busy(),
+            Attempt::Read { generation: 0 },
+        )
+        .unwrap();
+    assert!(store.busy_paused(ACC, SyncScope::Tasks, "l2"));
+    // With no busy calendar, a held round counts on the listing, says what
+    // the gate kept, and pauses nothing once lifted.
+    store
+        .gates
+        .note(
+            ACC,
+            Some(Family::Calendars),
+            &named(cal_core::BusyReach::Account),
+        )
+        .unwrap();
+    let (gate, entry) = store.held(ACC, SyncScope::Calendars).expect("held");
+    store
+        .held_round(ACC, Family::Calendars, gate, &entry)
+        .unwrap();
+    assert_eq!(counted(&store, SyncScope::Calendars, ""), 1);
+    let said: String = store
+        .db
+        .with_conn(|c| {
+            c.query_row(
+                "SELECT last_error FROM cache_sync_state
+                 WHERE account_id = ?1 AND scope = ?2 AND container_id = ''",
+                params![ACC, SyncScope::Calendars.as_str()],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(said.contains("http-429"), "{said}");
+    store
+        .gates
+        .succeeded(ACC, Some(Family::Calendars), crate::account_gate::now_ms())
+        .unwrap();
+    assert!(!store.busy_paused(ACC, SyncScope::Calendars, ""));
+}

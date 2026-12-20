@@ -203,5 +203,10 @@ describe('a busy provider on the refresh surfaces (decisions 271, 272)', () => {
     }
     expect(de('refreshErrors.busyHint')).toMatch(/wenn du die App wieder öffnest/);
     expect(de('dialogs.accounts.refreshErrors.busyHint')).toMatch(/von selbst erneut/);
+    // A named wait is sat out first (stage 1b-1b-4), on both devices.
+    expect(de('refreshErrors.busyHint')).toMatch(/Wartezeit genannt, erst wenn sie vorbei ist/);
+    expect(de('dialogs.accounts.refreshErrors.busyHint')).toMatch(
+      /Wartezeit genannt, erst wenn sie vorbei ist/,
+    );
   });
 });

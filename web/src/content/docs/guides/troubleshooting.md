@@ -83,12 +83,14 @@ loaded, is still asked for, once.
 
 When the provider says how long to wait, Aperio asks nothing of the account
 by itself until then, for an hour at most: not when it updates automatically
-and not in the views, not even for a week or list that was never loaded. An
+and not in the views, not even for a week or list that was never loaded;
+only the reminders still ask in this version. An
 update you start, **Sync contacts now** and a change to an account still ask,
 as does anything you open or look up yourself, such as availability, a
-list's members or a meeting. Once a request succeeds, the wait is over. An
-automatic update that waits like this counts like one that met the busy
-provider.
+list's members or a meeting. If a sync or a save succeeds meanwhile, the wait
+is over for that kind of data, and one for the whole account too; a lookup
+such as availability does not end it. An automatic update that waits like this
+counts like one that met the busy provider.
 
 A brief, one-off connection hiccup does not raise the warning: a network
 failure or a busy provider is only shown once it recurs in a second automatic

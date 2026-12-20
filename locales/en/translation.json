@@ -464,9 +464,9 @@
       "sections": "Sections",
       "contacts": "Address book"
     },
-    "announceBusy": "Warning: updating one or more accounts is failing because a provider is busy right now. Aperio tries again the next time it updates. Details are on the Sync screen.",
+    "announceBusy": "Warning: updating one or more accounts is failing because a provider is busy right now. Aperio tries again by itself. Details are on the Sync screen.",
     "bannerBusy": "Some accounts are not updating because a provider is busy. Details are on the Sync screen.",
-    "busyHint": "The provider is busy right now and is turning updates away. You do not need to do anything: Aperio tries again the next time it updates, for instance when you open the app again. The warning goes away once an update succeeds.",
+    "busyHint": "The provider is busy right now and is turning updates away. You do not need to do anything: Aperio tries again the next time it updates, for instance when you open the app again; if the provider named a wait, only once it is over. The warning goes away once an update succeeds.",
     "busyEntry": "The provider is busy."
   },
   "syncStatus": {
@@ -2604,7 +2604,7 @@
           "contacts": "Address book"
         },
         "announceBusy": "Warning: updating one or more accounts is failing because a provider is busy right now. Aperio tries again by itself. Details: Settings, Accounts.",
-        "busyHint": "The provider is busy right now and is turning updates away. You do not need to do anything: Aperio tries again by itself, and the warning goes away once an update succeeds.",
+        "busyHint": "The provider is busy right now and is turning updates away. You do not need to do anything: Aperio tries again by itself; if the provider named a wait, only once it is over. The warning goes away once an update succeeds.",
         "busyEntry": "The provider is busy."
       },
       "missingPluginBadge": "plugin missing",

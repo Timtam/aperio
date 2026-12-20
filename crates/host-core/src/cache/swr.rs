@@ -800,7 +800,6 @@ mod tests {
     /// of a container that failed with `failure`: through `spawn_refresh`
     /// (lists) or `spawn_item_refresh` (the day views' event reads).
     async fn fetches_with(failure: cal_core::Error, item: bool) -> usize {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         let db = DbHandle::open_in_memory().unwrap();
         db.with_conn(|c| {
             c.execute(
@@ -830,6 +829,13 @@ mod tests {
             )
         })
         .unwrap();
+        fetches_from(cache, item).await
+    }
+
+    /// How often a list refresh (`item` false) or an item refresh of cal-1
+    /// at acc-1 asks.
+    async fn fetches_from(cache: Arc<CacheStore>, item: bool) -> usize {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let fetched = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&fetched);
         let observer = Arc::new(RecordingObserver::default()) as Arc<dyn CacheObserver>;
@@ -1025,6 +1031,28 @@ mod tests {
             1,
             "the busy pause gives way to the gate"
         );
+    }
+
+    /// The lists' and the items' refreshes ask nothing either while a
+    /// named wait holds the family (G1).
+    #[tokio::test]
+    async fn a_named_wait_holds_the_list_and_item_refreshes() {
+        for item in [false, true] {
+            let held = store_with_account();
+            held.gates
+                .note(
+                    "acc-1",
+                    Some(cal_core::account_gate::Family::Calendars),
+                    &named_wait(),
+                )
+                .unwrap();
+            assert_eq!(fetches_from(held, item).await, 0, "item: {item}");
+            assert_eq!(
+                fetches_from(store_with_account(), item).await,
+                1,
+                "item: {item}"
+            );
+        }
     }
 
     /// A container never loaded — a list whose first read met the busy

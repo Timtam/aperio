@@ -1623,18 +1623,27 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Besprechungen auflisten, schreiben), nicht die Listen, die Plugins
     einige Minuten halten. Solange es eine Datenart hält, fragen der
     Abgleich und das Nachladen der Ansichten sie nicht, auch keinen nie
-    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`); ein Abgleich von
+    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen
+    und am Desktop die Bereiche einer Liste fragen bis 1b-1b-5 noch); ein
+    Abgleich von
     Hand, „Kontakte jetzt abgleichen“ für die Kontakte und eine
     Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`), und
     was du selbst öffnest, auch (G14). Eine Runde, die das Tor zurückhielt,
     zählt wie eine, die auf Auslastung traf, mit dem Wort, das das Tor
-    behielt (G15, `CacheStore::held_round`): Die Zeile sagt es ab der
-    zweiten automatischen Runde. Ein Durchlauf, der nichts fragte, ist
+    behielt (G15, `CacheStore::held_round`), auch auf einem Behälter, den
+    eine mitten im Durchlauf genannte Zeit zurückhielt: Die Zeile sagt es
+    ab der zweiten automatischen Runde. Ein Durchlauf, der jedes Konto
+    zurückhielt, endet wie einer, den der Anbieter abwies, nie als
+    „aktualisiert“; einer, der nichts fragte und nichts zurückhielt, ist
     nicht „nichts konnte aktualisiert werden“. Ist die Zeit um, fragt das
     nächste Lesen, auch wenn sein Behälter seit einer Auslastung angehalten
     war: Wo der Anbieter eine Zeit nannte, entscheidet das Tor statt der
     Pause aus 271, bis eine Antwort ohne Zeit einen abgelaufenen Eintrag
-    fallen lässt (`AccountGates::unnamed`).
+    fallen lässt (`AccountGates::unnamed`). Eine Auslastung mit genannter
+    Zeit und eine zurückgehaltene Runde halten nach 271 nichts an: Ist der
+    Eintrag weg, abgelaufen und geräumt oder von einem Erfolg aufgehoben,
+    fragt das nächste Lesen jedes solchen Behälters
+    (`CacheStore::busy_paused`).
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein

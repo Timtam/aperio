@@ -337,8 +337,11 @@ Siehe DESIGN §4.2.
         2026-12-20: der Abgleich und das Nachladen der Ansichten warten,
         ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
         zurückgehaltene Runde zählt als ausgelastet; offen 1b-1b-5: die
-        Erinnerungen eines wartenden Kontos. Die Kontaktsuche über alle
-        Konten fragt weiter, denn sie startet der Nutzer, G14).
+        Erinnerungen eines wartenden Kontos, am Desktop die Bereiche einer
+        Liste, am Handy die erteilte Kalenderberechtigung und das Beitreten
+        zu einem Datensatz, die Vorschläge für Antwortadressen. Die
+        Kontaktsuche über alle Konten fragt bisher weiter, denn sie startet
+        der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
@@ -1071,6 +1074,8 @@ Vorschläge sind nicht aufgenommen.
       bisher nur Namen, also Ids ergänzen oder über `listAccounts` mit
       `adapter_kind` `device_calendar` suchen). Älter als PR 7, gefunden in
       der neunten Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier.
+      Seit 1b-1b-4 fragt die erzwungene Runde so auch Konten, die gerade
+      eine genannte Wartezeit abwarten; geplant in 1b-1b-5.
 - [ ] **Ein Lesen vor dem Ersetzen, das nicht an Auslastung scheitert, kann
       Daten verlieren.** Manche Speicherungen lesen zuerst, was sie nicht
       selbst kennen, und schreiben dann das Ganze. Ist der Anbieter dabei
@@ -1125,7 +1130,7 @@ Vorschläge sind nicht aufgenommen.
       iCal-Abos auch (G6). Teil 3 gebaut (1b-1b-1 bis 1b-1b-4,
       2026-12-20): Das Konto wartet bis dahin, der Abgleich und das
       Nachladen der Ansichten fragen es nicht. Offen: die Erinnerungen
-      (1b-1b-5).
+      und einige kleinere Stellen (1b-1b-5).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen. Dann
       sind die Zweige, die nach einem eigenen Code des Hosts fragen, auf dem

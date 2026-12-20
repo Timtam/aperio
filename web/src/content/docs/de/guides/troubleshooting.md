@@ -92,12 +92,15 @@ einmal angefragt.
 Nennt der Anbieter, wie lange er warten lässt, fragt Aperio das Konto bis
 dahin gar nicht von sich aus, höchstens eine Stunde lang: weder beim
 automatischen Aktualisieren noch in den Ansichten, auch nicht für eine Woche
-oder Liste, die noch nie geladen wurde. Eine Aktualisierung, die du startest,
+oder Liste, die noch nie geladen wurde; nur die Erinnerungen fragen in dieser
+Version noch nach. Eine Aktualisierung, die du startest,
 **Kontakte jetzt abgleichen** und die Änderung eines Kontos fragen trotzdem,
 ebenso alles, was du selbst öffnest oder nachschlägst, etwa die
-Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting. Gelingt eine
-Anfrage, ist die Wartezeit vorbei. Eine automatische Aktualisierung, die so
-wartet, zählt wie eine, die auf den ausgelasteten Anbieter traf.
+Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting. Gelingt dabei ein
+Abgleich oder ein Speichern, ist die Wartezeit für diese Art von Daten vorbei,
+und eine fürs ganze Konto auch; ein Nachschlagen wie die Verfügbarkeit beendet
+sie nicht. Eine automatische Aktualisierung, die so wartet, zählt wie eine,
+die auf den ausgelasteten Anbieter traf.
 
 Ein kurzer, einmaliger Verbindungsaussetzer löst die Warnung nicht aus: Ein
 Netzwerkfehler oder ein ausgelasteter Anbieter wird erst gezeigt, wenn er bei

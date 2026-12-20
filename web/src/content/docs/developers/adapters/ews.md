@@ -226,7 +226,8 @@ The endpoint is discovered or user-supplied.
     `created-may-stand`) as its wait, with the busy answer that named it
     (`wait_busy`, the whole mailbox): until it has passed, Aperio asks
     nothing of the mailbox of its own accord (the account's gate, stage
-    1b-1b of the pending-changes arc). The take-back sits out what
+    1b-1b of the pending-changes arc; the reminders follow in 1b-1b-5). The
+    take-back sits out what
     is left of it before its first delete where that, and the time the
     delete takes (the slowest request so far, at least the 5 s floor it is
     always given), fit what is left of the time kept for it
