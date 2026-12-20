@@ -148,7 +148,7 @@ fn only_a_kind_against_its_status_is_logged() {
     let quiet = logged(|| {
         decode_error(PLUGIN_CALL_ERR_FORBIDDEN, forbidden);
         decode_error(PLUGIN_CALL_ERR_INTERNAL, b"bare text");
-        decode_error(PLUGIN_CALL_ERR_INTERNAL, br#"{"class":"unreached"}"#);
+        decode_error(PLUGIN_CALL_ERR_INTERNAL, br#"{"class":"postponed"}"#);
     });
     assert!(!quiet.contains(MISMATCH), "{quiet}");
 

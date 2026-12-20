@@ -1599,6 +1599,7 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
         EwsError::Busy { .. }
         | EwsError::Network(_)
         | EwsError::Unreached(_)
+        | EwsError::NotBuilt(_)
         | EwsError::Protocol(_)
         | EwsError::Refused { .. }
         | EwsError::Config(_)
@@ -1677,7 +1678,8 @@ fn to_core_error(err: EwsError) -> CoreError {
             busy if busy.is_provider_busy() => busy,
             other => server_refused(format!("{step}: {other}")),
         },
-        Network(m) | Unreached(m) => CoreError::Network(m),
+        Network(m) | NotBuilt(m) => CoreError::Network(m),
+        Unreached(m) => CoreError::unreached(m),
         // Taken back, nothing stands: a refusal (203). Not taken back, the
         // series may stand: a network error naming the leftover, which no
         // surface reads as "never landed" (210).
@@ -1877,10 +1879,15 @@ mod create_error_tests {
             assert!(core.is_provider_busy(), "{core:?}");
             assert_eq!(core.message(), format!("provider-busy: {word}"));
         }
-        // Never sent: a plain network error, nothing that may stand.
+        // Never sent: unreached, a network error to every shell until
+        // stage 4 (G9), nothing that may stand.
         let core = to_create_error(EwsError::Unreached("refused".into()));
+        assert_eq!(core.class(), cal_core::ErrorClass::Unreached, "{core:?}");
+        assert_eq!(core.code(), "network");
+        assert_eq!(core.facts().and_then(|facts| facts.leftover), None);
+        // Never built: it would fail again, a plain network error (§4.3).
+        let core = to_create_error(EwsError::NotBuilt("relative URL without a base".into()));
         assert!(matches!(core, CoreError::Network(_)), "{core:?}");
-        assert!(!core.has_facts(), "{core:?}");
         // The sign-in and a gone folder keep their errors.
         assert!(matches!(
             to_create_error(soap("ErrorAccessDenied")),
@@ -1890,6 +1897,23 @@ mod create_error_tests {
             to_create_error(soap("ErrorFolderNotFound")),
             CoreError::NotFound(_)
         ));
+    }
+
+    /// A connection that could not be made is a request never sent; one
+    /// that could not be built never left either, but is no unreached one.
+    #[tokio::test]
+    async fn a_request_that_never_left_is_unreached_and_one_never_built_is_not() {
+        let client = reqwest::Client::new();
+        let refused = client.get("http://127.0.0.1:1/").send().await.unwrap_err();
+        assert!(refused.is_connect(), "{refused:?}");
+        let err = EwsError::from(refused);
+        assert!(matches!(err, EwsError::Unreached(_)), "{err:?}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Unreached);
+        let unbuilt = client.get("not a url").send().await.unwrap_err();
+        assert!(unbuilt.is_builder(), "{unbuilt:?}");
+        let err = EwsError::from(unbuilt);
+        assert!(matches!(err, EwsError::NotBuilt(_)), "{err:?}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Network);
     }
 }
 

@@ -141,7 +141,7 @@ fn sync_error(err: WriteError) -> SyncError {
         ErrorClass::Unsupported => SyncError::Protocol(format!("plugin missing method: {detail}")),
         ErrorClass::InvalidInput => SyncError::Protocol(format!("plugin rejected args: {detail}")),
         ErrorClass::Auth | ErrorClass::Forbidden => SyncError::Auth(detail),
-        ErrorClass::Network => SyncError::Network(detail),
+        ErrorClass::Network | ErrorClass::Unreached => SyncError::Network(detail),
         ErrorClass::NotFound => SyncError::NotFound(detail),
         ErrorClass::Protocol => SyncError::Protocol(detail),
         ErrorClass::Io => SyncError::Io(detail),

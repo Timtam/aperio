@@ -74,8 +74,11 @@ use crate::error::{PluginError, PluginResult};
 ///   what a failure means moves it. Before 6 shipped, the object gained the
 ///   members a failure says beyond its kind (`refusal`, `busy`, `wait_ms`
 ///   and the rest), and the host stopped reading a busy answer or a refusal
-///   from `detail`: a plugin built from 6 before them still loads, but those
-///   read as plain failures, and a busy sign-in as a failed one.
+///   from `detail`; then a save that stands in part (`step`, `cause`) and
+///   the class `unreached` (status `NETWORK`), and the host stopped reading a
+///   save that stands in part from `detail` too. A plugin built from 6
+///   before them still loads, but those read as plain failures, a save that
+///   stands in part as a lost answer, and a busy sign-in as a failed one.
 ///   One success changed with it: `move_event`'s `read_error`
 ///   (`cal_core::MovedEvent`) is that object too, where it was a
 ///   `code: text` string. No slot moved, and a 5's failures still read, as

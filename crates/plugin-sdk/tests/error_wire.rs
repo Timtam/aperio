@@ -303,22 +303,37 @@ fn read(err: &cal_core::Error) -> String {
 }
 
 /// The error objects of the shared outcome rows (`writeOutcome.json`): the
-/// facts a core error says beyond its kind.
+/// facts a core error says beyond its kind, a save that stands in part with
+/// its cause inside it, and a request never sent.
 fn fact_samples() -> Vec<cal_core::WriteError> {
     let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../cal-core/tests/fixtures/writeOutcome.json"
     )))
     .unwrap();
-    let mut samples = Vec::new();
+    let mut samples: Vec<cal_core::WriteError> = Vec::new();
     for section in ["rows", "landed", "after_landed", "status_landed"] {
         for row in rows[section].as_array().unwrap() {
-            if !row["error"].is_null() {
-                samples.push(serde_json::from_value(row["error"].clone()).unwrap());
+            for key in ["error", "after_error"] {
+                if !row[key].is_null() {
+                    samples.push(serde_json::from_value(row[key].clone()).unwrap());
+                }
             }
         }
     }
-    assert!(samples.len() >= 40, "the fixture lost its objects");
+    assert!(samples.len() >= 70, "the fixture lost its objects");
+    assert!(
+        samples
+            .iter()
+            .any(|sample| sample.cause.is_some() && sample.step.is_some()),
+        "the fixture lost its saves that stand in part"
+    );
+    assert!(
+        samples
+            .iter()
+            .any(|sample| sample.class == cal_core::ErrorClass::Unreached),
+        "the fixture lost its requests never sent"
+    );
     samples
 }
 

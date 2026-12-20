@@ -842,7 +842,8 @@ pub fn core_error(err: GoogleError) -> CoreError {
 fn to_core_error(err: GoogleError) -> CoreError {
     use GoogleError::*;
     match err {
-        Network(m) | Unreached(m) => CoreError::Network(m),
+        Network(m) | NotBuilt(m) => CoreError::Network(m),
+        Unreached(m) => CoreError::unreached(m),
         NotKept {
             undone: true,
             why,
@@ -1619,13 +1620,9 @@ mod delta_tests {
             retry_after: None,
             reach: cal_core::BusyReach::Family,
         };
-        match to_write_error(in_part("members", busy)) {
-            CoreError::Network(m) => assert_eq!(
-                cal_core::WriteLeftover::parse(&m),
-                Some((cal_core::WriteLeftover::PartlySaved, "members"))
-            ),
-            other => panic!("{other:?}"),
-        }
+        let partly = to_write_error(in_part("members", busy));
+        assert_eq!(partly.message(), "partly-saved: members");
+        assert_eq!(partly.partly_saved_step(), Some("members"));
         for cause in [
             GoogleError::Http {
                 status: 400,
@@ -1639,21 +1636,29 @@ mod delta_tests {
                 message: "no".into(),
             },
         ] {
-            match to_write_error(in_part(cal_core::PARENT_STEP, cause)) {
-                CoreError::Network(m) => {
-                    let (leftover, detail) = cal_core::WriteLeftover::parse(&m).expect(&m);
-                    assert_eq!(leftover, cal_core::WriteLeftover::PartlySaved);
-                    assert_eq!(cal_core::partly_saved_step(detail), "parent", "{m}");
-                    assert!(detail.len() > "parent".len(), "the cause rides along: {m}");
-                }
-                other => panic!("{other:?}"),
-            }
+            let partly = to_write_error(in_part(cal_core::PARENT_STEP, cause));
+            assert_eq!(partly.class(), cal_core::ErrorClass::Network, "{partly:?}");
+            assert_eq!(partly.partly_saved_step(), Some("parent"), "{partly:?}");
+            assert!(
+                partly.facts().is_some_and(|facts| facts.cause.is_some()),
+                "the cause rides along: {partly:?}"
+            );
         }
         // A lost answer, too, with its text.
-        assert!(matches!(
-            to_write_error(in_part(cal_core::PARENT_STEP, GoogleError::Network("reset".into()))),
-            CoreError::Network(m) if m == "partly-saved: parent network: reset"
+        let lost = to_write_error(in_part(
+            cal_core::PARENT_STEP,
+            GoogleError::Network("reset".into()),
         ));
+        assert_eq!(lost.message(), "partly-saved: parent network: reset");
+        // And a request never sent, said as a network error.
+        let never_sent = to_write_error(in_part(
+            cal_core::PARENT_STEP,
+            GoogleError::Unreached("refused".into()),
+        ));
+        assert_eq!(
+            never_sent.message(),
+            "partly-saved: parent network: refused"
+        );
     }
 
     /// A contact saved in part is read fresh: the listing cache is dropped.
@@ -1699,14 +1704,17 @@ mod delta_tests {
             "members": [{"email": "a@x.de"}],
         }))
         .unwrap();
-        match adapter
+        let err = adapter
             .create_contact(contacts::GOOGLE_CONTACT_LIST_ID, new)
             .await
-            .unwrap_err()
-        {
-            CoreError::Network(m) => assert_eq!(m, "partly-saved: members"),
-            other => panic!("{other:?}"),
-        }
+            .unwrap_err();
+        assert_eq!(err.to_string(), "network error: partly-saved: members");
+        assert_eq!(err.partly_saved_step(), Some("members"));
+        let cause = err.facts().and_then(|facts| facts.cause.as_deref());
+        assert!(
+            cause.is_some_and(|cause| cause.busy.is_some()),
+            "the busy cause rides along: {err:?}"
+        );
         assert!(adapter.contacts_cache.lock().await.is_empty());
     }
 
@@ -1793,11 +1801,35 @@ mod delta_tests {
             Some(cal_core::WriteLeftover::CreatedMayStand)
         );
         assert!(!core.never_landed());
-        // A request that never left is a plain network error.
+        // A request that never left is unreached: a network error to every
+        // shell until stage 4 (G9), nothing that may stand.
+        let never_sent = to_core_error(GoogleError::Unreached("refused".into()));
+        assert_eq!(never_sent.class(), cal_core::ErrorClass::Unreached);
+        assert_eq!(never_sent.code(), "network");
+        assert_eq!(never_sent.facts().and_then(|facts| facts.leftover), None);
+        // One that could not be built would fail again: a plain network
+        // error (DESIGN-write-operations.md §4.3).
         assert!(matches!(
-            to_core_error(GoogleError::Unreached("refused".into())),
+            to_core_error(GoogleError::NotBuilt("relative URL without a base".into())),
             CoreError::Network(_)
         ));
+    }
+
+    /// A connection that could not be made is a request never sent; one
+    /// that could not be built never left either, but is no unreached one.
+    #[tokio::test]
+    async fn a_request_that_never_left_is_unreached_and_one_never_built_is_not() {
+        let client = reqwest::Client::new();
+        let refused = client.get("http://127.0.0.1:1/").send().await.unwrap_err();
+        assert!(refused.is_connect(), "{refused:?}");
+        let err = GoogleError::from(refused);
+        assert!(matches!(err, GoogleError::Unreached(_)), "{err:?}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Unreached);
+        let unbuilt = client.get("not a url").send().await.unwrap_err();
+        assert!(unbuilt.is_builder(), "{unbuilt:?}");
+        let err = GoogleError::from(unbuilt);
+        assert!(matches!(err, GoogleError::NotBuilt(_)), "{err:?}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Network);
     }
 
     /// A kept UID the calendar holds reaches the core as its facts, in the

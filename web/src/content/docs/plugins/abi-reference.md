@@ -94,8 +94,14 @@ object (since ABI 6):
   | `auth` | 3 | | `conflict` | 8 |
   | `network` | 4 | | `forbidden` | 9 |
   | `not_found` | 5 | | `internal` | 10 |
+  | `unreached` | 4 | | | |
 
   Where the two disagree, the class wins and the host says so in its log.
+  `unreached` is a request that never left: no connection could be made.
+  It shares `network`'s status, and until a later stage decides what becomes
+  of a change never sent, the host reads it as a network error (the user
+  hears it may have landed). A request that could not be built is no
+  unreached one: it would fail again, so send `network`.
   `io` is a sync backend's local storage failing; a calendar, tasks or
   contacts plugin that sends it is read as an internal error.
 - **`detail`** is the text that goes with it, UTF-8, the words a user may
@@ -125,10 +131,14 @@ object (since ABI 6):
   In Rust, build these through `cal_core::Error`'s constructors
   (`provider_busy_waiting`, `refused`, `read_refused`, `deletions_not_kept`,
   `created_may_stand`); the SDK writes them for you.
-- **A save that stands in part** is still said in `detail`, until a later
-  revision makes it a member: class `network`, the text `partly-saved: <step>`
-  (and for any other cause than a busy provider, the cause's class and text
-  behind the step). In Rust, `cal_core::Error::after_landed` builds it.
+- **A save that stands in part**: `leftover` `partly-saved`, class
+  `network`, with **`step`**, the request that did not land (one word), and
+  **`cause`**, why, as an error object of its own:
+  `{"class": "network", "leftover": "partly-saved", "step": "assignees",
+  "cause": {"class": "auth", "detail": "token refused"}}`. Its `detail` is
+  left out: the host writes the text from the step and the cause. A busy
+  cause carries no wait, since nothing waits once part of a change stands.
+  In Rust, `cal_core::Error::after_landed` builds it.
 - **Members the host does not know are ignored**, so later revisions can add
   some without breaking you. A class the host does not know keeps its
   `detail`, and the status names the kind.

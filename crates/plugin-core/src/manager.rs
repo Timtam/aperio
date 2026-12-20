@@ -2098,7 +2098,7 @@ mod tests {
         assert_eq!(
             hook_failure(
                 crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND,
-                br#"{"class":"unreached","detail":"queued"}"#
+                br#"{"class":"postponed","detail":"queued"}"#
             ),
             (crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND, "queued".to_string())
         );
@@ -2107,7 +2107,7 @@ mod tests {
             "bad config"
         );
         assert_eq!(
-            open_failure_text(br#"{"class":"unreached","detail":"bad config"}"#),
+            open_failure_text(br#"{"class":"postponed","detail":"bad config"}"#),
             "bad config"
         );
         assert_eq!(open_failure_text(b"bad config"), "bad config");

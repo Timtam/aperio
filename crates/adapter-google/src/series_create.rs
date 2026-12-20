@@ -1205,7 +1205,9 @@ fn why_of(answer: &Answer) -> String {
 fn why_of_error(err: &GoogleError) -> String {
     match err {
         GoogleError::Http { status, .. } => format!("http-{status}"),
-        GoogleError::Network(_) | GoogleError::Unreached(_) => "network".to_string(),
+        GoogleError::Network(_) | GoogleError::Unreached(_) | GoogleError::NotBuilt(_) => {
+            "network".to_string()
+        }
         GoogleError::Protocol(_) => "unreadable".to_string(),
         GoogleError::Config(_) => "config".to_string(),
         GoogleError::Busy { .. } => cal_core::PROVIDER_BUSY.to_string(),

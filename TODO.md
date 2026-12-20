@@ -336,8 +336,9 @@ Siehe DESIGN §4.2.
         die Geräte reichen den Fehler des Kerns, wie er ist; 2-2b gebaut
         2026-12-19: ABI 6 trägt jeden Plugin-Fehler als JSON-Objekt; 2-2c
         gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
-        Wartezeiten sind Daten; offen 2-2d „zum Teil gespeichert“ und „nie
-        losgeschickt“ als Daten), 2-3 die Oberflächen lesen ihn.
+        Wartezeiten sind Daten; 2-2d gebaut 2026-12-20: „zum Teil
+        gespeichert“ und „nie losgeschickt“ sind Daten), 2-3 die Oberflächen
+        lesen ihn.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne

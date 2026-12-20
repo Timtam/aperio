@@ -19,11 +19,18 @@ pub enum EwsError {
     Network(String),
 
     /// The request never reached the server: the connection could not be
-    /// made, or the request could not be built. Unlike [`Self::Network`], which
-    /// may follow a request the server received, nothing was sent — a create
-    /// whose answer is lost may stand, one that never left cannot.
+    /// made. Unlike [`Self::Network`], which may follow a request the server
+    /// received, nothing was sent — a create whose answer is lost may stand,
+    /// one that never left cannot. The core's `Error::unreached`.
     #[error("network error (not sent): {0}")]
     Unreached(String),
+
+    /// A request that could not be built: nothing was sent either, which a
+    /// step run reads as it reads [`Self::Unreached`], but it would fail the
+    /// same way again, so the core reads it as a plain network error, never
+    /// as unreached (DESIGN-write-operations.md §4.3).
+    #[error("request not built: {0}")]
+    NotBuilt(String),
 
     #[error("EWS returned HTTP {status}: {message}")]
     Http { status: u16, message: String },
@@ -141,8 +148,10 @@ impl EwsError {
 
 impl From<reqwest::Error> for EwsError {
     fn from(err: reqwest::Error) -> Self {
-        if err.is_connect() || err.is_builder() {
+        if err.is_connect() {
             EwsError::Unreached(err.to_string())
+        } else if err.is_builder() {
+            EwsError::NotBuilt(err.to_string())
         } else {
             EwsError::Network(err.to_string())
         }

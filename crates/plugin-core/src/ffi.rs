@@ -90,7 +90,9 @@ pub const fn status_of(class: ErrorClass) -> c_int {
         ErrorClass::Unsupported => PLUGIN_CALL_ERR_UNSUPPORTED,
         ErrorClass::InvalidInput => PLUGIN_CALL_ERR_INVALID,
         ErrorClass::Auth => PLUGIN_CALL_ERR_AUTH,
-        ErrorClass::Network => PLUGIN_CALL_ERR_NETWORK,
+        // A request never sent reads as a network error until stage 4 (G9);
+        // its object names it, the status what an older host reads.
+        ErrorClass::Network | ErrorClass::Unreached => PLUGIN_CALL_ERR_NETWORK,
         ErrorClass::NotFound => PLUGIN_CALL_ERR_NOT_FOUND,
         ErrorClass::Protocol => PLUGIN_CALL_ERR_PROTOCOL,
         ErrorClass::Io => PLUGIN_CALL_ERR_IO,
@@ -390,7 +392,7 @@ mod tests {
     /// is no string, the kind alone.
     #[test]
     fn an_unknown_kind_keeps_its_text_under_the_status() {
-        let wire = br#"{"class":"unreached","detail":"queued"}"#;
+        let wire = br#"{"class":"postponed","detail":"queued"}"#;
         assert_eq!(
             decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
             WriteError::new(ErrorClass::Internal, "queued")

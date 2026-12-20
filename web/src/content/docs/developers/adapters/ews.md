@@ -188,8 +188,10 @@ The endpoint is discovered or user-supplied.
   - The series is created with `SendToNone`. A `CreateItem` turned down whole
     is that error; a lost or unreadable answer (or `ErrorInternalServerError`
     and its kin) may have saved it (`created-may-stand: create-answer-lost`);
-    a request that never left (`EwsError::Unreached`, a connect or build
-    failure) is a plain network error.
+    a request that never left (`EwsError::Unreached`, a connect failure) is
+    a request never sent (`Error::unreached`), and one that could not be
+    built (`EwsError::NotBuilt`) a plain network error; nothing stands
+    after either.
   - From the confirmed create there are 15 s (`cal_core::SERIES_WITH_DELETIONS`):
     the master is read, then each deletion is deleted again with `SendToNone`
     and no ChangeKey, found by its slot. The `InstanceIndex` the rule's UTC

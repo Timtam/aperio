@@ -10,8 +10,8 @@
 //! ([`crate::Error::provider_wait`]). The text the shells and the log read
 //! shows it as one trailing word, `wait=<whole seconds>`, which the core's
 //! renderer alone writes: left out when the provider named none, and never
-//! behind [`crate::WriteLeftover::PartlySaved`], whose detail the surfaces
-//! read as the step that failed.
+//! with [`crate::WriteLeftover::PartlySaved`]: once part of a change stands,
+//! no wait travels, not even a busy cause's (stage 1b-1a).
 //!
 //! This module reads no clock: an adapter passes the time it measured, and
 //! the core only carries durations.
@@ -237,7 +237,12 @@ mod tests {
             Error::created_may_stand(crate::PROVIDER_BUSY, false, Some(secs(30))).provider_wait(),
             Some(secs(30))
         );
-        assert_eq!(Error::partly_saved("status").provider_wait(), None);
+        assert_eq!(
+            Error::provider_busy_waiting(BusyDetail::RateLimit, BusyReach::Account, wait)
+                .after_landed("status")
+                .provider_wait(),
+            None
+        );
         assert_eq!(
             Error::refused(
                 ErrorClass::Forbidden,
@@ -273,11 +278,14 @@ mod tests {
             Some(Duration::from_secs(60)),
         );
         let later = busy.after_landed("assignees");
-        assert_eq!(
-            later.message(),
-            WriteLeftover::PartlySaved.message("assignees")
-        );
+        assert_eq!(later.message(), "partly-saved: assignees");
         assert!(!later.never_landed());
         assert_eq!(later.provider_wait(), None);
+        // The busy cause stays, without its wait.
+        let facts = later.facts().unwrap();
+        assert_eq!(facts.leftover, Some(WriteLeftover::PartlySaved));
+        let cause = facts.cause.as_deref().unwrap();
+        assert_eq!(cause.refusal, Some(WriteRefusal::ProviderBusy));
+        assert_eq!(cause.wait_ms, None);
     }
 }

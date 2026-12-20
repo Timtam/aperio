@@ -359,6 +359,16 @@ mod tests {
     /// A check-off whose fields landed while a later step met a busy
     /// provider completed the task: the native rule still leaves its record.
     /// One whose own status request was turned away, or that never landed,
+    /// A save that stands in part at `step`, its later request turned away
+    /// by a busy provider: `partly-saved: <step>`.
+    fn partly_saved(step: &str) -> cal_core::Error {
+        cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        )
+        .after_landed(step)
+    }
+
     /// completed nothing (decision 277).
     #[tokio::test]
     async fn a_completion_that_landed_in_part_still_leaves_its_record() {
@@ -367,8 +377,8 @@ mod tests {
         let mut completed = live.clone();
         completed.status = TaskStatus::Completed;
         for (err, records) in [
-            (cal_core::Error::partly_saved("parent"), 1),
-            (cal_core::Error::partly_saved(cal_core::STATUS_STEP), 0),
+            (partly_saved("parent"), 1),
+            (partly_saved(cal_core::STATUS_STEP), 0),
             (
                 cal_core::Error::provider_busy(
                     cal_core::BusyDetail::TooManyRequests,

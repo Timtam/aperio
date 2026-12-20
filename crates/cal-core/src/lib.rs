@@ -135,8 +135,8 @@ pub use day_start::{
     DayStartPlan, DayStartQuestion, DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
 };
 pub use error::{
-    is_auth_shaped, partly_saved_step, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP,
-    PARENT_STEP, PARTLY_SAVED_PARTS, SECTION_STEP, STATUS_STEP,
+    is_auth_shaped, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
+    PARTLY_SAVED_PARTS, SECTION_STEP, STATUS_STEP,
 };
 pub use event_anchor::{
     all_day_slot_day, plan_repairs, plan_repairs_with, series_master_id, split_override_id,
@@ -281,7 +281,7 @@ pub use wall_clock::{
     instant_of, series_end_instant, series_end_on_clock, until_on, until_through, wall_clock,
     wall_clock_json, wall_of, WallClockAnswer, WallClockQuestion, WallReading,
 };
-pub use write_error::{Busy, BusyReach, ErrorClass, WriteError};
+pub use write_error::{Busy, BusyReach, ErrorClass, Landed, WriteError};
 pub use write_leftover::WriteLeftover;
 pub use write_refusal::{BusyDetail, SeriesRewrite, WriteRefusal};
 #[cfg(feature = "zones")]

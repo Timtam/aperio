@@ -195,7 +195,11 @@ mod tests {
                 "provider-busy: http-429",
             ),
             (
-                CalError::partly_saved("members"),
+                CalError::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                )
+                .after_landed("members"),
                 PLUGIN_CALL_ERR_NETWORK,
                 ErrorClass::Network,
                 "partly-saved: members",

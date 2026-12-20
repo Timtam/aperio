@@ -3720,15 +3720,14 @@ mod tests {
     }
 
     /// The core error of a failed update, checked to stand in part at
-    /// `step`; its detail is returned.
+    /// `step`, a fact of it; the text the shells read is returned.
     fn partly_saved_at(err: VikunjaError, step: &str) -> String {
         let core = crate::to_core_error_for_tests(err);
         assert!(core.is_partly_saved(), "{core:?}");
         assert!(!core.never_landed(), "{core:?}");
         assert!(core.status_landed(), "{core:?}");
-        let (_, detail) = cal_core::WriteLeftover::parse(core.message()).unwrap();
-        assert_eq!(cal_core::partly_saved_step(detail), step, "{detail}");
-        detail.to_string()
+        assert_eq!(core.partly_saved_step(), Some(step), "{core:?}");
+        core.message().to_owned()
     }
 
     #[tokio::test]
@@ -3759,8 +3758,11 @@ mod tests {
         let err = update_task(&client, &task).await.unwrap_err();
         // Both steps were tried.
         link.assert_async().await;
-        let detail = partly_saved_at(err, cal_core::PARENT_STEP);
-        assert!(detail.starts_with("parent protocol: "), "{detail}");
+        let text = partly_saved_at(err, cal_core::PARENT_STEP);
+        assert!(
+            text.starts_with("partly-saved: parent protocol: "),
+            "{text}"
+        );
     }
 
     #[tokio::test]
@@ -3778,8 +3780,8 @@ mod tests {
         let mut task = task_fixture("7", "3", None);
         task.parent_id = Some("8".into());
         let err = update_task(&client, &task).await.unwrap_err();
-        let detail = partly_saved_at(err, cal_core::PARENT_STEP);
-        assert!(detail.starts_with("parent auth: "), "{detail}");
+        let text = partly_saved_at(err, cal_core::PARENT_STEP);
+        assert!(text.starts_with("partly-saved: parent auth: "), "{text}");
     }
 
     /// A stale second parent behind the one asked for that will not unlink
@@ -4544,12 +4546,11 @@ mod tests {
         let core = crate::to_core_error_for_tests(err);
         assert!(core.is_partly_saved(), "{core:?}");
         assert!(!core.never_landed(), "{core:?}");
-        let (_, detail) = cal_core::WriteLeftover::parse(core.message()).unwrap();
-        assert_eq!(
-            cal_core::partly_saved_step(detail),
-            cal_core::ASSIGNEES_STEP
+        assert_eq!(core.partly_saved_step(), Some(cal_core::ASSIGNEES_STEP));
+        assert!(
+            core.message().starts_with("partly-saved: assignees auth: "),
+            "{core:?}"
         );
-        assert!(detail.starts_with("assignees auth: "), "{detail}");
         // The people went out with the fields, the status too.
         assert!(core.status_landed(), "{core:?}");
     }
@@ -4600,11 +4601,12 @@ mod tests {
             )
             .await
             .unwrap_err();
-            let detail = partly_saved_at(err, cal_core::SECTION_STEP);
+            let text = partly_saved_at(err, cal_core::SECTION_STEP);
+            let expected = format!("partly-saved: {expected}");
             if status == 429 {
-                assert_eq!(detail, expected, "{status}: {detail}");
+                assert_eq!(text, expected, "{status}: {text}");
             } else {
-                assert!(detail.starts_with(expected), "{status}: {detail}");
+                assert!(text.starts_with(&expected), "{status}: {text}");
             }
             parent.assert_async().await;
         }

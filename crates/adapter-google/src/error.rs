@@ -12,12 +12,19 @@ pub enum GoogleError {
     #[error("network error: {0}")]
     Network(String),
 
-    /// A request that never left: no connection could be made, or the
-    /// request could not be built. Nothing reached Google, unlike
-    /// [`GoogleError::Network`], where an answer was lost and the request
-    /// may have been carried out.
+    /// A request that never left: no connection could be made. Nothing
+    /// reached Google, unlike [`GoogleError::Network`], where an answer was
+    /// lost and the request may have been carried out. The core's
+    /// `Error::unreached`.
     #[error("network error: {0}")]
     Unreached(String),
+
+    /// A request that could not be built: it never left either, which a
+    /// step run reads as nothing sent, but it would fail the same way again,
+    /// so the core reads it as a plain network error, never as unreached
+    /// (DESIGN-write-operations.md §4.3).
+    #[error("request not built: {0}")]
+    NotBuilt(String),
 
     /// Unexpected HTTP status from a Google API call. Carries the
     /// status code so the trait-impl mapping can route 401 to
@@ -129,8 +136,10 @@ impl GoogleError {
 
 impl From<reqwest::Error> for GoogleError {
     fn from(err: reqwest::Error) -> Self {
-        if err.is_connect() || err.is_builder() {
+        if err.is_connect() {
             GoogleError::Unreached(err.to_string())
+        } else if err.is_builder() {
+            GoogleError::NotBuilt(err.to_string())
         } else {
             GoogleError::Network(err.to_string())
         }
