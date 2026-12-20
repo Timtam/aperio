@@ -8964,7 +8964,18 @@ impl Host {
             .is_some_and(|c| c.supports_scheduling)
     }
 
-    /// The plugin id + account schema for an adapter kind, or a typed error.
+    /// Run a plugin's sign-in phase with `args`: the one way every sign-in
+    /// on the phone calls the plugin, as `run_plugin_auth` is on the
+    /// desktop, so each says a failure alike ([`sign_in_err`]).
+    fn sign_in(&self, plugin_id: &str, args: &serde_json::Value) -> Result<Vec<u8>, StoreError> {
+        self.runtime
+            .block_on(
+                self.plugin_manager
+                    .interactive_auth(plugin_id, &args.to_string()),
+            )
+            .map_err(sign_in_err)
+    }
+
     /// The argument object a plugin's auth phase receives.
     ///
     /// Starts from the values the account or the form actually holds, so
@@ -8980,18 +8991,6 @@ impl Host {
     /// ([`host_core::account_setup::OauthClient::write_source`]): a plugin may
     /// ask for less on the build's own, and the row's own `client_source` does
     /// not outvote the client resolved here.
-    /// Run a plugin's sign-in phase with `args`: the one way every sign-in
-    /// on the phone calls the plugin, as `run_plugin_auth` is on the
-    /// desktop, so each says a failure alike ([`sign_in_err`]).
-    fn sign_in(&self, plugin_id: &str, args: &serde_json::Value) -> Result<Vec<u8>, StoreError> {
-        self.runtime
-            .block_on(
-                self.plugin_manager
-                    .interactive_auth(plugin_id, &args.to_string()),
-            )
-            .map_err(sign_in_err)
-    }
-
     fn auth_args(
         oauth: &plugin_core::account_schema::AccountOauth,
         values: &serde_json::Map<String, serde_json::Value>,
@@ -9090,6 +9089,7 @@ impl Host {
         Ok((account, plugin_id, schema))
     }
 
+    /// The plugin id + account schema for an adapter kind, or a typed error.
     fn schema_for(
         &self,
         adapter_kind: &str,

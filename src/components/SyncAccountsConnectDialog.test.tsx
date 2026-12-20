@@ -63,9 +63,9 @@ async function signInRefused(refusal: unknown): Promise<void> {
 
 /**
  * A sign-in the provider refused, as the row says it. A busy token endpoint
- * comes as the core error it is, under the code of every refusal (stage
- * 2-3b), and still says the provider is busy, not that the credentials were
- * refused (decision 270).
+ * comes as the core error it is, under `forbidden` as a busy provider does
+ * everywhere (stage 2-3b), and still says the provider is busy, not that the
+ * credentials were refused (decision 270).
  */
 describe('SyncAccountsConnectDialog after a failed sign-in', () => {
   it('says a busy token endpoint is busy', async () => {

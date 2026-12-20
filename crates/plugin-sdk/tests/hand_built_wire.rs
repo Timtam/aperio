@@ -345,7 +345,10 @@ async fn a_hand_written_meeting_and_sync_error_take_the_kind_they_name() {
 }
 
 /// The hooks name the status of the kind the object names, and a kind this
-/// host does not know keeps its text under the status the plugin gave.
+/// host does not know takes the kind the status names: with facts, a sign-in
+/// or a discovery hands it on as that core error; without, it keeps its text
+/// under the status the plugin gave. Any fact counts, not only a busy one; a
+/// request never sent keeps its text (G9).
 #[tokio::test]
 async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     let manager = manager();
@@ -382,6 +385,18 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
             )
         }
         other => panic!("busy sign-in of a later kind: {other:?}"),
+    }
+    set(
+        &AUTH_NEXT,
+        9,
+        br#"{"class":"forbidden","refusal":"access-not-granted","detail":"calendars"}"#,
+    );
+    match manager.interactive_auth(id, "{}").await {
+        Err(InteractiveAuthError::Provider(err)) => assert_eq!(
+            (err.code(), err.shell_text().as_str()),
+            ("forbidden", "access-not-granted: calendars")
+        ),
+        other => panic!("refused sign-in with its token: {other:?}"),
     }
     // The same words as a bare detail are no fact: they keep the status.
     set(
@@ -435,6 +450,23 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
             ("forbidden", "provider-busy: rate-limit")
         ),
         other => panic!("busy discover of a later kind: {other:?}"),
+    }
+    set(
+        &DISCOVER_NEXT,
+        9,
+        br#"{"class":"forbidden","refusal":"access-not-granted","detail":"calendars"}"#,
+    );
+    match manager.discover(id, "{}").await {
+        Err(DiscoverError::Provider(err)) => assert_eq!(
+            (err.code(), err.shell_text().as_str()),
+            ("forbidden", "access-not-granted: calendars")
+        ),
+        other => panic!("refused discover with its token: {other:?}"),
+    }
+    set(&DISCOVER_NEXT, 4, br#"{"class":"unreached","detail":"x"}"#);
+    match manager.discover(id, "{}").await {
+        Err(DiscoverError::Plugin(text)) => assert_eq!(text, "plugin status 4: x"),
+        other => panic!("discover never sent: {other:?}"),
     }
     set(&DISCOVER_NEXT, 5, br#"{"class":"network","detail":"x"}"#);
     match manager.discover(id, "{}").await {
