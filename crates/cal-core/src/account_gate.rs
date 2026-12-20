@@ -342,8 +342,10 @@ mod tests {
 
     #[test]
     fn a_busy_answer_whose_reach_cannot_be_read_holds_the_whole_account() {
-        // A later plugin's word this build does not know: the refusal and
-        // the wait stay, the fact goes, and busy reads as the account's.
+        // A busy refusal whose answer cannot be read (none sent, or no
+        // object): the refusal and the wait stay, and busy reads as the
+        // account's. An answer in a word this build does not know is read
+        // as a busy server's ([`crate::WriteError::parts_of`]).
         let err = Error::from(crate::WriteError {
             refusal: Some(crate::WriteRefusal::ProviderBusy),
             wait_ms: Some(600_000),

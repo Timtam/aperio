@@ -533,9 +533,11 @@ impl WriteError {
     /// later revision's words never fail what carries them: the kind it
     /// names, if this reader knows that kind, and the object as far as this
     /// reader reads it — its text `""` where it is missing or no string, a
-    /// fact it cannot read left out, a busy answer of a reach it does not
-    /// know the account's, a cause read the same way. Its kind is internal
-    /// where it names none this
+    /// fact it cannot read left out, a cause read the same way. A busy
+    /// answer, in a refusal or behind a wait, is one rule: in a word this
+    /// reader does not know it is a busy server's, as far as its reach says,
+    /// and of a reach it does not know the whole account's. Its kind is
+    /// internal where it names none this
     /// reader knows: what stands in is the caller's, a failed call's status,
     /// or internal for a moved event's read error
     /// ([`crate::MovedEvent::read_error`]). `None` for anything that is no
@@ -546,15 +548,17 @@ impl WriteError {
             .as_object()
             .filter(|object| object.contains_key("class"))?;
         let class = member::<ErrorClass>(object, "class");
+        // A busy answer in a word this build does not know is still one: a
+        // busy server, as far as it says, the whole account where that
+        // cannot be read either. Left out, a refusal would hold the whole
+        // account whatever it said, and a wait only the family of the call.
         let busy_at = |key: &str| {
             object
                 .get(key)
                 .and_then(serde_json::Value::as_object)
-                .and_then(|busy| {
-                    Some(Busy {
-                        detail: member(busy, "detail")?,
-                        reach: member(busy, "reach").unwrap_or_default(),
-                    })
+                .map(|busy| Busy {
+                    detail: member(busy, "detail").unwrap_or(BusyDetail::ServerBusy),
+                    reach: member(busy, "reach").unwrap_or_default(),
                 })
         };
         let text = |key: &str| object.get(key).and_then(serde_json::Value::as_str);
@@ -573,18 +577,7 @@ impl WriteError {
                 .map(|(_, cause)| Box::new(cause)),
             busy: busy_at("busy"),
             wait_ms: object.get("wait_ms").and_then(serde_json::Value::as_u64),
-            // An answer behind a wait in a word this build does not know is
-            // still one: a busy server, as far as it says, the whole account
-            // where that cannot be read either, as the core reads a busy
-            // refusal of an unknown word. Left out, it would hold only the
-            // family of the call.
-            wait_busy: object
-                .get("wait_busy")
-                .and_then(serde_json::Value::as_object)
-                .map(|busy| Busy {
-                    detail: member(busy, "detail").unwrap_or(BusyDetail::ServerBusy),
-                    reach: member(busy, "reach").unwrap_or_default(),
-                }),
+            wait_busy: busy_at("wait_busy"),
             why: text("why").map(str::to_owned),
             invited: object
                 .get("invited")
@@ -936,10 +929,9 @@ mod tests {
     }
 
     /// A later revision's facts never fail what carries them: a fact this
-    /// reader cannot read is left out, a busy answer of an unknown reach is
-    /// the account's, one of an unknown word is no busy answer, and the
-    /// answer behind a wait in an unknown word is a busy server, as far as
-    /// it says.
+    /// reader cannot read is left out, and a busy answer, in a refusal or
+    /// behind a wait, of an unknown reach is the account's and of an unknown
+    /// word a busy server's, as far as it says.
     #[test]
     fn a_fact_this_reader_cannot_read_is_left_out() {
         let read = |text: &str| {
@@ -964,10 +956,6 @@ mod tests {
                 reach: BusyReach::Account
             })
         );
-        let word =
-            read(r#"{"class":"forbidden","refusal":"provider-busy","busy":{"detail":"http-418"}}"#);
-        assert_eq!(word.busy, None);
-        assert_eq!(word.refusal, Some(WriteRefusal::ProviderBusy));
         let behind = read(
             r#"{"class":"forbidden","refusal":"deletions-not-kept","wait_ms":5000,
                 "wait_busy":{"detail":"server-busy","reach":"account"}}"#,
@@ -984,18 +972,21 @@ mod tests {
             (r#","reach":"account""#, BusyReach::Account),
             (r#","reach":"family""#, BusyReach::Family),
         ] {
-            let unread = read(&format!(
+            let read_as = Some(Busy {
+                detail: BusyDetail::ServerBusy,
+                reach: held,
+            });
+            let refused = read(&format!(
+                r#"{{"class":"forbidden","refusal":"provider-busy",
+                    "busy":{{"detail":"http-418"{reach}}}}}"#
+            ));
+            assert_eq!(refused.refusal, Some(WriteRefusal::ProviderBusy), "{reach}");
+            assert_eq!(refused.busy, read_as, "{reach}");
+            let behind = read(&format!(
                 r#"{{"class":"forbidden","refusal":"deletions-not-kept","wait_ms":5000,
                     "wait_busy":{{"detail":"http-418"{reach}}}}}"#
             ));
-            assert_eq!(
-                unread.wait_busy,
-                Some(Busy {
-                    detail: BusyDetail::ServerBusy,
-                    reach: held
-                }),
-                "{reach}"
-            );
+            assert_eq!(behind.wait_busy, read_as, "{reach}");
         }
     }
 

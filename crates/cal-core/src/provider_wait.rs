@@ -64,8 +64,12 @@ fn http_date(value: &str) -> Option<DateTime<Utc>> {
 /// rule ([`crate::account_gate`]). The busy answer that named the kept wait
 /// goes with it, so the gate holds as far as that answer reached (G7); a
 /// wait and its answer stay together, so the gate never holds a kind of
-/// data longer, or another one at all, than an answer asked, and a success
-/// elsewhere never lifts what one kind of data was asked to wait.
+/// data longer, or another one at all, than an answer asked. An outcome
+/// carries one wait, so the shorter one goes: where the whole account's
+/// wait ends after the one a kind of data was asked, the account's is kept,
+/// and a success of another kind lifts it (G3) before the dropped wait
+/// would have ended; that kind of data then meets its busy answer once
+/// itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NamedWait {
     /// When the kept wait ends, measured from the run's start.
@@ -178,7 +182,9 @@ mod tests {
         sooner.note(secs(5), secs(10), MAILBOX);
         assert_eq!(sooner.left(secs(10)), Some(secs(50)));
         assert_eq!(sooner.answer(), Some(CALENDARS));
-        // The account's wait ending later is kept with its answer.
+        // The account's wait ending later is kept with its answer; the
+        // calendars' goes, so a success of another kind of data, lifting the
+        // account's, frees the calendars before their own wait ends.
         let mut wider = NamedWait::default();
         wider.note(secs(60), secs(0), CALENDARS);
         wider.note(secs(90), secs(10), MAILBOX);
