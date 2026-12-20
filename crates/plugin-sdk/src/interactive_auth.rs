@@ -190,7 +190,8 @@ mod tests {
 
     /// A text from the closure surfaces as a refused sign-in, the text as
     /// its detail — what the host's `InteractiveAuthError::Plugin` reads
-    /// back; a core error as the object of its own kind.
+    /// back; a core error as the object of its own kind (one that says
+    /// more than its kind the host reads as `InteractiveAuthError::Provider`).
     #[test]
     fn err_closure_yields_the_object_of_its_error() {
         use plugin_core::ffi::{PLUGIN_CALL_ERR_AUTH, PLUGIN_CALL_ERR_NETWORK};

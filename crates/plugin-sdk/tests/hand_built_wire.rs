@@ -357,7 +357,10 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
         br#"{"class":"forbidden","busy":{"detail":"rate-limit"}}"#,
     );
     match manager.interactive_auth(id, "{}").await {
-        Err(InteractiveAuthError::Plugin(text)) => assert_eq!(text, "provider-busy: rate-limit"),
+        Err(InteractiveAuthError::Provider(err)) => assert_eq!(
+            (err.code(), err.shell_text().as_str()),
+            ("forbidden", "provider-busy: rate-limit")
+        ),
         other => panic!("busy sign-in: {other:?}"),
     }
     // The same words as a bare detail are no fact: they keep the status.
@@ -384,6 +387,20 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
         other => panic!("refused sign-in: {other:?}"),
     }
 
+    // A discovery says a busy provider by its facts too; the SDK's own
+    // `discover_with` sends only a text, so only a hand-built object can.
+    set(
+        &DISCOVER_NEXT,
+        10,
+        br#"{"class":"forbidden","busy":{"detail":"rate-limit"}}"#,
+    );
+    match manager.discover(id, "{}").await {
+        Err(DiscoverError::Provider(err)) => assert_eq!(
+            (err.code(), err.shell_text().as_str()),
+            ("forbidden", "provider-busy: rate-limit")
+        ),
+        other => panic!("busy discover: {other:?}"),
+    }
     set(&DISCOVER_NEXT, 5, br#"{"class":"network","detail":"x"}"#);
     match manager.discover(id, "{}").await {
         Err(DiscoverError::Plugin(text)) => assert_eq!(text, "plugin status 4: x"),
