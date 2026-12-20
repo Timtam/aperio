@@ -666,10 +666,11 @@ for (const { text } of declaredSurface.unreadable) {
   );
 }
 /**
- * The registrations that call the host without `hostCoded` or one of the
- * coders built on it, `groupCoded` and `importCoded` (decision 273): an error of the Rust host would reach JavaScript in its raw
- * native shape, without the desktop's code, and the token at the start of its
- * message would go unread. Read with comments and strings blanked.
+ * The registrations that call the host without `hostCoded` or `groupCoded`,
+ * the coder built on it (decision 273): an error of the Rust host would reach
+ * JavaScript in its raw native shape, without the desktop's code, and the
+ * token at the start of its message would go unread. Read with comments and
+ * strings blanked.
  */
 function unwrappedHostCalls(source, language) {
   const code = codeOnly(source);
@@ -678,12 +679,122 @@ function unwrappedHostCalls(source, language) {
   for (const m of code.matchAll(/\bAsyncFunction\s*\(\s*"[^"\n]*"\s*\)\s*\{/g)) {
     const body = braced(code, m.index + m[0].length - 1);
     if (body === null) continue;
-    if (host.test(body) && !/\b(?:hostCoded|groupCoded|importCoded)\b/.test(body)) {
+    if (host.test(body) && !/\b(?:hostCoded|groupCoded)\b/.test(body)) {
       const name = /"(\w+)"/.exec(source.slice(m.index, m.index + m[0].length));
       out.push(name ? `${name[1]}()` : `the registration on line ${lineAt(code, m.index)}`);
     }
   }
   return out;
+}
+
+/**
+ * The variants of `StoreError` (crates/cal-ffi/src/lib.rs), each error the
+ * Rust host can throw. Read with comments and strings blanked.
+ */
+function storeErrorVariants(lib) {
+  const code = codeOnly(lib);
+  const m = /\bpub\s+enum\s+StoreError\s*\{/.exec(code);
+  if (m === null) return null;
+  const body = braced(code, m.index + m[0].length - 1);
+  if (body === null) return null;
+  const variants = new Set();
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i <= body.length; i += 1) {
+    const c = body[i];
+    if (c === '{' || c === '(') depth += 1;
+    else if (c === '}' || c === ')') depth -= 1;
+    else if ((c === ',' && depth === 0) || i === body.length) {
+      const name = /^\s*(?:#\[[^\]]*\]\s*)*([A-Z]\w*)/.exec(body.slice(start, i));
+      if (name !== null) variants.add(name[1]);
+      start = i + 1;
+    }
+  }
+  return variants;
+}
+
+/**
+ * The `StoreError` variants a platform's `hostCoded` gives an arm, and the
+ * body they sit in, or null when its `hostCoded` cannot be found: the arms of
+ * the first `when (e)` (Kotlin, `is StoreException.X`) or `switch error`
+ * (Swift, `.X` in a `case`) after its name.
+ */
+function hostCodedArms(source, language) {
+  const code = codeOnly(source);
+  const head =
+    language === 'kotlin' ? /\bfun\s*<T>\s*hostCoded\s*\(/ : /\bfunc\s+hostCoded\s*<T>\s*\(/;
+  const named = head.exec(code);
+  if (named === null) return null;
+  const dispatch = language === 'kotlin' ? /\bwhen\s*\(\s*e\s*\)\s*\{/g : /\bswitch\s+error\s*\{/g;
+  dispatch.lastIndex = named.index;
+  const m = dispatch.exec(code);
+  if (m === null) return null;
+  const body = braced(code, m.index + m[0].length - 1);
+  if (body === null) return null;
+  const arms = new Set();
+  if (language === 'kotlin') {
+    for (const arm of body.matchAll(/\bis\s+StoreException\.([A-Z]\w*)/g)) arms.add(arm[1]);
+  } else {
+    for (const line of body.matchAll(/\bcase\b([^:\n]*):/g)) {
+      for (const arm of line[1].matchAll(/\.([A-Z]\w*)\b/g)) arms.add(arm[1]);
+    }
+  }
+  return { arms, body };
+}
+
+/**
+ * The one arm every core error passes on the phone, handing on its own code
+ * and detail as they came (`map_store_err`): a code written in here would
+ * turn every refusal into that code. Read in the body of `hostCoded` itself,
+ * with comments and strings blanked, so a copy elsewhere cannot stand in.
+ */
+const CORE_ARM = {
+  kotlin: /\bis\s+StoreException\.Core\s*->\s*CodedException\(\s*e\.code\s*,\s*e\.detail\s*,\s*e\s*\)/,
+  swift:
+    /\bcase\s+let\s+\.Core\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*:\s*throw\s+EventCodedError\(\s*code:\s*\1\s*,\s*detail:\s*\2\s*\)/,
+};
+
+/**
+ * Every error the Rust host throws needs an arm in both `hostCoded`s, or it
+ * reaches JavaScript without its code (decision 273). Swift compiles first in
+ * TestFlight, after the merge, so this is the one check before it.
+ */
+const storeErrors = storeErrorVariants(readFileSync(LIB, 'utf8'));
+if (storeErrors === null || storeErrors.size === 0) {
+  surface.push('this check cannot find the variants of StoreError in crates/cal-ffi/src/lib.rs');
+}
+for (const [platform, file, language] of [
+  ['android', KOTLIN, 'kotlin'],
+  ['ios', SWIFT, 'swift'],
+]) {
+  const coded = hostCodedArms(readFileSync(file, 'utf8'), language);
+  if (coded === null) {
+    surface.push(`this check cannot find hostCoded in the ${MODULE[platform]} module`);
+    continue;
+  }
+  const { arms, body } = coded;
+  for (const variant of storeErrors ?? []) {
+    if (!arms.has(variant)) {
+      surface.push(
+        `the ${MODULE[platform]} module's hostCoded has no arm for StoreError::${variant}, ` +
+          'so that error reaches JavaScript without its code (decision 273)',
+      );
+    }
+  }
+  for (const arm of arms) {
+    if (storeErrors !== null && !storeErrors.has(arm)) {
+      surface.push(
+        `the ${MODULE[platform]} module's hostCoded names StoreError::${arm}, ` +
+          'which crates/cal-ffi/src/lib.rs does not declare',
+      );
+    }
+  }
+  if (!CORE_ARM[language].test(body)) {
+    surface.push(
+      `the ${MODULE[platform]} module's hostCoded does not hand StoreError::Core on as it ` +
+        'came, its own code and detail: every core error on the phone passes that one arm',
+    );
+  }
 }
 
 for (const [platform, file, language] of [
@@ -1511,7 +1622,8 @@ console.log(
   `FFI bridges OK — the ${declaredSurface.members.size} functions CalFfiModule.ts declares ` +
     `are registered in both native modules, as the same kind and with the same ` +
     `parameter count (${onlyOn}), each async one on the same queue ` +
-    `(${QUEUE_DIFFERS.size} listed exception), ` +
+    `(${QUEUE_DIFFERS.size} listed exception), both hostCoded give each of the ` +
+    `${storeErrors.size} StoreError variants an arm and hand a core error on as it came, ` +
     `${kotlin.size} Android and ${swift.size} iOS calls agree ` +
     `with the generated bindings and with crates/cal-ffi, and its ` +
     `${rustFree.size} exported free functions ` +

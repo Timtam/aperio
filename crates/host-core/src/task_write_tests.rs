@@ -393,8 +393,8 @@ async fn the_phone_reminder_store_gets_no_recurrence_step() {
 }
 
 /// A list no live adapter serves — its account removed while the editor was
-/// open — is not found, for an edit and for a move to it, in words the
-/// desktop hands on (the phone keeps only the kind until stage 2-3).
+/// open — is not found, for an edit and for a move to it, in words both
+/// shells hand on.
 #[tokio::test]
 async fn a_list_no_adapter_serves_is_not_found() {
     let f = Fixture::new();

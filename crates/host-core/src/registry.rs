@@ -1375,6 +1375,35 @@ impl AdapterRegistry {
     }
 }
 
+/// A calendar no live adapter serves: its account was removed while a
+/// screen still showed it. Not found, in the words both shells say it in
+/// (stage 2-3a), so they live here once.
+pub fn calendar_not_routable(calendar_id: &str) -> cal_core::Error {
+    cal_core::Error::NotFound(format!("calendar '{calendar_id}' is not routable"))
+}
+
+/// [`calendar_not_routable`] for a task list.
+pub fn task_list_not_routable(list_id: &str) -> cal_core::Error {
+    cal_core::Error::NotFound(format!("task list '{list_id}' is not routable"))
+}
+
+/// [`calendar_not_routable`] for a contact list.
+pub fn contact_list_not_routable(list_id: &str) -> cal_core::Error {
+    cal_core::Error::NotFound(format!("contact list '{list_id}' is not routable"))
+}
+
+/// [`calendar_not_routable`] for an account, where a request names no
+/// calendar or list yet (a new task list).
+pub fn account_not_routable(account_id: &str) -> cal_core::Error {
+    cal_core::Error::NotFound(format!("account '{account_id}' is not routable"))
+}
+
+/// [`calendar_not_routable`] for a meeting provider's account (adding or
+/// removing a meeting).
+pub fn meeting_account_not_routable(account_id: &str) -> cal_core::Error {
+    cal_core::Error::NotFound(format!("meeting account '{account_id}' is not routable"))
+}
+
 /// Merge keychain-sourced secret fields into the account's
 /// persisted JSON config + return the resulting string.
 ///
@@ -1438,6 +1467,39 @@ pub enum RegistryError {
 
 #[cfg(test)]
 mod tests {
+    /// What a calendar, task list, contact list or account no live adapter
+    /// serves is called: not found, in the words both shells say it in.
+    #[test]
+    fn what_no_adapter_serves_is_not_found_in_one_set_of_words() {
+        for (err, text) in [
+            (
+                super::calendar_not_routable("K1"),
+                "calendar 'K1' is not routable",
+            ),
+            (
+                super::task_list_not_routable("L1"),
+                "task list 'L1' is not routable",
+            ),
+            (
+                super::contact_list_not_routable("C1"),
+                "contact list 'C1' is not routable",
+            ),
+            (
+                super::account_not_routable("A1"),
+                "account 'A1' is not routable",
+            ),
+            (
+                super::meeting_account_not_routable("W1"),
+                "meeting account 'W1' is not routable",
+            ),
+        ] {
+            assert_eq!(
+                (err.code(), err.shell_text()),
+                ("not_found", text.to_string())
+            );
+        }
+    }
+
     use super::*;
     use crate::db::DbHandle;
     use plugin_core::manifest::PluginManifest;

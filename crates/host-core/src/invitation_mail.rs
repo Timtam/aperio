@@ -66,9 +66,9 @@ pub async fn series_for_invitation(
     if rows.reach == SeriesReach::Complete {
         return Ok((cached.unwrap_or(event), rows.rows));
     }
-    let adapter = registry.calendar_adapter(&account).ok_or_else(|| {
-        cal_core::Error::NotFound(format!("calendar '{}' is not routable", probe.calendar_id))
-    })?;
+    let adapter = registry
+        .calendar_adapter(&account)
+        .ok_or_else(|| crate::registry::calendar_not_routable(&probe.calendar_id))?;
     let read = adapter
         .get_series_rows(&probe)
         .await

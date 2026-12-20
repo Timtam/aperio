@@ -250,10 +250,9 @@ pub async fn create_task_list(
     // entry. We stamp the new route immediately so a follow-up op
     // reaches the right adapter before the next full refresh.
     let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("account '{account}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::account_not_routable(&account),
+        ));
     };
     let list = ext
         .create_task_list(&request.name, request.parent_id.as_deref())
@@ -304,10 +303,9 @@ pub async fn delete_task_list(
     }
 
     let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("account '{account}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::task_list_not_routable(&id),
+        ));
     };
     ext.delete_task_list(&id).await?;
     // Write-through: the list is gone — drop the snapshot so the next
@@ -408,10 +406,9 @@ pub async fn get_tasks(
         return Ok(adapter.get_tasks(&list_id).await?);
     }
     let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("task list '{list_id}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::task_list_not_routable(&list_id),
+        ));
     };
 
     // Stale-while-revalidate: serve the snapshot instantly when we have
@@ -492,10 +489,9 @@ pub async fn get_sections(
         return Ok(adapter.list_sections(&list_id).await?);
     }
     let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("task list '{list_id}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::task_list_not_routable(&list_id),
+        ));
     };
     let mut sections = ext.list_sections(&list_id).await?;
     // External sections carry no provider colour — stamp the local
@@ -524,10 +520,9 @@ pub async fn task_list_members(
         return Ok(Vec::new());
     }
     let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("task list '{list_id}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::task_list_not_routable(&list_id),
+        ));
     };
     Ok(ext.list_task_list_members(&list_id).await?)
 }
@@ -598,10 +593,9 @@ fn route_task_list(
     let account = registry
         .account_for_task_list(list_id)
         .unwrap_or_else(|| LOCAL_ID.to_string());
-    registry.task_adapter(&account).ok_or_else(|| CommandError {
-        code: "not_found",
-        message: format!("task list '{list_id}' is not routable"),
-    })
+    registry
+        .task_adapter(&account)
+        .ok_or_else(|| CommandError::from(host_core::registry::task_list_not_routable(list_id)))
 }
 
 /// Add/invite a member to `list_id` (Vikunja username; Todoist email).
@@ -676,10 +670,9 @@ pub async fn create_task(
         adapter.create_task(&request.list_id, request.task).await?
     } else {
         let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("task list '{}' is not routable", request.list_id),
-            });
+            return Err(CommandError::from(
+                host_core::registry::task_list_not_routable(&request.list_id),
+            ));
         };
         // DESIGN §9.12: an on-demand recurring task on an external list needs
         // a stable series id (transported via the extras channel) so the
@@ -773,10 +766,9 @@ pub async fn delete_task(
         adapter.delete_task(&id).await?;
     } else {
         let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("account '{account}' is not routable"),
-            });
+            return Err(CommandError::from(
+                host_core::registry::task_list_not_routable(list_id.as_deref().unwrap_or_default()),
+            ));
         };
         if let Err(err) = ext.delete_task(&id).await {
             // A delete whose answer was lost may have landed (decision 277):
@@ -841,10 +833,9 @@ pub async fn create_section(
         // External provider — create at the source (no colour, no event
         // log). The frontend sets any colour afterwards via the override.
         let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("task list '{}' is not routable", request.list_id),
-            });
+            return Err(CommandError::from(
+                host_core::registry::task_list_not_routable(&request.list_id),
+            ));
         };
         return Ok(ext.create_section(&request.list_id, &request.name).await?);
     }
@@ -877,10 +868,9 @@ pub async fn update_section(
         // External provider — rename at the source. The colour is a local
         // override applied via `set_section_color`, never sent here.
         let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("task list '{}' is not routable", section.list_id),
-            });
+            return Err(CommandError::from(
+                host_core::registry::task_list_not_routable(&section.list_id),
+            ));
         };
         return Ok(ext
             .update_section(&section.list_id, &section.id, &section.name)
@@ -909,10 +899,9 @@ pub async fn delete_section(
         .unwrap_or_else(|| LOCAL_ID.to_string());
     if account != LOCAL_ID {
         let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("task list '{list_id}' is not routable"),
-            });
+            return Err(CommandError::from(
+                host_core::registry::task_list_not_routable(&list_id),
+            ));
         };
         return Ok(ext.delete_section(&list_id, &id).await?);
     }

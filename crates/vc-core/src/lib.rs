@@ -402,6 +402,25 @@ impl VcError {
             C::Internal | C::Io => Self::Internal(message),
         }
     }
+
+    /// The core error a meeting provider's error is: the core error it
+    /// carries, or the plain one of its kind with its text. Both shells hand
+    /// a meeting error on through it, under the core's code and text
+    /// (`cal_core::Error::code`, `shell_text`).
+    pub fn into_core(self) -> cal_core::Error {
+        use cal_core::Error as E;
+        match self {
+            Self::Authentication(m) => E::Authentication(m),
+            Self::Forbidden(m) => E::Forbidden(m),
+            Self::NotFound(m) => E::NotFound(m),
+            Self::Network(m) => E::Network(m),
+            Self::Protocol(m) => E::Protocol(m),
+            Self::InvalidInput(m) => E::InvalidInput(m),
+            Self::Unsupported(m) => E::Unsupported(m),
+            Self::Internal(m) => E::Internal(m),
+            Self::Provider(core) => core,
+        }
+    }
 }
 
 /// Convenience alias to match the cal-core / sync-core
@@ -500,6 +519,39 @@ pub trait VcAdapter: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A meeting error is the core error of its kind with its text, under
+    /// the code the desktop always gave it; one that carries a core error
+    /// is that error.
+    #[test]
+    fn a_meeting_error_is_the_core_error_of_its_kind() {
+        for (err, code, text) in [
+            (VcError::Authentication("a".into()), "auth", "a"),
+            (VcError::Forbidden("b".into()), "forbidden", "b"),
+            (VcError::NotFound("c".into()), "not_found", "c"),
+            (VcError::Network("d".into()), "network", "d"),
+            (VcError::Protocol("e".into()), "protocol", "e"),
+            (VcError::InvalidInput("f".into()), "invalid_input", "f"),
+            (VcError::Unsupported("g".into()), "unsupported", "g"),
+            (VcError::Internal("h".into()), "internal", "h"),
+            (
+                VcError::Provider(cal_core::Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                )),
+                "forbidden",
+                "provider-busy: http-429",
+            ),
+        ] {
+            let was = format!("{err:?}");
+            let core = err.into_core();
+            assert_eq!(
+                (core.code(), core.shell_text().as_str()),
+                (code, text),
+                "{was}"
+            );
+        }
+    }
 
     /// A core error that says nothing beyond its kind is the variant of that
     /// kind with its text; one that says more keeps it all.

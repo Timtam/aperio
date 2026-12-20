@@ -148,10 +148,9 @@ pub async fn get_contacts(
         return Ok(adapter.get_contacts(&list_id).await?);
     }
     let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("contact list '{list_id}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::contact_list_not_routable(&list_id),
+        ));
     };
 
     // Stale-while-revalidate (see get_tasks for the shape).
@@ -293,10 +292,9 @@ pub async fn create_contact(
         return Ok(created);
     }
     let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("contact list '{}' is not routable", request.list_id),
-        });
+        return Err(CommandError::from(
+            host_core::registry::contact_list_not_routable(&request.list_id),
+        ));
     };
     let created = ext.create_contact(&request.list_id, request.contact).await;
     // After a failure too: a contact or group may stand without one of its
@@ -326,10 +324,9 @@ pub async fn update_contact(
         return Ok(updated);
     }
     let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("contact list '{}' is not routable", contact.list_id),
-        });
+        return Err(CommandError::from(
+            host_core::registry::contact_list_not_routable(&contact.list_id),
+        ));
     };
     let list_id = contact.list_id.clone();
     let updated = ext.update_contact(contact).await;
@@ -367,10 +364,11 @@ pub async fn delete_contact(
         scheduler.contacts_changed();
     } else {
         let Some(ext) = registry.contact_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("account '{account}' is not routable"),
-            });
+            return Err(CommandError::from(
+                host_core::registry::contact_list_not_routable(
+                    list_id.as_deref().unwrap_or_default(),
+                ),
+            ));
         };
         let deleted = ext.delete_contact(&id).await;
         if let Some(lid) = &list_id {
@@ -433,10 +431,9 @@ pub async fn rename_contact_list(
         adapter.rename_contact_list(&id, &new_name).await?;
     } else {
         let Some(ext) = registry.contact_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("contact list '{id}' is not routable"),
-            });
+            return Err(CommandError::from(
+                host_core::registry::contact_list_not_routable(&id),
+            ));
         };
         ext.rename_contact_list(&id, &new_name).await?;
         let _ = cache.invalidate(&account, SyncScope::ContactLists, "");
@@ -472,10 +469,9 @@ pub async fn get_contact_photo(
         return Ok(adapter.get_contact_photo(&id).await?);
     }
     let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("account '{account}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::contact_list_not_routable(list_id.as_deref().unwrap_or_default()),
+        ));
     };
     Ok(ext.get_contact_photo(&id).await?)
 }
@@ -498,10 +494,9 @@ pub async fn set_contact_photo(
         return Ok(());
     }
     let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("account '{account}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::contact_list_not_routable(list_id.as_deref().unwrap_or_default()),
+        ));
     };
     let set = ext.set_contact_photo(&id, photo).await;
     // A photo change alters the cached contact (`has_photo`), and one that
@@ -641,10 +636,9 @@ pub async fn delete_contact_photo(
         return Ok(());
     }
     let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("account '{account}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::contact_list_not_routable(list_id.as_deref().unwrap_or_default()),
+        ));
     };
     let deleted = ext.delete_contact_photo(&id).await;
     // As for setting it: the cached contact changes, and a removal that

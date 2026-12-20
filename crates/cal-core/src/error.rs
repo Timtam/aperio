@@ -371,7 +371,9 @@ impl Error {
     /// [`Self::code`]: [`Self::message`], except that an OS refusal carries
     /// its token in front (`access-not-granted: …`). It crosses as
     /// `forbidden`, and both shells read it as never landed by the token
-    /// (decision 273).
+    /// (decision 273). An error with no text hands on none: the shells say
+    /// its kind in the reader's words (`eventWriteFailureReason`), or its
+    /// code where they have none (`errorMessage`).
     pub fn shell_text(&self) -> String {
         match self {
             Self::AccessNotGranted(_) => self.to_write_error().render(),

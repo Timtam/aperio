@@ -10,6 +10,7 @@ import {
   refusalVars,
   refusedBesideMayStand,
   saysBusy,
+  withoutText,
 } from './eventWriteError';
 
 /**
@@ -23,15 +24,21 @@ import {
  * have to end up as a string, because the string is what the screen reader
  * says — and saying nothing is the one outcome that must never happen.
  *
+ * A host error with no text (a provider's 404 with an empty body) reads as its
+ * code; an `Error` with neither as its name.
+ *
  * Four copies of this existed (three on mobile, one about to be written on the
  * desktop) before it was one.
  */
 export function errorMessage(err: unknown): string {
-  if (err instanceof Error) return errorMessageText(err);
   const known = codedError(err);
-  if (known) return `${known.code}: ${errorMessageText(err)}`;
+  const text = errorMessageText(err);
+  if (text.trim() === '') return withoutText(err);
+  if (err instanceof Error) return text;
+  if (known) return `${known.code}: ${text}`;
   return String(err);
 }
+
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 

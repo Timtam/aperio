@@ -252,18 +252,14 @@ pub async fn rename_container(
                 if let Some(ext) = registry.calendar_adapter(&account) {
                     ext.rename_calendar(&container_id, trimmed).await
                 } else {
-                    Err(cal_core::Error::NotFound(format!(
-                        "no adapter registered for account '{account}'"
-                    )))
+                    Err(host_core::registry::calendar_not_routable(&container_id))
                 }
             }
             ContainerKind::TaskList => {
                 if let Some(ext) = registry.task_adapter(&account) {
                     ext.rename_task_list(&container_id, trimmed).await
                 } else {
-                    Err(cal_core::Error::NotFound(format!(
-                        "no adapter registered for account '{account}'"
-                    )))
+                    Err(host_core::registry::task_list_not_routable(&container_id))
                 }
             }
             ContainerKind::ContactList => Err(unsupported_contact_rename()),

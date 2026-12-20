@@ -49,6 +49,19 @@ describe('errorMessage', () => {
     expect(errorMessage('plain')).toBe('plain');
     expect(errorMessage(42)).toBe('42');
   });
+
+  it('never says nothing: an error without text reads as its code', () => {
+    // A provider's 404 with an empty body: the core hands on no text.
+    const [desktop, android, ios] = carriers('not_found', '');
+    expect(errorMessage(desktop)).toBe('not_found');
+    expect(writeErrorMessage(desktop, t)).toBe('not_found');
+    expect(errorMessage(android)).toBe('not_found');
+    expect(writeErrorMessage(android, t)).toBe('not_found');
+    // iOS may lose the code: the error's name, still not nothing.
+    expect(errorMessage(ios)).toBe('Error');
+    expect(writeErrorMessage(ios, t)).toBe('Error');
+    expect(errorMessage(new Error(''))).toBe('Error');
+  });
 });
 
 describe('a read that failed', () => {

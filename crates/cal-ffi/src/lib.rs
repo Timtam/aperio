@@ -687,12 +687,14 @@ pub fn without_duplicate_meetings(events_json: String) -> Result<String, StoreEr
 
 /// Errors surfaced from the on-device store to the foreign side.
 ///
-/// The variants mirror the desktop's `CommandError` codes (the `From<
-/// cal_core::Error>` mapping in `src-tauri/src/commands/mod.rs`) so the mobile
-/// UI can branch on the same distinctions — re-auth on `Auth`, an
-/// optimistic-concurrency retry on `Conflict`, a transient banner on
-/// `Network`, etc. — instead of getting one opaque storage error. The
-/// external-adapter event paths are where the full spread becomes reachable.
+/// A core error crosses whole as [`StoreError::Core`], under the code and
+/// with the text the desktop's `CommandError` gives it (the `From<
+/// cal_core::Error>` mapping in `src-tauri/src/commands/mod.rs`), so both
+/// shells read one error alike. The other variants are the phone host's own
+/// errors, under the desktop's codes too, so the mobile UI can branch on the
+/// same distinctions — re-auth on `Auth`, an optimistic-concurrency retry on
+/// `Conflict`, a transient banner on `Network`, etc. — instead of getting one
+/// opaque storage error.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum StoreError {
     /// Opening or migrating the database file failed.
@@ -742,35 +744,24 @@ pub enum StoreError {
     /// `schema_too_old`, `stale_device`, `internal`.
     #[error("{detail}")]
     Sync { code: String, detail: String },
+    /// A core error, whole: its code ([`cal_core::Error::code`]) and the
+    /// text the core hands on with it ([`cal_core::Error::shell_text`]), as
+    /// the desktop's `CommandError` carries them. `detail`, not `message`,
+    /// so the Kotlin binding does not clash with `Throwable.message`.
+    #[error("{code}: {detail}")]
+    Core { code: String, detail: String },
 }
 
-/// Map a core error from the adapter to the FFI store error, preserving every
-/// distinction the desktop's `CommandError` keeps (the UI branches on these —
-/// re-auth, conflict-retry, network banner): by its kind
-/// ([`cal_core::Error::class`]), with the text the core hands on with it
-/// ([`cal_core::Error::shell_text`]), so an OS refusal is `Forbidden` with
-/// its token in front and `hostCoded` hands it to JavaScript as `forbidden`
-/// (decision 273). Exhaustive on purpose: a new kind forces a compile error
-/// here rather than silently collapsing into `Storage`.
+/// A core error as the shell gets it: [`StoreError::Core`], under the code
+/// the desktop's `CommandError` gives it and with the same text, so an OS
+/// refusal is `forbidden` with its token in front (decision 273), a request
+/// never sent `network` until stage 4 (G9), and a not-found or invalid input
+/// says what the core says. One rule on both shells; `hostCoded` hands it to
+/// JavaScript as it is.
 fn map_store_err(e: cal_core::Error) -> StoreError {
-    use cal_core::ErrorClass as C;
-    let detail = e.shell_text();
-    match e.class() {
-        C::NotFound => StoreError::NotFound,
-        C::InvalidInput => StoreError::InvalidField {
-            field: "input".to_string(),
-            detail,
-        },
-        C::Auth => StoreError::Auth { detail },
-        C::Forbidden => StoreError::Forbidden { detail },
-        C::Conflict => StoreError::Conflict { detail },
-        // A request never sent reads as a network error until stage 4 (G9).
-        C::Network | C::Unreached => StoreError::Network { detail },
-        C::Protocol => StoreError::Protocol { detail },
-        C::Unsupported => StoreError::Unsupported { detail },
-        // A core error is never of a sync backend's storage kind; were it
-        // one, it is the phone's own storage error all the same.
-        C::Internal | C::Io => StoreError::Storage { detail },
+    StoreError::Core {
+        code: e.code().to_string(),
+        detail: e.shell_text(),
     }
 }
 
@@ -838,66 +829,56 @@ mod tests {
             let was = format!("{err:?}");
             let after = crate::host::after_meeting_landed(err);
             assert!(
-                matches!(&after, super::StoreError::Network { detail } if detail == message),
+                matches!(&after, super::StoreError::Core { code, detail } if code == "network" && detail == message),
                 "{was}: {after:?}"
             );
         }
     }
 
-    /// Every core error reaches the shell as the store error of its kind,
-    /// an OS refusal as `Forbidden` with its token in front.
+    /// Every core error reaches the shell whole, as the desktop's
+    /// `CommandError` carries it: its code and the core's text, an OS
+    /// refusal with its token in front, a request never sent as `network`
+    /// until stage 4 (G9), a not-found or invalid input with what the core
+    /// says of it, and one with no text with none.
     #[test]
-    fn a_core_error_reaches_the_shell_as_the_store_error_of_its_kind() {
-        use super::StoreError as S;
+    fn a_core_error_reaches_the_shell_whole() {
         use cal_core::Error;
-        let mapped = |err| format!("{:?}", super::map_store_err(err));
-        for (err, store) in [
-            (
-                Error::Authentication("a".into()),
-                S::Auth { detail: "a".into() },
-            ),
-            (
-                Error::Forbidden("b".into()),
-                S::Forbidden { detail: "b".into() },
-            ),
-            (Error::NotFound("c".into()), S::NotFound),
-            (
-                Error::Conflict("d".into()),
-                S::Conflict { detail: "d".into() },
-            ),
-            (
-                Error::Network("e".into()),
-                S::Network { detail: "e".into() },
-            ),
-            // A request never sent is a network error until stage 4 (G9).
-            (Error::unreached("e"), S::Network { detail: "e".into() }),
-            (
-                Error::Protocol("f".into()),
-                S::Protocol { detail: "f".into() },
-            ),
-            (
-                Error::InvalidInput("g".into()),
-                S::InvalidField {
-                    field: "input".into(),
-                    detail: "g".into(),
-                },
-            ),
-            (
-                Error::Unsupported("h".into()),
-                S::Unsupported { detail: "h".into() },
-            ),
-            (
-                Error::Internal("i".into()),
-                S::Storage { detail: "i".into() },
-            ),
+        for (err, code, detail) in [
+            (Error::Authentication("a".into()), "auth", "a"),
+            (Error::Forbidden("b".into()), "forbidden", "b"),
+            (Error::NotFound("c".into()), "not_found", "c"),
+            (Error::Conflict("d".into()), "conflict", "d"),
+            (Error::Network("e".into()), "network", "e"),
+            (Error::unreached("e"), "network", "e"),
+            (Error::Protocol("f".into()), "protocol", "f"),
+            (Error::InvalidInput("g".into()), "invalid_input", "g"),
+            (Error::Unsupported("h".into()), "unsupported", "h"),
+            (Error::Internal("i".into()), "internal", "i"),
+            // A provider that answered with nothing to say: no text, as on
+            // the desktop; the readers say the kind (`errorMessage`).
+            (Error::NotFound(String::new()), "not_found", ""),
             (
                 Error::AccessNotGranted("calendar".into()),
-                S::Forbidden {
-                    detail: "access-not-granted: calendar".into(),
-                },
+                "forbidden",
+                "access-not-granted: calendar",
+            ),
+            (
+                Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                ),
+                "forbidden",
+                "provider-busy: http-429",
             ),
         ] {
-            assert_eq!(mapped(err), format!("{store:?}"));
+            let was = format!("{err:?}");
+            assert_eq!(code, err.code(), "{was}");
+            assert_eq!(detail, err.shell_text(), "{was}");
+            let mapped = super::map_store_err(err);
+            assert!(
+                matches!(&mapped, super::StoreError::Core { code: c, detail: d } if c == code && d == detail),
+                "{was}: {mapped:?}"
+            );
         }
     }
 

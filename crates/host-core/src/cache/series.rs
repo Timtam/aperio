@@ -134,9 +134,7 @@ pub fn series_rows(
         return Ok(SeriesRows::none());
     }
     if registry.calendar_adapter(&account).is_none() {
-        return Err(cal_core::Error::NotFound(format!(
-            "calendar '{calendar_id}' is not routable"
-        )));
+        return Err(crate::registry::calendar_not_routable(calendar_id));
     }
     cache
         .read_series_rows(&account, calendar_id, series_id)

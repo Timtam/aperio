@@ -60,13 +60,12 @@ impl TaskWriteHost<'_> {
     }
 
     /// The adapter of an external account, or the error for a list no live
-    /// adapter serves (an account removed while the editor was open). The
-    /// desktop hands its words on; the phone's `StoreError::NotFound` keeps
-    /// only the kind until stage 2-3.
+    /// adapter serves (an account removed while the editor was open), in
+    /// words both shells hand on.
     fn external(&self, account: &str, list_id: &str) -> cal_core::Result<Arc<dyn TasksFeature>> {
-        self.registry.task_adapter(account).ok_or_else(|| {
-            cal_core::Error::NotFound(format!("task list '{list_id}' is not routable"))
-        })
+        self.registry
+            .task_adapter(account)
+            .ok_or_else(|| crate::registry::task_list_not_routable(list_id))
     }
 
     /// Whether an account is the phone's own reminder store (iOS EventKit,
