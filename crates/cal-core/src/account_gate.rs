@@ -97,8 +97,10 @@ pub struct GateNote {
     /// Whether the provider named a longer wait, cut to [`LONGEST_WAIT`].
     pub cut: bool,
     /// What the provider answered, where the error says it: a busy refusal
-    /// does, unless its word is one this build does not know, and so does
-    /// the outcome of a run of steps, unless a plugin from before sent it.
+    /// does, unless it came without an answer this build can read (none, or
+    /// no object; a word it does not know reads as a busy server's), and so
+    /// does the outcome of a run of steps, unless a plugin from before sent
+    /// it.
     pub detail: Option<BusyDetail>,
 }
 

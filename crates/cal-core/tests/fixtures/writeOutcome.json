@@ -1,5 +1,5 @@
 {
-  "_doc": "How a core error crosses to the shells (stage 2-3d, G10). `error` is an error object as an adapter or the core builds it (cal_core::WriteError); `wire` is the message a host hands it on with (cal_core::Error::shell_message: the object as the core reads it, as compact JSON), under `code` (cal_core::Error::code); `log` is its log text (cal_core::WriteError::text), which no surface reads. A loss and a zone are facts beside their own refusal only (stage 2-3f). Words in a detail are no fact: a detail that starts like a token, holds JSON, quotes, a new line or Expo's `→ Caused by: ` stays a detail. Read, with the sections below, by crates/cal-core/src/write_error.rs, error.rs and shell_error.rs, crates/cal-ffi/src/lib.rs (the phone's doors), crates/plugin-sdk/tests/error_wire.rs and src/state/eventWriteError.test.ts, which hands each `wire` through the desktop's and the phone's carriers to the core's reader (`shellErrorRead`).",
+  "_doc": "How a core error crosses to the shells (stage 2-3d, G10). `error` is an error object as an adapter or the core builds it (cal_core::WriteError); `wire` is the message a host hands it on with (cal_core::Error::shell_message: the object as the core reads it, as compact JSON), under `code` (cal_core::Error::code); `log` is its log text (cal_core::WriteError::text), which no surface reads. A loss and a zone are facts beside their own refusal only (stage 2-3f). The busy answer behind a wait (`wait_busy`) is one beside the wait of a run of steps only, at the reach it had (stage 1b-1b-3b). Words in a detail are no fact: a detail that starts like a token, holds JSON, quotes, a new line or Expo's `→ Caused by: ` stays a detail. Read, with the sections below, by crates/cal-core/src/write_error.rs, error.rs and shell_error.rs, crates/cal-ffi/src/lib.rs (the phone's doors), crates/plugin-sdk/tests/error_wire.rs and src/state/eventWriteError.test.ts, which hands each `wire` through the desktop's and the phone's carriers to the core's reader (`shellErrorRead`).",
   "rows": [
     {
       "log": "deletions-not-kept: no-occurrence",
@@ -190,6 +190,50 @@
       },
       "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"wait_ms\":30000,\"why\":\"busy\"}",
       "code": "network"
+    },
+    {
+      "log": "deletions-not-kept: busy wait=42",
+      "error": {
+        "class": "forbidden",
+        "refusal": "deletions-not-kept",
+        "why": "busy",
+        "wait_ms": 42000,
+        "wait_busy": {
+          "detail": "server-busy",
+          "reach": "account"
+        }
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"wait_ms\":42000,\"wait_busy\":{\"detail\":\"server-busy\",\"reach\":\"account\"},\"why\":\"busy\"}",
+      "code": "forbidden"
+    },
+    {
+      "log": "created-may-stand: create-answer-lost wait=90",
+      "error": {
+        "class": "network",
+        "leftover": "created-may-stand",
+        "why": "create-answer-lost",
+        "wait_ms": 90000,
+        "wait_busy": {
+          "detail": "rate-limit",
+          "reach": "family"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"wait_ms\":90000,\"wait_busy\":{\"detail\":\"rate-limit\",\"reach\":\"family\"},\"why\":\"create-answer-lost\"}",
+      "code": "network"
+    },
+    {
+      "log": "deletions-not-kept: busy",
+      "error": {
+        "class": "forbidden",
+        "refusal": "deletions-not-kept",
+        "why": "busy",
+        "wait_busy": {
+          "detail": "http-429",
+          "reach": "family"
+        }
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"why\":\"busy\"}",
+      "code": "forbidden"
     },
     {
       "log": "provider-busy: rate-limit wait=120",
