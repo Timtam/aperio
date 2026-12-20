@@ -307,6 +307,14 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      `invitation_guest_answers`.
    - Import am Desktop (Dialog) und am Handy (Hinweis bzw. System-Pop-up):
      je Antwort ein Satz, „Zusage von … eingetragen: …“, oder warum nicht.
+     Nahm der Anbieter eine Antwort nicht an (abgelehnt, ausgelastet, Antwort
+     verloren), reist sein Fehler als Objekt (`ReplyResult::ProviderFailed`,
+     Stufe 2-3e der ausstehenden Änderungen), und der Satz nennt den Grund in
+     Worten, bei Auslastung mit „Versuche es später noch einmal.“; vorher
+     stand dort der Protokolltext des Fehlers („access denied:
+     provider-busy: http-429 wait=30“). Scheitert das Eintragen in Aperio,
+     nennt der Satz die Worte des Speichers (`Failed`). Jeder dieser Sätze
+     endet mit einem Punkt.
 7. **Aktualisieren und Absagen.** Gebaut (Nachtauftrag 2026-11-29,
    Entscheidungen meine, im Bericht genannt):
    - **Entfernte Gäste:** Nimmt ein Speichern einem selbst eingeladenen

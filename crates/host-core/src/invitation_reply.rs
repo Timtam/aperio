@@ -284,9 +284,13 @@ pub enum ReplyResult {
     /// The guest's answer entered last is newer: this one answers an older
     /// version of the invitation, or the same one earlier. Not entered.
     Older,
-    /// Entering it failed; `message` says why, in the provider's or the
-    /// store's words.
+    /// Entering it failed in Aperio; `message` says why, in the store's
+    /// words.
     Failed { message: String },
+    /// The provider did not take it: it turned the answer away, or its
+    /// answer was lost. `error` says why, as the core reads it, for the
+    /// surfaces to say in words (stage 2-3e of the pending-changes arc).
+    ProviderFailed { error: cal_core::WriteError },
 }
 
 /// What [`apply_invitation_replies`] did: an outcome per answer, and the
@@ -446,8 +450,15 @@ async fn apply_one(
         .filter(|n| !n.trim().is_empty())
         .unwrap_or_else(|| reply.address.trim().to_string());
     let outcome = |title: Option<String>, result: ReplyResult| {
-        if let ReplyResult::Failed { message } = &result {
-            tracing::warn!(%message, "invitation reply: an answer could not be entered");
+        match &result {
+            ReplyResult::Failed { message } => {
+                tracing::warn!(%message, "invitation reply: an answer could not be entered");
+            }
+            ReplyResult::ProviderFailed { error } => {
+                let error = error.text();
+                tracing::warn!(%error, "invitation reply: the provider did not take an answer");
+            }
+            _ => {}
         }
         ReplyOutcome {
             guest: guest.clone(),
@@ -530,8 +541,8 @@ async fn apply_one(
                     return (
                         outcome(
                             title,
-                            ReplyResult::Failed {
-                                message: err.to_string(),
+                            ReplyResult::ProviderFailed {
+                                error: err.to_write_error(),
                             },
                         ),
                         Some(meeting.calendar_id.clone()),
@@ -906,7 +917,7 @@ mod tests {
                 .push((address.to_string(), occurrence));
             match &self.1 {
                 Ok(kept) => Ok(*kept && same_address(address, "lea@example.org")),
-                Err(err) => Err(cal_core::Error::Network(err.to_string())),
+                Err(err) => Err(cal_core::Error::from(err.to_write_error())),
             }
         }
     }
@@ -1445,7 +1456,8 @@ mod tests {
 
     /// No meeting, a meeting its provider invites to, a guest it does not
     /// invite, a failed write: each said, nothing kept — and a failed write
-    /// still names the calendar, as it may have landed.
+    /// still names the calendar, as it may have landed. The provider's error
+    /// travels as its object (stage 2-3e).
     #[tokio::test]
     async fn an_answer_that_cannot_be_entered_says_why() {
         let store = MapStore::default();
@@ -1499,10 +1511,53 @@ mod tests {
         .await;
         assert_eq!(got.outcomes[0].result, ReplyResult::NotInvited);
         assert_eq!(got.outcomes[0].address, "carl@example.org");
-        assert!(
-            matches!(&got.outcomes[1].result, ReplyResult::Failed { message } if message.contains("offline")),
+        assert_eq!(
+            got.outcomes[1].result,
+            ReplyResult::ProviderFailed {
+                error: cal_core::WriteError::new(cal_core::ErrorClass::Network, "offline"),
+            },
             "{got:?}"
         );
+        assert_eq!(got.written_calendars, [CAL]);
+        assert!(store.0.lock().unwrap().is_empty());
+    }
+
+    /// A busy provider's refusal reaches the surfaces as the refusal it is,
+    /// never as its log text: they say "the provider is busy" and to try
+    /// again later (stage 2-3e). Nothing is kept in Aperio, and the calendar
+    /// is read again.
+    #[tokio::test]
+    async fn a_busy_provider_says_so_as_its_error() {
+        let store = MapStore::default();
+        let busy = routed(Arc::new(Keeps(
+            Mutex::default(),
+            Err(cal_core::Error::provider_busy_waiting(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+                Some(std::time::Duration::from_secs(30)),
+            )),
+        )));
+        let cache = cache_with(&series_rows());
+        let got = apply_invitation_replies(
+            &busy,
+            &cache,
+            &local(),
+            &store,
+            vec![reply("lea@example.org", AttendeeStatus::Accepted)],
+        )
+        .await;
+        let ReplyResult::ProviderFailed { error } = &got.outcomes[0].result else {
+            panic!("{got:?}");
+        };
+        assert_eq!(
+            error.refusal,
+            Some(cal_core::WriteRefusal::ProviderBusy),
+            "{error:?}"
+        );
+        assert!(cal_core::Error::from(error.clone()).is_provider_busy());
+        let wire = serde_json::to_value(&got.outcomes[0].result).unwrap();
+        assert_eq!(wire["kind"], "provider_failed");
+        assert_eq!(wire["error"]["refusal"], "provider-busy");
         assert_eq!(got.written_calendars, [CAL]);
         assert!(store.0.lock().unwrap().is_empty());
     }

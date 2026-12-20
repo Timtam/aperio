@@ -4,6 +4,7 @@
 // answer counts, and where it is kept, is the core's
 // (`host_core::invitation_reply`); this only puts it into words.
 
+import { writeFailureSentence } from './errors';
 import type { AttendeeStatus } from './generated/AttendeeStatus';
 import type { GuestAnswer } from './generated/GuestAnswer';
 import type { ReplyOutcome } from './generated/ReplyOutcome';
@@ -54,8 +55,20 @@ export function replyOutcomeSentence(
           })
         : t('fileImport.replies.older', values);
     case 'failed':
-      return t('fileImport.replies.failed', { ...values, message: outcome.result.message });
+      return ended(t('fileImport.replies.failed', { ...values, message: outcome.result.message }));
+    case 'provider_failed':
+      // The provider's error in words, and "Try again later." where it is
+      // busy (stage 2-3e), never its log text.
+      return ended(
+        writeFailureSentence('fileImport.replies.failed', outcome.result.error, t, 'message', values),
+      );
   }
+}
+
+/** `sentence` with a full stop where it ends without one: the sentences of a
+ *  file's answers are said one after the other. */
+function ended(sentence: string): string {
+  return /[.!?…]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
 /** All of a reply file's answers, one sentence each, in the file's order. */

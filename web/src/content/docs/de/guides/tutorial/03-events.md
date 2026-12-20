@@ -883,8 +883,12 @@ eine ältere Antwort nach einer neueren, sagt Aperio:
 „… hat zu … schon eine neuere Antwort gegeben. Diese ältere ist nicht
 eingetragen.“ Antwortet jemand, der nicht eingeladen ist, oder von einer
 anderen Adresse, oder findet Aperio den Termin in den geladenen Kalendern
-nicht, sagt es das ebenfalls und ändert nichts. Bei einem Termin, zu dem der
-Kalenderserver eingeladen hat, trägt der Server die Antworten selbst ein.
+nicht, sagt es das ebenfalls und ändert nichts. Nimmt der Kalenderserver eine
+Antwort nicht an, sagt Aperio den Grund in Worten, etwa dass der Anbieter
+gerade ausgelastet ist und du es später noch einmal versuchen sollst; die
+Antwort ist dann nicht eingetragen, und du kannst die Datei später noch einmal
+öffnen. Bei einem Termin, zu dem der Kalenderserver eingeladen hat, trägt der
+Server die Antworten selbst ein.
 
 ## Termine aus einer Datei importieren
 
