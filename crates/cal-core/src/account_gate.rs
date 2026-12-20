@@ -80,6 +80,27 @@ impl GateScope {
         scopes.extend(call.map(Self::Family));
         scopes
     }
+
+    /// The families whose reads an entry of this scope holds.
+    pub fn families(self) -> Vec<Family> {
+        match self {
+            Self::Account => Family::ALL.to_vec(),
+            Self::Family(family) => vec![family],
+        }
+    }
+
+    /// The scopes a busy answer reaching `self` speaks for: every scope of
+    /// the account where it reaches the whole account, else its family's
+    /// and the whole account's. One that names no wait drops an entry of
+    /// them whose wait has passed ([`unnamed_busy`]).
+    pub fn reached(self) -> Vec<Self> {
+        match self {
+            Self::Account => std::iter::once(Self::Account)
+                .chain(Family::ALL.map(Self::Family))
+                .collect(),
+            Self::Family(family) => Self::holding(family).to_vec(),
+        }
+    }
 }
 
 /// The longest a gate holds (G12, Toni 2026-12-20): one hour. A longer wait
@@ -134,6 +155,33 @@ pub fn wait_of(err: &Error, call: Option<Family>) -> Option<GateNote> {
 pub fn busy_scope(err: &Error, call: Option<Family>) -> Option<GateScope> {
     err.is_provider_busy()
         .then(|| scope_of(busy_reach(err), call))
+}
+
+/// How far a busy answer that names no wait reaches, for a call of the
+/// family `call`; `None` for any other error. Such an answer drops an entry
+/// of the scopes it reaches ([`GateScope::reached`]) whose wait has passed:
+/// the provider is busy again without saying for how long, so decision
+/// 271's busy pause governs the reads once more (stage 1b-1b-4). A wait
+/// still running stays: it ends when the provider said.
+pub fn unnamed_busy(err: &Error, call: Option<Family>) -> Option<GateScope> {
+    if err.provider_wait().is_some() {
+        return None;
+    }
+    busy_scope(err, call)
+}
+
+/// The busy answer that a round the gate held for `scope` counts with
+/// (G15, Toni 2026-12-20): such a round counts like one that met the busy
+/// provider, so the account says so from the second automatic round, as
+/// ever. It carries the word the provider answered; where the gate kept
+/// none (a plugin from before, a word this build does not know), it counts
+/// as a busy server.
+pub fn held_answer(scope: GateScope, entry: &GateEntry) -> Error {
+    let reach = match scope {
+        GateScope::Account => BusyReach::Account,
+        GateScope::Family(_) => BusyReach::Family,
+    };
+    Error::provider_busy(entry.detail.unwrap_or(BusyDetail::ServerBusy), reach)
 }
 
 /// The reach of a busy refusal: its fact's, or the whole account's where
@@ -250,6 +298,11 @@ impl GateEntry {
     /// Whether the entry holds the account's reads at `now_ms`.
     pub fn holds(&self, now_ms: i64) -> bool {
         self.left(now_ms).is_some()
+    }
+
+    /// Whether the wait has passed at `now_ms`, as [`Self::at`] reads it.
+    pub fn passed(self, now_ms: i64) -> bool {
+        !self.at(now_ms).holds(now_ms)
     }
 
     /// Whether a call that started at `started_ms` and succeeded at the
@@ -653,5 +706,85 @@ mod tests {
             vec![GateScope::Account, GateScope::Family(Family::Tasks)]
         );
         assert_eq!(GateScope::lifted_by(None), vec![GateScope::Account]);
+        let calendars = GateScope::Family(Family::Calendars);
+        assert_eq!(calendars.families(), vec![Family::Calendars]);
+        assert_eq!(GateScope::Account.families(), Family::ALL.to_vec());
+        assert_eq!(calendars.reached(), vec![GateScope::Account, calendars]);
+        assert_eq!(
+            GateScope::Account.reached(),
+            vec![
+                GateScope::Account,
+                calendars,
+                GateScope::Family(Family::Tasks),
+                GateScope::Family(Family::Contacts),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_busy_answer_without_a_wait_reaches_as_far_as_it_says() {
+        let tasks = Some(Family::Tasks);
+        assert_eq!(
+            unnamed_busy(&busy(BusyReach::Family, None), tasks),
+            Some(GateScope::Family(Family::Tasks))
+        );
+        assert_eq!(
+            unnamed_busy(&busy(BusyReach::Account, None), tasks),
+            Some(GateScope::Account)
+        );
+        assert_eq!(
+            unnamed_busy(&busy(BusyReach::Family, None), None),
+            Some(GateScope::Account)
+        );
+        // One that names a wait is noted, and drops nothing.
+        assert_eq!(
+            unnamed_busy(&busy(BusyReach::Family, Some(mins(5))), tasks),
+            None
+        );
+        assert_eq!(unnamed_busy(&Error::Network("down".into()), tasks), None);
+    }
+
+    #[test]
+    fn a_held_round_counts_with_the_providers_word() {
+        let entry = |detail| GateEntry {
+            not_before_ms: NOW + MIN,
+            noted_at_ms: Some(NOW),
+            anchored_at_ms: NOW,
+            detail,
+        };
+        let calendars = GateScope::Family(Family::Calendars);
+        let held = held_answer(calendars, &entry(Some(BusyDetail::RateLimit)));
+        assert!(held.is_provider_busy());
+        assert_eq!(held.provider_wait(), None);
+        assert_eq!(
+            held.busy(),
+            Some(crate::Busy {
+                detail: BusyDetail::RateLimit,
+                reach: BusyReach::Family,
+            })
+        );
+        // Without a word: a busy server, as far as the entry holds.
+        assert_eq!(
+            held_answer(GateScope::Account, &entry(None)).busy(),
+            Some(crate::Busy {
+                detail: BusyDetail::ServerBusy,
+                reach: BusyReach::Account,
+            })
+        );
+    }
+
+    #[test]
+    fn a_wait_has_passed_as_its_entry_reads() {
+        let entry = GateEntry {
+            not_before_ms: NOW + MIN,
+            noted_at_ms: Some(NOW),
+            anchored_at_ms: NOW,
+            detail: None,
+        };
+        assert!(!entry.passed(NOW));
+        assert!(entry.passed(NOW + MIN));
+        // Seen passing, it stays passed, even with the clock set back.
+        let seen = entry.at(NOW + MIN);
+        assert!(seen.passed(NOW - 10 * MIN));
     }
 }

@@ -333,7 +333,12 @@ Siehe DESIGN §4.2.
         Gerät, noch ohne Leser; 1b-1b-3 gebaut 2026-12-20: jeder Aufruf
         eines Adapters setzt das Tor oder hebt es auf; 1b-1b-3b gebaut
         2026-12-20: ein Schrittlauf bringt die Antwort mit, deren Zeit er
-        trägt, damit Exchange das ganze Postfach hält, G7).
+        trägt, damit Exchange das ganze Postfach hält, G7; 1b-1b-4 gebaut
+        2026-12-20: der Abgleich und das Nachladen der Ansichten warten,
+        ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
+        zurückgehaltene Runde zählt als ausgelastet; offen 1b-1b-5: die
+        Erinnerungen eines wartenden Kontos. Die Kontaktsuche über alle
+        Konten fragt weiter, denn sie startet der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
@@ -1117,8 +1122,10 @@ Vorschläge sind nicht aufgenommen.
       Schrittläufe beim Anlegen einer Serie beachten sie (DESIGN.md,
       „Ein ausgelasteter Anbieter“). Teil 2 gebaut (Stufe 1b-2,
       2026-12-19): CalDAV, Vikunja und Todoist hängen sie ebenso an, die
-      iCal-Abos auch (G6). Offen: das Konto bis dahin anhalten, auch über
-      die Plugin-Grenze (1b-1b, nach Stufe 2).
+      iCal-Abos auch (G6). Teil 3 gebaut (1b-1b-1 bis 1b-1b-4,
+      2026-12-20): Das Konto wartet bis dahin, der Abgleich und das
+      Nachladen der Ansichten fragen es nicht. Offen: die Erinnerungen
+      (1b-1b-5).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen. Dann
       sind die Zweige, die nach einem eigenen Code des Hosts fragen, auf dem

@@ -30,7 +30,9 @@ use serde::Serialize;
 use cal_core::{Calendar, Contact, ContactList, DateRange, Event, Section, Task, TaskList};
 use tracing::{debug, info};
 
+use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
+use cal_core::account_gate::{Family, GateEntry, GateScope};
 
 mod observer;
 mod refresh;
@@ -302,6 +304,12 @@ pub struct CacheStore {
             std::collections::HashMap<(String, &'static str, String), std::time::Instant>,
         >,
     >,
+    /// The account gate (stage 1b-1b-4): while a wait the provider named
+    /// holds a family of an account, Aperio's own reads of it do not ask
+    /// ([`Self::held`]), and decision 271's busy pause gives way to it
+    /// ([`Self::busy_paused`]). Kept in the database, so every handle on it
+    /// agrees.
+    gates: AccountGates,
 }
 
 /// Where a refresh attempt came from, which decides how its failure counts
@@ -506,6 +514,24 @@ fn listing_of(scope: SyncScope) -> SyncScope {
     }
 }
 
+/// The family of the account gate a scope's reads belong to.
+pub(crate) fn family_of(scope: SyncScope) -> Family {
+    match scope {
+        SyncScope::Calendars | SyncScope::Events => Family::Calendars,
+        SyncScope::TaskLists | SyncScope::Tasks | SyncScope::Sections => Family::Tasks,
+        SyncScope::ContactLists | SyncScope::Contacts => Family::Contacts,
+    }
+}
+
+/// The scopes of a family: its listing first.
+fn scopes_of(family: Family) -> &'static [SyncScope] {
+    match family {
+        Family::Calendars => &[SyncScope::Calendars, SyncScope::Events],
+        Family::Tasks => &[SyncScope::TaskLists, SyncScope::Tasks, SyncScope::Sections],
+        Family::Contacts => &[SyncScope::ContactLists, SyncScope::Contacts],
+    }
+}
+
 /// Consecutive failed refresh attempts a NON-auth (network) error must
 /// reach before the error surface shows it. Confirms a real outage vs. a
 /// one-off cold-start blip (whose next attempt succeeds and resets the
@@ -594,6 +620,7 @@ pub struct CacheUpdatedPayload {
 impl CacheStore {
     pub fn new(db: DbHandle) -> Self {
         Self {
+            gates: AccountGates::new(db.clone()),
             db,
             refresh_generations: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
@@ -1982,11 +2009,93 @@ impl CacheStore {
         })
     }
 
+    /// What the account gate holds of `scope`'s family at `account`: the
+    /// scope of the wait and its entry; `None` where nothing holds. Aperio's
+    /// own reads do not ask while it holds, not even for what was never
+    /// loaded (G1, Toni 2026-12-19); what the user starts asks anyway (G5,
+    /// G13, G14). A gate that cannot be read holds nothing, and the log says
+    /// so.
+    pub fn held(&self, account: &str, scope: SyncScope) -> Option<(GateScope, GateEntry)> {
+        self.held_family(account, family_of(scope))
+    }
+
+    /// [`Self::held`] for a family.
+    pub(crate) fn held_family(
+        &self,
+        account: &str,
+        family: Family,
+    ) -> Option<(GateScope, GateEntry)> {
+        self.gates.held(account, family).unwrap_or_else(|err| {
+            tracing::warn!(
+                target: "aperio::cache",
+                account,
+                family = family.word(),
+                error = %err,
+                "the account gate could not be read; the read asks",
+            );
+            None
+        })
+    }
+
+    /// A round of the warm pass that left `family` of `account` unasked
+    /// because the gate held it for `scope` (G15, Toni 2026-12-20): it
+    /// counts like a round that met the busy provider, with the answer the
+    /// gate kept ([`cal_core::account_gate::held_answer`]), where such a
+    /// round counted: on every container of the family whose last failure
+    /// was a busy one, else on the family's listing. So the account says
+    /// the provider is busy from the second automatic round, as ever;
+    /// rounds less than [`ROUND_SPAN`] apart count once.
+    pub fn held_round(
+        &self,
+        account: &str,
+        family: Family,
+        scope: GateScope,
+        entry: &GateEntry,
+    ) -> DbResult<()> {
+        let err = cal_core::account_gate::held_answer(scope, entry);
+        let scopes = scopes_of(family);
+        let mut busy: Vec<(SyncScope, String)> = Vec::new();
+        self.db.with_read_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT container_id FROM cache_sync_state
+                 WHERE account_id = ?1 AND scope = ?2
+                   AND last_error IS NOT NULL AND failure_kind = ?3
+                 ORDER BY container_id",
+            )?;
+            for scope in scopes {
+                let containers = stmt
+                    .query_map(params![account, scope.as_str(), FAILURE_BUSY], |r| {
+                        r.get::<_, String>(0)
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                busy.extend(containers.into_iter().map(|c| (*scope, c)));
+            }
+            Ok::<_, rusqlite::Error>(())
+        })?;
+        if busy.is_empty() {
+            busy.push((scopes[0], String::new()));
+        }
+        for (scope, container) in busy {
+            let generation = self.refresh_generation(account, scope, &container);
+            self.mark_failure(
+                account,
+                scope,
+                &container,
+                &err,
+                Attempt::Background { generation },
+            )?;
+        }
+        Ok(())
+    }
+
     /// Whether a busy provider pauses the per-read refreshes of this
     /// container (decision 271): its last attempt failed busy, and nothing of
     /// Aperio's has changed it since (its generation is the one that attempt
     /// was claimed at). Any success, any other failure, or Aperio's own write
-    /// lifts it; the warm pass is never paused.
+    /// lifts it; the warm pass is never paused. Where the provider named a
+    /// wait, the account gate decides instead (stage 1b-1b-4): nothing asks
+    /// while it holds ([`Self::held`]), and once it has passed the next read
+    /// asks, until a busy answer without a wait drops it.
     pub fn busy_paused(&self, account: &str, scope: SyncScope, container: &str) -> bool {
         let busy_now = self
             .db
@@ -2004,6 +2113,13 @@ impl CacheStore {
             .flatten()
             .is_some();
         if !busy_now {
+            return false;
+        }
+        if self
+            .gates
+            .names_wait(account, family_of(scope))
+            .unwrap_or(false)
+        {
             return false;
         }
         let claimed = self

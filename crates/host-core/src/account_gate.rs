@@ -232,6 +232,87 @@ impl AccountGates {
         }
         Ok(account_gate::holding(read, now_ms))
     }
+
+    /// Whether a wait the provider named speaks for the reads of `family`
+    /// at `account`: an entry of the family's or of the whole account's is
+    /// kept, holding or passed. While one is, the gate decides when the
+    /// reads ask again, not decision 271's busy pause (stage 1b-1b-4): a
+    /// success lifts it, and a busy answer that names no wait drops it once
+    /// it has passed ([`Self::unnamed`]). Reads only.
+    pub fn names_wait(&self, account: &str, family: Family) -> DbResult<bool> {
+        let named = self.db.with_read_conn(|c| {
+            GateScope::holding(family)
+                .into_iter()
+                .try_fold(false, |named, scope| {
+                    Ok::<_, rusqlite::Error>(named || entry(c, account, scope)?.is_some())
+                })
+        })?;
+        Ok(named)
+    }
+
+    /// A busy answer `err` that names no wait, to a call of the family
+    /// `call` (`None` for a meeting provider's): an entry of the scopes it
+    /// reaches whose wait has passed is dropped, so decision 271's busy
+    /// pause governs the reads again; one still holding stays
+    /// ([`account_gate::unnamed_busy`]). Any other error leaves the gate as
+    /// it is. Takes the database's writer only for such an entry, after a
+    /// note of the account being stored, as a success does.
+    pub fn unnamed(
+        &self,
+        account: &str,
+        call: Option<Family>,
+        err: &cal_core::Error,
+    ) -> DbResult<()> {
+        self.unnamed_when(account, call, err, now_ms)
+    }
+
+    /// [`Self::unnamed`] at `now_ms`, for tests.
+    #[cfg(test)]
+    pub(crate) fn unnamed_at(
+        &self,
+        account: &str,
+        call: Option<Family>,
+        err: &cal_core::Error,
+        now_ms: i64,
+    ) -> DbResult<()> {
+        self.unnamed_when(account, call, err, || now_ms)
+    }
+
+    fn unnamed_when(
+        &self,
+        account: &str,
+        call: Option<Family>,
+        err: &cal_core::Error,
+        clock: impl FnOnce() -> i64,
+    ) -> DbResult<()> {
+        let Some(reach) = account_gate::unnamed_busy(err, call) else {
+            return Ok(());
+        };
+        let scopes = reach.reached();
+        let turn = self.db.gate_order().turn(account);
+        let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+        let now_ms = clock();
+        let any = self.db.with_read_conn(|c| {
+            scopes.iter().try_fold(false, |any, scope| {
+                let passed = entry(c, account, *scope)?.is_some_and(|kept| kept.passed(now_ms));
+                Ok::<_, rusqlite::Error>(any || passed)
+            })
+        })?;
+        if !any {
+            return Ok(());
+        }
+        self.db.with_immediate_tx(|tx| {
+            for scope in scopes {
+                if entry(tx, account, scope)?.is_some_and(|kept| kept.passed(now_ms)) {
+                    tx.execute(
+                        "DELETE FROM account_gates WHERE account_id = ?1 AND scope = ?2",
+                        params![account, scope.word()],
+                    )?;
+                }
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Store `now` for `scope` at `account` in place of `kept`, the entry a
@@ -373,6 +454,103 @@ mod tests {
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .expect("rows")
         })
+    }
+
+    fn unnamed(reach: BusyReach) -> Error {
+        Error::provider_busy(BusyDetail::ServerBusy, reach)
+    }
+
+    /// A busy answer without a wait drops a passed wait where it reaches,
+    /// never a running one, and nothing elsewhere.
+    #[test]
+    fn a_busy_answer_without_a_wait_drops_only_a_passed_wait() {
+        let (_dir, db, gates) = gates();
+        let calendars = Some(Family::Calendars);
+        gates
+            .note_at("acc", calendars, &busy(BusyReach::Account, 10), NOW)
+            .expect("note");
+        gates
+            .note_at("acc", Some(Family::Tasks), &busy(BusyReach::Family, 5), NOW)
+            .expect("note");
+        // Still running: it stays.
+        gates
+            .unnamed_at("acc", calendars, &unnamed(BusyReach::Family), NOW + 5 * MIN)
+            .expect("unnamed");
+        assert_eq!(rows(&db).len(), 2);
+        assert!(gates.names_wait("acc", Family::Calendars).expect("named"));
+        // Passed: the calendars' answer drops the whole account's entry, not
+        // the tasks' (passed too, but out of its reach).
+        gates
+            .unnamed_at(
+                "acc",
+                calendars,
+                &unnamed(BusyReach::Family),
+                NOW + 10 * MIN,
+            )
+            .expect("unnamed");
+        assert_eq!(rows(&db), vec![("acc".to_owned(), "tasks".to_owned())]);
+        assert!(!gates.names_wait("acc", Family::Calendars).expect("named"));
+        assert!(gates.names_wait("acc", Family::Tasks).expect("named"));
+        // A named wait is noted, not taken for one without.
+        gates
+            .unnamed_at(
+                "acc",
+                calendars,
+                &busy(BusyReach::Account, 1),
+                NOW + 10 * MIN,
+            )
+            .expect("unnamed");
+        assert_eq!(rows(&db), vec![("acc".to_owned(), "tasks".to_owned())]);
+        // The whole account's answer reaches every family.
+        gates
+            .unnamed_at(
+                "acc",
+                calendars,
+                &unnamed(BusyReach::Account),
+                NOW + 10 * MIN,
+            )
+            .expect("unnamed");
+        assert_eq!(rows(&db), Vec::<(String, String)>::new());
+        // A passed wait beside a running one, both in its reach: only the
+        // passed one goes.
+        gates
+            .note_at("acc", calendars, &busy(BusyReach::Account, 10), NOW)
+            .expect("note");
+        gates
+            .note_at("acc", calendars, &busy(BusyReach::Family, 20), NOW)
+            .expect("note");
+        gates
+            .unnamed_at(
+                "acc",
+                calendars,
+                &unnamed(BusyReach::Family),
+                NOW + 10 * MIN,
+            )
+            .expect("unnamed");
+        assert_eq!(rows(&db), vec![("acc".to_owned(), "calendars".to_owned())]);
+        assert!(gates.names_wait("acc", Family::Calendars).expect("named"));
+    }
+
+    /// A kept entry names a wait, holding or passed, until a success lifts
+    /// it.
+    #[test]
+    fn a_kept_wait_speaks_for_its_family_until_lifted() {
+        let (_dir, _db, gates) = gates();
+        let tasks = Some(Family::Tasks);
+        gates
+            .note_at("acc", tasks, &busy(BusyReach::Family, 10), NOW)
+            .expect("note");
+        assert!(gates.names_wait("acc", Family::Tasks).expect("named"));
+        assert!(!gates.names_wait("acc", Family::Calendars).expect("named"));
+        assert!(gates
+            .held_at("acc", Family::Tasks, NOW + 10 * MIN)
+            .expect("held")
+            .is_none());
+        assert!(gates.names_wait("acc", Family::Tasks).expect("named"));
+        gates
+            .succeeded_at("acc", tasks, NOW + 10 * MIN, NOW + 10 * MIN)
+            .expect("lift");
+        assert!(!gates.names_wait("acc", Family::Tasks).expect("named"));
     }
 
     #[test]

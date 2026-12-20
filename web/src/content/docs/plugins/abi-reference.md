@@ -131,7 +131,8 @@ object (since ABI 6):
   - **`wait_ms`**: how long the provider asked to wait, in milliseconds; the
     host keeps whole seconds, rounded up, at most what milliseconds hold in
     64 bits. Only with a busy answer and with a series written step by step
-    (below).
+    (below). While it runs, at most an hour, the host asks nothing of what
+    the answer reached of its own accord; what the user starts still asks.
   - **`wait_busy`**: with a series written step by step that names a wait,
     the busy answer that named it, shaped like `busy`: `{ "detail": <word>,
     "reach": <reach> }`. The host holds the account as far as it reached

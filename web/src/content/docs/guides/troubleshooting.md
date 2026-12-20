@@ -81,6 +81,15 @@ busy." While it is busy, the views stop asking the provider for what they
 already show; a week or month that was never loaded, or a list that never
 loaded, is still asked for, once.
 
+When the provider says how long to wait, Aperio asks nothing of the account
+by itself until then, for an hour at most: not when it updates automatically
+and not in the views, not even for a week or list that was never loaded. An
+update you start, **Sync contacts now** and a change to an account still ask,
+as does anything you open or look up yourself, such as availability, a
+list's members or a meeting. Once a request succeeds, the wait is over. An
+automatic update that waits like this counts like one that met the busy
+provider.
+
 A brief, one-off connection hiccup does not raise the warning: a network
 failure or a busy provider is only shown once it recurs in a second automatic
 update at least a minute after the first, so a cold start on a not-yet-ready
@@ -510,8 +519,9 @@ away for a while. Aperio then says "The provider is busy right now": with
 availability and for meetings. In an editor, what you entered stays; the
 views show what was loaded last. On the desktop, where a list's sections
 could not be loaded yet, the section picker of the task editor and of
-Move/Copy says so; a section you create there still shows in it. Aperio does not say how long the
-provider asks to wait; the log does.
+Move/Copy says so; a section you create there still shows in it. Aperio
+does not say how long the provider asks to wait; the log does. Until then,
+Aperio asks nothing of the account by itself.
 
 What you can do: wait a moment and try again.
 

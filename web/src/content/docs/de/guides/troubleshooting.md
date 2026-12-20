@@ -89,6 +89,16 @@ nach dem, was sie schon zeigen; eine Woche oder ein Monat, die noch nie
 geladen wurden, oder eine Liste, die noch nie geladen wurde, werden trotzdem
 einmal angefragt.
 
+Nennt der Anbieter, wie lange er warten lässt, fragt Aperio das Konto bis
+dahin gar nicht von sich aus, höchstens eine Stunde lang: weder beim
+automatischen Aktualisieren noch in den Ansichten, auch nicht für eine Woche
+oder Liste, die noch nie geladen wurde. Eine Aktualisierung, die du startest,
+**Kontakte jetzt abgleichen** und die Änderung eines Kontos fragen trotzdem,
+ebenso alles, was du selbst öffnest oder nachschlägst, etwa die
+Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting. Gelingt eine
+Anfrage, ist die Wartezeit vorbei. Eine automatische Aktualisierung, die so
+wartet, zählt wie eine, die auf den ausgelasteten Anbieter traf.
+
 Ein kurzer, einmaliger Verbindungsaussetzer löst die Warnung nicht aus: Ein
 Netzwerkfehler oder ein ausgelasteter Anbieter wird erst gezeigt, wenn er bei
 einer zweiten automatischen Aktualisierung mindestens eine Minute nach der
@@ -555,7 +565,8 @@ Ansichten zeigen, was zuletzt geladen wurde. Konnten am Desktop die
 Abschnitte einer Liste noch nicht geladen werden, sagt das die
 Abschnittsauswahl im Aufgaben-Editor und unter Verschieben/Kopieren; ein
 Abschnitt, den du dort anlegst, steht trotzdem darin. Wie lange der
-Anbieter warten lässt, sagt Aperio nicht, es steht im Protokoll.
+Anbieter warten lässt, sagt Aperio nicht, es steht im Protokoll; so lange
+fragt Aperio das Konto nicht von sich aus.
 
 Was du tun kannst: Warte einen Moment und versuche es noch einmal.
 
