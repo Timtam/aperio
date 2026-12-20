@@ -812,8 +812,9 @@ answer after a newer one, Aperio says: "… has already sent a newer reply to
 answers from another address, or Aperio cannot find the appointment in the
 calendars it has loaded, it says so too and changes nothing. If the calendar
 server does not take an answer, Aperio says why in words, for example that the
-provider is busy right now and to try again later; the answer is not entered
-then, and you can open the file again later. For an appointment the calendar
+provider is busy right now and to try again later. If only the connection broke
+off, the answer may have arrived all the same; the appointment then shows what
+the server entered. Either way you can simply open the file again later. For an appointment the calendar
 server invited people to, the server enters the answers itself.
 
 ## Importing appointments from a file

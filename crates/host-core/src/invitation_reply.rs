@@ -284,8 +284,9 @@ pub enum ReplyResult {
     /// The guest's answer entered last is newer: this one answers an older
     /// version of the invitation, or the same one earlier. Not entered.
     Older,
-    /// Entering it failed in Aperio; `message` says why, in the store's
-    /// words.
+    /// Entering it failed in Aperio; `message` says why, in English: the
+    /// store's error, or that the reply gives no answer (which the file
+    /// reader never yields).
     Failed { message: String },
     /// The provider did not take it: it turned the answer away, or its
     /// answer was lost. `error` says why, as the core reads it, for the
@@ -455,8 +456,9 @@ async fn apply_one(
                 tracing::warn!(%message, "invitation reply: an answer could not be entered");
             }
             ReplyResult::ProviderFailed { error } => {
+                let code = error.class.code();
                 let error = error.text();
-                tracing::warn!(%error, "invitation reply: the provider did not take an answer");
+                tracing::warn!(%code, %error, "invitation reply: the provider did not take an answer");
             }
             _ => {}
         }
@@ -483,7 +485,8 @@ async fn apply_one(
         return (outcome(title, ReplyResult::ProviderInvites), None);
     }
     if reply.status == AttendeeStatus::NeedsAction {
-        // The reader never yields one; a hand-made reply could.
+        // The file reader never yields one (it leaves such rows out); a
+        // caller that builds a reply could.
         return (
             outcome(
                 title,
@@ -1560,6 +1563,49 @@ mod tests {
         assert_eq!(wire["error"]["refusal"], "provider-busy");
         assert_eq!(got.written_calendars, [CAL]);
         assert!(store.0.lock().unwrap().is_empty());
+    }
+
+    /// A store that cannot write.
+    struct FullStore;
+
+    impl AnswerStore for FullStore {
+        fn read_prefix(&self, _prefix: &str) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn write(&self, _key: &str, _value: &str) -> Result<(), String> {
+            Err("disk full".into())
+        }
+        fn remove(&self, _key: &str) -> Result<(), String> {
+            Err("disk full".into())
+        }
+    }
+
+    /// A store that cannot write is a failure in Aperio, never the
+    /// provider's (stage 2-3e): an answer Aperio keeps itself fails in the
+    /// store's words, and one the provider kept stands there, whether or not
+    /// its record could be written.
+    #[tokio::test]
+    async fn a_store_that_cannot_write_fails_in_aperio() {
+        let cache = cache_with(&series_rows());
+        for kept_by_provider in [false, true] {
+            let provider = routed(Arc::new(Keeps(Mutex::default(), Ok(kept_by_provider))));
+            let got = apply_invitation_replies(
+                &provider,
+                &cache,
+                &local(),
+                &FullStore,
+                vec![reply("lea@example.org", AttendeeStatus::Accepted)],
+            )
+            .await;
+            let want = if kept_by_provider {
+                ReplyResult::AtProvider
+            } else {
+                ReplyResult::Failed {
+                    message: "disk full".into(),
+                }
+            };
+            assert_eq!(got.outcomes[0].result, want, "{got:?}");
+        }
     }
 
     /// A guest of one changed occurrence only answers for that occurrence,

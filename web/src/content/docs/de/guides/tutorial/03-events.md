@@ -885,9 +885,10 @@ eingetragen.“ Antwortet jemand, der nicht eingeladen ist, oder von einer
 anderen Adresse, oder findet Aperio den Termin in den geladenen Kalendern
 nicht, sagt es das ebenfalls und ändert nichts. Nimmt der Kalenderserver eine
 Antwort nicht an, sagt Aperio den Grund in Worten, etwa dass der Anbieter
-gerade ausgelastet ist und du es später noch einmal versuchen sollst; die
-Antwort ist dann nicht eingetragen, und du kannst die Datei später noch einmal
-öffnen. Bei einem Termin, zu dem der Kalenderserver eingeladen hat, trägt der
+gerade ausgelastet ist und du es später noch einmal versuchen sollst. Riss nur
+die Verbindung ab, kann die Antwort trotzdem angekommen sein; der Termin zeigt
+danach, was der Server eingetragen hat. In beiden Fällen kannst du die Datei
+später einfach noch einmal öffnen. Bei einem Termin, zu dem der Kalenderserver eingeladen hat, trägt der
 Server die Antworten selbst ein.
 
 ## Termine aus einer Datei importieren

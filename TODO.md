@@ -1486,6 +1486,17 @@ Vorschläge sind nicht aufgenommen.
       bei der ganzen Serie den Tag am Beginn lesen, den das Speichern
       schreibt; oder beim Speichern den Tag, den das Feld zeigte, in die
       Regel schreiben. Am Handy ebenso prüfen.
+- [ ] **Antwortdatei: zwei Lücken im Fehlersatz** (Prüfrunde 1 von 2-3e,
+      2026-12-20): Scheitert das Eintragen einer Antwort in Aperio selbst
+      (`ReplyResult::Failed`, etwa „sqlite error: database is locked“ beim
+      Schreiben der Einstellungen), liest der Satz den englischen Text des
+      Speichers roh vor. Weg: ihn wie jeden Fehler in Aperio sagen („in
+      Aperio ist ein Fehler aufgetreten (…)“), etwa als Fehler des Kerns der
+      Art `internal`. Und der Fehlersatz nennt das Vorkommen nicht, wie es
+      „eingetragen“ und „ältere Antwort“ tun (`{{when}}`): scheitern die
+      Antwort einer Person für die ganze Serie und ihre für ein Vorkommen
+      beide, klingen die zwei Sätze gleich. Beides selten, beide Geräte
+      gleich.
 - [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
       Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen
