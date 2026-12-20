@@ -2255,6 +2255,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_take_back_keeps_room_for_its_first_deletes_floor() {
+        // The same 250 ms, but only 350 ms kept to take back: the wait fits
+        // beside the fake's quick answers, not beside the 200 ms the first
+        // delete is always given. So the delete goes out at once, and the
+        // rest of the wait goes with the outcome.
+        let shape = mondays();
+        let busy = || Fault::Busy429(Some(Duration::from_millis(250)));
+        let fake = Fake::new(
+            shape.clone(),
+            vec![
+                (Cancel, 0, busy()),
+                (Cancel, 1, busy()),
+                (Cancel, 2, busy()),
+            ],
+        );
+        let budget = SettleBudget {
+            settle: Duration::from_millis(600),
+            undo: Duration::from_millis(350),
+        };
+        let event = series(vec![slot_at(&shape, 2)], true);
+        let result = create_keeping_deletions(
+            &fake,
+            "cal@example.com",
+            event,
+            &Utc,
+            at(NOW),
+            budget,
+            pace(),
+            OWN_ID.to_string(),
+        )
+        .await;
+        let (undone, detail) = not_kept(result);
+        assert!(undone);
+        assert_eq!(detail.why, cal_core::PROVIDER_BUSY);
+        assert!(detail.wait.is_some(), "{detail:?}");
+        let last_busy = *fake.sent_at(Cancel).last().expect("a cancel");
+        let deletes = fake.sent_at(Delete);
+        assert_eq!(deletes.len(), 1);
+        assert!(
+            deletes[0] < last_busy + Duration::from_millis(250),
+            "the delete sat out a wait that left no room for its floor"
+        );
+    }
+
+    #[tokio::test]
     async fn a_shorter_wait_never_shortens_a_longer_one() {
         // 30 s named on a cancel, then 50 ms on the take-back: what is left of
         // the 30 s goes with the outcome.
