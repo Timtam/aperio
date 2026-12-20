@@ -482,14 +482,15 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO account_gates (account_id, scope, not_before_ms, noted_at_ms, detail)
                VALUES ('acc', 'account', 1766000600000, 1766000000000, 'http-429'),
-                      ('other', 'tasks', 1766000600000, 1766000000000, NULL);
+                      ('other', 'tasks', 1766000600000, 1766000000000, NULL),
+                      ('other', 'calendars', 1766000600000, NULL, NULL);
              DELETE FROM accounts WHERE id = 'acc';",
         )
         .unwrap();
-        assert_eq!(count("SELECT COUNT(*) FROM account_gates"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM account_gates"), 2);
         assert_eq!(
             count("SELECT COUNT(*) FROM account_gates WHERE account_id = 'other'"),
-            1
+            2
         );
     }
 

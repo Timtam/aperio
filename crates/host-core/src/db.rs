@@ -138,6 +138,9 @@ pub struct DbHandle {
     /// databases (tests): `:memory:` can't be reopened as a second
     /// connection, so reads fall back to the writer connection.
     read_pool: Option<Arc<ReadPool>>,
+    /// The order the account gate keeps its notes and successes in on this
+    /// database, shared by every clone ([`crate::account_gate::GateOrder`]).
+    gate_order: Arc<crate::account_gate::GateOrder>,
 }
 
 impl DbHandle {
@@ -188,8 +191,14 @@ impl DbHandle {
         let handle = Self {
             conn: Arc::new(Mutex::new(conn)),
             read_pool: None,
+            gate_order: Arc::default(),
         };
         Ok(handle)
+    }
+
+    /// The account gate's order on this database.
+    pub(crate) fn gate_order(&self) -> &crate::account_gate::GateOrder {
+        &self.gate_order
     }
 
     /// Borrow the shared connection so it can be handed to subsystems that
