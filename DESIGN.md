@@ -1609,11 +1609,15 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `cal_core::take_back_wait`). Ein Teil,
     den eine Kopie beim Verschieben ohne sich anlegt, nennt seine Ursache
     ohne Zeit: die Kopie steht (`LeftOut::new`). Das Konto bis dahin
-    anzuhalten folgt (1b-1b). Das Tor dafür steht schon, noch ohne Leser
-    (1b-1b-2): seine Regeln im Kern (`cal_core::account_gate`), seine
-    Einträge in der Tabelle `account_gates`, je Konto eine Zeile fürs ganze
-    Konto und eine je Datenart, nur auf dem Gerät (nie abgeglichen, mit dem
-    Konto gelöscht); eine genannte Zeit gilt höchstens eine Stunde (G12).
+    anzuhalten folgt (1b-1b). Das Tor dafür steht schon und wird gesetzt,
+    noch ohne Leser (1b-1b-2, 1b-1b-3): seine Regeln im Kern
+    (`cal_core::account_gate`), seine Einträge in der Tabelle
+    `account_gates`, je Konto eine Zeile fürs ganze Konto und eine je
+    Datenart, nur auf dem Gerät (nie abgeglichen, mit dem Konto gelöscht);
+    eine genannte Zeit gilt höchstens eine Stunde (G12). Jeder Aufruf eines
+    Adapters an der Registry setzt es oder hebt es auf, an beiden Geräten
+    (`host_core::gate_observer`); aufheben nur Aufrufe, die immer beim
+    Anbieter fragen.
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein

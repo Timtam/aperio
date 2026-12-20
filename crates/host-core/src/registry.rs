@@ -50,7 +50,9 @@ use sync_engine::SecretStore;
 use tracing::warn;
 use vc_core::VcAdapter;
 
+use crate::account_gate::AccountGates;
 use crate::accounts::{Account, AccountsRepo, AdapterKind, LOCAL_ACCOUNT_ID};
+use crate::gate_observer::{ObservedCalendar, ObservedContacts, ObservedTasks, ObservedVc};
 
 /// Account-id used for the implicit local adapter. Mirrors the value
 /// the `accounts` table seeds during migration 0003.
@@ -186,6 +188,11 @@ pub struct AdapterRegistry {
     /// retires the old one into the grace ring where a report that was already
     /// in flight can still land.
     scope_tokens: Mutex<HashMap<String, plugin_core::host_channel::ScopeToken>>,
+    /// The account gate every provider call tells what it met (stage
+    /// 1b-1b-3): each external adapter is placed behind its observer
+    /// ([`crate::gate_observer`]). Given at construction, so no adapter is
+    /// ever opened unwatched; `None` on the test path ([`Self::new`]).
+    gates: Option<AccountGates>,
 }
 
 impl AdapterRegistry {
@@ -287,18 +294,29 @@ impl AdapterRegistry {
     }
 
     pub fn new(plugin_manager: Arc<PluginManager>, secret_store: Arc<dyn SecretStore>) -> Self {
-        Self::with_data_dir(plugin_manager, secret_store, None)
+        Self::build(plugin_manager, secret_store, None, None)
     }
 
     /// Variant that records the host's data directory so per-
     /// account plugin state (sync cookies + cached items) can be
     /// persisted across restarts. Production startup uses this;
     /// tests can still call `new(plugin_manager)` and accept the
-    /// "no persistence" fallback.
+    /// "no persistence" fallback. `gates` is the account gate every
+    /// provider call tells what it met (stage 1b-1b-3).
     pub fn with_data_dir(
         plugin_manager: Arc<PluginManager>,
         secret_store: Arc<dyn SecretStore>,
         data_dir: Option<std::path::PathBuf>,
+        gates: AccountGates,
+    ) -> Self {
+        Self::build(plugin_manager, secret_store, data_dir, Some(gates))
+    }
+
+    fn build(
+        plugin_manager: Arc<PluginManager>,
+        secret_store: Arc<dyn SecretStore>,
+        data_dir: Option<std::path::PathBuf>,
+        gates: Option<AccountGates>,
     ) -> Self {
         Self {
             device_local: RwLock::new(None),
@@ -314,6 +332,54 @@ impl AdapterRegistry {
             data_dir,
             secret_store,
             scope_tokens: Mutex::new(HashMap::new()),
+            gates,
+        }
+    }
+
+    /// `adapter` behind the account gate's observer, where the registry
+    /// has a gate.
+    fn watched_calendar(
+        &self,
+        account_id: &str,
+        adapter: Arc<dyn CalendarFeature>,
+    ) -> Arc<dyn CalendarFeature> {
+        match &self.gates {
+            Some(gates) => Arc::new(ObservedCalendar::new(account_id, gates.clone(), adapter)),
+            None => adapter,
+        }
+    }
+
+    /// [`Self::watched_calendar`] for a task adapter.
+    fn watched_tasks(
+        &self,
+        account_id: &str,
+        adapter: Arc<dyn TasksFeature>,
+    ) -> Arc<dyn TasksFeature> {
+        match &self.gates {
+            Some(gates) => Arc::new(ObservedTasks::new(account_id, gates.clone(), adapter)),
+            None => adapter,
+        }
+    }
+
+    /// [`Self::watched_calendar`] for a contacts adapter.
+    fn watched_contacts(
+        &self,
+        account_id: &str,
+        adapter: Arc<dyn ContactsFeature>,
+    ) -> Arc<dyn ContactsFeature> {
+        match &self.gates {
+            Some(gates) => Arc::new(ObservedContacts::new(account_id, gates.clone(), adapter)),
+            None => adapter,
+        }
+    }
+
+    /// [`Self::watched_calendar`] for a meeting provider. The calendar of
+    /// its meetings is built on the watched adapter, so its reads are
+    /// watched there, for the whole account.
+    fn watched_vc(&self, account_id: &str, adapter: Arc<dyn VcAdapter>) -> Arc<dyn VcAdapter> {
+        match &self.gates {
+            Some(gates) => Arc::new(ObservedVc::new(account_id, gates.clone(), adapter)),
+            None => adapter,
         }
     }
 
@@ -1027,10 +1093,11 @@ impl AdapterRegistry {
         let adapter = FfiCalendarAdapter::new(instance).ok_or_else(|| {
             RegistryError::Construct("plugin doesn't expose the CalendarFeature surface".into())
         })?;
+        let adapter = self.watched_calendar(account_id, Arc::new(adapter));
         self.external_cal
             .write()
             .expect("registry cal poison")
-            .insert(account_id.to_string(), Arc::new(adapter));
+            .insert(account_id.to_string(), adapter);
         Ok(())
     }
 
@@ -1042,10 +1109,11 @@ impl AdapterRegistry {
         let adapter = FfiTasksAdapter::new(instance).ok_or_else(|| {
             RegistryError::Construct("plugin doesn't expose the TasksFeature surface".into())
         })?;
+        let adapter = self.watched_tasks(account_id, Arc::new(adapter));
         self.external_tasks
             .write()
             .expect("registry tasks poison")
-            .insert(account_id.to_string(), Arc::new(adapter));
+            .insert(account_id.to_string(), adapter);
         Ok(())
     }
 
@@ -1057,10 +1125,11 @@ impl AdapterRegistry {
         let adapter = FfiContactsAdapter::new(instance).ok_or_else(|| {
             RegistryError::Construct("plugin doesn't expose the ContactsFeature surface".into())
         })?;
+        let adapter = self.watched_contacts(account_id, Arc::new(adapter));
         self.external_contacts
             .write()
             .expect("registry contacts poison")
-            .insert(account_id.to_string(), Arc::new(adapter));
+            .insert(account_id.to_string(), adapter);
         Ok(())
     }
 
@@ -1072,10 +1141,11 @@ impl AdapterRegistry {
         let adapter = FfiVcAdapter::new(instance).ok_or_else(|| {
             RegistryError::Construct("plugin doesn't expose the VcAdapter surface".into())
         })?;
+        let adapter = self.watched_vc(account_id, Arc::new(adapter));
         self.external_vc
             .write()
             .expect("registry vc poison")
-            .insert(account_id.to_string(), Arc::new(adapter));
+            .insert(account_id.to_string(), adapter);
         Ok(())
     }
 
@@ -1582,6 +1652,13 @@ mod tests {
     /// Registry backed by the real Webex plugin, with the two credentials it
     /// opens against already in the (fake) keychain.
     fn webex_registry() -> (AdapterRegistry, Arc<sync_engine::test_support::FakeSecrets>) {
+        webex_registry_watched(None)
+    }
+
+    /// [`webex_registry`], its adapters watched by `gates` where given.
+    fn webex_registry_watched(
+        gates: Option<crate::account_gate::AccountGates>,
+    ) -> (AdapterRegistry, Arc<sync_engine::test_support::FakeSecrets>) {
         let manager = Arc::new(PluginManager::new("0.1.0"));
         let descriptor = unsafe { adapter_webex_plugin::build_descriptor() };
         manager
@@ -1593,10 +1670,12 @@ mod tests {
             )
             .expect("register the static Webex plugin");
         let secrets = Arc::new(sync_engine::test_support::FakeSecrets::default());
-        (
-            AdapterRegistry::new(manager, Arc::clone(&secrets) as Arc<dyn SecretStore>),
-            secrets,
-        )
+        let store = Arc::clone(&secrets) as Arc<dyn SecretStore>;
+        let registry = match gates {
+            Some(gates) => AdapterRegistry::with_data_dir(manager, store, None, gates),
+            None => AdapterRegistry::new(manager, store),
+        };
+        (registry, secrets)
     }
 
     /// A videoconference account contributes a read-only calendar of its own
@@ -1609,10 +1688,23 @@ mod tests {
     /// shipped library can answer that.
     #[test]
     fn a_videoconference_account_brings_its_meetings_calendar() {
+        meetings_calendar_of_a_videoconference_account(false);
+    }
+
+    /// The account gate's observer forwards `can_list_meetings` (stage
+    /// 1b-1b-3): left to the trait default, it would answer `false`, and the
+    /// meetings calendar would be gone without a word.
+    #[test]
+    fn a_watched_videoconference_account_still_brings_its_meetings_calendar() {
+        meetings_calendar_of_a_videoconference_account(true);
+    }
+
+    fn meetings_calendar_of_a_videoconference_account(watched: bool) {
         let db = DbHandle::open_in_memory().expect("in-memory db");
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
-        let (registry, secrets) = webex_registry();
+        let gates = watched.then(|| crate::account_gate::AccountGates::new(db.clone()));
+        let (registry, secrets) = webex_registry_watched(gates);
 
         let account = repo
             .create(
@@ -1644,6 +1736,62 @@ mod tests {
         assert_eq!(cals.len(), 1, "one calendar, for this account's meetings");
         assert_eq!(cals[0].name, "Webex", "named after the account");
         assert!(cals[0].read_only, "it shows what exists at the provider");
+    }
+
+    /// Every adapter the registry opens from a plugin is watched by the
+    /// account gate (stage 1b-1b-3): a real iCal feed that answers 429 with
+    /// a wait closes the gate for the account, and its next success at the
+    /// feed opens it again.
+    #[test]
+    fn a_registered_adapter_tells_the_gate_what_it_met() {
+        use cal_core::account_gate::Family;
+
+        let mut server = mockito::Server::new();
+        let busy = server
+            .mock("GET", "/f.ics")
+            .with_status(429)
+            .with_header("Retry-After", "600")
+            .create();
+        let db = DbHandle::open_in_memory().expect("in-memory db");
+        let shared = db.shared();
+        let repo = AccountsRepo::new(&shared);
+        let url = format!("{}/f.ics", server.url());
+        let account = repo
+            .create(AdapterKind::new("ical"), "Feed", &ical_config(&url))
+            .expect("create the account");
+        let gates = crate::account_gate::AccountGates::new(db.clone());
+        let manager = Arc::new(PluginManager::new("0.1.0"));
+        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
+        manager
+            .register_static(ical_manifest(), descriptor, adapter_ical_plugin::DESTROY_FN)
+            .expect("register the static iCal plugin");
+        let secrets = Arc::new(sync_engine::test_support::FakeSecrets::default());
+        let registry = AdapterRegistry::with_data_dir(manager, secrets, None, gates.clone());
+        registry.register(&account).expect("register the account");
+        let adapter = cal_adapter(&registry, &account.id).expect("a calendar");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+
+        let err = runtime
+            .block_on(adapter.list_calendars())
+            .expect_err("the feed is busy");
+        assert!(err.is_provider_busy(), "{err}");
+        let held = gates.held(&account.id, Family::Calendars).expect("held");
+        assert!(held.is_some(), "the busy feed closed the gate");
+
+        busy.remove();
+        server
+            .mock("GET", "/f.ics")
+            .with_status(200)
+            .with_body("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n")
+            .create();
+        runtime
+            .block_on(adapter.list_calendars())
+            .expect("the feed answers");
+        let held = gates.held(&account.id, Family::Calendars).expect("held");
+        assert!(held.is_none(), "a success at the feed opened the gate");
     }
 
     /// The upgrade must not cost a working account.

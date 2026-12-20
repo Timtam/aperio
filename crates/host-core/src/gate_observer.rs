@@ -1,0 +1,876 @@
+//! Every provider call at the registry tells the account gate what it met
+//! (stage 1b-1b-3, `DESIGN-write-operations.md` §9.4.5a): an error that
+//! names a wait sets it, as far as the provider's answer reaches (G7); a
+//! success that reached the provider lifts it (G3). An observer never holds
+//! a call back (G2): the reads that wait ask the gate themselves (1b-1b-4).
+//! Because it sees each answer before any host code, a busy answer a host
+//! swallows (the original kept after a move, a contact search that drops a
+//! busy source) is noted all the same; one a plugin swallows inside itself
+//! never reaches it.
+//!
+//! Only a call that always asks the provider lifts the gate
+//! ([`Answer::Provider`]). A call that may answer from memory or from
+//! nothing ([`Answer::Maybe`]: the own address, the own person, a search,
+//! members, shares, sections, a photo, the rows of a series, a meeting
+//! looked up, the free/busy times) says nothing about the provider when it
+//! succeeds. Each method names its own; `tests/gate_observer.rs` in
+//! `host-plugins` checks that every method of the four traits is forwarded
+//! here.
+
+use std::future::Future;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use cal_core::account_gate::Family;
+use cal_core::{
+    AttendeeStatus, Calendar, CalendarFeature, ChangeSet, Contact, ContactList, ContactPhoto,
+    ContactsFeature, DateRange, Event, FreeBusy, MemberRight, MovedEvent, NewContact, NewEvent,
+    NewTask, Result, Section, Task, TaskList, TaskListShare, TaskUser, TasksFeature,
+};
+use chrono::{DateTime, Utc};
+use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult};
+
+use crate::account_gate::{now_ms, AccountGates};
+
+/// Whether a success says the provider answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    /// The call always asks the provider: its success lifts the gate.
+    Provider,
+    /// The call may answer without asking (from memory, a default, or a
+    /// slot the plugin left empty): its success lifts nothing.
+    Maybe,
+}
+
+/// One account's watch on its provider calls.
+#[derive(Clone)]
+struct Watch {
+    account: String,
+    gates: AccountGates,
+}
+
+impl Watch {
+    /// Ask `call` and tell the gate what it met.
+    async fn ask<T>(
+        &self,
+        family: Option<Family>,
+        answer: Answer,
+        call: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let started = now_ms();
+        let result = call.await;
+        match &result {
+            Ok(_) if answer == Answer::Provider => self.lift(family, started),
+            Ok(_) => {}
+            Err(err) => self.note(family, err),
+        }
+        result
+    }
+
+    /// [`Self::ask`] for a meeting provider's call: it has no family, so its
+    /// wait holds the whole account.
+    async fn ask_vc<T>(
+        &self,
+        answer: Answer,
+        call: impl Future<Output = VcResult<T>>,
+    ) -> VcResult<T> {
+        let started = now_ms();
+        let result = call.await;
+        match &result {
+            Ok(_) if answer == Answer::Provider => self.lift(None, started),
+            Ok(_) => {}
+            // Only a carried core error can name a wait.
+            Err(VcError::Provider(err)) => self.note(None, err),
+            Err(_) => {}
+        }
+        result
+    }
+
+    fn note(&self, family: Option<Family>, err: &cal_core::Error) {
+        if let Err(db) = self.gates.note(&self.account, family, err) {
+            tracing::warn!(account = %self.account, error = %db, "the account gate could not keep a wait");
+        }
+    }
+
+    fn lift(&self, family: Option<Family>, started_ms: i64) {
+        if let Err(db) = self.gates.succeeded(&self.account, family, started_ms) {
+            tracing::warn!(account = %self.account, error = %db, "the account gate could not be lifted");
+        }
+    }
+}
+
+const CALENDARS: Option<Family> = Some(Family::Calendars);
+const TASKS: Option<Family> = Some(Family::Tasks);
+const CONTACTS: Option<Family> = Some(Family::Contacts);
+
+/// A calendar adapter whose every call the gate watches.
+pub(crate) struct ObservedCalendar {
+    inner: Arc<dyn CalendarFeature>,
+    watch: Watch,
+}
+
+impl ObservedCalendar {
+    pub(crate) fn new(account: &str, gates: AccountGates, inner: Arc<dyn CalendarFeature>) -> Self {
+        Self {
+            inner,
+            watch: Watch {
+                account: account.to_owned(),
+                gates,
+            },
+        }
+    }
+}
+
+#[async_trait]
+impl CalendarFeature for ObservedCalendar {
+    async fn list_calendars(&self) -> Result<Vec<Calendar>> {
+        let call = self.inner.list_calendars();
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn get_events(&self, calendar_id: &str, range: DateRange) -> Result<Vec<Event>> {
+        let call = self.inner.get_events(calendar_id, range);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event> {
+        let call = self.inner.create_event(calendar_id, event);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn update_event(&self, event: Event) -> Result<Event> {
+        let call = self.inner.update_event(event);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> Result<()> {
+        let call = self.inner.delete_event(event_id, send_cancellations);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<Vec<FreeBusy>> {
+        let call = self.inner.get_free_busy(emails, range);
+        self.watch.ask(CALENDARS, Answer::Maybe, call).await
+    }
+
+    async fn add_event_exdate(
+        &self,
+        event_id: &str,
+        occurrence: DateTime<Utc>,
+        send_cancellations: bool,
+    ) -> Result<()> {
+        let call = self
+            .inner
+            .add_event_exdate(event_id, occurrence, send_cancellations);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> Result<()> {
+        let call = self.inner.rename_calendar(calendar_id, new_name);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn get_events_delta(
+        &self,
+        calendar_id: &str,
+        range: DateRange,
+        since_token: Option<&str>,
+    ) -> Result<ChangeSet<Event>> {
+        let call = self.inner.get_events_delta(calendar_id, range, since_token);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn current_user_email(&self) -> Result<Option<String>> {
+        let call = self.inner.current_user_email();
+        self.watch.ask(CALENDARS, Answer::Maybe, call).await
+    }
+
+    async fn respond_to_event(
+        &self,
+        event_id: &str,
+        status: AttendeeStatus,
+        send_response: bool,
+    ) -> Result<()> {
+        let call = self.inner.respond_to_event(event_id, status, send_response);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn respond_to_occurrence(
+        &self,
+        series_id: &str,
+        occurrence: DateTime<Utc>,
+        status: AttendeeStatus,
+        send_response: bool,
+    ) -> Result<()> {
+        let call = self
+            .inner
+            .respond_to_occurrence(series_id, occurrence, status, send_response);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+
+    async fn get_series_rows(&self, master: &Event) -> Result<Vec<Event>> {
+        let call = self.inner.get_series_rows(master);
+        self.watch.ask(CALENDARS, Answer::Maybe, call).await
+    }
+
+    async fn move_event(
+        &self,
+        event_id: &str,
+        from_calendar_id: &str,
+        to_calendar_id: &str,
+    ) -> Result<MovedEvent> {
+        let call = self
+            .inner
+            .move_event(event_id, from_calendar_id, to_calendar_id);
+        let moved = self.watch.ask(CALENDARS, Answer::Provider, call).await?;
+        // The move landed, and lifted the gate; reading it back afterwards
+        // may still have met a busy provider, whose wait holds from now.
+        if let Some(read) = &moved.read_error {
+            self.watch
+                .note(CALENDARS, &cal_core::Error::from(read.clone()));
+        }
+        Ok(moved)
+    }
+
+    async fn record_guest_answer(
+        &self,
+        meeting: &Event,
+        address: &str,
+        status: AttendeeStatus,
+        occurrence: Option<DateTime<Utc>>,
+    ) -> Result<bool> {
+        let call = self
+            .inner
+            .record_guest_answer(meeting, address, status, occurrence);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
+}
+
+/// A task adapter whose every call the gate watches.
+pub(crate) struct ObservedTasks {
+    inner: Arc<dyn TasksFeature>,
+    watch: Watch,
+}
+
+impl ObservedTasks {
+    pub(crate) fn new(account: &str, gates: AccountGates, inner: Arc<dyn TasksFeature>) -> Self {
+        Self {
+            inner,
+            watch: Watch {
+                account: account.to_owned(),
+                gates,
+            },
+        }
+    }
+}
+
+#[async_trait]
+impl TasksFeature for ObservedTasks {
+    async fn list_task_lists(&self) -> Result<Vec<TaskList>> {
+        let call = self.inner.list_task_lists();
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>> {
+        let call = self.inner.get_tasks(list_id);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn create_task(&self, list_id: &str, task: NewTask) -> Result<Task> {
+        let call = self.inner.create_task(list_id, task);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn update_task(&self, task: Task) -> Result<Task> {
+        let call = self.inner.update_task(task);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn delete_task(&self, task_id: &str) -> Result<()> {
+        let call = self.inner.delete_task(task_id);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn list_sections(&self, list_id: &str) -> Result<Vec<Section>> {
+        let call = self.inner.list_sections(list_id);
+        self.watch.ask(TASKS, Answer::Maybe, call).await
+    }
+
+    async fn rename_task_list(&self, list_id: &str, new_name: &str) -> Result<()> {
+        let call = self.inner.rename_task_list(list_id, new_name);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn create_task_list(&self, name: &str, parent_id: Option<&str>) -> Result<TaskList> {
+        let call = self.inner.create_task_list(name, parent_id);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn delete_task_list(&self, list_id: &str) -> Result<()> {
+        let call = self.inner.delete_task_list(list_id);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn create_section(&self, list_id: &str, name: &str) -> Result<Section> {
+        let call = self.inner.create_section(list_id, name);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn update_section(
+        &self,
+        list_id: &str,
+        section_id: &str,
+        new_name: &str,
+    ) -> Result<Section> {
+        let call = self.inner.update_section(list_id, section_id, new_name);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn delete_section(&self, list_id: &str, section_id: &str) -> Result<()> {
+        let call = self.inner.delete_section(list_id, section_id);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn get_tasks_delta(
+        &self,
+        list_id: &str,
+        since_token: Option<&str>,
+    ) -> Result<ChangeSet<Task>> {
+        let call = self.inner.get_tasks_delta(list_id, since_token);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn list_task_list_members(&self, list_id: &str) -> Result<Vec<TaskUser>> {
+        let call = self.inner.list_task_list_members(list_id);
+        self.watch.ask(TASKS, Answer::Maybe, call).await
+    }
+
+    async fn current_user(&self) -> Result<Option<TaskUser>> {
+        let call = self.inner.current_user();
+        self.watch.ask(TASKS, Answer::Maybe, call).await
+    }
+
+    async fn list_task_list_shares(&self, list_id: &str) -> Result<Vec<TaskListShare>> {
+        let call = self.inner.list_task_list_shares(list_id);
+        self.watch.ask(TASKS, Answer::Maybe, call).await
+    }
+
+    async fn search_users(&self, query: &str) -> Result<Vec<TaskUser>> {
+        let call = self.inner.search_users(query);
+        self.watch.ask(TASKS, Answer::Maybe, call).await
+    }
+
+    async fn add_task_list_member(
+        &self,
+        list_id: &str,
+        member_ref: &str,
+        right: Option<MemberRight>,
+    ) -> Result<()> {
+        let call = self.inner.add_task_list_member(list_id, member_ref, right);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn remove_task_list_member(&self, list_id: &str, member_ref: &str) -> Result<()> {
+        let call = self.inner.remove_task_list_member(list_id, member_ref);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+
+    async fn set_task_list_member_right(
+        &self,
+        list_id: &str,
+        member_ref: &str,
+        right: MemberRight,
+    ) -> Result<()> {
+        let call = self
+            .inner
+            .set_task_list_member_right(list_id, member_ref, right);
+        self.watch.ask(TASKS, Answer::Provider, call).await
+    }
+}
+
+/// A contacts adapter whose every call the gate watches.
+pub(crate) struct ObservedContacts {
+    inner: Arc<dyn ContactsFeature>,
+    watch: Watch,
+}
+
+impl ObservedContacts {
+    pub(crate) fn new(account: &str, gates: AccountGates, inner: Arc<dyn ContactsFeature>) -> Self {
+        Self {
+            inner,
+            watch: Watch {
+                account: account.to_owned(),
+                gates,
+            },
+        }
+    }
+}
+
+#[async_trait]
+impl ContactsFeature for ObservedContacts {
+    async fn list_contact_lists(&self) -> Result<Vec<ContactList>> {
+        let call = self.inner.list_contact_lists();
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn get_contacts(&self, list_id: &str) -> Result<Vec<Contact>> {
+        let call = self.inner.get_contacts(list_id);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>> {
+        let call = self.inner.search_contacts(query);
+        self.watch.ask(CONTACTS, Answer::Maybe, call).await
+    }
+
+    async fn create_contact(&self, list_id: &str, contact: NewContact) -> Result<Contact> {
+        let call = self.inner.create_contact(list_id, contact);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn update_contact(&self, contact: Contact) -> Result<Contact> {
+        let call = self.inner.update_contact(contact);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn delete_contact(&self, contact_id: &str) -> Result<()> {
+        let call = self.inner.delete_contact(contact_id);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn rename_contact_list(&self, list_id: &str, new_name: &str) -> Result<()> {
+        let call = self.inner.rename_contact_list(list_id, new_name);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn get_contacts_delta(
+        &self,
+        list_id: &str,
+        since_token: Option<&str>,
+    ) -> Result<ChangeSet<Contact>> {
+        let call = self.inner.get_contacts_delta(list_id, since_token);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn get_contact_photo(&self, contact_id: &str) -> Result<Option<ContactPhoto>> {
+        let call = self.inner.get_contact_photo(contact_id);
+        self.watch.ask(CONTACTS, Answer::Maybe, call).await
+    }
+
+    async fn set_contact_photo(&self, contact_id: &str, photo: ContactPhoto) -> Result<()> {
+        let call = self.inner.set_contact_photo(contact_id, photo);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn delete_contact_photo(&self, contact_id: &str) -> Result<()> {
+        let call = self.inner.delete_contact_photo(contact_id);
+        self.watch.ask(CONTACTS, Answer::Provider, call).await
+    }
+
+    async fn invalidate_contacts_cache(&self) -> Result<()> {
+        let call = self.inner.invalidate_contacts_cache();
+        self.watch.ask(CONTACTS, Answer::Maybe, call).await
+    }
+}
+
+/// A meeting provider whose every call the gate watches.
+pub(crate) struct ObservedVc {
+    inner: Arc<dyn VcAdapter>,
+    watch: Watch,
+}
+
+impl ObservedVc {
+    pub(crate) fn new(account: &str, gates: AccountGates, inner: Arc<dyn VcAdapter>) -> Self {
+        Self {
+            inner,
+            watch: Watch {
+                account: account.to_owned(),
+                gates,
+            },
+        }
+    }
+}
+
+#[async_trait]
+impl VcAdapter for ObservedVc {
+    async fn create_meeting(&self, spec: NewMeeting) -> VcResult<Meeting> {
+        let call = self.inner.create_meeting(spec);
+        self.watch.ask_vc(Answer::Provider, call).await
+    }
+
+    async fn get_meeting(&self, id: &MeetingId) -> VcResult<Option<Meeting>> {
+        let call = self.inner.get_meeting(id);
+        self.watch.ask_vc(Answer::Maybe, call).await
+    }
+
+    async fn delete_meeting(&self, removal: MeetingRemoval) -> VcResult<()> {
+        let call = self.inner.delete_meeting(removal);
+        self.watch.ask_vc(Answer::Provider, call).await
+    }
+
+    async fn resolve_meeting(&self, join_url: &str) -> VcResult<Option<Meeting>> {
+        let call = self.inner.resolve_meeting(join_url);
+        self.watch.ask_vc(Answer::Maybe, call).await
+    }
+
+    fn can_list_meetings(&self) -> bool {
+        self.inner.can_list_meetings()
+    }
+
+    async fn list_meetings(
+        &self,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> VcResult<Vec<Meeting>> {
+        let call = self.inner.list_meetings(start, end);
+        self.watch.ask_vc(Answer::Provider, call).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use cal_core::{BusyDetail, BusyReach, Error, WriteError};
+
+    use super::*;
+    use crate::db::DbHandle;
+
+    const TEN_MINUTES: Duration = Duration::from_secs(600);
+
+    fn busy(reach: BusyReach) -> WriteError {
+        Error::provider_busy_waiting(BusyDetail::TooManyRequests, reach, Some(TEN_MINUTES))
+            .to_write_error()
+    }
+
+    /// One provider behind all four traits: every call is noted, and answers
+    /// the error set, or an empty success.
+    #[derive(Default)]
+    struct Provider {
+        fails: Mutex<Option<WriteError>>,
+        asked: Mutex<Vec<&'static str>>,
+        /// Runs inside `get_events`, while the call is in flight.
+        meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    }
+
+    impl Provider {
+        fn fail(&self, err: WriteError) {
+            *self.fails.lock().unwrap() = Some(err);
+        }
+
+        fn succeed(&self) {
+            *self.fails.lock().unwrap() = None;
+        }
+
+        fn asked(&self) -> Vec<&'static str> {
+            self.asked.lock().unwrap().clone()
+        }
+
+        fn answer<T: Default>(&self, call: &'static str) -> Result<T> {
+            self.asked.lock().unwrap().push(call);
+            match self.fails.lock().unwrap().clone() {
+                Some(err) => Err(Error::from(err)),
+                None => Ok(T::default()),
+            }
+        }
+
+        fn unused<T>(&self) -> Result<T> {
+            Err(Error::Unsupported("not in these tests".into()))
+        }
+    }
+
+    #[async_trait]
+    impl CalendarFeature for Provider {
+        async fn list_calendars(&self) -> Result<Vec<Calendar>> {
+            self.answer("list_calendars")
+        }
+        async fn get_events(&self, _: &str, _: DateRange) -> Result<Vec<Event>> {
+            let meanwhile = self.meanwhile.lock().unwrap().take();
+            if let Some(meanwhile) = meanwhile {
+                meanwhile();
+            }
+            self.answer("get_events")
+        }
+        async fn create_event(&self, _: &str, _: NewEvent) -> Result<Event> {
+            self.unused()
+        }
+        async fn update_event(&self, _: Event) -> Result<Event> {
+            self.unused()
+        }
+        async fn delete_event(&self, _: &str, _: bool) -> Result<()> {
+            self.answer("delete_event")
+        }
+        async fn get_free_busy(&self, _: &[&str], _: DateRange) -> Result<Vec<FreeBusy>> {
+            self.answer("get_free_busy")
+        }
+        async fn current_user_email(&self) -> Result<Option<String>> {
+            self.answer("current_user_email")
+        }
+        async fn move_event(&self, event_id: &str, _: &str, to: &str) -> Result<MovedEvent> {
+            self.asked.lock().unwrap().push("move_event");
+            Ok(MovedEvent {
+                id: event_id.to_owned(),
+                calendar_id: to.to_owned(),
+                event: None,
+                read_error: self.fails.lock().unwrap().clone(),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl TasksFeature for Provider {
+        async fn list_task_lists(&self) -> Result<Vec<TaskList>> {
+            self.answer("list_task_lists")
+        }
+        async fn get_tasks(&self, _: &str) -> Result<Vec<Task>> {
+            self.answer("get_tasks")
+        }
+        async fn create_task(&self, _: &str, _: NewTask) -> Result<Task> {
+            self.unused()
+        }
+        async fn update_task(&self, _: Task) -> Result<Task> {
+            self.unused()
+        }
+        async fn delete_task(&self, _: &str) -> Result<()> {
+            self.answer("delete_task")
+        }
+        async fn list_sections(&self, _: &str) -> Result<Vec<Section>> {
+            self.answer("list_sections")
+        }
+        async fn current_user(&self) -> Result<Option<TaskUser>> {
+            self.answer("current_user")
+        }
+    }
+
+    #[async_trait]
+    impl ContactsFeature for Provider {
+        async fn list_contact_lists(&self) -> Result<Vec<ContactList>> {
+            self.answer("list_contact_lists")
+        }
+        async fn get_contacts(&self, _: &str) -> Result<Vec<Contact>> {
+            self.answer("get_contacts")
+        }
+        async fn search_contacts(&self, _: &str) -> Result<Vec<Contact>> {
+            self.answer("search_contacts")
+        }
+        async fn create_contact(&self, _: &str, _: NewContact) -> Result<Contact> {
+            self.unused()
+        }
+        async fn update_contact(&self, _: Contact) -> Result<Contact> {
+            self.unused()
+        }
+        async fn delete_contact(&self, _: &str) -> Result<()> {
+            self.answer("delete_contact")
+        }
+        async fn get_contact_photo(&self, _: &str) -> Result<Option<ContactPhoto>> {
+            self.answer("get_contact_photo")
+        }
+    }
+
+    #[async_trait]
+    impl VcAdapter for Provider {
+        async fn create_meeting(&self, _: NewMeeting) -> VcResult<Meeting> {
+            self.unused().map_err(VcError::from_core)
+        }
+        async fn get_meeting(&self, _: &MeetingId) -> VcResult<Option<Meeting>> {
+            self.answer("get_meeting").map_err(VcError::from_core)
+        }
+        async fn delete_meeting(&self, _: MeetingRemoval) -> VcResult<()> {
+            self.answer("delete_meeting").map_err(VcError::from_core)
+        }
+        fn can_list_meetings(&self) -> bool {
+            true
+        }
+        async fn list_meetings(
+            &self,
+            _: DateTime<Utc>,
+            _: DateTime<Utc>,
+        ) -> VcResult<Vec<Meeting>> {
+            self.answer("list_meetings").map_err(VcError::from_core)
+        }
+    }
+
+    struct Account {
+        provider: Arc<Provider>,
+        gates: AccountGates,
+        calendar: ObservedCalendar,
+        tasks: ObservedTasks,
+        contacts: ObservedContacts,
+        vc: ObservedVc,
+    }
+
+    fn account() -> Account {
+        let db = DbHandle::open_in_memory().expect("db");
+        db.with_conn(|c| {
+            c.execute(
+                "INSERT INTO accounts (id, adapter_kind, display_name, config_json,
+                                       created_at, updated_at)
+                 VALUES ('acc', 'google', 'Work', '{}', '2026-12-20', '2026-12-20')",
+                [],
+            )
+        })
+        .expect("account");
+        let gates = AccountGates::new(db);
+        let provider = Arc::new(Provider::default());
+        Account {
+            calendar: ObservedCalendar::new("acc", gates.clone(), provider.clone()),
+            tasks: ObservedTasks::new("acc", gates.clone(), provider.clone()),
+            contacts: ObservedContacts::new("acc", gates.clone(), provider.clone()),
+            vc: ObservedVc::new("acc", gates.clone(), provider.clone()),
+            provider,
+            gates,
+        }
+    }
+
+    impl Account {
+        fn holds(&self, family: Family) -> bool {
+            self.gates.held("acc", family).expect("held").is_some()
+        }
+    }
+
+    fn range() -> DateRange {
+        let start = DateTime::parse_from_rfc3339("2026-12-21T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        DateRange {
+            start,
+            end: start + chrono::Duration::days(7),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_named_wait_holds_as_far_as_the_provider_says() {
+        let a = account();
+        a.provider.fail(busy(BusyReach::Family));
+        assert!(a.tasks.get_tasks("list").await.is_err());
+        assert!(a.holds(Family::Tasks));
+        assert!(!a.holds(Family::Calendars));
+        assert!(!a.holds(Family::Contacts));
+
+        let b = account();
+        b.provider.fail(busy(BusyReach::Account));
+        assert!(b.calendar.get_events("cal", range()).await.is_err());
+        for family in Family::ALL {
+            assert!(b.holds(family), "{family:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_of_steps_holds_the_family_of_its_call() {
+        let a = account();
+        let not_kept = Error::deletions_not_kept("busy", false, Some(TEN_MINUTES));
+        a.provider.fail(not_kept.to_write_error());
+        assert!(a.calendar.delete_event("e", false).await.is_err());
+        assert!(a.holds(Family::Calendars));
+        assert!(!a.holds(Family::Tasks));
+    }
+
+    #[tokio::test]
+    async fn an_error_without_a_wait_sets_nothing() {
+        let a = account();
+        let unnamed = Error::provider_busy(BusyDetail::ServerBusy, BusyReach::Account);
+        a.provider.fail(unnamed.to_write_error());
+        assert!(a.calendar.list_calendars().await.is_err());
+        assert!(!a.holds(Family::Calendars));
+    }
+
+    #[tokio::test]
+    async fn a_success_at_the_provider_lifts_the_gate() {
+        let a = account();
+        a.provider.fail(busy(BusyReach::Account));
+        assert!(a.contacts.get_contacts("book").await.is_err());
+        a.provider.succeed();
+        a.contacts.list_contact_lists().await.expect("lists");
+        assert!(!a.holds(Family::Contacts));
+        assert!(!a.holds(Family::Calendars));
+    }
+
+    #[tokio::test]
+    async fn a_success_that_may_not_have_asked_lifts_nothing() {
+        let a = account();
+        a.provider.fail(busy(BusyReach::Account));
+        assert!(a.calendar.get_events("cal", range()).await.is_err());
+        a.provider.succeed();
+        a.calendar.current_user_email().await.expect("own address");
+        a.calendar
+            .get_free_busy(&["x@example.com"], range())
+            .await
+            .expect("free/busy");
+        a.tasks.list_sections("list").await.expect("sections");
+        a.tasks.current_user().await.expect("own person");
+        a.contacts.search_contacts("ann").await.expect("search");
+        a.contacts.get_contact_photo("c").await.expect("photo");
+        a.contacts.invalidate_contacts_cache().await.expect("cache");
+        a.vc.get_meeting(&"m".to_owned()).await.expect("meeting");
+        for family in Family::ALL {
+            assert!(a.holds(family), "{family:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_started_before_the_wait_lifts_nothing() {
+        let a = account();
+        // Another call meets the busy answer while this one is in flight.
+        let gates = a.gates.clone();
+        *a.provider.meanwhile.lock().unwrap() = Some(Box::new(move || {
+            std::thread::sleep(Duration::from_millis(5));
+            let err = Error::from(busy(BusyReach::Account));
+            gates.note("acc", Some(Family::Tasks), &err).expect("note");
+        }));
+        a.calendar.get_events("cal", range()).await.expect("events");
+        assert!(a.holds(Family::Calendars));
+    }
+
+    #[tokio::test]
+    async fn writes_go_out_while_the_gate_holds_and_lift_it() {
+        let a = account();
+        a.provider.fail(busy(BusyReach::Account));
+        assert!(a.tasks.get_tasks("list").await.is_err());
+        a.provider.succeed();
+        a.calendar
+            .delete_event("e", false)
+            .await
+            .expect("delete event");
+        a.tasks.delete_task("t").await.expect("delete task");
+        a.contacts
+            .delete_contact("c")
+            .await
+            .expect("delete contact");
+        let asked = a.provider.asked();
+        for call in ["delete_event", "delete_task", "delete_contact"] {
+            assert!(asked.contains(&call), "{call} never reached the provider");
+        }
+        for family in Family::ALL {
+            assert!(!a.holds(family), "{family:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_meeting_providers_wait_holds_the_whole_account() {
+        let a = account();
+        assert!(a.vc.can_list_meetings());
+        a.provider.fail(busy(BusyReach::Family));
+        let (start, end) = (range().start, range().end);
+        assert!(a.vc.list_meetings(start, end).await.is_err());
+        for family in Family::ALL {
+            assert!(a.holds(family), "{family:?}");
+        }
+        a.provider.succeed();
+        a.vc.list_meetings(start, end).await.expect("meetings");
+        assert!(!a.holds(Family::Calendars));
+    }
+
+    #[tokio::test]
+    async fn a_move_whose_read_back_met_a_busy_provider_holds_after_it() {
+        let a = account();
+        a.provider.fail(busy(BusyReach::Family));
+        let moved = a
+            .calendar
+            .move_event("e", "from", "to")
+            .await
+            .expect("moved");
+        assert!(moved.read_error.is_some());
+        assert!(a.holds(Family::Calendars));
+    }
+}

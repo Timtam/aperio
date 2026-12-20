@@ -1853,6 +1853,7 @@ impl Host {
             Arc::clone(&plugin_manager),
             Arc::clone(&secret_store),
             Some(data_dir.clone()),
+            host_core::account_gate::AccountGates::new(db.clone()),
         ));
         // Before bootstrap, so the first registration already sees this
         // device's half of every account. Registering first and wiring after
