@@ -29,7 +29,6 @@ import {
   adoptLocalDatasetValues,
   previewSftpHostKey,
   previewSyncTargetValues,
-  refreshExternalCache,
   trustSftpHostKey,
   type HostKeyPreview,
   type SyncPreview,
@@ -301,8 +300,11 @@ export function SyncTargetSchemaForm({
           t,
         });
         if (question && !(await askNative(question, t('dialogs.confirm.cancel')))) return;
+        // The accounts that came with the dataset are warmed by the host, in
+        // an automatic round (`register_synced_accounts`), as on the desktop:
+        // a forced pass would ask every account, also one waiting out a wait
+        // its provider named (stage 1b-1b-5c).
         await acceptRemoteDatasetValues(kind, sent, device, pp);
-        void refreshExternalCache().catch(() => undefined);
         announce(t('dialogs.settings.sync.onboardRestoreOk'));
         onConnected({ joined: true });
         return;

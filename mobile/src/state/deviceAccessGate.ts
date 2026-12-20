@@ -21,7 +21,7 @@ import {
   noteDeviceCalendarAsked,
   requestDeviceCalendarAccess,
 } from '../api/accounts';
-import { refreshExternalCache } from '../api/sync';
+import { refreshDeviceAccountCaches } from './deviceAccountRefresh';
 import { holdingSpeech } from '../a11y/speechHold';
 import {
   isAppLockEngaged,
@@ -272,7 +272,7 @@ async function reloadAndSay(
   // said; the refresh cues queue behind the sentence instead of cutting it.
   if (reload) {
     restoreKicked = true;
-    await refreshExternalCache().catch(() => {});
+    await refreshDeviceAccountCaches().catch(() => {});
   }
   await holdingSpeech(() => sayAndWait(sentence(outcome, report, name, asked, atStart)));
   if (reload && settle) await settleExternalCaches(async () => {});
