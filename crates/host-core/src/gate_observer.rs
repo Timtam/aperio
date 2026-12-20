@@ -9,13 +9,21 @@
 //! never reaches it.
 //!
 //! Only a call that always asks the provider lifts the gate
-//! ([`Answer::Provider`]). A call that may answer from memory or from
-//! nothing ([`Answer::Maybe`]: the own address, the own person, a search,
-//! members, shares, sections, a photo, the rows of a series, a meeting
-//! looked up, the free/busy times) says nothing about the provider when it
-//! succeeds. Each method names its own; `tests/gate_observer.rs` in
+//! ([`Answer::Provider`]): the reads of events, tasks and changes, the
+//! meetings listed, and the writes. A call that may answer from memory or
+//! from nothing ([`Answer::Maybe`]) says nothing about the provider when it
+//! succeeds: the listings of calendars, task lists and contact lists and a
+//! list's contacts (plugins keep them for minutes, Google's contact lists
+//! are fixed), the own address, the own person, a search, members, shares,
+//! sections, a photo, the free/busy times, and a meeting looked up by its
+//! link (an empty one asks nothing). The rows of a series and a meeting
+//! read by its id always ask, but are rare enough that they only set the
+//! gate. Each method names its own; `tests/gate_observer.rs` in
 //! `host-plugins` checks that every method of the four traits is forwarded
-//! here.
+//! here, to the same method and with its trait's family. Checking an
+//! account's settings before saving (`AdapterRegistry::probe_account`)
+//! goes past the gate: it asks with the form's values, which may name
+//! another server than the account's.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -38,7 +46,8 @@ enum Answer {
     /// The call always asks the provider: its success lifts the gate.
     Provider,
     /// The call may answer without asking (from memory, a default, or a
-    /// slot the plugin left empty): its success lifts nothing.
+    /// slot the plugin left empty), or is left out as rare: its success
+    /// lifts nothing.
     Maybe,
 }
 
@@ -125,7 +134,7 @@ impl ObservedCalendar {
 impl CalendarFeature for ObservedCalendar {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
         let call = self.inner.list_calendars();
-        self.watch.ask(CALENDARS, Answer::Provider, call).await
+        self.watch.ask(CALENDARS, Answer::Maybe, call).await
     }
 
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> Result<Vec<Event>> {
@@ -268,7 +277,7 @@ impl ObservedTasks {
 impl TasksFeature for ObservedTasks {
     async fn list_task_lists(&self) -> Result<Vec<TaskList>> {
         let call = self.inner.list_task_lists();
-        self.watch.ask(TASKS, Answer::Provider, call).await
+        self.watch.ask(TASKS, Answer::Maybe, call).await
     }
 
     async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>> {
@@ -410,12 +419,12 @@ impl ObservedContacts {
 impl ContactsFeature for ObservedContacts {
     async fn list_contact_lists(&self) -> Result<Vec<ContactList>> {
         let call = self.inner.list_contact_lists();
-        self.watch.ask(CONTACTS, Answer::Provider, call).await
+        self.watch.ask(CONTACTS, Answer::Maybe, call).await
     }
 
     async fn get_contacts(&self, list_id: &str) -> Result<Vec<Contact>> {
         let call = self.inner.get_contacts(list_id);
-        self.watch.ask(CONTACTS, Answer::Provider, call).await
+        self.watch.ask(CONTACTS, Answer::Maybe, call).await
     }
 
     async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>> {
@@ -607,6 +616,9 @@ mod tests {
         async fn current_user_email(&self) -> Result<Option<String>> {
             self.answer("current_user_email")
         }
+        async fn get_series_rows(&self, _: &Event) -> Result<Vec<Event>> {
+            self.answer("get_series_rows")
+        }
         async fn move_event(&self, event_id: &str, _: &str, to: &str) -> Result<MovedEvent> {
             self.asked.lock().unwrap().push("move_event");
             Ok(MovedEvent {
@@ -641,6 +653,15 @@ mod tests {
         async fn current_user(&self) -> Result<Option<TaskUser>> {
             self.answer("current_user")
         }
+        async fn list_task_list_members(&self, _: &str) -> Result<Vec<TaskUser>> {
+            self.answer("list_task_list_members")
+        }
+        async fn list_task_list_shares(&self, _: &str) -> Result<Vec<TaskListShare>> {
+            self.answer("list_task_list_shares")
+        }
+        async fn search_users(&self, _: &str) -> Result<Vec<TaskUser>> {
+            self.answer("search_users")
+        }
     }
 
     #[async_trait]
@@ -666,6 +687,9 @@ mod tests {
         async fn get_contact_photo(&self, _: &str) -> Result<Option<ContactPhoto>> {
             self.answer("get_contact_photo")
         }
+        async fn get_contacts_delta(&self, _: &str, _: Option<&str>) -> Result<ChangeSet<Contact>> {
+            self.answer("get_contacts_delta")
+        }
     }
 
     #[async_trait]
@@ -678,6 +702,9 @@ mod tests {
         }
         async fn delete_meeting(&self, _: MeetingRemoval) -> VcResult<()> {
             self.answer("delete_meeting").map_err(VcError::from_core)
+        }
+        async fn resolve_meeting(&self, _: &str) -> VcResult<Option<Meeting>> {
+            self.answer("resolve_meeting").map_err(VcError::from_core)
         }
         fn can_list_meetings(&self) -> bool {
             true
@@ -779,9 +806,13 @@ mod tests {
     async fn a_success_at_the_provider_lifts_the_gate() {
         let a = account();
         a.provider.fail(busy(BusyReach::Account));
+        // A call that may answer from memory still sets the gate.
         assert!(a.contacts.get_contacts("book").await.is_err());
         a.provider.succeed();
-        a.contacts.list_contact_lists().await.expect("lists");
+        a.contacts
+            .get_contacts_delta("book", None)
+            .await
+            .expect("changes");
         assert!(!a.holds(Family::Contacts));
         assert!(!a.holds(Family::Calendars));
     }
@@ -792,19 +823,88 @@ mod tests {
         a.provider.fail(busy(BusyReach::Account));
         assert!(a.calendar.get_events("cal", range()).await.is_err());
         a.provider.succeed();
+        // Listings and a list's contacts, which plugins keep for minutes.
+        a.calendar.list_calendars().await.expect("calendars");
+        a.tasks.list_task_lists().await.expect("task lists");
+        a.contacts
+            .list_contact_lists()
+            .await
+            .expect("contact lists");
+        a.contacts.get_contacts("book").await.expect("contacts");
         a.calendar.current_user_email().await.expect("own address");
         a.calendar
             .get_free_busy(&["x@example.com"], range())
             .await
             .expect("free/busy");
+        a.calendar
+            .get_series_rows(&master())
+            .await
+            .expect("series rows");
         a.tasks.list_sections("list").await.expect("sections");
         a.tasks.current_user().await.expect("own person");
+        a.tasks
+            .list_task_list_members("list")
+            .await
+            .expect("members");
+        a.tasks.list_task_list_shares("list").await.expect("shares");
+        a.tasks.search_users("ann").await.expect("users");
         a.contacts.search_contacts("ann").await.expect("search");
         a.contacts.get_contact_photo("c").await.expect("photo");
         a.contacts.invalidate_contacts_cache().await.expect("cache");
         a.vc.get_meeting(&"m".to_owned()).await.expect("meeting");
+        a.vc.resolve_meeting("https://example.com/j/1")
+            .await
+            .expect("meeting by link");
         for family in Family::ALL {
             assert!(a.holds(family), "{family:?}");
+        }
+    }
+
+    /// A series' first row, for the call that reads its rows.
+    fn master() -> Event {
+        let start = range().start;
+        Event {
+            original_left_in: None,
+            keep_attendees: false,
+            keep_fields: Vec::new(),
+            clear_attendees: false,
+            clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
+            zone_changed: false,
+            end_zone_changed: false,
+            zones_read_only: false,
+            organized_elsewhere: false,
+            id: "series".into(),
+            calendar_id: "cal".into(),
+            title: "Standup".into(),
+            description: None,
+            location: None,
+            start,
+            end: start,
+            all_day: false,
+            recurrence: None,
+            tzid: None,
+            end_tzid: None,
+            color_label: None,
+            color_hex: None,
+            reminders: Vec::new(),
+            sound: None,
+            attendees: Vec::new(),
+            send_invitations: false,
+            truncate_tail_overrides: false,
+            accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
+            deletions_not_restored: Vec::new(),
+            created_at: start,
+            updated_at: start,
+            etag: None,
+            organizer: None,
+            attendee_responses: Vec::new(),
+            cancelled: false,
+            scheduling_silenced: false,
+            invites_by_file: false,
+            ical_uid: None,
         }
     }
 
@@ -824,25 +924,34 @@ mod tests {
 
     #[tokio::test]
     async fn writes_go_out_while_the_gate_holds_and_lift_it() {
+        // Each kind of data waits on its own, so each write must go out
+        // while its family is held and lift that family alone.
         let a = account();
-        a.provider.fail(busy(BusyReach::Account));
+        a.provider.fail(busy(BusyReach::Family));
+        assert!(a.calendar.get_events("cal", range()).await.is_err());
         assert!(a.tasks.get_tasks("list").await.is_err());
+        assert!(a.contacts.get_contacts("book").await.is_err());
         a.provider.succeed();
+        for family in Family::ALL {
+            assert!(a.holds(family), "{family:?}");
+        }
         a.calendar
             .delete_event("e", false)
             .await
             .expect("delete event");
+        assert!(!a.holds(Family::Calendars));
+        assert!(a.holds(Family::Tasks) && a.holds(Family::Contacts));
         a.tasks.delete_task("t").await.expect("delete task");
+        assert!(!a.holds(Family::Tasks));
+        assert!(a.holds(Family::Contacts));
         a.contacts
             .delete_contact("c")
             .await
             .expect("delete contact");
+        assert!(!a.holds(Family::Contacts));
         let asked = a.provider.asked();
         for call in ["delete_event", "delete_task", "delete_contact"] {
             assert!(asked.contains(&call), "{call} never reached the provider");
-        }
-        for family in Family::ALL {
-            assert!(!a.holds(family), "{family:?}");
         }
     }
 

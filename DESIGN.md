@@ -1615,9 +1615,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `account_gates`, je Konto eine Zeile fürs ganze Konto und eine je
     Datenart, nur auf dem Gerät (nie abgeglichen, mit dem Konto gelöscht);
     eine genannte Zeit gilt höchstens eine Stunde (G12). Jeder Aufruf eines
-    Adapters an der Registry setzt es oder hebt es auf, an beiden Geräten
-    (`host_core::gate_observer`); aufheben nur Aufrufe, die immer beim
-    Anbieter fragen.
+    Adapters eines Kontos an der Registry setzt es oder hebt es auf, an
+    beiden Geräten (`host_core::gate_observer`); aufheben nur Aufrufe, die
+    immer beim Anbieter fragen (Termine, Aufgaben und Änderungen lesen,
+    Besprechungen auflisten, schreiben), nicht die Listen, die Plugins
+    einige Minuten halten.
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein

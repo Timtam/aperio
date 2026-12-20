@@ -1691,9 +1691,11 @@ mod tests {
         meetings_calendar_of_a_videoconference_account(false);
     }
 
-    /// The account gate's observer forwards `can_list_meetings` (stage
-    /// 1b-1b-3): left to the trait default, it would answer `false`, and the
-    /// meetings calendar would be gone without a word.
+    /// With the account gate's observer in place, the meetings calendar
+    /// still comes (stage 1b-1b-3): left to the trait default,
+    /// `can_list_meetings` would answer `false`, and the calendar would be
+    /// gone without a word. That every surface is put behind the observer
+    /// is checked from the sources (`host-plugins/tests/gate_observer.rs`).
     #[test]
     fn a_watched_videoconference_account_still_brings_its_meetings_calendar() {
         meetings_calendar_of_a_videoconference_account(true);
@@ -1740,8 +1742,8 @@ mod tests {
 
     /// Every adapter the registry opens from a plugin is watched by the
     /// account gate (stage 1b-1b-3): a real iCal feed that answers 429 with
-    /// a wait closes the gate for the account, and its next success at the
-    /// feed opens it again.
+    /// a wait closes the gate for the account, and its next read of the
+    /// feed's events opens it again.
     #[test]
     fn a_registered_adapter_tells_the_gate_what_it_met() {
         use cal_core::account_gate::Family;
@@ -1787,8 +1789,20 @@ mod tests {
             .with_status(200)
             .with_body("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n")
             .create();
-        runtime
+        // Listing the calendars may answer from memory: it opens nothing.
+        let calendars = runtime
             .block_on(adapter.list_calendars())
+            .expect("the feed answers");
+        let held = gates.held(&account.id, Family::Calendars).expect("held");
+        assert!(held.is_some(), "a listing opened the gate");
+        // Reading the events asks the feed, and its success opens the gate.
+        let start = chrono::Utc::now();
+        let range = cal_core::DateRange {
+            start,
+            end: start + chrono::Duration::days(7),
+        };
+        runtime
+            .block_on(adapter.get_events(&calendars[0].id, range))
             .expect("the feed answers");
         let held = gates.held(&account.id, Family::Calendars).expect("held");
         assert!(held.is_none(), "a success at the feed opened the gate");
