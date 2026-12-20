@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { errorMessageText } from '@aperio/shared';
 
 /**
  * The stable code a sync failure carries across the FFI boundary.
@@ -50,8 +51,9 @@ export function useSyncErrorMessage(): (err: unknown) => string {
           // Everything else — including a `protocol` or `internal` failure the
           // user can do nothing about — keeps the engine's own words. A
           // generic "something went wrong" would be shorter and would cost the
-          // one detail that makes a bug report useful.
-          return err instanceof Error ? err.message : String(err);
+          // one detail that makes a bug report useful — without Expo's
+          // English sentence in front of them.
+          return errorMessageText(err);
       }
     },
     [t],

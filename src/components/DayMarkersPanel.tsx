@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  errorMessage,
   moveDayMarker,
   reorderDayMarkers,
   sameDayMarkerOrder,
@@ -19,7 +20,6 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import {
   createDayMarker,
   deleteDayMarker,
-  isCommandError,
   updateDayMarker,
 } from '../api/client';
 import { useAutoFocus } from '../hooks/useAutoFocus';
@@ -105,7 +105,7 @@ export function DayMarkersPanel() {
 
   const reportError = useCallback(
     (err: unknown) => {
-      setError(isCommandError(err) ? `${err.code}: ${err.message}` : String(err));
+      setError(errorMessage(err));
     },
     [],
   );

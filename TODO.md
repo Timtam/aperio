@@ -1086,7 +1086,9 @@ Vorschläge sind nicht aufgenommen.
       jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
       sind die Zweige, die nach dem Code fragen, auf dem iPhone tot:
       `useSyncErrorMessage`, `EventGroupModal`, `client_secret_required` im
-      `AccountsScreen`, `SyncTargetSchemaForm`, und in `shared` die Sätze zu
+      `AccountsScreen`, `SyncTargetSchemaForm`, `invitation_no_uid` und
+      `invitation_no_attendees` im `SendInvitationModal` (dort sagt das
+      iPhone den englischen Text des Hosts im Satz), und in `shared` die Sätze zu
       `conflict` und `forbidden` ohne Marke sowie `writeNeverLanded` über den
       Code (eine Ablehnung ohne Marke liest dort als „ist vielleicht
       angekommen“, die sichere Seite). PR 7 verlässt sich nur auf die Marke
@@ -1098,6 +1100,24 @@ Vorschläge sind nicht aufgenommen.
       gibt ihn mit. Abhilfe: entweder expo-modules-jsi per patch-package den Code mitgeben lassen
       oder den Code in den Text legen, ohne dass die Marke ihren ersten Platz
       verliert. Aus der Planung von PR 7 (2026-10-23).
+- [ ] **Ein Lesen sagt seinen Grund mit Code.** `readFailureReason` (shared/errors.ts)
+      füllt den Rahmen eines Lesens mit `errorMessage`: am Desktop `Code: Text`
+      mitten im Satz („Die Verfügbarkeit ließ sich nicht prüfen: network:
+      connection reset.“), am Handy der Text allein. Für das Schreiben gilt seit
+      2-3c Tonis Regel (nie ein Code im Satz, eine Art in Worten); ein Lesen
+      braucht dieselbe, mit Worten, die zu einem Lesen passen (der Anbieter
+      erlaubt es nicht, die Verbindung ist gescheitert). Betroffen: Verfügbarkeit
+      (EventDialog), Kontakte abgleichen (useContactSync), Abschnitte lesen
+      (TaskDialog), Ziele beim Verschieben (MoveCopyDialog), Personen einer Liste
+      (assigneePool). Aus Prüfrunde 1 von 2-3c (2026-12-20).
+- [ ] **Einladung: ein Teil ging hinaus, dann scheiterte eine Mail.** Verschickt
+      Aperio mehrere Mails einer Einladung und scheitert eine spätere, sagt es
+      „Die Einladung konnte nicht verschickt werden“, obwohl die früheren schon
+      beim Mailprogramm sind; noch einmal Verschicken schickt sie doppelt. Am
+      Desktop verwirft `hand_one(...).await?` (src-tauri/src/commands/invitations.rs)
+      die schon übergebenen, am Handy verliert die Schleife in
+      `SendInvitationModal` ihre Liste `sent`. Der Host oder die Schleife soll
+      sagen, was schon hinausging. Aus Prüfrunde 1 von 2-3c (2026-12-20).
 - [ ] **Plugins: Abgleich liest „verboten“ als Anmeldung.** Der Abgleich
       eines Plugins (`plugin-core/src/shim/sync.rs`, `sync_error`)
       macht aus `FORBIDDEN` einen Anmeldefehler, auch wenn die Meldung eine

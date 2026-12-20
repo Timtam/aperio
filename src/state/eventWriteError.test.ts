@@ -18,6 +18,7 @@ import {
   writeErrorMessage,
   refusedBesideMayStand,
   writeNeverLanded,
+  writeFailureSentence,
   writeStatusLanded,
 } from '@aperio/shared';
 import outcome from '../../crates/cal-core/tests/fixtures/writeOutcome.json';
@@ -205,6 +206,33 @@ describe('eventWriteFailureReason', () => {
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.
     expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');
+  });
+
+  it("says a code of the host's own by its text, never the code in the middle of a sentence", () => {
+    // A file the desktop could not save, an invitation the phone cannot
+    // answer from (stage 2-3c).
+    expect(
+      eventWriteFailureReason(command('invitation_file', 'could not save C:/x/Planning.ics'), t),
+    ).toBe('could not save C:/x/Planning.ics');
+    const android = Object.assign(
+      new Error(
+        "Call to function 'CalFfi.invitationMailJson' has been rejected.\n→ Caused by: no reply address",
+      ),
+      { code: 'invitation_no_reply_address' },
+    );
+    expect(eventWriteFailureReason(android, t)).toBe('no reply address');
+    expect(
+      writeFailureSentence(
+        'dialogs.sendInvitation.failed',
+        command('invitation_file', 'could not save C:/x/Planning.ics'),
+        t,
+        'message',
+      ),
+    ).toBe('Die Einladung konnte nicht verschickt werden: could not save C:/x/Planning.ics');
+    // With no text, its code: never nothing.
+    expect(eventWriteFailureReason(command('invitation_file', ''), t)).toBe('invitation_file');
+    // The bare message, which stands alone, keeps it.
+    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('io: disk full');
   });
 });
 

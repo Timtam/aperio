@@ -1,13 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import {
-  createColorLabel,
-  getOrCreateAdHocColorLabel,
-  isCommandError,
-} from '../api/client';
+import { createColorLabel, getOrCreateAdHocColorLabel } from '../api/client';
 import type { ColorLabel } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { ColorComposer } from './ColorComposer';
@@ -88,8 +85,7 @@ export function ColorPickerModal({
       announce(t('dialogs.colorPicker.applied'));
       onClose();
     } catch (err) {
-      if (isCommandError(err)) setError(`${err.code}: ${err.message}`);
-      else setError(String(err));
+      setError(writeErrorMessage(err, t));
     } finally {
       setSubmitting(false);
     }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { Signature } from '@aperio/shared';
+import { writeErrorMessage, type Signature } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useSignatures } from '../state/useSignatures';
@@ -66,7 +66,7 @@ export function SignaturesPanel() {
       setNewBody('');
       announce(t('dialogs.settings.signatures.added', { name }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(writeErrorMessage(err, t));
     } finally {
       setBusy(false);
     }
@@ -97,7 +97,7 @@ export function SignaturesPanel() {
         // bigger action than the one asked for.
         announce(t('dialogs.settings.signatures.deleted', { name: sig.name }));
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(writeErrorMessage(err, t));
       } finally {
         setBusy(false);
         // The delete button unmounted with its detail pane — the store

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
-import { isMailAddress, replyAddressOffers, replyToPrefKey } from '@aperio/shared';
+import { errorMessage, isMailAddress, replyAddressOffers, replyToPrefKey } from '@aperio/shared';
 
 import { calendarCurrentUserEmail } from '../api/calendar';
 import { deleteUserPref, getUserPref, setUserPref } from '../api/prefs';
@@ -70,7 +70,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
           }),
         );
       } catch (err) {
-        const message = String((err as { message?: string } | null)?.message ?? err);
+        const message = errorMessage(err);
         setError(message);
         AccessibilityInfo.announceForAccessibility(message);
       }
