@@ -746,52 +746,29 @@ pub enum StoreError {
 
 /// Map a core error from the adapter to the FFI store error, preserving every
 /// distinction the desktop's `CommandError` keeps (the UI branches on these —
-/// re-auth, conflict-retry, network banner). Exhaustive on purpose: a new
-/// `cal_core::Error` variant forces a compile error here rather than silently
-/// collapsing into `Storage`.
+/// re-auth, conflict-retry, network banner): by its kind
+/// ([`cal_core::Error::class`]), with the text the core hands on with it
+/// ([`cal_core::Error::shell_text`]), so an OS refusal is `Forbidden` with
+/// its token in front and `hostCoded` hands it to JavaScript as `forbidden`
+/// (decision 273). Exhaustive on purpose: a new kind forces a compile error
+/// here rather than silently collapsing into `Storage`.
 fn map_store_err(e: cal_core::Error) -> StoreError {
-    use cal_core::Error as E;
-    match e {
-        E::NotFound(_) => StoreError::NotFound,
-        E::InvalidInput(detail) => StoreError::InvalidField {
+    use cal_core::ErrorClass as C;
+    let detail = e.shell_text();
+    match e.class() {
+        C::NotFound => StoreError::NotFound,
+        C::InvalidInput => StoreError::InvalidField {
             field: "input".to_string(),
             detail,
         },
-        E::Authentication(detail) => StoreError::Auth { detail },
-        E::Forbidden(detail) => StoreError::Forbidden { detail },
-        E::Conflict(detail) => StoreError::Conflict { detail },
-        E::Network(detail) => StoreError::Network { detail },
-        E::Protocol(detail) => StoreError::Protocol { detail },
-        E::Unsupported(detail) => StoreError::Unsupported { detail },
-        E::Internal(detail) => StoreError::Storage { detail },
-        // A refusal by the OS travels as Forbidden with its token in front:
-        // both shells read it as never landed, and `hostCoded` hands it to
-        // JavaScript as `forbidden` (decision 273).
-        E::AccessNotGranted(detail) => StoreError::Forbidden {
-            detail: cal_core::WriteRefusal::AccessNotGranted.message(&detail),
-        },
+        C::Auth => StoreError::Auth { detail },
+        C::Forbidden => StoreError::Forbidden { detail },
+        C::Conflict => StoreError::Conflict { detail },
+        C::Network => StoreError::Network { detail },
+        C::Protocol => StoreError::Protocol { detail },
+        C::Unsupported => StoreError::Unsupported { detail },
+        C::Internal => StoreError::Storage { detail },
     }
-}
-
-/// What a host error becomes when it met a later step of a save whose earlier
-/// request landed (decision 277): the core's rule
-/// (`cal_core::Error::after_landed`), read back from the error it crossed as —
-/// a busy answer leaves the save partly saved, never "nothing was changed".
-/// Mirrors the desktop's `CommandError::after_landed`.
-fn store_after_landed(err: StoreError, step: &str) -> StoreError {
-    use cal_core::Error as E;
-    let core = match err {
-        StoreError::Auth { detail } => E::Authentication(detail),
-        StoreError::Forbidden { detail } => E::Forbidden(detail),
-        StoreError::NotFound => E::NotFound(String::new()),
-        StoreError::Conflict { detail } => E::Conflict(detail),
-        StoreError::Network { detail } => E::Network(detail),
-        StoreError::Protocol { detail } => E::Protocol(detail),
-        StoreError::Unsupported { detail } => E::Unsupported(detail),
-        StoreError::InvalidField { field, detail } => E::InvalidInput(format!("{field}: {detail}")),
-        other => E::Internal(other.to_string()),
-    };
-    map_store_err(core.after_landed(step))
 }
 
 // ── JSON boundary ───────────────────────────────────────────────────────────
@@ -817,37 +794,105 @@ fn from_json<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
-    /// A host error met after an earlier request landed reads as the core
-    /// reads it: partly saved, with no cause when busy and with its code and
-    /// text otherwise (decision 277, Toni 2026-12-16). Mirrors the desktop.
+    /// What `after_meeting_landed` says, the one rule the meeting commands
+    /// apply once their meeting stands: each cause as the core reads it, its
+    /// code and text behind the step; busy alone has none, and nothing of a
+    /// store error's own wording. Mirrors the desktop
+    /// (`a_core_error_after_a_landed_event_keeps_its_cause`). No test drives
+    /// the commands themselves: none can register a meeting adapter.
     #[test]
-    fn a_store_error_after_a_landed_step_never_reads_as_never_landed() {
-        let busy = super::store_after_landed(
-            super::StoreError::Forbidden {
-                detail: "provider-busy: http-429".into(),
-            },
-            "event",
-        );
-        assert!(
-            matches!(&busy, super::StoreError::Network { detail } if detail == "partly-saved: event"),
-            "{busy:?}"
-        );
-        let lost = super::store_after_landed(
-            super::StoreError::Network {
-                detail: "reset".into(),
-            },
-            "event",
-        );
-        assert!(
-            matches!(&lost, super::StoreError::Network { detail } if detail == "partly-saved: event network: reset"),
-            "{lost:?}"
-        );
-        let gone = super::store_after_landed(super::StoreError::NotFound, "event");
-        assert!(
-            matches!(&gone, super::StoreError::Network { detail } if detail.starts_with("partly-saved: event not_found")),
-            "{gone:?}"
-        );
+    fn a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it() {
+        use cal_core::Error;
+        for (err, message) in [
+            (
+                Error::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                "partly-saved: event",
+            ),
+            (
+                Error::Network("reset".into()),
+                "partly-saved: event network: reset",
+            ),
+            (
+                Error::NotFound("gone".into()),
+                "partly-saved: event not_found: gone",
+            ),
+            (
+                Error::InvalidInput("bad".into()),
+                "partly-saved: event invalid_input: bad",
+            ),
+            (
+                Error::Internal("oops".into()),
+                "partly-saved: event internal: oops",
+            ),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                "partly-saved: event forbidden: access-not-granted: calendar",
+            ),
+        ] {
+            let was = format!("{err:?}");
+            let after = crate::host::after_meeting_landed(err);
+            assert!(
+                matches!(&after, super::StoreError::Network { detail } if detail == message),
+                "{was}: {after:?}"
+            );
+        }
     }
+
+    /// Every core error reaches the shell as the store error of its kind,
+    /// an OS refusal as `Forbidden` with its token in front.
+    #[test]
+    fn a_core_error_reaches_the_shell_as_the_store_error_of_its_kind() {
+        use super::StoreError as S;
+        use cal_core::Error;
+        let mapped = |err| format!("{:?}", super::map_store_err(err));
+        for (err, store) in [
+            (
+                Error::Authentication("a".into()),
+                S::Auth { detail: "a".into() },
+            ),
+            (
+                Error::Forbidden("b".into()),
+                S::Forbidden { detail: "b".into() },
+            ),
+            (Error::NotFound("c".into()), S::NotFound),
+            (
+                Error::Conflict("d".into()),
+                S::Conflict { detail: "d".into() },
+            ),
+            (
+                Error::Network("e".into()),
+                S::Network { detail: "e".into() },
+            ),
+            (
+                Error::Protocol("f".into()),
+                S::Protocol { detail: "f".into() },
+            ),
+            (
+                Error::InvalidInput("g".into()),
+                S::InvalidField {
+                    field: "input".into(),
+                    detail: "g".into(),
+                },
+            ),
+            (
+                Error::Unsupported("h".into()),
+                S::Unsupported { detail: "h".into() },
+            ),
+            (
+                Error::Internal("i".into()),
+                S::Storage { detail: "i".into() },
+            ),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                S::Forbidden {
+                    detail: "access-not-granted: calendar".into(),
+                },
+            ),
+        ] {
+            assert_eq!(mapped(err), format!("{store:?}"));
+        }
+    }
+
     use super::*;
 
     #[test]

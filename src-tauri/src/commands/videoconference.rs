@@ -181,7 +181,7 @@ pub async fn attach_meeting(
     // nothing, so the join link reached nobody.
     updated.send_invitations = can_invite && !guests.is_empty();
 
-    let saved = super::calendars::update_event(
+    let saved = super::calendars::save_event(
         adapter,
         registry,
         cache,
@@ -215,9 +215,9 @@ pub async fn attach_meeting(
                 );
                 // The meeting stands without the event carrying it: never
                 // "nothing was changed" (decision 277).
-                return Err(err.after_landed("event"));
+                return Err(after_meeting_landed(err));
             }
-            return Err(err);
+            return Err(err.into());
         }
     };
 
@@ -463,7 +463,7 @@ pub async fn detach_meeting(
         &request.calendar_id,
     )
     .await
-    .map_err(|err| err.after_landed("event"))?;
+    .map_err(after_meeting_landed)?;
     let Some(event) = event else {
         return Ok(None);
     };
@@ -480,12 +480,20 @@ pub async fn detach_meeting(
     // it has to announce that the link is gone too. Otherwise the attendees
     // keep a join URL that now leads nowhere and nobody has said so.
     updated.send_invitations = can_invite && !attendee_addresses(&updated.attendees).is_empty();
-    let saved = super::calendars::update_event(
+    let saved = super::calendars::save_event(
         adapter, registry, cache, scheduler, event_log, db, updated, None,
     )
     .await
-    .map_err(|err| err.after_landed("event"))?;
+    .map_err(after_meeting_landed)?;
     Ok(Some(saved))
+}
+
+/// What an error of the event's read or save says once the meeting stands,
+/// or is already gone: the core's rule for a step after one that landed
+/// (decision 277), read off the core's own error — never "nothing was
+/// changed". The phone's `after_meeting_landed` says the same.
+pub(super) fn after_meeting_landed(err: cal_core::Error) -> CommandError {
+    err.after_landed("event").into()
 }
 
 fn meetings_error(err: host_core::meetings::MeetingsError) -> CommandError {

@@ -26,29 +26,27 @@ use vc_core::VcError;
 use crate::response::error_response;
 
 /// Map a `cal_core::Error` into a [`PluginCallResult`] with the
-/// matching `PLUGIN_CALL_ERR_*` status. Used by every
-/// CalendarFeature / TasksFeature / ContactsFeature FFI fn the
-/// SDK generates.
+/// matching `PLUGIN_CALL_ERR_*` status: by its kind
+/// ([`CalError::class`]), with the text the core hands on with it
+/// ([`CalError::shell_text`]). No plugin holds an OS permission today; if
+/// one ever does, it crosses as a refusal the host already reads (the token
+/// in front), so the plugin ABI needs no new status. Used by every
+/// CalendarFeature / TasksFeature / ContactsFeature FFI fn the SDK
+/// generates.
 pub fn cal_error_to_response(err: CalError) -> PluginCallResult {
-    let (status, msg) = match err {
-        CalError::Authentication(m) => (PLUGIN_CALL_ERR_AUTH, m),
-        CalError::Forbidden(m) => (PLUGIN_CALL_ERR_FORBIDDEN, m),
-        CalError::NotFound(m) => (PLUGIN_CALL_ERR_NOT_FOUND, m),
-        CalError::Conflict(m) => (PLUGIN_CALL_ERR_CONFLICT, m),
-        CalError::Network(m) => (PLUGIN_CALL_ERR_NETWORK, m),
-        CalError::Protocol(m) => (PLUGIN_CALL_ERR_PROTOCOL, m),
-        CalError::InvalidInput(m) => (PLUGIN_CALL_ERR_INVALID, m),
-        CalError::Unsupported(m) => (PLUGIN_CALL_ERR_UNSUPPORTED, m),
-        CalError::Internal(m) => (PLUGIN_CALL_ERR_INTERNAL, m),
-        // No plugin holds an OS permission today; if one ever does, it
-        // crosses as a refusal the host already reads (the token in front),
-        // so the plugin ABI needs no new status.
-        CalError::AccessNotGranted(m) => (
-            PLUGIN_CALL_ERR_FORBIDDEN,
-            cal_core::WriteRefusal::AccessNotGranted.message(&m),
-        ),
+    use cal_core::ErrorClass as C;
+    let status = match err.class() {
+        C::Auth => PLUGIN_CALL_ERR_AUTH,
+        C::Forbidden => PLUGIN_CALL_ERR_FORBIDDEN,
+        C::NotFound => PLUGIN_CALL_ERR_NOT_FOUND,
+        C::Conflict => PLUGIN_CALL_ERR_CONFLICT,
+        C::Network => PLUGIN_CALL_ERR_NETWORK,
+        C::Protocol => PLUGIN_CALL_ERR_PROTOCOL,
+        C::InvalidInput => PLUGIN_CALL_ERR_INVALID,
+        C::Unsupported => PLUGIN_CALL_ERR_UNSUPPORTED,
+        C::Internal => PLUGIN_CALL_ERR_INTERNAL,
     };
-    error_response(status, &msg)
+    error_response(status, &err.shell_text())
 }
 
 /// A plugin's interactive-auth error text, from the core error its adapter
@@ -200,6 +198,72 @@ mod tests {
         ] {
             let r = cal_error_to_response(err);
             assert_eq!(r.status, status);
+            let slice = unsafe { r.payload.as_slice() };
+            assert_eq!(slice, message.as_bytes());
+            let mut p = r.payload;
+            unsafe { p.free_in_place() };
+        }
+    }
+
+    /// Every core error crosses with the status of its kind and its text
+    /// byte for byte, an OS refusal as forbidden with its token in front.
+    #[test]
+    fn every_core_error_crosses_with_its_status_and_text() {
+        use plugin_core::ffi::{
+            PLUGIN_CALL_ERR_CONFLICT, PLUGIN_CALL_ERR_FORBIDDEN, PLUGIN_CALL_ERR_INTERNAL,
+            PLUGIN_CALL_ERR_INVALID, PLUGIN_CALL_ERR_NETWORK, PLUGIN_CALL_ERR_PROTOCOL,
+            PLUGIN_CALL_ERR_UNSUPPORTED,
+        };
+        for (err, status, message) in [
+            (
+                CalError::Authentication("a".into()),
+                PLUGIN_CALL_ERR_AUTH,
+                "a",
+            ),
+            (
+                CalError::Forbidden("b".into()),
+                PLUGIN_CALL_ERR_FORBIDDEN,
+                "b",
+            ),
+            (
+                CalError::NotFound("c".into()),
+                PLUGIN_CALL_ERR_NOT_FOUND,
+                "c",
+            ),
+            (
+                CalError::Conflict("d".into()),
+                PLUGIN_CALL_ERR_CONFLICT,
+                "d",
+            ),
+            (CalError::Network("e".into()), PLUGIN_CALL_ERR_NETWORK, "e"),
+            (
+                CalError::Protocol("f".into()),
+                PLUGIN_CALL_ERR_PROTOCOL,
+                "f",
+            ),
+            (
+                CalError::InvalidInput("g".into()),
+                PLUGIN_CALL_ERR_INVALID,
+                "g",
+            ),
+            (
+                CalError::Unsupported("h".into()),
+                PLUGIN_CALL_ERR_UNSUPPORTED,
+                "h",
+            ),
+            (
+                CalError::Internal("i".into()),
+                PLUGIN_CALL_ERR_INTERNAL,
+                "i",
+            ),
+            (
+                CalError::AccessNotGranted("calendar".into()),
+                PLUGIN_CALL_ERR_FORBIDDEN,
+                "access-not-granted: calendar",
+            ),
+        ] {
+            let r = cal_error_to_response(err);
+            assert_eq!(r.status, status, "{message}");
             let slice = unsafe { r.payload.as_slice() };
             assert_eq!(slice, message.as_bytes());
             let mut p = r.payload;

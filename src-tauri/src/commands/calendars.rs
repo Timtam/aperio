@@ -317,11 +317,11 @@ fn calendar_supports_event_color(cache: &CacheStore, account: &str, calendar_id:
 fn resolve_color_hex(
     adapter: &LocalAdapter,
     label: Option<&ColorLabelId>,
-) -> CommandResult<Option<String>> {
+) -> cal_core::Result<Option<String>> {
     let Some(label) = label else {
         return Ok(None);
     };
-    Ok(adapter.resolve_label_to_hex(label.as_str())?)
+    adapter.resolve_label_to_hex(label.as_str())
 }
 
 /// Map each event's native `color_hex` (set by a color-capable adapter from
@@ -650,6 +650,34 @@ pub async fn update_event(
     event: Event,
     previous_calendar_id: Option<String>,
 ) -> CommandResult<Event> {
+    Ok(save_event(
+        adapter,
+        registry,
+        cache,
+        scheduler,
+        event_log,
+        db,
+        event,
+        previous_calendar_id,
+    )
+    .await?)
+}
+
+/// [`update_event`] with the core's error: a meeting command reads it after a
+/// step of its own landed (decision 277), so it reaches that command as it is
+/// and never read back from a code. Every error here is the core's, a
+/// calendar that cannot be routed included; the shell gets it through
+/// `CommandError::from`.
+pub(crate) async fn save_event(
+    adapter: State<'_, LocalAdapter>,
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    scheduler: State<'_, SchedulerHandle>,
+    event_log: State<'_, Arc<EventLogWriter>>,
+    db: State<'_, DbHandle>,
+    event: Event,
+    previous_calendar_id: Option<String>,
+) -> cal_core::Result<Event> {
     let target_account = registry
         .account_for_calendar(&event.calendar_id)
         .unwrap_or_else(|| LOCAL_ID.to_string());
@@ -772,7 +800,7 @@ pub async fn update_event(
                         written(&previous);
                         written(&event.calendar_id);
                         scheduler.invalidate();
-                        return Err(err.into());
+                        return Err(err);
                     }
                 };
                 if let Some(landed) = landed {
@@ -956,10 +984,10 @@ pub async fn update_event(
                 .await?
         } else {
             let Some(ext) = registry.calendar_adapter(&target_account) else {
-                return Err(CommandError {
-                    code: "not_found",
-                    message: format!("target calendar '{}' is not routable", event.calendar_id,),
-                });
+                return Err(cal_core::Error::NotFound(format!(
+                    "target calendar '{}' is not routable",
+                    event.calendar_id,
+                )));
             };
             let created = ext.create_event(&event.calendar_id, new_payload).await;
             if created.is_err() {
@@ -1106,10 +1134,10 @@ pub async fn update_event(
         adapter.update_event(event).await?
     } else {
         let Some(ext) = registry.calendar_adapter(&target_account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("calendar '{}' is not routable", event.calendar_id),
-            });
+            return Err(cal_core::Error::NotFound(format!(
+                "calendar '{}' is not routable",
+                event.calendar_id
+            )));
         };
         let capable = calendar_supports_event_color(&cache, &target_account, &event.calendar_id);
         let mut event = event;
@@ -1128,7 +1156,7 @@ pub async fn update_event(
                 let _ = cache.invalidate(&target_account, SyncScope::Events, &calendar_id);
                 scheduler.external_calendar_written(&calendar_id);
                 scheduler.invalidate();
-                return Err(err.into());
+                return Err(err);
             }
         };
         if capable {
@@ -1373,12 +1401,12 @@ pub(crate) async fn read_event_for_meeting(
     db: &DbHandle,
     id: &str,
     calendar_id: &str,
-) -> CommandResult<Option<Event>> {
+) -> cal_core::Result<Option<Event>> {
     let account = registry
         .account_for_calendar(calendar_id)
         .unwrap_or_else(|| LOCAL_ID.to_string());
     if account == LOCAL_ID {
-        return Ok(adapter.get_event_by_id(id)?);
+        return adapter.get_event_by_id(id);
     }
     let whole = DateRange::new(
         "0001-01-01T00:00:00Z"

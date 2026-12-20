@@ -78,49 +78,15 @@ pub struct CommandError {
     pub message: String,
 }
 
+/// The core's error as the shell reads it: its kind's code and the text the
+/// core hands on with it ([`cal_core::Error::shell_text`]). The phone's
+/// `map_store_err` reads the same two.
 impl From<cal_core::Error> for CommandError {
     fn from(err: cal_core::Error) -> Self {
-        use cal_core::Error::*;
-        let (code, message) = match err {
-            Authentication(m) => ("auth", m),
-            Forbidden(m) => ("forbidden", m),
-            NotFound(m) => ("not_found", m),
-            Conflict(m) => ("conflict", m),
-            Network(m) => ("network", m),
-            Protocol(m) => ("protocol", m),
-            InvalidInput(m) => ("invalid_input", m),
-            Unsupported(m) => ("unsupported", m),
-            Internal(m) => ("internal", m),
-            // The desktop has no device store; carried like the phone's.
-            AccessNotGranted(m) => (
-                "forbidden",
-                cal_core::WriteRefusal::AccessNotGranted.message(&m),
-            ),
-        };
-        Self { code, message }
-    }
-}
-
-impl CommandError {
-    /// What this error becomes when it met a later step of a save whose
-    /// earlier request landed (decision 277): the core's rule
-    /// ([`cal_core::Error::after_landed`]), read back from the code it
-    /// crossed with — a busy answer leaves the save partly saved, never
-    /// "nothing was changed".
-    pub fn after_landed(self, step: &str) -> Self {
-        use cal_core::Error::*;
-        let core = match self.code {
-            "auth" => Authentication(self.message),
-            "forbidden" => Forbidden(self.message),
-            "not_found" => NotFound(self.message),
-            "conflict" => Conflict(self.message),
-            "network" => Network(self.message),
-            "protocol" => Protocol(self.message),
-            "invalid_input" => InvalidInput(self.message),
-            "unsupported" => Unsupported(self.message),
-            _ => Internal(self.message),
-        };
-        core.after_landed(step).into()
+        Self {
+            code: err.code(),
+            message: err.shell_text(),
+        }
     }
 }
 
@@ -279,37 +245,74 @@ pub fn probe_host_key_error_to_command(err: ProbeHostKeyError) -> CommandError {
 
 #[cfg(test)]
 mod tests {
-    /// A host error met after an earlier request landed reads as the core
-    /// reads it: busy is partly saved, a lost answer stays, anything else may
-    /// have landed (decision 277).
+    /// What `after_meeting_landed` says, the one rule the meeting commands
+    /// apply once their meeting stands: each cause as the core reads it, its
+    /// code and text behind the step; busy alone has none. The phone says
+    /// the same (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
+    /// No test drives the commands themselves: none can register a meeting
+    /// adapter.
     #[test]
-    fn a_command_error_after_a_landed_step_never_reads_as_never_landed() {
-        let busy = super::CommandError {
-            code: "forbidden",
-            message: "provider-busy: http-429".into(),
+    fn a_core_error_after_a_landed_event_keeps_its_cause() {
+        use cal_core::Error;
+        for (err, message) in [
+            (
+                Error::provider_busy(cal_core::BusyDetail::TooManyRequests),
+                "partly-saved: event",
+            ),
+            (
+                Error::Network("reset".into()),
+                "partly-saved: event network: reset",
+            ),
+            (
+                Error::NotFound("gone".into()),
+                "partly-saved: event not_found: gone",
+            ),
+            (
+                Error::InvalidInput("bad".into()),
+                "partly-saved: event invalid_input: bad",
+            ),
+            (
+                Error::Internal("oops".into()),
+                "partly-saved: event internal: oops",
+            ),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                "partly-saved: event forbidden: access-not-granted: calendar",
+            ),
+        ] {
+            let was = format!("{err:?}");
+            let after = super::videoconference::after_meeting_landed(err);
+            assert_eq!(
+                (after.code, after.message.as_str()),
+                ("network", message),
+                "{was}"
+            );
         }
-        .after_landed("event");
-        assert_eq!(
-            (busy.code, busy.message.as_str()),
-            ("network", "partly-saved: event")
-        );
-        let lost = super::CommandError {
-            code: "network",
-            message: "reset".into(),
+    }
+
+    /// Every core error reaches the shell under its code with its text, an
+    /// OS refusal with its token in front.
+    #[test]
+    fn a_core_error_reaches_the_shell_under_its_code_with_its_text() {
+        use cal_core::Error;
+        for (err, code, message) in [
+            (Error::Authentication("a".into()), "auth", "a"),
+            (Error::Forbidden("b".into()), "forbidden", "b"),
+            (Error::NotFound("c".into()), "not_found", "c"),
+            (Error::Conflict("d".into()), "conflict", "d"),
+            (Error::Network("e".into()), "network", "e"),
+            (Error::Protocol("f".into()), "protocol", "f"),
+            (Error::InvalidInput("g".into()), "invalid_input", "g"),
+            (Error::Unsupported("h".into()), "unsupported", "h"),
+            (Error::Internal("i".into()), "internal", "i"),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                "forbidden",
+                "access-not-granted: calendar",
+            ),
+        ] {
+            let shell = super::CommandError::from(err);
+            assert_eq!((shell.code, shell.message.as_str()), (code, message));
         }
-        .after_landed("event");
-        assert_eq!(
-            (lost.code, lost.message.as_str()),
-            ("network", "partly-saved: event network: reset")
-        );
-        let gone = super::CommandError {
-            code: "not_found",
-            message: "gone".into(),
-        }
-        .after_landed("event");
-        assert_eq!(
-            (gone.code, gone.message.as_str()),
-            ("network", "partly-saved: event not_found: gone")
-        );
     }
 }
