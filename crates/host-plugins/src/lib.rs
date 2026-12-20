@@ -23,10 +23,10 @@
 //! one checkout; a cargo dependency hands you the crate, not the
 //! directory it was built from.
 //!
-//! Interactive-auth / discover / probe-host-key fn-pointers are left
-//! `None` by `register_static` for now; wiring the static OAuth path
-//! (the typed-twin auth fns the `*-cdylib` crates already expose) is
-//! deferred to the mobile OAuth phase.
+//! A plugin's interactive-auth, discover, probe-host-key and import
+//! hooks are handed over with it ([`plugin_core::manager::StaticHooks`]),
+//! so a statically linked plugin answers them through the same C ABI,
+//! error objects included, as a loaded library does on the desktop.
 
 #[cfg(feature = "registry")]
 use plugin_core::{manager::PluginManager, manifest::PluginManifest, PluginResult};

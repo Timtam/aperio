@@ -1196,7 +1196,7 @@ impl CalendarFeature for CaldavAdapter {
                     id: events::moved_event_id(event_id, &destination),
                     calendar_id: to_calendar_id.to_string(),
                     event: None,
-                    read_error: Some(to_core_error(err).coded_text()),
+                    read_error: Some(to_core_error(err).to_write_error()),
                 },
             },
         )

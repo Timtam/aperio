@@ -306,7 +306,7 @@ Siehe DESIGN §4.2.
       selbst weitermachen. Wartezeiten richten sich nach dem Anbieter oder
       Plugin: Sagt Google „gib mir 10 Minuten“, wartet die Spur des Kontos
       10 Minuten; ein Plugin muss die Wartezeit über die Plugin-Schnittstelle
-      melden können (`WriteError` mit ABI 6, bis dahin in der Marke
+      melden können (`WriteError` ab Stufe 2-2c, bis dahin in der Marke
       `provider-busy:`). Die Liste ist auf Desktop und Handy sichtbar
       („Ausstehende Änderungen“, am Desktop nur über die Einstellungen,
       Zusatz an der Zeile, Ansagen), übersteht einen Neustart, und für den
@@ -334,8 +334,9 @@ Siehe DESIGN §4.2.
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
         (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
         und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:
-        die Geräte reichen den Fehler des Kerns, wie er ist; offen 2-2b ABI 6
-        mit JSON, 2-2c Ablehnungen, Auslastung und Wartezeiten als Daten,
+        die Geräte reichen den Fehler des Kerns, wie er ist; 2-2b gebaut
+        2026-12-19: ABI 6 trägt jeden Plugin-Fehler als JSON-Objekt; offen
+        2-2c Ablehnungen, Auslastung und Wartezeiten als Daten,
         2-2d „zum Teil gespeichert“ und „nie losgeschickt“ als Daten), 2-3
         die Oberflächen lesen ihn.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
@@ -727,7 +728,7 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   `ffi_update_task` der fünf Aufgaben-Plugins: CalDAV, EWS, Google, Todoist,
   Vikunja). Ohne neue Argumentform oder eigenen Eintrag in der
   Vtable käme die vorige Zeile dort nie an; dazu gehört die Frage nach der
-  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 5).
+  ABI-Version (`ABI_VERSION` und `ABI_VERSION_MIN` heute beide 6).
 
 🚩 **Offen:** Ein späterer Durchlauf, nach dem zweiten Abhaken, stand 17 s
 still („error decoding response body“, 09:34:25 UTC). In dieser Zeit schwieg
@@ -1098,7 +1099,7 @@ Vorschläge sind nicht aufgenommen.
       oder den Code in den Text legen, ohne dass die Marke ihren ersten Platz
       verliert. Aus der Planung von PR 7 (2026-10-23).
 - [ ] **Plugins: Abgleich liest „verboten“ als Anmeldung.** Der Abgleich
-      eines Plugins (`plugin-core/src/shim/sync.rs`, `status_to_sync_error`)
+      eines Plugins (`plugin-core/src/shim/sync.rs`, `sync_error`)
       macht aus `FORBIDDEN` einen Anmeldefehler, auch wenn die Meldung eine
       Marke wie `provider-busy:` trägt; Kalender, Aufgaben und Kontakte
       behalten sie. Ebenso kommt „Zugriff nicht erteilt“ eines Plugins als

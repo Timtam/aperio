@@ -19,5 +19,8 @@ serde.workspace = true
 serde_json.workspace = true
 [dev-dependencies]
 base64 = "0.22"
+# A feed server that answers the end-to-end tests (`tests/integration.rs`).
+mockito = "1"
+tokio.workspace = true
 [lints]
 workspace = true

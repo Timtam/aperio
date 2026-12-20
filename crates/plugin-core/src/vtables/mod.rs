@@ -172,10 +172,13 @@ impl std::fmt::Debug for AdapterVtable {
 ///
 /// The accepted set is a range, `ABI_VERSION_MIN..=ABI_VERSION`, so that a
 /// later revision which only appends can keep reading the one before it.
-/// Today both ends are 5. Everything older stays out, and no length would
+/// Today both ends are 6. Everything older stays out, and no length would
 /// let it in: revisions 1 and 2 predate [`AdapterVtable`], revision 3 wrote
-/// no `struct_size`, and revision 4 still carried the slots revision 5
-/// removed — a removed slot moves every slot after it.
+/// no `struct_size`, revision 4 still carried the slots revision 5
+/// removed — a removed slot moves every slot after it — and revision 5 has
+/// this layout but answers a moved event's failed read back as a
+/// `code: text` string, which fails the whole answer of a move that landed
+/// where a 6 sends an error object.
 ///
 /// # Appending a slot
 ///
@@ -521,12 +524,15 @@ mod tests {
         // `plugin_type` tag this host no longer reads. Revision 3 wrote no
         // `struct_size`, and revision 4 still carried the slots revision 5
         // removed, so every slot after them sits one to three places further
-        // on.
+        // on. Revision 5 has this layout, but answers a moved event's failed
+        // read back as a `code: text` string, which would fail the whole
+        // answer of a move that landed.
         assert!(!vtable_layout_ok(0));
         assert!(!vtable_layout_ok(1));
         assert!(!vtable_layout_ok(2));
         assert!(!vtable_layout_ok(3));
         assert!(!vtable_layout_ok(4));
+        assert!(!vtable_layout_ok(5));
     }
 
     /// A buffer shaped like a vtable a plugin wrote, 8-aligned, with a header

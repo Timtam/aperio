@@ -211,15 +211,17 @@ macro_rules! declare_lifecycle {
 /// [`plugin_core::PluginManager::interactive_auth`] looks up
 /// via libloading.
 ///
-/// The plugin author writes a single typed handler:
+/// The plugin author writes a single typed handler. Its error is an
+/// [`AuthFailure`](crate::AuthFailure): a bare text is a refused sign-in, and
+/// [`auth_error`](crate::auth_error) names a phase's core error, token first.
 ///
 /// ```ignore
-/// async fn run_oauth(json: &str) -> Result<Vec<u8>, String> {
-///     let cfg: MyAuthConfig = serde_json::from_str(json)
+/// async fn run_oauth(json: String) -> Result<Vec<u8>, plugin_sdk::AuthFailure> {
+///     let cfg: MyAuthConfig = serde_json::from_str(&json)
 ///         .map_err(|e| e.to_string())?;
 ///     let tokens = my_oauth_runner(&cfg.client_id, &cfg.client_secret)
 ///         .await
-///         .map_err(|e| e.to_string())?;
+///         .map_err(|e| plugin_sdk::auth_error("My OAuth", &e))?;
 ///     Ok(serde_json::to_vec(&tokens).unwrap())
 /// }
 ///

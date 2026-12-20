@@ -39,8 +39,8 @@ pub struct ImportRequest {
 /// Read one file and marshal what was read back across the boundary.
 ///
 /// `handler` gets the decoded file. An `Err` is the plugin's own sentence for
-/// a file it cannot read ("not a calendar file"), passed on verbatim as
-/// [`PLUGIN_CALL_ERR_INVALID`].
+/// a file it cannot read ("not a calendar file"), passed on verbatim as the
+/// detail of an invalid-input error object ([`PLUGIN_CALL_ERR_INVALID`]).
 ///
 /// # Safety
 ///
@@ -146,7 +146,10 @@ mod tests {
             Err("not a calendar file".to_string())
         });
         assert_eq!(status, PLUGIN_CALL_ERR_INVALID);
-        assert_eq!(text, "not a calendar file");
+        assert_eq!(
+            text,
+            r#"{"class":"invalid_input","detail":"not a calendar file"}"#
+        );
     }
 
     #[test]

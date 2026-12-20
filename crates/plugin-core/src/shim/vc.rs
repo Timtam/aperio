@@ -15,11 +15,11 @@ use serde::Serialize;
 use tracing::warn;
 use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError, VcResult};
 
-use crate::ffi::*;
 use crate::manager::{InFlightGuard, LoadedInstance};
 use crate::vtables::VcVtable;
 
-use super::call::{call_method, decode_payload, encode_args, CallOutcome};
+use super::call::{call_method, decode_payload, encode_args};
+use cal_core::{ErrorClass, WriteError};
 
 pub struct FfiVcAdapter {
     _instance: Arc<LoadedInstance>,
@@ -117,26 +117,24 @@ impl FfiVcAdapter {
     }
 }
 
-/// Plugin status → `vc_core::VcError`. Same mapping
-/// philosophy as the sync shim: each status code lands in the
-/// closest `VcError` variant, with a fallback to `Internal`
-/// for anything unknown.
-fn status_to_vc_error(outcome: CallOutcome) -> VcError {
-    let msg = outcome.message();
-    match outcome.status {
-        PLUGIN_CALL_ERR_UNSUPPORTED => {
-            VcError::Unsupported(format!("plugin missing method: {msg}"))
+/// The meeting error a plugin failed with, by its kind: each kind lands in
+/// the closest `VcError` variant, the words in front of some saying what the
+/// host made of it.
+fn vc_error(err: WriteError) -> VcError {
+    let WriteError { class, detail } = err;
+    match class {
+        ErrorClass::Unsupported => VcError::Unsupported(format!("plugin missing method: {detail}")),
+        ErrorClass::InvalidInput => {
+            VcError::InvalidInput(format!("plugin rejected args: {detail}"))
         }
-        PLUGIN_CALL_ERR_INVALID => VcError::InvalidInput(format!("plugin rejected args: {msg}")),
-        PLUGIN_CALL_ERR_AUTH => VcError::Authentication(msg),
-        PLUGIN_CALL_ERR_FORBIDDEN => VcError::Forbidden(msg),
-        PLUGIN_CALL_ERR_NETWORK => VcError::Network(msg),
-        PLUGIN_CALL_ERR_NOT_FOUND => VcError::NotFound(msg),
-        PLUGIN_CALL_ERR_PROTOCOL => VcError::Protocol(msg),
-        PLUGIN_CALL_ERR_CONFLICT => VcError::Protocol(format!("conflict: {msg}")),
-        PLUGIN_CALL_ERR_IO => VcError::Network(format!("io: {msg}")),
-        PLUGIN_CALL_ERR_INTERNAL => VcError::Internal(msg),
-        other => VcError::Internal(format!("plugin status {other}: {msg}")),
+        ErrorClass::Auth => VcError::Authentication(detail),
+        ErrorClass::Forbidden => VcError::Forbidden(detail),
+        ErrorClass::Network => VcError::Network(detail),
+        ErrorClass::NotFound => VcError::NotFound(detail),
+        ErrorClass::Protocol => VcError::Protocol(detail),
+        ErrorClass::Conflict => VcError::Protocol(format!("conflict: {detail}")),
+        ErrorClass::Io => VcError::Network(format!("io: {detail}")),
+        ErrorClass::Internal => VcError::Internal(detail),
     }
 }
 
@@ -150,13 +148,10 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| VcError::Internal(format!("encode args: {e}")))?;
-    let outcome = call_method(method, instance_addr, bytes).await;
-    if outcome.is_ok() {
-        decode_payload(&outcome.bytes)
-            .map_err(|e| VcError::Protocol(format!("decode plugin response: {e}")))
-    } else {
-        Err(status_to_vc_error(outcome))
-    }
+    let bytes = call_method(method, instance_addr, bytes)
+        .await
+        .map_err(vc_error)?;
+    decode_payload(&bytes).map_err(|e| VcError::Protocol(format!("decode plugin response: {e}")))
 }
 
 async fn call_for_unit<A: Serialize>(
@@ -165,12 +160,10 @@ async fn call_for_unit<A: Serialize>(
     args: &A,
 ) -> VcResult<()> {
     let bytes = encode_args(args).map_err(|e| VcError::Internal(format!("encode args: {e}")))?;
-    let outcome = call_method(method, instance_addr, bytes).await;
-    if outcome.is_ok() {
-        Ok(())
-    } else {
-        Err(status_to_vc_error(outcome))
-    }
+    call_method(method, instance_addr, bytes)
+        .await
+        .map_err(vc_error)?;
+    Ok(())
 }
 
 #[async_trait]
@@ -216,5 +209,43 @@ impl VcAdapter for FfiVcAdapter {
             &serde_json::json!({ "start": start, "end": end }),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every kind a meeting plugin fails with lands in the closest meeting
+    /// error, with the words the host has always put in front of some.
+    #[test]
+    fn a_meeting_plugin_error_is_the_meeting_error_of_its_kind() {
+        for (class, expected) in [
+            (ErrorClass::Auth, VcError::Authentication("t".into())),
+            (ErrorClass::Forbidden, VcError::Forbidden("t".into())),
+            (ErrorClass::NotFound, VcError::NotFound("t".into())),
+            (
+                ErrorClass::Conflict,
+                VcError::Protocol("conflict: t".into()),
+            ),
+            (ErrorClass::Network, VcError::Network("t".into())),
+            (ErrorClass::Protocol, VcError::Protocol("t".into())),
+            (
+                ErrorClass::InvalidInput,
+                VcError::InvalidInput("plugin rejected args: t".into()),
+            ),
+            (
+                ErrorClass::Unsupported,
+                VcError::Unsupported("plugin missing method: t".into()),
+            ),
+            (ErrorClass::Internal, VcError::Internal("t".into())),
+            (ErrorClass::Io, VcError::Network("io: t".into())),
+        ] {
+            assert_eq!(
+                format!("{:?}", vc_error(WriteError::new(class, "t"))),
+                format!("{expected:?}"),
+                "{class:?}"
+            );
+        }
     }
 }

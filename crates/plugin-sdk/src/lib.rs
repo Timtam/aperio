@@ -94,12 +94,13 @@
 //!   stores and threads back into every vtable method.
 //! - [`open_instance`] — helper that turns a typed open closure
 //!   into the [`plugin_core::OpenInstanceResult`] the C ABI
-//!   expects, including UTF-8 error messages on failure.
+//!   expects, including the error object on failure.
 //! - [`response`] — build [`plugin_core::PluginCallResult`]s
 //!   (ok / error / empty payloads) the host can decode.
-//! - [`error_map`] — translate `cal_core::Error` /
-//!   `sync_core::SyncError` variants into the matching
-//!   `PLUGIN_CALL_ERR_*` status codes.
+//! - [`error_map`] — write a `cal_core::Error`,
+//!   `sync_core::SyncError` or `vc_core::VcError` as the error
+//!   object of its kind, under that kind's `PLUGIN_CALL_ERR_*`
+//!   status (plugin ABI 6).
 //! - [`args`] — decode the host's JSON-encoded args pointer pair
 //!   into a typed value.
 //! - [`interactive_auth`] / [`discover`] / [`probe_host_key`] —
@@ -163,10 +164,11 @@ pub use error_map::{
 };
 pub use import_file::{import_file_with, ImportRequest};
 pub use instance::{InitError, PluginInstance};
-pub use interactive_auth::{interactive_auth_with, verify_oauth_state};
+pub use interactive_auth::{interactive_auth_with, verify_oauth_state, AuthFailure};
 pub use open_instance::{error_result, open_instance_with};
 pub use probe_host_key::probe_host_key_with;
 pub use response::{
     bytes_to_response, error_response, free_boxed_slice, ok_empty_response, ok_response,
+    write_error_response,
 };
 pub use runtime::PluginRuntime;

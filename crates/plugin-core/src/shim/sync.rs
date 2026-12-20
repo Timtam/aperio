@@ -20,11 +20,11 @@ use sync_core::snapshot::Snapshot;
 use sync_core::{DeviceCursor, SyncAdapter};
 use tracing::warn;
 
-use crate::ffi::*;
 use crate::manager::{InFlightGuard, LoadedInstance};
 use crate::vtables::SyncVtable;
 
-use super::call::{call_method, decode_payload, encode_args, CallOutcome};
+use super::call::{call_method, decode_payload, encode_args};
+use cal_core::{ErrorClass, WriteError};
 
 pub struct FfiSyncAdapter {
     _instance: Arc<LoadedInstance>,
@@ -132,26 +132,20 @@ impl FfiSyncAdapter {
     }
 }
 
-/// Plugin status → `sync_core::SyncError`. SyncError doesn't
-/// have direct counterparts for `Conflict` / `Forbidden` /
-/// `Invalid` / `Unsupported` (the sync trait's methods don't
-/// raise those at the type level), so they fold into the
-/// closest match — `Protocol` for malformed args / unsupported
-/// methods, `Auth` for forbidden, `Internal` for everything
-/// else.
-fn status_to_sync_error(outcome: CallOutcome) -> SyncError {
-    let msg = outcome.message();
-    match outcome.status {
-        PLUGIN_CALL_ERR_UNSUPPORTED => SyncError::Protocol(format!("plugin missing method: {msg}")),
-        PLUGIN_CALL_ERR_INVALID => SyncError::Protocol(format!("plugin rejected args: {msg}")),
-        PLUGIN_CALL_ERR_AUTH | PLUGIN_CALL_ERR_FORBIDDEN => SyncError::Auth(msg),
-        PLUGIN_CALL_ERR_NETWORK => SyncError::Network(msg),
-        PLUGIN_CALL_ERR_NOT_FOUND => SyncError::NotFound(msg),
-        PLUGIN_CALL_ERR_PROTOCOL => SyncError::Protocol(msg),
-        PLUGIN_CALL_ERR_IO => SyncError::Io(msg),
-        PLUGIN_CALL_ERR_CONFLICT => SyncError::Protocol(format!("conflict: {msg}")),
-        PLUGIN_CALL_ERR_INTERNAL => SyncError::Internal(msg),
-        other => SyncError::Internal(format!("plugin status {other}: {msg}")),
+/// The sync error a plugin failed with, by its kind: folded where the sync
+/// error has no variant of its own, the words in front saying what it was.
+fn sync_error(err: WriteError) -> SyncError {
+    let WriteError { class, detail } = err;
+    match class {
+        ErrorClass::Unsupported => SyncError::Protocol(format!("plugin missing method: {detail}")),
+        ErrorClass::InvalidInput => SyncError::Protocol(format!("plugin rejected args: {detail}")),
+        ErrorClass::Auth | ErrorClass::Forbidden => SyncError::Auth(detail),
+        ErrorClass::Network => SyncError::Network(detail),
+        ErrorClass::NotFound => SyncError::NotFound(detail),
+        ErrorClass::Protocol => SyncError::Protocol(detail),
+        ErrorClass::Io => SyncError::Io(detail),
+        ErrorClass::Conflict => SyncError::Protocol(format!("conflict: {detail}")),
+        ErrorClass::Internal => SyncError::Internal(detail),
     }
 }
 
@@ -165,13 +159,10 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| SyncError::Internal(format!("encode args: {e}")))?;
-    let outcome = call_method(method, instance_addr, bytes).await;
-    if outcome.is_ok() {
-        decode_payload(&outcome.bytes)
-            .map_err(|e| SyncError::Protocol(format!("decode plugin response: {e}")))
-    } else {
-        Err(status_to_sync_error(outcome))
-    }
+    let bytes = call_method(method, instance_addr, bytes)
+        .await
+        .map_err(sync_error)?;
+    decode_payload(&bytes).map_err(|e| SyncError::Protocol(format!("decode plugin response: {e}")))
 }
 
 async fn call_for_unit<A: Serialize>(
@@ -180,12 +171,10 @@ async fn call_for_unit<A: Serialize>(
     args: &A,
 ) -> SyncResult<()> {
     let bytes = encode_args(args).map_err(|e| SyncError::Internal(format!("encode args: {e}")))?;
-    let outcome = call_method(method, instance_addr, bytes).await;
-    if outcome.is_ok() {
-        Ok(())
-    } else {
-        Err(status_to_sync_error(outcome))
-    }
+    call_method(method, instance_addr, bytes)
+        .await
+        .map_err(sync_error)?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -270,6 +259,44 @@ impl SyncAdapter for FfiSyncAdapter {
                 .map_err(|e| {
                     SyncError::Protocol(format!("plugin returned bad base64 for sound asset: {e}"))
                 }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every kind a sync plugin fails with lands in the closest sync error,
+    /// folded with its words where the sync error has no variant of its own.
+    #[test]
+    fn a_sync_plugin_error_is_the_sync_error_of_its_kind() {
+        for (class, expected) in [
+            (ErrorClass::Auth, SyncError::Auth("t".into())),
+            (ErrorClass::Forbidden, SyncError::Auth("t".into())),
+            (ErrorClass::NotFound, SyncError::NotFound("t".into())),
+            (
+                ErrorClass::Conflict,
+                SyncError::Protocol("conflict: t".into()),
+            ),
+            (ErrorClass::Network, SyncError::Network("t".into())),
+            (ErrorClass::Protocol, SyncError::Protocol("t".into())),
+            (
+                ErrorClass::InvalidInput,
+                SyncError::Protocol("plugin rejected args: t".into()),
+            ),
+            (
+                ErrorClass::Unsupported,
+                SyncError::Protocol("plugin missing method: t".into()),
+            ),
+            (ErrorClass::Internal, SyncError::Internal("t".into())),
+            (ErrorClass::Io, SyncError::Io("t".into())),
+        ] {
+            assert_eq!(
+                format!("{:?}", sync_error(WriteError::new(class, "t"))),
+                format!("{expected:?}"),
+                "{class:?}"
+            );
         }
     }
 }

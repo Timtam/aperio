@@ -70,10 +70,63 @@ unsafe extern "C" fn(handle: *mut c_void,
 - **`args`** / **`len`** are a serde-JSON byte buffer of the method's
   arguments (multiple args are wrapped in a small struct).
 - The return `PluginCallResult` carries either a serde-JSON-encoded success
-  value or a structured error.
+  value or an error object (see below).
 
 So **all domain data crosses as serde JSON**. The SDK decodes args and
 encodes results for you.
+
+## When a call fails
+
+A failed call returns a non-zero status and, as its payload, one JSON error
+object (since ABI 6):
+
+```json
+{ "class": "forbidden", "detail": "provider-busy: http-429 wait=600" }
+```
+
+- **`class`** is required and names the kind of failure. The host reads it,
+  not the status. Each class has one status, and you send that status:
+
+  | class | status | | class | status |
+  |---|---|---|---|---|
+  | `unsupported` | 1 | | `protocol` | 6 |
+  | `invalid_input` | 2 | | `io` | 7 |
+  | `auth` | 3 | | `conflict` | 8 |
+  | `network` | 4 | | `forbidden` | 9 |
+  | `not_found` | 5 | | `internal` | 10 |
+
+  Where the two disagree, the class wins and the host says so in its log.
+  `io` is a sync backend's local storage failing; a calendar, tasks or
+  contacts plugin that sends it is read as an internal error.
+- **`detail`** is the text that goes with it, UTF-8, the words a user may
+  see. Leave it out when it is empty. Aperio's own markers (a provider asking
+  to wait, a save that stands in part) live at its start, as the SDK writes
+  them.
+- **Members the host does not know are ignored**, so later revisions can add
+  some without breaking you. A class the host does not know keeps its
+  `detail`, and the status names the kind.
+
+A payload that is not such an object (a JSON object with a `class` member) is
+still read: as the text of an error of the kind its status names, and a status
+the host does not know as an internal error that names it. That keeps a plugin
+that cannot build JSON in an error path working, but the user sees the bare
+text, so send the object.
+
+The `error` of a failed `open_instance` is the same object, its class
+`invalid_input` for `APERIO_PLUGIN_ERR_INVALID_CONFIG` and `internal`
+otherwise; the host shows its `detail`. The named exports
+(`interactive_auth`, `discover`, `probe_host_key`, `import_file`) answer a
+failure the same way. In Rust the SDK writes the object for you:
+`plugin_sdk::write_error_response` for a call, and the same object in the
+`error` of a failed `open_instance`.
+
+One success carries the object too: when `move_event` moved an event but
+could not read it back at its new place, its answer's `read_error` is the
+object of that read's failure. There a class the host does not know reads as
+`internal`, with its `detail`, and the move stands. The bare-text fallback
+does not hold there: a `read_error` that is not an error object (a string, an
+object without `class`) fails the whole answer, and the host reports a move
+that landed as failed.
 
 ## Memory ownership
 
@@ -133,7 +186,7 @@ app, with every other account the user had open, at a moment your code chose.
 A single `unwrap` on a field a server stopped sending is enough.
 
 Report a failure as a status code instead: a non-zero `APERIO_PLUGIN_CALL_ERR_*`
-with a message. The host is built for that — the account shows an error and
+with an error object ([When a call fails](#when-a-call-fails)). The host is built for that — the account shows an error and
 everything else keeps working.
 
 **Rust plugins get this for free.** Every entry point `plugin-sdk` emits or
@@ -143,7 +196,7 @@ through `plugin_sdk::guarded`, `open_instance` /
 `close_instance` / `discover` / `interactive_auth` / `probe_host_key` /
 `strings` inside the SDK, and `aperio_plugin_create` / `destroy` / `set_log` /
 `set_host_channel` in the macro that emits them. A panic comes back as
-`APERIO_PLUGIN_CALL_ERR_INTERNAL` carrying its own message, and the instance
+`APERIO_PLUGIN_CALL_ERR_INTERNAL` carrying its own message as the detail, and the instance
 stays usable for the next call. If you hand-write a vtable slot that does not
 go through a dispatch helper, wrap its body in `plugin_sdk::guarded` — a test
 in the Aperio tree fails on one that does not.
@@ -176,7 +229,9 @@ The rules:
 - **Never reorder or remove** a vtable slot, and never change the size of an
   existing field, without a new ABI revision: the host reads slots by
   position, so a revision that moves one stops loading the plugins built before
-  it. ABI 5 removed slots, which is why ABI 4 plugins no longer load. New
+  it. ABI 5 removed slots, which is why ABI 4 plugins no longer load; ABI 6
+  made `move_event`'s `read_error` an error object, where a 5 sends a string,
+  which is why ABI 5 plugins no longer load. New
   methods are **appended** to the end, so existing offsets stay stable.
 - **Appending a slot to an existing vtable needs no ABI bump** (as of ABI 4).
   The host copies `struct_size` bytes of your vtable into a zeroed one of its

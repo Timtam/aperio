@@ -22,7 +22,7 @@
 //! case: it spins up a one-shot tokio runtime, hands the
 //! supplied args JSON to the plugin author's async closure, +
 //! marshals the resulting credential blob (on success) or
-//! error string (on failure) back across the FFI boundary.
+//! [`AuthFailure`] (on failure) back across the FFI boundary.
 //! `declare_interactive_auth!` emits the `#[no_mangle]` wrapper
 //! that calls into [`interactive_auth_with`] from the
 //! aperio_plugin_interactive_auth symbol the host looks up.
@@ -30,13 +30,37 @@
 use std::future::Future;
 
 use plugin_core::ffi::{
-    PluginCallResult, PLUGIN_CALL_ERR_AUTH, PLUGIN_CALL_ERR_INTERNAL, PLUGIN_CALL_ERR_INVALID,
-    PLUGIN_CALL_OK,
+    PluginCallResult, PLUGIN_CALL_ERR_INTERNAL, PLUGIN_CALL_ERR_INVALID, PLUGIN_CALL_OK,
 };
 
 use crate::panic_guard::guarded;
-use crate::response::{bytes_to_response, error_response};
+use crate::response::{bytes_to_response, error_response, write_error_response};
 use crate::runtime::PluginRuntime;
+
+/// Why a sign-in failed: the core error it ends in, which crosses as its
+/// error object (plugin ABI 6). A bare text is a refused sign-in
+/// (`Authentication`), so `?` on a `Result<_, String>` keeps working in a
+/// handler; [`crate::auth_error`] names a phase's failure, token first.
+#[derive(Debug)]
+pub struct AuthFailure(pub cal_core::Error);
+
+impl From<cal_core::Error> for AuthFailure {
+    fn from(err: cal_core::Error) -> Self {
+        Self(err)
+    }
+}
+
+impl From<String> for AuthFailure {
+    fn from(text: String) -> Self {
+        Self(cal_core::Error::Authentication(text))
+    }
+}
+
+impl From<&str> for AuthFailure {
+    fn from(text: &str) -> Self {
+        Self::from(text.to_string())
+    }
+}
 
 /// Drive an OAuth-style interactive flow on a fresh one-shot
 /// tokio runtime + marshal the result into the
@@ -44,12 +68,10 @@ use crate::runtime::PluginRuntime;
 ///
 /// `handler` takes the args JSON as `&str` and returns the
 /// credential blob the host should store opaquely (typically a
-/// JSON-encoded TokenSet). An [`Err`] flows back as
-/// [`PLUGIN_CALL_ERR_AUTH`] with the error string as payload —
-/// most OAuth failures fall under that category (revoked
-/// consent, browser-closed timeout, …). Plugins that need to
-/// distinguish other status codes can build the
-/// [`PluginCallResult`] manually via [`error_response`].
+/// JSON-encoded TokenSet). An [`Err`] flows back as the error
+/// object of its core error — a text as a refused sign-in, the
+/// kind most OAuth failures fall under (revoked consent,
+/// browser-closed timeout, …).
 ///
 /// The runtime gets dropped at the end of the call —
 /// shutdown_background means we don't block the caller; the
@@ -67,7 +89,7 @@ pub unsafe fn interactive_auth_with<F, Fut>(
 ) -> PluginCallResult
 where
     F: FnOnce(String) -> Fut,
-    Fut: Future<Output = Result<Vec<u8>, String>>,
+    Fut: Future<Output = Result<Vec<u8>, AuthFailure>>,
 {
     // The WHOLE body, author closure and argument decoding alike, runs
     // inside the catch: a panic before the handler is reached aborts just
@@ -103,7 +125,7 @@ where
         };
         match runtime.block_on(handler(json_str)) {
             Ok(blob) => bytes_to_response(PLUGIN_CALL_OK, blob),
-            Err(msg) => error_response(PLUGIN_CALL_ERR_AUTH, &msg),
+            Err(AuthFailure(err)) => write_error_response(&err.to_write_error()),
         }
     })
 }
@@ -166,23 +188,33 @@ mod tests {
         unsafe { result.payload.free_in_place() };
     }
 
-    /// `Err` from the closure surfaces as PLUGIN_CALL_ERR_AUTH
-    /// with the error message as the payload — that's what the
-    /// host's `InteractiveAuthError::Plugin` reads back.
+    /// A text from the closure surfaces as a refused sign-in, the text as
+    /// its detail — what the host's `InteractiveAuthError::Plugin` reads
+    /// back; a core error as the object of its own kind.
     #[test]
-    fn err_closure_yields_auth_error_with_message() {
+    fn err_closure_yields_the_object_of_its_error() {
+        use plugin_core::ffi::{PLUGIN_CALL_ERR_AUTH, PLUGIN_CALL_ERR_NETWORK};
         let args = b"";
         let mut result = unsafe {
             interactive_auth_with(args.as_ptr(), args.len(), |_| async move {
-                Err::<Vec<u8>, _>("user closed the consent screen".to_string())
+                Err::<Vec<u8>, AuthFailure>("user closed the consent screen".into())
             })
         };
         assert_eq!(result.status, PLUGIN_CALL_ERR_AUTH);
         let bytes = unsafe { result.payload.as_slice() };
         assert_eq!(
             std::str::from_utf8(bytes).unwrap(),
-            "user closed the consent screen",
+            r#"{"class":"auth","detail":"user closed the consent screen"}"#,
         );
+        unsafe { result.payload.free_in_place() };
+        let mut result = unsafe {
+            interactive_auth_with(args.as_ptr(), args.len(), |_| async move {
+                Err::<Vec<u8>, AuthFailure>(cal_core::Error::Network("reset".into()).into())
+            })
+        };
+        assert_eq!(result.status, PLUGIN_CALL_ERR_NETWORK);
+        let bytes = unsafe { result.payload.as_slice() };
+        assert_eq!(bytes, br#"{"class":"network","detail":"reset"}"#);
         unsafe { result.payload.free_in_place() };
     }
 

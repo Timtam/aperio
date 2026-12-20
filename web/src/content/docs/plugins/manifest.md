@@ -14,7 +14,7 @@ reads it to discover the plugin before loading any code.
   "version": "0.1.0",
   "plugin_type": "adapter",
   "capabilities": ["tasks"],
-  "abi_version": 5,
+  "abi_version": 6,
   "min_app_version": "0.1.0",
   "author": "Aperio Contributors",
   "description": "Bundled tasks adapter for Todoist (REST API v2).",
@@ -42,7 +42,7 @@ reads it to discover the plugin before loading any code.
 | `version` | string | ✅ | Plugin version (semver). |
 | `plugin_type` | string | ✅ | `"adapter"` for every provider surface, or `"notification"`. There is no per-surface type — what a plugin does is its `capabilities`. |
 | `capabilities` | string[] | ✅ | Which feature surfaces the plugin fills: any combination of `"calendar"`, `"tasks"`, `"contacts"`, `"sync"`, `"videoconference"`. Must match the non-null pointers in the vtable exactly; the host checks at load time. An adapter that declares none is rejected. A family a new version stops declaring loses its cached data and sync state for every account at the next start (the user's names and colours for its containers stay); a plugin that is missing or does not load keeps everything. |
-| `abi_version` | number | ✅ | The ABI the plugin was built against (current: `5`). Must be in the range the host supports — just 5 today, and never above the host's own. See [ABI versions and how to migrate](/plugins/abi-versions/). |
+| `abi_version` | number | ✅ | The ABI the plugin was built against (current: `6`). Must be in the range the host supports — just 6 today, and never above the host's own. See [ABI versions and how to migrate](/plugins/abi-versions/). |
 | `min_app_version` | string | ✅ | Lowest app version that can load this plugin. |
 | `author` | string | ✅ | Author/maintainer. |
 | `description` | string | ✅ | One-line description shown in plugin settings. |
@@ -402,7 +402,10 @@ carry `"client_source": "builtin"` for the app's own, and no `client_source`
 for a client the user typed in. A plugin may ask for fewer scopes on the app's
 own registration. Google, for one, leaves out the Workspace directory there.
 
-A failed phase comes back to the host as text. Build it with
+A failed phase comes back to the host as an error object (see
+[When a call fails](/plugins/abi-reference/#when-a-call-fails)). In Rust, the
+handler returns a `plugin_sdk::AuthFailure`, which a `cal_core::Error` or a
+text converts into (`?` or `.into()`). Build that error with
 `plugin_sdk::auth_error(phase, &error)` from the `cal_core::Error` your adapter
 maps the failure to: a message that starts with a refusal or leftover token
 (a throttled token endpoint's `provider-busy`) keeps it first, so the host

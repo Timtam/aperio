@@ -545,12 +545,12 @@ struct InteractiveAuthArgs {
     returned_state: Option<String>,
 }
 
-async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
+async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sdk::AuthFailure> {
     let args: InteractiveAuthArgs = serde_json::from_str(&args_json)
         .map_err(|e| format!("malformed interactive_auth args: {e}"))?;
     let client_id = args.client_id.trim();
     if client_id.is_empty() {
-        return Err("client_id must not be empty".to_string());
+        return Err("client_id must not be empty".into());
     }
     // Tolerate absent/null/empty (cal-ffi forwards `authority: null` for non-MS
     // providers) by falling back to the default `common` tenant.
@@ -567,7 +567,8 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
                 .ok_or_else(|| "redirect_uri is required in the authorize phase".to_string())?;
             let authz = MicrosoftGraphAdapter::oauth_authorize(client_id, authority, &redirect_uri)
                 .map_err(|e| format!("Microsoft Graph authorize: {e}"))?;
-            serde_json::to_vec(&authz).map_err(|e| format!("serialise authorize response: {e}"))
+            serde_json::to_vec(&authz)
+                .map_err(|e| format!("serialise authorize response: {e}").into())
         }
         Some("exchange") => {
             let code = args
@@ -592,21 +593,24 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             )
             .await
             .map_err(|e| auth_failure("Microsoft Graph exchange", e))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
         None | Some("full") => {
             let tokens = MicrosoftGraphAdapter::authenticate_interactive(client_id, authority)
                 .await
                 .map_err(|e| auth_failure("Microsoft Graph OAuth", e))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
-        Some(other) => Err(format!("unknown interactive_auth phase: {other}")),
+        Some(other) => Err(format!("unknown interactive_auth phase: {other}").into()),
     }
 }
 
 /// A sign-in phase's failure, with the token first where the error carries
 /// one (a busy token endpoint, decision 270), as the Google plugin says it.
-fn auth_failure(phase: &str, err: adapter_microsoft_graph::GraphError) -> String {
+fn auth_failure(
+    phase: &str,
+    err: adapter_microsoft_graph::GraphError,
+) -> plugin_sdk::cal_core::Error {
     plugin_sdk::auth_error(phase, &adapter_microsoft_graph::core_error(err))
 }
 
@@ -634,14 +638,23 @@ mod tests {
                 detail: plugin_sdk::cal_core::BusyDetail::TooManyRequests,
                 retry_after,
             };
-            assert_eq!(super::auth_failure("Microsoft Graph exchange", busy), said);
+            let err = super::auth_failure("Microsoft Graph exchange", busy);
+            assert!(
+                matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
+                "{err:?}"
+            );
+            assert_eq!(err.message(), said);
         }
         let other = adapter_microsoft_graph::GraphError::Http {
             status: 400,
             message: "invalid_grant".into(),
         };
-        assert!(super::auth_failure("Microsoft Graph exchange", other)
-            .starts_with("Microsoft Graph exchange: "));
+        let err = super::auth_failure("Microsoft Graph exchange", other);
+        assert!(
+            matches!(err, plugin_sdk::cal_core::Error::Authentication(_)),
+            "{err:?}"
+        );
+        assert!(err.message().starts_with("Microsoft Graph exchange: "));
     }
 
     use super::*;

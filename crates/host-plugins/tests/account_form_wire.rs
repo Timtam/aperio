@@ -41,7 +41,7 @@ const MANIFEST_JSON: &str = r#"{
   "version": "0.1.0",
   "plugin_type": "adapter",
   "capabilities": ["sync"],
-  "abi_version": 5,
+  "abi_version": 6,
   "min_app_version": "0.1.0",
   "author": "Aperio Contributors",
   "description": "A fixture that declares one field of each interesting kind.",

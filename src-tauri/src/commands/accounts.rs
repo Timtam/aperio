@@ -1134,9 +1134,11 @@ fn account_setup_error(err: host_core::account_setup::AccountSetupError) -> Comm
 // google_error_to_command + graph_error_to_command moved into
 // the plugins themselves — the OAuth dance now runs plugin-side,
 // the typed adapter error enums never cross into the host. The
-// plugin's `Err(String)` from interactive_auth flows through
-// `interactive_auth_error_to_command` above as `code: "auth"`
-// with the message preserved verbatim. The localised German
+// plugin's failed interactive_auth phase (a `plugin_sdk::AuthFailure`,
+// sent as the error object of plugin ABI 6) flows through
+// `interactive_auth_error_to_command` as `code: "auth"`, its text
+// behind the `plugin status N:` the plugin manager puts in front
+// (a refusal or leftover token stays first). The localised German
 // "Verbindung abgelehnt" / "Anmeldung hat zu lange gedauert"
 // text is gone for now; a follow-up could either re-thread the
 // typed enum across the FFI boundary (extending the

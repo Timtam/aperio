@@ -276,12 +276,12 @@ struct InteractiveAuthArgs {
     returned_state: Option<String>,
 }
 
-async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
+async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, plugin_sdk::AuthFailure> {
     let args: InteractiveAuthArgs = serde_json::from_str(&args_json)
         .map_err(|e| format!("malformed interactive_auth args: {e}"))?;
     let client_id = args.client_id.trim();
     if client_id.is_empty() {
-        return Err("client_id must not be empty".to_string());
+        return Err("client_id must not be empty".into());
     }
     match args.phase.as_deref() {
         Some("authorize") => {
@@ -294,7 +294,8 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
                 adapter_dropbox::oauth::DROPBOX_AUTH_URL,
             )
             .map_err(|e| format!("Dropbox authorize: {e}"))?;
-            serde_json::to_vec(&authz).map_err(|e| format!("serialise authorize response: {e}"))
+            serde_json::to_vec(&authz)
+                .map_err(|e| format!("serialise authorize response: {e}").into())
         }
         Some("exchange") => {
             let code = args
@@ -319,7 +320,7 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             )
             .await
             .map_err(|e| format!("Dropbox exchange: {e}"))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
         None | Some("full") => {
             // The adapter crate's runner takes the HTTP client as a parameter so
@@ -329,9 +330,9 @@ async fn plugin_interactive_auth(args_json: String) -> Result<Vec<u8>, String> {
             let tokens = adapter_dropbox::oauth::run(client_id, args.client_secret.trim(), &http)
                 .await
                 .map_err(|e| format!("Dropbox OAuth: {e}"))?;
-            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}"))
+            serde_json::to_vec(&tokens).map_err(|e| format!("serialise TokenSet: {e}").into())
         }
-        Some(other) => Err(format!("unknown interactive_auth phase: {other}")),
+        Some(other) => Err(format!("unknown interactive_auth phase: {other}").into()),
     }
 }
 

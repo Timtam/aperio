@@ -49,7 +49,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_void};
+use std::os::raw::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
@@ -1138,7 +1138,7 @@ impl PluginManager {
             // SAFETY: error.data + error.len describe a plugin-owned
             // byte buffer valid until free_in_place runs.
             let bytes = unsafe { result.error.as_slice() };
-            String::from_utf8_lossy(bytes).into_owned()
+            open_failure_text(bytes)
         } else {
             String::new()
         };
@@ -1604,13 +1604,29 @@ impl PluginManager {
 /// first, so the shells read it: a busy token endpoint says the provider is
 /// busy, not "sign in again" (decision 270). Anything else names the status.
 fn plugin_auth_failure(status: i32, bytes: &[u8]) -> InteractiveAuthError {
-    let msg = String::from_utf8_lossy(bytes).into_owned();
+    let (status, msg) = hook_failure(status, bytes);
     if cal_core::WriteRefusal::parse(&msg).is_some()
         || cal_core::WriteLeftover::parse(&msg).is_some()
     {
         return InteractiveAuthError::Plugin(msg);
     }
     InteractiveAuthError::Plugin(format!("plugin status {status}: {msg}"))
+}
+
+/// A failed hook call's status and text, as the hooks have always named
+/// them: the status of the kind its error object names, with its text, or,
+/// where it names no kind this host knows or sent no object, the status it
+/// gave (plugin ABI 6, [`crate::ffi::read_failure`]).
+fn hook_failure(status: c_int, payload: &[u8]) -> (c_int, String) {
+    let (class, detail) = crate::ffi::read_failure(status, payload);
+    (class.map_or(status, crate::ffi::status_of), detail)
+}
+
+/// Why an account did not open, in the plugin's words: the text of its
+/// error object (whose kind its lifecycle status already says), or the bare
+/// text a plugin that sent no object gave.
+fn open_failure_text(payload: &[u8]) -> String {
+    crate::ffi::failure_parts(payload).1
 }
 
 /// Reasons [`PluginManager::unload_plugin`] can fail.
@@ -1708,7 +1724,7 @@ impl PluginManager {
         if status == PLUGIN_CALL_OK {
             Ok(bytes)
         } else {
-            let msg = String::from_utf8_lossy(&bytes).into_owned();
+            let (status, msg) = hook_failure(status, &bytes);
             Err(DiscoverError::Plugin(format!(
                 "plugin status {status}: {msg}",
             )))
@@ -1791,7 +1807,7 @@ impl PluginManager {
         if status == PLUGIN_CALL_OK {
             Ok(bytes)
         } else {
-            let msg = String::from_utf8_lossy(&bytes).into_owned();
+            let (status, msg) = hook_failure(status, &bytes);
             Err(ProbeHostKeyError::Plugin(format!(
                 "plugin status {status}: {msg}",
             )))
@@ -1879,9 +1895,7 @@ impl PluginManager {
         if status == PLUGIN_CALL_OK {
             Ok(bytes)
         } else {
-            Err(ImportFileError::Plugin(
-                String::from_utf8_lossy(&bytes).into_owned(),
-            ))
+            Err(ImportFileError::Plugin(hook_failure(status, &bytes).1))
         }
     }
 }
@@ -2043,6 +2057,55 @@ mod tests {
     use super::*;
     use crate::plugin_type::PluginType;
     use tempfile::tempdir;
+
+    /// A hook reads a plugin's error object and a plugin's bare text alike:
+    /// the status of the kind the object names, else the status it gave.
+    #[test]
+    fn a_hook_reads_an_error_object_and_a_bare_text_alike() {
+        let object = br#"{"class":"network","detail":"no endpoint"}"#;
+        assert_eq!(
+            hook_failure(crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND, object),
+            (
+                crate::ffi::PLUGIN_CALL_ERR_NETWORK,
+                "no endpoint".to_string()
+            )
+        );
+        assert_eq!(
+            hook_failure(crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND, b"no endpoint"),
+            (
+                crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND,
+                "no endpoint".to_string()
+            )
+        );
+        assert_eq!(
+            hook_failure(42, br#"{"error":"invalid_grant"}"#),
+            (42, r#"{"error":"invalid_grant"}"#.to_string())
+        );
+        assert_eq!(
+            hook_failure(42, br#"{"class":"network","detail":"no endpoint"}"#),
+            (
+                crate::ffi::PLUGIN_CALL_ERR_NETWORK,
+                "no endpoint".to_string()
+            )
+        );
+        assert_eq!(
+            hook_failure(
+                crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND,
+                br#"{"class":"unreached","detail":"queued"}"#
+            ),
+            (crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND, "queued".to_string())
+        );
+        assert_eq!(
+            open_failure_text(br#"{"class":"invalid_input","detail":"bad config"}"#),
+            "bad config"
+        );
+        assert_eq!(
+            open_failure_text(br#"{"class":"unreached","detail":"bad config"}"#),
+            "bad config"
+        );
+        assert_eq!(open_failure_text(b"bad config"), "bad config");
+        assert_eq!(open_failure_text(br#"["bad config"]"#), r#"["bad config"]"#);
+    }
 
     /// A busy token endpoint's failure reaches the shells with its token
     /// first (decision 270); any other failure names the plugin's status.

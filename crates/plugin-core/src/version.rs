@@ -64,6 +64,18 @@ use crate::error::{PluginError, PluginResult};
 ///   its instance opens, and its capabilities are the manifest's. Removing
 ///   a slot moves every slot after it, so this one could not be an append,
 ///   and [`ABI_VERSION_MIN`] rose with it.
+/// - **v6** — a failed call answers with one error object. Its payload, and
+///   the error buffer of a failed `open_instance`, is the JSON object
+///   `{"class": "not_found", "detail": "…"}` (`cal_core::WriteError`) instead
+///   of bare text: the class is what the host reads, and the status names the
+///   same kind ([`crate::ffi::status_of`]). Members a host does not know are
+///   ignored, so a later revision can add some without moving this number.
+///   One success changed with it: `move_event`'s `read_error`
+///   (`cal_core::MovedEvent`) is that object too, where it was a
+///   `code: text` string. No slot moved, and a 5's failures still read, as
+///   the text of the kind their status names; but a 5's `read_error`
+///   string would fail the whole answer of a move that landed, so
+///   [`ABI_VERSION_MIN`] rose with it.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them
@@ -72,15 +84,16 @@ use crate::error::{PluginError, PluginResult};
 /// `web/src/content/docs/plugins/abi-versions.md` is the plugin-facing page
 /// for the current revision. THIS list is the authoritative copy; if the two
 /// disagree, the page is the bug.
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 /// The oldest revision this host will load.
 ///
 /// Not a promise to support every past revision forever: it is the range over
 /// which the host knows each layout well enough to read it safely. A later
 /// revision that only APPENDS keeps it where it is; one that removes,
-/// reorders or resizes a slot raises it to itself, as revision 5 did.
-pub const ABI_VERSION_MIN: u32 = 5;
+/// reorders or resizes a slot, or changes what a payload means, raises it to
+/// itself, as revisions 5 and 6 did.
+pub const ABI_VERSION_MIN: u32 = 6;
 
 /// Three-component semantic version. Only the (major, minor, patch)
 /// tuple is preserved — pre-release / build metadata gets dropped
@@ -162,7 +175,7 @@ pub fn check_min_app_version(min_app_version: &str, app_version: &str) -> Plugin
 }
 
 /// Check that the manifest's ABI version is one this host can read:
-/// `ABI_VERSION_MIN..=ABI_VERSION`, currently just 5.
+/// `ABI_VERSION_MIN..=ABI_VERSION`, currently just 6.
 ///
 /// A RANGE, not equality, so that a later revision which only appends a slot
 /// can keep loading the plugins built before it.
@@ -270,11 +283,14 @@ mod tests {
     }
 
     #[test]
-    fn abi_check_refuses_the_revisions_before_the_slots_were_removed() {
+    fn abi_check_refuses_the_revisions_before_the_error_object() {
         // Literals, not `ABI_VERSION_MIN - 1`: revision 4 still carried the
         // slots revision 5 removed, so reading one as a 5 calls the wrong
-        // method through every slot after the first removed one.
-        for older in [1, 2, 3, 4] {
+        // method through every slot after the first removed one; revision 5
+        // answers a moved event's failed read back as a `code: text` string,
+        // which would fail the whole answer of a move that landed (its
+        // failures alone a 6 would still read, as the text of their status).
+        for older in [1, 2, 3, 4, 5] {
             assert!(
                 check_abi_version(older).is_err(),
                 "revision {older} must be refused"

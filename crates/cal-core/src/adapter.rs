@@ -253,10 +253,12 @@ pub struct MovedEvent {
     /// The event read back at its new place; `None` when that read failed.
     #[serde(default)]
     pub event: Option<Event>,
-    /// Why the read back failed, as `code: text` ([`crate::Error::coded_text`]):
+    /// Why the read back failed, as an object ([`crate::Error::to_write_error`]):
     /// logged, and said in words through [`crate::Error::read_back_failed`].
-    #[serde(default)]
-    pub read_error: Option<String>,
+    /// Read as every reader of a plugin's answer reads one
+    /// ([`crate::WriteError::parts_of`]): a later revision's kind is internal.
+    #[serde(default, deserialize_with = "crate::write_error::read_error")]
+    pub read_error: Option<crate::WriteError>,
 }
 
 /// Result of an incremental ("delta") fetch.

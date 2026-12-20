@@ -47,7 +47,7 @@ use crate::runtime::PluginRuntime;
 /// fingerprint blob the host should consume (typically a JSON-
 /// encoded struct like `{"fingerprint": "SHA256:..."}`). An
 /// [`Err`] flows back as [`PLUGIN_CALL_ERR_NETWORK`] with the
-/// error string as payload — most probe failures are connection
+/// error string as the detail of its error object — most probe failures are connection
 /// problems (dead host, TLS handshake, …), which is what the
 /// trust-dialog UX renders as "couldn't reach the server".
 /// Plugins that need to distinguish other status codes can build
@@ -126,7 +126,7 @@ mod tests {
 
     /// `Err` from the closure surfaces as
     /// PLUGIN_CALL_ERR_NETWORK with the error message as the
-    /// payload — that's what the host's
+    /// detail of its error object — that's what the host's
     /// `ProbeHostKeyError::Plugin` reads back.
     #[test]
     fn err_closure_yields_network_error_with_message() {
@@ -138,7 +138,10 @@ mod tests {
         };
         assert_eq!(result.status, PLUGIN_CALL_ERR_NETWORK);
         let bytes = unsafe { result.payload.as_slice() };
-        assert_eq!(std::str::from_utf8(bytes).unwrap(), "connection refused",);
+        assert_eq!(
+            std::str::from_utf8(bytes).unwrap(),
+            r#"{"class":"network","detail":"connection refused"}"#,
+        );
         unsafe { result.payload.free_in_place() };
     }
 

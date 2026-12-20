@@ -4,7 +4,8 @@
 //!   - On success: status = [`PLUGIN_CALL_OK`] + payload = JSON
 //!     bytes of the response value (or empty for void methods).
 //!   - On error: status = one of the `PLUGIN_CALL_ERR_*` codes
-//!     + payload = UTF-8 error message bytes.
+//!     + payload = one JSON error object (`cal_core::WriteError`,
+//!     plugin ABI 6), built by [`write_error_response`] alone.
 //!
 //! Plugin authors construct one of these per FFI fn call. The
 //! response builders all use the same memory ownership trick:
@@ -13,6 +14,7 @@
 //! the [`PluginBytes`] so the host can hand the buffer back to
 //! the plugin's allocator when it's done with it.
 
+use cal_core::{ErrorClass, WriteError};
 use plugin_core::ffi::{PluginBytes, PluginCallResult, PLUGIN_CALL_ERR_INTERNAL, PLUGIN_CALL_OK};
 use serde::Serialize;
 use std::os::raw::c_int;
@@ -84,11 +86,35 @@ pub fn ok_empty_response() -> PluginCallResult {
     PluginCallResult::ok_empty()
 }
 
-/// Error response with the given status + UTF-8 message. The
-/// host's shim wrappers feed the message into the matching
-/// `cal_core::Error` / `sync_core::SyncError` variant.
+/// A failed call's response: the error object, under the status of its
+/// kind (`plugin_core::ffi::status_of`). The one place a plugin built on
+/// this SDK writes a failed call's answer, so every failure crosses in the
+/// same shape; a failed `open_instance` carries the same object
+/// (`crate::error_result`).
+pub fn write_error_response(err: &WriteError) -> PluginCallResult {
+    bytes_to_response(plugin_core::ffi::status_of(err.class), error_bytes(err))
+}
+
+/// Error response with the given status + UTF-8 message: an error object
+/// of the kind the status names, the message its text. A status no kind
+/// has, a success among them, is an internal error whose text names it,
+/// as a host reads such a status from a plugin that sends no object
+/// (`plugin_core::ffi::decode_error`).
 pub fn error_response(status: c_int, msg: &str) -> PluginCallResult {
-    bytes_to_response(status, msg.as_bytes().to_vec())
+    let err = match plugin_core::ffi::class_of(status) {
+        Some(class) => WriteError::new(class, msg),
+        None => WriteError::new(
+            ErrorClass::Internal,
+            format!("plugin status {status}: {msg}"),
+        ),
+    };
+    write_error_response(&err)
+}
+
+/// An error object as the bytes that cross. Two strings cannot fail to
+/// serialise; were it ever to, the text alone still crosses.
+pub(crate) fn error_bytes(err: &WriteError) -> Vec<u8> {
+    serde_json::to_vec(err).unwrap_or_else(|_| err.detail.as_bytes().to_vec())
 }
 
 #[cfg(test)]
@@ -117,11 +143,70 @@ mod tests {
     }
 
     #[test]
-    fn error_response_carries_utf8_message() {
+    fn error_response_carries_an_error_object() {
         let r = error_response(PLUGIN_CALL_ERR_AUTH, "creds rejected");
         assert_eq!(r.status, PLUGIN_CALL_ERR_AUTH);
         let slice = unsafe { r.payload.as_slice() };
-        assert_eq!(slice, b"creds rejected");
+        assert_eq!(slice, br#"{"class":"auth","detail":"creds rejected"}"#);
+        let mut payload = r.payload;
+        unsafe { payload.free_in_place() };
+    }
+
+    /// Every status crosses as the object of its kind, under its own
+    /// status; a status no kind has, a success among them, as an internal
+    /// error that names it.
+    #[test]
+    fn every_status_crosses_as_the_object_of_its_kind() {
+        let kinds = [
+            "unsupported",
+            "invalid_input",
+            "auth",
+            "network",
+            "not_found",
+            "protocol",
+            "io",
+            "conflict",
+            "forbidden",
+            "internal",
+        ];
+        for (status, kind) in (1..=10).zip(kinds) {
+            let r = error_response(status, "x");
+            assert_eq!(r.status, status);
+            let slice = unsafe { r.payload.as_slice() };
+            let expected = format!(r#"{{"class":"{kind}","detail":"x"}}"#);
+            assert_eq!(slice, expected.as_bytes(), "status {status}");
+            let mut payload = r.payload;
+            unsafe { payload.free_in_place() };
+        }
+        for (status, expected) in [
+            (
+                42,
+                &br#"{"class":"internal","detail":"plugin status 42: odd"}"#[..],
+            ),
+            (
+                PLUGIN_CALL_OK,
+                br#"{"class":"internal","detail":"plugin status 0: odd"}"#,
+            ),
+        ] {
+            let r = error_response(status, "odd");
+            assert_eq!(r.status, PLUGIN_CALL_ERR_INTERNAL);
+            assert_eq!(unsafe { r.payload.as_slice() }, expected, "status {status}");
+            let read = plugin_core::ffi::decode_error(r.status, unsafe { r.payload.as_slice() });
+            assert_eq!(
+                read,
+                WriteError::new(ErrorClass::Internal, format!("plugin status {status}: odd"))
+            );
+            let mut payload = r.payload;
+            unsafe { payload.free_in_place() };
+        }
+    }
+
+    /// An empty text is left out of the object.
+    #[test]
+    fn an_empty_text_is_left_out() {
+        let r = write_error_response(&WriteError::new(ErrorClass::NotFound, ""));
+        let slice = unsafe { r.payload.as_slice() };
+        assert_eq!(slice, br#"{"class":"not_found"}"#);
         let mut payload = r.payload;
         unsafe { payload.free_in_place() };
     }

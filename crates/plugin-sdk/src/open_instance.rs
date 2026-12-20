@@ -15,7 +15,8 @@
 //! boilerplate so the plugin author writes a single closure
 //! that takes `&str` and returns `Result<T, String>` — the
 //! error half flows back through `OpenInstanceResult.error` as
-//! a UTF-8 detail the host renders verbatim.
+//! the `detail` of an error object (plugin ABI 6), which the host
+//! renders verbatim.
 
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
@@ -40,8 +41,8 @@ use crate::panic_guard::catching_panics_into;
 /// `instance` with `status = PLUGIN_OK`.
 ///
 /// On error: returns a NULL handle with the matching
-/// `PLUGIN_ERR_*` status and a UTF-8 error message in `error`
-/// (host frees + surfaces).
+/// `PLUGIN_ERR_*` status and an error object in `error`, the
+/// message its `detail` (host frees + surfaces).
 ///
 /// # Safety
 ///
@@ -91,11 +92,18 @@ where
 }
 
 /// Build a NULL-handle [`OpenInstanceResult`] with the given
-/// status + UTF-8 error message. Used internally by
+/// status + an error object carrying the message. Used internally by
 /// [`open_instance_with`]; exposed `pub` so plugin authors with
 /// bespoke open paths can produce the same shape.
 pub fn error_result(status: c_int, msg: &str) -> OpenInstanceResult {
-    let bytes = msg.as_bytes().to_vec();
+    // The same error object a failed call answers with (plugin ABI 6): a
+    // config the plugin cannot use is invalid input, anything else internal.
+    let class = if status == PLUGIN_ERR_INVALID_CONFIG {
+        cal_core::ErrorClass::InvalidInput
+    } else {
+        cal_core::ErrorClass::Internal
+    };
+    let bytes = crate::response::error_bytes(&cal_core::WriteError::new(class, msg));
     let mut boxed = bytes.into_boxed_slice();
     let data = boxed.as_mut_ptr();
     let len = boxed.len();
@@ -151,13 +159,25 @@ mod tests {
         };
         assert_eq!(result.status, PLUGIN_ERR_INVALID_CONFIG);
         assert!(result.instance.is_null());
-        // Error bytes round-trip as the original message.
+        // The error is the object of an unusable config, the original
+        // message its text.
         // SAFETY: error came from error_result above; not freed.
         let bytes = unsafe { result.error.as_slice() };
         assert_eq!(
             std::str::from_utf8(bytes).unwrap(),
-            "config missing required field"
+            r#"{"class":"invalid_input","detail":"config missing required field"}"#
         );
+        unsafe { result.error.free_in_place() };
+    }
+
+    /// Any other failure to open is an internal one.
+    #[test]
+    fn a_failure_other_than_the_config_is_internal() {
+        let mut result = error_result(PLUGIN_ERR_INIT, "no runtime");
+        assert_eq!(result.status, PLUGIN_ERR_INIT);
+        // SAFETY: error came from error_result above; not freed.
+        let bytes = unsafe { result.error.as_slice() };
+        assert_eq!(bytes, br#"{"class":"internal","detail":"no runtime"}"#);
         unsafe { result.error.free_in_place() };
     }
 

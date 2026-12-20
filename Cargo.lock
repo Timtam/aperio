@@ -253,9 +253,11 @@ version = "0.3.0"
 dependencies = [
  "adapter-ical",
  "base64 0.22.1",
+ "mockito",
  "plugin-sdk",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -5008,6 +5010,7 @@ dependencies = [
  "sync-core",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "vc-core",
 ]
 
