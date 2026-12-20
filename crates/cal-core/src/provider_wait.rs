@@ -15,7 +15,8 @@
 //! as the wait of a [`crate::WriteLeftover::PartlySaved`]: once part of a
 //! change stands, nothing waits, and a busy cause loses its wait (stage
 //! 1b-1a). A cause from a step run (deletions not kept) keeps its own, in
-//! its words.
+//! its words. Nothing reads the word back: a stored refresh failure keeps
+//! the text without it ([`crate::Error::text_without_wait`], stage 2-3g).
 //!
 //! This module reads no clock: an adapter passes the time it measured, and
 //! the core only carries durations.
@@ -26,33 +27,6 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 
 /// The key of the word that names the wait: `wait=600`.
 pub(crate) const WAIT_KEY: &str = "wait";
-
-/// The seconds a word names when it is a wait word, `wait=` and digits only.
-fn wait_secs(word: &str) -> Option<Option<u64>> {
-    let digits = word.strip_prefix(WAIT_KEY)?.strip_prefix('=')?;
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    // Too many digits for a number is still a wait word, one that names no
-    // wait Aperio can keep.
-    Some(digits.parse().ok())
-}
-
-/// Whether a word is the wait word of this grammar.
-pub fn is_wait_word(word: &str) -> bool {
-    wait_secs(word).is_some()
-}
-
-/// A detail without the wait word at its end: what it said before the wait
-/// was added.
-pub fn without_wait(detail: &str) -> &str {
-    let detail = detail.trim_end();
-    match detail.rsplit_once(char::is_whitespace) {
-        Some((before, last)) if is_wait_word(last) => before.trim_end(),
-        None if is_wait_word(detail) => "",
-        _ => detail,
-    }
-}
 
 /// The wait an HTTP `Retry-After` value names at `now`: delta-seconds, or an
 /// HTTP date (RFC 9110 §10.2.3) in any of the three forms a recipient takes
@@ -157,31 +131,6 @@ mod tests {
         passed.note(secs(5), secs(0));
         passed.note(secs(1), secs(10));
         assert_eq!(passed.left(secs(10)), Some(secs(1)));
-    }
-
-    /// A wait word is the key, `=` and digits, nothing else; too many digits
-    /// for a number is still one.
-    #[test]
-    fn a_wait_word_is_its_key_and_digits_only() {
-        for word in ["wait=600", "wait=0", "wait=99999999999999999999999"] {
-            assert!(is_wait_word(word), "{word}");
-        }
-        for word in [
-            "wait=x", "wait=+5", "wait=-5", "wait=", "waits=5", "http-429",
-        ] {
-            assert!(!is_wait_word(word), "{word}");
-        }
-    }
-
-    #[test]
-    fn a_detail_reads_as_before_without_its_wait() {
-        assert_eq!(without_wait("http-429 wait=600"), "http-429");
-        assert_eq!(without_wait("invited busy wait=42"), "invited busy");
-        assert_eq!(without_wait("wait=42"), "");
-        assert_eq!(without_wait("http-429 wait=0"), "http-429");
-        assert_eq!(without_wait("http-429"), "http-429");
-        assert_eq!(without_wait("http-429 wait=x"), "http-429 wait=x");
-        assert_eq!(without_wait(""), "");
     }
 
     fn at(s: &str) -> DateTime<Utc> {

@@ -3575,6 +3575,15 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
     };
     assert!(mark(&busy(30)));
     assert!(!mark(&busy(25)));
+    // The row keeps the error without its wait (stage 2-3g).
+    let stored = store
+        .get_sync_state(ACC, SyncScope::Events, CAL)
+        .unwrap()
+        .unwrap()
+        .last_error
+        .unwrap();
+    assert!(!stored.contains("wait="), "{stored}");
+    assert_eq!(stored, busy(25).text_without_wait());
     assert!(!mark(&cal_core::Error::provider_busy_waiting(
         cal_core::BusyDetail::ServerBusy,
         cal_core::BusyReach::Account,

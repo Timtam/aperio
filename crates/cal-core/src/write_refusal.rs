@@ -391,10 +391,11 @@ mod tests {
     fn a_busy_detail_never_looks_like_a_sign_in_failure() {
         // The heuristic the refresh surfaces read a login problem by.
         for detail in BusyDetail::ALL {
+            // As a row stores it: without the wait, whose 401 seconds are
+            // no status.
             for wait in [None, Some(std::time::Duration::from_secs(401))] {
                 let msg = Error::provider_busy_waiting(detail, BusyReach::Account, wait)
-                    .message()
-                    .to_owned();
+                    .text_without_wait();
                 assert!(!crate::is_auth_shaped(&msg), "{msg}");
             }
         }

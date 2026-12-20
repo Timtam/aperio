@@ -186,7 +186,7 @@ pub use meeting_link_grouping::{
     find_meeting_link_pairs, find_meeting_link_pairs_json, normalize_join_url, LinkableEvent,
     MeetingLinkPair,
 };
-pub use provider_wait::{retry_after, without_wait, NamedWait};
+pub use provider_wait::{retry_after, NamedWait};
 pub use read_refusal::ReadRefusal;
 pub use recurrence::{rrule_to_task_recurrence, rrule_until_instant, task_recurrence_to_rrule};
 pub use recurrence_summary::{

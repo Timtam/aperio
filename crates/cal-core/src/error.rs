@@ -273,6 +273,21 @@ impl Error {
         self.facts().and_then(crate::WriteError::wait)
     }
 
+    /// The log text of this error without the wait the provider named: what
+    /// a stored refresh failure keeps (stage 2-3g). A busy provider naming
+    /// another wait each time is then the same failure, and no number of
+    /// seconds reads as a status. Log lines keep the wait (`Display`).
+    pub fn text_without_wait(&self) -> String {
+        match self.facts() {
+            Some(facts) if facts.wait_ms.is_some() => Self::from(crate::WriteError {
+                wait_ms: None,
+                ..facts.clone()
+            })
+            .to_string(),
+            _ => self.to_string(),
+        }
+    }
+
     /// Whether this error says the provider is busy (decision 270).
     pub fn is_provider_busy(&self) -> bool {
         self.refusal() == Some(crate::WriteRefusal::ProviderBusy)
@@ -465,15 +480,11 @@ impl Error {
 /// refresh as an authentication error, but some adapters and messages passed
 /// through verbatim carry it as "protocol error: … HTTP 400: …" — exactly the
 /// case where re-authenticating is the fix. A busy provider's text never
-/// matches (`BusyDetail` words, tested), and neither does the wait it named:
-/// `wait=401` is seconds, not a status ([`crate::provider_wait`]).
+/// matches (`BusyDetail` words, tested), and a stored row never carries the
+/// wait it named ([`Error::text_without_wait`]), whose seconds could read as
+/// a status (`wait=401`).
 pub fn is_auth_shaped(error: &str) -> bool {
-    let lower = error
-        .split_whitespace()
-        .filter(|word| !crate::provider_wait::is_wait_word(word))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
+    let lower = error.to_lowercase();
     [
         "401",
         "403",
@@ -1249,21 +1260,58 @@ mod tests {
             let err = Error::provider_busy(detail, BusyReach::Account);
             assert!(!is_auth_shaped(&err.to_string()), "{err}");
             assert!(!is_auth_shaped(err.message()), "{err}");
-            // The wait is seconds, never a status: not even 401 or 403.
+            // A row keeps no wait, so its seconds never read as a status:
+            // not even 401 or 403.
             for secs in [401, 403, 1403, 4030, 4011] {
                 let wait = Some(std::time::Duration::from_secs(secs));
                 let err = Error::provider_busy_waiting(detail, BusyReach::Account, wait);
-                assert!(!is_auth_shaped(&err.to_string()), "{err}");
-                assert!(!is_auth_shaped(err.message()), "{err}");
+                let stored = err.text_without_wait();
+                assert!(!is_auth_shaped(&stored), "{stored}");
             }
         }
         for secs in [401, 403] {
             let wait = Some(std::time::Duration::from_secs(secs));
             let outcome = Error::deletions_not_kept(crate::PROVIDER_BUSY, true, wait);
-            assert!(!is_auth_shaped(&outcome.to_string()), "{outcome}");
+            let stored = outcome.text_without_wait();
+            assert!(!is_auth_shaped(&stored), "{stored}");
         }
         assert!(is_auth_shaped("HTTP 401 Unauthorized"));
         assert!(is_auth_shaped("HTTP 403 wait=5"));
+    }
+
+    #[test]
+    fn a_stored_text_is_the_log_text_without_its_wait() {
+        let busy = |secs: Option<u64>| {
+            Error::provider_busy_waiting(
+                BusyDetail::ServerBusy,
+                BusyReach::Account,
+                secs.map(std::time::Duration::from_secs),
+            )
+        };
+        assert!(busy(Some(30)).to_string().ends_with(" wait=30"));
+        assert_eq!(busy(Some(30)).text_without_wait(), busy(None).to_string());
+        assert_eq!(
+            busy(Some(30)).text_without_wait(),
+            busy(Some(25)).text_without_wait()
+        );
+        // The facts keep the wait; only the stored words leave it out.
+        assert_eq!(
+            busy(Some(30)).provider_wait(),
+            Some(std::time::Duration::from_secs(30))
+        );
+        let wait = Some(std::time::Duration::from_secs(42));
+        let kept = |wait| Error::deletions_not_kept(crate::PROVIDER_BUSY, true, wait);
+        assert_eq!(kept(wait).text_without_wait(), kept(None).to_string());
+        let stands = |wait| Error::created_may_stand(crate::PROVIDER_BUSY, false, wait);
+        assert_eq!(stands(wait).text_without_wait(), stands(None).to_string());
+        // An error without a wait is its log text as it is.
+        for err in [
+            busy(None),
+            Error::AccessNotGranted("calendars".into()),
+            Error::Network("down wait=5".into()),
+        ] {
+            assert_eq!(err.text_without_wait(), err.to_string());
+        }
     }
 
     #[test]
