@@ -1296,6 +1296,9 @@ mod tests {
         }
         assert!(is_auth_shaped("HTTP 401 Unauthorized"));
         assert!(is_auth_shaped("HTTP 403 wait=5"));
+        // A wait a plugin only spells is read as any other text (2-2c): only
+        // the wait the core carries as a fact stays out of a stored row.
+        assert!(is_auth_shaped("network error: timeout wait=401"));
     }
 
     #[test]
@@ -1323,7 +1326,6 @@ mod tests {
         assert_eq!(kept(wait).text_without_wait(), kept(None).to_string());
         let stands = |wait| Error::created_may_stand(crate::PROVIDER_BUSY, false, wait);
         assert_eq!(stands(wait).text_without_wait(), stands(None).to_string());
-        // An error without a wait is its log text as it is.
         // A save that stands in part keeps its cause's wait as a fact: the
         // stored text leaves that out too.
         let partly = |wait| kept(wait).after_landed("event");
@@ -1333,6 +1335,7 @@ mod tests {
             partly(wait)
         );
         assert_eq!(partly(wait).text_without_wait(), partly(None).to_string());
+        // An error without a wait is its log text as it is.
         for err in [
             busy(None),
             Error::AccessNotGranted("calendars".into()),
