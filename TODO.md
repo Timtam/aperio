@@ -338,10 +338,11 @@ Siehe DESIGN §4.2.
         gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
         Wartezeiten sind Daten; 2-2d gebaut 2026-12-20: „zum Teil
         gespeichert“ und „nie losgeschickt“ sind Daten), 2-3 die Oberflächen
-        lesen ihn, in sieben Teilen (2-3a bis 2-3d gebaut 2026-12-20: das
+        lesen ihn, in sieben Teilen (2-3a bis 2-3e gebaut 2026-12-20: das
         Handy reicht jeden Fehler des Kerns weiter, Anmeldung und Suche
         kommen mit ihren Tatsachen an, die Bildschirme nehmen die geteilten
-        Helfer, der Fehler reist als sein Objekt).
+        Helfer, der Fehler reist als sein Objekt, eine Antwort aus einer
+        Antwortdatei sagt einen Fehler des Anbieters in Worten).
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -1485,6 +1486,17 @@ Vorschläge sind nicht aufgenommen.
       bei der ganzen Serie den Tag am Beginn lesen, den das Speichern
       schreibt; oder beim Speichern den Tag, den das Feld zeigte, in die
       Regel schreiben. Am Handy ebenso prüfen.
+- [ ] **Antwortdatei: zwei Lücken im Fehlersatz** (Prüfrunde 1 von 2-3e,
+      2026-12-20): Scheitert das Eintragen einer Antwort in Aperio selbst
+      (`ReplyResult::Failed`, etwa „sqlite error: database is locked“ beim
+      Schreiben der Einstellungen), liest der Satz den englischen Text des
+      Speichers roh vor. Weg: ihn wie jeden Fehler in Aperio sagen („in
+      Aperio ist ein Fehler aufgetreten (…)“), etwa als Fehler des Kerns der
+      Art `internal`. Und der Fehlersatz nennt das Vorkommen nicht, wie es
+      „eingetragen“ und „ältere Antwort“ tun (`{{when}}`): scheitern die
+      Antwort einer Person für die ganze Serie und ihre für ein Vorkommen
+      beide, klingen die zwei Sätze gleich. Beides selten, beide Geräte
+      gleich.
 - [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
       Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen

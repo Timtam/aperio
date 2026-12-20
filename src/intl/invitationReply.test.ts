@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { replyOutcomeSentence, type ReplyOutcome } from '@aperio/shared';
+import { replyOutcomeSentence, replyOutcomesSentence, type ReplyOutcome } from '@aperio/shared';
 import i18n from '../i18n';
+import { Facts } from '../testing/coreErrors';
 
 /**
  * An answer older than the one entered last (RFC 5546 §2.1.5: the newer
@@ -36,6 +37,46 @@ describe('replyOutcomeSentence — an older answer', () => {
       replyOutcomeSentence({ ...OLDER, occurrence: '2026-12-08T09:00:00Z' }, de, when),
     ).toBe(
       'Lea hat für [2026-12-08T09:00:00Z] zu „Jour fixe“ schon eine neuere Antwort gegeben. Diese ältere ist nicht eingetragen.',
+    );
+  });
+});
+
+describe('replyOutcomeSentence — an answer the provider did not take (stage 2-3e)', () => {
+  const turnedAway = (result: ReplyOutcome['result']): ReplyOutcome => ({ ...OLDER, result });
+
+  it('says a busy provider in words, and to try again later', () => {
+    const busy = turnedAway({ kind: 'provider_failed', error: Facts.busy({ waitSecs: 30 }) });
+    expect(replyOutcomeSentence(busy, de, when)).toBe(
+      'Die Antwort von Lea zu „Jour fixe“ ließ sich nicht eintragen: der Anbieter ist gerade ' +
+        'ausgelastet. Versuche es später noch einmal.',
+    );
+    expect(replyOutcomeSentence(busy, en, when)).toBe(
+      'The reply from Lea to “Jour fixe” could not be entered: the provider is busy right now. ' +
+        'Try again later.',
+    );
+  });
+
+  it("says any other error of the provider's by its reason, never its log text", () => {
+    const lost = turnedAway({ kind: 'provider_failed', error: Facts.plain('network', 'offline') });
+    expect(replyOutcomeSentence(lost, de, when)).toBe(
+      'Die Antwort von Lea zu „Jour fixe“ ließ sich nicht eintragen: die Verbindung zum Anbieter ' +
+        'ist gescheitert (offline).',
+    );
+    const refused = turnedAway({
+      kind: 'provider_failed',
+      error: Facts.refused('server-refused', 'HTTP 412'),
+    });
+    expect(replyOutcomeSentence(refused, de, when)).not.toMatch(/server-refused|class|\{/);
+  });
+
+  it('ends every sentence, so that several are said one after the other', () => {
+    const store = turnedAway({ kind: 'failed', message: 'the reply gives no answer' });
+    expect(replyOutcomeSentence(store, de, when)).toBe(
+      'Die Antwort von Lea zu „Jour fixe“ ließ sich nicht eintragen: the reply gives no answer.',
+    );
+    expect(replyOutcomesSentence([store, OLDER], de, when)).toBe(
+      'Die Antwort von Lea zu „Jour fixe“ ließ sich nicht eintragen: the reply gives no answer. ' +
+        'Lea hat zu „Jour fixe“ schon eine neuere Antwort gegeben. Diese ältere ist nicht eingetragen.',
     );
   });
 });
