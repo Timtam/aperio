@@ -18,10 +18,6 @@ use serde::Serialize;
 /// few megabytes; anything far beyond that is not a calendar file.
 pub const MAX_IMPORT_BYTES: u64 = 25 * 1024 * 1024;
 
-/// The token a too large file's error starts with, so a surface says it in
-/// its own words (`shared/fileImport.ts` reads it).
-pub const TOO_LARGE: &str = "import-too-large";
-
 /// One format a plugin reads, as the open dialog and the share sheet offer it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -80,8 +76,9 @@ pub fn format_for(manager: &PluginManager, file_name: &str) -> Option<ImportForm
 ///
 /// Errors, for the surfaces to say:
 /// - [`Error::Unsupported`] — no enabled plugin reads files of this kind.
-/// - [`Error::InvalidInput`] — the file is too large, or its plugin could not
-///   read it (the plugin's own words).
+/// - `invalid_input` — the file is too large
+///   ([`cal_core::ReadRefusal::ImportTooLarge`], [`too_large`]), or its plugin
+///   could not read it (the plugin's own words).
 /// - [`Error::Internal`] — the file could not be opened.
 pub async fn import_file(manager: &PluginManager, path: &Path) -> Result<FileImport, Error> {
     let file_name = path
@@ -95,9 +92,7 @@ pub async fn import_file(manager: &PluginManager, path: &Path) -> Result<FileImp
         .map_err(|err| Error::Internal(format!("could not open {file_name}: {err}")))?
         .len();
     if size > MAX_IMPORT_BYTES {
-        return Err(Error::InvalidInput(format!(
-            "{TOO_LARGE}: {file_name} is {size} bytes, more than an import reads"
-        )));
+        return Err(too_large(&file_name, size));
     }
     let content = std::fs::read(path)
         .map_err(|err| Error::Internal(format!("could not read {file_name}: {err}")))?;
@@ -115,12 +110,21 @@ pub async fn import_content(
     let format = format_for(manager, file_name)
         .ok_or_else(|| Error::Unsupported(format!("no import format reads {file_name}")))?;
     if content.len() as u64 > MAX_IMPORT_BYTES {
-        return Err(Error::InvalidInput(format!(
-            "{TOO_LARGE}: {file_name} is {} bytes, more than an import reads",
-            content.len()
-        )));
+        return Err(too_large(file_name, content.len() as u64));
     }
     read_through(manager, &format, file_name, content).await
+}
+
+/// A file of `size` bytes, too large to import: a read refusal
+/// ([`cal_core::ReadRefusal::ImportTooLarge`], stage 2-3f) the surfaces say
+/// in their own words, of the kind `invalid_input`. The detail names the
+/// file and its size, for the log.
+fn too_large(file_name: &str, size: u64) -> Error {
+    Error::read_refused(
+        cal_core::ErrorClass::InvalidInput,
+        cal_core::ReadRefusal::ImportTooLarge,
+        format!("{file_name} is {size} bytes, more than an import reads"),
+    )
 }
 
 /// Hand the bytes to the format's plugin and read its answer.
@@ -288,10 +292,7 @@ mod tests {
         let handle = std::fs::File::create(&large).unwrap();
         handle.set_len(MAX_IMPORT_BYTES + 1).unwrap();
         drop(handle);
-        assert!(matches!(
-            import_file(&manager, &large).await,
-            Err(Error::InvalidInput(message)) if message.starts_with(TOO_LARGE)
-        ));
+        refused_as_too_large(import_file(&manager, &large).await);
 
         // A file that is gone.
         let gone = dir.path().join("weg.ics");
@@ -345,9 +346,25 @@ mod tests {
             Err(Error::Unsupported(_))
         ));
         let large = vec![b' '; MAX_IMPORT_BYTES as usize + 1];
-        assert!(matches!(
-            import_content(&manager, "riesig.ics", &large).await,
-            Err(Error::InvalidInput(message)) if message.starts_with(TOO_LARGE)
-        ));
+        refused_as_too_large(import_content(&manager, "riesig.ics", &large).await);
+    }
+
+    /// A file too large to import is a read refusal of the kind
+    /// `invalid_input` (stage 2-3f), never a plain invalid input whose text
+    /// a surface would have to read; the log names the file and its size.
+    fn refused_as_too_large(result: Result<FileImport, Error>) {
+        let err = result.expect_err("refused");
+        assert_eq!(err.code(), "invalid_input");
+        assert_eq!(
+            err.facts().and_then(|facts| facts.read_refusal),
+            Some(cal_core::ReadRefusal::ImportTooLarge)
+        );
+        assert_eq!(
+            err.message(),
+            format!(
+                "import-too-large: riesig.ics is {} bytes, more than an import reads",
+                MAX_IMPORT_BYTES + 1
+            )
+        );
     }
 }

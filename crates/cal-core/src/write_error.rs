@@ -197,6 +197,16 @@ pub struct WriteError {
     /// Why a write was refused: it certainly changed nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<WriteRefusal>,
+    /// What writing a series again would lose, which the surfaces ask with:
+    /// only with [`WriteRefusal::ExceptionsWouldBeLost`] (stage 2-3f).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss: Option<crate::SeriesLoss>,
+    /// The canonical tzdata name of a zone the calendar cannot store for a
+    /// series, which the surfaces read out as its city: only with
+    /// [`WriteRefusal::SeriesZoneNotStorable`], whose detail is a word for
+    /// the log (stage 2-3f).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
     /// Why a read was refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_refusal: Option<ReadRefusal>,
@@ -282,6 +292,8 @@ impl WriteError {
             class,
             detail: detail.into(),
             refusal: None,
+            loss: None,
+            zone: None,
             read_refusal: None,
             leftover: None,
             step: None,
@@ -304,6 +316,8 @@ impl WriteError {
     pub fn has_facts(&self) -> bool {
         self.class == ErrorClass::Unreached
             || self.refusal.is_some()
+            || self.loss.is_some()
+            || self.zone.is_some()
             || self.read_refusal.is_some()
             || self.leftover.is_some()
             || self.step.is_some()
@@ -321,6 +335,9 @@ impl WriteError {
     /// - a busy answer is a busy refusal ([`WriteRefusal::ProviderBusy`]);
     ///   a busy refusal without one is busy all the same, its reach the
     ///   account's;
+    /// - a loss only with [`WriteRefusal::ExceptionsWouldBeLost`], a zone
+    ///   only with [`WriteRefusal::SeriesZoneNotStorable`], the zone trimmed
+    ///   and left out where it is empty;
     /// - a wait only with a busy refusal, a series whose deletions were not
     ///   kept and a create that may stand, in whole seconds rounded up;
     /// - a reason and its invitees only with the last two, the reason
@@ -342,6 +359,15 @@ impl WriteError {
         if self.refusal.is_some() {
             self.read_refusal = None;
         }
+        if self.refusal != Some(WriteRefusal::ExceptionsWouldBeLost) {
+            self.loss = None;
+        }
+        let zone_refused = self.refusal == Some(WriteRefusal::SeriesZoneNotStorable);
+        self.zone = self
+            .zone
+            .filter(|_| zone_refused)
+            .map(|zone| zone.trim().to_owned())
+            .filter(|zone| !zone.is_empty());
         let step_wise = self.refusal == Some(WriteRefusal::DeletionsNotKept)
             || self.leftover == Some(WriteLeftover::CreatedMayStand);
         if !step_wise && self.refusal != Some(WriteRefusal::ProviderBusy) {
@@ -419,9 +445,10 @@ impl WriteError {
 
     /// The log text of this error, its facts written as words: a marker's
     /// token first, then its words behind a colon — a busy word, a step-wise
-    /// run's [`crate::step_write::INVITED`] and reason, a refusal's detail —
-    /// and a wait last as `wait=<seconds>`. What a log line, a stored refresh
-    /// row, a sync error and a hook's status text say; no surface reads it
+    /// run's [`crate::step_write::INVITED`] and reason, a refusal's loss or
+    /// zone and its detail — and a wait last as `wait=<seconds>`. What a log
+    /// line, a stored refresh row, a sync error and a hook's status text say;
+    /// no surface reads it
     /// (stage 2-3d: they read the object). The one place in Rust that writes
     /// them; a core error renders once, when it is built
     /// ([`crate::Error::Write`]).
@@ -464,7 +491,22 @@ impl WriteError {
             Some(refusal @ WriteRefusal::DeletionsNotKept) => {
                 marked(refusal.token(), &step_words())
             }
-            Some(refusal) => marked(refusal.token(), self.detail.trim()),
+            // A loss and a zone go before the detail, as the adapters wrote
+            // them into it until stage 2-3f: `slot:2:1`, `UTC not-on-server`.
+            Some(refusal) => {
+                let loss = self.loss.map(|loss| loss.to_string());
+                let words = [
+                    loss.as_deref(),
+                    self.zone.as_deref(),
+                    Some(self.detail.trim()),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+                marked(refusal.token(), &words)
+            }
             None => match self.read_refusal {
                 Some(read) => format!("{}: {}", read.token(), self.detail),
                 None => self.detail.clone(),
@@ -503,6 +545,8 @@ impl WriteError {
             class: class.unwrap_or(ErrorClass::Internal),
             detail: text("detail").unwrap_or_default().to_owned(),
             refusal: member(object, "refusal"),
+            loss: member(object, "loss"),
+            zone: text("zone").map(str::to_owned),
             read_refusal: member(object, "read_refusal"),
             leftover: member(object, "leftover"),
             step: text("step").map(str::to_owned),
@@ -825,7 +869,25 @@ mod tests {
             why: Some("time".into()),
             ..WriteError::new(ErrorClass::Network, "")
         };
-        for err in [busy, not_kept, read, stands] {
+        let lost = WriteError {
+            refusal: Some(WriteRefusal::ExceptionsWouldBeLost),
+            loss: Some(crate::SeriesLoss::new(crate::SeriesRewrite::Slot, 2, 1)),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        assert_eq!(
+            serde_json::to_value(&lost).unwrap(),
+            serde_json::json!({
+                "class": "forbidden",
+                "refusal": "exceptions-would-be-lost",
+                "loss": {"rewrite": "slot", "changed": 2, "deleted": 1},
+            })
+        );
+        let zone = WriteError {
+            refusal: Some(WriteRefusal::SeriesZoneNotStorable),
+            zone: Some("America/Vancouver".into()),
+            ..WriteError::new(ErrorClass::Protocol, "not-on-server")
+        };
+        for err in [busy, not_kept, read, stands, lost, zone] {
             let wire = serde_json::to_string(&err).unwrap();
             assert_eq!(serde_json::from_str::<WriteError>(&wire).unwrap(), err);
             assert_eq!(
@@ -852,7 +914,8 @@ mod tests {
         };
         let later = read(
             r#"{"class":"forbidden","detail":"x","refusal":"later-refusal","read_refusal":7,
-                "leftover":"later-leftover","wait_ms":"soon","why":3,"invited":"yes"}"#,
+                "leftover":"later-leftover","wait_ms":"soon","why":3,"invited":"yes",
+                "loss":{"rewrite":"later","changed":1,"deleted":0},"zone":5}"#,
         );
         assert_eq!(later, WriteError::new(ErrorClass::Forbidden, "x"));
         let reach = read(
@@ -968,6 +1031,34 @@ mod tests {
         }
         .normalized();
         assert_eq!(empty.why, None);
+        // A loss and a zone only beside their own refusal, the zone trimmed.
+        let beside = |refusal| {
+            let err = WriteError {
+                refusal,
+                loss: Some(crate::SeriesLoss::new(crate::SeriesRewrite::Pattern, 1, 0)),
+                zone: Some(" UTC ".into()),
+                ..WriteError::new(ErrorClass::Forbidden, "")
+            }
+            .normalized();
+            (err.loss.is_some(), err.zone)
+        };
+        assert_eq!(
+            beside(Some(WriteRefusal::ExceptionsWouldBeLost)),
+            (true, None)
+        );
+        assert_eq!(
+            beside(Some(WriteRefusal::SeriesZoneNotStorable)),
+            (false, Some("UTC".into()))
+        );
+        assert_eq!(beside(Some(WriteRefusal::ServerRefused)), (false, None));
+        assert_eq!(beside(None), (false, None));
+        let blank = WriteError {
+            refusal: Some(WriteRefusal::SeriesZoneNotStorable),
+            zone: Some("  ".into()),
+            ..WriteError::new(ErrorClass::Protocol, "")
+        }
+        .normalized();
+        assert_eq!(blank.zone, None);
         // Normalizing twice changes nothing more.
         assert_eq!(forced.clone().normalized(), forced);
         assert_eq!(stands.clone().normalized(), stands);
@@ -1296,18 +1387,26 @@ mod tests {
             (WriteRefusal::AccessNotGranted, "access-not-granted"),
             (WriteRefusal::DayZoneUnreadable, "day-zone-unreadable"),
             (WriteRefusal::CopyUnreadable, "copy-unreadable"),
-            (
-                WriteRefusal::ExceptionsWouldBeLost,
-                "exceptions-would-be-lost",
-            ),
             (WriteRefusal::UidTaken, "uid-taken"),
-            (
-                WriteRefusal::SeriesZoneNotStorable,
-                "series-zone-not-storable",
-            ),
             (WriteRefusal::SectionFull, "section-full"),
         ];
-        assert_eq!(tokens.len() + 2, WriteRefusal::ALL.len());
+        assert_eq!(tokens.len() + 4, WriteRefusal::ALL.len());
+        // A loss and a zone, which the adapters wrote into the detail until
+        // stage 2-3f, in the words the detail said.
+        for class in [ErrorClass::Forbidden, ErrorClass::Protocol] {
+            assert_eq!(
+                crate::Error::exceptions_would_be_lost(
+                    class,
+                    crate::SeriesLoss::new(crate::SeriesRewrite::Slot, 2, 1)
+                )
+                .message(),
+                "exceptions-would-be-lost: slot:2:1"
+            );
+            assert_eq!(
+                crate::Error::series_zone_not_storable(class, "UTC", "not-on-server").message(),
+                "series-zone-not-storable: UTC not-on-server"
+            );
+        }
         let details = [
             ("", ""),
             ("detail", ": detail"),
@@ -1321,6 +1420,37 @@ mod tests {
                         crate::Error::refused(class, refusal, detail)
                             .to_write_error()
                             .text(),
+                        format!("{token}{said}"),
+                        "{refusal:?} {detail:?}"
+                    );
+                }
+            }
+        }
+        // A plugin built before stage 2-3f writes the loss or the zone into
+        // the detail and sends neither field: its log text says the detail,
+        // as it always did.
+        let older_details = details.into_iter().chain([
+            ("slot:2:1", ": slot:2:1"),
+            ("UTC not-on-server", ": UTC not-on-server"),
+        ]);
+        for (detail, said) in older_details {
+            for (refusal, token) in [
+                (
+                    WriteRefusal::ExceptionsWouldBeLost,
+                    "exceptions-would-be-lost",
+                ),
+                (
+                    WriteRefusal::SeriesZoneNotStorable,
+                    "series-zone-not-storable",
+                ),
+            ] {
+                for class in [ErrorClass::Forbidden, ErrorClass::Protocol] {
+                    let older = WriteError {
+                        refusal: Some(refusal),
+                        ..WriteError::new(class, detail)
+                    };
+                    assert_eq!(
+                        crate::Error::from(older).to_write_error().text(),
                         format!("{token}{said}"),
                         "{refusal:?} {detail:?}"
                     );

@@ -352,7 +352,10 @@ fn why_of(err: &EwsError) -> String {
         }
         // A refusal was a protocol error's text until stage 2-2c, and keeps
         // its word.
-        EwsError::Protocol(_) | EwsError::Refused { .. } => "unreadable".to_string(),
+        EwsError::Protocol(_)
+        | EwsError::Refused { .. }
+        | EwsError::ExceptionsWouldBeLost { .. }
+        | EwsError::ZoneNotStorable { .. } => "unreadable".to_string(),
         EwsError::Config(_) | EwsError::DiscoveryFailed(_) => "config".to_string(),
         EwsError::NotKept { .. } => "not-kept".to_string(),
         EwsError::PartlySaved { step, .. } => format!("partly-saved-{step}"),

@@ -381,7 +381,8 @@ the iCalendar reader):
   writes only ids it knows. A zone with an id the
   server does not know, like one CLDR names no id for or an id on another
   clock, refuses a series' save by name, at its start and at its end
-  (`series-zone-not-storable: <zone> <reason>`, decision 98a, 3d D4): written
+  (`series-zone-not-storable`, the zone its `zone`, the reason its detail,
+  decision 98a, 3d D4): written
   without a zone, the series would stand on UTC, and an update without a
   zone keeps the series' old zone in Exchange. An update refuses only where
   that zone would go out and the server does not already hold it. A single
@@ -493,8 +494,9 @@ the iCalendar reader):
   needs cannot be read. The write path counts from the copy just read what
   would be lost: the changed occurrences, and the deleted ones it cannot
   place. Without the user's consent (`Event::accepts_exception_loss`) it sends
-  nothing and refuses `exceptions-would-be-lost:
-  {rewrite}:{changed}:{deleted}`; both editors ask and send the same save
+  nothing and refuses with `exceptions-would-be-lost`, what it rewrites and
+  how many changed and deleted occurrences it would lose as the refusal's
+  `loss` (`cal_core::SeriesLoss`); both editors ask and send the same save
   again with the consent (`shared/exceptionsLoss.ts`) — only on the series'
   own save: a split's cut refused this way says the sentence, as a yes would
   write the new series twice. Afterwards it deletes each placeable deleted

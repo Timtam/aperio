@@ -1,5 +1,5 @@
 {
-  "_doc": "How a core error crosses to the shells (stage 2-3d, G10). `error` is an error object as an adapter or the core builds it (cal_core::WriteError); `wire` is the message a host hands it on with (cal_core::Error::shell_message: the object as the core reads it, as compact JSON), under `code` (cal_core::Error::code); `log` is its log text (cal_core::WriteError::text), which no surface reads. Words in a detail are no fact: a detail that starts like a token, holds JSON, quotes, a new line or Expo's `→ Caused by: ` stays a detail. Read, with the sections below, by crates/cal-core/src/write_error.rs, error.rs and shell_error.rs, crates/cal-ffi/src/lib.rs (the phone's doors), crates/plugin-sdk/tests/error_wire.rs and src/state/eventWriteError.test.ts, which hands each `wire` through the desktop's and the phone's carriers to the core's reader (`shellErrorRead`).",
+  "_doc": "How a core error crosses to the shells (stage 2-3d, G10). `error` is an error object as an adapter or the core builds it (cal_core::WriteError); `wire` is the message a host hands it on with (cal_core::Error::shell_message: the object as the core reads it, as compact JSON), under `code` (cal_core::Error::code); `log` is its log text (cal_core::WriteError::text), which no surface reads. A loss and a zone are facts beside their own refusal only (stage 2-3f). Words in a detail are no fact: a detail that starts like a token, holds JSON, quotes, a new line or Expo's `→ Caused by: ` stays a detail. Read, with the sections below, by crates/cal-core/src/write_error.rs, error.rs and shell_error.rs, crates/cal-ffi/src/lib.rs (the phone's doors), crates/plugin-sdk/tests/error_wire.rs and src/state/eventWriteError.test.ts, which hands each `wire` through the desktop's and the phone's carriers to the core's reader (`shellErrorRead`).",
   "rows": [
     {
       "log": "deletions-not-kept: no-occurrence",
@@ -335,6 +335,57 @@
       },
       "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"parent\",\"cause\":{\"class\":\"forbidden\",\"detail\":\"calendars\",\"refusal\":\"access-not-granted\"}}",
       "code": "network"
+    },
+    {
+      "log": "exceptions-would-be-lost: slot:2:1",
+      "error": {
+        "class": "forbidden",
+        "refusal": "exceptions-would-be-lost",
+        "loss": {
+          "rewrite": "slot",
+          "changed": 2,
+          "deleted": 1
+        }
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"exceptions-would-be-lost\",\"loss\":{\"rewrite\":\"slot\",\"changed\":2,\"deleted\":1}}",
+      "code": "forbidden"
+    },
+    {
+      "log": "series-zone-not-storable: America/Vancouver not-on-server",
+      "error": {
+        "class": "protocol",
+        "detail": "not-on-server",
+        "refusal": "series-zone-not-storable",
+        "zone": "America/Vancouver"
+      },
+      "wire": "{\"class\":\"protocol\",\"detail\":\"not-on-server\",\"refusal\":\"series-zone-not-storable\",\"zone\":\"America/Vancouver\"}",
+      "code": "protocol"
+    },
+    {
+      "log": "server-refused: need-privileges",
+      "error": {
+        "class": "forbidden",
+        "detail": "need-privileges",
+        "refusal": "server-refused",
+        "loss": {
+          "rewrite": "zone",
+          "changed": 1,
+          "deleted": 0
+        },
+        "zone": "UTC"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"need-privileges\",\"refusal\":\"server-refused\"}",
+      "code": "forbidden"
+    },
+    {
+      "log": "import-too-large: riesig.ics is 26214401 bytes, more than an import reads",
+      "error": {
+        "class": "invalid_input",
+        "detail": "riesig.ics is 26214401 bytes, more than an import reads",
+        "read_refusal": "import-too-large"
+      },
+      "wire": "{\"class\":\"invalid_input\",\"detail\":\"riesig.ics is 26214401 bytes, more than an import reads\",\"read_refusal\":\"import-too-large\"}",
+      "code": "invalid_input"
     }
   ],
   "_doc_landed": "Whether a failed write changed anything at the provider (cal_core::Error::landed; the shells read it through `shellErrorRead`): `never` for a refusal or a refusing kind, `partly` for a save that stands in part, else `maybe`; a request never sent (class `unreached`) reads as `network` and `maybe` until stage 4 (G9). Other columns as in `rows`.",

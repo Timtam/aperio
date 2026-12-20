@@ -11,6 +11,7 @@ import {
   refusedBesideMayStand,
   saysBusy,
   withoutText,
+  writeErrorOf,
 } from './eventWriteError';
 
 /**
@@ -118,7 +119,8 @@ export function writeErrorMessage(err: unknown, t: Translate): string {
   const refusal = eventWriteRefusal(err);
   if (refusal?.refusal === 'deletions-not-kept') return eventWriteErrorMessage(err, t);
   // `refusalVars`: a zone a calendar cannot store is read out as its city (98a).
-  return refusal ? t(refusal.key, refusalVars(refusal)) : errorMessage(err);
+  const facts = writeErrorOf(err);
+  return refusal && facts ? t(refusal.key, refusalVars(facts)) : errorMessage(err);
 }
 
 /**

@@ -2,6 +2,7 @@
 import type { Busy } from "./Busy";
 import type { ErrorClass } from "./ErrorClass";
 import type { ReadRefusal } from "./ReadRefusal";
+import type { SeriesLoss } from "./SeriesLoss";
 import type { WriteLeftover } from "./WriteLeftover";
 import type { WriteRefusal } from "./WriteRefusal";
 
@@ -40,6 +41,18 @@ detail?: string,
  * Why a write was refused: it certainly changed nothing.
  */
 refusal?: WriteRefusal | null, 
+/**
+ * What writing a series again would lose, which the surfaces ask with:
+ * only with [`WriteRefusal::ExceptionsWouldBeLost`] (stage 2-3f).
+ */
+loss?: SeriesLoss | null, 
+/**
+ * The canonical tzdata name of a zone the calendar cannot store for a
+ * series, which the surfaces read out as its city: only with
+ * [`WriteRefusal::SeriesZoneNotStorable`], whose detail is a word for
+ * the log (stage 2-3f).
+ */
+zone?: string | null, 
 /**
  * Why a read was refused.
  */

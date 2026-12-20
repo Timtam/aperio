@@ -532,7 +532,9 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // refusal.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.truncateFails = coreError(Facts.refused('exceptions-would-be-lost', 'zone:1:0'));
+    onFile.truncateFails = coreError(
+      Facts.exceptionsWouldBeLost({ rewrite: 'zone', changed: 1, deleted: 0 }),
+    );
     await open(JULY);
     save();
     await screen.findByText(/andere Zeitzone .* Es wurde nichts geändert/);

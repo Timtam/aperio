@@ -363,8 +363,12 @@ being written somewhere they could not round-trip.
 The surfaces translate a few error shapes into sentences; an adapter produces
 them through `cal_core` and never writes the token text itself. Each shape is
 a fact of the error (`cal_core::WriteError`: its refusal, a busy answer's word
-and reach, the wait, a step run's reason and invitees, a leftover), built by
+and reach, the wait, a step run's reason and invitees, what a series rewrite
+would lose, a zone a calendar cannot store for a series, a leftover), built by
 the core's constructors and read by the core from there, never from the text.
+A loss and a zone have their own constructors,
+`Error::exceptions_would_be_lost` and `Error::series_zone_not_storable`;
+`Error::refused` takes neither refusal.
 The error crosses to the surfaces as that object (JSON in the error's
 message), and the surfaces ask the core what it says; the core alone writes
 the text a log shows. A guard test

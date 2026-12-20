@@ -1579,10 +1579,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     aus einem Schrittlauf behält ihre eigene in ihren Worten). Seit Stufe
     2-2d sind auch „zum Teil gespeichert“ (Schritt und Ursache) und „nie
     losgeschickt“ (`ErrorClass::Unreached`) Daten. Seit Stufe 2-3d liest
-    keine Oberfläche mehr Marken aus Text (bis 2-3f stehen nur drei
-    Einzelheiten noch in den Worten eines Fehlers: ein zu großer Import,
-    verlorene Ausnahmen einer Serie, eine Zone): Ein Fehler des Kerns reist über beide Geräte
-    als sein Objekt (`WriteError` als JSON in der Meldung,
+    keine Oberfläche mehr Marken aus Text, seit Stufe 2-3f auch keine
+    Einzelheit mehr (ein zu großer Import, verlorene Ausnahmen einer Serie
+    und eine Zone sind Felder des Fehlers): Ein Fehler des Kerns reist über
+    beide Geräte als sein Objekt (`WriteError` als JSON in der Meldung,
     `Error::shell_message`), und beide Oberflächen fragen den Kern, was es
     sagt (`cal_core::shell_error`, am Desktop über WASM, am Handy über
     UniFFI). Ein Wächtertest

@@ -131,12 +131,11 @@ impl Error {
     /// error of `class`: the kind the path that met it has always given it
     /// (a CalDAV 409 for a taken UID is a conflict, a zone Exchange cannot
     /// read is a protocol error where it was read). `detail` is the
-    /// provider's words behind the refusal: the surfaces may say them (and
-    /// read the loss of `exceptions-would-be-lost` and the zone of
-    /// `series-zone-not-storable` from them until stage 2-3f), and the log
-    /// text writes them behind the token. A busy provider and a series whose
-    /// deletions were not kept have constructors of their own, which carry
-    /// what they say.
+    /// provider's words behind the refusal: the surfaces may say them, and
+    /// the log text writes them behind the token. A busy provider, a series
+    /// whose deletions were not kept, a rewrite that would lose occurrences
+    /// and a zone the calendar cannot store have constructors of their own,
+    /// which carry what they say.
     pub fn refused(
         class: crate::ErrorClass,
         refusal: crate::WriteRefusal,
@@ -145,7 +144,10 @@ impl Error {
         debug_assert!(
             !matches!(
                 refusal,
-                crate::WriteRefusal::ProviderBusy | crate::WriteRefusal::DeletionsNotKept
+                crate::WriteRefusal::ProviderBusy
+                    | crate::WriteRefusal::DeletionsNotKept
+                    | crate::WriteRefusal::ExceptionsWouldBeLost
+                    | crate::WriteRefusal::SeriesZoneNotStorable
             ),
             "{refusal:?} has a constructor of its own"
         );
@@ -155,8 +157,42 @@ impl Error {
         })
     }
 
+    /// An update refused because writing the series again would make the
+    /// provider drop the occurrences `loss` counts, and the user has not
+    /// agreed (decisions 245-253): [`crate::WriteRefusal::ExceptionsWouldBeLost`]
+    /// as an error of `class`, the loss its fact, which the surfaces ask
+    /// with. The log text writes the loss behind the token,
+    /// `exceptions-would-be-lost: slot:2:1`.
+    pub fn exceptions_would_be_lost(class: crate::ErrorClass, loss: crate::SeriesLoss) -> Self {
+        Self::from(crate::WriteError {
+            refusal: Some(crate::WriteRefusal::ExceptionsWouldBeLost),
+            loss: Some(loss),
+            ..crate::WriteError::new(class, "")
+        })
+    }
+
+    /// A write refused because the calendar cannot store the series' zone
+    /// `zone`, a canonical tzdata name, for the reason `word` names, a
+    /// machine word for the log (decision 98a):
+    /// [`crate::WriteRefusal::SeriesZoneNotStorable`] as an error of `class`.
+    /// The surfaces read the zone out as its city; the log text writes both
+    /// behind the token, `series-zone-not-storable: UTC not-on-server`.
+    pub fn series_zone_not_storable(
+        class: crate::ErrorClass,
+        zone: impl Into<String>,
+        word: impl Into<String>,
+    ) -> Self {
+        Self::from(crate::WriteError {
+            refusal: Some(crate::WriteRefusal::SeriesZoneNotStorable),
+            zone: Some(zone.into()),
+            ..crate::WriteError::new(class, word)
+        })
+    }
+
     /// A read refused for `refusal`, as an error of `class`; `detail` names
-    /// what the provider wanted, in its own words.
+    /// what the provider wanted, in its own words, or for a file too large to
+    /// import ([`crate::ReadRefusal::ImportTooLarge`]) the file and its size,
+    /// for the log only.
     pub fn read_refused(
         class: crate::ErrorClass,
         refusal: crate::ReadRefusal,

@@ -9,11 +9,13 @@
 //!
 //! ```text
 //! token-refused: users search (projects)
+//! import-too-large: riesig.ics is 26214401 bytes, more than an import reads
 //! ```
 //!
-//! The refusal is the rule; its detail names what the provider
-//! wanted, in the provider's own words, so the sentence can say which
-//! permission to grant without the surface knowing anything about the provider.
+//! The refusal is the rule; its detail names what the provider wanted, in
+//! the provider's own words, so the sentence can say which permission to
+//! grant without the surface knowing anything about the provider — or, for a
+//! file too large to import, the file, for the log.
 
 use serde::{Deserialize, Serialize};
 
@@ -27,16 +29,22 @@ pub enum ReadRefusal {
     /// and the provider does not say which — Vikunja answers both with the
     /// same 401. The detail names the permission the read needs.
     TokenRefused,
+    /// A file handed to an import is larger than an import reads, so it was
+    /// not read (`host_core::file_import::MAX_IMPORT_BYTES`): no calendar
+    /// file is that large. The detail names the file and its size, for the
+    /// log (stage 2-3f).
+    ImportTooLarge,
 }
 
 impl ReadRefusal {
     /// Every read refusal, once.
-    pub const ALL: [Self; 1] = [Self::TokenRefused];
+    pub const ALL: [Self; 2] = [Self::TokenRefused, Self::ImportTooLarge];
 
     /// The token that starts the message.
     pub const fn token(self) -> &'static str {
         match self {
             Self::TokenRefused => "token-refused",
+            Self::ImportTooLarge => "import-too-large",
         }
     }
 }
@@ -49,11 +57,10 @@ mod tests {
     fn the_token_is_the_serialized_name() {
         // The surfaces match the token they read from the generated type, so
         // the two spellings must be the same word.
-        let serialized = serde_json::to_string(&ReadRefusal::TokenRefused).unwrap();
-        assert_eq!(
-            serialized,
-            format!("\"{}\"", ReadRefusal::TokenRefused.token())
-        );
+        for refusal in ReadRefusal::ALL {
+            let serialized = serde_json::to_string(&refusal).unwrap();
+            assert_eq!(serialized, format!("\"{}\"", refusal.token()));
+        }
         let err = crate::Error::read_refused(
             crate::ErrorClass::Forbidden,
             ReadRefusal::TokenRefused,

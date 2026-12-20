@@ -16,14 +16,11 @@ import type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 import type { HandedError } from './generated/HandedError';
 import type { Landed } from './generated/Landed';
 import type { ShellError } from './generated/ShellError';
+import type { ReadRefusal } from './generated/ReadRefusal';
 import type { WriteError } from './generated/WriteError';
 import type { WriteLeftover } from './generated/WriteLeftover';
 import type { WriteRefusal } from './generated/WriteRefusal';
-import {
-  exceptionsLossSentences,
-  parseExceptionsLoss,
-  type ExceptionsLoss,
-} from './exceptionsLoss';
+import { exceptionsLossSentences, type ExceptionsLoss } from './exceptionsLoss';
 import { zoneCityText } from './zoneList';
 
 /** The sentence each refusal reads as. Typed by the generated union, so a new
@@ -293,6 +290,28 @@ export function eventWriteRefusal(
   return { refusal, key: REFUSAL_KEYS[refusal], detail: (facts.detail ?? '').trim() };
 }
 
+/** The sentence each read refusal reads as, filled with `permission`: the
+ *  refusal's detail. Typed by the generated union, so a new refusal in the
+ *  core is a compile error here. */
+const READ_REFUSAL_KEYS: Record<ReadRefusal, string> = {
+  'token-refused': 'dialogs.task.assignees.tokenRefused',
+  'import-too-large': 'fileImport.reason.tooLarge',
+};
+
+/**
+ * The read refusal an error says (`cal_core::ReadRefusal`), whatever kind
+ * carried it, with its detail: the permission a read needs, or the file too
+ * large to import and its size, for the log.
+ */
+export function readRefusal(
+  err: unknown,
+): { refusal: ReadRefusal; key: string; detail: string } | null {
+  const facts = writeErrorOf(err);
+  const refusal = facts?.read_refusal;
+  if (facts == null || refusal == null) return null;
+  return { refusal, key: READ_REFUSAL_KEYS[refusal], detail: (facts.detail ?? '').trim() };
+}
+
 /**
  * What a failed write may have left behind, whatever error carried it: a new
  * series that could neither be completed nor removed again (decisions 203,
@@ -377,10 +396,8 @@ export function saysBusy(err: unknown): boolean {
  * rewrite and how many occurrences it would lose; `null` for any other error.
  */
 export function exceptionsLossOf(err: unknown): ExceptionsLoss | null {
-  const refusal = eventWriteRefusal(err);
-  return refusal?.refusal === 'exceptions-would-be-lost'
-    ? parseExceptionsLoss(refusal.detail)
-    : null;
+  const facts = writeErrorOf(err);
+  return facts?.refusal === 'exceptions-would-be-lost' ? (facts.loss ?? null) : null;
 }
 
 /**
@@ -729,7 +746,7 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
       if (facts.why === OUT_OF_TIME) return t('dialogs.event.writeError.reason.deletionsNotKeptTime');
       if (facts.why === PROVIDER_BUSY) return t('dialogs.event.writeError.reason.deletionsNotKeptBusy');
     }
-    return t(REFUSAL_REASON_KEYS[refusal], refusalVars({ refusal, detail: (facts.detail ?? '').trim() }));
+    return t(REFUSAL_REASON_KEYS[refusal], refusalVars(facts));
   }
   const code = codeOf(err);
   if (code === 'forbidden') {
@@ -834,7 +851,7 @@ export function familyNotAllSentence(failures: readonly unknown[], t: Translate)
  */
 function refusalSentence(facts: WriteError, refusal: WriteRefusal, t: Translate): string {
   if (refusal !== 'deletions-not-kept') {
-    return t(REFUSAL_KEYS[refusal], refusalVars({ refusal, detail: (facts.detail ?? '').trim() }));
+    return t(REFUSAL_KEYS[refusal], refusalVars(facts));
   }
   const sentence =
     facts.why === OUT_OF_TIME
@@ -849,17 +866,17 @@ function refusalSentence(facts: WriteError, refusal: WriteRefusal, t: Translate)
 
 /**
  * What a refusal's sentence is filled with: its detail, and for a zone a
- * calendar cannot store (decision 98a) the zone's city. Its detail is the
- * canonical zone name and a word for the log, `America/Vancouver
- * not-on-server`; a screen reader reads "Vancouver", not the slashes.
+ * calendar cannot store (decision 98a) the city of the error's `zone`, its
+ * canonical name (stage 2-3f): a screen reader reads "Vancouver", not
+ * `America/Vancouver`. The detail is then a word for the log.
  */
-export function refusalVars(refusal: { refusal: WriteRefusal; detail: string }): {
+export function refusalVars(facts: Pick<WriteError, 'refusal' | 'detail' | 'zone'>): {
   detail: string;
   city?: string;
 } {
-  if (refusal.refusal !== 'series-zone-not-storable') return { detail: refusal.detail };
-  const zone = refusal.detail.split(/\s+/)[0] ?? '';
-  return { detail: refusal.detail, city: zoneCityText(zone) };
+  const detail = (facts.detail ?? '').trim();
+  if (facts.refusal !== 'series-zone-not-storable') return { detail };
+  return { detail, city: zoneCityText(facts.zone ?? '') };
 }
 
 /**

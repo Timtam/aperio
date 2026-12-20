@@ -128,21 +128,15 @@ pub enum NotStorable {
 }
 
 impl NotStorable {
-    /// The machine word the refusal carries for the log
-    /// ([`cal_core::WriteRefusal::SeriesZoneNotStorable`]).
+    /// The machine word the refusal carries for the log, its detail beside
+    /// the zone ([`cal_core::WriteRefusal::SeriesZoneNotStorable`], decision
+    /// 98a).
     pub fn token(self) -> &'static str {
         match self {
             Self::NoWindowsZone => "no-windows-zone",
             Self::OtherClock { .. } => "other-clock",
             Self::NotOnServer { .. } => "not-on-server",
         }
-    }
-
-    /// What the refusal of a write that would store `zone`, a canonical
-    /// tzdata name, says for this reason (decision 98a): the zone and this
-    /// word, the detail of [`cal_core::WriteRefusal::SeriesZoneNotStorable`].
-    pub fn detail(self, zone: &str) -> String {
-        format!("{zone} {}", self.token())
     }
 }
 

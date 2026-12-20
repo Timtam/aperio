@@ -3,4 +3,4 @@
 /**
  * The reason a read did not happen.
  */
-export type ReadRefusal = "token-refused";
+export type ReadRefusal = "token-refused" | "import-too-large";

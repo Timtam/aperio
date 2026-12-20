@@ -288,7 +288,7 @@ pub use wall_clock::{
 };
 pub use write_error::{Busy, BusyReach, ErrorClass, Landed, WriteError};
 pub use write_leftover::WriteLeftover;
-pub use write_refusal::{BusyDetail, SeriesRewrite, WriteRefusal};
+pub use write_refusal::{BusyDetail, SeriesLoss, SeriesRewrite, WriteRefusal};
 #[cfg(feature = "zones")]
 pub use zone_clock::{
     clock_window, first_clock_difference, zone_of, zone_with_clock, Clock, ClockDifference,
