@@ -22,8 +22,9 @@ pub enum GoogleError {
     /// A request that could not be built: it never left either, which a
     /// step run reads as nothing sent, but it would fail the same way again,
     /// so the core reads it as a plain network error, never as unreached
-    /// (DESIGN-write-operations.md §4.3).
-    #[error("request not built: {0}")]
+    /// (DESIGN-write-operations.md §4.3). Its words are
+    /// [`Self::Unreached`]'s, as they were before the two were told apart.
+    #[error("network error: {0}")]
     NotBuilt(String),
 
     /// Unexpected HTTP status from a Google API call. Carries the

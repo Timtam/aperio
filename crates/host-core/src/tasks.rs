@@ -356,9 +356,6 @@ mod tests {
         assert!(ext.created.lock().unwrap().is_empty());
     }
 
-    /// A check-off whose fields landed while a later step met a busy
-    /// provider completed the task: the native rule still leaves its record.
-    /// One whose own status request was turned away, or that never landed,
     /// A save that stands in part at `step`, its later request turned away
     /// by a busy provider: `partly-saved: <step>`.
     fn partly_saved(step: &str) -> cal_core::Error {
@@ -369,6 +366,9 @@ mod tests {
         .after_landed(step)
     }
 
+    /// A check-off whose fields landed while a later step met a busy
+    /// provider completed the task: the native rule still leaves its record.
+    /// One whose own status request was turned away, or that never landed,
     /// completed nothing (decision 277).
     #[tokio::test]
     async fn a_completion_that_landed_in_part_still_leaves_its_record() {

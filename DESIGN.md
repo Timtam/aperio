@@ -1573,7 +1573,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Oberflächen lesen, schreibt allein der Kern daraus
     (`WriteError::render`): die Zeit als letztes Wort `wait=<Sekunden>`
     hinter `provider-busy:`, `deletions-not-kept:` und
-    `created-may-stand:`, nie hinter `partly-saved:`. Seit Stufe 2-2d sind
+    `created-may-stand:`, nie als Wartezeit eines `partly-saved:` (eine
+    ausgelastete Ursache verliert ihre; eine Ursache aus einem Schrittlauf
+    behält ihre eigene in ihren Worten). Seit Stufe 2-2d sind
     auch „zum Teil gespeichert“ (Schritt und Ursache) und „nie
     losgeschickt“ (`ErrorClass::Unreached`) Daten. Ein Wächtertest
     (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo eine

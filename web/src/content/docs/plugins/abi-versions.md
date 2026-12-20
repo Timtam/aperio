@@ -61,9 +61,11 @@ part from `detail` too. That changes what a
 failure means, which needs a new revision once one has shipped (below);
 revision 6 had not shipped yet, so it came within it. A plugin built from
 revision 6 before the members still loads, but its busy answers and refusals
-read as plain failures, a save that stands in part as a lost answer, and a
-busy token endpoint during sign-in as a failed sign-in: rebuild against the
-current SDK.
+read as plain failures, a save that stands in part as a lost answer to the
+host (the surfaces still say it stands in part from its text for now, but a
+recurring task checked off in part gets no next turn), and a busy token
+endpoint during sign-in as a failed sign-in: rebuild against the current
+SDK.
 
 ## v4 → v5
 

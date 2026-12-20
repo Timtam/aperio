@@ -28,8 +28,10 @@ pub enum EwsError {
     /// A request that could not be built: nothing was sent either, which a
     /// step run reads as it reads [`Self::Unreached`], but it would fail the
     /// same way again, so the core reads it as a plain network error, never
-    /// as unreached (DESIGN-write-operations.md §4.3).
-    #[error("request not built: {0}")]
+    /// as unreached (DESIGN-write-operations.md §4.3). Its words are
+    /// [`Self::Unreached`]'s, as they were before the two were told apart:
+    /// the Autodiscover hook shows them.
+    #[error("network error (not sent): {0}")]
     NotBuilt(String),
 
     #[error("EWS returned HTTP {status}: {message}")]

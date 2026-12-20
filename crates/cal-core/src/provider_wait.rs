@@ -10,8 +10,10 @@
 //! ([`crate::Error::provider_wait`]). The text the shells and the log read
 //! shows it as one trailing word, `wait=<whole seconds>`, which the core's
 //! renderer alone writes: left out when the provider named none, and never
-//! with [`crate::WriteLeftover::PartlySaved`]: once part of a change stands,
-//! no wait travels, not even a busy cause's (stage 1b-1a).
+//! as the wait of a [`crate::WriteLeftover::PartlySaved`]: once part of a
+//! change stands, nothing waits, and a busy cause loses its wait (stage
+//! 1b-1a). A cause from a step run (deletions not kept) keeps its own, in
+//! its words.
 //!
 //! This module reads no clock: an adapter passes the time it measured, and
 //! the core only carries durations.

@@ -333,7 +333,8 @@ mod tests {
     ];
 
     /// Every kind has its own status, the one it always had, and reads back
-    /// from it; a success and an unknown status name no kind.
+    /// from it; a request never sent shares a network error's, which reads
+    /// back as one (G9); a success and an unknown status name no kind.
     #[test]
     fn every_kind_has_its_status_and_back() {
         let expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -341,6 +342,7 @@ mod tests {
             assert_eq!(status_of(class), status, "{class:?}");
             assert_eq!(class_of(status), Some(class), "{class:?}");
         }
+        assert_eq!(status_of(ErrorClass::Unreached), PLUGIN_CALL_ERR_NETWORK);
         assert_eq!(class_of(PLUGIN_CALL_OK), None);
         assert_eq!(class_of(11), None);
         assert_eq!(class_of(-1), None);

@@ -869,6 +869,8 @@ mod tests {
                 Error::Network("e".into()),
                 S::Network { detail: "e".into() },
             ),
+            // A request never sent is a network error until stage 4 (G9).
+            (Error::unreached("e"), S::Network { detail: "e".into() }),
             (
                 Error::Protocol("f".into()),
                 S::Protocol { detail: "f".into() },

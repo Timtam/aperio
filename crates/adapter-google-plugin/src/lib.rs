@@ -1133,7 +1133,8 @@ mod tests {
     /// the host carries, so the surfaces say the provider is busy, not "sign
     /// in again" (decision 270), and the wait it named goes along
     /// (DESIGN-write-operations.md §9.4.5a); any other failure is a refused
-    /// sign-in named by its phase.
+    /// sign-in named by its phase, a token endpoint never reached too, as
+    /// the network error it reads as until stage 4 (G9).
     #[test]
     fn a_busy_sign_in_keeps_its_token_first() {
         for (retry_after, said) in [
@@ -1166,6 +1167,13 @@ mod tests {
             "{err:?}"
         );
         assert!(err.message().starts_with("Google exchange: "));
+        let never_sent = adapter_google::GoogleError::Unreached("connection refused".into());
+        let err = super::auth_failure("Google exchange", never_sent);
+        assert!(
+            matches!(&err, plugin_sdk::cal_core::Error::Authentication(m)
+                if m == "Google exchange: network error: connection refused"),
+            "{err:?}"
+        );
     }
 
     /// The `scope` the authorize phase puts in its consent URL, for the

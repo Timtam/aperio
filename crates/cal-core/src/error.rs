@@ -601,12 +601,14 @@ mod tests {
             Error::Forbidden("b".into()),
             Error::NotFound("c".into()),
             Error::Conflict("d".into()),
-            Error::Network("partly-saved: assignees auth: e".into()),
+            Error::Network("e".into()),
             Error::Protocol("f".into()),
             Error::InvalidInput("".into()),
             Error::Unsupported("h".into()),
             Error::Internal("i".into()),
             Error::AccessNotGranted("calendar".into()),
+            Error::Authentication("e".into()).after_landed("assignees"),
+            Error::unreached("j"),
             Error::provider_busy_waiting(BusyDetail::ServerBusy, BusyReach::Account, wait),
             Error::refused(ErrorClass::Conflict, WriteRefusal::UidTaken, "uid-1"),
             Error::read_refused(ErrorClass::Auth, ReadRefusal::TokenRefused, "users"),
@@ -695,8 +697,7 @@ mod tests {
     }
 
     /// A read refusal says nothing landed only where its kind refuses, as
-    /// the shells read it; a text that spells a leftover other than a save
-    /// that stands in part is no leftover.
+    /// the shells read it; a text that spells a leftover is no leftover.
     #[test]
     fn a_read_refusal_and_a_spelled_leftover_are_read_by_their_kind() {
         use crate::ReadRefusal;
@@ -893,9 +894,10 @@ mod tests {
                 "conflict (ETag / precondition failed): etag",
             ),
             (
-                Error::Network("partly-saved: assignees auth: token refused".into()),
+                Error::Authentication("token refused".into()).after_landed("assignees"),
                 "network error: partly-saved: assignees auth: token refused",
             ),
+            (Error::unreached("refused"), "network error: refused"),
             (
                 Error::Protocol("unreadable answer".into()),
                 "protocol error: unreadable answer",
@@ -962,7 +964,7 @@ mod tests {
             Error::Forbidden("b".into()),
             Error::NotFound("c".into()),
             Error::Conflict("d".into()),
-            Error::Network("partly-saved: assignees auth: e".into()),
+            Error::Network("e".into()),
             Error::Protocol("f".into()),
             Error::InvalidInput("".into()),
             Error::Unsupported("h".into()),

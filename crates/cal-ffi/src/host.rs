@@ -10971,11 +10971,10 @@ mod tests {
             .unwrap();
         host.registry.register_host_adapter(
             "acc-x",
-            Some(Arc::new(FailingCreates(|| {
-                cal_core::Error::Network("partly-saved: delete".into())
-            }))),
+            Some(Arc::new(FailingCreates(|| partly_saved("delete")))),
             None,
         );
+        assert!(partly_saved("delete").is_partly_saved());
         host.registry.note_calendar_route("cal-x", "acc-x");
         let mut event: serde_json::Value = serde_json::from_str(&created).unwrap();
         event["calendar_id"] = serde_json::json!("cal-x");

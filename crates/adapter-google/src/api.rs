@@ -1895,6 +1895,39 @@ mod tests {
         );
     }
 
+    /// A raw request Google answered 401 whose sign-in could not be renewed
+    /// for any reason but a refusal or a throttle was not carried out: it is
+    /// unreached, which the core keeps as `ErrorClass::Unreached` (stage 4
+    /// decides whether such a request is sent again, DESIGN-write-operations.md
+    /// §4.3).
+    #[tokio::test]
+    async fn a_raw_request_whose_sign_in_fails_was_not_carried_out() {
+        let mut server = mockito::Server::new_async().await;
+        let _stale = server
+            .mock("GET", "/calendars/cal/events/s1")
+            .with_status(401)
+            .create_async()
+            .await;
+        let _token = server
+            .mock("POST", "/token")
+            .with_status(500)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let err = state
+            .send_raw(reqwest::Method::GET, "/calendars/cal/events/s1", None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, GoogleError::Unreached(m) if m.starts_with("sign-in not renewed: ")),
+            "{err:?}"
+        );
+        assert_eq!(
+            crate::to_core_error(err).class(),
+            cal_core::ErrorClass::Unreached
+        );
+    }
+
     #[test]
     fn a_reason_is_read_from_the_whole_answer() {
         // Google's own message ahead of the reason, longer than an error keeps.

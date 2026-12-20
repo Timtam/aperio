@@ -1913,6 +1913,12 @@ mod create_error_tests {
         assert!(unbuilt.is_builder(), "{unbuilt:?}");
         let err = EwsError::from(unbuilt);
         assert!(matches!(err, EwsError::NotBuilt(_)), "{err:?}");
+        // Said as before the two were told apart: the Autodiscover hook
+        // shows it.
+        assert!(
+            err.to_string().starts_with("network error (not sent): "),
+            "{err}"
+        );
         assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Network);
     }
 }

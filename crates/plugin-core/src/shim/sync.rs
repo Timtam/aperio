@@ -281,6 +281,7 @@ mod tests {
                 SyncError::Protocol("conflict: t".into()),
             ),
             (ErrorClass::Network, SyncError::Network("t".into())),
+            (ErrorClass::Unreached, SyncError::Network("t".into())),
             (ErrorClass::Protocol, SyncError::Protocol("t".into())),
             (
                 ErrorClass::InvalidInput,

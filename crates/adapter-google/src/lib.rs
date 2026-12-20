@@ -1829,6 +1829,7 @@ mod delta_tests {
         assert!(unbuilt.is_builder(), "{unbuilt:?}");
         let err = GoogleError::from(unbuilt);
         assert!(matches!(err, GoogleError::NotBuilt(_)), "{err:?}");
+        assert!(err.to_string().starts_with("network error: "), "{err}");
         assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Network);
     }
 

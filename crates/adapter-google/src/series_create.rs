@@ -1267,6 +1267,8 @@ mod tests {
         LostBefore,
         /// Never left.
         Unreached,
+        /// Never built: it never left either.
+        NotBuilt,
         /// Answered after this long.
         Slow(Duration),
         /// A cancel answered as done, but nothing done.
@@ -1702,6 +1704,7 @@ mod tests {
                 }
                 Some(Fault::LostBefore) => Err(GoogleError::Network("connection reset".into())),
                 Some(Fault::Unreached) => Err(GoogleError::Unreached("refused".into())),
+                Some(Fault::NotBuilt) => Err(GoogleError::NotBuilt("relative URL".into())),
                 Some(Fault::Slow(delay)) => {
                     tokio::time::sleep(delay).await;
                     self.handle(kind, &path, body.as_ref())
@@ -2441,6 +2444,14 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, GoogleError::Unreached(_)), "{err:?}");
         assert_eq!(fake.kinds(), [Insert]);
+        // One never built never left either: no read back, nothing that may
+        // stand.
+        let fake = Fake::new(shape.clone(), vec![(Insert, 0, Fault::NotBuilt)]);
+        let err = run(&fake, series(vec![slot_at(&shape, 2)], false))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GoogleError::NotBuilt(_)), "{err:?}");
+        assert_eq!(fake.kinds(), [Insert]);
         for status in [403, 413] {
             let fake = Fake::new(shape.clone(), vec![(Insert, 0, Fault::Http(status))]);
             let err = run(&fake, series(vec![slot_at(&shape, 2)], false))
@@ -2719,6 +2730,7 @@ mod tests {
                 Fault::LostAfter,
                 Fault::LostBefore,
                 Fault::Unreached,
+                Fault::NotBuilt,
                 Fault::Garbled,
                 Fault::Pretend,
                 Fault::Foreign(2),
@@ -2789,6 +2801,7 @@ mod tests {
                 Fault::LostAfter,
                 Fault::LostBefore,
                 Fault::Unreached,
+                Fault::NotBuilt,
                 Fault::Garbled,
                 Fault::RefreshRefused,
             ]

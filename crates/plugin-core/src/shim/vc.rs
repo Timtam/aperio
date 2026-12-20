@@ -236,6 +236,11 @@ mod tests {
                 VcError::Protocol("conflict: t".into()),
             ),
             (ErrorClass::Network, VcError::Network("t".into())),
+            // Carried whole, so stage 4 can tell it from a lost answer.
+            (
+                ErrorClass::Unreached,
+                VcError::Provider(cal_core::Error::unreached("t")),
+            ),
             (ErrorClass::Protocol, VcError::Protocol("t".into())),
             (
                 ErrorClass::InvalidInput,
