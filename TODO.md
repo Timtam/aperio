@@ -329,7 +329,7 @@ Siehe DESIGN §4.2.
         je Konto im Host; Fragen G1-G8 beantwortet 2026-12-19, kommt nach
         Stufe 2).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
-        Schreibweg je Art in `host-core`, zuerst `update_task`. Sechs PRs
+        Schreibweg je Art in `host-core`, zuerst `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
         (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
         und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:

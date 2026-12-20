@@ -273,18 +273,23 @@ impl Error {
         self.facts().and_then(crate::WriteError::wait)
     }
 
-    /// The log text of this error without the wait the provider named: what
-    /// a stored refresh failure keeps (stage 2-3g). A busy provider naming
-    /// another wait each time is then the same failure, and no number of
-    /// seconds reads as a status. Log lines keep the wait (`Display`).
+    /// The log text of this error without the wait the provider named, its
+    /// own or its cause's: what a stored refresh failure keeps (stage 2-3g).
+    /// A busy provider naming another wait each time is then the same
+    /// failure, and no number of seconds reads as a status. Log lines keep
+    /// the wait (`Display`). Words a plugin or a provider wrote themselves
+    /// stay as they are, a spelled `wait=` too: only a fact is left out.
     pub fn text_without_wait(&self) -> String {
         match self.facts() {
-            Some(facts) if facts.wait_ms.is_some() => Self::from(crate::WriteError {
-                wait_ms: None,
-                ..facts.clone()
-            })
-            .to_string(),
-            _ => self.to_string(),
+            Some(facts) => {
+                let waitless = without_waits(facts);
+                if waitless == *facts {
+                    self.to_string()
+                } else {
+                    Self::from(waitless).to_string()
+                }
+            }
+            None => self.to_string(),
         }
     }
 
@@ -471,6 +476,19 @@ impl Error {
     }
 }
 
+/// An error object with no wait left in it, its cause's neither
+/// ([`Error::text_without_wait`]).
+fn without_waits(error: &crate::WriteError) -> crate::WriteError {
+    crate::WriteError {
+        wait_ms: None,
+        cause: error
+            .cause
+            .as_deref()
+            .map(|cause| Box::new(without_waits(cause))),
+        ..error.clone()
+    }
+}
+
 /// Heuristic: does a provider error text look like an AUTH failure (as
 /// opposed to a network blip)? Substring match over the usual suspects —
 /// conservative on purpose: a false "auth" only makes the UI suggest
@@ -482,7 +500,8 @@ impl Error {
 /// case where re-authenticating is the fix. A busy provider's text never
 /// matches (`BusyDetail` words, tested), and a stored row never carries the
 /// wait it named ([`Error::text_without_wait`]), whose seconds could read as
-/// a status (`wait=401`).
+/// a status (`wait=401`). A wait a plugin only spells in its words is read
+/// as any other text: a spelled marker says nothing (stage 2-2c).
 pub fn is_auth_shaped(error: &str) -> bool {
     let lower = error.to_lowercase();
     [
@@ -1305,6 +1324,15 @@ mod tests {
         let stands = |wait| Error::created_may_stand(crate::PROVIDER_BUSY, false, wait);
         assert_eq!(stands(wait).text_without_wait(), stands(None).to_string());
         // An error without a wait is its log text as it is.
+        // A save that stands in part keeps its cause's wait as a fact: the
+        // stored text leaves that out too.
+        let partly = |wait| kept(wait).after_landed("event");
+        assert!(
+            partly(wait).to_string().ends_with(" wait=42"),
+            "{}",
+            partly(wait)
+        );
+        assert_eq!(partly(wait).text_without_wait(), partly(None).to_string());
         for err in [
             busy(None),
             Error::AccessNotGranted("calendars".into()),
