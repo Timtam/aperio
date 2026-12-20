@@ -81,21 +81,21 @@ busy." While it is busy, the views stop asking the provider for what they
 already show; a week or month that was never loaded, or a list that never
 loaded, is still asked for, once.
 
-When the provider says how long to wait, Aperio asks nothing of the account
-by itself until then, for an hour at most: not when it updates automatically
-and not in the views, not even for a week or list that was never loaded.
-In this version only the reminders still ask, on the desktop a list's
-sections too, and Aperio still asks who you are in a task list (for the
-tasks assigned to you). An update you start, **Sync contacts now** and a
-change to an account still ask, on the phone also joining an Aperio dataset
-and allowing access to the device's calendars with "Allow access…", which
-both update every account. So does anything you open or look up yourself,
-such as availability, a list's members or a meeting; when you send or answer
-an invitation as a file, Aperio asks every account for its address (for the
-suggested reply addresses). If a sync or a save succeeds meanwhile, the wait
-is over for that kind of data, and one for the whole account too; a lookup
-such as availability does not end it. An automatic update that waits like this
-counts like one that met the busy provider.
+When the provider says how long to wait, Aperio asks nothing of the account by
+itself until then, for an hour at most: not when it updates automatically and
+not in the views, not even for a week or list that was never loaded. In this
+version only the reminders still ask, on the desktop a list's sections too,
+and Aperio still asks who you are in a task list (for the tasks assigned to
+you). An update you start, **Sync contacts now** and a change to an account
+still ask, on the phone also joining an Aperio dataset and granting access to
+the device's calendars, which both update every account. So does anything you
+open or look up yourself, such as availability, a list's members or a meeting;
+when you send an invitation as a file or set a calendar's reply address,
+Aperio asks every account for its address (for the suggested reply addresses).
+If a sync or a save succeeds meanwhile, the wait is over for that kind of
+data, and one for the whole account too; a lookup such as availability does
+not end it. An automatic update that waits like this counts like one that met
+the busy provider.
 
 A brief, one-off connection hiccup does not raise the warning: a network
 failure or a busy provider is only shown once it recurs in a second automatic
