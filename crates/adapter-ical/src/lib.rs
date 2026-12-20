@@ -290,13 +290,19 @@ impl IcalAdapter {
             .map(|s| s.to_string());
         let body = response.text().await?;
 
-        *self.cache.lock().expect("cache poison") = Some(CachedFeed {
+        // The count is read under the lock that `asked_to_wait` takes after
+        // counting: a busy answer either counts before this read, and the
+        // body is kept stale, or marks it stale once it is stored.
+        let mut kept = self.cache.lock().expect("cache poison");
+        let fresh = self.busy_answers.load(Ordering::SeqCst) == busy_before;
+        *kept = Some(CachedFeed {
             etag,
             last_modified,
             body: body.clone(),
             fetched_at: chrono::Utc::now(),
-            fresh: self.busy_answers.load(Ordering::SeqCst) == busy_before,
+            fresh,
         });
+        drop(kept);
 
         Ok(body)
     }
@@ -860,6 +866,12 @@ mod tests {
                     "{case}"
                 );
             }
+            // Each busy answer leaves every body sent before it stale.
+            assert_eq!(
+                adapter.busy_answers.load(Ordering::SeqCst),
+                if busy.is_some() { 2 } else { 0 },
+                "{status} {retry_after:?}"
+            );
         }
     }
 

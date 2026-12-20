@@ -11,18 +11,19 @@
 //! Only a call that always asks the provider lifts the gate
 //! ([`Answer::Provider`]): the reads of events, tasks and changes, the
 //! meetings listed, and the writes. An iCal feed's body, which its plugin
-//! keeps for half a minute, counts: it is never kept past a busy answer. A call that may answer from memory or
-//! from nothing ([`Answer::Maybe`]) says nothing about the provider when it
-//! succeeds: the listings of calendars, task lists and contact lists and a
-//! list's contacts (plugins keep them for minutes, Google's contact lists
-//! are fixed), the own address, the own person, a search, members, shares,
-//! sections, a photo, the free/busy times, and a meeting looked up by its
-//! link (an empty one asks nothing). The rows of a series and a meeting
-//! read by its id always ask, but are rare enough that they only set the
-//! gate. Each method names its own; `tests/gate_observer.rs` in
-//! `host-plugins` checks that every method of the four traits is forwarded
-//! here, to the same method and with its trait's family. Checking an
-//! account's settings before saving (`AdapterRegistry::probe_account`)
+//! keeps for half a minute, counts: it is never kept past a busy answer. A
+//! call that may answer from memory or from nothing ([`Answer::Maybe`])
+//! says nothing about the provider when it succeeds: the listings of
+//! calendars, task lists and contact lists and a list's contacts (plugins
+//! keep them for minutes, Google's contact lists are fixed), the own
+//! address, the own person, a search, members, shares, sections, a photo,
+//! the free/busy times, and a meeting looked up by its link (an empty one
+//! asks nothing). The rows of a series and a meeting read by its id always
+//! ask, but are rare enough that they only set the gate. Each method names
+//! its own; `tests/gate_observer.rs` in `host-plugins` checks that every
+//! method of the four traits is forwarded here, to the same method, with
+//! its trait's family and with the answer its table there names. Checking
+//! an account's settings before saving (`AdapterRegistry::probe_account`)
 //! goes past the gate: it asks with the form's values, which may name
 //! another server than the account's.
 

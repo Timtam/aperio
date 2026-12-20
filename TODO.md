@@ -357,14 +357,17 @@ Siehe DESIGN §4.2.
         `/cancel`, die Kontaktsuche von Google und Graph mit einer
         antwortenden Quelle, das Kontaktfoto nach dem Anlegen (Google,
         Graph, Exchange), die Eingeladenen einer Besprechung bei Webex
-        (`invitees_for`), ein Teil,
-        den die Kopie beim Verschieben ohne sich anlegt (`LeftOut`), bei
+        (`invitees_for`), bei Google das Aufräumen geänderter Vorkommen nach
+        dem Ändern einer Serie, ein Teil, den die Kopie beim Verschieben ohne
+        sich anlegt (`LeftOut`), bei
         CalDAV die Suche in den Adressbüchern, die eigene Adresse (auch bei
         Google und Graph), die Probe auf Einladungen
         (`Discovery::apply_scheduling`) und beim Umstellen eines per Datei
         eingeladenen Termins ETag und Gäste, bei Exchange die Kontaktsuche
-        (Ordner und globale Adressliste), die Zonen des Servers und nach dem
-        Wiederherstellen von Löschungen beim Ändern das Nachlesen der Serie,
+        (Ordner und globale Adressliste), die Zonen des Servers, das Lesen vor
+        dem Ändern eines einzelnen Termins, das Wegräumen der Anfrage beim
+        Übernehmen einer Einladung und nach dem Wiederherstellen von
+        Löschungen beim Ändern das Nachlesen der Serie,
         die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
         Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
         (DESIGN-write-operations.md §9.5, 1b-1b).

@@ -7,7 +7,10 @@
 //! adapter, once, and name its trait's family: a delete of a list sent as a
 //! delete of a task, or a contacts wait held for the calendars, would
 //! compile alike. Read from the sources, so a method added to a trait fails
-//! here until its observer forwards it.
+//! here until its observer forwards it. Whether a success lifts the gate is
+//! a decision about the gate (G3), so the table below names it once more:
+//! a method moved from one answer to the other fails here until the table
+//! says so too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -32,12 +35,39 @@ fn trait_fns(path: &str, trait_name: &str) -> BTreeSet<String> {
     found.unwrap_or_else(|| panic!("no trait {trait_name} in {path}"))
 }
 
-/// What one forward does: the methods it calls on `self.inner`, and the
-/// families it names.
+/// The calls whose success lifts nothing (`Answer::Maybe` in the
+/// observer): they may answer from memory, a default or a slot the plugin
+/// left empty, or are left out as rare. Every other call that asks lifts
+/// the gate when it succeeds (`Answer::Provider`); a sync method names
+/// neither.
+const LIFTS_NOTHING: [&str; 17] = [
+    "current_user",
+    "current_user_email",
+    "get_contact_photo",
+    "get_contacts",
+    "get_free_busy",
+    "get_meeting",
+    "get_series_rows",
+    "invalidate_contacts_cache",
+    "list_calendars",
+    "list_contact_lists",
+    "list_sections",
+    "list_task_list_members",
+    "list_task_list_shares",
+    "list_task_lists",
+    "resolve_meeting",
+    "search_contacts",
+    "search_users",
+];
+
+/// What one forward does: the methods it calls on `self.inner`, the
+/// families it names, and the answers (`Answer::…`) it names.
 #[derive(Debug, Default, PartialEq)]
 struct Forward {
     inner_calls: Vec<String>,
     families: BTreeSet<String>,
+    answers: BTreeSet<String>,
+    asks: bool,
 }
 
 impl<'ast> Visit<'ast> for Forward {
@@ -56,6 +86,17 @@ impl<'ast> Visit<'ast> for Forward {
             let name = ident.to_string();
             if ["CALENDARS", "TASKS", "CONTACTS"].contains(&name.as_str()) {
                 self.families.insert(name);
+            }
+        }
+        let segments: Vec<String> = path
+            .path
+            .segments
+            .iter()
+            .map(|s| s.ident.to_string())
+            .collect();
+        if let [kind, answer] = segments.as_slice() {
+            if kind == "Answer" {
+                self.answers.insert(answer.clone());
             }
         }
         syn::visit::visit_expr_path(self, path);
@@ -81,7 +122,10 @@ fn observer_fns(trait_name: &str, observer: &str) -> BTreeMap<String, Forward> {
                     .iter()
                     .filter_map(|item| match item {
                         syn::ImplItem::Fn(f) => {
-                            let mut forward = Forward::default();
+                            let mut forward = Forward {
+                                asks: f.sig.asyncness.is_some(),
+                                ..Forward::default()
+                            };
                             forward.visit_block(&f.block);
                             Some((f.sig.ident.to_string(), forward))
                         }
@@ -128,6 +172,7 @@ fn every_adapter_method_is_forwarded_through_the_gate() {
         // A meeting provider's calls have no family.
         ("crates/vc-core/src/lib.rs", "VcAdapter", "ObservedVc", None),
     ];
+    let mut lifting_nothing = BTreeSet::new();
     for (path, trait_name, observer, family) in traits {
         let declared = trait_fns(path, trait_name);
         let forwarded = observer_fns(trait_name, observer);
@@ -149,8 +194,26 @@ fn every_adapter_method_is_forwarded_through_the_gate() {
                 forward.families, families,
                 "{observer}::{name} must name its trait's family"
             );
+            let answer = if !forward.asks {
+                None
+            } else if LIFTS_NOTHING.contains(&name.as_str()) {
+                lifting_nothing.insert(name.clone());
+                Some("Maybe")
+            } else {
+                Some("Provider")
+            };
+            let answers: BTreeSet<String> = answer.into_iter().map(str::to_owned).collect();
+            assert_eq!(
+                forward.answers, answers,
+                "{observer}::{name} must name the answer the table gives it"
+            );
         }
     }
+    let table: BTreeSet<String> = LIFTS_NOTHING.iter().map(|name| name.to_string()).collect();
+    assert_eq!(
+        lifting_nothing, table,
+        "every call the table names lifts nothing in its observer"
+    );
     // The sync one the gate must never miss.
     assert!(trait_fns("crates/vc-core/src/lib.rs", "VcAdapter").contains("can_list_meetings"));
 }
@@ -208,6 +271,80 @@ fn every_surface_the_registry_opens_is_watched() {
             "AdapterRegistry::{insert} stores its adapter without {watched}"
         );
     }
+    // Only these store into the adapter maps: each insert_* its own map,
+    // the host's own adapters (they ask no provider), the meeting calendar
+    // (it reads through the watched meeting adapter), and the drop on
+    // unregistering.
+    let mut writes = BTreeMap::new();
+    for f in &registry {
+        let mut stores = Stores::default();
+        stores.visit_block(&f.block);
+        if !stores.0.is_empty() {
+            writes.insert(f.sig.ident.to_string(), stores.0);
+        }
+    }
+    let maps = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+    let expected: BTreeMap<String, BTreeSet<String>> = [
+        ("insert_calendar", maps(&["external_cal"])),
+        ("insert_tasks", maps(&["external_tasks"])),
+        ("insert_contacts", maps(&["external_contacts"])),
+        ("insert_vc", maps(&["external_vc"])),
+        (
+            "register_host_adapter",
+            maps(&["external_cal", "external_tasks"]),
+        ),
+        ("register_host_contacts", maps(&["external_contacts"])),
+        ("place_surfaces", maps(&["external_cal"])),
+        (
+            "drop_adapters",
+            maps(&[
+                "external_cal",
+                "external_contacts",
+                "external_tasks",
+                "external_vc",
+            ]),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, maps)| (name.to_string(), maps))
+    .collect();
+    assert_eq!(
+        writes, expected,
+        "an adapter map of the registry is written outside the watched paths"
+    );
+    // A plugin's surface is opened only to be watched, or by the probe,
+    // which asks with a form's values and stores nothing.
+    let mut opened = BTreeMap::new();
+    for f in &registry {
+        let mut built = Built::default();
+        built.visit_block(&f.block);
+        let ffi: BTreeSet<String> = built
+            .0
+            .into_iter()
+            .filter(|path| path.starts_with("Ffi") && path.ends_with("Adapter::new"))
+            .collect();
+        if !ffi.is_empty() {
+            opened.insert(f.sig.ident.to_string(), ffi);
+        }
+    }
+    let paths = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+    let expected: BTreeMap<String, BTreeSet<String>> = [
+        ("insert_calendar", paths(&["FfiCalendarAdapter::new"])),
+        ("insert_tasks", paths(&["FfiTasksAdapter::new"])),
+        ("insert_contacts", paths(&["FfiContactsAdapter::new"])),
+        ("insert_vc", paths(&["FfiVcAdapter::new"])),
+        (
+            "probe_account",
+            paths(&["FfiCalendarAdapter::new", "FfiTasksAdapter::new"]),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, paths)| (name.to_string(), paths))
+    .collect();
+    assert_eq!(
+        opened, expected,
+        "a plugin's surface is opened outside the watched paths"
+    );
     // Each watched_* puts its adapter behind the observer of its kind.
     for (watched, observer) in [
         ("watched_calendar", "ObservedCalendar"),
@@ -225,6 +362,27 @@ fn every_surface_the_registry_opens_is_watched() {
             built.0.contains(&format!("{observer}::new")),
             "AdapterRegistry::{watched} builds no {observer}"
         );
+    }
+}
+
+/// The adapter maps (`self.external_…`) a fn body takes the write lock of.
+#[derive(Default)]
+struct Stores(BTreeSet<String>);
+
+impl<'ast> Visit<'ast> for Stores {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        if call.method == "write" {
+            if let syn::Expr::Field(field) = &*call.receiver {
+                let on_self = matches!(&*field.base, syn::Expr::Path(p) if p.path.is_ident("self"));
+                if let (true, syn::Member::Named(name)) = (on_self, &field.member) {
+                    let name = name.to_string();
+                    if name.starts_with("external_") {
+                        self.0.insert(name);
+                    }
+                }
+            }
+        }
+        syn::visit::visit_expr_method_call(self, call);
     }
 }
 

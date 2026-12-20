@@ -189,10 +189,12 @@ pub struct AdapterRegistry {
     /// in flight can still land.
     scope_tokens: Mutex<HashMap<String, plugin_core::host_channel::ScopeToken>>,
     /// The account gate every provider call tells what it met (stage
-    /// 1b-1b-3): each adapter opened from a plugin is placed behind its
+    /// 1b-1b-3): each adapter registered from a plugin is placed behind its
     /// observer ([`crate::gate_observer`]). Given at construction, so no
-    /// such adapter is ever opened unwatched; `None` on the test path
-    /// ([`Self::new`]). A host's own adapter (the device calendar,
+    /// such adapter is ever stored unwatched; `None` on the test path
+    /// ([`Self::new`]). [`Self::probe_account`] opens one unwatched, on
+    /// purpose: it asks with a form's values, which may name another
+    /// server. A host's own adapter (the device calendar,
     /// [`Self::register_host_adapter`]) asks no provider and goes in as it
     /// is.
     gates: Option<AccountGates>,
