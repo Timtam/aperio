@@ -60,14 +60,26 @@ fn http_date(value: &str) -> Option<DateTime<Utc>> {
 /// (§9.4.5a): a wait named later replaces it only where it ends no sooner, so
 /// a shorter one never shortens it. What is left of it goes with the run's
 /// outcome. The run passes in how long it has been going (`now`); its clock
-/// stays with the adapter.
+/// stays with the adapter. The account gate keeps its waits by the same
+/// rule, measured from the Unix epoch ([`crate::account_gate`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NamedWait {
-    /// When the kept wait ends, measured from the run's start.
+    /// When the kept wait ends, measured from the keeper's start: the run's,
+    /// or the epoch.
     ends: Option<Duration>,
 }
 
 impl NamedWait {
+    /// A kept wait that ends at `ends`, as its keeper stored it.
+    pub const fn ending(ends: Duration) -> Self {
+        Self { ends: Some(ends) }
+    }
+
+    /// When the kept wait ends; `None` where none was named.
+    pub const fn ends(&self) -> Option<Duration> {
+        self.ends
+    }
+
     /// Keep the wait `asked`, named `now` into the run, unless the one kept
     /// ends later.
     pub fn note(&mut self, asked: Duration, now: Duration) {
