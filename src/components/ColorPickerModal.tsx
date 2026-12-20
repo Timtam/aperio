@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { errorMessage } from '@aperio/shared';
+import { writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -85,7 +85,7 @@ export function ColorPickerModal({
       announce(t('dialogs.colorPicker.applied'));
       onClose();
     } catch (err) {
-      setError(errorMessage(err));
+      setError(writeErrorMessage(err, t));
     } finally {
       setSubmitting(false);
     }

@@ -6,6 +6,7 @@ import {
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
   dayWindowMovedSentence,
+  errorMessage,
   type DayWindowEdge,
 } from '@aperio/shared';
 import {
@@ -343,7 +344,7 @@ export default function GeneralSettingsScreen() {
         );
       } catch (err) {
         AccessibilityInfo.announceForAccessibility(
-          t('mobile.error', { message: err instanceof Error ? err.message : String(err) }),
+          t('mobile.error', { message: errorMessage(err) }),
         );
       }
     },

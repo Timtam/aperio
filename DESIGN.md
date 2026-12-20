@@ -1656,7 +1656,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `writeFailureSentence` für ein Schreiben im Rahmen des Aufrufers (das
     Rückgängig im Hinweis, Meetings über `meetingFailureSentence`, das
     Verschicken einer Einladung), `errorMessage`, wo ein Fehler allein steht
-    (Tagesmarken, Farben, Signaturen). Am Handy reicht `hostCoded` jeden
+    (Tagesmarken, Tagesprotokoll, Antwortadresse eines Kalenders, am Handy
+    auch Einstellungen und Protokoll). Farben und Signaturen sind
+    Schreibvorgänge und nehmen auf beiden Geräten `writeErrorMessage`. Am
+    Handy reicht `hostCoded` jeden
     Fehler des Rust-Hosts mit dem Code des Desktops weiter, einen Fehler des
     Kerns seit 2-3a ganz, mit dem Text des Desktops (`StoreError::Core`); auf iOS kommt in
     Expo 56 nur der Text in JavaScript an, dort tragen die Marken (TODO).
@@ -2462,10 +2465,13 @@ Ohne Rückfrage festgelegt:
   Verbindung zum Anbieter ist gescheitert“, `protocol` „die Antwort des
   Anbieters war unerwartet“, `invalid_input` „der Anbieter hat einen Wert
   nicht angenommen“, `internal` „in Aperio ist ein Fehler aufgetreten“. Das
-  gilt für jedes „Grund: …“, auch in den Sätzen zu Familien, Verschieben,
-  Meetings und Einladungen. Ein Code des Hosts selbst (eine Datei, die er
-  nicht speichern konnte, sein Speicher) hat keine Worte: Dort steht sein
-  Text allein, ohne den Code davor, und nur ohne Text sein Code (2-3c).
+  gilt für jedes „Grund: …“ eines Schreibens, auch in den Sätzen zu
+  Familien, Verschieben, Meetings und Einladungen. Ein Code des Hosts selbst
+  (`invitation_file`, eine Datei, die der Desktop nicht speichern konnte; am
+  Handy der Code eines Sync-Schritts wie `invitation_no_reply_address`) hat
+  keine Worte: Dort steht sein Text allein, ohne den Code davor, und nur ohne
+  Text sein Code (2-3c). Ein Lesen sagt seinen Grund noch als `Code: Text`
+  (`readFailureReason`, TODO).
 - Bei Auslastung rät der Satz, den Rest später noch einmal zu versuchen;
   sonst sagt er nur „Prüfe, was angekommen ist“: Nach einer Ablehnung hilft
   Wiederholen nicht, und „sie“ hatte kein klares Bezugswort (Prüfrunde 1).

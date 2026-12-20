@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isMailAddress, replyAddressOffers, replyToPrefKey } from '@aperio/shared';
+import { errorMessage, isMailAddress, replyAddressOffers, replyToPrefKey } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
@@ -69,7 +69,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
         }),
       );
     } catch (err) {
-      setError(String((err as { message?: string } | null)?.message ?? err));
+      setError(errorMessage(err));
     }
   };
 

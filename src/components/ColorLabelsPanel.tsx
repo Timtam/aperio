@@ -7,7 +7,7 @@ import {
   type FormEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { errorMessage } from '@aperio/shared';
+import { writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
@@ -64,9 +64,12 @@ export function ColorLabelsPanel() {
     setEditingId(null);
   }, []);
 
-  const reportError = useCallback((err: unknown) => {
-    setError(errorMessage(err));
-  }, []);
+  const reportError = useCallback(
+    (err: unknown) => {
+      setError(writeErrorMessage(err, t));
+    },
+    [t],
+  );
 
   const onCreate = useCallback(
     async (e: FormEvent) => {

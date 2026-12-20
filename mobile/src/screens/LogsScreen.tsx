@@ -12,6 +12,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { errorMessage } from '@aperio/shared';
 
 import {
   clearLogs,
@@ -129,7 +130,7 @@ export default function LogsScreen() {
         announce(t('dialogs.settings.logs.exported'));
       }
     } catch (err) {
-      announce(t('mobile.error', { message: err instanceof Error ? err.message : String(err) }));
+      announce(t('mobile.error', { message: errorMessage(err) }));
     } finally {
       setBusyExport(false);
     }
@@ -149,7 +150,7 @@ export default function LogsScreen() {
               announce(t('dialogs.settings.logs.cleared'));
             } catch (err) {
               announce(
-                t('mobile.error', { message: err instanceof Error ? err.message : String(err) }),
+                t('mobile.error', { message: errorMessage(err) }),
               );
             }
           })();
