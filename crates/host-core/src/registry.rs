@@ -189,9 +189,12 @@ pub struct AdapterRegistry {
     /// in flight can still land.
     scope_tokens: Mutex<HashMap<String, plugin_core::host_channel::ScopeToken>>,
     /// The account gate every provider call tells what it met (stage
-    /// 1b-1b-3): each external adapter is placed behind its observer
-    /// ([`crate::gate_observer`]). Given at construction, so no adapter is
-    /// ever opened unwatched; `None` on the test path ([`Self::new`]).
+    /// 1b-1b-3): each adapter opened from a plugin is placed behind its
+    /// observer ([`crate::gate_observer`]). Given at construction, so no
+    /// such adapter is ever opened unwatched; `None` on the test path
+    /// ([`Self::new`]). A host's own adapter (the device calendar,
+    /// [`Self::register_host_adapter`]) asks no provider and goes in as it
+    /// is.
     gates: Option<AccountGates>,
 }
 
@@ -1784,10 +1787,11 @@ mod tests {
         assert!(held.is_some(), "the busy feed closed the gate");
 
         busy.remove();
-        server
+        let answers = server
             .mock("GET", "/f.ics")
             .with_status(200)
             .with_body("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n")
+            .expect(1)
             .create();
         // Listing the calendars may answer from memory: it opens nothing.
         let calendars = runtime
@@ -1795,7 +1799,9 @@ mod tests {
             .expect("the feed answers");
         let held = gates.held(&account.id, Family::Calendars).expect("held");
         assert!(held.is_some(), "a listing opened the gate");
-        // Reading the events asks the feed, and its success opens the gate.
+        // Reading the events answers from the body the feed sent after its
+        // busy answer (the plugin keeps it for half a minute, never past a
+        // busy answer): the feed's own answer, which opens the gate.
         let start = chrono::Utc::now();
         let range = cal_core::DateRange {
             start,
@@ -1806,6 +1812,7 @@ mod tests {
             .expect("the feed answers");
         let held = gates.held(&account.id, Family::Calendars).expect("held");
         assert!(held.is_none(), "a success at the feed opened the gate");
+        answers.assert();
     }
 
     /// The upgrade must not cost a working account.

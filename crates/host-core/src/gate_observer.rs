@@ -10,7 +10,8 @@
 //!
 //! Only a call that always asks the provider lifts the gate
 //! ([`Answer::Provider`]): the reads of events, tasks and changes, the
-//! meetings listed, and the writes. A call that may answer from memory or
+//! meetings listed, and the writes. An iCal feed's body, which its plugin
+//! keeps for half a minute, counts: it is never kept past a busy answer. A call that may answer from memory or
 //! from nothing ([`Answer::Maybe`]) says nothing about the provider when it
 //! succeeds: the listings of calendars, task lists and contact lists and a
 //! list's contacts (plugins keep them for minutes, Google's contact lists
@@ -808,6 +809,7 @@ mod tests {
         a.provider.fail(busy(BusyReach::Account));
         // A call that may answer from memory still sets the gate.
         assert!(a.contacts.get_contacts("book").await.is_err());
+        assert!(a.holds(Family::Contacts));
         a.provider.succeed();
         a.contacts
             .get_contacts_delta("book", None)
@@ -971,8 +973,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_move_whose_read_back_met_a_busy_provider_holds_after_it() {
+    async fn a_move_lifts_and_its_busy_read_back_holds_after_it() {
         let a = account();
+        a.provider.fail(busy(BusyReach::Family));
+        assert!(a.calendar.get_events("cal", range()).await.is_err());
+        assert!(a.holds(Family::Calendars));
+        // A move that landed and read back lifts.
+        a.provider.succeed();
+        let moved = a
+            .calendar
+            .move_event("e", "from", "to")
+            .await
+            .expect("moved");
+        assert!(moved.read_error.is_none());
+        assert!(!a.holds(Family::Calendars));
+        // One whose read back met a busy provider holds from then on.
         a.provider.fail(busy(BusyReach::Family));
         let moved = a
             .calendar

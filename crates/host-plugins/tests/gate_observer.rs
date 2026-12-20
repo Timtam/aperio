@@ -208,4 +208,43 @@ fn every_surface_the_registry_opens_is_watched() {
             "AdapterRegistry::{insert} stores its adapter without {watched}"
         );
     }
+    // Each watched_* puts its adapter behind the observer of its kind.
+    for (watched, observer) in [
+        ("watched_calendar", "ObservedCalendar"),
+        ("watched_tasks", "ObservedTasks"),
+        ("watched_contacts", "ObservedContacts"),
+        ("watched_vc", "ObservedVc"),
+    ] {
+        let f = registry
+            .iter()
+            .find(|f| f.sig.ident == watched)
+            .unwrap_or_else(|| panic!("no AdapterRegistry::{watched} in {path}"));
+        let mut built = Built::default();
+        built.visit_block(&f.block);
+        assert!(
+            built.0.contains(&format!("{observer}::new")),
+            "AdapterRegistry::{watched} builds no {observer}"
+        );
+    }
+}
+
+/// The `Type::fn` paths a fn body calls.
+#[derive(Default)]
+struct Built(BTreeSet<String>);
+
+impl<'ast> Visit<'ast> for Built {
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        if let syn::Expr::Path(path) = &*call.func {
+            let segments: Vec<String> = path
+                .path
+                .segments
+                .iter()
+                .map(|s| s.ident.to_string())
+                .collect();
+            if segments.len() >= 2 {
+                self.0.insert(segments[segments.len() - 2..].join("::"));
+            }
+        }
+        syn::visit::visit_expr_call(self, call);
+    }
 }

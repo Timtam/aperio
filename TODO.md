@@ -355,7 +355,9 @@ Siehe DESIGN §4.2.
         das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
         Antwort weiter gefragt: Graphs Löschen nach einem gelungenen
         `/cancel`, die Kontaktsuche von Google und Graph mit einer
-        antwortenden Quelle, Googles Kontaktfoto nach dem Anlegen, ein Teil,
+        antwortenden Quelle, das Kontaktfoto nach dem Anlegen (Google,
+        Graph, Exchange), die Eingeladenen einer Besprechung bei Webex
+        (`invitees_for`), ein Teil,
         den die Kopie beim Verschieben ohne sich anlegt (`LeftOut`), bei
         CalDAV die Suche in den Adressbüchern, die eigene Adresse (auch bei
         Google und Graph), die Probe auf Einladungen
