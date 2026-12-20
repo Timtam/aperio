@@ -99,21 +99,12 @@ impl From<crate::DbError> for CommandError {
     }
 }
 
+/// A meeting adapter's error as the core error it is
+/// ([`vc_core::VcError::into_core`]), so the phone's `vc_err` and this read
+/// it by one rule.
 impl From<vc_core::VcError> for CommandError {
     fn from(err: vc_core::VcError) -> Self {
-        use vc_core::VcError::*;
-        let (code, message) = match err {
-            Provider(core) => return Self::from(core),
-            Authentication(m) => ("auth", m),
-            Forbidden(m) => ("forbidden", m),
-            NotFound(m) => ("not_found", m),
-            Network(m) => ("network", m),
-            Protocol(m) => ("protocol", m),
-            InvalidInput(m) => ("invalid_input", m),
-            Unsupported(m) => ("unsupported", m),
-            Internal(m) => ("internal", m),
-        };
-        Self { code, message }
+        Self::from(err.into_core())
     }
 }
 

@@ -995,9 +995,7 @@ impl Host {
             self.registry
                 .calendar_adapter(&account)
                 .map(Some)
-                .ok_or_else(|| {
-                    cal_core::Error::NotFound(format!("calendar '{calendar_id}' is not routable"))
-                })
+                .ok_or_else(|| host_core::registry::calendar_not_routable(calendar_id))
         }
     }
 
@@ -1230,11 +1228,7 @@ impl Host {
             self.registry
                 .task_adapter(&account)
                 .map(Some)
-                .ok_or_else(|| {
-                    map_store_err(cal_core::Error::NotFound(format!(
-                        "task list '{list_id}' is not routable"
-                    )))
-                })
+                .ok_or_else(|| map_store_err(host_core::registry::task_list_not_routable(list_id)))
         }
     }
 
@@ -1282,9 +1276,7 @@ impl Host {
                 .contact_adapter(&account)
                 .map(Some)
                 .ok_or_else(|| {
-                    map_store_err(cal_core::Error::NotFound(format!(
-                        "contact list '{list_id}' is not routable"
-                    )))
+                    map_store_err(host_core::registry::contact_list_not_routable(list_id))
                 })
         }
     }
@@ -6923,15 +6915,11 @@ impl Host {
                     match ck {
                         ContainerKind::Calendar => match self.registry.calendar_adapter(&account) {
                             Some(ext) => ext.rename_calendar(&container_id, trimmed).await,
-                            None => Err(cal_core::Error::NotFound(format!(
-                                "no adapter registered for account '{account}'"
-                            ))),
+                            None => Err(host_core::registry::calendar_not_routable(&container_id)),
                         },
                         ContainerKind::TaskList => match self.registry.task_adapter(&account) {
                             Some(ext) => ext.rename_task_list(&container_id, trimmed).await,
-                            None => Err(cal_core::Error::NotFound(format!(
-                                "no adapter registered for account '{account}'"
-                            ))),
+                            None => Err(host_core::registry::task_list_not_routable(&container_id)),
                         },
                         // Address books have no source-rename path.
                         ContainerKind::ContactList => Err(cal_core::Error::Unsupported(
@@ -8502,8 +8490,8 @@ impl Host {
     /// `update_event_json` with the core's error: a meeting command reads it
     /// after a step of its own landed (decision 277), so it reaches that
     /// command as it is, never read back from a store error. A calendar the
-    /// phone cannot route is its own `NotFound`, without the text the
-    /// desktop gives it (`calendar_route`). Mirrors the desktop `save_event`.
+    /// phone cannot route is not found, in the words the desktop says it in
+    /// (`calendar_route`). Mirrors the desktop `save_event`.
     fn save_event(
         &self,
         mut event: Event,
@@ -9299,25 +9287,13 @@ fn meetings_err(err: host_core::meetings::MeetingsError) -> StoreError {
     }
 }
 
-/// A meeting adapter's error under the code the desktop gives it
-/// (`CommandError`'s `From<VcError>`), so both shells read a refusal token
-/// and a lost answer alike; one that carries a core error, facts and all,
-/// as every core error ([`crate::map_store_err`]).
+/// A meeting adapter's error as the core error it is
+/// ([`vc_core::VcError::into_core`]), handed on as every core error
+/// ([`crate::map_store_err`]): the code and the text the desktop's
+/// `CommandError` gives it, so both shells read a refusal token, a lost
+/// answer and a not-found alike.
 fn vc_err(err: vc_core::VcError) -> StoreError {
-    match err {
-        vc_core::VcError::Authentication(detail) => StoreError::Auth { detail },
-        vc_core::VcError::Forbidden(detail) => StoreError::Forbidden { detail },
-        vc_core::VcError::NotFound(_) => StoreError::NotFound,
-        vc_core::VcError::InvalidInput(detail) => StoreError::InvalidField {
-            field: "meeting".to_string(),
-            detail,
-        },
-        vc_core::VcError::Network(detail) => StoreError::Network { detail },
-        vc_core::VcError::Protocol(detail) => StoreError::Protocol { detail },
-        vc_core::VcError::Unsupported(detail) => StoreError::Unsupported { detail },
-        vc_core::VcError::Internal(detail) => StoreError::Storage { detail },
-        vc_core::VcError::Provider(core) => crate::map_store_err(core),
-    }
+    crate::map_store_err(err.into_core())
 }
 
 /// What a re-sign-in sends back. No client fields: the account already holds
@@ -10823,9 +10799,10 @@ mod tests {
             .all(|t| t["id"] != serde_json::json!(original)));
     }
 
-    /// A meeting adapter's errors keep the desktop's code on the phone: a
-    /// busy Webex keeps its token for the surfaces to translate, a lost answer
-    /// is a network error, never "internal" (decisions 270, 273).
+    /// A meeting adapter's errors keep the desktop's code and text on the
+    /// phone: a busy Webex keeps its token for the surfaces to translate, a
+    /// lost answer is a network error, never "internal", and a not-found or
+    /// invalid input says what the adapter said (decisions 270, 273).
     #[test]
     fn a_meeting_error_keeps_its_code() {
         assert!(matches!(
@@ -10835,14 +10812,35 @@ mod tests {
             ))),
             StoreError::Core { code, detail } if code == "forbidden" && detail == "provider-busy: http-429"
         ));
-        assert!(matches!(
-            vc_err(vc_core::VcError::Forbidden("room locked".into())),
-            StoreError::Forbidden { detail } if detail == "room locked"
-        ));
-        assert!(matches!(
-            vc_err(vc_core::VcError::Network("reset".into())),
-            StoreError::Network { .. }
-        ));
+        for (err, code, text) in [
+            (
+                vc_core::VcError::Forbidden("room locked".into()),
+                "forbidden",
+                "room locked",
+            ),
+            (
+                vc_core::VcError::Network("reset".into()),
+                "network",
+                "reset",
+            ),
+            (
+                vc_core::VcError::NotFound("meeting gone".into()),
+                "not_found",
+                "meeting gone",
+            ),
+            (
+                vc_core::VcError::InvalidInput("bad".into()),
+                "invalid_input",
+                "bad",
+            ),
+        ] {
+            let was = format!("{err:?}");
+            let mapped = vc_err(err);
+            assert!(
+                matches!(&mapped, StoreError::Core { code: c, detail } if c == code && detail == text),
+                "{was}: {mapped:?}"
+            );
+        }
     }
 
     /// A save that stands in part at `step`, its later request turned away
@@ -11743,9 +11741,10 @@ mod tests {
 
     /// A calendar, task list or contact list no live adapter serves (its
     /// account removed while a screen was open) is not found, in the words
-    /// the desktop says it in.
+    /// both shells say it in (`host_core::registry::calendar_not_routable`
+    /// and its twins): for a read, a delete and a list.
     #[test]
-    fn a_list_no_adapter_serves_is_not_found_in_the_desktop_s_words() {
+    fn a_list_no_adapter_serves_is_not_found_in_the_words_both_shells_say() {
         let (_dir, host, _kc) = open_host();
         host.registry.note_calendar_route("K9", "acc-gone");
         host.registry.note_task_list_route("L9", "acc-gone");
@@ -14747,7 +14746,7 @@ mod tests {
         match host.delete_event("ev-1".into(), Some("device-cal".into()), None) {
             Err(StoreError::Core { code, detail }) => {
                 assert_eq!(code, "forbidden");
-                assert!(detail.starts_with("access-not-granted"), "{detail}")
+                assert_eq!(detail, "access-not-granted: calendars: Denied")
             }
             other => panic!("expected the access refusal, got {other:?}"),
         }

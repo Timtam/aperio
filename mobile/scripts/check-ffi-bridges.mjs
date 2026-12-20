@@ -743,6 +743,17 @@ function hostCodedArms(source, language) {
 }
 
 /**
+ * The one arm every core error passes on the phone, handing on its own code
+ * and detail as they came (`map_store_err`): a code written in here would
+ * turn every refusal into that code. Read with comments and strings blanked.
+ */
+const CORE_ARM = {
+  kotlin: /\bis\s+StoreException\.Core\s*->\s*CodedException\(\s*e\.code\s*,\s*e\.detail\s*,\s*e\s*\)/,
+  swift:
+    /\bcase\s+let\s+\.Core\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*:\s*throw\s+EventCodedError\(\s*code:\s*\1\s*,\s*detail:\s*\2\s*\)/,
+};
+
+/**
  * Every error the Rust host throws needs an arm in both `hostCoded`s, or it
  * reaches JavaScript without its code (decision 273). Swift compiles first in
  * TestFlight, after the merge, so this is the one check before it.
@@ -775,6 +786,12 @@ for (const [platform, file, language] of [
           'which crates/cal-ffi/src/lib.rs does not declare',
       );
     }
+  }
+  if (!CORE_ARM[language].test(codeOnly(readFileSync(file, 'utf8')))) {
+    surface.push(
+      `the ${MODULE[platform]} module's hostCoded does not hand StoreError::Core on as it ` +
+        'came, its own code and detail: every core error on the phone passes that one arm',
+    );
   }
 }
 
@@ -1604,7 +1621,7 @@ console.log(
     `are registered in both native modules, as the same kind and with the same ` +
     `parameter count (${onlyOn}), each async one on the same queue ` +
     `(${QUEUE_DIFFERS.size} listed exception), both hostCoded give each of the ` +
-    `${storeErrors.size} StoreError variants an arm, ` +
+    `${storeErrors.size} StoreError variants an arm and hand a core error on as it came, ` +
     `${kotlin.size} Android and ${swift.size} iOS calls agree ` +
     `with the generated bindings and with crates/cal-ffi, and its ` +
     `${rustFree.size} exported free functions ` +

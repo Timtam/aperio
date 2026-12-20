@@ -371,12 +371,19 @@ impl Error {
     /// [`Self::code`]: [`Self::message`], except that an OS refusal carries
     /// its token in front (`access-not-granted: …`). It crosses as
     /// `forbidden`, and both shells read it as never landed by the token
-    /// (decision 273).
+    /// (decision 273). An error with no text says the words of its kind
+    /// (`resource not found`), so no shell reads out an empty reason.
     pub fn shell_text(&self) -> String {
-        match self {
+        let text = match self {
             Self::AccessNotGranted(_) => self.to_write_error().render(),
             other => other.message().to_string(),
+        };
+        if text.trim().is_empty() {
+            // A provider that answered with nothing to say (a 404 with an
+            // empty body): the words of the kind, never an empty sentence.
+            return self.class().prefix().to_string();
         }
+        text
     }
 
     /// This error as one object: what crosses the plugin boundary, and what
@@ -876,6 +883,16 @@ mod tests {
             Error::AccessNotGranted(" ".into()).shell_text(),
             "access-not-granted"
         );
+        // An error with no text (a provider's empty 404 body) says the words
+        // of its kind, never an empty reason.
+        for (err, words) in [
+            (Error::NotFound(String::new()), "resource not found"),
+            (Error::Network(" ".into()), "network error"),
+            (Error::unreached(""), "network error"),
+            (Error::Internal(String::new()), "internal error"),
+        ] {
+            assert_eq!(err.shell_text(), words, "{err:?}");
+        }
     }
 
     /// What every error reads as in a log and wherever a host shows it as a

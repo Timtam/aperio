@@ -392,10 +392,9 @@ pub async fn get_events(
             account_id = %account,
             "get_events: calendar mapped to account but no CalendarFeature adapter registered",
         );
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("calendar '{}' is not routable", request.calendar_id),
-        });
+        return Err(CommandError::from(
+            host_core::registry::calendar_not_routable(&request.calendar_id),
+        ));
     };
 
     // Stale-while-revalidate. Read the sync state once, serve whatever the
@@ -591,10 +590,9 @@ pub async fn create_event(
             .await?
     } else {
         let Some(ext) = registry.calendar_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("calendar '{}' is not routable", request.calendar_id),
-            });
+            return Err(CommandError::from(
+                host_core::registry::calendar_not_routable(&request.calendar_id),
+            ));
         };
         // Color-capable provider: resolve the label to a hex so the adapter
         // writes a native RFC 7986 COLOR. Non-capable providers keep the
@@ -984,10 +982,9 @@ pub(crate) async fn save_event(
                 .await?
         } else {
             let Some(ext) = registry.calendar_adapter(&target_account) else {
-                return Err(cal_core::Error::NotFound(format!(
-                    "target calendar '{}' is not routable",
-                    event.calendar_id,
-                )));
+                return Err(host_core::registry::calendar_not_routable(
+                    &event.calendar_id,
+                ));
             };
             let created = ext.create_event(&event.calendar_id, new_payload).await;
             if created.is_err() {
@@ -1134,10 +1131,9 @@ pub(crate) async fn save_event(
         adapter.update_event(event).await?
     } else {
         let Some(ext) = registry.calendar_adapter(&target_account) else {
-            return Err(cal_core::Error::NotFound(format!(
-                "calendar '{}' is not routable",
-                event.calendar_id
-            )));
+            return Err(host_core::registry::calendar_not_routable(
+                &event.calendar_id,
+            ));
         };
         let capable = calendar_supports_event_color(&cache, &target_account, &event.calendar_id);
         let mut event = event;
@@ -1249,10 +1245,11 @@ pub async fn delete_event(
         adapter.delete_event(&id, false).await?;
     } else {
         let Some(ext) = registry.calendar_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("account '{account}' is not routable"),
-            });
+            return Err(CommandError::from(
+                host_core::registry::calendar_not_routable(
+                    calendar_id.as_deref().unwrap_or_default(),
+                ),
+            ));
         };
         let deleted = ext.delete_event(&id, send_cancellations).await;
         if let Some(cid) = &calendar_id {
@@ -1370,10 +1367,9 @@ pub async fn respond_to_event(
         });
     }
     let Some(ext) = registry.calendar_adapter(&account) else {
-        return Err(CommandError {
-            code: "not_found",
-            message: format!("account '{account}' is not routable"),
-        });
+        return Err(CommandError::from(
+            host_core::registry::calendar_not_routable(&calendar_id),
+        ));
     };
     // One occurrence where the id names one, never widened to the series.
     let responded = host_core::rsvp::respond(&*ext, &event_id, status, send_response).await;
@@ -1512,10 +1508,9 @@ pub async fn add_event_exdate(
         adapter.add_event_exdate(&id, occurrence)?;
     } else {
         let Some(ext) = registry.calendar_adapter(&account) else {
-            return Err(CommandError {
-                code: "not_found",
-                message: format!("account '{account}' is not routable"),
-            });
+            return Err(CommandError::from(
+                host_core::registry::calendar_not_routable(&calendar_id),
+            ));
         };
         let skipped = ext.add_event_exdate(&id, occurrence, notify).await;
         // A skip whose answer was lost may have landed (decision 277):
