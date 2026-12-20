@@ -118,8 +118,8 @@ impl FfiVcAdapter {
 }
 
 /// The meeting error a plugin failed with: one that says more than its kind
-/// (a busy provider) as the core error it is, facts and all
-/// (`VcError::Provider`); any other by its kind, each kind in the closest
+/// (a busy provider, a request never sent) as the core error it is, facts
+/// and all (`VcError::Provider`); any other by its kind, each kind in the closest
 /// `VcError` variant, the words in front of some saying what the host made
 /// of it.
 fn vc_error(err: WriteError) -> VcError {
@@ -135,7 +135,8 @@ fn vc_error(err: WriteError) -> VcError {
         }
         ErrorClass::Auth => VcError::Authentication(detail),
         ErrorClass::Forbidden => VcError::Forbidden(detail),
-        ErrorClass::Network => VcError::Network(detail),
+        // An unreached error has facts, so it is carried above.
+        ErrorClass::Network | ErrorClass::Unreached => VcError::Network(detail),
         ErrorClass::NotFound => VcError::NotFound(detail),
         ErrorClass::Protocol => VcError::Protocol(detail),
         ErrorClass::Conflict => VcError::Protocol(format!("conflict: {detail}")),
@@ -235,6 +236,11 @@ mod tests {
                 VcError::Protocol("conflict: t".into()),
             ),
             (ErrorClass::Network, VcError::Network("t".into())),
+            // Carried whole, so stage 4 can tell it from a lost answer.
+            (
+                ErrorClass::Unreached,
+                VcError::Provider(cal_core::Error::unreached("t")),
+            ),
             (ErrorClass::Protocol, VcError::Protocol("t".into())),
             (
                 ErrorClass::InvalidInput,

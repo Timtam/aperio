@@ -184,10 +184,10 @@ export function eventWriteLeftover(err: unknown): {
   key: string;
   detail: string;
   invited: boolean;
-  /** A save made in part: the step that failed (`cal_core::partly_saved_step`). */
+  /** A save made in part: the step that failed (`cal_core::Error::partly_saved_step`). */
   step: string;
   /** A save made in part for another cause than a busy provider: that cause,
-   *  as the hosts hand errors over (`Error::partly_saved_because`). */
+   *  as the hosts hand errors over (`Error::after_landed`). */
   cause: { code?: string; message: string } | null;
 } | null {
   const message = errorMessageText(err).trim();
@@ -438,7 +438,7 @@ function otherItemsPartlySaved(
 }
 
 /** A save made in part at `step`: busy without a cause, else the cause behind
- *  the step (`Error::partly_saved` / `Error::partly_saved_because`). */
+ *  the step (`Error::after_landed`). */
 function partlySavedAt(step: string, cause: { code?: string; message: string } | null): string {
   if (cause == null) return `partly-saved: ${step}`;
   return cause.code == null

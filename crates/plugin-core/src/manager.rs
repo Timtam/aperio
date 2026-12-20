@@ -1602,10 +1602,11 @@ impl PluginManager {
 /// A sign-in phase's failure as the plugin said it. One that says more than
 /// its kind (`plugin_sdk::auth_error`) is the text the shells read it by,
 /// so a busy token endpoint says the provider is busy, not "sign in again"
-/// (decision 270). Anything else names the status.
+/// (decision 270). Anything else names the status, a request never sent
+/// too: until stage 4 it reads as a network error (G9).
 fn plugin_auth_failure(status: i32, bytes: &[u8]) -> InteractiveAuthError {
     let (status, error) = hook_error(status, bytes);
-    if error.has_facts() {
+    if error.has_facts() && error.class() != cal_core::ErrorClass::Unreached {
         return InteractiveAuthError::Plugin(error.shell_text());
     }
     InteractiveAuthError::Plugin(format!("plugin status {status}: {}", error.shell_text()))
@@ -2098,7 +2099,7 @@ mod tests {
         assert_eq!(
             hook_failure(
                 crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND,
-                br#"{"class":"unreached","detail":"queued"}"#
+                br#"{"class":"postponed","detail":"queued"}"#
             ),
             (crate::ffi::PLUGIN_CALL_ERR_NOT_FOUND, "queued".to_string())
         );
@@ -2107,7 +2108,7 @@ mod tests {
             "bad config"
         );
         assert_eq!(
-            open_failure_text(br#"{"class":"unreached","detail":"bad config"}"#),
+            open_failure_text(br#"{"class":"postponed","detail":"bad config"}"#),
             "bad config"
         );
         assert_eq!(open_failure_text(b"bad config"), "bad config");
@@ -2116,7 +2117,8 @@ mod tests {
 
     /// A busy token endpoint's failure reaches the shells as the busy
     /// provider it is, by its facts (decision 270); any other failure names
-    /// the plugin's status, a token in a bare text too.
+    /// the plugin's status, a token in a bare text too, and a request never
+    /// sent as the network error it reads as until stage 4 (G9).
     #[test]
     fn a_sign_in_failure_keeps_what_its_error_says() {
         let busy = cal_core::Error::provider_busy(
@@ -2148,6 +2150,18 @@ mod tests {
                     )
                 )
             }
+            other => panic!("{other:?}"),
+        }
+        let never_sent = cal_core::Error::unreached("connection refused");
+        let object = serde_json::to_vec(&never_sent.to_write_error()).unwrap();
+        match plugin_auth_failure(crate::ffi::PLUGIN_CALL_ERR_NETWORK, &object) {
+            InteractiveAuthError::Plugin(msg) => assert_eq!(
+                msg,
+                format!(
+                    "plugin status {}: connection refused",
+                    crate::ffi::PLUGIN_CALL_ERR_NETWORK
+                )
+            ),
             other => panic!("{other:?}"),
         }
     }

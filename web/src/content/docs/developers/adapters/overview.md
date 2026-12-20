@@ -364,9 +364,7 @@ The surfaces translate a few error shapes into sentences; an adapter produces
 them through `cal_core` and never writes the token text itself. Each shape is
 a fact of the error (`cal_core::WriteError`: its refusal, a busy answer's word
 and reach, the wait, a step run's reason and invitees, a leftover), built by
-the core's constructors and read by the core from there, never from the text;
-only a save that stands in part is still read from its text, until a later
-stage makes it a fact too.
+the core's constructors and read by the core from there, never from the text.
 The core alone writes the text the surfaces read from those facts. A guard
 test (`crates/host-plugins/tests/no_marker_text.rs`) fails on any production
 string literal outside `cal-core/src`, attribute arguments included, that
@@ -408,10 +406,11 @@ starts with a token or names a wait; text built from pieces it cannot see.
   the server refusing the change.
 - **A save of several requests** whose later request fails after an earlier
   one landed goes through `Error::after_landed(step)`: whatever the cause,
-  it becomes the leftover `partly-saved: <step>`, with the cause's code and
-  text behind the step for anything but a busy answer (an error that is
-  already a leftover, `created-may-stand` or `partly-saved`, passes through
-  unchanged), and the surfaces
+  it becomes the leftover `partly-saved`, with the step and the cause as
+  facts (`WriteError::step`, `WriteError::cause`); its text names the step,
+  then the cause's code and text for anything but a busy answer (an error
+  that is already a leftover, `created-may-stand` or `partly-saved`, passes
+  through unchanged), and the surfaces
   close the editor with a sentence saying why. Never return a refusal there:
   the surfaces read it as "nothing was changed" and invite the user to save
   again, creating a second item. Send a follow-up request only where it
@@ -424,12 +423,27 @@ starts with a token or names a wait; text built from pieces it cannot see.
   that change is still due, since the status was not sent either. The hosts
   read any other step as a status that went out with the fields (a completed
   recurring task still gets its next turn).
+- **A request that never left** (no connection could be made) is
+  `Error::unreached(detail)`, of the kind `ErrorClass::Unreached`. Until the
+  queue of stage 4 decides what becomes of a change never sent, every host
+  and surface reads it as a network error that may have landed (G9). A
+  request that could not be built never left either, but would fail the
+  same way again: a plain network error. Exchange and Google tell the two
+  apart (`Unreached`, `NotBuilt`); a step run reads both as nothing sent.
+  Google also says unreached for a write it answered 401: in a series written
+  in steps, when the sign-in could not be renewed for any reason but a
+  refusal or a throttled token endpoint; in any other write, only when the
+  token endpoint or the retry could not connect (a token endpoint that
+  answered with an error stays that error). The write was sent, but not
+  carried out, and stage 4 checks that against what "never sent" means. A sign-in phase that never reaches its token endpoint is a
+  refused sign-in like any other, `<phase>: network error: …`.
 - **A walk or a fallback** stops at a busy answer: asking the next calendar,
   or falling back to a full read, meets the same throttle, and a read that
   gives up on part of the data must not be cached as the whole.
 - **A sign-in phase in a plugin** reports its failure through
   `plugin_sdk::auth_error(phase, error)`, which keeps an error that says more
-  than its kind (a busy token endpoint) as it is.
+  than its kind (a busy token endpoint) as it is; a token endpoint never
+  reached is a refused sign-in, `<phase>: network error: …` (above).
 
 ## The adapters
 

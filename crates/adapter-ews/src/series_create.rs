@@ -347,7 +347,9 @@ fn why_of(err: &EwsError) -> String {
         EwsError::Http { status, .. } => format!("http-{status}"),
         EwsError::Busy { .. } => "http-429".to_string(),
         EwsError::Soap { code, .. } => format!("ews-{}", bare_code(code)),
-        EwsError::Network(_) | EwsError::Unreached(_) => "network".to_string(),
+        EwsError::Network(_) | EwsError::Unreached(_) | EwsError::NotBuilt(_) => {
+            "network".to_string()
+        }
         // A refusal was a protocol error's text until stage 2-2c, and keeps
         // its word.
         EwsError::Protocol(_) | EwsError::Refused { .. } => "unreadable".to_string(),
@@ -522,7 +524,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let response = match answer {
             Ok(response) => response,
             // Nothing reached the server, or it was turned away busy.
-            Err(err @ (EwsError::Unreached(_) | EwsError::Busy { .. })) => return Err(err),
+            Err(err @ (EwsError::Unreached(_) | EwsError::NotBuilt(_) | EwsError::Busy { .. })) => {
+                return Err(err)
+            }
             // Turned down whole — a busy server or a refusal —, or the sign-in
             // or the folder failed: nothing was saved.
             Err(err @ EwsError::Http { status, .. })
@@ -968,7 +972,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 // and then fail, and a lost answer says nothing either way.
                 self.invited = !(crate::turned_down_whole(&err)
                     || crate::names_sign_in_or_gone(&err)
-                    || matches!(err, EwsError::Unreached(_)));
+                    || matches!(err, EwsError::Unreached(_) | EwsError::NotBuilt(_)));
                 Err(Failure::new("invitation", "invitation"))
             }
         }
@@ -1282,6 +1286,8 @@ mod tests {
         LostAfter,
         /// Never reach the server.
         Unreached,
+        /// Never be built.
+        NotBuilt,
         /// Answer a per-item SOAP error with this code.
         Soap(&'static str),
         /// Answer this HTTP status, without making the change.
@@ -1646,6 +1652,10 @@ mod tests {
                     Some(Fault::Unreached) => {
                         (Err(EwsError::Unreached("connection refused".into())), None)
                     }
+                    Some(Fault::NotBuilt) => (
+                        Err(EwsError::NotBuilt("relative URL without a base".into())),
+                        None,
+                    ),
                     Some(Fault::Soap(code)) => (Ok(item_error("GetItemResponse", code)), None),
                     Some(Fault::Http(status)) => (
                         Err(EwsError::Http {
@@ -2349,6 +2359,7 @@ mod tests {
         // Never sent, or turned down before saving: that error, nothing stands.
         for fault in [
             Fault::Unreached,
+            Fault::NotBuilt,
             Fault::TooMany(Some(5)),
             Fault::Http(422),
             Fault::Soap("ErrorQuotaExceeded"),
@@ -2359,6 +2370,7 @@ mod tests {
                 matches!(
                     result,
                     Err(EwsError::Unreached(_)
+                        | EwsError::NotBuilt(_)
                         | EwsError::Busy { .. }
                         | EwsError::Http { .. }
                         | EwsError::Soap { .. })
@@ -2392,11 +2404,20 @@ mod tests {
     async fn an_invitation_that_never_left_takes_back_silently() {
         let shape = mondays();
         let second = shape.slots[1];
-        let fake = Fake::new(shape, vec![(Invite, 0, Fault::Unreached)]);
-        let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
-        assert!(undone);
-        assert_eq!(core.message(), "deletions-not-kept: invitation");
-        assert!(fake.bodies(DeleteSeries)[0].contains(r#"SendMeetingCancellations="SendToNone""#));
+        for fault in [Fault::Unreached, Fault::NotBuilt] {
+            let fake = Fake::new(shape.clone(), vec![(Invite, 0, fault.clone())]);
+            let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
+            assert!(undone, "{fault:?}");
+            assert_eq!(
+                core.message(),
+                "deletions-not-kept: invitation",
+                "{fault:?}"
+            );
+            assert!(
+                fake.bodies(DeleteSeries)[0].contains(r#"SendMeetingCancellations="SendToNone""#),
+                "{fault:?}"
+            );
+        }
     }
 
     #[tokio::test]

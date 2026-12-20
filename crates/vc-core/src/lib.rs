@@ -370,7 +370,7 @@ fn kind_word(class: cal_core::ErrorClass) -> &'static str {
         C::Forbidden => "forbidden",
         C::NotFound => "not found",
         C::Conflict => "conflict",
-        C::Network => "network",
+        C::Network | C::Unreached => "network",
         C::Protocol => "protocol",
         C::InvalidInput => "invalid input",
         C::Unsupported => "unsupported",
@@ -394,7 +394,8 @@ impl VcError {
             C::Forbidden => Self::Forbidden(message),
             C::NotFound => Self::NotFound(message),
             C::Conflict => Self::Protocol(format!("conflict: {message}")),
-            C::Network => Self::Network(message),
+            // An unreached error has facts, so it is carried above.
+            C::Network | C::Unreached => Self::Network(message),
             C::Protocol => Self::Protocol(message),
             C::InvalidInput => Self::InvalidInput(message),
             C::Unsupported => Self::Unsupported(message),

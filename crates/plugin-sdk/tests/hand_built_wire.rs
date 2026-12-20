@@ -272,7 +272,7 @@ async fn a_hand_written_error_reads_alike_in_every_family() {
         (42, b"odd", Error::Internal("plugin status 42: odd".into())),
         (
             3,
-            br#"{"class":"unreached","detail":"queued"}"#,
+            br#"{"class":"postponed","detail":"queued"}"#,
             Error::Authentication("queued".into()),
         ),
         (
@@ -393,7 +393,7 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     set(
         &PROBE_NEXT,
         6,
-        br#"{"class":"unreached","detail":"refused"}"#,
+        br#"{"class":"postponed","detail":"refused"}"#,
     );
     match manager.probe_host_key(id, "{}").await {
         Err(ProbeHostKeyError::Plugin(text)) => assert_eq!(text, "plugin status 6: refused"),
@@ -477,7 +477,7 @@ async fn a_moved_event_brings_its_read_error_as_an_object() {
     set(
         &MOVE_NEXT,
         0,
-        br#"{"id":"ev-1","calendar_id":"cal-b","read_error":{"class":"unreached","detail":"queued"}}"#,
+        br#"{"id":"ev-1","calendar_id":"cal-b","read_error":{"class":"postponed","detail":"queued"}}"#,
     );
     let moved = calendar
         .move_event("ev-1", "cal-a", "cal-b")

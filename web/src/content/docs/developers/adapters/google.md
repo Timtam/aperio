@@ -312,7 +312,7 @@ through `series_create` (decisions 202-213, 263-269):
     searches of the typeahead: a source that answered it has nothing for
     this account (an HTTP 4xx other than a refused sign-in; an account
     without a directory) gives no hits, but one that gave no such answer —
-    busy, a used-up limit, unreached, a server error — fails the save with
+    busy, a used-up limit, never sent, a server error — fails the save with
     nothing written. Before, such a member was left out of a new group, or
     taken out of an edited one.
   - A contact edit reads the contact's other dates first, as the PATCH

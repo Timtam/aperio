@@ -2,8 +2,11 @@
 //! host reads instead of naming a variant (stage 2-2a), the one object that
 //! carries it with its text between plugin and host (stage 2-2b), and what it
 //! says beyond its kind (stage 2-2c): a refusal, a leftover, a busy provider
-//! and the wait it named, a step-wise run's reason. The one renderer of the
-//! text the shells read lives here too ([`WriteError::render`]).
+//! and the wait it named, a step-wise run's reason; and whether it landed
+//! (stage 2-2d): a save that stands in part with its step and its cause, a
+//! request never sent ([`ErrorClass::Unreached`]), read as [`Landed`]. The
+//! one renderer of the text the shells read lives here too
+//! ([`WriteError::render`]).
 
 use std::time::Duration;
 
@@ -13,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use crate::{BusyDetail, ReadRefusal, WriteLeftover, WriteRefusal};
 
 /// The kind of an error, as a host hands it to a shell: the word
-/// [`Self::code`] gives, which is also its name on the plugin wire. The
+/// [`Self::code`] gives, which is also its name on the plugin wire (but for
+/// [`Self::Unreached`], which crosses as `unreached` and reaches a shell as
+/// `network`). The
 /// core's [`crate::Error`] says its own with [`crate::Error::class`], so a
 /// host reads the kind without naming a variant, and a new variant costs no
 /// host an edit.
@@ -30,6 +35,13 @@ pub enum ErrorClass {
     Conflict,
     /// The answer was lost on the way, or the request may still stand.
     Network,
+    /// The request never reached the provider: no connection was made, so
+    /// it changed nothing (DESIGN-write-operations.md §4.3). Until the queue
+    /// decides what becomes of a change never sent (stage 4, G9), it reads
+    /// as a network error everywhere: its code, its words and that it may
+    /// have landed ([`Landed::Maybe`]). It has no plain variant in the core:
+    /// only [`crate::Error::Write`] holds it ([`crate::Error::unreached`]).
+    Unreached,
     /// The provider answered with something unreadable.
     Protocol,
     /// The request itself was not valid.
@@ -53,7 +65,7 @@ impl ErrorClass {
             Self::Forbidden => "forbidden",
             Self::NotFound => "not_found",
             Self::Conflict => "conflict",
-            Self::Network => "network",
+            Self::Network | Self::Unreached => "network",
             Self::Protocol => "protocol",
             Self::InvalidInput => "invalid_input",
             Self::Unsupported => "unsupported",
@@ -72,13 +84,47 @@ impl ErrorClass {
             Self::Forbidden => "access denied",
             Self::NotFound => "resource not found",
             Self::Conflict => "conflict (ETag / precondition failed)",
-            Self::Network => "network error",
+            Self::Network | Self::Unreached => "network error",
             Self::Protocol => "protocol error",
             Self::InvalidInput => "invalid input",
             Self::Unsupported => "operation not supported by adapter",
             Self::Internal | Self::Io => "internal error",
         }
     }
+
+    /// Whether an error of this kind that says nothing more may have
+    /// changed something at the provider: a lost or unreadable answer, an
+    /// internal failure, and a request never sent until stage 4 (G9) may
+    /// have; every other kind turned the request away.
+    pub const fn landed(self) -> Landed {
+        match self {
+            Self::Network | Self::Unreached | Self::Protocol | Self::Internal | Self::Io => {
+                Landed::Maybe
+            }
+            Self::Auth
+            | Self::Forbidden
+            | Self::NotFound
+            | Self::Conflict
+            | Self::InvalidInput
+            | Self::Unsupported => Landed::Never,
+        }
+    }
+}
+
+/// Whether a failed write changed anything at the provider, as the core
+/// reads it from the error ([`WriteError::landed`], [`crate::Error::landed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Landed {
+    /// It certainly changed nothing: a refusal, or a kind that turned the
+    /// request away. The surfaces keep the editor open to save again.
+    Never,
+    /// It may have: a lost or unreadable answer, an internal failure, a
+    /// request never sent (until stage 4, G9), a series that may stand.
+    Maybe,
+    /// An earlier request of the save landed and a later one did not: the
+    /// change stands in part ([`WriteLeftover::PartlySaved`]), never sent
+    /// again.
+    Partly,
 }
 
 /// How far a busy provider's refusal reaches (G7): what else it turns away
@@ -115,13 +161,14 @@ pub struct Busy {
 /// from a core error with [`crate::Error::to_write_error`], read back into
 /// one with `From`, which keeps every fact ([`crate::Error::Write`]).
 ///
-/// On the wire: `{"class": "not_found", "detail": "event gone"}`, or
+/// On the wire: `{"class": "not_found", "detail": "event gone"}`,
 /// `{"class": "forbidden", "refusal": "provider-busy", "busy": {"detail":
-/// "http-429", "reach": "family"}, "wait_ms": 600000}`. A member that is
-/// empty may be left out; members a reader does not know are ignored, so a
-/// later stage can add some without a new ABI. What crosses from a plugin is
-/// read with [`Self::parts_of`], which a later revision's words do not fail;
-/// the derived reader is strict.
+/// "http-429", "reach": "family"}, "wait_ms": 600000}`, or `{"class":
+/// "network", "leftover": "partly-saved", "step": "assignees", "cause":
+/// {"class": "auth", "detail": "token refused"}}`. A member that is empty
+/// may be left out; members a reader does not know are ignored. What
+/// crosses from a plugin is read with [`Self::parts_of`], which a later
+/// revision's words do not fail; the derived reader is strict.
 ///
 /// The facts hold together as [`Self::normalized`] says; `From` reads every
 /// object through it, so a plugin cannot make an error say two things.
@@ -141,10 +188,20 @@ pub struct WriteError {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_refusal: Option<ReadRefusal>,
     /// What a write left behind that it could not take back: a series that
-    /// may stand ([`WriteLeftover::CreatedMayStand`]). A save that stands in
-    /// part is still carried as its text until stage 2-2d.
+    /// may stand ([`WriteLeftover::CreatedMayStand`]), or a save that stands
+    /// in part ([`WriteLeftover::PartlySaved`]) with its `step` and `cause`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leftover: Option<WriteLeftover>,
+    /// The request of a save that stands in part which did not land, one
+    /// word: [`crate::STATUS_STEP`], a step of [`crate::PARTLY_SAVED_PARTS`],
+    /// or one for the log. Only with [`WriteLeftover::PartlySaved`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// Why that request did not land, as its own error object. Only with
+    /// [`WriteLeftover::PartlySaved`]; a busy provider's answer comes without
+    /// its wait, as nothing waits once part of a change stands (stage 1b-1a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<Box<WriteError>>,
     /// A busy provider's answer and how far it reaches, with the refusal
     /// [`WriteRefusal::ProviderBusy`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -212,6 +269,8 @@ impl WriteError {
             refusal: None,
             read_refusal: None,
             leftover: None,
+            step: None,
+            cause: None,
             busy: None,
             wait_ms: None,
             why: None,
@@ -224,11 +283,16 @@ impl WriteError {
         self.wait_ms.map(Duration::from_millis)
     }
 
-    /// Whether it says anything beyond its kind and text.
+    /// Whether it says anything a plain variant of its kind cannot hold: a
+    /// fact beyond its kind and text, or the kind [`ErrorClass::Unreached`],
+    /// which has no plain variant.
     pub fn has_facts(&self) -> bool {
-        self.refusal.is_some()
+        self.class == ErrorClass::Unreached
+            || self.refusal.is_some()
             || self.read_refusal.is_some()
             || self.leftover.is_some()
+            || self.step.is_some()
+            || self.cause.is_some()
             || self.busy.is_some()
             || self.wait_ms.is_some()
             || self.why.is_some()
@@ -245,7 +309,12 @@ impl WriteError {
     /// - a wait only with a busy refusal, a series whose deletions were not
     ///   kept and a create that may stand, in whole seconds rounded up;
     /// - a reason and its invitees only with the last two, the reason
-    ///   trimmed and left out where it is empty.
+    ///   trimmed and left out where it is empty;
+    /// - a step and a cause only with a save that stands in part, which has
+    ///   no text of its own: the step cut to its first word (one word, as
+    ///   the shells read it) and left out where there is none, the cause
+    ///   read the same way, left out where it carries a leftover of its own,
+    ///   and a busy cause without its wait.
     pub fn normalized(mut self) -> Self {
         if self.leftover.is_some() {
             self.refusal = None;
@@ -272,7 +341,55 @@ impl WriteError {
             self.why = None;
             self.invited = false;
         }
+        if self.leftover == Some(WriteLeftover::PartlySaved) {
+            self.detail.clear();
+            // A step is one word, as the shells read it from the text.
+            self.step = self
+                .step
+                .and_then(|step| step.split_whitespace().next().map(str::to_owned));
+            self.cause = self
+                .cause
+                .map(|cause| cause.normalized())
+                .filter(|cause| cause.leftover.is_none())
+                .map(|mut cause| {
+                    if cause.refusal == Some(WriteRefusal::ProviderBusy) {
+                        cause.wait_ms = None;
+                    }
+                    Box::new(cause)
+                });
+        } else {
+            self.step = None;
+            self.cause = None;
+        }
         self
+    }
+
+    /// Whether the write this error answers changed anything at the
+    /// provider, read from its facts in the order [`Self::normalized`] keeps
+    /// them: a leftover stands in part or may stand; a refusal or a busy
+    /// answer changed nothing; anything else as its kind says
+    /// ([`ErrorClass::landed`]), a read refusal too.
+    pub fn landed(&self) -> Landed {
+        match self.leftover {
+            Some(WriteLeftover::PartlySaved) => Landed::Partly,
+            Some(WriteLeftover::CreatedMayStand) => Landed::Maybe,
+            None if self.refusal.is_some() || self.busy.is_some() => Landed::Never,
+            None => self.class.landed(),
+        }
+    }
+
+    /// The words behind a save that stands in part: its step, then, for any
+    /// cause but a busy provider, the cause's code and the text a shell
+    /// reads it by (`assignees auth: token refused`).
+    fn partly_words(&self) -> String {
+        let step = self.step.as_deref().unwrap_or_default();
+        match self.cause.as_deref() {
+            Some(cause) if cause.refusal != Some(WriteRefusal::ProviderBusy) => {
+                let cause = crate::Error::from(cause.clone());
+                format!("{step} {}: {}", cause.code(), cause.shell_text())
+            }
+            _ => step.to_owned(),
+        }
     }
 
     /// The text a shell reads this object by, its facts kept together first
@@ -314,7 +431,7 @@ impl WriteError {
         if let Some(leftover) = self.leftover {
             return match leftover {
                 WriteLeftover::CreatedMayStand => marked(leftover.token(), &step_words()),
-                WriteLeftover::PartlySaved => marked(leftover.token(), self.detail.trim()),
+                WriteLeftover::PartlySaved => marked(leftover.token(), self.partly_words().trim()),
             };
         }
         match self.refusal {
@@ -340,7 +457,8 @@ impl WriteError {
     /// names, if this reader knows that kind, and the object as far as this
     /// reader reads it — its text `""` where it is missing or no string, a
     /// fact it cannot read left out, a busy answer of a reach it does not
-    /// know the account's. Its kind is internal where it names none this
+    /// know the account's, a cause read the same way. Its kind is internal
+    /// where it names none this
     /// reader knows: what stands in is the caller's, a failed call's status,
     /// or internal for a moved event's read error
     /// ([`crate::MovedEvent::read_error`]). `None` for anything that is no
@@ -367,6 +485,11 @@ impl WriteError {
             refusal: member(object, "refusal"),
             read_refusal: member(object, "read_refusal"),
             leftover: member(object, "leftover"),
+            step: text("step").map(str::to_owned),
+            cause: object
+                .get("cause")
+                .and_then(Self::parts_of)
+                .map(|(_, cause)| Box::new(cause)),
             busy,
             wait_ms: object.get("wait_ms").and_then(serde_json::Value::as_u64),
             why: text("why").map(str::to_owned),
@@ -414,12 +537,13 @@ impl std::fmt::Display for WriteError {
 mod tests {
     use super::*;
 
-    const CLASSES: [ErrorClass; 10] = [
+    const CLASSES: [ErrorClass; 11] = [
         ErrorClass::Auth,
         ErrorClass::Forbidden,
         ErrorClass::NotFound,
         ErrorClass::Conflict,
         ErrorClass::Network,
+        ErrorClass::Unreached,
         ErrorClass::Protocol,
         ErrorClass::InvalidInput,
         ErrorClass::Unsupported,
@@ -427,18 +551,25 @@ mod tests {
         ErrorClass::Io,
     ];
 
-    /// Every kind is named on the wire by the code a shell reads it under.
+    /// Every kind is named on the wire by the code a shell reads it under,
+    /// but a request never sent: it crosses as itself and reaches the shells
+    /// as a network error until stage 4 (G9).
     #[test]
     fn a_class_is_named_on_the_wire_by_its_code() {
         for class in CLASSES {
+            let name = match class {
+                ErrorClass::Unreached => "unreached",
+                other => other.code(),
+            };
             assert_eq!(
                 serde_json::to_value(class).unwrap(),
-                serde_json::json!(class.code()),
+                serde_json::json!(name),
                 "{class:?}"
             );
-            let back: ErrorClass = serde_json::from_value(serde_json::json!(class.code())).unwrap();
+            let back: ErrorClass = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(back, class);
         }
+        assert_eq!(ErrorClass::Unreached.code(), "network");
     }
 
     /// Every kind with every text comes back as it went: an empty text is
@@ -497,7 +628,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            parts(r#"{"class":"unreached","detail":"queued"}"#),
+            parts(r#"{"class":"postponed","detail":"queued"}"#),
             Some((None, WriteError::new(ErrorClass::Internal, "queued")))
         );
         for text in [
@@ -518,6 +649,37 @@ mod tests {
             parts(r#"{"class":7,"detail":"x"}"#),
             Some((None, WriteError::new(ErrorClass::Internal, "x")))
         );
+        // A cause is read as any object is; a step is text or nothing.
+        let partly = |step: serde_json::Value, cause: serde_json::Value| {
+            let object = serde_json::json!({
+                "class": "network",
+                "leftover": "partly-saved",
+                "step": step,
+                "cause": cause,
+            });
+            WriteError::parts_of(&object).unwrap().1
+        };
+        let later = partly(
+            "members".into(),
+            serde_json::json!({"class": "postponed", "detail": "q"}),
+        );
+        assert_eq!(later.step.as_deref(), Some("members"));
+        assert_eq!(
+            later.cause.as_deref(),
+            Some(&WriteError::new(ErrorClass::Internal, "q"))
+        );
+        for cause in [
+            serde_json::json!({"detail": "no kind"}),
+            serde_json::json!("auth: text"),
+            serde_json::Value::Null,
+        ] {
+            let read = partly("members".into(), cause.clone());
+            assert_eq!(read.step.as_deref(), Some("members"), "{cause}");
+            assert_eq!(read.cause, None, "{cause}");
+        }
+        let read = partly(5.into(), serde_json::json!({"class": "auth"}));
+        assert_eq!(read.step, None);
+        assert_eq!(read.leftover, Some(WriteLeftover::PartlySaved));
         for text in [
             r#"{"detail":"no kind"}"#,
             r#"["auth","an array"]"#,
@@ -548,7 +710,7 @@ mod tests {
             Some(WriteError::new(ErrorClass::NotFound, "gone"))
         );
         assert_eq!(
-            moved(r#","read_error":{"class":"unreached","detail":"queued"}"#)
+            moved(r#","read_error":{"class":"postponed","detail":"queued"}"#)
                 .unwrap()
                 .read_error,
             Some(WriteError::new(ErrorClass::Internal, "queued"))
@@ -791,6 +953,73 @@ mod tests {
         assert_eq!(stands.clone().normalized(), stands);
     }
 
+    /// A save that stands in part, as a plugin may send it, holds together
+    /// as the core builds one: no wait, reason or text of its own; a step of
+    /// one word, as the shells read it; a busy cause without its wait, a
+    /// step run's cause with its own; never a cause that stands in part
+    /// itself. A step or a cause without the leftover says nothing.
+    #[test]
+    fn a_save_in_part_holds_together() {
+        let partly = |step: &str, cause: WriteError| WriteError {
+            leftover: Some(WriteLeftover::PartlySaved),
+            step: Some(step.into()),
+            cause: Some(Box::new(cause)),
+            wait_ms: Some(30_000),
+            why: Some("time".into()),
+            invited: true,
+            ..WriteError::new(ErrorClass::Network, "said twice")
+        };
+        let busy = WriteError {
+            busy: Some(Busy {
+                detail: BusyDetail::TooManyRequests,
+                reach: BusyReach::Account,
+            }),
+            wait_ms: Some(60_000),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        let held = partly(" status later ", busy).normalized();
+        assert_eq!(held.detail, "");
+        assert_eq!(
+            (held.wait_ms, held.why.as_deref(), held.invited),
+            (None, None, false)
+        );
+        assert_eq!(held.step.as_deref(), Some("status"));
+        let cause = held.cause.as_deref().unwrap();
+        assert_eq!(cause.refusal, Some(WriteRefusal::ProviderBusy));
+        assert_eq!(cause.wait_ms, None);
+        assert_eq!(held.render(), "partly-saved: status");
+        let not_kept = WriteError {
+            refusal: Some(WriteRefusal::DeletionsNotKept),
+            why: Some("busy".into()),
+            wait_ms: Some(30_000),
+            ..WriteError::new(ErrorClass::Forbidden, "")
+        };
+        let held = partly("event", not_kept).normalized();
+        assert_eq!(held.cause.as_deref().unwrap().wait_ms, Some(30_000));
+        assert_eq!(
+            held.render(),
+            "partly-saved: event forbidden: deletions-not-kept: busy wait=30"
+        );
+        let nested = partly(
+            "parent",
+            partly("members", WriteError::new(ErrorClass::Auth, "no")),
+        );
+        let held = nested.normalized();
+        assert_eq!(held.cause, None);
+        assert_eq!(held.render(), "partly-saved: parent");
+        let blank = partly("  ", WriteError::new(ErrorClass::Auth, "no")).normalized();
+        assert_eq!(blank.step, None);
+        assert_eq!(blank.render(), "partly-saved: auth: no");
+        let stray = WriteError {
+            step: Some("members".into()),
+            cause: Some(Box::new(WriteError::new(ErrorClass::Auth, "no"))),
+            ..WriteError::new(ErrorClass::Network, "x")
+        }
+        .normalized();
+        assert_eq!(stray, WriteError::new(ErrorClass::Network, "x"));
+        assert!(!stray.has_facts());
+    }
+
     /// A wait longer than milliseconds hold is kept as the longest they hold,
     /// in whole seconds: some 584 million years, where the text builders
     /// wrote the seconds themselves. No surface says a wait.
@@ -833,8 +1062,7 @@ mod tests {
     /// `src/state/eventWriteError.test.ts` reads their text): the error
     /// object of each row renders its message, and its facts say what the
     /// surfaces read from that message. Only the rows the core never writes
-    /// and those that stand in part come without one, and the reader says
-    /// which.
+    /// come without one, and the reader says which.
     #[test]
     fn the_shared_rows_render_from_their_facts() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
@@ -873,7 +1101,11 @@ mod tests {
             );
             let step_wise = facts.refusal == Some(WriteRefusal::DeletionsNotKept)
                 || facts.leftover == Some(WriteLeftover::CreatedMayStand);
-            let why = if step_wise {
+            let why = if facts.leftover == Some(WriteLeftover::PartlySaved) {
+                // A save that stands in part names its step where the others
+                // name their reason.
+                facts.step.clone()
+            } else if step_wise {
                 Some(facts.why.clone().unwrap_or_default())
             } else if facts.refusal.is_some() {
                 Some(facts.busy.map_or(facts.detail.trim().to_owned(), |busy| {
@@ -890,8 +1122,8 @@ mod tests {
             );
         }
         // A wait of zero and a wait behind a refusal that carries none the
-        // core never writes; a save that stands in part is text until 2-2d.
-        assert_eq!(without, [12, 16, 19]);
+        // core never writes.
+        assert_eq!(without, [16, 19]);
         // Two busy answers that differ only in their reach read alike.
         let reaches: Vec<_> = rows
             .iter()

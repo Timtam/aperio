@@ -90,7 +90,9 @@ pub const fn status_of(class: ErrorClass) -> c_int {
         ErrorClass::Unsupported => PLUGIN_CALL_ERR_UNSUPPORTED,
         ErrorClass::InvalidInput => PLUGIN_CALL_ERR_INVALID,
         ErrorClass::Auth => PLUGIN_CALL_ERR_AUTH,
-        ErrorClass::Network => PLUGIN_CALL_ERR_NETWORK,
+        // A request never sent reads as a network error until stage 4 (G9);
+        // its object names it, the status what an older host reads.
+        ErrorClass::Network | ErrorClass::Unreached => PLUGIN_CALL_ERR_NETWORK,
         ErrorClass::NotFound => PLUGIN_CALL_ERR_NOT_FOUND,
         ErrorClass::Protocol => PLUGIN_CALL_ERR_PROTOCOL,
         ErrorClass::Io => PLUGIN_CALL_ERR_IO,
@@ -331,7 +333,8 @@ mod tests {
     ];
 
     /// Every kind has its own status, the one it always had, and reads back
-    /// from it; a success and an unknown status name no kind.
+    /// from it; a request never sent shares a network error's, which reads
+    /// back as one (G9); a success and an unknown status name no kind.
     #[test]
     fn every_kind_has_its_status_and_back() {
         let expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -339,6 +342,7 @@ mod tests {
             assert_eq!(status_of(class), status, "{class:?}");
             assert_eq!(class_of(status), Some(class), "{class:?}");
         }
+        assert_eq!(status_of(ErrorClass::Unreached), PLUGIN_CALL_ERR_NETWORK);
         assert_eq!(class_of(PLUGIN_CALL_OK), None);
         assert_eq!(class_of(11), None);
         assert_eq!(class_of(-1), None);
@@ -390,7 +394,7 @@ mod tests {
     /// is no string, the kind alone.
     #[test]
     fn an_unknown_kind_keeps_its_text_under_the_status() {
-        let wire = br#"{"class":"unreached","detail":"queued"}"#;
+        let wire = br#"{"class":"postponed","detail":"queued"}"#;
         assert_eq!(
             decode_error(PLUGIN_CALL_ERR_INTERNAL, wire),
             WriteError::new(ErrorClass::Internal, "queued")

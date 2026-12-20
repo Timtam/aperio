@@ -177,8 +177,9 @@ impl ApiState {
     /// One request as a new series written in steps sends it
     /// ([`crate::series_create`]): whatever status Google answers comes back
     /// as an [`Answer`], for the run to judge. Only a request that failed on
-    /// its way is an error: one that never left ([`GoogleError::Unreached`]),
-    /// one whose answer was lost ([`GoogleError::Network`]), and one Google
+    /// its way is an error: one that never left ([`GoogleError::Unreached`],
+    /// or [`GoogleError::NotBuilt`] when it could not be built), one whose
+    /// answer was lost ([`GoogleError::Network`]), and one Google
     /// answered 401 whose sign-in could not be renewed — refused, a 401 as
     /// everywhere ([`refresh_refused`]); failed otherwise, `Unreached`, as
     /// the request itself was not carried out.
@@ -1892,6 +1893,65 @@ mod tests {
                 } if wait == std::time::Duration::from_secs(30)
             ),
             "{err:?}"
+        );
+    }
+
+    /// A raw request Google answered 401 whose sign-in could not be renewed
+    /// for any reason but a refusal or a throttle was not carried out: it is
+    /// unreached, which the core keeps as `ErrorClass::Unreached` (stage 4
+    /// decides whether such a request is sent again, DESIGN-write-operations.md
+    /// §4.3).
+    #[tokio::test]
+    async fn a_raw_request_whose_sign_in_fails_was_not_carried_out() {
+        let mut server = mockito::Server::new_async().await;
+        let _stale = server
+            .mock("GET", "/calendars/cal/events/s1")
+            .with_status(401)
+            .create_async()
+            .await;
+        let _token = server
+            .mock("POST", "/token")
+            .with_status(500)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let err = state
+            .send_raw(reqwest::Method::GET, "/calendars/cal/events/s1", None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, GoogleError::Unreached(m) if m.starts_with("sign-in not renewed: ")),
+            "{err:?}"
+        );
+        assert_eq!(
+            crate::to_core_error(err).class(),
+            cal_core::ErrorClass::Unreached
+        );
+    }
+
+    /// Any write Google answered 401 whose token endpoint cannot be reached
+    /// was sent, but not carried out: unreached, as the raw request's is
+    /// (stage 4 checks it against §4.3, point 3).
+    #[tokio::test]
+    async fn a_write_whose_sign_in_cannot_be_renewed_was_not_carried_out() {
+        let mut server = mockito::Server::new_async().await;
+        let _stale = server
+            .mock("GET", "/users/me/calendarList")
+            .with_status(401)
+            .create_async()
+            .await;
+        let state = ApiState {
+            token_url: "http://127.0.0.1:1/token".into(),
+            ..fixture_state(&server.url())
+        };
+        let err = state
+            .get_json::<serde_json::Value>("/users/me/calendarList")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GoogleError::Unreached(_)), "{err:?}");
+        assert_eq!(
+            crate::to_core_error(err).class(),
+            cal_core::ErrorClass::Unreached
         );
     }
 

@@ -764,7 +764,8 @@ fn map_store_err(e: cal_core::Error) -> StoreError {
         C::Auth => StoreError::Auth { detail },
         C::Forbidden => StoreError::Forbidden { detail },
         C::Conflict => StoreError::Conflict { detail },
-        C::Network => StoreError::Network { detail },
+        // A request never sent reads as a network error until stage 4 (G9).
+        C::Network | C::Unreached => StoreError::Network { detail },
         C::Protocol => StoreError::Protocol { detail },
         C::Unsupported => StoreError::Unsupported { detail },
         // A core error is never of a sync backend's storage kind; were it
@@ -868,6 +869,8 @@ mod tests {
                 Error::Network("e".into()),
                 S::Network { detail: "e".into() },
             ),
+            // A request never sent is a network error until stage 4 (G9).
+            (Error::unreached("e"), S::Network { detail: "e".into() }),
             (
                 Error::Protocol("f".into()),
                 S::Protocol { detail: "f".into() },

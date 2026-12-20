@@ -10832,6 +10832,16 @@ mod tests {
         ));
     }
 
+    /// A save that stands in part at `step`, its later request turned away
+    /// by a busy provider: `partly-saved: <step>`.
+    fn partly_saved(step: &str) -> cal_core::Error {
+        cal_core::Error::provider_busy(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+        )
+        .after_landed(step)
+    }
+
     /// A provider whose task writes land without a follow-up step.
     struct PartlySavedTasks;
 
@@ -10848,10 +10858,10 @@ mod tests {
             _: &str,
             _: cal_core::NewTask,
         ) -> cal_core::Result<cal_core::Task> {
-            Err(cal_core::Error::partly_saved("assignees"))
+            Err(partly_saved("assignees"))
         }
         async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
-            Err(cal_core::Error::partly_saved("assignees"))
+            Err(partly_saved("assignees"))
         }
         async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
             Err(cal_core::Error::Network("connection reset".into()))
@@ -10961,11 +10971,10 @@ mod tests {
             .unwrap();
         host.registry.register_host_adapter(
             "acc-x",
-            Some(Arc::new(FailingCreates(|| {
-                cal_core::Error::Network("partly-saved: delete".into())
-            }))),
+            Some(Arc::new(FailingCreates(|| partly_saved("delete")))),
             None,
         );
+        assert!(partly_saved("delete").is_partly_saved());
         host.registry.note_calendar_route("cal-x", "acc-x");
         let mut event: serde_json::Value = serde_json::from_str(&created).unwrap();
         event["calendar_id"] = serde_json::json!("cal-x");
@@ -11216,10 +11225,10 @@ mod tests {
             _: &str,
             _: cal_core::ContactPhoto,
         ) -> cal_core::Result<()> {
-            Err(cal_core::Error::partly_saved("photo"))
+            Err(partly_saved("photo"))
         }
         async fn delete_contact_photo(&self, _: &str) -> cal_core::Result<()> {
-            Err(cal_core::Error::partly_saved("photo"))
+            Err(partly_saved("photo"))
         }
     }
 

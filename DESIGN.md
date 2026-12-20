@@ -1573,7 +1573,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Oberflächen lesen, schreibt allein der Kern daraus
     (`WriteError::render`): die Zeit als letztes Wort `wait=<Sekunden>`
     hinter `provider-busy:`, `deletions-not-kept:` und
-    `created-may-stand:`, nie hinter `partly-saved:`. Ein Wächtertest
+    `created-may-stand:`, nie als Wartezeit eines `partly-saved:` (eine
+    ausgelastete Ursache verliert ihre; eine Ursache aus einem Schrittlauf
+    behält ihre eigene in ihren Worten). Seit Stufe 2-2d sind
+    auch „zum Teil gespeichert“ (Schritt und Ursache) und „nie
+    losgeschickt“ (`ErrorClass::Unreached`) Daten. Ein Wächtertest
     (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo eine
     Zeichenkette im Produktionscode außerhalb des Kerns (auch in
     Attributen wie `#[error("…")]`) mit einer Marke beginnt oder eine
@@ -2371,8 +2375,10 @@ eine zweite Kopie.
 Ohne Rückfrage festgelegt:
 
 - Die Ursache steht im Text hinter dem Schritt, mit ihrem Code:
-  `partly-saved: assignees auth: …` (`Error::partly_saved_because`, in
-  shared/ `afterLanded`). Im Text, weil iOS den Code eines Fehlers auf dem
+  `partly-saved: assignees auth: …` (`Error::after_landed`, in
+  shared/ `afterLanded`; seit Stufe 2-2d sind Schritt und Ursache Daten des
+  Fehlers, `WriteError::step` und `cause`, aus denen der Kern den Text
+  schreibt). Im Text, weil iOS den Code eines Fehlers auf dem
   Weg zu JavaScript verliert. Ohne Ursache heißt wie seit 277: ausgelastet.
   Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
   `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
@@ -2416,7 +2422,8 @@ Ohne Rückfrage festgelegt:
   die Ablehnung der Grund. Am iPhone geht der Code verloren: Eine Ablehnung
   ohne Wort im Text (etwa ein nacktes „forbidden“) liest sich dort als
   „kann angekommen sein“, und der Satz nennt sie nicht mit.
-- Der Schritt ist das erste Wort (`partly_saved_step`); daran liest
+- Der Schritt ist das erste Wort des Textes, im Kern seit Stufe 2-2d eine
+  Tatsache (`Error::partly_saved_step`); daran liest
   `status_landed` (Rust) bzw. `writeStatusLanded` (TS), ob der Status mit
   den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund
   scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei

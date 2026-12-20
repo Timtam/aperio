@@ -303,22 +303,37 @@ fn read(err: &cal_core::Error) -> String {
 }
 
 /// The error objects of the shared outcome rows (`writeOutcome.json`): the
-/// facts a core error says beyond its kind.
+/// facts a core error says beyond its kind, a save that stands in part with
+/// its cause inside it, and a request never sent.
 fn fact_samples() -> Vec<cal_core::WriteError> {
     let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../cal-core/tests/fixtures/writeOutcome.json"
     )))
     .unwrap();
-    let mut samples = Vec::new();
+    let mut samples: Vec<cal_core::WriteError> = Vec::new();
     for section in ["rows", "landed", "after_landed", "status_landed"] {
         for row in rows[section].as_array().unwrap() {
-            if !row["error"].is_null() {
-                samples.push(serde_json::from_value(row["error"].clone()).unwrap());
+            for key in ["error", "after_error"] {
+                if !row[key].is_null() {
+                    samples.push(serde_json::from_value(row[key].clone()).unwrap());
+                }
             }
         }
     }
-    assert!(samples.len() >= 40, "the fixture lost its objects");
+    assert!(samples.len() >= 70, "the fixture lost its objects");
+    assert!(
+        samples
+            .iter()
+            .any(|sample| sample.cause.is_some() && sample.step.is_some()),
+        "the fixture lost its saves that stand in part"
+    );
+    assert!(
+        samples
+            .iter()
+            .any(|sample| sample.class == cal_core::ErrorClass::Unreached),
+        "the fixture lost its requests never sent"
+    );
     samples
 }
 
@@ -431,6 +446,17 @@ async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
     assert_eq!(
         got.to_string(),
         "forbidden: provider-busy: http-429 wait=30"
+    );
+    // A request never sent crosses as the core error it carries, which
+    // every host reads as a network error until stage 4 (G9).
+    let never_sent = || VcError::from_core(cal_core::Error::unreached("reset"));
+    *VC_NEXT.lock().unwrap() = Some(never_sent());
+    let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();
+    assert_eq!(format!("{got:?}"), format!("{:?}", never_sent()));
+    assert!(
+        matches!(&got, VcError::Provider(core)
+            if core.code() == "network" && core.shell_text() == "reset"),
+        "{got:?}"
     );
 }
 

@@ -12,12 +12,26 @@ pub enum GoogleError {
     #[error("network error: {0}")]
     Network(String),
 
-    /// A request that never left: no connection could be made, or the
-    /// request could not be built. Nothing reached Google, unlike
-    /// [`GoogleError::Network`], where an answer was lost and the request
-    /// may have been carried out.
+    /// A request that was not carried out: no connection could be made, so
+    /// nothing reached Google, unlike [`GoogleError::Network`], where an
+    /// answer was lost and the request may have been carried out. Also a
+    /// request Google answered 401: in a series written in steps
+    /// (`send_raw`) when its sign-in could not be renewed for any reason but
+    /// a refusal or a throttled token endpoint, elsewhere
+    /// (`send_with_refresh`) only when the token endpoint or the retry could
+    /// not connect. It was sent, but not carried out; stage 4 checks that
+    /// against what "never sent" means (DESIGN-write-operations.md §4.3).
+    /// The core's `Error::unreached`.
     #[error("network error: {0}")]
     Unreached(String),
+
+    /// A request that could not be built: it never left either, which a
+    /// step run reads as nothing sent, but it would fail the same way again,
+    /// so the core reads it as a plain network error, never as unreached
+    /// (DESIGN-write-operations.md §4.3). Its words are
+    /// [`Self::Unreached`]'s, as they were before the two were told apart.
+    #[error("network error: {0}")]
+    NotBuilt(String),
 
     /// Unexpected HTTP status from a Google API call. Carries the
     /// status code so the trait-impl mapping can route 401 to
@@ -129,8 +143,10 @@ impl GoogleError {
 
 impl From<reqwest::Error> for GoogleError {
     fn from(err: reqwest::Error) -> Self {
-        if err.is_connect() || err.is_builder() {
+        if err.is_connect() {
             GoogleError::Unreached(err.to_string())
+        } else if err.is_builder() {
+            GoogleError::NotBuilt(err.to_string())
         } else {
             GoogleError::Network(err.to_string())
         }

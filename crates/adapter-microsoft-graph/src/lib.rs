@@ -1089,7 +1089,8 @@ mod delta_tests {
             .delete_event("ev-1", true)
             .await
             .unwrap_err();
-        assert!(matches!(err, CoreError::Network(_)), "{err:?}");
+        assert_eq!(err.partly_saved_step(), Some("delete"), "{err:?}");
+        assert_eq!(err.code(), "network", "{err:?}");
         assert!(!err.never_landed(), "{err:?}");
     }
 

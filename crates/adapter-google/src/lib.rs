@@ -366,8 +366,8 @@ impl CalendarFeature for GoogleAdapter {
                     let e = to_write_error(e);
                     if e.never_landed() {
                         real_error = Some(e);
-                    } else if unsure.is_none() {
-                        unsure = Some(e);
+                    } else {
+                        keep_unsure(&mut unsure, e);
                     }
                 }
             }
@@ -525,7 +525,7 @@ impl TasksFeature for GoogleAdapter {
                 Err(e) => {
                     let e = to_write_error(e);
                     if !e.never_landed() {
-                        unsure = Some(e);
+                        keep_unsure(&mut unsure, e);
                     }
                 }
             }
@@ -768,6 +768,21 @@ fn server_refused(detail: String) -> CoreError {
     )
 }
 
+/// Keeps, of the answers a walk met that may have landed (decision 277), the
+/// one that stands for the walk: the first that was sent, and a request never
+/// sent only until a sent one comes. Once any request of a walk may have
+/// landed, the walk as a whole may have changed something, and a request never
+/// sent must not stand for it: stage 4 would send it again (G9).
+fn keep_unsure(kept: &mut Option<CoreError>, met: CoreError) {
+    let unreached = |err: &CoreError| err.class() == cal_core::ErrorClass::Unreached;
+    if kept
+        .as_ref()
+        .is_none_or(|kept| unreached(kept) && !unreached(&met))
+    {
+        *kept = Some(met);
+    }
+}
+
 /// What a walk over the calendars or lists says when an answer for the whole
 /// account stopped it — a busy provider (decision 270), a used-up limit (275):
 /// that answer, unless an earlier answer of the walk may have landed (a lost
@@ -842,7 +857,8 @@ pub fn core_error(err: GoogleError) -> CoreError {
 fn to_core_error(err: GoogleError) -> CoreError {
     use GoogleError::*;
     match err {
-        Network(m) | Unreached(m) => CoreError::Network(m),
+        Network(m) | NotBuilt(m) => CoreError::Network(m),
+        Unreached(m) => CoreError::unreached(m),
         NotKept {
             undone: true,
             why,
@@ -1573,6 +1589,29 @@ mod delta_tests {
         );
     }
 
+    /// A walk keeps the first answer that may have landed, and a request
+    /// never sent only until a sent one comes, in either order: once a
+    /// request was sent and lost its answer, the walk may have changed
+    /// something (G9).
+    #[test]
+    fn a_walk_keeps_a_sent_answer_over_one_never_sent() {
+        let lost = |m: &str| CoreError::Network(m.into());
+        let never = |m: &str| CoreError::unreached(m);
+        for (met, kept) in [
+            (vec![lost("a"), never("b")], "a"),
+            (vec![never("a"), lost("b")], "b"),
+            (vec![never("a"), never("b")], "a"),
+            (vec![lost("a"), lost("b")], "a"),
+            (vec![never("a"), lost("b"), lost("c")], "b"),
+        ] {
+            let mut unsure = None;
+            for err in met {
+                keep_unsure(&mut unsure, err);
+            }
+            assert_eq!(unsure.unwrap().message(), kept);
+        }
+    }
+
     /// A task delete whose list lost its answer stays unsure; one no list
     /// holds is not found.
     #[tokio::test]
@@ -1619,13 +1658,9 @@ mod delta_tests {
             retry_after: None,
             reach: cal_core::BusyReach::Family,
         };
-        match to_write_error(in_part("members", busy)) {
-            CoreError::Network(m) => assert_eq!(
-                cal_core::WriteLeftover::parse(&m),
-                Some((cal_core::WriteLeftover::PartlySaved, "members"))
-            ),
-            other => panic!("{other:?}"),
-        }
+        let partly = to_write_error(in_part("members", busy));
+        assert_eq!(partly.message(), "partly-saved: members");
+        assert_eq!(partly.partly_saved_step(), Some("members"));
         for cause in [
             GoogleError::Http {
                 status: 400,
@@ -1639,21 +1674,29 @@ mod delta_tests {
                 message: "no".into(),
             },
         ] {
-            match to_write_error(in_part(cal_core::PARENT_STEP, cause)) {
-                CoreError::Network(m) => {
-                    let (leftover, detail) = cal_core::WriteLeftover::parse(&m).expect(&m);
-                    assert_eq!(leftover, cal_core::WriteLeftover::PartlySaved);
-                    assert_eq!(cal_core::partly_saved_step(detail), "parent", "{m}");
-                    assert!(detail.len() > "parent".len(), "the cause rides along: {m}");
-                }
-                other => panic!("{other:?}"),
-            }
+            let partly = to_write_error(in_part(cal_core::PARENT_STEP, cause));
+            assert_eq!(partly.class(), cal_core::ErrorClass::Network, "{partly:?}");
+            assert_eq!(partly.partly_saved_step(), Some("parent"), "{partly:?}");
+            assert!(
+                partly.facts().is_some_and(|facts| facts.cause.is_some()),
+                "the cause rides along: {partly:?}"
+            );
         }
         // A lost answer, too, with its text.
-        assert!(matches!(
-            to_write_error(in_part(cal_core::PARENT_STEP, GoogleError::Network("reset".into()))),
-            CoreError::Network(m) if m == "partly-saved: parent network: reset"
+        let lost = to_write_error(in_part(
+            cal_core::PARENT_STEP,
+            GoogleError::Network("reset".into()),
         ));
+        assert_eq!(lost.message(), "partly-saved: parent network: reset");
+        // And a request never sent, said as a network error.
+        let never_sent = to_write_error(in_part(
+            cal_core::PARENT_STEP,
+            GoogleError::Unreached("refused".into()),
+        ));
+        assert_eq!(
+            never_sent.message(),
+            "partly-saved: parent network: refused"
+        );
     }
 
     /// A contact saved in part is read fresh: the listing cache is dropped.
@@ -1699,14 +1742,17 @@ mod delta_tests {
             "members": [{"email": "a@x.de"}],
         }))
         .unwrap();
-        match adapter
+        let err = adapter
             .create_contact(contacts::GOOGLE_CONTACT_LIST_ID, new)
             .await
-            .unwrap_err()
-        {
-            CoreError::Network(m) => assert_eq!(m, "partly-saved: members"),
-            other => panic!("{other:?}"),
-        }
+            .unwrap_err();
+        assert_eq!(err.to_string(), "network error: partly-saved: members");
+        assert_eq!(err.partly_saved_step(), Some("members"));
+        let cause = err.facts().and_then(|facts| facts.cause.as_deref());
+        assert!(
+            cause.is_some_and(|cause| cause.busy.is_some()),
+            "the busy cause rides along: {err:?}"
+        );
         assert!(adapter.contacts_cache.lock().await.is_empty());
     }
 
@@ -1793,11 +1839,36 @@ mod delta_tests {
             Some(cal_core::WriteLeftover::CreatedMayStand)
         );
         assert!(!core.never_landed());
-        // A request that never left is a plain network error.
+        // A request that never left is unreached: a network error to every
+        // shell until stage 4 (G9), nothing that may stand.
+        let never_sent = to_core_error(GoogleError::Unreached("refused".into()));
+        assert_eq!(never_sent.class(), cal_core::ErrorClass::Unreached);
+        assert_eq!(never_sent.code(), "network");
+        assert_eq!(never_sent.facts().and_then(|facts| facts.leftover), None);
+        // One that could not be built would fail again: a plain network
+        // error (DESIGN-write-operations.md §4.3).
         assert!(matches!(
-            to_core_error(GoogleError::Unreached("refused".into())),
+            to_core_error(GoogleError::NotBuilt("relative URL without a base".into())),
             CoreError::Network(_)
         ));
+    }
+
+    /// A connection that could not be made is a request never sent; one
+    /// that could not be built never left either, but is no unreached one.
+    #[tokio::test]
+    async fn a_request_that_never_left_is_unreached_and_one_never_built_is_not() {
+        let client = reqwest::Client::new();
+        let refused = client.get("http://127.0.0.1:1/").send().await.unwrap_err();
+        assert!(refused.is_connect(), "{refused:?}");
+        let err = GoogleError::from(refused);
+        assert!(matches!(err, GoogleError::Unreached(_)), "{err:?}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Unreached);
+        let unbuilt = client.get("not a url").send().await.unwrap_err();
+        assert!(unbuilt.is_builder(), "{unbuilt:?}");
+        let err = GoogleError::from(unbuilt);
+        assert!(matches!(err, GoogleError::NotBuilt(_)), "{err:?}");
+        assert!(err.to_string().starts_with("network error: "), "{err}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Network);
     }
 
     /// A kept UID the calendar holds reaches the core as its facts, in the
