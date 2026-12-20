@@ -447,10 +447,10 @@ impl WriteError {
     /// token first, then its words behind a colon — a busy word, a step-wise
     /// run's [`crate::step_write::INVITED`] and reason, a refusal's loss or
     /// zone and its detail — and a wait last as `wait=<seconds>`. What a log
-    /// line, a stored refresh row, a sync error and a hook's status text say;
-    /// no surface reads it
-    /// (stage 2-3d: they read the object). The one place in Rust that writes
-    /// them; a core error renders once, when it is built
+    /// line, a sync error and a hook's status text say, and a stored refresh
+    /// row without the wait ([`crate::Error::text_without_wait`]); no surface
+    /// reads it (stage 2-3d: they read the object). The one place in Rust
+    /// that writes them; a core error renders once, when it is built
     /// ([`crate::Error::Write`]).
     pub(crate) fn render(&self) -> String {
         let wait = self

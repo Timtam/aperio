@@ -3552,6 +3552,27 @@ fn a_failure_is_news_once() {
         .unwrap());
 }
 
+/// Only the wait the core carries as a fact stays out of a stored row
+/// (stage 2-3g): words that merely spell one differ like any other words.
+#[test]
+fn a_spelled_wait_is_read_as_its_words() {
+    let store = setup();
+    let mark = |text: &str| {
+        store
+            .mark_failure(
+                ACC,
+                SyncScope::Events,
+                CAL,
+                &cal_core::Error::Network(text.into()),
+                Attempt::Read { generation: 0 },
+            )
+            .unwrap()
+    };
+    assert!(mark("down wait=5"));
+    assert!(mark("down wait=7"));
+    assert!(!mark("down wait=7"));
+}
+
 #[test]
 fn a_busy_provider_naming_another_wait_is_no_news() {
     let store = setup();
@@ -3575,6 +3596,15 @@ fn a_busy_provider_naming_another_wait_is_no_news() {
     };
     assert!(mark(&busy(30)));
     assert!(!mark(&busy(25)));
+    // The row keeps the error without its wait (stage 2-3g).
+    let stored = store
+        .get_sync_state(ACC, SyncScope::Events, CAL)
+        .unwrap()
+        .unwrap()
+        .last_error
+        .unwrap();
+    assert!(!stored.contains("wait="), "{stored}");
+    assert_eq!(stored, busy(25).text_without_wait());
     assert!(!mark(&cal_core::Error::provider_busy_waiting(
         cal_core::BusyDetail::ServerBusy,
         cal_core::BusyReach::Account,

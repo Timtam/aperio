@@ -328,8 +328,8 @@ Siehe DESIGN §4.2.
         ausgelastet) sind es auch; offen ist 1b-1b (Plugin-Grenze und Sperre
         je Konto im Host; Fragen G1-G8 beantwortet 2026-12-19, kommt nach
         Stufe 2).
-      - [ ] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und ein
-        Schreibweg je Art in `host-core`, zuerst `update_task`. Sechs PRs
+      - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
+        Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
         (gebaut 2026-12-19, `host_core::task_write`), 2-2 `WriteError` im Kern
         und über die Plugin-Grenze in vier Teilen (2-2a gebaut 2026-12-19:
@@ -338,12 +338,18 @@ Siehe DESIGN §4.2.
         gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
         Wartezeiten sind Daten; 2-2d gebaut 2026-12-20: „zum Teil
         gespeichert“ und „nie losgeschickt“ sind Daten), 2-3 die Oberflächen
-        lesen ihn, in sieben Teilen (2-3a bis 2-3f gebaut 2026-12-20: das
+        lesen ihn, in sieben Teilen (2-3a bis 2-3g gebaut 2026-12-20: das
         Handy reicht jeden Fehler des Kerns weiter, Anmeldung und Suche
         kommen mit ihren Tatsachen an, die Bildschirme nehmen die geteilten
         Helfer, der Fehler reist als sein Objekt, eine Antwort aus einer
         Antwortdatei sagt einen Fehler des Anbieters in Worten, verlorene
-        Vorkommen, eine Zone und eine zu große Datei sind Felder).
+        Vorkommen, eine Zone und eine zu große Datei sind Felder, ein
+        gespeicherter Abruffehler behält keine Wartezeit).
+      - [ ] Je Schreibart eine Funktion in `host-core` (Voraussetzung des
+        Planers, §9.4.1): Aufgaben anlegen und löschen, Termine, Kontakte.
+        Heute hat jede davon einen Desktop-Befehl und eine eigene Kopie in
+        `cal-ffi` (etwa `delete_task`). Jede Art kommt mit der Stufe, die
+        sie zuerst braucht, spätestens mit Stufe 4.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne

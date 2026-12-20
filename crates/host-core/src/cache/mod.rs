@@ -1905,7 +1905,9 @@ impl CacheStore {
         err: &cal_core::Error,
         attempt: Attempt,
     ) -> DbResult<bool> {
-        let message = err.to_string();
+        // The log text without the wait the provider named (stage 2-3g): a
+        // busy provider naming another wait each time is the same failure.
+        let message = err.text_without_wait();
         let kind = failure_kind(err);
         let access = kind == Some(FAILURE_ACCESS);
         let busy = kind == Some(FAILURE_BUSY);
@@ -2668,9 +2670,9 @@ fn listing_of_str(scope: &str) -> &'static str {
 }
 
 /// Record one failed attempt; see [`CacheStore::mark_error`]. Returns whether
-/// the row's error or kind changed (it was not failing, or failed otherwise):
-/// a busy provider naming another wait each time is the same failure
-/// ([`cal_core::without_wait`]).
+/// the row's error or kind changed (it was not failing, or failed otherwise).
+/// A row keeps its error without the wait the provider named
+/// ([`CacheStore::mark_failure`]), so another wait is no change.
 /// An attempt that does not `count` (decision 271) writes its error and kind
 /// and leaves the counter as it was.
 #[allow(clippy::too_many_arguments)]
@@ -2717,10 +2719,7 @@ fn record_failure(
         ],
     )?;
     Ok(match before {
-        Some((Some(prev), prev_kind)) => {
-            cal_core::without_wait(&prev) != cal_core::without_wait(message)
-                || prev_kind.as_deref() != kind
-        }
+        Some((Some(prev), prev_kind)) => prev != message || prev_kind.as_deref() != kind,
         _ => true,
     })
 }

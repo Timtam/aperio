@@ -1593,8 +1593,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Sein Gegenstück für TypeScript (`src/state/noMarkerText.test.ts`) prüft
     jede Zeichenkette, jedes Stück einer Vorlage und jeden JSX-Text in
     `shared/`, `src/` und `mobile/src`, Tests eingeschlossen: am Anfang,
-    hinter Expos Satz und hinter einem Code. Ein Wartewort wie `wait=401` gilt nie
-    als Anmeldefehler (`is_auth_shaped`). Die Sätze
+    hinter Expos Satz und hinter einem Code. Ein gespeicherter Abruffehler
+    behält die Wartezeit nicht (`Error::text_without_wait`, Stufe 2-3g):
+    Eine andere Zeit macht ihn nicht neu, und ihre Sekunden (etwa
+    `wait=401`) gelten nie als Anmeldefehler (`is_auth_shaped`). Die Sätze
     nennen die Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende
     Änderungen“). Die Schrittläufe beim Anlegen einer Serie (Google,
     Exchange) merken sich von den genannten Zeiten die, die am spätesten
