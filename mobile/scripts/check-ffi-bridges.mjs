@@ -668,9 +668,9 @@ for (const { text } of declaredSurface.unreadable) {
 /**
  * The registrations that call the host without `hostCoded` or `groupCoded`,
  * the coder built on it (decision 273): an error of the Rust host would reach
- * JavaScript in its raw native shape, without the desktop's code, and the
- * token at the start of its message would go unread. Read with comments and
- * strings blanked.
+ * JavaScript in its raw native shape, without the desktop's code, and a core
+ * error's object would not be the message the core's reader
+ * (`shellErrorRead`) reads. Read with comments and strings blanked.
  */
 function unwrappedHostCalls(source, language) {
   const code = codeOnly(source);

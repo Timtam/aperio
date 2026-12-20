@@ -41,7 +41,7 @@ describe('assigneePoolErrorMessage', () => {
     );
   });
 
-  it("reads the token on the phone, behind Expo's wrapper", () => {
+  it("reads the refusal on the phone, behind Expo's wrapper", () => {
     // Android: Expo keeps the code and puts its sentence before the message;
     // iOS may drop the code. The object behind it says the refusal.
     const refused = Facts.readRefused('token-refused', 'users search (projects)');
@@ -75,8 +75,22 @@ describe('assigneePoolErrorMessage', () => {
     expect(assigneePoolErrorMessage(new Error('boom'), t)).toBe(
       'dialogs.task.assignees.loadFailed {"detail":"boom"}',
     );
-    // A word that merely starts like a token is not one.
-    expect(readRefusal({ code: 'forbidden', message: 'token-refusedx' })).toBeNull();
+    // A core error's detail that starts like a token is words, not the fact.
+    expect(readRefusal(coreError(Facts.plain('forbidden', 'token-refused: x')))).toBeNull();
+  });
+
+  it('says a failed read as every read does, never a code and a colon with nothing behind it', () => {
+    // A provider's 404 with an empty body: its code alone, on every carrier.
+    const empty = Facts.plain('not_found');
+    for (const err of [coreError(empty), androidError(empty), iosError(empty)]) {
+      expect(assigneePoolErrorMessage(err, t)).toBe(
+        'dialogs.task.assignees.loadFailed {"detail":"not_found"}',
+      );
+    }
+    // On the phone the reason is its words, as every read says it there.
+    expect(assigneePoolErrorMessage(androidError(Facts.plain('network', 'offline')), t)).toBe(
+      'dialogs.task.assignees.loadFailed {"detail":"offline"}',
+    );
   });
 });
 

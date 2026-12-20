@@ -68,10 +68,11 @@ pub use videoconference::*;
 
 /// Frontend-friendly error envelope.
 ///
-/// `code` is a stable, machine-readable identifier; `message` is the
-/// human-readable description (already localised in English here — the
-/// frontend translates known `code`s and falls back to `message` for
-/// unknowns).
+/// `code` is a stable, machine-readable identifier. `message` is a host's
+/// own words, in English, or for a core error its object as JSON
+/// (`Error::shell_message`, stage 2-3d). The surfaces read it through the
+/// shared readers (`errorMessage`, `writeErrorMessage` and the others in
+/// `@aperio/shared`), never raw.
 #[derive(Debug, Serialize)]
 pub struct CommandError {
     pub code: &'static str,

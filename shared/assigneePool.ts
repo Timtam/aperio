@@ -13,7 +13,7 @@
 // error, or this field states something the code does not know.
 
 import { readFailureSentence } from './errors';
-import { codeOf, errorMessageText, isProviderBusy, writeErrorOf } from './eventWriteError';
+import { writeErrorOf } from './eventWriteError';
 import type { ReadRefusal } from './generated/ReadRefusal';
 import type { TaskAssignment } from './generated/TaskAssignment';
 import type { TaskUser } from './generated/TaskUser';
@@ -76,20 +76,13 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /**
  * Why a list's people could not be read, in the reader's language: a refused
- * token names the permission the read needs; anything else says it failed,
- * with what the host said, so nothing is swallowed.
+ * token names the permission the read needs; anything else is said as every
+ * read failure is ({@link readFailureSentence}): a busy provider in words,
+ * with "Try again later." (decision 273), any other with what the host said,
+ * its code alone where it said nothing, so nothing is swallowed.
  */
 export function assigneePoolErrorMessage(err: unknown, t: Translate): string {
   const refusal = readRefusal(err);
   if (refusal) return t(refusal.key, { permission: refusal.detail });
-  // A busy provider is said in words, and that trying later may work
-  // (decision 273), never as "forbidden: provider-busy: …".
-  if (isProviderBusy(err)) {
-    return readFailureSentence('dialogs.task.assignees.loadFailed', err, t, 'detail');
-  }
-  const code = codeOf(err);
-  const text = errorMessageText(err);
-  return t('dialogs.task.assignees.loadFailed', {
-    detail: code != null ? `${code}: ${text}` : text,
-  });
+  return readFailureSentence('dialogs.task.assignees.loadFailed', err, t, 'detail');
 }

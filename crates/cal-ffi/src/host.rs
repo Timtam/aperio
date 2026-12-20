@@ -9551,11 +9551,12 @@ mod tests {
         })
     }
 
-    /// A probe the adapter failed keeps the adapter's kind and its token: a
-    /// busy provider is said as one (decision 273), never as a storage error;
-    /// a missing secret or config stays a field error.
+    /// A probe the adapter failed keeps the adapter's kind and its refusal,
+    /// as its object (stage 2-3d): a busy provider is said as one (decision
+    /// 273), never as a storage error; a missing secret or config stays a
+    /// field error.
     #[test]
-    fn a_busy_probe_keeps_its_token() {
+    fn a_busy_probe_keeps_its_refusal() {
         use host_core::registry::RegistryError as Re;
         let busy = cal_core::Error::provider_busy(
             cal_core::BusyDetail::TooManyRequests,
@@ -10843,8 +10844,8 @@ mod tests {
         }
     }
 
-    /// A meeting adapter's errors keep the desktop's code and text on the
-    /// phone: a busy Webex keeps its token for the surfaces to translate, a
+    /// A meeting adapter's errors keep the desktop's code and object on the
+    /// phone: a busy Webex keeps its refusal for the surfaces to translate, a
     /// lost answer is a network error, never "internal", and a not-found or
     /// invalid input says what the adapter said (decisions 270, 273).
     #[test]

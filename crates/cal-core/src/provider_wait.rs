@@ -7,8 +7,9 @@
 //! ([`crate::WriteRefusal::ProviderBusy`]), a series whose deletions were not
 //! kept ([`crate::WriteRefusal::DeletionsNotKept`]) and a create that may
 //! stand ([`crate::WriteLeftover::CreatedMayStand`]); the core reads it there
-//! ([`crate::Error::provider_wait`]), and the shells read it there too, as
-//! the object's `wait_ms` (stage 2-3d). The log text shows it as one
+//! ([`crate::Error::provider_wait`]); it reaches the shells in the object's
+//! `wait_ms` (stage 2-3d), which no sentence says yet (E4). The log text
+//! shows it as one
 //! trailing word, `wait=<whole seconds>`, which the core's renderer alone
 //! writes: left out when the provider named none, and never
 //! as the wait of a [`crate::WriteLeftover::PartlySaved`]: once part of a

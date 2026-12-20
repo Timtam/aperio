@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { CalendarEvent } from '../api/types';
-import { Facts, coreError, iosError } from '../testing/coreErrors';
+import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
 import { EventRsvp } from './EventRsvp';
 
 /**
@@ -82,17 +85,26 @@ describe('EventRsvp → the scope the editor was opened on', () => {
     expect(screen.queryByRole('button', { name: 'Absagen' })).toBeNull();
   });
 
-  // The phone's EventRsvp reads the refusal the same way (`codeOf`), and on
-  // iOS, where Expo drops the code, the core error's object still names it.
+  // Read by its code (`codeOf`), which the core error's object names on
+  // every carrier, on iOS too, where Expo drops the code.
   const unsupported = Facts.plain('unsupported', 'answering a single occurrence is not supported');
   it.each([
-    ['the desktop', coreError(unsupported)],
-    ['an iPhone', iosError(unsupported, 'respondToEvent')],
+    ["the desktop's error", coreError(unsupported)],
+    ["an error shaped as Android hands it over", androidError(unsupported, 'respondToEvent')],
+    ["an error shaped as iOS hands it over", iosError(unsupported, 'respondToEvent')],
   ])('says in words that a calendar cannot answer one occurrence, and answers nothing else (%s)', async (_host, err) => {
     refusal.next = err;
     render(<EventRsvp event={OCCURRENCE} scope="occurrence" onResponded={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Absagen' }));
     await screen.findByText(/Diesem einzelnen Termin kann Aperio in diesem Kalender nicht antworten/);
     expect(answered()).toEqual(['M:series::rid::2026-12-14T09:00:00Z']);
+  });
+
+  it("reads the refusal on the phone the same way, never the error's raw code", () => {
+    // The phone's screens have no renderer here: its source is read. Expo
+    // drops the code on iOS; `codeOf` reads it from the object.
+    const source = readFileSync(resolve(process.cwd(), 'mobile/src/components/EventRsvp.tsx'), 'utf8');
+    expect(source.match(/codeOf\(err\) === 'unsupported'/g)?.length ?? 0).toBe(1);
+    expect(source).not.toMatch(/\.code\b/);
   });
 });

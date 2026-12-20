@@ -130,9 +130,13 @@ impl Error {
     /// A write refused for `refusal`, which certainly changed nothing, as an
     /// error of `class`: the kind the path that met it has always given it
     /// (a CalDAV 409 for a taken UID is a conflict, a zone Exchange cannot
-    /// read is a protocol error where it was read). `detail` is for the log,
-    /// behind the token. A busy provider and a series whose deletions were
-    /// not kept have constructors of their own, which carry what they say.
+    /// read is a protocol error where it was read). `detail` is the
+    /// provider's words behind the refusal: the surfaces may say them (and
+    /// read the loss of `exceptions-would-be-lost` and the zone of
+    /// `series-zone-not-storable` from them until stage 2-3f), and the log
+    /// text writes them behind the token. A busy provider and a series whose
+    /// deletions were not kept have constructors of their own, which carry
+    /// what they say.
     pub fn refused(
         class: crate::ErrorClass,
         refusal: crate::WriteRefusal,
@@ -990,7 +994,8 @@ mod tests {
             Error::read_back_failed(Some(&gone)).message(),
             "partly-saved: read-back not_found: event gone"
         );
-        // An OS refusal keeps its token on the way, as every host hands it on.
+        // An OS refusal keeps its refusal in the cause, as every host hands
+        // it on; the log text names it by its token.
         let os = Error::AccessNotGranted("calendar".into()).to_write_error();
         assert_eq!(
             Error::read_back_failed(Some(&os)).message(),

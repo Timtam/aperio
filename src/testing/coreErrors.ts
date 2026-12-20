@@ -123,22 +123,37 @@ export function androidError(facts: WriteError, call = 'updateTaskJson'): Error 
   );
 }
 
-/** What `run` rejected with, as a surface reads it: its code and its core
- *  error's object; both `null` where it resolved. */
-export async function rejectionOf(
-  run: unknown,
-): Promise<{ code: string | null; error: WriteError | null }> {
+/** What a run rejected with, as a test compares it: its code and its core
+ *  error's object, as a surface reads them, and the names of whatever else
+ *  it carries beside its code and message (a move's rows, a refusal beside
+ *  a write that may stand). */
+export interface Rejection {
+  code: string | null;
+  error: WriteError | null;
+  others: string[];
+}
+
+/** What `run` rejected with ({@link Rejection}); all empty where it
+ *  resolved. */
+export async function rejectionOf(run: unknown): Promise<Rejection> {
   const err = await Promise.resolve(run).then(
     () => null,
     (failure: unknown) => failure,
   );
-  return { code: err == null ? null : codeOf(err), error: err == null ? null : writeErrorOf(err) };
+  if (err == null) return { code: null, error: null, others: [] };
+  const others =
+    typeof err === 'object'
+      ? Reflect.ownKeys(err)
+          .filter((key) => key !== 'code' && key !== 'message' && key !== 'stack')
+          .map(String)
+      : [];
+  return { code: codeOf(err), error: writeErrorOf(err), others };
 }
 
-/** What a surface reads from a run that rejected with the core error
- *  `facts`: its code and its object ({@link rejectionOf}). */
-export function rejected(facts: WriteError): { code: string; error: WriteError } {
-  return { code: codeOfFacts(facts), error: facts };
+/** What a run that rejected with the core error `facts` alone reads as
+ *  ({@link rejectionOf}): its code, its object, nothing else. */
+export function rejected(facts: WriteError): Rejection {
+  return { code: codeOfFacts(facts), error: facts, others: [] };
 }
 
 /** A core error as a call to the phone's native module rejects with it on

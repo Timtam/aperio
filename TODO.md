@@ -4646,9 +4646,10 @@ Vorteil.
       (`DeleteWalk`). Nach einem gescheiterten Verbindungsaufbau gilt nichts
       davon: da ging nichts hinaus. Am Android-Handy kommen seit PR 7 alle
       Fehler mit dem Code des Desktops an (B9), am iPhone nur der Text (siehe
-      „iPhone: verliert Expo den Fehlercode?“); eine Ablehnung mit Marke
-      (`server-refused`, `unsafe-to-write`) wird an der Marke erkannt, auf
-      beiden.
+      „iPhone: Expo verliert den Fehlercode“); eine Ablehnung (`server-refused`,
+      `unsafe-to-write`) wurde bis Stufe 2-3d an der Marke erkannt, seitdem
+      liest der Kern auf beiden das Objekt des Fehlers, seine Art auch am
+      iPhone.
 
     ✅ **A: Das Handy ändert eine Exchange-Ausnahme nicht direkt**, behoben in
     PR #78. Für „nur dieses Vorkommen“ öffnete es den Serienkopf. Dann löschte es
@@ -5277,8 +5278,9 @@ jede Variante mit dem Code des Desktops nach JS gibt (`auth`, `forbidden`,
 `check-ffi-bridges.mjs` lässt keine unumhüllte Registrierung durch. Kotlin
 lokal gebaut; Swift baut erst der iOS-Bau — Das gilt so nur für
 Android: Auf iOS kommt der Code nicht in JavaScript an (siehe „iPhone:
-verliert Expo den Fehlercode?“ unter B14), dort liest nur die Marke im
-Text.
+Expo verliert den Fehlercode“ unter B14); dort las bis Stufe 2-3d nur die
+Marke im Text, seitdem liest der Kern die Art eines Fehlers des Kerns aus
+seinem Objekt.
 
 #### B10 · iOS: VoiceOver tippte durch die Tab-Leiste (159) `[~]` — erledigte Punkte
 

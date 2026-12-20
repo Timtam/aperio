@@ -2339,8 +2339,8 @@ Ohne Rückfrage festgelegt:
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
   allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
   Schritt weiter als „zum Teil gespeichert“ (Entscheidung 277). Die Kopie
-  kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, Code
-  und Text des Fehlers). Die
+  kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, der
+  Fehler als sein Objekt, `WriteError` ohne Wartezeit). Die
   Kerne brauchen sonst nichts Neues: Sie löschen das Original wie nach jedem
   gelungenen Anlegen, und das Ziel wird ohnehin neu gelesen, sodass
   `left_out` nie in den Zwischenspeicher kommt.
@@ -2355,7 +2355,8 @@ Ohne Rückfrage festgelegt:
   ein unnötiger Satz ist harmloser als ein stumm verlorener Abschnitt. Ein
   gewöhnliches Anlegen bleibt dabei wie bisher: flach abgelegt, Eimer nach
   bestem Können, nur protokolliert.
-- `LeftOut` trägt den Fehler, wie er kam (`cause`: Code und Text), nie als
+- `LeftOut` trägt den Fehler, wie er kam (`cause`: sein Objekt, `WriteError`
+  ohne Wartezeit, seit Stufe 2-3d), nie als
   späterer Schritt verpackt: Der Teil nennt den Schritt schon, und ein
   Fehler mit dem Code `forbidden` bleibt so „der Anbieter erlaubt es nicht
   (…)“ statt eines Netzwerkfehlers. Jeder andere Code liest sich seit

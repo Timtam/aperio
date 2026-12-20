@@ -79,20 +79,24 @@ export function literals(fileName: string, text: string): string[] {
 /** What Expo puts before the message a native module threw. */
 const EXPO_CAUSE = '\u2192 Caused by: ';
 
-/** A code in front of a host's words, as a desktop rejection was once said. */
-const CODE_IN_FRONT = /^[a-z_]+: /;
+/** A code in front of a host's words, as a desktop rejection was once said:
+ *  spelled out (`forbidden: `), or substituted, which leaves a template part
+ *  that starts with its colon (`${code}: `). */
+const CODE_IN_FRONT = /^(?:[a-z_]+)?: /;
 
 /**
  * Whether a literal holds a token followed by a colon or a space where a
- * host's words start: at its start, behind Expo's words, or behind a code.
+ * host's words start: at its start, behind Expo's words, or behind a code,
+ * leading space aside.
  */
 export function holdsMarker(literal: string, tokens: readonly string[]): boolean {
   const cause = literal.lastIndexOf(EXPO_CAUSE);
   const starts = [literal, cause === -1 ? null : literal.slice(cause + EXPO_CAUSE.length)]
     .filter((start): start is string => start != null)
+    .map((start) => start.trimStart())
     .flatMap((start) => {
       const code = CODE_IN_FRONT.exec(start);
-      return code ? [start, start.slice(code[0].length)] : [start];
+      return code ? [start, start.slice(code[0].length).trimStart()] : [start];
     });
   return starts.some((start) =>
     tokens.some((token) => {
@@ -114,6 +118,8 @@ describe('no marker text', () => {
     expect(holdsMarker('forbidden: provider-busy: http-429', TOKENS)).toBe(true);
     expect(holdsMarker("has failed\n\u2192 Caused by: partly-saved: status", TOKENS)).toBe(true);
     expect(holdsMarker("has failed\n\u2192 Caused by: network: partly-saved x", TOKENS)).toBe(true);
+    expect(holdsMarker(': provider-busy: http-429', TOKENS)).toBe(true);
+    expect(holdsMarker('  partly-saved: x', TOKENS)).toBe(true);
     // Words that only quote one, as a refresh log's do, are words.
     expect(holdsMarker('access denied: provider-busy: http-429', TOKENS)).toBe(false);
   });
@@ -126,6 +132,8 @@ describe('no marker text', () => {
       "const e = new Error(`Calling the 'x' function has failed\\n\\u2192 Caused by: created-may-stand: e`);",
       "const f = { code: 'network', message: 'forbidden: server-refused: f' };",
       'const g = <p>uid-taken: g</p>;',
+      'const h = { message: `${code}: provider-busy: h` };',
+      "const i = ' section-full: i';",
     ].join('\n');
     const found = literals('snippet.tsx', snippet).filter((literal) => holdsMarker(literal, TOKENS));
     expect(found).toEqual([
@@ -135,6 +143,8 @@ describe('no marker text', () => {
       "Calling the 'x' function has failed\n\u2192 Caused by: created-may-stand: e",
       'forbidden: server-refused: f',
       'uid-taken: g',
+      ': provider-busy: h',
+      ' section-full: i',
     ]);
   });
 

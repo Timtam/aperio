@@ -405,8 +405,8 @@ impl VcError {
 
     /// The core error a meeting provider's error is: the core error it
     /// carries, or the plain one of its kind with its text. Both shells hand
-    /// a meeting error on through it, under the core's code and text
-    /// (`cal_core::Error::code`, `shell_message`).
+    /// a meeting error on through it, under the core's code with its object
+    /// as the message (`cal_core::Error::code`, `shell_message`).
     pub fn into_core(self) -> cal_core::Error {
         use cal_core::Error as E;
         match self {

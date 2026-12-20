@@ -4386,8 +4386,8 @@ export function EventDialog({
           setLossAsk(loss);
           return;
         }
-        // In words, including a provider's refusal, which reaches here with a
-        // token in its message.
+        // In words, including a provider's refusal, a fact of the core
+        // error's object.
         setError(eventWriteErrorMessage(err, t));
       } finally {
         setSubmitting(false);
@@ -4494,8 +4494,8 @@ export function EventDialog({
         );
         onClose();
       } catch (err) {
-        // In words, including a provider's refusal, which reaches here with a
-        // token in its message.
+        // In words, including a provider's refusal, a fact of the core
+        // error's object.
         setError(eventWriteErrorMessage(err, t));
       } finally {
         setSubmitting(false);

@@ -1506,7 +1506,7 @@ mod tests {
     /// (decision 273), as its object (stage 2-3d); a failure before the
     /// adapter was asked stays `probe_failed`.
     #[test]
-    fn a_busy_probe_keeps_its_token() {
+    fn a_busy_probe_keeps_its_refusal() {
         let busy = cal_core::Error::provider_busy(
             cal_core::BusyDetail::TooManyRequests,
             cal_core::BusyReach::Account,

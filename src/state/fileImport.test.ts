@@ -231,7 +231,8 @@ describe('importEditorPeople', () => {
 
 describe('partlyImportedSentence', () => {
   it('names each one that did not arrive with its own reason, and nothing after', () => {
-    // As the host hands it over: CalDAV's 412, a conflict, with the token.
+    // As the host hands it over: CalDAV's 412, a conflict, with the refusal
+    // `uid-taken`.
     const taken = coreError(Facts.refused('uid-taken', 'jf-1@example.org', 'conflict'));
     const sentence = partlyImportedSentence(
       [

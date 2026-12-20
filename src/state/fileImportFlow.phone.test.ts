@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FileImport, ImportedEvent, InvitationReply, ReplyOutcome } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { Facts, androidError, iosError } from '../testing/coreErrors';
 
 /**
  * What a calendar file opens on the phone (DESIGN-file-import.md, I5), run
@@ -189,15 +190,25 @@ describe('readAndPresent', () => {
         'Nicht übernommen: eine Notiz ohne Titel.',
     ]);
 
-    const failed = presenter(async () => {
-      throw { code: 'unsupported', message: 'no plugin reads .pdf' };
-    });
-    await readAndPresent('scan.pdf', '/cache/scan.pdf', failed.p);
-    expect(failed.said).toEqual([
-      '„scan.pdf“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.',
-    ]);
-    // The plugin's own words go to the log, not on screen.
-    expect(failed.logged).toEqual(['reading a file for an import failed: no plugin reads .pdf']);
+    // A read fails with a core error (stage 2-3a), behind Expo's words, with
+    // its code under Android and without it on iOS.
+    const unread = Facts.plain('unsupported', 'no plugin reads .pdf');
+    for (const err of [
+      androidError(unread, 'readImportFileJson'),
+      iosError(unread, 'readImportFileJson'),
+    ]) {
+      const failed = presenter(async () => {
+        throw err;
+      });
+      await readAndPresent('scan.pdf', '/cache/scan.pdf', failed.p);
+      expect(failed.said).toEqual([
+        '„scan.pdf“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.',
+      ]);
+      // The error goes to the log as the host handed it, not on screen.
+      expect(failed.logged).toEqual([
+        `reading a file for an import failed: ${JSON.stringify(unread)}`,
+      ]);
+    }
   });
 
   it('says so when no calendar takes the one appointment', async () => {
