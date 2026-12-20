@@ -134,4 +134,18 @@ describe('SignaturesPanel', () => {
       expect(document.activeElement).toBe(container.querySelector('.settings-panel')),
     );
   });
+
+  it('says a failed save as the host said it, never "[object Object]"', async () => {
+    // Stage 2-3c: a desktop command error is a plain object.
+    store.set([]);
+    store.save.mockRejectedValueOnce({ code: 'internal', message: 'database is locked' });
+    render(<SignaturesPanel />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Neu' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Signatur hinzufügen' }));
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('internal: database is locked');
+  });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { sortDayMarkers, type DayMarker } from '@aperio/shared';
+import { errorMessage, sortDayMarkers, type DayMarker } from '@aperio/shared';
 
 import { listDayMarkers } from '../api/client';
 import { useDayMarkersChanged } from './dayMarkersChanged';
@@ -39,7 +39,7 @@ export function useDayMarkers(): {
       // Keep whatever is already on screen: an empty list here would read as
       // "you have no markers", which is a different statement from "the read
       // failed".
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }

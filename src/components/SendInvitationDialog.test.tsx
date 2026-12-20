@@ -19,6 +19,8 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
     series?: unknown;
     plan: unknown[];
     planFails: number;
+    /** What the send rejects with, where it fails. */
+    fails?: unknown;
   } = {
     sent: { kind: 'handed' },
     plan: [],
@@ -39,6 +41,7 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
       return Promise.resolve();
     }
     if (command === 'send_invitation_mail') {
+      if (answer.fails !== undefined) return Promise.reject(answer.fails);
       return (answer.held ?? Promise.resolve(answer.sent)).then(asMails);
     }
     if (command === 'invitation_mail_plan') {
@@ -91,6 +94,7 @@ afterEach(() => {
   answer.series = undefined;
   answer.plan = [];
   answer.planFails = 0;
+  answer.fails = undefined;
   for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
@@ -530,6 +534,29 @@ describe('SendInvitationDialog', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a send failed in words, and to try again later when the provider is busy', async () => {
+    // Stage 2-3c: through the shared sentence, as a meeting's (decisions 272, 273).
+    answer.fails = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const { field, onClose } = await open();
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Die Einladung konnte nicht verschickt werden: der Anbieter ist gerade ausgelastet. ' +
+        'Versuche es später noch einmal.',
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('says a file it could not save in its own words, without the code', async () => {
+    answer.fails = { code: 'invitation_file', message: 'could not save C:/x/Planning.ics: denied' };
+    const { field } = await open();
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Die Einladung konnte nicht verschickt werden: could not save C:/x/Planning.ics: denied',
+    );
   });
 
   it('refuses an answer address that is not one, and sends nothing', async () => {

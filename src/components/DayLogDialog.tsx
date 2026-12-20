@@ -3,13 +3,14 @@ import { useTranslation } from 'react-i18next';
 
 import {
   emptyDayLog,
+  errorMessage,
   toggleDayMarker,
   type DayLog,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { CheckList } from './CheckList';
-import { getDayLog, isCommandError, setDayLog } from '../api/client';
+import { getDayLog, setDayLog } from '../api/client';
 import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { useDayMarkers } from '../state/useDayMarkers';
 import { Modal } from './Modal';
@@ -72,7 +73,7 @@ export function DayLogDialog({
         if (!cancelled) setLog(loaded);
       } catch (err) {
         if (!cancelled) {
-          setError(isCommandError(err) ? `${err.code}: ${err.message}` : String(err));
+          setError(errorMessage(err));
           setLogFailed(true);
         }
       } finally {
@@ -101,7 +102,7 @@ export function DayLogDialog({
         if (writeSeq.current === mine) setLog(saved);
       } catch (err) {
         setLog(log);
-        setError(isCommandError(err) ? `${err.code}: ${err.message}` : String(err));
+        setError(errorMessage(err));
         announce(t('dialogs.dayLog.writeFailed', { name }));
       } finally {
         writesInFlight.current -= 1;

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import {
+  errorMessage,
   moveDayMarker,
   sameDayMarkerOrder,
   sortDayMarkers,
@@ -62,7 +63,7 @@ export default function DayMarkersScreen() {
     } catch (err) {
       // Keep what is on screen: an empty list would read as "you have none",
       // which is a different statement from "the read failed".
-      showSaid(setError, err instanceof Error ? err.message : String(err));
+      showSaid(setError, errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -95,7 +96,7 @@ export default function DayMarkersScreen() {
       await refresh();
       announce(t('dialogs.settings.dayMarkers.added', { name }));
     } catch (err) {
-      showSaid(setError, err instanceof Error ? err.message : String(err));
+      showSaid(setError, errorMessage(err));
     }
   }, [newName, newSymbol, refresh, announce, t, focus]);
 
@@ -124,7 +125,7 @@ export default function DayMarkersScreen() {
         // without this nothing at all confirms the edit landed.
         announce(t('dialogs.settings.dayMarkers.saved', { name: trimmed }));
       } catch (err) {
-        showSaid(setError, err instanceof Error ? err.message : String(err));
+        showSaid(setError, errorMessage(err));
       }
     },
     [refresh, announce, t],
@@ -138,7 +139,7 @@ export default function DayMarkersScreen() {
         await refresh();
         announce(t('dialogs.settings.dayMarkers.deleted', { name: marker.name }));
       } catch (err) {
-        showSaid(setError, err instanceof Error ? err.message : String(err));
+        showSaid(setError, errorMessage(err));
       }
     },
     [refresh, announce, t, focus],
@@ -172,7 +173,7 @@ export default function DayMarkersScreen() {
           }),
         );
       } catch (err) {
-        showSaid(setError, err instanceof Error ? err.message : String(err));
+        showSaid(setError, errorMessage(err));
         await refresh();
       }
     },

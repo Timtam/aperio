@@ -7,12 +7,12 @@ import {
   type FormEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { errorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
   createColorLabel,
   deleteColorLabel,
-  isCommandError,
   updateColorLabel,
 } from '../api/client';
 import type { ColorLabel } from '../api/types';
@@ -65,11 +65,7 @@ export function ColorLabelsPanel() {
   }, []);
 
   const reportError = useCallback((err: unknown) => {
-    if (isCommandError(err)) {
-      setError(`${err.code}: ${err.message}`);
-    } else {
-      setError(String(err));
-    }
+    setError(errorMessage(err));
   }, []);
 
   const onCreate = useCallback(

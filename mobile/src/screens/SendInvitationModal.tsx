@@ -9,6 +9,7 @@ import {
   replyAddressOffers,
   sentMailsSentence,
   seriesIdOf,
+  writeFailureSentence,
   type MailPlan,
 } from '@aperio/shared';
 
@@ -390,9 +391,12 @@ export default function SendInvitationModal({
           ? t('dialogs.sendInvitation.noUid')
           : code === 'invitation_no_attendees'
             ? t('dialogs.sendInvitation.noAttendees')
-            : t(cancel ? 'dialogs.sendInvitation.failedCancel' : 'dialogs.sendInvitation.failed', {
-                message: (err as { message?: string } | null)?.message ?? String(err),
-              }),
+            : writeFailureSentence(
+                cancel ? 'dialogs.sendInvitation.failedCancel' : 'dialogs.sendInvitation.failed',
+                err,
+                t,
+                'message',
+              ),
       );
     } finally {
       if (live.current) setBusy(false);

@@ -709,6 +709,13 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
     const detail = errorMessageText(err).trim();
     return detail === '' ? t(worded) : `${t(worded)} (${detail})`;
   }
+  // A code of the host's own (a file it could not save, its storage) has no
+  // words: its text alone, still no code in the middle of a sentence; its
+  // code only where it has no text, never nothing.
+  if (known && !exceptionsLossOf(err)) {
+    const detail = errorMessageText(err);
+    return detail.trim() === '' ? withoutText(err) : detail;
+  }
   return eventWriteErrorMessage(err, t);
 }
 

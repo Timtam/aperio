@@ -18,6 +18,7 @@ import {
   writeErrorMessage,
   refusedBesideMayStand,
   writeNeverLanded,
+  writeFailureSentence,
   writeStatusLanded,
 } from '@aperio/shared';
 import outcome from '../../crates/cal-core/tests/fixtures/writeOutcome.json';
@@ -205,6 +206,25 @@ describe('eventWriteFailureReason', () => {
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.
     expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');
+  });
+
+  it("says a code of the host's own by its text, never the code in the middle of a sentence", () => {
+    // A file the desktop could not save, the phone's storage (stage 2-3c).
+    expect(
+      eventWriteFailureReason(command('invitation_file', 'could not save C:/x/Planning.ics'), t),
+    ).toBe('could not save C:/x/Planning.ics');
+    const android = Object.assign(
+      new Error("Call to function 'CalFfi.invitationMailJson' has been rejected.\n→ Caused by: disk full"),
+      { code: 'storage' },
+    );
+    expect(eventWriteFailureReason(android, t)).toBe('disk full');
+    expect(
+      writeFailureSentence('dialogs.sendInvitation.failed', command('io', 'disk full'), t, 'message'),
+    ).toBe('Die Einladung konnte nicht verschickt werden: disk full');
+    // With no text, its code: never nothing.
+    expect(eventWriteFailureReason(command('io', ''), t)).toBe('io');
+    // The bare message, which stands alone, keeps it.
+    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('io: disk full');
   });
 });
 

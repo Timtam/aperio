@@ -4,6 +4,7 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import {
   emptyDayLog,
+  errorMessage,
   sortDayMarkers,
   toggleDayMarker,
   type DayLog,
@@ -78,7 +79,7 @@ export function DayLogDialog({
         // Said after the dialog's own focus move, which comes once it has
         // faded in: a read that fails sooner waits for it.
         if (!cancelled) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = errorMessage(err);
           if (shown.current) {
             showSaid(setError, message, message, true);
           } else {
@@ -110,7 +111,7 @@ export function DayLogDialog({
         if (writeSeq.current === mine) setLog(saved);
       } catch (err) {
         setLog(log);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(errorMessage(err));
         AccessibilityInfo.announceForAccessibility(
           t('dialogs.dayLog.writeFailed', { name: marker.name }),
         );
