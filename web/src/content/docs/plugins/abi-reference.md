@@ -138,10 +138,14 @@ object (since ABI 6):
   "cause": {"class": "auth", "detail": "token refused"}}`. Its `detail` is
   left out: the host writes the text from the step and the cause. A busy
   cause carries no wait, since nothing waits once part of a change stands.
+  The host reads a `cause` like any error object, a class it does not know
+  as `internal`. It leaves out a `cause` that is no error object or that
+  says something stands itself, and a `step` that is no string; the save
+  then still reads as standing in part, without them.
   In Rust, `cal_core::Error::after_landed` builds it.
 - **Members the host does not know are ignored**, so later revisions can add
   some without breaking you. A class the host does not know keeps its
-  `detail`, and the status names the kind.
+  `detail`, and the call's status names the kind.
 
 A payload that is not such an object (a JSON object with a `class` member) is
 still read: as the text of an error of the kind its status names, and a status

@@ -15,11 +15,13 @@ pub enum GoogleError {
     /// A request that was not carried out: no connection could be made, so
     /// nothing reached Google, unlike [`GoogleError::Network`], where an
     /// answer was lost and the request may have been carried out. Also a
-    /// request Google answered 401 whose sign-in could not be renewed or
-    /// whose retry could not connect (`send_raw`, `send_with_refresh`): it
-    /// was sent, but not carried out; stage 4 checks that against what
-    /// "never sent" means (DESIGN-write-operations.md §4.3). The core's
-    /// `Error::unreached`.
+    /// request Google answered 401: in a series written in steps
+    /// (`send_raw`) when its sign-in could not be renewed for any reason but
+    /// a refusal or a throttled token endpoint, elsewhere
+    /// (`send_with_refresh`) only when the token endpoint or the retry could
+    /// not connect. It was sent, but not carried out; stage 4 checks that
+    /// against what "never sent" means (DESIGN-write-operations.md §4.3).
+    /// The core's `Error::unreached`.
     #[error("network error: {0}")]
     Unreached(String),
 

@@ -504,7 +504,7 @@
       "never_landed": false
     }
   ],
-  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; what already says something stands stays, as a network error; any other cause leaves it partly saved too, with the step, then the cause's code and text (Toni, 2026-12-16). The rows use a core step: a surface that wraps OTHER items' writes (`cascade`, `subtasks`) says another item's leftover under its own step (review round 2 of #309). `error`, as in `rows`, is the error object of the input, `after_error` the one of what it becomes: a save that stands in part with the step and the input as its cause, a busy one without its wait (stage 2-2d).",
+  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; what already says something stands stays, as a network error; any other cause leaves it partly saved too, with the step, then the cause's code and text (Toni, 2026-12-16). The rows use a core step: a surface that wraps OTHER items' writes (`cascade`, `subtasks`) says another item's leftover under its own step (review round 2 of #309). `error`, as in `rows`, is the error object of the input, `after_error` the one of what it becomes: the input itself as a network error where it already says something stands, else a save that stands in part with the step and the input as its cause, a busy one without its wait (stage 2-2d).",
   "after_landed": [
     {
       "code": "forbidden",

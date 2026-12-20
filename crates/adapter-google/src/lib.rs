@@ -768,10 +768,6 @@ fn server_refused(detail: String) -> CoreError {
     )
 }
 
-/// What a walk over the calendars or lists says when an answer for the whole
-/// account stopped it — a busy provider (decision 270), a used-up limit (275):
-/// that answer, unless an earlier answer of the walk may have landed (a lost
-/// one), which then stays what it was rather than read as "nothing changed".
 /// Keeps, of the answers a walk met that may have landed (decision 277), the
 /// one that stands for the walk: the first that was sent, and a request never
 /// sent only until a sent one comes. Once any request of a walk may have
@@ -787,6 +783,10 @@ fn keep_unsure(kept: &mut Option<CoreError>, met: CoreError) {
     }
 }
 
+/// What a walk over the calendars or lists says when an answer for the whole
+/// account stopped it — a busy provider (decision 270), a used-up limit (275):
+/// that answer, unless an earlier answer of the walk may have landed (a lost
+/// one), which then stays what it was rather than read as "nothing changed".
 fn stopped_walk(stop: GoogleError, earlier: Option<CoreError>) -> CoreError {
     match earlier {
         Some(earlier) if !earlier.never_landed() => earlier,

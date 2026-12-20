@@ -311,9 +311,10 @@ impl WriteError {
     /// - a reason and its invitees only with the last two, the reason
     ///   trimmed and left out where it is empty;
     /// - a step and a cause only with a save that stands in part, which has
-    ///   no text of its own: the step trimmed and left out where it is
-    ///   empty, the cause read the same way, left out where it carries a
-    ///   leftover of its own, and a busy cause without its wait.
+    ///   no text of its own: the step cut to its first word (one word, as
+    ///   the shells read it) and left out where there is none, the cause
+    ///   read the same way, left out where it carries a leftover of its own,
+    ///   and a busy cause without its wait.
     pub fn normalized(mut self) -> Self {
         if self.leftover.is_some() {
             self.refusal = None;
