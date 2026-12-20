@@ -215,8 +215,26 @@ impl DbHandle {
     where
         F: FnOnce(&rusqlite::Transaction<'_>) -> DbResult<R>,
     {
+        self.with_tx_as(rusqlite::TransactionBehavior::Deferred, f)
+    }
+
+    /// [`Self::with_tx`] taking the file's write lock before the first
+    /// read (`BEGIN IMMEDIATE`): for a read that decides the write, where
+    /// another process on the same file commits in between. A deferred
+    /// transaction would then fail at its first write; this one waits.
+    pub fn with_immediate_tx<F, R>(&self, f: F) -> DbResult<R>
+    where
+        F: FnOnce(&rusqlite::Transaction<'_>) -> DbResult<R>,
+    {
+        self.with_tx_as(rusqlite::TransactionBehavior::Immediate, f)
+    }
+
+    fn with_tx_as<F, R>(&self, behavior: rusqlite::TransactionBehavior, f: F) -> DbResult<R>
+    where
+        F: FnOnce(&rusqlite::Transaction<'_>) -> DbResult<R>,
+    {
         let mut guard = self.conn.lock().expect("db mutex poisoned");
-        let tx = guard.transaction()?;
+        let tx = guard.transaction_with_behavior(behavior)?;
         let result = f(&tx)?;
         tx.commit()?;
         Ok(result)

@@ -3,8 +3,11 @@
 //! `account_gates` (migration 0054). They stay on this device (never
 //! synced), go with their account, and outlive a restart. The rules are the
 //! core's ([`cal_core::account_gate`]); this reads the clock and keeps the
-//! entries. A handle keeps nothing in memory, so every handle on one
-//! database agrees.
+//! entries. A handle keeps no entry in memory, so every handle on one
+//! database agrees; another process on the same file is waited for, not
+//! overwritten (`BEGIN IMMEDIATE`).
+
+use std::sync::{Arc, Mutex};
 
 use cal_core::account_gate::{self, Family, GateEntry, GateScope};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -15,24 +18,35 @@ use crate::db::{DbHandle, DbResult};
 #[derive(Clone)]
 pub struct AccountGates {
     db: DbHandle,
+    /// Taken by a note from reading the clock until it is stored, and by a
+    /// success from looking for an entry until it lifted it: notes are
+    /// stored in the order of their times, and a success never misses a
+    /// note whose time came before its call started. Shared by the clones
+    /// of one handle.
+    order: Arc<Mutex<()>>,
 }
 
 impl AccountGates {
     pub fn new(db: DbHandle) -> Self {
-        Self { db }
+        Self {
+            db,
+            order: Arc::default(),
+        }
     }
 
     /// Keep the wait `err` names for a call of the family `call` (`None`
     /// for a meeting provider's) at `account`, as far as its answer reaches
     /// (G7). Returns the scope it holds now; `None` where the error names no
     /// wait. A wait over an hour is cut to one, and the log says so (G12).
+    /// An account removed meanwhile is an error of the database: its
+    /// entries went with it.
     pub fn note(
         &self,
         account: &str,
         call: Option<Family>,
         err: &cal_core::Error,
     ) -> DbResult<Option<GateScope>> {
-        self.note_at(account, call, err, now_ms())
+        self.note_when(account, call, err, now_ms)
     }
 
     /// [`Self::note`] at `now_ms`.
@@ -42,6 +56,16 @@ impl AccountGates {
         call: Option<Family>,
         err: &cal_core::Error,
         now_ms: i64,
+    ) -> DbResult<Option<GateScope>> {
+        self.note_when(account, call, err, || now_ms)
+    }
+
+    fn note_when(
+        &self,
+        account: &str,
+        call: Option<Family>,
+        err: &cal_core::Error,
+        clock: impl FnOnce() -> i64,
     ) -> DbResult<Option<GateScope>> {
         let Some(note) = account_gate::wait_of(err, call) else {
             return Ok(None);
@@ -53,7 +77,9 @@ impl AccountGates {
                 "the provider named a wait over an hour; the account waits an hour"
             );
         }
-        self.db.with_tx(|tx| {
+        let _order = self.order.lock().unwrap_or_else(|e| e.into_inner());
+        let now_ms = clock();
+        self.db.with_immediate_tx(|tx| {
             let kept = entry(tx, account, note.scope)?;
             let noted = GateEntry::noted(kept, &note, now_ms);
             write(tx, account, note.scope, &noted)?;
@@ -68,7 +94,7 @@ impl AccountGates {
     /// another family's wait stays (G7). Only a call that reached the
     /// provider may say so.
     pub fn succeeded(&self, account: &str, call: Option<Family>, started_ms: i64) -> DbResult<()> {
-        self.succeeded_at(account, call, started_ms, now_ms())
+        self.succeeded_when(account, call, started_ms, now_ms)
     }
 
     /// [`Self::succeeded`] at `now_ms`.
@@ -79,7 +105,20 @@ impl AccountGates {
         started_ms: i64,
         now_ms: i64,
     ) -> DbResult<()> {
+        self.succeeded_when(account, call, started_ms, || now_ms)
+    }
+
+    fn succeeded_when(
+        &self,
+        account: &str,
+        call: Option<Family>,
+        started_ms: i64,
+        clock: impl FnOnce() -> i64,
+    ) -> DbResult<()> {
         let scopes = GateScope::lifted_by(call);
+        // A note still being stored is waited for.
+        let _order = self.order.lock().unwrap_or_else(|e| e.into_inner());
+        let now_ms = clock();
         // Nearly every call meets no gate: look on a reader first, and take
         // the writer only for an entry there is.
         let any = self.db.with_read_conn(|c| {
@@ -90,7 +129,7 @@ impl AccountGates {
         if !any {
             return Ok(());
         }
-        self.db.with_tx(|tx| {
+        self.db.with_immediate_tx(|tx| {
             for scope in scopes {
                 if let Some(kept) = entry(tx, account, scope)? {
                     if kept.lifted_by(started_ms, now_ms) {
@@ -135,27 +174,37 @@ impl AccountGates {
         for (scope, kept) in stored {
             let now = kept.at(now_ms);
             if now != kept {
-                self.db.with_conn(|c| {
-                    // Only the entry this read saw: a note since stays.
-                    c.execute(
-                        "UPDATE account_gates SET not_before_ms = ?3, noted_at_ms = ?4
-                         WHERE account_id = ?1 AND scope = ?2
-                           AND not_before_ms = ?5 AND noted_at_ms = ?6",
-                        params![
-                            account,
-                            scope.word(),
-                            now.not_before_ms,
-                            now.noted_at_ms,
-                            kept.not_before_ms,
-                            kept.noted_at_ms
-                        ],
-                    )
-                })?;
+                self.db
+                    .with_conn(|c| write_back(c, account, scope, &kept, &now))?;
             }
             read.push((scope, now));
         }
         Ok(account_gate::holding(read, now_ms))
     }
+}
+
+/// Store `now` for `scope` at `account` in place of `kept`, the entry a
+/// read saw: only that entry, so a note stored since stays.
+fn write_back(
+    c: &Connection,
+    account: &str,
+    scope: GateScope,
+    kept: &GateEntry,
+    now: &GateEntry,
+) -> rusqlite::Result<usize> {
+    c.execute(
+        "UPDATE account_gates SET not_before_ms = ?3, noted_at_ms = ?4
+         WHERE account_id = ?1 AND scope = ?2
+           AND not_before_ms = ?5 AND noted_at_ms = ?6",
+        params![
+            account,
+            scope.word(),
+            now.not_before_ms,
+            now.noted_at_ms,
+            kept.not_before_ms,
+            kept.noted_at_ms
+        ],
+    )
 }
 
 /// The wall clock, in milliseconds since the Unix epoch: the only place the
@@ -244,11 +293,17 @@ mod tests {
         .expect("account");
     }
 
-    fn gates() -> (DbHandle, AccountGates) {
-        let db = DbHandle::open_in_memory().expect("db");
+    /// A gate on a file, so reads go through the read pool, as on a device.
+    fn gates() -> (tempfile::TempDir, DbHandle, AccountGates) {
+        let dir = tempfile::tempdir().expect("dir");
+        let db = DbHandle::open(dir.path().join("aperio.sqlite")).expect("db");
         with_account(&db, "acc");
         let gates = AccountGates::new(db.clone());
-        (db, gates)
+        (dir, db, gates)
+    }
+
+    fn stored(db: &DbHandle, scope: GateScope) -> Option<GateEntry> {
+        db.with_conn(|c| entry(c, "acc", scope)).expect("entry")
     }
 
     fn rows(db: &DbHandle) -> Vec<(String, String)> {
@@ -294,7 +349,7 @@ mod tests {
 
     #[test]
     fn a_family_wait_holds_only_its_family() {
-        let (_db, gates) = gates();
+        let (_dir, _db, gates) = gates();
         gates
             .note_at(
                 "acc",
@@ -325,7 +380,7 @@ mod tests {
 
     #[test]
     fn once_the_time_has_passed_nothing_holds() {
-        let (db, gates) = gates();
+        let (_dir, db, gates) = gates();
         gates
             .note_at(
                 "acc",
@@ -340,13 +395,119 @@ mod tests {
                 .expect("held"),
             None
         );
-        // The entry stays until a success lifts it.
+        // The entry stays until a success lifts it, its end moved back to
+        // its note: a clock set back behind the note holds nothing again.
         assert_eq!(rows(&db), vec![("acc".to_owned(), "account".to_owned())]);
+        let passed = stored(&db, GateScope::Account).expect("kept");
+        assert_eq!(passed.not_before_ms, NOW);
+        assert_eq!(
+            gates
+                .held_at("acc", Family::Calendars, NOW - 60 * MIN)
+                .expect("held"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_write_back_leaves_a_note_stored_since_alone() {
+        let (_dir, db, gates) = gates();
+        let tasks = busy(BusyReach::Account, 10);
+        gates
+            .note_at("acc", Some(Family::Tasks), &tasks, NOW)
+            .expect("note");
+        let seen = stored(&db, GateScope::Account).expect("kept");
+        // A longer wait is noted after a read saw the first one.
+        gates
+            .note_at(
+                "acc",
+                Some(Family::Tasks),
+                &busy(BusyReach::Account, 30),
+                NOW + MIN,
+            )
+            .expect("note");
+        let noted = stored(&db, GateScope::Account).expect("kept");
+        let anchored = seen.at(NOW - 60 * MIN);
+        let written = db
+            .with_conn(|c| write_back(c, "acc", GateScope::Account, &seen, &anchored))
+            .expect("write back");
+        assert_eq!(written, 0);
+        assert_eq!(stored(&db, GateScope::Account), Some(noted));
+    }
+
+    #[test]
+    fn a_word_this_build_does_not_know_reads_as_none() {
+        let (_dir, db, gates) = gates();
+        db.with_conn(|c| {
+            c.execute(
+                "INSERT INTO account_gates (account_id, scope, not_before_ms, noted_at_ms, detail)
+                 VALUES ('acc', 'account', ?1, ?2, 'http-418')",
+                params![NOW + 10 * MIN, NOW],
+            )
+        })
+        .expect("insert");
+        let (_, entry) = gates
+            .held_at("acc", Family::Tasks, NOW)
+            .expect("held")
+            .expect("holds");
+        assert_eq!(entry.detail, None);
+    }
+
+    #[test]
+    fn a_success_waits_for_a_note_being_stored() {
+        // A note waits for the writer, which a long transaction holds; a
+        // success of a call that started after the note's time comes in
+        // meanwhile. It waits for the note and lifts it.
+        let (_dir, db, gates) = gates();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let writer = {
+            let db = db.clone();
+            std::thread::spawn(move || {
+                db.with_tx(|_| {
+                    held_tx.send(()).expect("held");
+                    release_rx.recv().expect("release");
+                    Ok(())
+                })
+                .expect("tx");
+            })
+        };
+        held_rx.recv().expect("writer held");
+        let noting = {
+            let gates = gates.clone();
+            std::thread::spawn(move || {
+                gates
+                    .note_at(
+                        "acc",
+                        Some(Family::Tasks),
+                        &busy(BusyReach::Account, 10),
+                        NOW,
+                    )
+                    .expect("note");
+            })
+        };
+        // The note has taken its turn and now waits for the writer.
+        while gates.order.try_lock().is_ok() {
+            std::thread::yield_now();
+        }
+        let lifting = {
+            let gates = gates.clone();
+            std::thread::spawn(move || {
+                gates
+                    .succeeded_at("acc", Some(Family::Tasks), NOW + 1, NOW + 2)
+                    .expect("lift");
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        release_tx.send(()).expect("release");
+        for thread in [writer, noting, lifting] {
+            thread.join().expect("thread");
+        }
+        assert!(rows(&db).is_empty());
     }
 
     #[test]
     fn an_error_without_a_wait_keeps_nothing() {
-        let (db, gates) = gates();
+        let (_dir, db, gates) = gates();
         let unnamed = Error::provider_busy(BusyDetail::ServerBusy, BusyReach::Account);
         assert_eq!(
             gates.note_at("acc", None, &unnamed, NOW).expect("note"),
@@ -357,7 +518,7 @@ mod tests {
 
     #[test]
     fn a_success_lifts_its_family_and_the_account_but_no_other_family() {
-        let (db, gates) = gates();
+        let (_dir, db, gates) = gates();
         gates
             .note_at(
                 "acc",
@@ -394,7 +555,7 @@ mod tests {
 
     #[test]
     fn a_call_that_started_before_the_wait_lifts_nothing() {
-        let (db, gates) = gates();
+        let (_dir, db, gates) = gates();
         gates
             .note_at(
                 "acc",
@@ -416,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_clock_set_back_is_written_back_once() {
-        let (db, gates) = gates();
+        let (_dir, db, gates) = gates();
         gates
             .note_at(
                 "acc",
@@ -452,7 +613,7 @@ mod tests {
 
     #[test]
     fn the_gates_go_with_their_account() {
-        let (db, gates) = gates();
+        let (_dir, db, gates) = gates();
         with_account(&db, "other");
         gates
             .note_at(

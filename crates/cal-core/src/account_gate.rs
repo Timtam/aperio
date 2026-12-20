@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use crate::{BusyDetail, BusyReach, Error, NamedWait};
+use crate::{BusyDetail, BusyReach, Error};
 
 /// The kind of data a provider call reads or writes: what a busy answer of
 /// reach [`BusyReach::Family`] holds.
@@ -97,33 +97,46 @@ pub struct GateNote {
     /// Whether the provider named a longer wait, cut to [`LONGEST_WAIT`].
     pub cut: bool,
     /// What the provider answered, where the error says it: a busy refusal
-    /// does; the outcome of a run of steps keeps only the wait.
+    /// does, unless its word is one this build does not know; the outcome of
+    /// a run of steps keeps only the wait.
     pub detail: Option<BusyDetail>,
 }
 
 /// The wait `err` names for a call of the family `call` (`None` for a
 /// meeting provider's call), as the gate keeps it; `None` where it names
-/// none. A busy answer holds as far as it reaches (G7); a call of no family
+/// none. A busy answer holds as far as it reaches (G7), and one whose reach
+/// this build cannot read reaches the whole account, as the core reads it
+/// everywhere ([`crate::WriteError::normalized`]); a call of no family
 /// reaches the whole account. A run of steps whose deletions were not kept,
-/// or whose create may stand, says no reach: its wait holds the family of
-/// the call, and another family meets the busy answer once itself. Partly
-/// saved, nothing waits (stage 1b-1a): its error names no wait.
+/// or whose create may stand, says no reach yet: its wait holds the family
+/// of the call, and another family meets the busy answer once itself.
+/// Partly saved, nothing waits (stage 1b-1a): its error names no wait.
 pub fn wait_of(err: &Error, call: Option<Family>) -> Option<GateNote> {
     let asked = err.provider_wait()?;
-    let busy = err.busy();
-    let reach = busy.map_or(BusyReach::Family, |busy| busy.reach);
+    let reach = if err.is_provider_busy() {
+        busy_reach(err)
+    } else {
+        BusyReach::Family
+    };
     Some(GateNote {
         scope: scope_of(reach, call),
         wait: asked.min(LONGEST_WAIT),
         cut: asked > LONGEST_WAIT,
-        detail: busy.map(|busy| busy.detail),
+        detail: err.busy().map(|busy| busy.detail),
     })
 }
 
 /// How far a busy answer to a call of `call` reaches, whether or not it
 /// names a wait; `None` for an error that is no busy answer.
 pub fn busy_scope(err: &Error, call: Option<Family>) -> Option<GateScope> {
-    err.busy().map(|busy| scope_of(busy.reach, call))
+    err.is_provider_busy()
+        .then(|| scope_of(busy_reach(err), call))
+}
+
+/// The reach of a busy refusal: its fact's, or the whole account's where
+/// it carries none this build can read.
+fn busy_reach(err: &Error) -> BusyReach {
+    err.busy().map_or(BusyReach::Account, |busy| busy.reach)
 }
 
 fn scope_of(reach: BusyReach, call: Option<Family>) -> GateScope {
@@ -149,25 +162,27 @@ pub struct GateEntry {
 impl GateEntry {
     /// The entry after `note`, named at `now_ms`, joins `kept`, the scope's
     /// entry so far: the later end wins, so a shorter wait never shortens a
-    /// longer one (the rule of [`NamedWait`], measured from the epoch). The
-    /// time of the note is the new one; so is the provider's answer, where
-    /// the new note says one.
+    /// longer one (the rule a run of steps keeps its waits by,
+    /// [`crate::NamedWait`]). The time of the note is the new one; so is the
+    /// provider's answer, where the new note says one.
     pub fn noted(kept: Option<Self>, note: &GateNote, now_ms: i64) -> Self {
         let kept = kept.map(|kept| kept.at(now_ms));
-        let mut wait = kept.map_or_else(NamedWait::default, |kept| {
-            NamedWait::ending(since_epoch(kept.not_before_ms))
-        });
-        wait.note(note.wait, since_epoch(now_ms));
+        let ends = now_ms.saturating_add(ms_of(note.wait));
         Self {
-            not_before_ms: wait.ends().map_or(now_ms, ms_of),
+            not_before_ms: kept.map_or(ends, |kept| kept.not_before_ms.max(ends)),
             noted_at_ms: now_ms,
             detail: note.detail.or(kept.and_then(|kept| kept.detail)),
         }
     }
 
-    /// The entry as it reads at `now_ms`. A clock set back behind the note
-    /// anchors the wait the provider named at `now_ms` again, so a clock
-    /// set back never lengthens it; and no wait runs longer than
+    /// The entry as it reads at `now_ms`. A wait that has passed stays
+    /// passed: its end moves back to its note, so a clock set back behind
+    /// the note later holds nothing again. A clock set back behind the note
+    /// of a wait not yet seen passing anchors the wait the provider named at
+    /// `now_ms` again: what had passed of it runs again, and the gate holds
+    /// at most that wait from the first read after. A clock set back to a
+    /// moment after the note cannot be told from time passing, and the wait
+    /// grows by the step back. Either way no wait runs longer than
     /// [`LONGEST_WAIT`] from `now_ms`. The host writes a changed entry back,
     /// so the wait runs on from there.
     #[must_use]
@@ -177,6 +192,8 @@ impl GateEntry {
             let named = entry.not_before_ms.saturating_sub(entry.noted_at_ms);
             entry.noted_at_ms = now_ms;
             entry.not_before_ms = now_ms.saturating_add(named);
+        } else if now_ms >= entry.not_before_ms {
+            entry.not_before_ms = entry.noted_at_ms;
         }
         entry.not_before_ms = entry
             .not_before_ms
@@ -218,12 +235,6 @@ pub fn holding(
         .into_iter()
         .filter(|(_, entry)| entry.holds(now_ms))
         .max_by_key(|(_, entry)| entry.not_before_ms)
-}
-
-/// Milliseconds since the epoch as a duration from it; a time before it
-/// reads as the epoch.
-fn since_epoch(ms: i64) -> Duration {
-    Duration::from_millis(u64::try_from(ms).unwrap_or(0))
 }
 
 /// A duration in milliseconds, at most what an `i64` holds.
@@ -284,6 +295,26 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_answer_whose_reach_cannot_be_read_holds_the_whole_account() {
+        // A later plugin's word this build does not know: the refusal and
+        // the wait stay, the fact goes, and busy reads as the account's.
+        let err = Error::from(crate::WriteError {
+            refusal: Some(crate::WriteRefusal::ProviderBusy),
+            wait_ms: Some(600_000),
+            ..crate::WriteError::new(crate::ErrorClass::Forbidden, "x")
+        });
+        assert!(err.is_provider_busy());
+        assert_eq!(err.busy(), None);
+        let note = wait_of(&err, Some(Family::Tasks)).expect("a wait");
+        assert_eq!(note.scope, GateScope::Account);
+        assert_eq!(note.detail, None);
+        assert_eq!(
+            busy_scope(&err, Some(Family::Tasks)),
+            Some(GateScope::Account)
+        );
+    }
+
+    #[test]
     fn a_run_of_steps_holds_the_family_of_its_call() {
         for err in [
             Error::deletions_not_kept("busy", false, Some(mins(5))),
@@ -293,6 +324,8 @@ mod tests {
             assert_eq!(note.scope, GateScope::Family(Family::Calendars));
             assert_eq!(note.wait, mins(5));
             assert_eq!(note.detail, None);
+            // It is no busy answer of its own.
+            assert_eq!(busy_scope(&err, Some(Family::Calendars)), None);
         }
     }
 
@@ -344,6 +377,28 @@ mod tests {
         // A longer one moves the end.
         let longer = GateEntry::noted(Some(shorter), &note(scope, mins(30)), NOW + 2 * MIN);
         assert_eq!(longer.not_before_ms, NOW + 32 * MIN);
+        // The provider's newest answer is the one kept.
+        let server = GateNote {
+            detail: Some(BusyDetail::ServerBusy),
+            ..note(scope, mins(1))
+        };
+        let answered = GateEntry::noted(Some(longer), &server, NOW + 3 * MIN);
+        assert_eq!(answered.detail, Some(BusyDetail::ServerBusy));
+    }
+
+    #[test]
+    fn a_time_before_the_epoch_holds_the_named_wait() {
+        // A clock before 1970 (a broken real-time clock) still waits the
+        // wait named, no more.
+        let before = -86_400_000;
+        let entry = GateEntry::noted(None, &note(GateScope::Account, mins(10)), before);
+        assert_eq!(entry.not_before_ms, before + 10 * MIN);
+        let next = GateEntry::noted(
+            Some(entry),
+            &note(GateScope::Account, mins(1)),
+            before + MIN,
+        );
+        assert_eq!(next.not_before_ms, before + 10 * MIN);
     }
 
     #[test]
@@ -395,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_set_back_never_lengthens_the_wait() {
+    fn a_clock_set_back_holds_at_most_the_named_wait() {
         let entry = GateEntry::noted(None, &note(GateScope::Account, mins(10)), NOW);
         // The clock goes back an hour behind the note: the wait the
         // provider named runs again from there, no longer.
@@ -411,6 +466,22 @@ mod tests {
         assert_eq!(next.not_before_ms, back + 10 * MIN);
         // Read forward, nothing changes.
         assert_eq!(entry.at(NOW + MIN), entry);
+    }
+
+    #[test]
+    fn a_wait_seen_passing_stays_passed() {
+        let entry = GateEntry::noted(None, &note(GateScope::Account, mins(10)), NOW);
+        // Read once it has passed, its end moves back to its note.
+        let passed = entry.at(NOW + 2 * 60 * MIN);
+        assert_eq!(passed.not_before_ms, NOW);
+        assert_eq!(passed.noted_at_ms, NOW);
+        assert_eq!(passed.at(NOW + 3 * 60 * MIN), passed);
+        // The clock then goes back behind the note: nothing holds again.
+        let back = NOW - 60 * MIN;
+        assert!(!passed.at(back).holds(back));
+        // A short note then holds its own wait, not the old one.
+        let next = GateEntry::noted(Some(passed), &note(GateScope::Account, mins(1)), back);
+        assert_eq!(next.not_before_ms, back + MIN);
     }
 
     #[test]

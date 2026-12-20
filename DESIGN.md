@@ -1613,7 +1613,7 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     (1b-1b-2): seine Regeln im Kern (`cal_core::account_gate`), seine
     Einträge in der Tabelle `account_gates`, je Konto eine Zeile fürs ganze
     Konto und eine je Datenart, nur auf dem Gerät (nie abgeglichen, mit dem
-    Konto gelöscht), höchstens eine Stunde lang (G12).
+    Konto gelöscht); eine genannte Zeit gilt höchstens eine Stunde (G12).
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein
