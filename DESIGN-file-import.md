@@ -257,7 +257,8 @@ Zielkalender über den Zeitraum der Termine.
     `readImportFileJson` in beiden nativen Modulen (Android in einer eigenen
     Gruppe `fileImportFunctions`), `mobile/src/api/fileImport.ts`. Ein
     Lesefehler kommt mit den Codes des Desktops (`unsupported`,
-    `invalid_input`, `internal`; `importCoded`), damit
+    `invalid_input`, `internal`; seit 2-3a als Fehler des Kerns durch
+    `hostCoded`), damit
     `importFailureSentence` ihn in der Sprache der Person sagt. Die
     Kotlin-Bindings waren älter als I1 und sind neu erzeugt.
   - **I5b** (gebaut) Einstieg, Dokumentwähler und Liste: „Termine

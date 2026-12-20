@@ -191,6 +191,9 @@ public class CalFfiModule: Module {
       return try block()
     } catch let error as StoreError {
       switch error {
+      // A core error, whole: the desktop's code and text (`map_store_err`).
+      case let .Core(code, detail):
+        throw EventCodedError(code: code, detail: detail)
       case let .Sync(code, detail):
         throw SyncCodedError(code: code, detail: detail)
       case let .Auth(detail):
@@ -211,23 +214,6 @@ public class CalFfiModule: Module {
         throw EventCodedError(code: "unsupported", detail: detail)
       case let .Open(detail), let .Storage(detail):
         throw EventCodedError(code: "internal", detail: detail)
-      }
-    }
-  }
-
-  /// Re-throw a file that could not be read for an import with the desktop's
-  /// code (DESIGN-file-import.md, I5): `unsupported` (no plugin reads it),
-  /// `invalid_input` (unreadable, or too large: the detail then starts with
-  /// `import-too-large`), `internal` (not opened). Every other error keeps
-  /// its code through [`hostCoded`] (decision 273). Mirrors the Android
-  /// module.
-  private func importCoded<T>(_ block: () throws -> T) throws -> T {
-    try hostCoded {
-      do {
-        return try block()
-      } catch let StoreError.InvalidField(_, detail) {
-        // The detail alone: it starts with `import-too-large` when it is that.
-        throw EventCodedError(code: "invalid_input", detail: detail)
       }
     }
   }
@@ -847,7 +833,7 @@ public class CalFfiModule: Module {
     }
 
     AsyncFunction("readImportFileJson") { (path: String) -> String in
-      try self.importCoded { try self.host.readImportFileJson(path: path) }
+      try self.hostCoded { try self.host.readImportFileJson(path: path) }
     }
 
     // ─── Sync ───

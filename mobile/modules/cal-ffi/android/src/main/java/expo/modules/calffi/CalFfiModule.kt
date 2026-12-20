@@ -262,6 +262,8 @@ class CalFfiModule : Module() {
       block()
     } catch (e: StoreException) {
       throw when (e) {
+        // A core error, whole: the desktop's code and text (`map_store_err`).
+        is StoreException.Core -> CodedException(e.code, e.detail, e)
         is StoreException.Sync -> CodedException(e.code, e.detail, e)
         is StoreException.Auth -> CodedException("auth", e.detail, e)
         is StoreException.Forbidden -> CodedException("forbidden", e.detail, e)
@@ -288,24 +290,6 @@ class CalFfiModule : Module() {
         block()
       } catch (e: StoreException.Conflict) {
         throw CodedException("event_group_conflict", e.detail, e)
-      }
-    }
-
-  /**
-   * Re-throw a file that could not be read for an import with the desktop's
-   * code (DESIGN-file-import.md, I5): `unsupported` (no plugin reads it),
-   * `invalid_input` (unreadable, or too large: the detail then starts with
-   * `import-too-large`), `internal` (not opened). The shared
-   * `importFailureSentence` says why from these, in the reader's language.
-   * Every other error keeps its code through [hostCoded] (decision 273).
-   */
-  private fun <T> importCoded(block: () -> T): T =
-    hostCoded {
-      try {
-        block()
-      } catch (e: StoreException.InvalidField) {
-        // The detail alone: it starts with `import-too-large` when it is that.
-        throw CodedException("invalid_input", e.detail, e)
       }
     }
 
@@ -998,7 +982,7 @@ class CalFfiModule : Module() {
     }
 
     AsyncFunction("readImportFileJson") { path: String ->
-      importCoded { host.readImportFileJson(path) }
+      hostCoded { host.readImportFileJson(path) }
     }
 
     // A calendar file shared ("Send") or opened ("Open with") into Aperio while

@@ -995,7 +995,9 @@ impl Host {
             self.registry
                 .calendar_adapter(&account)
                 .map(Some)
-                .ok_or_else(|| cal_core::Error::NotFound(String::new()))
+                .ok_or_else(|| {
+                    cal_core::Error::NotFound(format!("calendar '{calendar_id}' is not routable"))
+                })
         }
     }
 
@@ -1228,7 +1230,11 @@ impl Host {
             self.registry
                 .task_adapter(&account)
                 .map(Some)
-                .ok_or(StoreError::NotFound)
+                .ok_or_else(|| {
+                    map_store_err(cal_core::Error::NotFound(format!(
+                        "task list '{list_id}' is not routable"
+                    )))
+                })
         }
     }
 
@@ -1275,7 +1281,11 @@ impl Host {
             self.registry
                 .contact_adapter(&account)
                 .map(Some)
-                .ok_or(StoreError::NotFound)
+                .ok_or_else(|| {
+                    map_store_err(cal_core::Error::NotFound(format!(
+                        "contact list '{list_id}' is not routable"
+                    )))
+                })
         }
     }
 
@@ -9560,7 +9570,10 @@ mod tests {
             cal_core::BusyReach::Account,
         );
         match super::probe_outcome(Err(Re::Probe(busy))) {
-            Err(StoreError::Forbidden { detail }) => assert_eq!(detail, "provider-busy: http-429"),
+            Err(StoreError::Core { code, detail }) => {
+                assert_eq!(code, "forbidden");
+                assert_eq!(detail, "provider-busy: http-429")
+            }
             other => panic!("{other:?}"),
         }
         assert!(matches!(
@@ -10820,7 +10833,7 @@ mod tests {
                 cal_core::BusyDetail::TooManyRequests,
                 cal_core::BusyReach::Account,
             ))),
-            StoreError::Forbidden { detail } if detail == "provider-busy: http-429"
+            StoreError::Core { code, detail } if code == "forbidden" && detail == "provider-busy: http-429"
         ));
         assert!(matches!(
             vc_err(vc_core::VcError::Forbidden("room locked".into())),
@@ -11659,9 +11672,13 @@ mod tests {
             .unwrap();
         let event: serde_json::Value = serde_json::from_str(&created).unwrap();
         let id = event["id"].as_str().unwrap().to_string();
-        host.delete_event(id, Some(cal), None).unwrap();
+        host.delete_event(id.clone(), Some(cal), None).unwrap();
         let err = host.update_event_json(event.to_string(), None).unwrap_err();
-        assert!(matches!(err, StoreError::NotFound));
+        assert!(
+            matches!(&err, StoreError::Core { code, detail }
+                if code == "not_found" && *detail == format!("event '{id}' not found")),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -11717,7 +11734,47 @@ mod tests {
             "series_id": "ev-1",
         });
         let err = host.get_events_json(request.to_string()).unwrap_err();
-        assert!(matches!(err, StoreError::NotFound), "{err:?}");
+        assert!(
+            matches!(&err, StoreError::Core { code, detail }
+                if code == "not_found" && detail == "calendar 'cal-ext' is not routable"),
+            "{err:?}"
+        );
+    }
+
+    /// A calendar, task list or contact list no live adapter serves (its
+    /// account removed while a screen was open) is not found, in the words
+    /// the desktop says it in.
+    #[test]
+    fn a_list_no_adapter_serves_is_not_found_in_the_desktop_s_words() {
+        let (_dir, host, _kc) = open_host();
+        host.registry.note_calendar_route("K9", "acc-gone");
+        host.registry.note_task_list_route("L9", "acc-gone");
+        host.registry.note_contact_list_route("C9", "acc-gone");
+        let request = serde_json::json!({
+            "calendar_id": "K9",
+            "start": "2026-06-01T00:00:00Z",
+            "end": "2026-07-01T00:00:00Z",
+        });
+        let err = host.get_events_json(request.to_string()).unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Core { code, detail }
+                if code == "not_found" && detail == "calendar 'K9' is not routable"),
+            "{err:?}"
+        );
+        let err = host
+            .delete_task("t-1".into(), Some("L9".into()))
+            .unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Core { code, detail }
+                if code == "not_found" && detail == "task list 'L9' is not routable"),
+            "{err:?}"
+        );
+        let err = host.contacts_json("C9".into()).unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Core { code, detail }
+                if code == "not_found" && detail == "contact list 'C9' is not routable"),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -11731,7 +11788,11 @@ mod tests {
             "series_id": "ev-1::rid::2026-06-01T09:00:00Z",
         });
         let err = host.get_events_json(request.to_string()).unwrap_err();
-        assert!(matches!(err, StoreError::InvalidField { .. }), "{err:?}");
+        assert!(
+            matches!(&err, StoreError::Core { code, detail } if code == "invalid_input"
+                && detail == "'ev-1::rid::2026-06-01T09:00:00Z' names an occurrence, not a series"),
+            "{err:?}"
+        );
     }
 
     // ─── Sync (writer + status) ──────────────────────────────────────────────
@@ -13354,15 +13415,18 @@ mod tests {
         assert_eq!(renamed_book["name"], "Family");
 
         // An unknown local book id → NotFound (nothing renamed).
-        assert!(matches!(
-            host.rename_container(
+        let err = host
+            .rename_container(
                 "whatever".to_string(),
                 "contact_list".to_string(),
-                "X".to_string()
+                "X".to_string(),
             )
-            .unwrap_err(),
-            StoreError::NotFound
-        ));
+            .unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Core { code, detail }
+                if code == "not_found" && detail == "contact list 'whatever' not found"),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -14681,7 +14745,8 @@ mod tests {
         )));
         host.registry.note_calendar_route("device-cal", &account);
         match host.delete_event("ev-1".into(), Some("device-cal".into()), None) {
-            Err(StoreError::Forbidden { detail }) => {
+            Err(StoreError::Core { code, detail }) => {
+                assert_eq!(code, "forbidden");
                 assert!(detail.starts_with("access-not-granted"), "{detail}")
             }
             other => panic!("expected the access refusal, got {other:?}"),
