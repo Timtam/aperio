@@ -198,8 +198,9 @@ describe('a busy provider on the refresh surfaces (decisions 271, 272)', () => {
       expect(i18n.exists(key, { lng: 'de' }), key).toBe(true);
       expect(i18n.exists(key, { lng: 'en' }), key).toBe(true);
       expect(de(key), key).not.toBe(en(key));
-      // No duration (decision 278).
+      // No duration (decision 278), in either language.
       expect(de(key), key).not.toMatch(/\d/);
+      expect(en(key), key).not.toMatch(/\d/);
     }
     expect(de('refreshErrors.busyHint')).toMatch(/wenn du die App wieder öffnest/);
     expect(de('dialogs.accounts.refreshErrors.busyHint')).toMatch(/von selbst erneut/);

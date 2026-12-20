@@ -1627,15 +1627,19 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     die eigene Person einer Aufgabenliste und am Desktop die Abschnitte
     einer Liste fragen bis 1b-1b-5 noch). Ein Abgleich von Hand, „Kontakte
     jetzt abgleichen“ für die Kontakte und eine Kontoänderung für ihr Konto
-    fragen trotzdem (G5, G13, `Forcing`), und
-    was du selbst öffnest, auch (G14). Eine Runde, die das Tor zurückhielt,
-    zählt wie eine, die auf Auslastung traf, mit dem Wort, das das Tor
-    behielt (G15, `CacheStore::held_round`), auch auf einem Behälter, den
-    eine mitten im Durchlauf genannte Zeit zurückhielt: Die Zeile sagt es
-    ab der zweiten automatischen Runde. Ein Durchlauf, der jedes Konto
-    zurückhielt, endet wie einer, den der Anbieter abwies, nie als
-    „aktualisiert“; einer, der nichts fragte und nichts zurückhielt, ist
-    nicht „nichts konnte aktualisiert werden“. Ist die Zeit um, fragt das
+    fragen trotzdem (G5, G13, `Forcing`), am Handy bis 1b-1b-5 auch der
+    Beitritt zu einem Datensatz und eine erteilte Kalenderberechtigung, die
+    jedes Konto von Hand abgleichen, und was du selbst öffnest, auch (G14),
+    die Vorschläge für Antwortadressen dabei bei jedem Konto. Eine Runde,
+    die das Tor zurückhielt, zählt wie eine, die auf Auslastung traf, mit
+    dem Wort, das das Tor behielt (G15, `CacheStore::held_round`), auch auf
+    einem Behälter, den eine mitten im Durchlauf genannte Zeit zurückhielt:
+    Die Zeile sagt es ab der zweiten automatischen Runde. Was diese Zeit
+    sonst erreicht, spart der Durchlauf dann, nur nicht, was er von Hand
+    liest (G5). Ein Durchlauf, der jedes Konto zurückhielt, endet wie einer,
+    den der Anbieter abwies, nie als „aktualisiert“; einer, der nichts
+    fragte und nichts zurückhielt, ist nicht „nichts konnte aktualisiert
+    werden“. Ist die Zeit um, fragt das
     nächste Lesen, auch wenn sein Behälter seit einer Auslastung angehalten
     war: Wo der Anbieter eine Zeit nannte, entscheidet das Tor statt der
     Pause aus 271, bis eine Antwort ohne Zeit einen abgelaufenen Eintrag

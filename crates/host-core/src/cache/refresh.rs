@@ -1022,8 +1022,10 @@ impl CacheRefresher {
         // this pass or by a read beside it (G1). Unasked, the round counts as
         // one that met the busy provider (G15), and as that one would: on
         // the first container held, the rest of what the wait reaches spared
-        // (review round 2 of #344). Never on a list's sections: they are
-        // read beside its tasks, of no provider where the adapter has none.
+        // (review round 2 of #344), save a family the pass reads by hand,
+        // which the gate does not hold (G5, review round 3). Never on a
+        // list's sections: they are read beside its tasks, of no provider
+        // where the adapter has none.
         let (account, family) = target.account_family();
         if let Some((gate, entry)) = self.held(account, family) {
             self.pass_held.store(true, Ordering::Relaxed);
@@ -1034,7 +1036,9 @@ impl CacheRefresher {
             {
                 let mut busy = self.busy_families.lock().expect("busy families poisoned");
                 for family in gate.families() {
-                    busy.insert((account.to_string(), family));
+                    if !self.by_hand(account, family) {
+                        busy.insert((account.to_string(), family));
+                    }
                 }
             }
             if let Err(err) = self
@@ -2830,6 +2834,37 @@ mod tests {
             .await;
         assert_eq!(set_up.book.reads(), vec!["book", "directory"]);
         assert_eq!(set_up.calendars.listings.load(Ordering::SeqCst), 0);
+    }
+
+    /// A wait for the whole account, named after the listing, spares the
+    /// rest of what it reaches, but not the address books a merged pass
+    /// reads by hand (G5, review round 3 of #344).
+    #[tokio::test]
+    async fn a_wait_named_during_a_merged_pass_spares_not_the_contacts_by_hand() {
+        let set_up = book_refresher();
+        let named = Arc::new(NamedWhileListing {
+            cache: Arc::clone(&set_up.refresher.cache),
+            events_asked: AtomicU32::new(0),
+        });
+        set_up.refresher.registry.register_host_adapter(
+            "acc-1",
+            Some(Arc::clone(&named) as Arc<dyn CalendarFeature>),
+            None,
+        );
+        set_up
+            .refresher
+            .warm_scoped(PassRequest {
+                scope: PassScope::FULL,
+                forcing: Forcing::None,
+                contacts_forcing: Forcing::All,
+            })
+            .await;
+        assert_eq!(
+            named.events_asked.load(Ordering::SeqCst),
+            0,
+            "the calendars wait"
+        );
+        assert_eq!(set_up.book.reads(), vec!["book", "directory"]);
     }
 
     /// A contacts-only pass with calendar accounts and no address book asked

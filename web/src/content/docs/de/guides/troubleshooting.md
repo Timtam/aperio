@@ -97,8 +97,13 @@ Erinnerungen noch nach, am Desktop auch die Abschnitte einer Liste, und
 Aperio fragt weiter, wer du in einer Aufgabenliste bist (für die Aufgaben,
 die dir zugewiesen sind). Eine Aktualisierung, die du startest,
 **Kontakte jetzt abgleichen** und die Änderung eines Kontos fragen trotzdem,
-ebenso alles, was du selbst öffnest oder nachschlägst, etwa die
-Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting. Gelingt dabei ein
+am Handy auch der Beitritt zu einem Aperio-Datensatz und der mit
+„Zugriff erlauben…“ erteilte Zugriff auf die Kalender des Geräts, die beide
+jedes Konto aktualisieren. Ebenso fragt alles, was du selbst öffnest oder
+nachschlägst, etwa die Verfügbarkeit, die Mitglieder einer Liste oder ein
+Meeting; verschickst oder beantwortest du eine Einladung als Datei, fragt
+Aperio jedes Konto nach seiner Adresse (für die vorgeschlagenen
+Antwortadressen). Gelingt inzwischen ein
 Abgleich oder ein Speichern, ist die Wartezeit für diese Art von Daten vorbei,
 und eine fürs ganze Konto auch; ein Nachschlagen wie die Verfügbarkeit beendet
 sie nicht. Eine automatische Aktualisierung, die so wartet, zählt wie eine,
