@@ -480,10 +480,12 @@ mod tests {
         assert_eq!(count("SELECT COUNT(*) FROM cache_sync_state"), 1);
         assert_eq!(count("SELECT COUNT(*) FROM account_gates"), 0);
         conn.execute_batch(
-            "INSERT INTO account_gates (account_id, scope, not_before_ms, noted_at_ms, detail)
-               VALUES ('acc', 'account', 1766000600000, 1766000000000, 'http-429'),
-                      ('other', 'tasks', 1766000600000, 1766000000000, NULL),
-                      ('other', 'calendars', 1766000600000, NULL, NULL);
+            "INSERT INTO account_gates
+               (account_id, scope, not_before_ms, noted_at_ms, anchored_at_ms, detail)
+               VALUES ('acc', 'account', 1766000600000, 1766000000000, 1766000000000,
+                       'http-429'),
+                      ('other', 'tasks', 1766000600000, 1766000000000, 1766000000000, NULL),
+                      ('other', 'calendars', 1766000600000, NULL, 1766000000000, NULL);
              DELETE FROM accounts WHERE id = 'acc';",
         )
         .unwrap();

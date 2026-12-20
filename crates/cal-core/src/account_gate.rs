@@ -146,11 +146,12 @@ fn scope_of(reach: BusyReach, call: Option<Family>) -> GateScope {
     }
 }
 
-/// How far behind a note a clock may read before the gate takes it as set
-/// back, in milliseconds: one minute. A note stored while a read waited for
-/// the database, or by another process on the same file, comes seconds
-/// after the clock that reads it, never a minute. A clock set back by less
-/// is not told from that: its wait grows by the step back.
+/// How far behind an entry's anchor ([`GateEntry::anchored_at_ms`]) a clock
+/// may read before the gate takes it as set back, in milliseconds: one
+/// minute. A note stored while a read waited for the database, or by
+/// another process on the same file, comes seconds after the clock that
+/// reads it, never a minute. A clock set back by less is not told from
+/// that: its wait grows by the step back.
 pub const CLOCK_SLACK_MS: i64 = 60_000;
 
 /// The end of a wait a read saw pass: before any clock, so a clock set back
@@ -165,9 +166,13 @@ pub struct GateEntry {
     pub not_before_ms: i64,
     /// When a wait was last named: a call that started before it says
     /// nothing about the answer after it, and its success lifts nothing.
-    /// `None` once the clock went back behind it: no call's start can be
-    /// ordered against it then, and any success lifts.
+    /// `None` once the clock went back behind the anchor: no call's start
+    /// can be ordered against the note then, and any success lifts.
     pub noted_at_ms: Option<i64>,
+    /// The moment the entry's times are read against: the newest note's,
+    /// or the first read's after the clock went back behind it. A clock
+    /// more than [`CLOCK_SLACK_MS`] behind it was set back.
+    pub anchored_at_ms: i64,
     /// What the provider last answered, where its error said it.
     pub detail: Option<BusyDetail>,
 }
@@ -178,7 +183,8 @@ impl GateEntry {
     /// longer one (the rule a run of steps keeps its waits by,
     /// [`crate::NamedWait`]). The time of the note is the newest note's: the
     /// new one, or the kept one where another process stored it a moment
-    /// later; so is the provider's answer, where the new note says one.
+    /// later; so is the provider's answer, where the new note says one, and
+    /// the anchor.
     pub fn noted(kept: Option<Self>, note: &GateNote, now_ms: i64) -> Self {
         let kept = kept.map(|kept| kept.at(now_ms));
         let ends = now_ms.saturating_add(ms_of(note.wait));
@@ -188,35 +194,41 @@ impl GateEntry {
         Self {
             not_before_ms: kept.map_or(ends, |kept| kept.not_before_ms.max(ends)),
             noted_at_ms: Some(noted_at),
+            anchored_at_ms: kept.map_or(now_ms, |kept| kept.anchored_at_ms.max(now_ms)),
             detail: note.detail.or(kept.and_then(|kept| kept.detail)),
         }
     }
 
     /// The entry as it reads at `now_ms`. A wait seen passing stays passed:
     /// no clock set back later makes it hold again. A clock more than
-    /// [`CLOCK_SLACK_MS`] behind the note of a wait no read saw pass was set
-    /// back: the wait the provider named runs again from `now_ms`, so the
-    /// gate holds at most that wait from the first read after, and the note
-    /// can no longer be ordered against a call's start. A clock set back by
-    /// less, or to a moment after the note, cannot be told from time
-    /// passing, and the wait grows by the step back. Either way no wait runs
-    /// longer than [`LONGEST_WAIT`] from `now_ms`. The host writes a changed
-    /// entry back, so the wait runs on from there.
+    /// [`CLOCK_SLACK_MS`] behind the anchor was set back: what the wait held
+    /// from the anchor runs again from `now_ms`, which becomes the anchor, so
+    /// the gate holds at most that from the first read after, however often
+    /// the clock goes back; and the note can no longer be ordered against a
+    /// call's start. A clock set back by less, or to a moment after the
+    /// anchor, cannot be told from time passing, and the wait grows by the
+    /// step back. Either way no wait runs longer than [`LONGEST_WAIT`] from
+    /// the later of `now_ms` and the anchor. The host writes a changed entry
+    /// back, so the wait runs on from there.
     #[must_use]
     pub fn at(self, now_ms: i64) -> Self {
         let mut entry = self;
-        match entry.noted_at_ms {
-            Some(noted) if set_back(now_ms, noted) => {
-                let named = entry.not_before_ms.saturating_sub(noted).max(0);
-                entry.not_before_ms = now_ms.saturating_add(named);
-                entry.noted_at_ms = None;
-            }
-            _ if now_ms >= entry.not_before_ms => entry.not_before_ms = PASSED,
-            _ => {}
+        if set_back(now_ms, entry.anchored_at_ms) {
+            let held = entry.not_before_ms.saturating_sub(entry.anchored_at_ms);
+            entry.not_before_ms = if held > 0 {
+                now_ms.saturating_add(held)
+            } else {
+                PASSED
+            };
+            entry.anchored_at_ms = now_ms;
+            entry.noted_at_ms = None;
+        } else if now_ms >= entry.not_before_ms {
+            entry.not_before_ms = PASSED;
         }
+        let from = now_ms.max(entry.anchored_at_ms);
         entry.not_before_ms = entry
             .not_before_ms
-            .min(now_ms.saturating_add(ms_of(LONGEST_WAIT)));
+            .min(from.saturating_add(ms_of(LONGEST_WAIT)));
         entry
     }
 
@@ -236,20 +248,20 @@ impl GateEntry {
 
     /// Whether a call that started at `started_ms` and succeeded at the
     /// provider at `now_ms` lifts this entry (G3): one that started no
-    /// earlier than the note. Where the clock was set back behind the note
+    /// earlier than the note. Where the clock was set back behind the anchor
     /// since ([`Self::at`]), the order cannot be told, and the success lifts.
     pub fn lifted_by(&self, started_ms: i64, now_ms: i64) -> bool {
         match self.noted_at_ms {
-            Some(noted) => started_ms >= noted || set_back(now_ms, noted),
+            Some(noted) => started_ms >= noted || set_back(now_ms, self.anchored_at_ms),
             None => true,
         }
     }
 }
 
-/// Whether a clock reading `now_ms` was set back behind a note made at
-/// `noted_ms`: by more than [`CLOCK_SLACK_MS`].
-fn set_back(now_ms: i64, noted_ms: i64) -> bool {
-    now_ms < noted_ms.saturating_sub(CLOCK_SLACK_MS)
+/// Whether a clock reading `now_ms` was set back behind an anchor at
+/// `anchored_ms`: by more than [`CLOCK_SLACK_MS`].
+fn set_back(now_ms: i64, anchored_ms: i64) -> bool {
+    now_ms < anchored_ms.saturating_sub(CLOCK_SLACK_MS)
 }
 
 /// Which of the entries holds a read longest at `now_ms`, with its scope;
@@ -484,15 +496,20 @@ mod tests {
     #[test]
     fn a_clock_read_a_moment_before_the_note_is_no_clock_set_back() {
         // A read whose clock came before a note stored meanwhile, or another
-        // process's note: the entry reads as it is, and stays the same.
-        let entry = GateEntry::noted(None, &note(GateScope::Account, mins(10)), NOW);
-        assert_eq!(entry.at(NOW - 5_000), entry);
-        assert_eq!(entry.at(NOW - CLOCK_SLACK_MS), entry);
-        // A note whose clock came a moment before the kept one keeps the
-        // later end and the newest note's time.
-        let early = GateEntry::noted(Some(entry), &note(GateScope::Account, mins(1)), NOW - 5_000);
-        assert_eq!(early.not_before_ms, NOW + 10 * MIN);
-        assert_eq!(early.noted_at_ms, Some(NOW));
+        // process's note: the entry reads as it is, and stays the same, also
+        // where the wait is the longest the gate keeps.
+        for wait in [mins(10), LONGEST_WAIT] {
+            let entry = GateEntry::noted(None, &note(GateScope::Account, wait), NOW);
+            assert_eq!(entry.at(NOW - 5_000), entry);
+            assert_eq!(entry.at(NOW - CLOCK_SLACK_MS), entry);
+            // A note whose clock came a moment before the kept one keeps the
+            // later end, the newest note's time and the anchor.
+            let early =
+                GateEntry::noted(Some(entry), &note(GateScope::Account, mins(1)), NOW - 5_000);
+            assert_eq!(early.not_before_ms, entry.not_before_ms);
+            assert_eq!(early.noted_at_ms, Some(NOW));
+            assert_eq!(early.anchored_at_ms, NOW);
+        }
     }
 
     #[test]
@@ -516,8 +533,26 @@ mod tests {
         let next = GateEntry::noted(Some(entry), &note(GateScope::Account, mins(1)), back);
         assert_eq!(next.not_before_ms, back + 10 * MIN);
         assert_eq!(next.noted_at_ms, Some(back));
+        assert_eq!(next.anchored_at_ms, back);
         // Read forward, nothing changes.
         assert_eq!(entry.at(NOW + MIN), entry);
+    }
+
+    #[test]
+    fn a_clock_set_back_again_holds_no_longer() {
+        let entry = GateEntry::noted(None, &note(GateScope::Account, mins(10)), NOW);
+        let back = NOW - 60 * MIN;
+        let anchored = entry.at(back);
+        assert_eq!(anchored.anchored_at_ms, back);
+        // The clock goes back again before any read caught up: the wait
+        // still holds what it held from the anchor, no more.
+        let again = back - 50 * MIN;
+        let twice = anchored.at(again);
+        assert_eq!(twice.not_before_ms, again + 10 * MIN);
+        assert_eq!(twice.left(again), Some(mins(10)));
+        assert_eq!(twice.anchored_at_ms, again);
+        // Read at the same moment again, it stays.
+        assert_eq!(twice.at(again), twice);
     }
 
     #[test]
@@ -528,12 +563,22 @@ mod tests {
         assert_eq!(passed.not_before_ms, PASSED);
         assert_eq!(passed.noted_at_ms, Some(NOW));
         assert_eq!(passed.at(NOW + 3 * 60 * MIN), passed);
-        // The clock then goes back behind the note: nothing holds again.
+        // The clock then goes back behind the note: nothing holds again,
+        // and the entry stays passed however often the clock goes back.
         let back = NOW - 60 * MIN;
-        assert!(!passed.at(back).holds(back));
-        // A short note then holds its own wait, not the old one.
+        let once = passed.at(back);
+        assert!(!once.holds(back));
+        assert_eq!(once.not_before_ms, PASSED);
+        assert_eq!(once.at(back), once);
+        let again = back - 30 * MIN;
+        let twice = once.at(again);
+        assert!(!twice.holds(again));
+        assert_eq!(twice.not_before_ms, PASSED);
+        // A short note then holds its own wait, not the old one, and it
+        // still holds at the next read.
         let next = GateEntry::noted(Some(passed), &note(GateScope::Account, mins(1)), back);
         assert_eq!(next.not_before_ms, back + MIN);
+        assert!(next.at(back + 1_000).holds(back + 1_000));
     }
 
     #[test]
@@ -541,6 +586,7 @@ mod tests {
         let stored = GateEntry {
             not_before_ms: NOW + 5 * 60 * MIN,
             noted_at_ms: Some(NOW),
+            anchored_at_ms: NOW,
             detail: None,
         };
         assert_eq!(stored.at(NOW).not_before_ms, NOW + 60 * MIN);
