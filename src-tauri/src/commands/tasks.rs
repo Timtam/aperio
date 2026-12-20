@@ -852,9 +852,9 @@ pub async fn create_section(
             ));
         };
         let section = ext.create_section(&request.list_id, &request.name).await?;
-        // Stale, so a refresh already under way cannot land over the create;
-        // the read after it keeps the new section (`sections_unless_held`).
-        let _ = cache.invalidate(&account, SyncScope::Sections, &request.list_id);
+        // Kept as written, so a read the account gate holds shows the new
+        // section, also when the read after the create failed (decision 277).
+        let _ = cache.write_through_section(&account, &request.list_id, &section);
         return Ok(section);
     }
     let section = adapter.create_section(

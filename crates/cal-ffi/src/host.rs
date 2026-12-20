@@ -1066,10 +1066,12 @@ impl Host {
             .write_through_task_removal(&account, list_id, task_id);
     }
 
-    /// Invalidate the SECTIONS snapshot for `list_id` after a section mutation
-    /// (create / rename / delete / recolor), so the next `sections_json` sees it
-    /// as cold and re-fetches. A no-op for the local account (no cache row).
-    /// Mirrors `invalidate_tasks_cache` — sections share the list's account.
+    /// Invalidate the SECTIONS snapshot for `list_id` after a section's
+    /// colour changed, so the next `sections_json` sees it as cold and
+    /// re-fetches; a create, rename or delete writes through instead
+    /// ([`Self::write_through_section`]). A no-op for the local account (no
+    /// cache row). Mirrors `invalidate_tasks_cache` — sections share the
+    /// list's account.
     fn invalidate_sections_cache(&self, list_id: &str) {
         let account = self
             .registry
@@ -1080,10 +1082,10 @@ impl Host {
             .invalidate(&account, SyncScope::Sections, list_id);
     }
 
-    /// [`Self::invalidate_sections_cache`] after a section was renamed at
-    /// the provider, the section written through first: a read the account
-    /// gate holds serves it as written (`CacheStore::write_through_section`,
-    /// as the desktop does).
+    /// After a section was created or renamed at the provider: written
+    /// through to what the cache keeps, the list marked stale, so a read the
+    /// account gate holds serves it as written
+    /// (`CacheStore::write_through_section`, as the desktop does).
     fn write_through_section(&self, list_id: &str, section: &cal_core::Section) {
         let account = self
             .registry
@@ -3823,7 +3825,7 @@ impl Host {
                     .runtime
                     .block_on(async { ext.create_section(&list_id, &name).await })
                     .map_err(map_store_err)?;
-                self.invalidate_sections_cache(&list_id);
+                self.write_through_section(&list_id, &section);
                 to_json(&section)
             }
         }

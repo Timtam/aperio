@@ -2,10 +2,12 @@ import type { Section } from '@aperio/shared';
 
 /**
  * The phone's section writes that landed and that a read of their list does
- * not show yet (decision 277, review round 15 of #128). After a write the
- * host only invalidates an external list: its read serves the rows from
- * before until the refresh it starts lands, and a refresh a busy provider
- * turns away leaves them so.
+ * not show yet (decision 277, review round 15 of #128). The host writes a
+ * section created, renamed or deleted at the provider through to the rows it
+ * keeps (review rounds 1 and 2 of #345), but not for a list it keeps no rows
+ * of, and a colour only marks the list stale: there its read serves the rows
+ * from before until the refresh it starts lands, and a refresh a busy
+ * provider turns away leaves them so.
  */
 export interface SectionWrite {
   upsert?: Section;

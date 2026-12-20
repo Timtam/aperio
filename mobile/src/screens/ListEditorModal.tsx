@@ -308,9 +308,10 @@ export default function ListEditorModal({
   }, [editingId, focus]);
 
   // The read after a section write that landed is a read (decision 277): what
-  // was written shows until the list's refresh brings the provider's rows (the
-  // host serves the rows from before until then), its failure is never said
-  // as the write's, and a sentence the write left stays.
+  // was written shows until a read shows it (where the host kept no rows to
+  // write it into, it serves the rows from before until the list's refresh
+  // lands), its failure is never said as the write's, and a sentence the
+  // write left stays.
   const reloadAfterWrite = useCallback(
     (written: SectionWrite) =>
       loadSections(listId, written).then(
