@@ -1426,6 +1426,37 @@ mod tests {
                 }
             }
         }
+        // A plugin built before stage 2-3f writes the loss or the zone into
+        // the detail and sends neither field: its log text says the detail,
+        // as it always did.
+        let older_details = details.into_iter().chain([
+            ("slot:2:1", ": slot:2:1"),
+            ("UTC not-on-server", ": UTC not-on-server"),
+        ]);
+        for (detail, said) in older_details {
+            for (refusal, token) in [
+                (
+                    WriteRefusal::ExceptionsWouldBeLost,
+                    "exceptions-would-be-lost",
+                ),
+                (
+                    WriteRefusal::SeriesZoneNotStorable,
+                    "series-zone-not-storable",
+                ),
+            ] {
+                for class in [ErrorClass::Forbidden, ErrorClass::Protocol] {
+                    let older = WriteError {
+                        refusal: Some(refusal),
+                        ..WriteError::new(class, detail)
+                    };
+                    assert_eq!(
+                        crate::Error::from(older).to_write_error().text(),
+                        format!("{token}{said}"),
+                        "{refusal:?} {detail:?}"
+                    );
+                }
+            }
+        }
         for (detail, said) in [
             (
                 "users search (projects)",

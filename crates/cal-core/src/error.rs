@@ -190,7 +190,9 @@ impl Error {
     }
 
     /// A read refused for `refusal`, as an error of `class`; `detail` names
-    /// what the provider wanted, in its own words.
+    /// what the provider wanted, in its own words, or for a file too large to
+    /// import ([`crate::ReadRefusal::ImportTooLarge`]) the file and its size,
+    /// for the log only.
     pub fn read_refused(
         class: crate::ErrorClass,
         refusal: crate::ReadRefusal,

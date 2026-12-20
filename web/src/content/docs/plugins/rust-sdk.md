@@ -162,7 +162,9 @@ linked build registers the hook with `register!(your_crate, import_file)`.
   and a refused write each have a constructor there
   (`Error::provider_busy_waiting`, `Error::after_landed`, `Error::refused`,
   with `WriteRefusal::turned_down_by_status` naming the refusal a status
-  means); the surfaces translate what they build — see [When a provider is busy, or a save lands in part](/developers/adapters/overview/#when-a-provider-is-busy-or-a-save-lands-in-part).
+  means; a series rewrite that would lose changed occurrences and a zone a
+  calendar cannot store have their own, `Error::exceptions_would_be_lost`
+  and `Error::series_zone_not_storable`); the surfaces translate what they build — see [When a provider is busy, or a save lands in part](/developers/adapters/overview/#when-a-provider-is-busy-or-a-save-lands-in-part).
   The host reads those facts, never a text that spells them.
   An `interactive_auth` handler returns
   `Result<Vec<u8>, plugin_sdk::AuthFailure>`: a text converts into a refused
