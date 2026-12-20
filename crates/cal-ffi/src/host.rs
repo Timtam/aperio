@@ -7799,14 +7799,7 @@ impl Host {
         let values: serde_json::Map<String, serde_json::Value> = from_json("values", &values_json)?;
         let client = self.oauth_client_for(oauth, &values)?;
         let args = Self::auth_args(oauth, &values, &client, "authorize", &[]);
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &args.to_string())
-                    .await
-            })
-            .map_err(sign_in_err)?;
+        let bytes = self.sign_in(&plugin_id, &args)?;
         String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
             detail: format!("authorize response was not UTF-8: {e}"),
         })
@@ -7849,14 +7842,7 @@ impl Host {
             },
         };
         let args = Self::auth_args(oauth, &values, &client, "authorize", &[]);
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &args.to_string())
-                    .await
-            })
-            .map_err(sign_in_err)?;
+        let bytes = self.sign_in(&plugin_id, &args)?;
         String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
             detail: format!("authorize blob: {e}"),
         })
@@ -7937,14 +7923,7 @@ impl Host {
                 ),
             ],
         );
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &exchange.to_string())
-                    .await
-            })
-            .map_err(sign_in_err)?;
+        let bytes = self.sign_in(&plugin_id, &exchange)?;
         let tokens: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|e| StoreError::Protocol {
                 detail: format!("token blob: {e}"),
@@ -8124,14 +8103,7 @@ impl Host {
                     ),
                 ],
             );
-            let bytes = self
-                .runtime
-                .block_on(async {
-                    self.plugin_manager
-                        .interactive_auth(&plugin_id, &exchange.to_string())
-                        .await
-                })
-                .map_err(sign_in_err)?;
+            let bytes = self.sign_in(&plugin_id, &exchange)?;
             tokens = Some(
                 serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| {
                     StoreError::Protocol {
@@ -9008,6 +8980,18 @@ impl Host {
     /// ([`host_core::account_setup::OauthClient::write_source`]): a plugin may
     /// ask for less on the build's own, and the row's own `client_source` does
     /// not outvote the client resolved here.
+    /// Run a plugin's sign-in phase with `args`: the one way every sign-in
+    /// on the phone calls the plugin, as `run_plugin_auth` is on the
+    /// desktop, so each says a failure alike ([`sign_in_err`]).
+    fn sign_in(&self, plugin_id: &str, args: &serde_json::Value) -> Result<Vec<u8>, StoreError> {
+        self.runtime
+            .block_on(
+                self.plugin_manager
+                    .interactive_auth(plugin_id, &args.to_string()),
+            )
+            .map_err(sign_in_err)
+    }
+
     fn auth_args(
         oauth: &plugin_core::account_schema::AccountOauth,
         values: &serde_json::Map<String, serde_json::Value>,
@@ -9272,13 +9256,8 @@ fn meetings_err(err: host_core::meetings::MeetingsError) -> StoreError {
     }
 }
 
-/// A meeting adapter's error as the core error it is
-/// ([`vc_core::VcError::into_core`]), handed on as every core error
-/// ([`crate::map_store_err`]): the code and the text the desktop's
-/// `CommandError` gives it, so both shells read a refusal token, a lost
-/// answer and a not-found alike.
-/// A sign-in phase's failure: one that says more than its kind (a busy token
-/// endpoint) is the core error it is, as on the desktop
+/// A sign-in phase's failure ([`Host::sign_in`]): one that says more than its
+/// kind (a busy token endpoint) is the core error it is, as on the desktop
 /// (`interactive_auth_error_to_command`); any other a refused sign-in in the
 /// plugin manager's words.
 fn sign_in_err(err: plugin_core::InteractiveAuthError) -> StoreError {
@@ -9302,6 +9281,11 @@ fn discover_err(err: plugin_core::DiscoverError) -> StoreError {
     }
 }
 
+/// A meeting adapter's error as the core error it is
+/// ([`vc_core::VcError::into_core`]), handed on as every core error
+/// ([`crate::map_store_err`]): the code and the text the desktop's
+/// `CommandError` gives it, so both shells read a refusal token, a lost
+/// answer and a not-found alike.
 fn vc_err(err: vc_core::VcError) -> StoreError {
     crate::map_store_err(err.into_core())
 }

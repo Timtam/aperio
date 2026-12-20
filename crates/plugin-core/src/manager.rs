@@ -1634,9 +1634,15 @@ fn facts_or_status<E>(
 /// A failed hook call's status and core error, as the hooks have always
 /// named them: the status of the kind its error object names, with its
 /// facts, or, where it names no kind this host knows or sent no object, the
-/// status it gave (plugin ABI 6, [`crate::ffi::read_failure`]).
+/// status it gave (plugin ABI 6, [`crate::ffi::read_failure`]). The error is
+/// of the kind the status names where the object names none this host
+/// knows, as a call's is ([`crate::ffi::decode_error`]): a sign-in or a
+/// discovery hands it on whole ([`facts_or_status`]).
 fn hook_error(status: c_int, payload: &[u8]) -> (c_int, cal_core::Error) {
-    let (class, error) = crate::ffi::read_failure(status, payload);
+    let (class, mut error) = crate::ffi::read_failure(status, payload);
+    if let Some(named) = class.or(crate::ffi::class_of(status)) {
+        error.class = named;
+    }
     (
         class.map_or(status, crate::ffi::status_of),
         cal_core::Error::from(error),

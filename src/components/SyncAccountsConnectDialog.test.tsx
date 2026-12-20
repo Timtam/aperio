@@ -50,6 +50,7 @@ const GOOGLE = {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  vi.restoreAllMocks();
 });
 
 /** What the row says after the host refused its sign-in with `refusal`. */

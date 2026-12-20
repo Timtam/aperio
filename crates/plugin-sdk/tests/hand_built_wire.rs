@@ -357,11 +357,31 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
         br#"{"class":"forbidden","busy":{"detail":"rate-limit"}}"#,
     );
     match manager.interactive_auth(id, "{}").await {
-        Err(InteractiveAuthError::Provider(err)) => assert_eq!(
-            (err.code(), err.shell_text().as_str()),
-            ("forbidden", "provider-busy: rate-limit")
-        ),
+        Err(InteractiveAuthError::Provider(err)) => {
+            assert!(err.busy().is_some(), "{err:?}");
+            assert_eq!(
+                (err.code(), err.shell_text().as_str()),
+                ("forbidden", "provider-busy: rate-limit")
+            )
+        }
         other => panic!("busy sign-in: {other:?}"),
+    }
+    // A later revision's kind, with facts: the kind the status names, as on
+    // a call (`decode_error`), not internal.
+    set(
+        &AUTH_NEXT,
+        9,
+        br#"{"class":"throttled","busy":{"detail":"rate-limit"}}"#,
+    );
+    match manager.interactive_auth(id, "{}").await {
+        Err(InteractiveAuthError::Provider(err)) => {
+            assert!(err.busy().is_some(), "{err:?}");
+            assert_eq!(
+                (err.code(), err.shell_text().as_str()),
+                ("forbidden", "provider-busy: rate-limit")
+            )
+        }
+        other => panic!("busy sign-in of a later kind: {other:?}"),
     }
     // The same words as a bare detail are no fact: they keep the status.
     set(
@@ -395,11 +415,26 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
         br#"{"class":"forbidden","busy":{"detail":"rate-limit"}}"#,
     );
     match manager.discover(id, "{}").await {
+        Err(DiscoverError::Provider(err)) => {
+            assert!(err.busy().is_some(), "{err:?}");
+            assert_eq!(
+                (err.code(), err.shell_text().as_str()),
+                ("forbidden", "provider-busy: rate-limit")
+            )
+        }
+        other => panic!("busy discover: {other:?}"),
+    }
+    set(
+        &DISCOVER_NEXT,
+        9,
+        br#"{"class":"throttled","busy":{"detail":"rate-limit"}}"#,
+    );
+    match manager.discover(id, "{}").await {
         Err(DiscoverError::Provider(err)) => assert_eq!(
             (err.code(), err.shell_text().as_str()),
             ("forbidden", "provider-busy: rate-limit")
         ),
-        other => panic!("busy discover: {other:?}"),
+        other => panic!("busy discover of a later kind: {other:?}"),
     }
     set(&DISCOVER_NEXT, 5, br#"{"class":"network","detail":"x"}"#);
     match manager.discover(id, "{}").await {

@@ -533,11 +533,33 @@ async fn a_hook_failure_reads_as_the_host_has_always_said_it() {
         cal_core::BusyReach::Account,
     ));
     match manager.interactive_auth(id, "{}").await {
-        Err(InteractiveAuthError::Provider(err)) => assert_eq!(
-            (err.code(), err.shell_text().as_str()),
-            ("forbidden", "provider-busy: rate-limit")
-        ),
+        Err(InteractiveAuthError::Provider(err)) => {
+            assert!(err.busy().is_some(), "{err:?}");
+            assert_eq!(
+                (err.code(), err.shell_text().as_str()),
+                ("forbidden", "provider-busy: rate-limit")
+            )
+        }
         other => panic!("busy sign-in: {other:?}"),
+    }
+    // The wait a token endpoint named crosses with it, the token still first.
+    *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
+        Some(std::time::Duration::from_secs(30)),
+    ));
+    match manager.interactive_auth(id, "{}").await {
+        Err(InteractiveAuthError::Provider(err)) => {
+            assert_eq!(
+                err.provider_wait(),
+                Some(std::time::Duration::from_secs(30))
+            );
+            assert_eq!(
+                (err.code(), err.shell_text().as_str()),
+                ("forbidden", "provider-busy: http-429 wait=30")
+            )
+        }
+        other => panic!("busy sign-in with a wait: {other:?}"),
     }
     *AUTH_NEXT.lock().unwrap() = Some(cal_core::Error::Authentication(
         "provider-busy: rate-limit".into(),
