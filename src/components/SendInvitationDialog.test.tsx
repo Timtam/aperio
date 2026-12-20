@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * "Send the invitation now?" (DESIGN-invitation-file.md, E2, E9, E11): the
@@ -538,7 +539,7 @@ describe('SendInvitationDialog', () => {
 
   it('says why a send failed in words, and to try again later when the provider is busy', async () => {
     // Stage 2-3c: through the shared sentence, as a meeting's (decisions 272, 273).
-    answer.fails = { code: 'forbidden', message: 'provider-busy: http-429' };
+    answer.fails = coreError(Facts.busy());
     const { field, onClose } = await open();
     await waitFor(() => expect(field.value).toBe('me@example.com'));
     fireEvent.click(sendButton());

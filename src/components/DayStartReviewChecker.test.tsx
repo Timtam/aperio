@@ -164,6 +164,7 @@ vi.mock('../state/taskCascadeContext', () => ({
 }));
 
 import { DayStartReviewChecker } from './DayStartReviewChecker';
+import { Facts, coreError } from '../testing/coreErrors';
 
 // A failed batch goes to the log only (`console.warn`), as before.
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -339,7 +340,7 @@ describe('the silent carry-over batch', () => {
     const { sent, answers, answer } = held();
     render(<DayStartReviewChecker />);
     await started();
-    await answer({ code: 'forbidden', message: 'provider-busy: http-429' });
+    await answer(coreError(Facts.busy()));
     expect(sent).toEqual(['t1', 't3']);
     await answer();
     expect(answers).toEqual([]);
@@ -483,7 +484,7 @@ describe('the undo of a silent carry-over', () => {
     invokeMock.fn = (_cmd, args) => {
       const task = (args as { task: { id: string; scheduled_date: string } }).task;
       return task.id === 't2' && task.scheduled_date === '2026-10-17'
-        ? Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' })
+        ? Promise.reject(coreError(Facts.busy()))
         : Promise.resolve({});
     };
     render(<DayStartReviewChecker />);
@@ -491,10 +492,7 @@ describe('the undo of a silent carry-over', () => {
     const undo = toast.last?.undo;
     expect(undo).toBeTruthy();
     dialog.invalidateData.mockClear();
-    await expect(Promise.resolve(undo!.action())).rejects.toEqual({
-      code: 'network',
-      message: 'partly-saved: undo',
-    });
+    await expect(Promise.resolve(undo!.action())).rejects.toEqual(coreError(Facts.partlySaved('undo', Facts.busy())));
     expect(dialog.invalidateData).toHaveBeenCalled();
   });
 

@@ -363,7 +363,7 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
         Err(InteractiveAuthError::Provider(err)) => {
             assert!(err.busy().is_some(), "{err:?}");
             assert_eq!(
-                (err.code(), err.shell_text().as_str()),
+                (err.code(), err.to_write_error().text().as_str()),
                 ("forbidden", "provider-busy: rate-limit")
             )
         }
@@ -380,7 +380,7 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
         Err(InteractiveAuthError::Provider(err)) => {
             assert!(err.busy().is_some(), "{err:?}");
             assert_eq!(
-                (err.code(), err.shell_text().as_str()),
+                (err.code(), err.to_write_error().text().as_str()),
                 ("forbidden", "provider-busy: rate-limit")
             )
         }
@@ -393,7 +393,7 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     );
     match manager.interactive_auth(id, "{}").await {
         Err(InteractiveAuthError::Provider(err)) => assert_eq!(
-            (err.code(), err.shell_text().as_str()),
+            (err.code(), err.to_write_error().text().as_str()),
             ("forbidden", "access-not-granted: calendars")
         ),
         other => panic!("refused sign-in with its token: {other:?}"),
@@ -433,7 +433,7 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
         Err(DiscoverError::Provider(err)) => {
             assert!(err.busy().is_some(), "{err:?}");
             assert_eq!(
-                (err.code(), err.shell_text().as_str()),
+                (err.code(), err.to_write_error().text().as_str()),
                 ("forbidden", "provider-busy: rate-limit")
             )
         }
@@ -446,7 +446,7 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     );
     match manager.discover(id, "{}").await {
         Err(DiscoverError::Provider(err)) => assert_eq!(
-            (err.code(), err.shell_text().as_str()),
+            (err.code(), err.to_write_error().text().as_str()),
             ("forbidden", "provider-busy: rate-limit")
         ),
         other => panic!("busy discover of a later kind: {other:?}"),
@@ -458,7 +458,7 @@ async fn a_hand_written_hook_failure_names_the_kind_it_names() {
     );
     match manager.discover(id, "{}").await {
         Err(DiscoverError::Provider(err)) => assert_eq!(
-            (err.code(), err.shell_text().as_str()),
+            (err.code(), err.to_write_error().text().as_str()),
             ("forbidden", "access-not-granted: calendars")
         ),
         other => panic!("refused discover with its token: {other:?}"),

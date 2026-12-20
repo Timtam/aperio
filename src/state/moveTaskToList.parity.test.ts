@@ -22,6 +22,8 @@ vi.mock('../../mobile/src/api/client', () => ({
 }));
 
 import { moveTaskToList as desktopMoveTaskToList } from './moveActions';
+import { writeErrorOf } from '@aperio/shared';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /** The phone's module, through a path the type checker does not follow (see
  *  `moveActions.parity.test.ts`). */
@@ -64,11 +66,19 @@ beforeEach(() => {
 });
 
 describe('moveTaskToList: a subtask turned away after its parent moved (277)', () => {
+  /** What the move rejects with, after the parent moved and the child failed. */
+  const failureOf = (move: (typeof surfaces)[number][1]) =>
+    move(task('p'), 'L2', [task('c', 'p')], null).then(
+      () => null,
+      (e: unknown) => e,
+    );
+
   it.each(surfaces)('%s: a busy provider leaves the move partly saved', async (_name, move) => {
-    answer({ code: 'forbidden', message: 'provider-busy: http-429' });
-    await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual({
+    answer(coreError(Facts.busy()));
+    const err = await failureOf(move);
+    expect(writeErrorOf(err)).toEqual(Facts.partlySaved('subtasks', Facts.busy()));
+    expect(err).toMatchObject({
       code: 'network',
-      message: 'partly-saved: subtasks',
       // The parent's row goes along, for the surface to say (B14), and the
       // subtask still in the old list, for the sentence to name.
       moved: [expect.objectContaining({ id: 'p-new' })],
@@ -77,10 +87,13 @@ describe('moveTaskToList: a subtask turned away after its parent moved (277)', (
   });
 
   it.each(surfaces)('%s: a refusal reads as may have landed', async (_name, move) => {
-    answer({ code: 'not_found', message: 'gone' });
-    await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual({
+    answer(coreError(Facts.plain('not_found', 'gone')));
+    const err = await failureOf(move);
+    expect(writeErrorOf(err)).toEqual(
+      Facts.partlySaved('subtasks', Facts.plain('not_found', 'gone')),
+    );
+    expect(err).toMatchObject({
       code: 'network',
-      message: 'partly-saved: subtasks not_found: gone',
       // The parent's row goes along, for the surface to say (B14), and the
       // subtask still in the old list, for the sentence to name.
       moved: [expect.objectContaining({ id: 'p-new' })],
@@ -89,12 +102,9 @@ describe('moveTaskToList: a subtask turned away after its parent moved (277)', (
   });
 
   it.each(surfaces)('%s: the parent itself keeps its own error', async (_name, move) => {
-    invokeMock.mockRejectedValue({ code: 'forbidden', message: 'provider-busy: http-429' });
-    phoneUpdateTask.mockRejectedValue({ code: 'forbidden', message: 'provider-busy: http-429' });
-    await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual({
-      code: 'forbidden',
-      message: 'provider-busy: http-429',
-    });
+    invokeMock.mockRejectedValue(coreError(Facts.busy()));
+    phoneUpdateTask.mockRejectedValue(coreError(Facts.busy()));
+    await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual(coreError(Facts.busy()));
   });
 });
 

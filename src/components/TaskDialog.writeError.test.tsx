@@ -10,6 +10,7 @@ import type { Task, TaskList } from '../api/types';
 // machine is busy) inside its own time limit, and a test that timed out
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * What the task editor says when a save fails (decision 273).
@@ -151,7 +152,7 @@ const createCalls = () => invokeMock.mock.calls.filter((call) => call[0] === 'cr
 describe('TaskDialog → a save that failed', () => {
   it('says a busy provider in words, never its token', async () => {
     answers.create_task = [
-      () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
+      () => Promise.reject(coreError(Facts.busy())),
     ];
     await openNew();
     create();
@@ -170,7 +171,7 @@ describe('TaskDialog → a save that failed', () => {
 
   it('only closes once the task stands without one of its steps', async () => {
     answers.create_task = [
-      () => Promise.reject({ code: 'network', message: 'partly-saved: assignees' }),
+      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
     ];
     const onClose = vi.fn();
     await openNew(onClose);
@@ -192,7 +193,7 @@ describe('TaskDialog → a save that failed', () => {
     // Vikunja: the draft is made, its parent link is turned away busy.
     answers.create_task = [
       () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject({ code: 'network', message: 'partly-saved: parent' }),
+      () => Promise.reject(coreError(Facts.partlySaved('parent', Facts.busy()))),
     ];
     await openNew(vi.fn());
     addDraft('Milch');
@@ -213,7 +214,7 @@ describe('TaskDialog → a save that failed', () => {
     // reason than a busy server. It stands in part all the same.
     answers.create_task = [
       () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject({ code: 'network', message: 'partly-saved: status auth: HTTP 403' }),
+      () => Promise.reject(coreError(Facts.partlySaved('status', Facts.plain('auth', 'HTTP 403')))),
     ];
     await openNew(vi.fn());
     addDraft('Milch');
@@ -271,7 +272,7 @@ describe('TaskDialog → a save that failed', () => {
       () =>
         Promise.resolve({ ...created('t-1', 'Einkaufen'), scheduled_date: '2026-10-24' } as Task),
       () => Promise.resolve(created('t-2', 'Milch', 't-1')),
-      () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
+      () => Promise.reject(coreError(Facts.busy())),
       () => Promise.resolve(created('t-3', 'Brot', 't-1')),
     ];
     answers.update_task = [
@@ -344,7 +345,7 @@ describe('TaskDialog: a status change whose save stood in part', () => {
 
   it('still completes the subtasks', async () => {
     answers.update_task = [
-      () => Promise.reject({ code: 'network', message: 'partly-saved: assignees' }),
+      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
       (args) => Promise.resolve((args as { task: Task }).task),
     ];
     await completeParent();
@@ -359,8 +360,8 @@ describe('TaskDialog: a status change whose save stood in part', () => {
 
   it('says what of the family did not take, after every write was tried', async () => {
     answers.update_task = [
-      () => Promise.reject({ code: 'network', message: 'partly-saved: assignees' }),
-      () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
+      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
+      () => Promise.reject(coreError(Facts.busy())),
       (args) => Promise.resolve((args as { task: Task }).task),
     ];
     await completeParent();
@@ -377,8 +378,8 @@ describe('TaskDialog: a status change whose save stood in part', () => {
     // Review round 21 of #128: it took the new status, yet the sentence said
     // it did not.
     answers.update_task = [
-      () => Promise.reject({ code: 'network', message: 'partly-saved: assignees' }),
-      () => Promise.reject({ code: 'network', message: 'partly-saved: assignees' }),
+      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
+      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
       (args) => Promise.resolve((args as { task: Task }).task),
     ];
     await completeParent();
@@ -396,10 +397,7 @@ describe('TaskDialog: an edit that stopped at a full section (TODO B14)', () => 
     TASKS.current = [task];
     answers.update_task = [
       () =>
-        Promise.reject({
-          code: 'network',
-          message: 'partly-saved: section forbidden: section-full: vikunja-10004',
-        }),
+        Promise.reject(coreError(Facts.partlySaved('section', Facts.refused('section-full', 'vikunja-10004')))),
     ];
     const onClose = vi.fn();
     render(<TaskDialog isOpen onClose={onClose} task={task} defaultListId="L1" />);
@@ -456,7 +454,7 @@ describe('TaskDialog: a created task moved before its drafts are made', () => {
     STORE.selectedTaskListIds = new Set(['L1', 'L3']);
     answers.create_task = [
       () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
+      () => Promise.reject(coreError(Facts.busy())),
     ];
     // The copy stands in the new list, the original stayed in the old one.
     answers.update_task = [
@@ -495,7 +493,7 @@ describe('TaskDialog: the edit of a created task keeps the drafts guard', () => 
     STORE.selectedTaskListIds = new Set(['L1', 'L2']);
     answers.create_task = [
       () => Promise.resolve(created('t-1', 'Einkaufen')),
-      () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
+      () => Promise.reject(coreError(Facts.busy())),
     ];
     await openNew();
     addDraft('Brot');
@@ -529,7 +527,7 @@ describe('TaskDialog: a subtask added before its parent met a busy provider', ()
     TASKS.current = [parent];
     answers.create_task = [() => Promise.resolve(full(created('c1', 'Milch', 'p1')))];
     answers.update_task = [
-      () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
+      () => Promise.reject(coreError(Facts.busy())),
     ];
     render(<TaskDialog isOpen onClose={() => {}} task={parent} />);
     addDraft('Milch');
@@ -550,7 +548,7 @@ describe('TaskDialog: a subtask added before its parent met a busy provider', ()
     const parent = full(created('p1', 'Einkaufen'));
     TASKS.current = [parent];
     answers.create_task = [
-      () => Promise.reject({ code: 'network', message: 'partly-saved: parent' }),
+      () => Promise.reject(coreError(Facts.partlySaved('parent', Facts.busy()))),
     ];
     render(<TaskDialog isOpen onClose={() => {}} task={parent} />);
     addDraft('Milch');

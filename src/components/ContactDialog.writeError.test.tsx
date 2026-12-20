@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { ContactList } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * What the contact editor says when a save landed in part (decision 273): a
@@ -74,7 +75,7 @@ async function createContact(
 
 describe('ContactDialog → a create that landed in part', () => {
   it('only closes once the contact stands without one of its steps', async () => {
-    onFile.createFails = { code: 'network', message: 'partly-saved: members' };
+    onFile.createFails = coreError(Facts.partlySaved('members', Facts.busy()));
     const onClose = vi.fn();
     await createContact(onClose);
     const note = await screen.findByText(/nur zum Teil gespeichert/);

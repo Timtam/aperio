@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { refusedBesideMayStand } from '@aperio/shared';
 import type { StatusWrite, Task } from '@aperio/shared';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The phone's status cascade (`applyStatusWrites`, the twin of the desktop's
@@ -46,7 +47,7 @@ const WRITES = [
   { taskId: 'root', status: 'completed' },
   { taskId: 'kid', status: 'completed' },
 ] as StatusWrite[];
-const BUSY = { code: 'forbidden', message: 'provider-busy: http-429' };
+const BUSY = coreError(Facts.busy());
 
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
@@ -56,10 +57,7 @@ beforeEach(() => {
 describe('the phone status cascade (277)', () => {
   it('reads a busy write as partly saved once another write landed', async () => {
     updateTask.mockRejectedValueOnce(BUSY).mockResolvedValueOnce({});
-    await expect(applyStatusWrites(WRITES, SNAPSHOT, false)).rejects.toEqual({
-      code: 'network',
-      message: 'partly-saved: cascade',
-    });
+    await expect(applyStatusWrites(WRITES, SNAPSHOT, false)).rejects.toEqual(coreError(Facts.partlySaved('cascade', Facts.busy())));
     expect(updateTask).toHaveBeenCalledTimes(2);
   });
 
@@ -73,10 +71,7 @@ describe('the phone status cascade (277)', () => {
     updateTask
       .mockRejectedValueOnce(BUSY)
       .mockRejectedValueOnce({ code: 'network', message: 'connection reset' });
-    await expect(applyStatusWrites(WRITES, SNAPSHOT, false)).rejects.toEqual({
-      code: 'network',
-      message: 'partly-saved: cascade',
-    });
+    await expect(applyStatusWrites(WRITES, SNAPSHOT, false)).rejects.toEqual(coreError(Facts.partlySaved('cascade', Facts.busy())));
   });
 });
 
@@ -115,7 +110,7 @@ describe('the phone check-off of a task saved in part with its status', () => {
     // the desktop.
     const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
     updateTask
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' })
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
       .mockRejectedValueOnce(BUSY);
     const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
       setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<number>;
@@ -134,8 +129,8 @@ describe('the phone check-off of a task saved in part with its status', () => {
     // it did not.
     const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
     updateTask
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' })
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' });
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())));
     const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
       setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<number>;
       checkOffErrorMessage: (err: unknown, t: (key: string) => string) => string;

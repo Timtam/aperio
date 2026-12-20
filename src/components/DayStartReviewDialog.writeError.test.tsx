@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Task } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The day-start review's buttons say a write that failed (decision 273): it
@@ -100,7 +101,7 @@ vi.mock('../state/useTaskStatusToggle', () => ({ useTaskStatusActions: () => STA
 const NOBODY = {};
 vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => NOBODY }));
 
-const BUSY = { code: 'forbidden', message: 'provider-busy: http-429' };
+const BUSY = coreError(Facts.busy());
 
 afterEach(() => {
   document.body.innerHTML = '';

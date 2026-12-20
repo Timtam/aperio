@@ -15,6 +15,7 @@ import {
 } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * A series' zone carried to its copies (stage 13; 143a to 146a): each copy is
@@ -290,7 +291,7 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
 
   it('asks the loss question for a copy that takes the zone, and writes it again with the consent', async () => {
     const m = moved('asRule');
-    refusals.push({ code: 'forbidden', message: 'exceptions-would-be-lost: slot:1:0' });
+    refusals.push(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0')));
     await openDialog([copyIn('private', 'ev-b')], m);
     fireEvent.click(await carryButton());
     const question = await screen.findByRole('dialog', { name: 'Vorkommen gehen verloren' });

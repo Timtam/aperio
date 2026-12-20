@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The members dialog reads the list's shares and writes them. A read that a
@@ -10,7 +11,7 @@ import { render, screen } from '@testing-library/react';
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string) =>
     command === 'task_list_shares'
-      ? Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' })
+      ? Promise.reject(coreError(Facts.busy()))
       : Promise.resolve([]),
   ),
 );

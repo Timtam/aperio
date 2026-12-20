@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { occurrenceOfSeries } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * "This and all following", edited or deleted in the editor.
@@ -531,7 +532,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // refusal.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.truncateFails = { code: 'forbidden', message: 'exceptions-would-be-lost: zone:1:0' };
+    onFile.truncateFails = coreError(Facts.refused('exceptions-would-be-lost', 'zone:1:0'));
     await open(JULY);
     save();
     await screen.findByText(/andere Zeitzone .* Es wurde nichts geändert/);
@@ -714,7 +715,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // again: the old series runs on uncut, nothing here touches either.
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.createFails = { code: 'network', message: 'created-may-stand: invited no-occurrence' };
+    onFile.createFails = coreError(Facts.createdMayStand('no-occurrence', { invited: true }));
     await open(JULY);
     save();
     const said = await screen.findByText(/neue Serie ließ sich weder|new series could neither/);
@@ -731,7 +732,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
   it('says a new series taken back again as nothing changed, with Save live', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
-    onFile.createFails = { code: 'forbidden', message: 'deletions-not-kept: no-occurrence' };
+    onFile.createFails = coreError(Facts.deletionsNotKept('no-occurrence'));
     await open(JULY);
     save();
     await screen.findByText(/nicht mit ihren gelöschten Terminen übernommen|together with its deleted occurrences/);

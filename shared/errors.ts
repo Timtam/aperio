@@ -1,5 +1,5 @@
 import {
-  codedError,
+  codeOf,
   errorMessageText,
   eventWriteErrorMessage,
   eventWriteFailureReason,
@@ -31,11 +31,11 @@ import {
  * desktop) before it was one.
  */
 export function errorMessage(err: unknown): string {
-  const known = codedError(err);
   const text = errorMessageText(err);
   if (text.trim() === '') return withoutText(err);
   if (err instanceof Error) return text;
-  if (known) return `${known.code}: ${text}`;
+  const code = codeOf(err);
+  if (code != null) return `${code}: ${text}`;
   return String(err);
 }
 

@@ -61,6 +61,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 
 import { AccountEditDialog } from './AccountEditDialog';
+import { Facts, coreError } from '../testing/coreErrors';
 
 const ACCOUNT: Account = {
   id: 'acc-1',
@@ -109,7 +110,7 @@ describe('AccountEditDialog', () => {
     const normal = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(((cmd: string) =>
       cmd === 'test_account'
-        ? Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' })
+        ? Promise.reject(coreError(Facts.busy()))
         : normal(cmd)) as typeof normal);
     try {
       render(

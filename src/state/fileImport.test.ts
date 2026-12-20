@@ -27,6 +27,7 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The file-import rules both shells share (`shared/fileImport.ts`): which
@@ -220,7 +221,7 @@ describe('importEditorPeople', () => {
 describe('partlyImportedSentence', () => {
   it('names each one that did not arrive with its own reason, and nothing after', () => {
     // As the host hands it over: CalDAV's 412, a conflict, with the token.
-    const taken = { code: 'conflict', message: 'uid-taken: jf-1@example.org' };
+    const taken = coreError(Facts.refused('uid-taken', 'jf-1@example.org', 'conflict'));
     const sentence = partlyImportedSentence(
       [
         { title: 'Jour fixe', err: taken },
@@ -244,7 +245,7 @@ describe('partlyImportedSentence', () => {
 
   it('ends a busy one with "try again later" (decision 272)', () => {
     // Review round 15 of #128: the list embedded the busy reason alone.
-    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const busy = coreError(Facts.busy());
     expect(partlyImportedSentence([{ title: 'Budget', err: busy }], 1, 2, 'Arbeit', t)).toBe(
       `1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „Budget“ – ${t(
         'dialogs.event.writeError.reason.providerBusy',
@@ -255,7 +256,7 @@ describe('partlyImportedSentence', () => {
   it('names one that stands in part apart, and offers no try again for it', () => {
     // Review round 15 of #128: a create that landed and failed later read as
     // "not imported", and the list offered it again.
-    const inPart = { code: 'network', message: 'partly-saved: reply' };
+    const inPart = coreError(Facts.partlySaved('reply', Facts.busy()));
     const sentence = partlyImportedSentence([], 1, 2, 'Arbeit', t, [
       { title: 'Jour fixe', err: inPart },
     ]);
@@ -587,7 +588,7 @@ describe('zones the calendar cannot take (K3)', () => {
 });
 
 describe('importedNotice', () => {
-  const failed = [{ title: 'Budget', err: { code: 'forbidden', message: 'provider-busy: http-429' } }];
+  const failed = [{ title: 'Budget', err: coreError(Facts.busy()) }];
   const notImported = 'Nicht importiert, weil „Arbeit“ das nicht speichern kann: „Messe“ (Zeitzone New York).';
   it('lets the list close where everything chosen arrived and nothing is left', () => {
     expect(

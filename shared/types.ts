@@ -34,10 +34,24 @@ export type { TaskAssignment } from './generated/TaskAssignment';
 export type { Section } from './generated/Section';
 export type { TaskUser } from './generated/TaskUser';
 export type { LeftOut } from './generated/LeftOut';
-export type { LeftOutCause } from './generated/LeftOutCause';
 export type { TaskPart } from './generated/TaskPart';
 export type { MemberRight } from './generated/MemberRight';
 export type { TaskListShare } from './generated/TaskListShare';
+
+// A core error as the hosts hand it to the shells and the core's door reads
+// it (stage 2-3d of DESIGN-write-operations.md)
+export type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
+export type { Busy } from './generated/Busy';
+export type { BusyDetail } from './generated/BusyDetail';
+export type { BusyReach } from './generated/BusyReach';
+export type { ErrorClass } from './generated/ErrorClass';
+export type { HandedError } from './generated/HandedError';
+export type { Landed } from './generated/Landed';
+export type { ReadRefusal } from './generated/ReadRefusal';
+export type { ShellError } from './generated/ShellError';
+export type { WriteError } from './generated/WriteError';
+export type { WriteLeftover } from './generated/WriteLeftover';
+export type { WriteRefusal } from './generated/WriteRefusal';
 
 // Reminders and sounds
 export type { Reminder } from './generated/Reminder';

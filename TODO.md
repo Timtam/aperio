@@ -1084,15 +1084,16 @@ Vorschläge sind nicht aufgenommen.
       die Plugin-Grenze (1b-1b, nach Stufe 2).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
-      sind die Zweige, die nach dem Code fragen, auf dem iPhone tot:
-      `useSyncErrorMessage`, `EventGroupModal`, `client_secret_required` im
-      `AccountsScreen`, `SyncTargetSchemaForm`, `invitation_no_uid` und
-      `invitation_no_attendees` im `SendInvitationModal` (dort sagt das
-      iPhone den englischen Text des Hosts im Satz), und in `shared` die Sätze zu
-      `conflict` und `forbidden` ohne Marke sowie `writeNeverLanded` über den
-      Code (eine Ablehnung ohne Marke liest dort als „ist vielleicht
-      angekommen“, die sichere Seite). PR 7 verlässt sich nur auf die Marke
-      im Text. Die achte Prüfrunde von #128 (2026-10-24) hat den Weg in den
+      sind die Zweige, die nach einem eigenen Code des Hosts fragen, auf dem
+      iPhone tot: `useSyncErrorMessage`, `EventGroupModal`,
+      `client_secret_required` im `AccountsScreen`, `SyncTargetSchemaForm`,
+      `invitation_no_uid` und `invitation_no_attendees` im
+      `SendInvitationModal` (dort sagt das iPhone den englischen Text des
+      Hosts im Satz), und in `shared` ein eigener Fehler des Hosts mit
+      `conflict` oder `forbidden` (er liest dort als „ist vielleicht
+      angekommen“, die sichere Seite). Ein Fehler des Kerns ist seit Stufe
+      2-3d (2026-12-20) davon frei: Er reist als sein Objekt, und der Kern
+      liest die Art daraus. Die achte Prüfrunde von #128 (2026-10-24) hat den Weg in den
       gesperrten Quellen gelesen (expo-modules-core 56.0.17, expo-modules-jsi
       56.0.10): `AsyncFunctionDefinition` gibt den Fehler an
       `JavaScriptPromise.reject`, und das baut `JavaScriptError` nur mit der

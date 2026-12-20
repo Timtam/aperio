@@ -5,7 +5,8 @@
 //! and the wait it named, a step-wise run's reason; and whether it landed
 //! (stage 2-2d): a save that stands in part with its step and its cause, a
 //! request never sent ([`ErrorClass::Unreached`]), read as [`Landed`]. The
-//! one renderer of the text the shells read lives here too
+//! shells read the object itself (stage 2-3d, [`crate::Error::shell_message`],
+//! [`crate::shell_error`]); the one renderer of its log text lives here too
 //! ([`WriteError::render`]).
 
 use std::time::Duration;
@@ -24,6 +25,7 @@ use crate::{BusyDetail, ReadRefusal, WriteLeftover, WriteRefusal};
 /// host an edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ErrorClass {
     /// The provider refused the login.
     Auth,
@@ -112,8 +114,11 @@ impl ErrorClass {
 }
 
 /// Whether a failed write changed anything at the provider, as the core
-/// reads it from the error ([`WriteError::landed`], [`crate::Error::landed`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// reads it from the error ([`WriteError::landed`], [`crate::Error::landed`]),
+/// and as a shell reads it ([`crate::ShellError::landed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum Landed {
     /// It certainly changed nothing: a refusal, or a kind that turned the
     /// request away. The surfaces keep the editor open to save again.
@@ -132,6 +137,7 @@ pub enum Landed {
 /// says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum BusyReach {
     /// The whole account: a provider that throttles per account or mailbox
     /// (Exchange, Microsoft Graph, a sign-in's token endpoint), and every
@@ -149,6 +155,7 @@ pub enum BusyReach {
 
 /// What a busy provider answered, and how far its refusal reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct Busy {
     pub detail: BusyDetail,
     #[serde(default)]
@@ -172,13 +179,18 @@ pub struct Busy {
 ///
 /// The facts hold together as [`Self::normalized`] says; `From` reads every
 /// object through it, so a plugin cannot make an error say two things.
+///
+/// The same object crosses the hosts to the shells (stage 2-3d): the JSON of
+/// it is the message of every core error a host hands on
+/// ([`crate::Error::shell_message`]), and the shells read it with the core's
+/// rules ([`crate::shell_error`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct WriteError {
     pub class: ErrorClass,
-    /// The text that goes with it: an error's own words, the detail behind a
-    /// refusal's token for the log. An error that says nothing beyond its
-    /// kind (and a plugin before stage 2-2c) carries its whole text here,
-    /// tokens and all: what [`crate::Error::shell_text`] gives.
+    /// The text that goes with it: an error's own words, what the provider
+    /// said behind a refusal. An error that says nothing beyond its kind
+    /// carries its whole text here ([`crate::Error::message`]).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
     /// Why a write was refused: it certainly changed nothing.
@@ -209,8 +221,10 @@ pub struct WriteError {
     /// The wait the provider named, in milliseconds: a whole number of
     /// seconds, rounded up from what it named, and never zero. Only a busy
     /// refusal, a series whose deletions were not kept and a create that may
-    /// stand carry one (§9.4.5a).
+    /// stand carry one (§9.4.5a). A number in TypeScript: no wait comes near
+    /// what that holds exactly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<f64>"))]
     pub wait_ms: Option<u64>,
     /// A step-wise run's reason, a machine word
     /// ([`crate::step_write::OUT_OF_TIME`],
@@ -314,7 +328,8 @@ impl WriteError {
     ///   no text of its own: the step cut to its first word (one word, as
     ///   the shells read it) and left out where there is none, the cause
     ///   read the same way, left out where it carries a leftover of its own,
-    ///   and a busy cause without its wait.
+    ///   a busy cause without its wait, and a sync backend's storage failure
+    ///   as the internal one every core error reads it as.
     pub fn normalized(mut self) -> Self {
         if self.leftover.is_some() {
             self.refusal = None;
@@ -355,6 +370,9 @@ impl WriteError {
                     if cause.refusal == Some(WriteRefusal::ProviderBusy) {
                         cause.wait_ms = None;
                     }
+                    if cause.class == ErrorClass::Io {
+                        cause.class = ErrorClass::Internal;
+                    }
                     Box::new(cause)
                 });
         } else {
@@ -379,32 +397,33 @@ impl WriteError {
     }
 
     /// The words behind a save that stands in part: its step, then, for any
-    /// cause but a busy provider, the cause's code and the text a shell
-    /// reads it by (`assignees auth: token refused`).
+    /// cause but a busy provider, the cause's code and its log text
+    /// (`assignees auth: token refused`), the code alone where it has none.
     fn partly_words(&self) -> String {
         let step = self.step.as_deref().unwrap_or_default();
         match self.cause.as_deref() {
             Some(cause) if cause.refusal != Some(WriteRefusal::ProviderBusy) => {
-                let cause = crate::Error::from(cause.clone());
-                format!("{step} {}: {}", cause.code(), cause.shell_text())
+                marked(&format!("{step} {}", cause.class.code()), &cause.text())
             }
             _ => step.to_owned(),
         }
     }
 
-    /// The text a shell reads this object by, its facts kept together first
+    /// The log text of this object, its facts kept together first
     /// ([`Self::normalized`]): what the core error read from it says, for an
     /// object as a plugin sent it too.
     pub fn text(&self) -> String {
         self.clone().normalized().render()
     }
 
-    /// The text a shell reads this error by, its facts written as the words
-    /// both shells parse (`shared/eventWriteError.ts`): a marker's token
-    /// first, then its words behind a colon — a busy word, a step-wise run's
-    /// [`crate::step_write::INVITED`] and reason, a refusal's detail — and a
-    /// wait last as `wait=<seconds>`. The one place in Rust that writes them;
-    /// a core error renders once, when it is built ([`crate::Error::Write`]).
+    /// The log text of this error, its facts written as words: a marker's
+    /// token first, then its words behind a colon — a busy word, a step-wise
+    /// run's [`crate::step_write::INVITED`] and reason, a refusal's detail —
+    /// and a wait last as `wait=<seconds>`. What a log line, a stored refresh
+    /// row, a sync error and a hook's status text say; no surface reads it
+    /// (stage 2-3d: they read the object). The one place in Rust that writes
+    /// them; a core error renders once, when it is built
+    /// ([`crate::Error::Write`]).
     pub(crate) fn render(&self) -> String {
         let wait = self
             .wait_ms
@@ -1055,91 +1074,50 @@ mod tests {
             sent.to_string(),
             "forbidden: provider-busy: http-429 wait=2"
         );
-        assert_eq!(sent.text(), crate::Error::from(sent.clone()).shell_text());
+        assert_eq!(sent.text(), crate::Error::from(sent.clone()).message());
     }
 
-    /// The rows both surfaces read the same messages by (`writeOutcome.json`;
-    /// `src/state/eventWriteError.test.ts` reads their text): the error
-    /// object of each row renders its message, and its facts say what the
-    /// surfaces read from that message. Only the rows the core never writes
-    /// come without one, and the reader says which.
+    /// The rows both shells read core errors by (`writeOutcome.json`;
+    /// `src/state/eventWriteError.test.ts` hands each `wire` to the core's
+    /// reader): each error object reads into the error whose log text is
+    /// `log`, and crosses as `wire` under `code` — the object as the core
+    /// reads it, on one line, whatever its detail holds.
     #[test]
-    fn the_shared_rows_render_from_their_facts() {
+    fn the_shared_rows_cross_as_their_object() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/writeOutcome.json"
         )))
         .unwrap();
         let rows = fixture["rows"].as_array().unwrap();
-        assert!(rows.len() >= 22, "the fixture lost its rows");
-        let mut without = Vec::new();
-        for (index, row) in rows.iter().enumerate() {
-            let message = row["message"].as_str().unwrap();
-            if row["error"].is_null() {
-                without.push(index);
-                continue;
-            }
+        assert!(rows.len() >= 30, "the fixture lost its rows");
+        for row in rows {
+            let log = row["log"].as_str().unwrap();
             let object: WriteError = serde_json::from_value(row["error"].clone()).unwrap();
             let err = crate::Error::from(object);
-            assert_eq!(err.shell_text(), message);
-            let facts = err.to_write_error();
-            let name = |value: Option<String>| value.map_or(serde_json::Value::Null, Into::into);
-            assert_eq!(
-                name(facts.refusal.map(|r| r.token().into())),
-                row["refusal"],
-                "{message}"
-            );
-            assert_eq!(
-                name(facts.leftover.map(|l| l.token().into())),
-                row["leftover"],
-                "{message}"
-            );
-            assert_eq!(
-                facts.invited,
-                row["invited"].as_bool().unwrap(),
-                "{message}"
-            );
-            let step_wise = facts.refusal == Some(WriteRefusal::DeletionsNotKept)
-                || facts.leftover == Some(WriteLeftover::CreatedMayStand);
-            let why = if facts.leftover == Some(WriteLeftover::PartlySaved) {
-                // A save that stands in part names its step where the others
-                // name their reason.
-                facts.step.clone()
-            } else if step_wise {
-                Some(facts.why.clone().unwrap_or_default())
-            } else if facts.refusal.is_some() {
-                Some(facts.busy.map_or(facts.detail.trim().to_owned(), |busy| {
-                    busy.detail.word().to_owned()
-                }))
-            } else {
-                None
-            };
-            assert_eq!(why.as_deref(), row["why"].as_str(), "{message}");
-            assert_eq!(
-                err.provider_wait().map(|wait| wait.as_secs()),
-                row.get("wait").and_then(serde_json::Value::as_u64),
-                "{message}"
-            );
+            assert_eq!(err.to_write_error().text(), log);
+            assert_eq!(err.code(), row["code"].as_str().unwrap(), "{log}");
+            let wire = row["wire"].as_str().unwrap();
+            assert_eq!(err.shell_message(), wire, "{log}");
+            assert!(!wire.contains('\n'), "{log}");
+            let read: WriteError = serde_json::from_str(wire).unwrap();
+            assert_eq!(read, err.to_write_error(), "{log}");
         }
-        // A wait of zero and a wait behind a refusal that carries none the
-        // core never writes.
-        assert_eq!(without, [16, 19]);
-        // Two busy answers that differ only in their reach read alike.
+        // Two busy answers that differ only in their reach log alike, and
+        // cross with their reach.
         let reaches: Vec<_> = rows
             .iter()
             .filter(|row| row["error"]["busy"]["detail"] == "rate-limit")
             .map(|row| {
-                (
-                    row["message"].as_str().unwrap(),
-                    row["error"]["busy"]["reach"].as_str().unwrap(),
-                )
+                let wire: WriteError = serde_json::from_str(row["wire"].as_str().unwrap()).unwrap();
+                (row["log"].as_str().unwrap(), wire.busy.unwrap().reach)
             })
             .collect();
         assert_eq!(
             reaches,
             [
-                ("provider-busy: rate-limit wait=120", "account"),
-                ("provider-busy: rate-limit wait=120", "family")
+                ("provider-busy: rate-limit wait=120", BusyReach::Account),
+                ("provider-busy: rate-limit wait=120", BusyReach::Family)
             ]
         );
     }
@@ -1147,8 +1125,9 @@ mod tests {
     /// What the renderer writes, frozen from the text builders it replaced
     /// in stage 2-2c, byte for byte: every busy word with every wait, every
     /// reason with and without its invitees and a wait, every other refusal
-    /// with and without a detail, and a read refusal. The shells have read
-    /// these texts all along.
+    /// with and without a detail, and a read refusal. Logs and stored rows
+    /// have said these texts all along, and the shells read them until stage
+    /// 2-3d.
     #[test]
     fn the_renderer_writes_what_the_shells_have_always_read() {
         use std::time::Duration;
@@ -1338,7 +1317,9 @@ mod tests {
             for (detail, said) in details {
                 for class in [ErrorClass::Forbidden, ErrorClass::Protocol] {
                     assert_eq!(
-                        crate::Error::refused(class, refusal, detail).shell_text(),
+                        crate::Error::refused(class, refusal, detail)
+                            .to_write_error()
+                            .text(),
                         format!("{token}{said}"),
                         "{refusal:?} {detail:?}"
                     );

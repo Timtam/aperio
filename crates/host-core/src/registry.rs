@@ -1494,7 +1494,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                (err.code(), err.shell_text()),
+                (err.code(), err.message().to_owned()),
                 ("not_found", text.to_string())
             );
         }

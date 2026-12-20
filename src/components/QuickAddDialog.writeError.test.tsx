@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * What the quick-add says when the new appointment could not be saved
@@ -61,7 +62,7 @@ async function createAppointment(onClose = () => {}) {
 
 describe('QuickAddDialog → a create that failed', () => {
   it('says a busy provider in words', async () => {
-    failure.next = { code: 'forbidden', message: 'provider-busy: http-429' };
+    failure.next = coreError(Facts.busy());
     await createAppointment();
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.',
@@ -69,7 +70,7 @@ describe('QuickAddDialog → a create that failed', () => {
   });
 
   it('only closes once the appointment stands without one of its steps', async () => {
-    failure.next = { code: 'network', message: 'partly-saved: reply' };
+    failure.next = coreError(Facts.partlySaved('reply', Facts.busy()));
     const onClose = vi.fn();
     await createAppointment(onClose);
     const note = await screen.findByText(/nur zum Teil gespeichert/);

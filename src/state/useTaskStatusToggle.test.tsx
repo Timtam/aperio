@@ -86,6 +86,7 @@ vi.mock('./taskCascadeContext', () => ({
 
 import { invoke } from '@tauri-apps/api/core';
 import { useTaskStatusActions } from './useTaskStatusToggle';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * What a screen-reader user hears when a check-off does NOT fully work.
@@ -137,10 +138,7 @@ describe('useTaskStatusActions — what the user is told', () => {
 
   it('says a refusal the host rejected with in words, never "[object Object]"', async () => {
     // A Tauri command rejects with a plain {code, message} object.
-    vi.mocked(invoke).mockRejectedValue({
-      code: 'forbidden',
-      message: 'provider-busy: http-429',
-    });
+    vi.mocked(invoke).mockRejectedValue(coreError(Facts.busy()));
     const { result } = renderHook(() => useTaskStatusActions());
     await act(async () => {
       await result.current.set(TASKS[0], 'completed');
@@ -156,7 +154,7 @@ describe('useTaskStatusActions — what the user is told', () => {
     // The root is turned away by a busy provider; the child's write, made
     // anyway, lands.
     vi.mocked(invoke)
-      .mockRejectedValueOnce({ code: 'forbidden', message: 'provider-busy: http-429' })
+      .mockRejectedValueOnce(coreError(Facts.busy()))
       .mockResolvedValueOnce({});
     const { result } = renderHook(() => useTaskStatusActions());
     await act(async () => {
@@ -172,7 +170,7 @@ describe('useTaskStatusActions — what the user is told', () => {
     // The root is turned away by a busy provider; the child's answer is lost,
     // so its write may have landed.
     vi.mocked(invoke)
-      .mockRejectedValueOnce({ code: 'forbidden', message: 'provider-busy: http-429' })
+      .mockRejectedValueOnce(coreError(Facts.busy()))
       .mockRejectedValueOnce({ code: 'network', message: 'connection reset' });
     const { result } = renderHook(() => useTaskStatusActions());
     await act(async () => {
@@ -188,7 +186,7 @@ describe('useTaskStatusActions — what the user is told', () => {
     // Vikunja: the task's fields and its done went out, then the assignees
     // were turned away busy; the child's write lands.
     vi.mocked(invoke)
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' })
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
       .mockResolvedValueOnce({});
     const { result } = renderHook(() => useTaskStatusActions());
     let changed: boolean | undefined;
@@ -204,8 +202,8 @@ describe('useTaskStatusActions — what the user is told', () => {
   it('says what of the family did not take after a root saved in part with its status', async () => {
     // Review round 19 of #128: a subtask that kept its status went unsaid.
     vi.mocked(invoke)
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' })
-      .mockRejectedValueOnce({ code: 'forbidden', message: 'provider-busy: http-429' });
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
+      .mockRejectedValueOnce(coreError(Facts.busy()));
     const { result } = renderHook(() => useTaskStatusActions());
     await act(async () => {
       await result.current.set(TASKS[0], 'completed');
@@ -220,8 +218,8 @@ describe('useTaskStatusActions — what the user is told', () => {
     // Review round 21 of #128: it took the new status, yet the sentence said
     // it did not.
     vi.mocked(invoke)
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' })
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' });
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())));
     const { result } = renderHook(() => useTaskStatusActions());
     await act(async () => {
       await result.current.set(TASKS[0], 'completed');
@@ -234,7 +232,7 @@ describe('useTaskStatusActions — what the user is told', () => {
 
   it('hands a failure to the surface that says where it shows', async () => {
     vi.mocked(invoke)
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: assignees' })
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
       .mockResolvedValueOnce({});
     const { result } = renderHook(() => useTaskStatusActions());
     const said: string[] = [];
@@ -248,7 +246,7 @@ describe('useTaskStatusActions — what the user is told', () => {
 
   it('still says "could not change" where the status itself was turned away', async () => {
     vi.mocked(invoke)
-      .mockRejectedValueOnce({ code: 'network', message: 'partly-saved: status' })
+      .mockRejectedValueOnce(coreError(Facts.partlySaved('status', Facts.busy())))
       .mockResolvedValueOnce({});
     const { result } = renderHook(() => useTaskStatusActions());
     let changed: boolean | undefined;

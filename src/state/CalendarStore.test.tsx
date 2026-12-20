@@ -11,6 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { CalendarStoreProvider } from './CalendarStore';
 import { useCalendarStore } from './calendarStoreContext';
 import type { Section } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;
 
@@ -263,7 +264,7 @@ describe('CalendarStoreProvider', () => {
  * failed. A plain read that fails still fails.
  */
 describe('loadSections after a section write', () => {
-  const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+  const busy = coreError(Facts.busy());
   const errands = { id: 's0', list_id: 'L1', name: 'Besorgungen', position: 0, color_label: null };
   const section = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 1, color_label: null };
 

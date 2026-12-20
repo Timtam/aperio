@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Saving a series that would make the provider drop occurrences the user
@@ -10,7 +11,7 @@ import type { Calendar, CalendarEvent } from '../api/types';
  *
  * The adapter knows what the save would rewrite and how many occurrences that
  * loses; without the user's consent it sends nothing and refuses with
- * `exceptions-would-be-lost: {rewrite}:{changed}:{deleted}`. The editor asks
+ * `exceptions-would-be-lost`, its detail `{rewrite}:{changed}:{deleted}`. The editor asks
  * with that, in a dialog over the form whose focus starts on Cancel. Yes saves
  * the same form again with `accepts_exception_loss`, on that one write only;
  * Cancel sends nothing more. And where deleted occurrences came back and could
@@ -103,7 +104,7 @@ afterEach(() => {
 
 /** The refusal as the desktop host carries it. */
 function refusal(detail: string) {
-  return () => Promise.reject({ code: 'forbidden', message: `exceptions-would-be-lost: ${detail}` });
+  return () => Promise.reject(coreError(Facts.refused('exceptions-would-be-lost', detail)));
 }
 
 function updatesSent(): CalendarEvent[] {
@@ -172,7 +173,7 @@ describe('EventDialog → a save that would drop occurrences of the series', () 
       () =>
         new Promise((_, reject) => {
           refuse = () =>
-            reject({ code: 'forbidden', message: 'exceptions-would-be-lost: slot:1:0' });
+            reject(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0')));
         }),
     );
     answers.push(refusal('slot:1:0'));
@@ -205,7 +206,7 @@ describe('EventDialog → a save that would drop occurrences of the series', () 
       () =>
         new Promise((_, reject) => {
           refuse = () =>
-            reject({ code: 'forbidden', message: 'exceptions-would-be-lost: slot:1:0' });
+            reject(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0')));
         }),
     );
     answers.push(refusal('slot:1:2'));

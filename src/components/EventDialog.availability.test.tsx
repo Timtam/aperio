@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Checking whether the attendees are free (decisions 270, 273): a check the
@@ -92,7 +93,7 @@ describe('EventDialog → checking availability', () => {
     await screen.findByText(/alle teilnehmer sind zu dieser zeit frei/i);
 
     answers.next = () =>
-      Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' });
+      Promise.reject(coreError(Facts.busy()));
     fireEvent.click(check);
     await screen.findByText(
       'Die Verfügbarkeit ließ sich nicht prüfen: der Anbieter ist gerade ausgelastet. ' +

@@ -6,6 +6,7 @@ import {
   movedRowsOf,
   type StepWriteOptions,
   type StepWriteWait,
+  writeErrorOf,
 } from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
@@ -35,6 +36,7 @@ import {
   OriginalKeptError,
   writtenByMove as desktopWrittenByMove,
 } from './moveActions';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The phone's module, loaded through a path the type checker does not follow,
@@ -192,7 +194,7 @@ describe('a whole series moved or copied, on the desktop and the phone alike', (
  * second copy.
  */
 describe('an occurrence moved: a busy cancel after its copy landed keeps the original', () => {
-  const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+  const busy = coreError(Facts.busy());
   const occurrence = FROM.occurrence(SHAPES.google);
 
   it('desktop: the copy names where the original stayed', async () => {
@@ -550,7 +552,7 @@ describe('a task moved to another list leaves its people behind, on the desktop 
     // B14 (round 5 of #128): the task's copy stood and a busy provider kept
     // its original; then a subtask failed. The failure carries the task's
     // row, so the surface still says where the original stayed.
-    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const busy = coreError(Facts.busy());
     const kept = (row: Task) =>
       row.id === 't1'
         ? Promise.resolve({ ...row, id: 't1-new', original_left_in: 'L1' })
@@ -562,7 +564,7 @@ describe('a task moved to another list leaves its people behind, on the desktop 
         () => null,
         (e: unknown) => e,
       );
-      expect(err).toMatchObject({ message: 'partly-saved: subtasks' });
+      expect(writeErrorOf(err)).toEqual(Facts.partlySaved('subtasks', Facts.busy()));
       expect(movedRowsOf(err)).toEqual([
         expect.objectContaining({ id: 't1-new', original_left_in: 'L1' }),
       ]);
@@ -572,7 +574,7 @@ describe('a task moved to another list leaves its people behind, on the desktop 
   it('a busy stop at the subtasks names the failing one and every one after it, on both', async () => {
     // TODO B14: the sentence names the subtasks that did not go, so the
     // failure carries their titles; one that went before is not among them.
-    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const busy = coreError(Facts.busy());
     const milch = { ...child, title: 'Milch' } as Task;
     const brot = { ...child, id: 't3', title: 'Brot' } as Task;
     const hafer = { ...child, id: 't4', title: 'Hafer' } as Task;

@@ -4747,19 +4747,20 @@ mod tests {
             // a busy server where it was busy, the failure's own kind else.
             let busy = |left: &cal_core::LeftOut| {
                 let cause = left.cause.as_ref().unwrap();
-                cause.code == "forbidden" && cause.message.starts_with("provider-busy: ")
+                cause.class == cal_core::ErrorClass::Forbidden
+                    && cause.refusal == Some(cal_core::WriteRefusal::ProviderBusy)
             };
             assert!(busy(&row.left_out[0]), "{:?}", row.left_out[0]);
             assert!(busy(&row.left_out[1]), "{:?}", row.left_out[1]);
             // The copy stands, so nothing waits for its people: the wait
             // Vikunja named is not kept (§9.4.5a).
             assert_eq!(
-                row.left_out[0].cause.as_ref().unwrap().message,
+                row.left_out[0].cause.as_ref().unwrap().text(),
                 "provider-busy: http-429"
             );
             let parent = row.left_out[2].cause.as_ref().unwrap();
-            assert_eq!(parent.code, "protocol", "{parent:?}");
-            assert!(!parent.message.starts_with("parent"), "{parent:?}");
+            assert_eq!(parent.class, cal_core::ErrorClass::Protocol, "{parent:?}");
+            assert_eq!(parent.leftover, None, "{parent:?}");
             // The row claims nothing the server did not take.
             assert!(row.assignees.is_empty());
             assert_ne!(row.section_id.as_deref(), Some("12"));
@@ -4822,11 +4823,12 @@ mod tests {
             if move_status == 412 && body == full {
                 // A full column is its own refusal, never a conflict.
                 let cause = row.left_out[0].cause.as_ref().unwrap();
-                assert_eq!(cause.code, "forbidden", "{cause:?}");
-                assert_eq!(cause.message, "section-full: vikunja-10004");
+                assert_eq!(cause.class, cal_core::ErrorClass::Forbidden, "{cause:?}");
+                assert_eq!(cause.refusal, Some(cal_core::WriteRefusal::SectionFull));
+                assert_eq!(cause.text(), "section-full: vikunja-10004");
             } else if move_status == 412 {
                 let cause = row.left_out[0].cause.as_ref().unwrap();
-                assert_eq!(cause.code, "conflict", "{cause:?}");
+                assert_eq!(cause.class, cal_core::ErrorClass::Conflict, "{cause:?}");
             } else {
                 assert_eq!(row.left_out[0].cause, None);
             }

@@ -10,6 +10,7 @@ import {
 } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Carrying "only this occurrence" to a copy: its standalone is created first,
@@ -147,7 +148,7 @@ const SUCCESSOR = {
 };
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
-const BUSY = { code: 'forbidden', message: 'provider-busy: http-429' };
+const BUSY = coreError(Facts.busy());
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -262,7 +263,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
   it('says a later failure of the skip as one, never "not changed" (277)', async () => {
     // A refusal whose own sentence says nothing was changed: after the
     // standalone landed, it must not reach the copy's line as it is.
-    skipFails.current = { code: 'forbidden', message: 'server-refused: 403' };
+    skipFails.current = coreError(Facts.refused('server-refused', '403'));
     await carry();
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     expect(screen.getByText(/Eine Kopie aktualisiert|One copy updated/)).toBeTruthy();
@@ -502,7 +503,7 @@ describe('EventGroupCarryDialog → the zone of "only this occurrence" (3.9c: K5
   });
 
   it('says a carved-out copy without the zones even where leaving its occurrence out failed after (277)', async () => {
-    skipFails.current = { code: 'forbidden', message: 'server-refused: 403' };
+    skipFails.current = coreError(Facts.refused('server-refused', '403'));
     await carry({ before: NO_ZONE, after: { ...MOVED, zone: LONDON } });
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;

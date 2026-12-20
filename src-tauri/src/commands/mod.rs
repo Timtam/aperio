@@ -78,14 +78,15 @@ pub struct CommandError {
     pub message: String,
 }
 
-/// The core's error as the shell reads it: its kind's code and the text the
-/// core hands on with it ([`cal_core::Error::shell_text`]). The phone's
-/// `map_store_err` reads the same two.
+/// The core's error as the shell reads it: its kind's code and its object
+/// as the message ([`cal_core::Error::shell_message`], G10), which the shell
+/// reads with the core's rules (`shellErrorRead`). The phone's
+/// `map_store_err` hands on the same two.
 impl From<cal_core::Error> for CommandError {
     fn from(err: cal_core::Error) -> Self {
         Self {
             code: err.code(),
-            message: err.shell_text(),
+            message: err.shell_message(),
         }
     }
 }
@@ -243,51 +244,83 @@ pub fn probe_host_key_error_to_command(err: ProbeHostKeyError) -> CommandError {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    /// The object a core error's message carries (stage 2-3d).
+    fn object(message: &str) -> serde_json::Value {
+        serde_json::from_str(message).unwrap_or_else(|e| panic!("{message:?} is no object: {e}"))
+    }
+
+    /// The object of `Error::provider_busy(TooManyRequests, Account)`.
+    fn busy() -> serde_json::Value {
+        json!({
+            "class": "forbidden",
+            "refusal": "provider-busy",
+            "busy": { "detail": "http-429", "reach": "account" },
+        })
+    }
+
     /// What `after_meeting_landed` says, the one rule the meeting commands
-    /// apply once their meeting stands: each cause as the core reads it, its
-    /// code and text behind the step; busy alone has none. The phone says
-    /// the same (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
+    /// apply once their meeting stands: a save made in part at the event,
+    /// each cause as the core reads it, a busy one without its wait; the log
+    /// text names its code and text behind the step, busy alone none. The
+    /// phone says the same
+    /// (`a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it`).
     /// No test drives the commands themselves: none can register a meeting
     /// adapter.
     #[test]
     fn a_core_error_after_a_landed_event_keeps_its_cause() {
         use cal_core::Error;
-        for (err, message) in [
+        for (err, cause, log) in [
             (
                 Error::provider_busy(
                     cal_core::BusyDetail::TooManyRequests,
                     cal_core::BusyReach::Account,
                 ),
+                busy(),
                 "partly-saved: event",
             ),
             (
                 Error::Network("reset".into()),
+                json!({"class": "network", "detail": "reset"}),
                 "partly-saved: event network: reset",
             ),
             (
                 Error::NotFound("gone".into()),
+                json!({"class": "not_found", "detail": "gone"}),
                 "partly-saved: event not_found: gone",
             ),
             (
                 Error::InvalidInput("bad".into()),
+                json!({"class": "invalid_input", "detail": "bad"}),
                 "partly-saved: event invalid_input: bad",
             ),
             (
                 Error::Internal("oops".into()),
+                json!({"class": "internal", "detail": "oops"}),
                 "partly-saved: event internal: oops",
             ),
             (
                 Error::AccessNotGranted("calendar".into()),
+                json!({"class": "forbidden", "refusal": "access-not-granted", "detail": "calendar"}),
                 "partly-saved: event forbidden: access-not-granted: calendar",
             ),
         ] {
             let was = format!("{err:?}");
             let after = super::videoconference::after_meeting_landed(err);
+            assert_eq!(after.code, "network", "{was}");
             assert_eq!(
-                (after.code, after.message.as_str()),
-                ("network", message),
+                object(&after.message),
+                json!({
+                    "class": "network",
+                    "leftover": "partly-saved",
+                    "step": "event",
+                    "cause": cause,
+                }),
                 "{was}"
             );
+            let facts: cal_core::WriteError = serde_json::from_str(&after.message).unwrap();
+            assert_eq!(facts.text(), log, "{was}");
         }
     }
 
@@ -308,10 +341,8 @@ mod tests {
             super::interactive_auth_error_to_command(InteractiveAuthError::Provider(busy())),
             super::discover_error_to_command(DiscoverError::Provider(busy())),
         ] {
-            assert_eq!(
-                (got.code, got.message.as_str()),
-                ("forbidden", "provider-busy: http-429")
-            );
+            assert_eq!(got.code, "forbidden");
+            assert_eq!(object(&got.message), self::busy());
         }
         let refused = super::interactive_auth_error_to_command(InteractiveAuthError::Plugin(
             "plugin status 3: invalid_grant".into(),
@@ -329,37 +360,78 @@ mod tests {
         );
     }
 
-    /// Every core error reaches the shell under its code with its text, an
-    /// OS refusal with its token in front.
+    /// Every core error reaches the shell under its code as its object
+    /// (stage 2-3d, G10), an OS refusal as a refusal.
     #[test]
-    fn a_core_error_reaches_the_shell_under_its_code_with_its_text() {
+    fn a_core_error_reaches_the_shell_under_its_code_as_its_object() {
         use cal_core::Error;
-        for (err, code, message) in [
-            (Error::Authentication("a".into()), "auth", "a"),
-            (Error::Forbidden("b".into()), "forbidden", "b"),
-            (Error::NotFound("c".into()), "not_found", "c"),
-            (Error::Conflict("d".into()), "conflict", "d"),
-            (Error::Network("e".into()), "network", "e"),
+        for (err, code, facts) in [
+            (
+                Error::Authentication("a".into()),
+                "auth",
+                json!({"class": "auth", "detail": "a"}),
+            ),
+            (
+                Error::Forbidden("b".into()),
+                "forbidden",
+                json!({"class": "forbidden", "detail": "b"}),
+            ),
+            (
+                Error::NotFound("c".into()),
+                "not_found",
+                json!({"class": "not_found", "detail": "c"}),
+            ),
+            (
+                Error::Conflict("d".into()),
+                "conflict",
+                json!({"class": "conflict", "detail": "d"}),
+            ),
+            (
+                Error::Network("e".into()),
+                "network",
+                json!({"class": "network", "detail": "e"}),
+            ),
             // A request never sent is a network error until stage 4 (G9).
-            (Error::unreached("e"), "network", "e"),
-            (Error::Protocol("f".into()), "protocol", "f"),
-            (Error::InvalidInput("g".into()), "invalid_input", "g"),
-            (Error::Unsupported("h".into()), "unsupported", "h"),
-            (Error::Internal("i".into()), "internal", "i"),
+            (
+                Error::unreached("e"),
+                "network",
+                json!({"class": "unreached", "detail": "e"}),
+            ),
+            (
+                Error::Protocol("f".into()),
+                "protocol",
+                json!({"class": "protocol", "detail": "f"}),
+            ),
+            (
+                Error::InvalidInput("g".into()),
+                "invalid_input",
+                json!({"class": "invalid_input", "detail": "g"}),
+            ),
+            (
+                Error::Unsupported("h".into()),
+                "unsupported",
+                json!({"class": "unsupported", "detail": "h"}),
+            ),
+            (
+                Error::Internal("i".into()),
+                "internal",
+                json!({"class": "internal", "detail": "i"}),
+            ),
             (
                 Error::AccessNotGranted("calendar".into()),
                 "forbidden",
-                "access-not-granted: calendar",
+                json!({"class": "forbidden", "refusal": "access-not-granted", "detail": "calendar"}),
             ),
         ] {
             let shell = super::CommandError::from(err);
-            assert_eq!((shell.code, shell.message.as_str()), (code, message));
+            assert_eq!(shell.code, code);
+            assert_eq!(object(&shell.message), facts);
         }
     }
 
     /// A meeting provider's error that carries a core error reaches the
-    /// shell as that core error: a busy Webex under `forbidden` with the
-    /// text the core writes, its wait included.
+    /// shell as that core error: a busy Webex under `forbidden` as its
+    /// object, its wait included.
     #[test]
     fn a_meeting_error_carrying_a_core_error_reaches_the_shell_as_it() {
         let busy = vc_core::VcError::from_core(cal_core::Error::provider_busy_waiting(
@@ -368,22 +440,27 @@ mod tests {
             Some(std::time::Duration::from_secs(30)),
         ));
         let shell = super::CommandError::from(busy);
-        assert_eq!(
-            (shell.code, shell.message.as_str()),
-            ("forbidden", "provider-busy: http-429 wait=30")
-        );
+        assert_eq!(shell.code, "forbidden");
+        let mut waiting = self::busy();
+        waiting["wait_ms"] = json!(30_000);
+        assert_eq!(object(&shell.message), waiting);
         let refused = vc_core::VcError::from_core(cal_core::Error::refused(
             cal_core::ErrorClass::Protocol,
             cal_core::WriteRefusal::ServerRefused,
             "HTTP 400",
         ));
         let shell = super::CommandError::from(refused);
+        assert_eq!(shell.code, "protocol");
         assert_eq!(
-            (shell.code, shell.message.as_str()),
-            ("protocol", "server-refused: HTTP 400")
+            object(&shell.message),
+            json!({"class": "protocol", "refusal": "server-refused", "detail": "HTTP 400"})
         );
         let never_sent = vc_core::VcError::from_core(cal_core::Error::unreached("reset"));
         let shell = super::CommandError::from(never_sent);
-        assert_eq!((shell.code, shell.message.as_str()), ("network", "reset"));
+        assert_eq!(shell.code, "network");
+        assert_eq!(
+            object(&shell.message),
+            json!({"class": "unreached", "detail": "reset"})
+        );
     }
 }

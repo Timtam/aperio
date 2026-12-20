@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import type { CalendarEvent } from '../api/types';
 import { MeetingControls } from './MeetingControls';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Removing a meeting Aperio created deletes it at the provider too: the
@@ -41,7 +42,7 @@ const { invokeMock } = vi.hoisted(() => ({
         });
       }
       return detach.leftover
-        ? Promise.reject({ code: 'write', message: 'partly-saved' })
+        ? Promise.reject(coreError(Facts.partlySaved('', Facts.busy())))
         : Promise.resolve(null);
     }
     return Promise.resolve(null);

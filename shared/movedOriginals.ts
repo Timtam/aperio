@@ -11,6 +11,7 @@ import {
   eventWriteLeftover,
   eventWriteRefusal,
   isProviderBusy,
+  metBusyProvider,
 } from './eventWriteError';
 import type { LeftOut } from './generated/LeftOut';
 import type { TaskPart } from './generated/TaskPart';
@@ -226,10 +227,10 @@ export function stoppedFamily(
 }
 
 /** A move that stopped at its subtasks because the provider was busy: the
- *  step without a cause (`afterLanded`). */
+ *  step with a busy cause, or none (`afterLanded`, `metBusyProvider`). */
 function busyAtSubtasks(err: unknown): boolean {
   const leftover = eventWriteLeftover(err);
-  return leftover?.leftover === 'partly-saved' && leftover.step === 'subtasks' && leftover.cause == null;
+  return leftover?.leftover === 'partly-saved' && leftover.step === 'subtasks' && metBusyProvider(err);
 }
 
 /**

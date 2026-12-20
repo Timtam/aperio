@@ -13,7 +13,7 @@
 // error, or this field states something the code does not know.
 
 import { readFailureSentence } from './errors';
-import { codedError, errorMessageText, isProviderBusy } from './eventWriteError';
+import { codeOf, errorMessageText, isProviderBusy, writeErrorOf } from './eventWriteError';
 import type { ReadRefusal } from './generated/ReadRefusal';
 import type { TaskAssignment } from './generated/TaskAssignment';
 import type { TaskUser } from './generated/TaskUser';
@@ -59,25 +59,17 @@ const READ_REFUSAL_KEYS: Record<ReadRefusal, string> = {
   'token-refused': 'dialogs.task.assignees.tokenRefused',
 };
 
-const READ_TOKENS = Object.keys(READ_REFUSAL_KEYS) as ReadRefusal[];
-
 /**
- * The read refusal a message names (`cal_core::ReadRefusal`), whatever error
- * carried it: the token at the start, the provider's detail after the colon.
+ * The read refusal an error says (`cal_core::ReadRefusal`), whatever kind
+ * carried it, with the provider's detail: the permission the read needs.
  */
 export function readRefusal(
   err: unknown,
 ): { refusal: ReadRefusal; key: string; detail: string } | null {
-  const message = errorMessageText(err).trim();
-  for (const refusal of READ_TOKENS) {
-    if (!message.startsWith(refusal)) continue;
-    const rest = message.slice(refusal.length);
-    if (rest === '') return { refusal, key: READ_REFUSAL_KEYS[refusal], detail: '' };
-    if (rest.startsWith(':')) {
-      return { refusal, key: READ_REFUSAL_KEYS[refusal], detail: rest.slice(1).trim() };
-    }
-  }
-  return null;
+  const facts = writeErrorOf(err);
+  const refusal = facts?.read_refusal;
+  if (facts == null || refusal == null) return null;
+  return { refusal, key: READ_REFUSAL_KEYS[refusal], detail: (facts.detail ?? '').trim() };
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -95,9 +87,9 @@ export function assigneePoolErrorMessage(err: unknown, t: Translate): string {
   if (isProviderBusy(err)) {
     return readFailureSentence('dialogs.task.assignees.loadFailed', err, t, 'detail');
   }
-  const known = codedError(err);
+  const code = codeOf(err);
   const text = errorMessageText(err);
   return t('dialogs.task.assignees.loadFailed', {
-    detail: known ? `${known.code}: ${text}` : text,
+    detail: code != null ? `${code}: ${text}` : text,
   });
 }

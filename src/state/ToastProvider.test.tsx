@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ToastProvider } from './ToastProvider';
 import { useToast, type ToastInput } from './toastContext';
+import { Facts, coreError } from '../testing/coreErrors';
 
 // Minimal i18n shim — the provider reaches for translated strings via
 // react-i18next's `useTranslation`. Vitest's jsdom environment doesn't
@@ -68,7 +69,7 @@ describe('ToastProvider', () => {
   });
 
   it('keeps the toast visible when the undo action throws', async () => {
-    const undo = vi.fn().mockRejectedValue({ code: 'forbidden', message: 'provider-busy: http-429' });
+    const undo = vi.fn().mockRejectedValue(coreError(Facts.busy()));
     announce.mockClear();
     render(
       <ToastProvider>

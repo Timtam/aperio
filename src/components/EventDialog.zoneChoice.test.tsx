@@ -19,6 +19,7 @@ import {
 } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Choosing an event's zones in the desktop editor (DESIGN-event-time-zone.md,
@@ -548,7 +549,7 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
   it('goes through the question about lost occurrences where the calendar would drop them', async () => {
     deviceInBerlin();
     answers.push(() =>
-      Promise.reject({ code: 'forbidden', message: 'exceptions-would-be-lost: slot:1:0' }),
+      Promise.reject(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0'))),
     );
     await answered(/wo die termine jetzt liegen$/i);
     save();

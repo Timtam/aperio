@@ -9529,6 +9529,28 @@ fn reminder_dtos(
 #[cfg(test)]
 mod tests {
 
+    /// The code and the object a core error crosses the FFI as
+    /// (`StoreError::Core`, stage 2-3d); any other variant fails the test.
+    fn core_object(err: &StoreError) -> (&str, serde_json::Value) {
+        match err {
+            StoreError::Core { code, detail } => (
+                code.as_str(),
+                serde_json::from_str(detail)
+                    .unwrap_or_else(|e| panic!("{detail:?} is no object: {e}")),
+            ),
+            other => panic!("expected a core error, got {other:?}"),
+        }
+    }
+
+    /// The object of `Error::provider_busy(TooManyRequests, Account)`.
+    fn busy_object() -> serde_json::Value {
+        serde_json::json!({
+            "class": "forbidden",
+            "refusal": "provider-busy",
+            "busy": { "detail": "http-429", "reach": "account" },
+        })
+    }
+
     /// A probe the adapter failed keeps the adapter's kind and its token: a
     /// busy provider is said as one (decision 273), never as a storage error;
     /// a missing secret or config stays a field error.
@@ -9540,11 +9562,8 @@ mod tests {
             cal_core::BusyReach::Account,
         );
         match super::probe_outcome(Err(Re::Probe(busy))) {
-            Err(StoreError::Core { code, detail }) => {
-                assert_eq!(code, "forbidden");
-                assert_eq!(detail, "provider-busy: http-429")
-            }
-            other => panic!("{other:?}"),
+            Err(err) => assert_eq!(core_object(&err), ("forbidden", busy_object())),
+            Ok(_) => panic!("the probe failed"),
         }
         assert!(matches!(
             super::probe_outcome(Err(Re::Secret("x".into()))),
@@ -10779,10 +10798,7 @@ mod tests {
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
         assert_eq!(moved["id"], "t-new");
         assert_eq!(moved["left_out"][0]["part"], "assignees");
-        assert!(moved["left_out"][0]["cause"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("provider-busy"));
+        assert_eq!(moved["left_out"][0]["cause"]["refusal"], "provider-busy");
         assert_eq!(moved["assignees"], serde_json::json!([]));
         let left: serde_json::Value =
             serde_json::from_str(&host.tasks_json(local).unwrap()).unwrap();
@@ -10810,15 +10826,7 @@ mod tests {
             super::sign_in_err(InteractiveAuthError::Provider(busy())),
             super::discover_err(DiscoverError::Provider(busy())),
         ] {
-            match got {
-                StoreError::Core { code, detail } => {
-                    assert_eq!(
-                        (code.as_str(), detail.as_str()),
-                        ("forbidden", "provider-busy: http-429")
-                    )
-                }
-                other => panic!("{other:?}"),
-            }
+            assert_eq!(core_object(&got), ("forbidden", busy_object()));
         }
         match super::sign_in_err(InteractiveAuthError::Plugin(
             "plugin status 3: invalid_grant".into(),
@@ -10841,13 +10849,15 @@ mod tests {
     /// invalid input says what the adapter said (decisions 270, 273).
     #[test]
     fn a_meeting_error_keeps_its_code() {
-        assert!(matches!(
-            vc_err(vc_core::VcError::from_core(cal_core::Error::provider_busy(
-                cal_core::BusyDetail::TooManyRequests,
-                cal_core::BusyReach::Account,
+        assert_eq!(
+            core_object(&vc_err(vc_core::VcError::from_core(
+                cal_core::Error::provider_busy(
+                    cal_core::BusyDetail::TooManyRequests,
+                    cal_core::BusyReach::Account,
+                )
             ))),
-            StoreError::Core { code, detail } if code == "forbidden" && detail == "provider-busy: http-429"
-        ));
+            ("forbidden", busy_object())
+        );
         for (err, code, text) in [
             (
                 vc_core::VcError::Forbidden("room locked".into()),
@@ -10871,16 +10881,16 @@ mod tests {
             ),
         ] {
             let was = format!("{err:?}");
-            let mapped = vc_err(err);
-            assert!(
-                matches!(&mapped, StoreError::Core { code: c, detail } if c == code && detail == text),
-                "{was}: {mapped:?}"
+            assert_eq!(
+                core_object(&vc_err(err)),
+                (code, serde_json::json!({"class": code, "detail": text})),
+                "{was}"
             );
         }
     }
 
     /// A save that stands in part at `step`, its later request turned away
-    /// by a busy provider: `partly-saved: <step>`.
+    /// by a busy provider.
     fn partly_saved(step: &str) -> cal_core::Error {
         cal_core::Error::provider_busy(
             cal_core::BusyDetail::TooManyRequests,
@@ -11708,10 +11718,12 @@ mod tests {
         let id = event["id"].as_str().unwrap().to_string();
         host.delete_event(id.clone(), Some(cal), None).unwrap();
         let err = host.update_event_json(event.to_string(), None).unwrap_err();
-        assert!(
-            matches!(&err, StoreError::Core { code, detail }
-                if code == "not_found" && *detail == format!("event '{id}' not found")),
-            "{err:?}"
+        assert_eq!(
+            core_object(&err),
+            (
+                "not_found",
+                serde_json::json!({"class": "not_found", "detail": format!("event '{id}' not found")})
+            )
         );
     }
 
@@ -11768,10 +11780,12 @@ mod tests {
             "series_id": "ev-1",
         });
         let err = host.get_events_json(request.to_string()).unwrap_err();
-        assert!(
-            matches!(&err, StoreError::Core { code, detail }
-                if code == "not_found" && detail == "calendar 'cal-ext' is not routable"),
-            "{err:?}"
+        assert_eq!(
+            core_object(&err),
+            (
+                "not_found",
+                serde_json::json!({"class": "not_found", "detail": "calendar 'cal-ext' is not routable"})
+            )
         );
     }
 
@@ -11791,24 +11805,30 @@ mod tests {
             "end": "2026-07-01T00:00:00Z",
         });
         let err = host.get_events_json(request.to_string()).unwrap_err();
-        assert!(
-            matches!(&err, StoreError::Core { code, detail }
-                if code == "not_found" && detail == "calendar 'K9' is not routable"),
-            "{err:?}"
+        assert_eq!(
+            core_object(&err),
+            (
+                "not_found",
+                serde_json::json!({"class": "not_found", "detail": "calendar 'K9' is not routable"})
+            )
         );
         let err = host
             .delete_task("t-1".into(), Some("L9".into()))
             .unwrap_err();
-        assert!(
-            matches!(&err, StoreError::Core { code, detail }
-                if code == "not_found" && detail == "task list 'L9' is not routable"),
-            "{err:?}"
+        let not_found = |words: &str| {
+            (
+                "not_found",
+                serde_json::json!({"class": "not_found", "detail": words}),
+            )
+        };
+        assert_eq!(
+            core_object(&err),
+            not_found("task list 'L9' is not routable")
         );
         let err = host.contacts_json("C9".into()).unwrap_err();
-        assert!(
-            matches!(&err, StoreError::Core { code, detail }
-                if code == "not_found" && detail == "contact list 'C9' is not routable"),
-            "{err:?}"
+        assert_eq!(
+            core_object(&err),
+            not_found("contact list 'C9' is not routable")
         );
         // A rename names what it could not reach, not the account.
         for (id, kind, words) in [
@@ -11818,11 +11838,7 @@ mod tests {
             let err = host
                 .rename_container(id.into(), kind.into(), "X".into())
                 .unwrap_err();
-            assert!(
-                matches!(&err, StoreError::Core { code, detail }
-                    if code == "not_found" && detail == words),
-                "{kind}: {err:?}"
-            );
+            assert_eq!(core_object(&err), not_found(words), "{kind}");
         }
     }
 
@@ -11837,10 +11853,15 @@ mod tests {
             "series_id": "ev-1::rid::2026-06-01T09:00:00Z",
         });
         let err = host.get_events_json(request.to_string()).unwrap_err();
-        assert!(
-            matches!(&err, StoreError::Core { code, detail } if code == "invalid_input"
-                && detail == "'ev-1::rid::2026-06-01T09:00:00Z' names an occurrence, not a series"),
-            "{err:?}"
+        assert_eq!(
+            core_object(&err),
+            (
+                "invalid_input",
+                serde_json::json!({
+                    "class": "invalid_input",
+                    "detail": "'ev-1::rid::2026-06-01T09:00:00Z' names an occurrence, not a series",
+                })
+            )
         );
     }
 
@@ -13471,10 +13492,12 @@ mod tests {
                 "X".to_string(),
             )
             .unwrap_err();
-        assert!(
-            matches!(&err, StoreError::Core { code, detail }
-                if code == "not_found" && detail == "contact list 'whatever' not found"),
-            "{err:?}"
+        assert_eq!(
+            core_object(&err),
+            (
+                "not_found",
+                serde_json::json!({"class": "not_found", "detail": "contact list 'whatever' not found"})
+            )
         );
     }
 
@@ -14794,10 +14817,17 @@ mod tests {
         )));
         host.registry.note_calendar_route("device-cal", &account);
         match host.delete_event("ev-1".into(), Some("device-cal".into()), None) {
-            Err(StoreError::Core { code, detail }) => {
-                assert_eq!(code, "forbidden");
-                assert_eq!(detail, "access-not-granted: calendars: Denied")
-            }
+            Err(err) => assert_eq!(
+                core_object(&err),
+                (
+                    "forbidden",
+                    serde_json::json!({
+                        "class": "forbidden",
+                        "refusal": "access-not-granted",
+                        "detail": "calendars: Denied",
+                    })
+                )
+            ),
             other => panic!("expected the access refusal, got {other:?}"),
         }
     }

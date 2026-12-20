@@ -2644,9 +2644,10 @@ mod tests {
         // The copy stands, so nothing waits for its close: the wait is not
         // kept (§9.4.5a).
         assert_eq!(
-            (cause.code.as_str(), cause.message.as_str()),
+            (cause.class.code(), cause.text().as_str()),
             ("forbidden", "provider-busy: http-429")
         );
+        assert_eq!(cause.wait_ms, None);
     }
 
     /// A busy server is no answer about a project's members.

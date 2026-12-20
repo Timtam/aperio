@@ -343,8 +343,8 @@ impl Error {
     }
 
     /// The kind of this error, as a host hands it on: a host reads it here
-    /// and never names a variant. An OS refusal is `forbidden`, its token in
-    /// its text ([`Self::shell_text`]).
+    /// and never names a variant. An OS refusal is `forbidden`, its refusal
+    /// among its facts ([`Self::to_write_error`]).
     pub fn class(&self) -> crate::ErrorClass {
         use crate::ErrorClass as C;
         match self {
@@ -367,18 +367,19 @@ impl Error {
         self.class().code()
     }
 
-    /// The text a host hands this error to a shell with, under
-    /// [`Self::code`]: [`Self::message`], except that an OS refusal carries
-    /// its token in front (`access-not-granted: …`). It crosses as
-    /// `forbidden`, and both shells read it as never landed by the token
-    /// (decision 273). An error with no text hands on none: the shells say
-    /// its kind in the reader's words (`eventWriteFailureReason`), or its
-    /// code where they have none (`errorMessage`).
-    pub fn shell_text(&self) -> String {
-        match self {
-            Self::AccessNotGranted(_) => self.to_write_error().render(),
-            other => other.message().to_string(),
-        }
+    /// The message a host hands this error to a shell with, under
+    /// [`Self::code`] (stage 2-3d, G10): its object
+    /// ([`Self::to_write_error`]) as compact JSON, on the desktop
+    /// (`CommandError`) and on the phone (`StoreError::Core`) alike. The
+    /// shells read it with the core's rules ([`crate::shell_error`]), never
+    /// its text: the class crosses even where Expo drops the code on iOS,
+    /// and a detail that happens to be JSON sits inside `detail`, so it is
+    /// never read as an error of its own. Compact JSON holds no raw new
+    /// line, so Expo's `\n→ Caused by: ` before it is never inside it.
+    pub fn shell_message(&self) -> String {
+        // An object of strings, words, numbers and flags always serializes;
+        // its log text stands in where it would not.
+        serde_json::to_string(&self.to_write_error()).unwrap_or_else(|_| self.to_string())
     }
 
     /// This error as one object: what crosses the plugin boundary, and what
@@ -821,7 +822,7 @@ mod tests {
             Error::Protocol("unreadable".into()),
             Error::Network("timed out".into()),
         ] {
-            let was = format!("{} {}: {}", "move", err.code(), err.shell_text());
+            let was = format!("{} {}: {}", "move", err.code(), err.to_write_error().text());
             let cause = err.to_write_error();
             let after = err.after_landed("move");
             assert_eq!(after.class(), ErrorClass::Network, "{was}: {after:?}");
@@ -853,31 +854,70 @@ mod tests {
         );
     }
 
-    /// A host hands every error on with its own text, an OS refusal with its
-    /// token in front: its kind alone says `forbidden`.
+    /// A host hands every error on as its object, in compact JSON: a plain
+    /// one as its kind and its own text, an OS refusal as the refusal it is
+    /// under `forbidden`, one without text without a detail. Text that is
+    /// JSON itself, quotes, a new line and Expo's own words stay inside the
+    /// detail, and the message holds no raw new line.
     #[test]
-    fn the_shell_text_is_the_message_but_for_an_os_refusal() {
-        for err in [
-            Error::Authentication("a".into()),
-            Error::Forbidden("b".into()),
-            Error::NotFound("c".into()),
-            Error::Conflict("d".into()),
-            Error::Network("e".into()),
-            Error::Protocol("f".into()),
-            Error::InvalidInput("g".into()),
-            Error::Unsupported("h".into()),
-            Error::Internal("i".into()),
+    fn the_shell_message_is_the_object() {
+        for (err, message) in [
+            (
+                Error::Authentication("a".into()),
+                r#"{"class":"auth","detail":"a"}"#,
+            ),
+            (
+                Error::Forbidden("b".into()),
+                r#"{"class":"forbidden","detail":"b"}"#,
+            ),
+            (Error::NotFound(String::new()), r#"{"class":"not_found"}"#),
+            (
+                Error::Conflict("d".into()),
+                r#"{"class":"conflict","detail":"d"}"#,
+            ),
+            (
+                Error::Network("e".into()),
+                r#"{"class":"network","detail":"e"}"#,
+            ),
+            (
+                Error::Protocol("f".into()),
+                r#"{"class":"protocol","detail":"f"}"#,
+            ),
+            (
+                Error::InvalidInput("g".into()),
+                r#"{"class":"invalid_input","detail":"g"}"#,
+            ),
+            (
+                Error::Unsupported("h".into()),
+                r#"{"class":"unsupported","detail":"h"}"#,
+            ),
+            (
+                Error::Internal("i".into()),
+                r#"{"class":"internal","detail":"i"}"#,
+            ),
+            (
+                Error::AccessNotGranted("calendar".into()),
+                r#"{"class":"forbidden","detail":"calendar","refusal":"access-not-granted"}"#,
+            ),
+            (
+                Error::unreached("connection refused"),
+                r#"{"class":"unreached","detail":"connection refused"}"#,
+            ),
+            (
+                Error::Protocol("HTTP 400: {\"error\":\"invalid_grant\"}".into()),
+                r#"{"class":"protocol","detail":"HTTP 400: {\"error\":\"invalid_grant\"}"}"#,
+            ),
+            (
+                Error::Internal("two\nlines → Caused by: Büro".into()),
+                r#"{"class":"internal","detail":"two\nlines → Caused by: Büro"}"#,
+            ),
         ] {
-            assert_eq!(err.shell_text(), err.message(), "{err:?}");
+            assert_eq!(err.shell_message(), message, "{err:?}");
+            assert!(!err.shell_message().contains('\n'), "{err:?}");
             assert_eq!(err.class().code(), err.code(), "{err:?}");
+            let object: crate::WriteError = serde_json::from_str(&err.shell_message()).unwrap();
+            assert_eq!(object, err.to_write_error(), "{err:?}");
         }
-        let os = Error::AccessNotGranted("calendar".into());
-        assert_eq!(os.class(), crate::ErrorClass::Forbidden);
-        assert_eq!(os.shell_text(), "access-not-granted: calendar");
-        assert_eq!(
-            Error::AccessNotGranted(" ".into()).shell_text(),
-            "access-not-granted"
-        );
     }
 
     /// What every error reads as in a log and wherever a host shows it as a
@@ -1024,78 +1064,96 @@ mod tests {
         assert!(unnamed.status_landed());
     }
 
-    /// The error a row's input is: its error object, which must give the
-    /// row's code and text. Every row of these sections has one (stage
-    /// 2-2d).
+    /// The error a row's input is: its error object, which must log as the
+    /// row's `log` and cross as its `wire` under its `code`. Every row of
+    /// these sections has one.
     fn row_error(row: &serde_json::Value) -> Error {
-        let code = row["code"].as_str().unwrap();
-        let message = row["message"].as_str().unwrap();
+        let log = row["log"].as_str().unwrap();
         let object = serde_json::from_value::<WriteError>(row["error"].clone())
-            .unwrap_or_else(|err| panic!("{code}: {message} carries no error object: {err}"));
+            .unwrap_or_else(|err| panic!("{log} carries no error object: {err}"));
         let err = Error::from(object);
-        assert_eq!((err.code(), err.shell_text().as_str()), (code, message));
+        assert_eq!(
+            (
+                err.code(),
+                err.to_write_error().text().as_str(),
+                err.shell_message().as_str()
+            ),
+            (
+                row["code"].as_str().unwrap(),
+                log,
+                row["wire"].as_str().unwrap()
+            )
+        );
         err
     }
 
-    /// What a later request's error becomes after an earlier one of the save
-    /// landed (decision 277), as both shells read the same rows
-    /// (`writeOutcome.json`; `afterLanded` in `shared/eventWriteError.ts`).
-    #[test]
-    fn the_shared_rows_say_what_a_landed_save_leaves() {
-        let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/writeOutcome.json"
-        )))
-        .unwrap();
-        let rows = rows["after_landed"].as_array().unwrap();
-        assert!(rows.len() >= 14, "the fixture lost its rows");
-        for row in rows {
-            let code = row["code"].as_str().unwrap();
-            let message = row["message"].as_str().unwrap();
-            let after = row_error(row).after_landed(row["step"].as_str().unwrap());
-            assert_eq!(
-                (after.code(), after.message()),
-                (
-                    row["after"]["code"].as_str().unwrap(),
-                    row["after"]["message"].as_str().unwrap()
-                ),
-                "{code}: {message}"
-            );
-            assert!(!after.never_landed(), "{code}: {message}");
-            // What it becomes, as its facts: the step and the cause.
-            let expected: WriteError = serde_json::from_value(row["after_error"].clone()).unwrap();
-            assert_eq!(
-                after.to_write_error(),
-                expected.normalized(),
-                "{code}: {message}"
-            );
+    /// A row's error as a host hands it to a shell.
+    fn handed(row: &serde_json::Value) -> crate::HandedError {
+        crate::HandedError {
+            code: row["code"].as_str().map(str::to_owned),
+            message: row["wire"].as_str().unwrap().to_owned(),
         }
     }
 
-    /// Whether a failed task save completed its status anyway, as both shells
-    /// read the same rows (`writeOutcome.json`; `writeStatusLanded` in
-    /// `shared/eventWriteError.ts`).
-    #[test]
-    fn the_shared_rows_say_when_a_status_landed() {
-        let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
+    /// The rows of `section` of `writeOutcome.json`.
+    fn shared_rows(section: &str) -> Vec<serde_json::Value> {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/writeOutcome.json"
         )))
         .unwrap();
-        let rows = rows["status_landed"].as_array().unwrap();
-        assert!(rows.len() >= 7, "the fixture lost its rows");
-        for row in rows {
-            let code = row["code"].as_str().unwrap();
-            let message = row["message"].as_str().unwrap();
+        fixture[section].as_array().unwrap().clone()
+    }
+
+    /// What a later request's error becomes after an earlier one of the save
+    /// landed (decision 277), as both shells ask it through the core's door
+    /// (`writeOutcome.json`; `afterLanded` in `shared/eventWriteError.ts`):
+    /// the rule itself where the step carries no other items' writes.
+    #[test]
+    fn the_shared_rows_say_what_a_landed_save_leaves() {
+        let rows = shared_rows("after_landed");
+        assert!(rows.len() >= 27, "the fixture lost its rows");
+        for row in &rows {
+            let log = row["log"].as_str().unwrap();
+            let step = row["step"].as_str().unwrap();
+            let others = row["others"].as_bool().unwrap();
+            let err = row_error(row);
+            let expected: WriteError = serde_json::from_value(row["after_error"].clone()).unwrap();
+            assert_eq!(expected.text(), row["after_log"].as_str().unwrap(), "{log}");
+            let after = crate::shell_error::after_landed(&handed(row), step, others);
+            assert_eq!(after.code.as_deref(), Some("network"), "{log}");
+            let read = crate::read_shell_error(&after);
+            assert_eq!(read.error.as_ref(), Some(&expected), "{log}");
+            assert_ne!(read.landed, crate::Landed::Never, "{log}");
+            if !others {
+                let after = err.after_landed(step);
+                assert_eq!(after.to_write_error(), expected, "{log}");
+                assert!(!after.never_landed(), "{log}");
+            }
+        }
+        assert!(rows.iter().any(|row| row["others"] == true));
+    }
+
+    /// Whether a failed task save completed its status anyway, as both shells
+    /// read the same rows through the core's door (`writeOutcome.json`;
+    /// `writeStatusLanded` in `shared/eventWriteError.ts`).
+    #[test]
+    fn the_shared_rows_say_when_a_status_landed() {
+        let rows = shared_rows("status_landed");
+        assert!(rows.len() >= 10, "the fixture lost its rows");
+        for row in &rows {
+            let log = row["log"].as_str().unwrap();
+            let landed = row["status_landed"].as_bool().unwrap();
+            assert_eq!(row_error(row).status_landed(), landed, "{log}");
             assert_eq!(
-                row_error(row).status_landed(),
-                row["status_landed"].as_bool().unwrap(),
-                "{code}: {message}"
+                crate::read_shell_error(&handed(row)).status_landed,
+                landed,
+                "{log}"
             );
         }
         assert!(rows
             .iter()
-            .any(|row| row["message"] == format!("partly-saved: {STATUS_STEP}")));
+            .any(|row| row["log"] == format!("partly-saved: {STATUS_STEP}")));
     }
 
     /// The steps whose part the surfaces name are the core's constants
@@ -1103,44 +1161,34 @@ mod tests {
     /// each one): a renamed step fails here or there, never in silence.
     #[test]
     fn the_shared_rows_name_the_steps_a_surface_names() {
-        let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/writeOutcome.json"
-        )))
-        .unwrap();
-        let parts: Vec<&str> = rows["partly_saved_parts"]
-            .as_array()
-            .unwrap()
+        let parts: Vec<String> = shared_rows("partly_saved_parts")
             .iter()
-            .map(|part| part.as_str().unwrap())
+            .map(|part| part.as_str().unwrap().to_owned())
             .collect();
         assert_eq!(parts, PARTLY_SAVED_PARTS);
     }
 
-    /// The rows both surfaces decide "never landed" by (`writeOutcome.json`;
-    /// `src/state/eventWriteError.test.ts` reads them too), each carried
-    /// under the code a host gives it.
+    /// The rows both shells decide whether a write landed by
+    /// (`writeOutcome.json`; `src/state/eventWriteError.test.ts` reads them
+    /// too), each carried under the code a host gives it and read through
+    /// the core's door.
     #[test]
-    fn the_shared_rows_say_what_never_landed() {
-        let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/writeOutcome.json"
-        )))
-        .unwrap();
-        let rows = rows["landed"].as_array().unwrap();
-        assert!(rows.len() >= 12, "the fixture lost its rows");
-        for row in rows {
-            let code = row["code"].as_str().unwrap();
-            let message = row["message"].as_str().unwrap().to_string();
+    fn the_shared_rows_say_what_landed() {
+        let rows = shared_rows("landed");
+        assert!(rows.len() >= 25, "the fixture lost its rows");
+        for row in &rows {
+            let log = row["log"].as_str().unwrap();
+            let landed: crate::Landed = serde_json::from_value(row["landed"].clone()).unwrap();
             let err = row_error(row);
-            assert_eq!(err.code(), code);
+            assert_eq!(err.landed(), landed, "{log}");
+            assert_eq!(err.never_landed(), landed == crate::Landed::Never, "{log}");
             assert_eq!(
-                err.never_landed(),
-                row["never_landed"].as_bool().unwrap(),
-                "{code}: {message}"
+                crate::read_shell_error(&handed(row)).landed,
+                landed,
+                "{log}"
             );
         }
-        // An OS refusal crosses as forbidden with its token: never landed.
+        // An OS refusal crosses as forbidden with its refusal: never landed.
         let os = Error::AccessNotGranted("calendars".into());
         assert_eq!(os.code(), "forbidden");
         assert!(os.never_landed());
@@ -1191,7 +1239,10 @@ mod tests {
         assert_eq!(err.class(), ErrorClass::Unreached);
         assert_eq!(err.code(), "network");
         assert_eq!(err.message(), "connection refused");
-        assert_eq!(err.shell_text(), "connection refused");
+        assert_eq!(
+            err.shell_message(),
+            r#"{"class":"unreached","detail":"connection refused"}"#
+        );
         assert_eq!(err.to_string(), "network error: connection refused");
         assert_eq!(err.landed(), crate::Landed::Maybe);
         assert!(!err.never_landed());

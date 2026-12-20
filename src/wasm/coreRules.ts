@@ -70,6 +70,8 @@ import init, {
   seriesClockChange as wasmSeriesClockChange,
   movedSlots as wasmMovedSlots,
   eventZoneForm as wasmEventZoneForm,
+  shellAfterLanded as wasmShellAfterLanded,
+  shellErrorRead as wasmShellErrorRead,
   zoneLabels as wasmZoneLabels,
   zoneSearch as wasmZoneSearch,
   zoneChoice as wasmZoneChoice,
@@ -414,6 +416,18 @@ export function movedSlotsJson(questionJson: string): string {
 export function eventZoneFormJson(questionJson: string): string {
   assertReady();
   return wasmEventZoneForm(questionJson);
+}
+
+/** See `cal_core::shell_error_json`; `shared/eventWriteError.ts` asks it. */
+export function shellErrorReadJson(handedJson: string): string {
+  assertReady();
+  return wasmShellErrorRead(handedJson);
+}
+
+/** See `cal_core::after_landed_json`; `shared/eventWriteError.ts` asks it. */
+export function shellAfterLandedJson(questionJson: string): string {
+  assertReady();
+  return wasmShellAfterLanded(questionJson);
 }
 
 /** See `cal_core::expansion_clock`: `device-days`, `zone` or `utc`. */

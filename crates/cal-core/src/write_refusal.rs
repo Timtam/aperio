@@ -138,6 +138,7 @@ pub enum WriteRefusal {
 /// Named on the wire ([`crate::Busy`]) by the word its text shows
 /// ([`Self::word`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum BusyDetail {
     /// HTTP 429, too many requests.
     #[serde(rename = "http-429")]
@@ -363,7 +364,10 @@ mod tests {
     #[test]
     fn the_access_refusal_is_said_by_its_kind() {
         let os = Error::AccessNotGranted("calendars: Denied".into());
-        assert_eq!(os.shell_text(), "access-not-granted: calendars: Denied");
+        assert_eq!(
+            os.to_write_error().text(),
+            "access-not-granted: calendars: Denied"
+        );
         assert_eq!(os.refusal(), Some(WriteRefusal::AccessNotGranted));
     }
 

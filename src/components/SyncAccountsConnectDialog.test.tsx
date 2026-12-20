@@ -39,6 +39,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 
 import { SyncAccountsConnectDialog } from './SyncAccountsConnectDialog';
+import { Facts, coreError } from '../testing/coreErrors';
 
 const GOOGLE = {
   id: 'acc-g',
@@ -69,7 +70,7 @@ async function signInRefused(refusal: unknown): Promise<void> {
  */
 describe('SyncAccountsConnectDialog after a failed sign-in', () => {
   it('says a busy token endpoint is busy', async () => {
-    await signInRefused({ code: 'forbidden', message: 'provider-busy: http-429' });
+    await signInRefused(coreError(Facts.busy()));
     expect(
       await screen.findByText('Der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.'),
     ).toBeInTheDocument();

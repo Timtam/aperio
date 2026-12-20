@@ -8,7 +8,7 @@
 // and, later, a shared or opened file hand in what it needs.
 
 import {
-  errorMessageText,
+  errorWireText,
   importFailureSentence,
   replyOutcomesSentence,
   selectableEventCalendars,
@@ -54,7 +54,7 @@ export async function readAndPresent(
   } catch (err) {
     // The sentence names the kind of failure; the plugin's own words, a
     // parser's English, belong in the log.
-    p.log(`reading a file for an import failed: ${errorMessageText(err)}`);
+    p.log(`reading a file for an import failed: ${errorWireText(err)}`);
     p.say(importFailureSentence(fileName, err, p.t));
     return;
   }
@@ -65,7 +65,7 @@ export async function readAndPresent(
     try {
       sentence = replyOutcomesSentence(await p.answer(read.replies), p.t, p.when);
     } catch (err) {
-      p.log(`entering the answers of a reply file failed: ${errorMessageText(err)}`);
+      p.log(`entering the answers of a reply file failed: ${errorWireText(err)}`);
       sentence = p.t('fileImport.replies.applyFailed', { file: fileName });
     }
     p.say([sentence, skippedSentence(read.skipped, p.t)].filter(Boolean).join(' '));

@@ -1,5 +1,5 @@
 import {
-  errorMessageText,
+  errorWireText,
   LEFT_ALONE,
   sameTaskDay,
   standsAsPlanned,
@@ -65,7 +65,7 @@ export async function writeSilentBatch(
   if (failure !== null) {
     deps.log(
       'warn',
-      `day-start: ${what} wrote ${written.length} of ${targets.length}: ${errorMessageText(failure)}`,
+      `day-start: ${what} wrote ${written.length} of ${targets.length}: ${errorWireText(failure)}`,
     );
   }
   if (left.size > 0) {

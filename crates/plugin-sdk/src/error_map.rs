@@ -229,7 +229,7 @@ mod tests {
             let (read_status, object) = read(cal_error_to_response(err));
             assert_eq!((read_status, object.class), (status, class), "{message}");
             assert_eq!(object.has_facts(), facts, "{message}");
-            assert_eq!(CalError::from(object).shell_text(), message);
+            assert_eq!(object.text(), message);
         }
     }
 
