@@ -19,7 +19,11 @@ import { useDialogState } from './dialogStateContext';
  *     so the SWR hooks (`useEvents` / `useTasks` / `useContacts`) refetch
  *     and pick up the now-fresh cache;
  *   - listing scopes (`calendars` / `task_lists` / `contact_lists`) →
- *     re-run the matching CalendarStore refresh so the sidebar updates.
+ *     re-run the matching CalendarStore refresh so the sidebar updates;
+ *   - `sections` → read again the sections of each list it names that a
+ *     view already read (CalendarStore's `sectionsByList`), so what a
+ *     wait served from the cache does not stay for the session (review
+ *     round 1 of #345; the phone reloads on the same scope).
  *
  * Reload-wave gating: a warm pass spreads its per-container emissions
  * over seconds, which used to defeat a fixed trailing debounce and turn
@@ -56,8 +60,13 @@ const PASS_THROTTLE_MS = 2500;
 
 export function CacheSyncListener(): null {
   const { invalidateData } = useDialogState();
-  const { refreshCalendars, refreshTaskLists, refreshContactLists } =
-    useCalendarStore();
+  const {
+    refreshCalendars,
+    refreshTaskLists,
+    refreshContactLists,
+    sectionsByList,
+    loadSections,
+  } = useCalendarStore();
 
   // Keep the latest callbacks in a ref so the listen() effect can stay
   // mounted once for the app's lifetime without re-subscribing.
@@ -66,12 +75,16 @@ export function CacheSyncListener(): null {
     refreshCalendars,
     refreshTaskLists,
     refreshContactLists,
+    sectionsByList,
+    loadSections,
   });
   handlers.current = {
     invalidateData,
     refreshCalendars,
     refreshTaskLists,
     refreshContactLists,
+    sectionsByList,
+    loadSections,
   };
 
   useEffect(() => {
@@ -81,6 +94,8 @@ export function CacheSyncListener(): null {
     let refreshing = false;
     // Pending scopes accumulated within the current coalesce window.
     const pending = new Set<string>();
+    // The lists whose sections the window's `sections` events named.
+    const sectionLists = new Set<string>();
 
     // Seed the pass state: a listener mounting MID-pass (webview reload,
     // renderer restart) would otherwise coalesce the pass's remaining
@@ -107,6 +122,11 @@ export function CacheSyncListener(): null {
       if (scopes.has('calendars')) void h.refreshCalendars();
       if (scopes.has('task_lists')) void h.refreshTaskLists();
       if (scopes.has('contact_lists')) void h.refreshContactLists();
+      const lists = [...sectionLists];
+      sectionLists.clear();
+      for (const listId of lists) {
+        if (listId in h.sectionsByList) void h.loadSections(listId);
+      }
       // Item-scope changes invalidate the SWR data hooks. A *listing*-scope
       // change does too: when a cold catalog finishes its background refresh
       // it registers the container→account routes for the first time, so the
@@ -146,6 +166,7 @@ export function CacheSyncListener(): null {
 
     listen<CacheUpdatedPayload>('cache-updated', (event) => {
       pending.add(event.payload.scope);
+      if (event.payload.scope === 'sections') sectionLists.add(event.payload.container_id);
       schedule();
     })
       .then((fn) => {

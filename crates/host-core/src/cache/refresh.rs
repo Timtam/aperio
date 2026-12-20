@@ -1023,7 +1023,9 @@ impl CacheRefresher {
         // one that met the busy provider (G15), and as that one would: on
         // the first container held, the rest of what the wait reaches spared
         // (review round 2 of #344), save a family the pass reads by hand,
-        // which the gate does not hold (G5, review round 3). Never on a
+        // which the gate does not hold (G5, review round 3). The first is
+        // the one that spares its family: targets of the family that passed
+        // the check above at once count no more (review round 4). Never on a
         // list's sections: they are read beside its tasks, of no provider
         // where the adapter has none.
         let (account, family) = target.account_family();
@@ -1033,13 +1035,21 @@ impl CacheRefresher {
             if scope == SyncScope::Sections {
                 return;
             }
-            {
+            let spared: Vec<Family> = gate
+                .families()
+                .into_iter()
+                .filter(|family| !self.by_hand(account, *family))
+                .collect();
+            let first = {
                 let mut busy = self.busy_families.lock().expect("busy families poisoned");
-                for family in gate.families() {
-                    if !self.by_hand(account, family) {
-                        busy.insert((account.to_string(), family));
-                    }
+                let first = !busy.contains(&(account.to_string(), family));
+                for family in spared {
+                    busy.insert((account.to_string(), family));
                 }
+                first
+            };
+            if !first {
+                return;
             }
             if let Err(err) = self
                 .cache
@@ -2056,6 +2066,8 @@ mod tests {
     struct NamedWhileListing {
         cache: Arc<CacheStore>,
         events_asked: AtomicU32,
+        /// How many calendars the listing names, `cal-1` on.
+        calendars: u32,
     }
 
     #[async_trait]
@@ -2069,27 +2081,29 @@ mod tests {
                     &named_wait(cal_core::BusyReach::Account),
                 )
                 .unwrap();
-            Ok(vec![Calendar {
-                color_label: None,
-                supports_scheduling: false,
-                supports_event_color: false,
-                always_notifies_attendees: false,
-                invitations_reply_only: false,
-                stores_occurrence_exceptions: false,
-                notifier_name: None,
-                invites_by_file: false,
-                id: "cal-1".into(),
-                name: "Calendar".into(),
-                color: None,
-                read_only: false,
-                default_sound: None,
-                invitation_import: Default::default(),
-                keeps_uid: false,
-                time_zones: cal_core::CalendarZones::Every,
-                end_zone: true,
-                occurrence_zone: false,
-                clears_zone: true,
-            }])
+            Ok((1..=self.calendars)
+                .map(|n| Calendar {
+                    color_label: None,
+                    supports_scheduling: false,
+                    supports_event_color: false,
+                    always_notifies_attendees: false,
+                    invitations_reply_only: false,
+                    stores_occurrence_exceptions: false,
+                    notifier_name: None,
+                    invites_by_file: false,
+                    id: format!("cal-{n}"),
+                    name: "Calendar".into(),
+                    color: None,
+                    read_only: false,
+                    default_sound: None,
+                    invitation_import: Default::default(),
+                    keeps_uid: false,
+                    time_zones: cal_core::CalendarZones::Every,
+                    end_zone: true,
+                    occurrence_zone: false,
+                    clears_zone: true,
+                })
+                .collect())
         }
         async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
             self.events_asked.fetch_add(1, Ordering::SeqCst);
@@ -2166,6 +2180,7 @@ mod tests {
             let named = Arc::new(NamedWhileListing {
                 cache: Arc::clone(&refresher.cache),
                 events_asked: AtomicU32::new(0),
+                calendars: 1,
             });
             refresher.registry.register_host_adapter(
                 "acc-1",
@@ -2205,6 +2220,7 @@ mod tests {
         let named = Arc::new(NamedWhileListing {
             cache: Arc::clone(&refresher.cache),
             events_asked: AtomicU32::new(0),
+            calendars: 1,
         });
         // A tasks account alone: the gated calendars would hold the pass.
         refresher.registry.unregister("acc-1");
@@ -2239,6 +2255,39 @@ mod tests {
             "the second list counts the round"
         );
         assert_eq!(busy(SyncScope::Sections), 0, "never the sections");
+    }
+
+    /// The targets a pass runs at once count a wait named since the listing
+    /// once between them, also on a runtime with several workers, where they
+    /// run side by side (review round 4 of #344).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn targets_held_side_by_side_count_their_round_once() {
+        let (refresher, _gated, _statuses) = refresher();
+        let named = Arc::new(NamedWhileListing {
+            cache: Arc::clone(&refresher.cache),
+            events_asked: AtomicU32::new(0),
+            calendars: 24,
+        });
+        refresher.registry.register_host_adapter(
+            "acc-1",
+            Some(Arc::clone(&named) as Arc<dyn CalendarFeature>),
+            None,
+        );
+        refresher.warm_all(false).await;
+        assert_eq!(named.events_asked.load(Ordering::SeqCst), 0);
+        let busy: i64 = refresher
+            .cache
+            .db
+            .with_conn(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM cache_sync_state
+                     WHERE account_id = 'acc-1' AND scope = ?1 AND failure_kind = 'busy'",
+                    [SyncScope::Events.as_str()],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(busy, 1, "one container counts the round");
     }
 
     #[tokio::test]
@@ -2845,6 +2894,7 @@ mod tests {
         let named = Arc::new(NamedWhileListing {
             cache: Arc::clone(&set_up.refresher.cache),
             events_asked: AtomicU32::new(0),
+            calendars: 1,
         });
         set_up.refresher.registry.register_host_adapter(
             "acc-1",

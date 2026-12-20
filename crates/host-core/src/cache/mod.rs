@@ -1406,6 +1406,41 @@ impl CacheStore {
         )
     }
 
+    /// A section this app renamed at the provider, written through to the
+    /// list's snapshot, which is then marked stale: a read the gate holds
+    /// afterwards, even after a restart, serves the section as written, not
+    /// as it was (decision 277, review round 1 of #345). Like
+    /// [`Self::write_through_task`], skipped for a list without cached rows (a
+    /// lone row would stand as the whole list), and creates stay
+    /// invalidate-only: a created section shows from the read after it.
+    pub fn write_through_section(
+        &self,
+        account: &str,
+        list: &str,
+        section: &Section,
+    ) -> DbResult<()> {
+        let has_rows = self
+            .read_sections(account, list)
+            .map(|rows| !rows.is_empty())
+            .unwrap_or(false);
+        if has_rows {
+            self.upsert_by_list("cache_sections", account, list, section, &section.id)?;
+        }
+        self.invalidate(account, SyncScope::Sections, list)
+    }
+
+    /// Delete-side twin of [`Self::write_through_section`]: the row goes, so
+    /// a read the gate holds cannot bring the section back.
+    pub fn write_through_section_removal(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> DbResult<()> {
+        self.remove_by_list("cache_sections", account, list, id)?;
+        self.invalidate(account, SyncScope::Sections, list)
+    }
+
     // ── Contacts ─────────────────────────────────────────────────────
 
     pub fn read_contacts(&self, account: &str, list: &str) -> DbResult<Vec<Contact>> {

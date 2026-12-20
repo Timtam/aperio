@@ -675,22 +675,39 @@ pub async fn refresh_sections(
 ) -> cal_core::Result<bool> {
     let gen = cache.refresh_generation(account, SyncScope::Sections, list);
     let sections = ext.list_sections(list).await?;
+    Ok(keep_sections(cache, account, list, gen, &sections))
+}
+
+/// Keep `sections`, read from the provider at refresh generation `gen`,
+/// as the list's snapshot: dropped where a write of this app changed the
+/// list since that read began (see [`refresh_sections`]). Whether the
+/// snapshot changed; a write that fails counts as a change.
+fn keep_sections(
+    cache: &CacheStore,
+    account: &str,
+    list: &str,
+    gen: u64,
+    sections: &[Section],
+) -> bool {
     if cache.refresh_generation(account, SyncScope::Sections, list) != gen {
-        return Ok(false);
+        return false;
     }
-    Ok(cache
-        .replace_sections(account, list, &sections)
-        .unwrap_or(true))
+    cache
+        .replace_sections(account, list, sections)
+        .unwrap_or(true)
 }
 
 /// The sections of an external list for a host that reads them from the
 /// provider (the desktop; the phone serves them from the cache and its
-/// refresh waits for the gate). While a wait the provider named holds the
-/// account's tasks, it serves what the cache keeps and asks nothing (G1,
-/// stage 1b-1b-5b). A list the cache never read answers what the gate kept,
-/// as the busy provider would: its reader says why (decision 273) and asks
-/// again later; so does a cache that cannot be read. `fresh` asks anyway:
-/// the read after a section write is part of that write (G2).
+/// refresh waits for the gate). What the provider answers is kept in the
+/// cache, as the warm pass keeps it, so a later wait serves the sections
+/// this host last saw (review round 1 of #345). While a wait the provider
+/// named holds the account's tasks, it serves what the cache keeps and asks
+/// nothing (G1, stage 1b-1b-5b). A list the cache never read answers what
+/// the gate kept, as the busy provider would: its reader says why (decision
+/// 273), and a later read tries again, asking once the gate lets go; so does
+/// a cache that cannot be read. `fresh` asks anyway: the read after a
+/// section write is part of that write (G2).
 pub async fn sections_unless_held(
     cache: &CacheStore,
     ext: &dyn TasksFeature,
@@ -698,11 +715,16 @@ pub async fn sections_unless_held(
     list: &str,
     fresh: bool,
 ) -> cal_core::Result<Vec<Section>> {
-    if fresh {
-        return ext.list_sections(list).await;
-    }
-    let Some((gate, entry)) = cache.held(account, SyncScope::Sections) else {
-        return ext.list_sections(list).await;
+    let held = if fresh {
+        None
+    } else {
+        cache.held(account, SyncScope::Sections)
+    };
+    let Some((gate, entry)) = held else {
+        let gen = cache.refresh_generation(account, SyncScope::Sections, list);
+        let sections = ext.list_sections(list).await?;
+        keep_sections(cache, account, list, gen, &sections);
+        return Ok(sections);
     };
     let kept = cache
         .ever_loaded(account, SyncScope::Sections, list)

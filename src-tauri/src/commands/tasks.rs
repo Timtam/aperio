@@ -472,11 +472,12 @@ pub async fn get_tasks(
 /// List the sections (Vikunja buckets / Todoist sections) of one
 /// list. Routes by the list's owning account exactly like
 /// `get_tasks`: local lists hit the SQLite store, external lists hit
-/// the provider adapter. Section-less backends return an empty list
-/// via the `TasksFeature::list_sections` default. While a wait the
+/// the provider adapter and keep its answer in the cache. Section-less
+/// backends return an empty list via the `TasksFeature::list_sections`
+/// default (the frontend does not ask for their lists). While a wait the
 /// provider named holds the list's account, an external list serves what
 /// the cache keeps and asks nothing (G1, `sections_unless_held`); `fresh`,
-/// the read after a section write, asks anyway (G2).
+/// the read after a section write at the provider, asks anyway (G2).
 #[tauri::command]
 pub async fn get_sections(
     adapter: State<'_, LocalAdapter>,
@@ -835,6 +836,7 @@ pub struct CreateSectionRequest {
 pub async fn create_section(
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
     event_log: State<'_, Arc<EventLogWriter>>,
     request: CreateSectionRequest,
 ) -> CommandResult<Section> {
@@ -849,7 +851,11 @@ pub async fn create_section(
                 host_core::registry::task_list_not_routable(&request.list_id),
             ));
         };
-        return Ok(ext.create_section(&request.list_id, &request.name).await?);
+        let section = ext.create_section(&request.list_id, &request.name).await?;
+        // Stale, so a refresh already under way cannot land over the create;
+        // the read after it keeps the new section (`sections_unless_held`).
+        let _ = cache.invalidate(&account, SyncScope::Sections, &request.list_id);
+        return Ok(section);
     }
     let section = adapter.create_section(
         &request.list_id,
@@ -870,6 +876,7 @@ pub async fn create_section(
 pub async fn update_section(
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
     event_log: State<'_, Arc<EventLogWriter>>,
     section: Section,
 ) -> CommandResult<Section> {
@@ -884,9 +891,13 @@ pub async fn update_section(
                 host_core::registry::task_list_not_routable(&section.list_id),
             ));
         };
-        return Ok(ext
+        let updated = ext
             .update_section(&section.list_id, &section.id, &section.name)
-            .await?);
+            .await?;
+        // Kept as written, so a read the account gate holds serves the new
+        // name, also after a restart (decision 277).
+        let _ = cache.write_through_section(&account, &section.list_id, &updated);
+        return Ok(updated);
     }
     let updated = adapter.update_section(section)?;
     if let Ok(fields) = serde_json::to_value(&updated) {
@@ -902,6 +913,7 @@ pub async fn update_section(
 pub async fn delete_section(
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
     event_log: State<'_, Arc<EventLogWriter>>,
     id: String,
     list_id: String,
@@ -915,7 +927,11 @@ pub async fn delete_section(
                 host_core::registry::task_list_not_routable(&list_id),
             ));
         };
-        return Ok(ext.delete_section(&list_id, &id).await?);
+        ext.delete_section(&list_id, &id).await?;
+        // Gone from what the cache keeps too, so a read the account gate
+        // holds cannot bring it back.
+        let _ = cache.write_through_section_removal(&account, &list_id, &id);
+        return Ok(());
     }
     adapter.delete_section(&id)?;
     event_log.append(SyncEvent::SectionDeleted(IdPayload { id: id.clone() }));

@@ -87,10 +87,10 @@ not in the views, not even for a week or list that was never loaded. In this
 version only the reminders still ask, and Aperio still asks who you are in a
 task list (for the tasks assigned to you). An update you start, **Sync
 contacts now** and a change to an account still ask, on the phone also
-allowing access to the device's calendars with "Allow access…" for the
-device's own accounts. So does anything you open or look up yourself, such as
-availability, a list's members or a meeting; when you send or answer an
-invitation as a file, Aperio asks every account for its address (for the
+granting access to the device's calendars, for the device's own accounts. So
+does anything you open or look up yourself, such as availability, a list's
+members or a meeting; when you send an invitation as a file or set a
+calendar's reply address, Aperio asks every account for its address (for the
 suggested reply addresses). If a sync or a save succeeds meanwhile, the wait
 is over for that kind of data, and one for the whole account too; a lookup
 such as availability does not end it. An automatic update that waits like this

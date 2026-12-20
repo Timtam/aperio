@@ -1628,7 +1628,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Die Abschnitte einer Liste liest der Desktop dann aus dem
     Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er
     nie las, sagt, was das Tor behielt, und das Lesen nach dem Schreiben
-    eines Abschnitts fragt trotzdem (1b-1b-5b, `swr::sections_unless_held`).
+    eines Abschnitts beim Anbieter fragt trotzdem (1b-1b-5b,
+    `swr::sections_unless_held`). Dafür behält der Zwischenspeicher, was
+    der Desktop sonst beim Anbieter liest, und einen umbenannten oder
+    gelöschten Abschnitt an beiden Geräten
+    (`CacheStore::write_through_section`).
     Ein Abgleich von Hand, „Kontakte jetzt abgleichen“ für die Kontakte und
     eine Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`),
     eine erteilte Kalenderberechtigung am Handy nur für die Gerätekonten

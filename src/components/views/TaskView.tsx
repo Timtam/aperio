@@ -250,9 +250,11 @@ export function TaskView() {
     async (section: Section, labelId: string | null, colorName?: string) => {
       try {
         await setSectionColorCmd(section.id, section.list_id, labelId);
-        // The colour stands: a read that fails shows it anyway (277).
+        // The colour stands: a read that fails shows it anyway (277). It
+        // stays on this device, so the read after it asks no held provider.
         await loadSections(section.list_id, {
           upsert: { ...section, color_label: labelId },
+          local: true,
         });
         announce(
           colorName

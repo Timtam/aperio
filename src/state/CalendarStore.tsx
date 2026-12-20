@@ -97,10 +97,13 @@ interface PersistedSelection {
 
 /** A section write that landed, for the read after it
  *  (`loadSections`' `afterWrite`): the section as written, or the one
- *  removed. */
+ *  removed. `local`: the write stayed on this device (a section's colour,
+ *  even for an external list), so the read after it is no part of a write
+ *  at the provider and waits like any other while the account is held. */
 export interface SectionWrite {
   upsert?: Section;
   remove?: string;
+  local?: boolean;
 }
 
 export interface CalendarStoreState {
@@ -135,9 +138,10 @@ export interface CalendarStoreState {
    *  found, and a list never read keeps the failure in
    *  `sectionsReadFailure`. After a section write that landed, `afterWrite`
    *  names it: a read that fails then shows what was written (decision
-   *  277) — in `sectionsWritten` while the list was never read. That read
-   *  asks the provider even while a wait it named holds the account; any
-   *  other read serves what the host keeps then. */
+   *  277) — in `sectionsWritten` while the list was never read. After a
+   *  write at the provider that read asks even while a wait it named holds
+   *  the account; any other read serves what the host keeps then. A list
+   *  whose adapter has no sections is not asked: it has none. */
   loadSections: (listId: string, afterWrite?: SectionWrite) => Promise<Section[]>;
   /** Each section's resolved *live* color hex, keyed by section id — the
    *  middle level of the task-color chain (task → section → list). A
@@ -330,6 +334,8 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
 
   const sectionsRef = useRef(sectionsByList);
   sectionsRef.current = sectionsByList;
+  const taskListsRef = useRef(taskLists);
+  taskListsRef.current = taskLists;
   const writtenRef = useRef(sectionsWritten);
   writtenRef.current = sectionsWritten;
   const loadSections = useCallback(async (listId: string, afterWrite?: SectionWrite) => {
@@ -339,7 +345,14 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
     // per consumer is a comparator that ends up applied in five of six.
     let secs: Section[];
     try {
-      secs = sortSections(await getSections(listId, afterWrite !== undefined));
+      const list = taskListsRef.current.find((l) => l.id === listId);
+      if (list?.task_capabilities?.sections === false) {
+        // Nothing to read: a held account would answer busy for it.
+        secs = [];
+      } else {
+        const fresh = afterWrite !== undefined && !afterWrite.local;
+        secs = sortSections(await getSections(listId, fresh));
+      }
     } catch (err) {
       const known = sectionsRef.current[listId];
       // A list never read keeps why, for the pickers to say (273); its
