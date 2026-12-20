@@ -7460,13 +7460,11 @@ impl Host {
     /// which meeting that was. Returns `{event, meeting}` as JSON.
     pub fn attach_meeting_json(&self, request_json: String) -> Result<String, StoreError> {
         let req: AttachMeetingRequest = from_json("attach meeting", &request_json)?;
-        let vc =
-            self.registry
-                .vc_adapter(&req.account_id)
-                .ok_or_else(|| StoreError::InvalidField {
-                    field: "account_id".to_string(),
-                    detail: format!("no videoconference adapter for account {}", req.account_id),
-                })?;
+        let vc = self.registry.vc_adapter(&req.account_id).ok_or_else(|| {
+            map_store_err(host_core::registry::meeting_account_not_routable(
+                &req.account_id,
+            ))
+        })?;
 
         let event = self
             .read_event_for_meeting(&req.event_id, &req.calendar_id)
@@ -7599,12 +7597,10 @@ impl Host {
         let vc = self
             .registry
             .vc_adapter(&binding.account_id)
-            .ok_or_else(|| StoreError::InvalidField {
-                field: "account_id".to_string(),
-                detail: format!(
-                    "no videoconference adapter for account {}",
-                    binding.account_id
-                ),
+            .ok_or_else(|| {
+                map_store_err(host_core::registry::meeting_account_not_routable(
+                    &binding.account_id,
+                ))
             })?;
         // Whether the provider announces the cancellation. Deliberately not
         // asked of the event's attendee list: an adopted meeting has invitees
@@ -11742,7 +11738,7 @@ mod tests {
     /// A calendar, task list or contact list no live adapter serves (its
     /// account removed while a screen was open) is not found, in the words
     /// both shells say it in (`host_core::registry::calendar_not_routable`
-    /// and its twins): for a read, a delete and a list.
+    /// and its twins): for a read, a delete, a list and a rename.
     #[test]
     fn a_list_no_adapter_serves_is_not_found_in_the_words_both_shells_say() {
         let (_dir, host, _kc) = open_host();
@@ -11774,6 +11770,20 @@ mod tests {
                 if code == "not_found" && detail == "contact list 'C9' is not routable"),
             "{err:?}"
         );
+        // A rename names what it could not reach, not the account.
+        for (id, kind, words) in [
+            ("K9", "calendar", "calendar 'K9' is not routable"),
+            ("L9", "task_list", "task list 'L9' is not routable"),
+        ] {
+            let err = host
+                .rename_container(id.into(), kind.into(), "X".into())
+                .unwrap_err();
+            assert!(
+                matches!(&err, StoreError::Core { code, detail }
+                    if code == "not_found" && detail == words),
+                "{kind}: {err:?}"
+            );
+        }
     }
 
     #[test]

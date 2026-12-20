@@ -891,9 +891,11 @@ class CalFfiModule : Module() {
   private fun ModuleDefinitionBuilder.calendarFunctions() {
     // ─── Calendars + events (the on-device adapters, local + external) ───────
     // JSON passthrough in the cal_core/desktop wire shape. Routing (local vs
-    // external account) happens Rust-side in the Host; a thrown StoreException
-    // rejects the JS promise with the typed error (NotFound / Conflict / Auth /
-    // …) the mobile api-client maps.
+    // external account) happens Rust-side in the Host. A core error rejects the
+    // JS promise as StoreException.Core, under the desktop's code and with its
+    // text (map_store_err); the other variants are the host's own errors. Both
+    // reach JS through hostCoded, so a wrapper that catches one variant (as
+    // groupCoded does) never sees a core error.
 
     AsyncFunction("listCalendarsJson") {
       hostCoded {

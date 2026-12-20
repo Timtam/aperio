@@ -839,7 +839,7 @@ mod tests {
     /// `CommandError` carries it: its code and the core's text, an OS
     /// refusal with its token in front, a request never sent as `network`
     /// until stage 4 (G9), a not-found or invalid input with what the core
-    /// says of it, and one with no text with the words of its kind.
+    /// says of it, and one with no text with none.
     #[test]
     fn a_core_error_reaches_the_shell_whole() {
         use cal_core::Error;
@@ -854,13 +854,9 @@ mod tests {
             (Error::InvalidInput("g".into()), "invalid_input", "g"),
             (Error::Unsupported("h".into()), "unsupported", "h"),
             (Error::Internal("i".into()), "internal", "i"),
-            // A provider that answered with nothing to say: the words of the
-            // kind, never an empty sentence (the phone said "not found").
-            (
-                Error::NotFound(String::new()),
-                "not_found",
-                "resource not found",
-            ),
+            // A provider that answered with nothing to say: no text, as on
+            // the desktop; the readers say the kind (`errorMessage`).
+            (Error::NotFound(String::new()), "not_found", ""),
             (
                 Error::AccessNotGranted("calendar".into()),
                 "forbidden",

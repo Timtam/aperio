@@ -40,26 +40,6 @@ use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, New
 use std::sync::Arc;
 use vc_core::{Meeting, VcAdapter};
 
-/// A meeting adapter's error as the calendar error of the same kind, its text
-/// kept, and one that says more than its kind as the core error it carries:
-/// a busy provider reads as busy by its facts — paused, not counted, never
-/// "sign in again" (decisions 270, 271) — and a rejected sign-in as one. As
-/// one `Internal` text it read as an access problem by its words.
-fn meeting_error(err: vc_core::VcError) -> Error {
-    use vc_core::VcError;
-    match err {
-        VcError::Authentication(message) => Error::Authentication(message),
-        VcError::Forbidden(message) => Error::Forbidden(message),
-        VcError::NotFound(message) => Error::NotFound(message),
-        VcError::Network(message) => Error::Network(message),
-        VcError::Protocol(message) => Error::Protocol(message),
-        VcError::InvalidInput(message) => Error::InvalidInput(message),
-        VcError::Unsupported(message) => Error::Unsupported(message),
-        VcError::Internal(message) => Error::Internal(message),
-        VcError::Provider(core) => core,
-    }
-}
-
 /// Suffix that turns an account id into its meetings-calendar id.
 ///
 /// A calendar id has to be stable and has to be recognisable as belonging to
@@ -197,7 +177,10 @@ impl CalendarFeature for VcCalendar {
             .vc
             .list_meetings(range.start, range.end)
             .await
-            .map_err(meeting_error)?;
+            // The core error of its kind, its text kept, or the one it
+            // carries: a busy provider reads as busy by its facts — paused,
+            // not counted, never "sign in again" (decisions 270, 271).
+            .map_err(vc_core::VcError::into_core)?;
         Ok(meetings
             .into_iter()
             .filter_map(|m| self.to_event(m))

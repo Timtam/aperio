@@ -1398,6 +1398,12 @@ pub fn account_not_routable(account_id: &str) -> cal_core::Error {
     cal_core::Error::NotFound(format!("account '{account_id}' is not routable"))
 }
 
+/// [`calendar_not_routable`] for a meeting provider's account (adding or
+/// removing a meeting).
+pub fn meeting_account_not_routable(account_id: &str) -> cal_core::Error {
+    cal_core::Error::NotFound(format!("meeting account '{account_id}' is not routable"))
+}
+
 /// Merge keychain-sourced secret fields into the account's
 /// persisted JSON config + return the resulting string.
 ///
@@ -1481,6 +1487,10 @@ mod tests {
             (
                 super::account_not_routable("A1"),
                 "account 'A1' is not routable",
+            ),
+            (
+                super::meeting_account_not_routable("W1"),
+                "meeting account 'W1' is not routable",
             ),
         ] {
             assert_eq!(

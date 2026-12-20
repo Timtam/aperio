@@ -714,10 +714,10 @@ function storeErrorVariants(lib) {
 }
 
 /**
- * The `StoreError` variants a platform's `hostCoded` gives an arm, or null
- * when its `hostCoded` cannot be found: the arms of the first `when (e)`
- * (Kotlin, `is StoreException.X`) or `switch error` (Swift, `.X` in a
- * `case`) after its name.
+ * The `StoreError` variants a platform's `hostCoded` gives an arm, and the
+ * body they sit in, or null when its `hostCoded` cannot be found: the arms of
+ * the first `when (e)` (Kotlin, `is StoreException.X`) or `switch error`
+ * (Swift, `.X` in a `case`) after its name.
  */
 function hostCodedArms(source, language) {
   const code = codeOnly(source);
@@ -739,13 +739,14 @@ function hostCodedArms(source, language) {
       for (const arm of line[1].matchAll(/\.([A-Z]\w*)\b/g)) arms.add(arm[1]);
     }
   }
-  return arms;
+  return { arms, body };
 }
 
 /**
  * The one arm every core error passes on the phone, handing on its own code
  * and detail as they came (`map_store_err`): a code written in here would
- * turn every refusal into that code. Read with comments and strings blanked.
+ * turn every refusal into that code. Read in the body of `hostCoded` itself,
+ * with comments and strings blanked, so a copy elsewhere cannot stand in.
  */
 const CORE_ARM = {
   kotlin: /\bis\s+StoreException\.Core\s*->\s*CodedException\(\s*e\.code\s*,\s*e\.detail\s*,\s*e\s*\)/,
@@ -766,11 +767,12 @@ for (const [platform, file, language] of [
   ['android', KOTLIN, 'kotlin'],
   ['ios', SWIFT, 'swift'],
 ]) {
-  const arms = hostCodedArms(readFileSync(file, 'utf8'), language);
-  if (arms === null) {
+  const coded = hostCodedArms(readFileSync(file, 'utf8'), language);
+  if (coded === null) {
     surface.push(`this check cannot find hostCoded in the ${MODULE[platform]} module`);
     continue;
   }
+  const { arms, body } = coded;
   for (const variant of storeErrors ?? []) {
     if (!arms.has(variant)) {
       surface.push(
@@ -787,7 +789,7 @@ for (const [platform, file, language] of [
       );
     }
   }
-  if (!CORE_ARM[language].test(codeOnly(readFileSync(file, 'utf8')))) {
+  if (!CORE_ARM[language].test(body)) {
     surface.push(
       `the ${MODULE[platform]} module's hostCoded does not hand StoreError::Core on as it ` +
         'came, its own code and detail: every core error on the phone passes that one arm',

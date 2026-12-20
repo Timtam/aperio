@@ -130,6 +130,17 @@ export function codedError(err: unknown): CodedError | null {
     : null;
 }
 
+/**
+ * What an error with no text of its own is called, so no reader says nothing:
+ * its code, or an `Error`'s name.
+ */
+export function withoutText(err: unknown): string {
+  const known = codedError(err);
+  if (known) return known.code;
+  if (err instanceof Error) return err.name;
+  return String(err);
+}
+
 /** What Expo puts before the error a native module threw. */
 const EXPO_CAUSE = '\u2192 Caused by: ';
 
@@ -639,10 +650,14 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   if (known?.code === 'unsupported') {
     return t('dialogs.event.writeError.unsupported', { detail: errorMessageText(err) });
   }
-  if (known) return `${known.code}: ${errorMessageText(err)}`;
+  const text = errorMessageText(err);
+  // A host error with no text (a provider's 404 with an empty body) reads as
+  // its code, never as nothing.
+  if (known) return text.trim() === '' ? withoutText(err) : `${known.code}: ${text}`;
   // A plain Error reads as "Error: …" when stringified; the prefix says
   // nothing to a reader.
-  return errorMessageText(err).replace(/^Error:\s*/, '');
+  const plain = text.replace(/^Error:\s*/, '');
+  return plain.trim() === '' ? withoutText(err) : plain;
 }
 
 /**

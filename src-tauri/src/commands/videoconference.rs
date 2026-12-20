@@ -553,8 +553,9 @@ fn require_vc_adapter(
     registry: &AdapterRegistry,
     account_id: &str,
 ) -> CommandResult<Arc<dyn vc_core::VcAdapter>> {
-    registry.vc_adapter(account_id).ok_or(CommandError {
-        code: "not_found",
-        message: format!("no videoconference adapter registered for account {account_id}"),
+    registry.vc_adapter(account_id).ok_or_else(|| {
+        CommandError::from(host_core::registry::meeting_account_not_routable(
+            account_id,
+        ))
     })
 }

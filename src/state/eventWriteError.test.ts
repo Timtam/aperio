@@ -198,7 +198,11 @@ describe('eventWriteFailureReason', () => {
     expect(eventWriteFailureReason(command('auth', 'Vikunja HTTP 403'), t)).toBe(
       'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
     );
+    // A provider's 404 with an empty body: the core hands on no text, so
+    // the reason is the words alone, and the bare message its code.
     expect(eventWriteFailureReason(command('not_found', ''), t)).toBe('der Anbieter fand es nicht');
+    expect(eventWriteErrorMessage(command('not_found', ''), t)).toBe('not_found');
+    expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.
     expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');
   });
