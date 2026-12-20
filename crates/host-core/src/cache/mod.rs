@@ -1406,19 +1406,46 @@ impl CacheStore {
         )
     }
 
-    /// A section this app renamed at the provider, written through to the
-    /// list's snapshot, which is then marked stale: a read the gate holds
-    /// afterwards, even after a restart, serves the section as written, not
-    /// as it was (decision 277, review round 1 of #345). Like
-    /// [`Self::write_through_task`], skipped for a list without cached rows (a
-    /// lone row would stand as the whole list), and creates stay
-    /// invalidate-only: a created section shows from the read after it.
+    /// [`Self::replace_sections`] for a read that began at refresh
+    /// generation `generation`: written only if no write of this app changed
+    /// the list since, asked inside the write transaction, under the
+    /// database's writer lock (as [`Self::replace_calendar_events_if_current`]
+    /// asks). `Ok(None)` when it was not written. Asked only before the lock,
+    /// a read from before a section write could pass the question and land
+    /// over the row the write kept (review round 2 of #345).
+    pub fn replace_sections_if_current(
+        &self,
+        account: &str,
+        list: &str,
+        sections: &[Section],
+        generation: u64,
+    ) -> DbResult<Option<bool>> {
+        self.replace_by_list_checked(
+            "cache_sections",
+            SyncScope::Sections,
+            account,
+            list,
+            sections,
+            |s| s.id.as_str(),
+            Some(generation),
+        )
+    }
+
+    /// A section this app created or renamed at the provider, written
+    /// through to the list's snapshot, which is marked stale first: a read
+    /// the gate holds afterwards, even after a restart, serves the section as
+    /// written, not as it was (decision 277, review rounds 1 and 2 of #345),
+    /// and a read already under way cannot land over it
+    /// ([`Self::replace_sections_if_current`]). Like
+    /// [`Self::write_through_task`], skipped for a list without cached rows:
+    /// a lone row would stand as the whole list.
     pub fn write_through_section(
         &self,
         account: &str,
         list: &str,
         section: &Section,
     ) -> DbResult<()> {
+        self.invalidate(account, SyncScope::Sections, list)?;
         let has_rows = self
             .read_sections(account, list)
             .map(|rows| !rows.is_empty())
@@ -1426,7 +1453,7 @@ impl CacheStore {
         if has_rows {
             self.upsert_by_list("cache_sections", account, list, section, &section.id)?;
         }
-        self.invalidate(account, SyncScope::Sections, list)
+        Ok(())
     }
 
     /// Delete-side twin of [`Self::write_through_section`]: the row goes, so
@@ -1437,8 +1464,8 @@ impl CacheStore {
         list: &str,
         id: &str,
     ) -> DbResult<()> {
-        self.remove_by_list("cache_sections", account, list, id)?;
-        self.invalidate(account, SyncScope::Sections, list)
+        self.invalidate(account, SyncScope::Sections, list)?;
+        self.remove_by_list("cache_sections", account, list, id)
     }
 
     // ── Contacts ─────────────────────────────────────────────────────
@@ -2585,6 +2612,25 @@ impl CacheStore {
         items: &[T],
         id_of: impl Fn(&T) -> &str,
     ) -> DbResult<bool> {
+        Ok(self
+            .replace_by_list_checked(table, scope, account, list, items, id_of, None)?
+            .unwrap_or(false))
+    }
+
+    /// [`Self::replace_by_list`], written only where `generation` is the
+    /// container's refresh generation still; asked inside the transaction.
+    /// `Ok(None)` when it was not written.
+    #[allow(clippy::too_many_arguments)]
+    fn replace_by_list_checked<T: Serialize>(
+        &self,
+        table: &str,
+        scope: SyncScope,
+        account: &str,
+        list: &str,
+        items: &[T],
+        id_of: impl Fn(&T) -> &str,
+        generation: Option<u64>,
+    ) -> DbResult<Option<bool>> {
         let now = now_ts();
         let sel = format!("SELECT id, payload FROM {table} WHERE account_id = ?1 AND list_id = ?2");
         let del = format!("DELETE FROM {table} WHERE account_id = ?1 AND list_id = ?2");
@@ -2597,6 +2643,11 @@ impl CacheStore {
             incoming.insert(id_of(item), to_json(item, table)?);
         }
         self.db.with_tx(|tx| {
+            if generation.is_some_and(|generation| {
+                self.refresh_generation(account, scope, list) != generation
+            }) {
+                return Ok(None);
+            }
             let unchanged = rows_match(tx, &sel, params![account, list], &incoming)?;
             if !unchanged {
                 tx.execute(&del, params![account, list])?;
@@ -2607,7 +2658,7 @@ impl CacheStore {
                 }
             }
             mark_refreshed(tx, account, scope, list, &now)?;
-            Ok(!unchanged)
+            Ok(Some(!unchanged))
         })
     }
 

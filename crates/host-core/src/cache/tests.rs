@@ -4197,6 +4197,89 @@ async fn a_live_section_read_is_kept_for_a_later_wait() {
     assert_eq!(kept[0].id, "s2");
 }
 
+/// A live read that a section write of this app overtook keeps nothing:
+/// the write's row stays, so a wait named later serves the section as
+/// written (review round 2 of #345).
+#[tokio::test]
+async fn a_live_section_read_overtaken_by_a_write_keeps_nothing() {
+    struct RenamedWhileReading {
+        cache: Arc<CacheStore>,
+    }
+    #[async_trait]
+    impl TasksFeature for RenamedWhileReading {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+            Ok(vec![])
+        }
+        async fn get_tasks(&self, _l: &str) -> cal_core::Result<Vec<Task>> {
+            Ok(vec![])
+        }
+        async fn list_sections(&self, _l: &str) -> cal_core::Result<Vec<Section>> {
+            // The provider answered before the rename landed; the rename
+            // is written through while the answer is on its way.
+            let mut renamed = section("s1", 0);
+            renamed.name = "Renamed".into();
+            self.cache
+                .write_through_section(ACC, LIST, &renamed)
+                .unwrap();
+            Ok(vec![section("s1", 0)])
+        }
+        async fn create_task(&self, _l: &str, _t: NewTask) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+            unreachable!()
+        }
+    }
+    let store = Arc::new(setup());
+    store
+        .replace_sections(ACC, LIST, &[section("s1", 0)])
+        .unwrap();
+    let adapter = RenamedWhileReading {
+        cache: Arc::clone(&store),
+    };
+    let read = super::sections_unless_held(&store, &adapter, ACC, LIST, false)
+        .await
+        .unwrap();
+    assert_eq!(read[0].name, "Section s1", "the read answers what it read");
+    assert_eq!(
+        store.read_sections(ACC, LIST).unwrap()[0].name,
+        "Renamed",
+        "the cache keeps the write"
+    );
+}
+
+/// A read from before a write is refused under the writer lock, not only
+/// before it (review round 2 of #345).
+#[test]
+fn a_section_read_from_before_a_write_is_not_kept() {
+    let store = setup();
+    store
+        .replace_sections(ACC, LIST, &[section("s1", 0)])
+        .unwrap();
+    let generation = store.refresh_generation(ACC, SyncScope::Sections, LIST);
+    let mut renamed = section("s1", 0);
+    renamed.name = "Renamed".into();
+    store.write_through_section(ACC, LIST, &renamed).unwrap();
+    assert_eq!(
+        store
+            .replace_sections_if_current(ACC, LIST, &[section("s1", 0)], generation)
+            .unwrap(),
+        None
+    );
+    assert_eq!(store.read_sections(ACC, LIST).unwrap()[0].name, "Renamed");
+    let current = store.refresh_generation(ACC, SyncScope::Sections, LIST);
+    assert_eq!(
+        store
+            .replace_sections_if_current(ACC, LIST, &[section("s2", 0)], current)
+            .unwrap(),
+        Some(true)
+    );
+    assert_eq!(store.read_sections(ACC, LIST).unwrap()[0].id, "s2");
+}
+
 /// Only a wait that reaches the account's tasks holds its sections: one for
 /// its calendars alone leaves them asked (G7).
 #[tokio::test]
@@ -4254,10 +4337,11 @@ async fn a_held_list_whose_kept_sections_cannot_be_read_answers_the_wait() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
-/// A section renamed or deleted at the provider is written through to what
-/// the cache keeps, so a read the gate holds serves it as written (decision
-/// 277, review round 1 of #345); a list without cached rows keeps none, and
-/// both mark the list stale, so a refresh under way cannot land over them.
+/// A section created, renamed or deleted at the provider is written through
+/// to what the cache keeps, so a read the gate holds serves it as written
+/// (decision 277, review rounds 1 and 2 of #345); a list without cached rows
+/// keeps none, and each marks the list stale, so a refresh under way cannot
+/// land over it.
 #[test]
 fn a_section_write_is_kept_through() {
     let store = setup();
@@ -4295,6 +4379,22 @@ fn a_section_write_is_kept_through() {
     assert_eq!(
         ids(&store, LIST),
         [("s1".to_string(), "Renamed".to_string())]
+    );
+    assert_ne!(
+        store.refresh_generation(ACC, SyncScope::Sections, LIST),
+        generation
+    );
+    // A created section joins the rows kept.
+    let generation = store.refresh_generation(ACC, SyncScope::Sections, LIST);
+    store
+        .write_through_section(ACC, LIST, &section("s3", 2))
+        .unwrap();
+    assert_eq!(
+        ids(&store, LIST),
+        [
+            ("s1".to_string(), "Renamed".to_string()),
+            ("s3".to_string(), "Section s3".to_string())
+        ]
     );
     assert_ne!(
         store.refresh_generation(ACC, SyncScope::Sections, LIST),

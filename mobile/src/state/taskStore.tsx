@@ -107,10 +107,11 @@ export function TaskStoreProvider({ children }: { children: ReactNode }) {
 
   const sectionsRef = useRef(sectionsByList);
   sectionsRef.current = sectionsByList;
-  // The section writes that landed, per list, until a read shows them. After
-  // a write the host only invalidates an external list: its read serves the
-  // rows from before until the refresh it starts lands, and a refresh a busy
-  // provider turns away leaves them so. Laid over every read of the list,
+  // The section writes that landed, per list, until a read shows them. The
+  // host writes most through to the rows it keeps, but not a colour, nor
+  // into a list it keeps no rows of (sectionWrites.ts): there its read serves
+  // the rows from before until the refresh it starts lands, and a refresh a
+  // busy provider turns away leaves them so. Laid over every read of the list,
   // not only the first (review round 15 of #128); a later write of the same
   // section takes the earlier one's place.
   const writtenRef = useRef<Record<string, SectionWrite[]>>({});

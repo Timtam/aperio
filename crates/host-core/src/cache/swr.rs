@@ -680,7 +680,8 @@ pub async fn refresh_sections(
 
 /// Keep `sections`, read from the provider at refresh generation `gen`,
 /// as the list's snapshot: dropped where a write of this app changed the
-/// list since that read began (see [`refresh_sections`]). Whether the
+/// list since that read began (see [`refresh_sections`]), asked under the
+/// writer lock ([`CacheStore::replace_sections_if_current`]). Whether the
 /// snapshot changed; a write that fails counts as a change.
 fn keep_sections(
     cache: &CacheStore,
@@ -689,12 +690,11 @@ fn keep_sections(
     gen: u64,
     sections: &[Section],
 ) -> bool {
-    if cache.refresh_generation(account, SyncScope::Sections, list) != gen {
-        return false;
+    match cache.replace_sections_if_current(account, list, sections, gen) {
+        Ok(Some(changed)) => changed,
+        Ok(None) => false,
+        Err(_) => true,
     }
-    cache
-        .replace_sections(account, list, sections)
-        .unwrap_or(true)
 }
 
 /// The sections of an external list for a host that reads them from the

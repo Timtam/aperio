@@ -3,9 +3,10 @@ import { render, waitFor } from '@testing-library/react';
 
 /**
  * The warm pass names each list whose sections it changed (`cache-updated`,
- * scope `sections`). A list a view already read is read again, so what a
- * wait served from the cache does not stay for the session; a list no view
- * read stays unread (review round 1 of #345).
+ * scope `sections`). A list a view already read, or tried to and was told
+ * of a wait, is read again, so what a wait served from the cache, or the
+ * wait itself, does not stay for the session; a list no view asked for
+ * stays unread (review rounds 1 and 2 of #345).
  */
 
 const state = vi.hoisted(() => ({
@@ -28,6 +29,7 @@ vi.mock('./calendarStoreContext', () => ({
     refreshTaskLists: async () => {},
     refreshContactLists: async () => {},
     sectionsByList: { L1: [] },
+    sectionsReadFailure: { L2: new Error('busy') },
     loadSections: state.loadSections,
   }),
 }));
@@ -42,10 +44,10 @@ describe('CacheSyncListener and sections', () => {
     render(<CacheSyncListener />);
     await waitFor(() => expect(state.listeners['cache-updated']).toBeDefined());
     const updated = state.listeners['cache-updated']!;
-    for (const list of ['L1', 'L9']) {
+    for (const list of ['L1', 'L2', 'L9']) {
       updated({ payload: { scope: 'sections', account_id: 'acc', container_id: list } });
     }
-    await waitFor(() => expect(state.loadSections).toHaveBeenCalled());
-    expect(state.loadSections.mock.calls).toEqual([['L1']]);
+    await waitFor(() => expect(state.loadSections).toHaveBeenCalledTimes(2));
+    expect(state.loadSections.mock.calls).toEqual([['L1'], ['L2']]);
   });
 });

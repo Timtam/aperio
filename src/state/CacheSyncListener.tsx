@@ -21,9 +21,10 @@ import { useDialogState } from './dialogStateContext';
  *   - listing scopes (`calendars` / `task_lists` / `contact_lists`) →
  *     re-run the matching CalendarStore refresh so the sidebar updates;
  *   - `sections` → read again the sections of each list it names that a
- *     view already read (CalendarStore's `sectionsByList`), so what a
- *     wait served from the cache does not stay for the session (review
- *     round 1 of #345; the phone reloads on the same scope).
+ *     view already read or tried to (CalendarStore's `sectionsByList` and
+ *     `sectionsReadFailure`), so what a wait served from the cache, or the
+ *     wait it answered, does not stay for the session (review rounds 1 and
+ *     2 of #345; the phone reloads on the same scope).
  *
  * Reload-wave gating: a warm pass spreads its per-container emissions
  * over seconds, which used to defeat a fixed trailing debounce and turn
@@ -65,6 +66,7 @@ export function CacheSyncListener(): null {
     refreshTaskLists,
     refreshContactLists,
     sectionsByList,
+    sectionsReadFailure,
     loadSections,
   } = useCalendarStore();
 
@@ -76,6 +78,7 @@ export function CacheSyncListener(): null {
     refreshTaskLists,
     refreshContactLists,
     sectionsByList,
+    sectionsReadFailure,
     loadSections,
   });
   handlers.current = {
@@ -84,6 +87,7 @@ export function CacheSyncListener(): null {
     refreshTaskLists,
     refreshContactLists,
     sectionsByList,
+    sectionsReadFailure,
     loadSections,
   };
 
@@ -125,7 +129,9 @@ export function CacheSyncListener(): null {
       const lists = [...sectionLists];
       sectionLists.clear();
       for (const listId of lists) {
-        if (listId in h.sectionsByList) void h.loadSections(listId);
+        if (listId in h.sectionsByList || listId in h.sectionsReadFailure) {
+          void h.loadSections(listId).catch(() => {});
+        }
       }
       // Item-scope changes invalidate the SWR data hooks. A *listing*-scope
       // change does too: when a cold catalog finishes its background refresh
