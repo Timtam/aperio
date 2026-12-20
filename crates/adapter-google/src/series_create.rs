@@ -323,7 +323,10 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
     /// where it fits the time until `until` ([`cal_core::take_back_wait`]).
     async fn sit_out_before_take_back(&mut self, until: Instant) {
         let remaining = until.saturating_duration_since(Instant::now());
-        if let Some(wait) = cal_core::take_back_wait(self.wait_left(), remaining, self.slowest) {
+        let floor = self.pacing.undo_floor;
+        if let Some(wait) =
+            cal_core::take_back_wait(self.wait_left(), remaining, self.slowest, floor)
+        {
             self.waited += wait;
             self.busy_waited += wait;
             tokio::time::sleep(wait).await;
@@ -1332,6 +1335,8 @@ mod tests {
         series: Option<Series>,
         /// Every request, in order: its kind, its path and query, its body.
         log: Vec<(Kind, String, Option<serde_json::Value>)>,
+        /// When each request went out, in order.
+        sent: Vec<(Kind, Instant)>,
         faults: Vec<(Kind, usize, Fault)>,
         counts: HashMap<Kind, usize>,
         /// Listings leave cancelled occurrences out.
@@ -1369,6 +1374,13 @@ mod tests {
         fn with(self, change: impl FnOnce(&mut State)) -> Self {
             change(&mut self.state.lock().unwrap());
             self
+        }
+
+        /// When each request of `kind` went out.
+        fn sent_at(&self, kind: Kind) -> Vec<Instant> {
+            let state = self.state.lock().unwrap();
+            let sent = state.sent.iter().filter(|(k, _)| *k == kind);
+            sent.map(|(_, at)| *at).collect()
         }
 
         fn requests(&self, kind: Kind) -> Vec<(String, Option<serde_json::Value>)> {
@@ -1679,6 +1691,7 @@ mod tests {
             let fault = {
                 let mut state = self.state.lock().unwrap();
                 state.log.push((kind, path.clone(), body.clone()));
+                state.sent.push((kind, Instant::now()));
                 let nth = *state.counts.get(&kind).unwrap_or(&0);
                 state.counts.insert(kind, nth + 1);
                 state
@@ -2199,9 +2212,9 @@ mod tests {
     #[tokio::test]
     async fn a_take_back_sits_out_a_short_wait_first() {
         // Google asks for 250 ms on every cancel: the run waits it out while
-        // it fits, then stops with what is left of it. The take-back's time
-        // holds it, so it is sat out before the delete (G4), and by the
-        // outcome it has passed.
+        // it fits, then stops with what is left of it. The time kept to take
+        // back holds it and the first delete's floor, so it is sat out before
+        // the delete goes out (G4), and by the outcome it has passed.
         let shape = mondays();
         let busy = || Fault::Busy429(Some(Duration::from_millis(250)));
         let fake = Fake::new(
@@ -2212,11 +2225,33 @@ mod tests {
                 (Cancel, 2, busy()),
             ],
         );
-        let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], true)).await);
+        let budget = SettleBudget {
+            settle: Duration::from_millis(600),
+            undo: Duration::from_millis(800),
+        };
+        let event = series(vec![slot_at(&shape, 2)], true);
+        let result = create_keeping_deletions(
+            &fake,
+            "cal@example.com",
+            event,
+            &Utc,
+            at(NOW),
+            budget,
+            pace(),
+            OWN_ID.to_string(),
+        )
+        .await;
+        let (undone, detail) = not_kept(result);
         assert!(undone);
         assert_eq!(detail.why, cal_core::PROVIDER_BUSY);
         assert_eq!(detail.wait, None, "{detail:?}");
-        assert_eq!(fake.requests(Delete).len(), 1);
+        let last_busy = *fake.sent_at(Cancel).last().expect("a cancel");
+        let deletes = fake.sent_at(Delete);
+        assert_eq!(deletes.len(), 1);
+        assert!(
+            deletes[0] >= last_busy + Duration::from_millis(250),
+            "the delete went out while Google's wait ran"
+        );
     }
 
     #[tokio::test]

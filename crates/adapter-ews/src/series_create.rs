@@ -502,7 +502,10 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     /// where it fits the time until `until` ([`cal_core::take_back_wait`]).
     async fn sit_out_before_take_back(&mut self, until: Instant) {
         let remaining = until.saturating_duration_since(Instant::now());
-        if let Some(wait) = cal_core::take_back_wait(self.wait_left(), remaining, self.slowest) {
+        let floor = self.pacing.undo_floor;
+        if let Some(wait) =
+            cal_core::take_back_wait(self.wait_left(), remaining, self.slowest, floor)
+        {
             self.waited += wait;
             self.busy_waited += wait;
             tokio::time::sleep(wait).await;
@@ -1457,6 +1460,8 @@ mod tests {
         deleted: BTreeSet<u32>,
         faults: Vec<(Kind, usize, Fault)>,
         seen: Vec<(Kind, String)>,
+        /// When each request went out, in order.
+        sent: Vec<(Kind, Instant)>,
     }
 
     struct Fake {
@@ -1473,6 +1478,7 @@ mod tests {
                     deleted: BTreeSet::new(),
                     faults,
                     seen: Vec::new(),
+                    sent: Vec::new(),
                 }),
             }
         }
@@ -1485,6 +1491,13 @@ mod tests {
                 .iter()
                 .map(|(k, _)| *k)
                 .collect()
+        }
+
+        /// When each request of `kind` went out.
+        fn sent_at(&self, kind: Kind) -> Vec<Instant> {
+            let state = self.state.lock().unwrap();
+            let sent = state.sent.iter().filter(|(k, _)| *k == kind);
+            sent.map(|(_, at)| *at).collect()
         }
 
         fn bodies(&self, kind: Kind) -> Vec<String> {
@@ -1641,6 +1654,7 @@ mod tests {
                 let kind = kind_of(&body);
                 let nth = state.seen.iter().filter(|(k, _)| *k == kind).count();
                 state.seen.push((kind, body.clone()));
+                state.sent.push((kind, Instant::now()));
                 let fault = state
                     .faults
                     .iter()
@@ -2327,16 +2341,26 @@ mod tests {
     /// delete (G4), and by the outcome it has passed.
     #[tokio::test]
     async fn a_take_back_sits_out_a_short_wait_first() {
+        // Exchange backs off 200 ms on both probes: the second does not fit
+        // what is left to settle, so the step stops busy. The time kept to
+        // take back holds the rest of the wait and the first delete's floor,
+        // so the wait is sat out before the delete goes out (G4).
         let shape = mondays();
         let second = shape.slots[1];
         let fake = Fake::new(
             shape,
             vec![
-                (Probe, 0, Fault::Busy(Some(3_000))),
-                (Probe, 1, Fault::Busy(Some(3_000))),
+                (Probe, 0, Fault::Busy(Some(200))),
+                (Probe, 1, Fault::Busy(Some(200))),
             ],
         );
-        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
+        let budget = SettleBudget {
+            settle: Duration::from_millis(300),
+            undo: Duration::from_secs(1),
+        };
+        let event = series(vec![second], false);
+        let result = run_on(&fake, event, &Utc, today(), budget).await;
+        let (undone, core) = not_kept(result);
         assert!(undone);
         assert_eq!(
             core.facts().and_then(|facts| facts.why.as_deref()),
@@ -2345,6 +2369,12 @@ mod tests {
         assert_eq!(core.provider_wait(), None, "{core:?}");
         assert_eq!(fake.bodies(DeleteSeries).len(), 1);
         assert!(!fake.exists());
+        let last_busy = *fake.sent_at(Probe).last().expect("a probe");
+        let delete = fake.sent_at(DeleteSeries)[0];
+        assert!(
+            delete >= last_busy + Duration::from_millis(200),
+            "the delete went out while Exchange's back-off ran"
+        );
     }
 
     /// A wait Exchange named that the run waited out is not named with the

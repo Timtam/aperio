@@ -1603,8 +1603,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     endet: Googles Nachlesen wartet eine kurze ab und liest eine lange
     nicht durch, und was davon übrig ist, reist mit dem Ergebnis, beim
     Zurücknehmen wie nach einer verlorenen Antwort aufs Anlegen; das
-    Zurücknehmen sitzt eine kurze, die in seine Zeit passt, vor seiner
-    ersten Anfrage aus (G4, `cal_core::take_back_wait`). Ein Teil,
+    Zurücknehmen sitzt eine kurze, die samt der Zeit, die seine erste
+    Anfrage immer bekommt, in seine Zeit passt, vor dieser Anfrage aus (G4,
+    `cal_core::take_back_wait`). Ein Teil,
     den eine Kopie beim Verschieben ohne sich anlegt, nennt seine Ursache
     ohne Zeit: die Kopie steht (`LeftOut::new`). Das Konto bis dahin
     anzuhalten folgt (1b-1b).
