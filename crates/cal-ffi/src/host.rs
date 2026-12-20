@@ -2335,10 +2335,7 @@ impl Host {
                         self.plugin_manager
                             .discover(&plugin_id, &serde_json::Value::Object(args).to_string()),
                     )
-                    .map_err(|err| StoreError::InvalidField {
-                        field: "action_key".to_string(),
-                        detail: err.to_string(),
-                    })?;
+                    .map_err(discover_err)?;
                 serde_json::from_slice(&bytes).map_err(|err| StoreError::InvalidField {
                     field: "action_key".to_string(),
                     detail: format!("the plugin's answer was not a JSON object: {err}"),
@@ -7802,16 +7799,7 @@ impl Host {
         let values: serde_json::Map<String, serde_json::Value> = from_json("values", &values_json)?;
         let client = self.oauth_client_for(oauth, &values)?;
         let args = Self::auth_args(oauth, &values, &client, "authorize", &[]);
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &args.to_string())
-                    .await
-            })
-            .map_err(|e| StoreError::Auth {
-                detail: e.to_string(),
-            })?;
+        let bytes = self.sign_in(&plugin_id, &args)?;
         String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
             detail: format!("authorize response was not UTF-8: {e}"),
         })
@@ -7854,16 +7842,7 @@ impl Host {
             },
         };
         let args = Self::auth_args(oauth, &values, &client, "authorize", &[]);
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &args.to_string())
-                    .await
-            })
-            .map_err(|e| StoreError::Auth {
-                detail: e.to_string(),
-            })?;
+        let bytes = self.sign_in(&plugin_id, &args)?;
         String::from_utf8(bytes).map_err(|e| StoreError::Protocol {
             detail: format!("authorize blob: {e}"),
         })
@@ -7944,16 +7923,7 @@ impl Host {
                 ),
             ],
         );
-        let bytes = self
-            .runtime
-            .block_on(async {
-                self.plugin_manager
-                    .interactive_auth(&plugin_id, &exchange.to_string())
-                    .await
-            })
-            .map_err(|e| StoreError::Auth {
-                detail: e.to_string(),
-            })?;
+        let bytes = self.sign_in(&plugin_id, &exchange)?;
         let tokens: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|e| StoreError::Protocol {
                 detail: format!("token blob: {e}"),
@@ -8133,16 +8103,7 @@ impl Host {
                     ),
                 ],
             );
-            let bytes = self
-                .runtime
-                .block_on(async {
-                    self.plugin_manager
-                        .interactive_auth(&plugin_id, &exchange.to_string())
-                        .await
-                })
-                .map_err(|e| StoreError::Auth {
-                    detail: e.to_string(),
-                })?;
+            let bytes = self.sign_in(&plugin_id, &exchange)?;
             tokens = Some(
                 serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| {
                     StoreError::Protocol {
@@ -9003,7 +8964,18 @@ impl Host {
             .is_some_and(|c| c.supports_scheduling)
     }
 
-    /// The plugin id + account schema for an adapter kind, or a typed error.
+    /// Run a plugin's sign-in phase with `args`: the one way every sign-in
+    /// on the phone calls the plugin, as `run_plugin_auth` is on the
+    /// desktop, so each says a failure alike ([`sign_in_err`]).
+    fn sign_in(&self, plugin_id: &str, args: &serde_json::Value) -> Result<Vec<u8>, StoreError> {
+        self.runtime
+            .block_on(
+                self.plugin_manager
+                    .interactive_auth(plugin_id, &args.to_string()),
+            )
+            .map_err(sign_in_err)
+    }
+
     /// The argument object a plugin's auth phase receives.
     ///
     /// Starts from the values the account or the form actually holds, so
@@ -9117,6 +9089,7 @@ impl Host {
         Ok((account, plugin_id, schema))
     }
 
+    /// The plugin id + account schema for an adapter kind, or a typed error.
     fn schema_for(
         &self,
         adapter_kind: &str,
@@ -9280,6 +9253,31 @@ pub(crate) fn after_meeting_landed(err: cal_core::Error) -> StoreError {
 fn meetings_err(err: host_core::meetings::MeetingsError) -> StoreError {
     StoreError::Storage {
         detail: err.to_string(),
+    }
+}
+
+/// A sign-in phase's failure ([`Host::sign_in`]): one that says more than its
+/// kind (a busy token endpoint) is the core error it is, as on the desktop
+/// (`interactive_auth_error_to_command`); any other a refused sign-in in the
+/// plugin manager's words.
+fn sign_in_err(err: plugin_core::InteractiveAuthError) -> StoreError {
+    match err {
+        plugin_core::InteractiveAuthError::Provider(core) => crate::map_store_err(core),
+        other => StoreError::Auth {
+            detail: other.to_string(),
+        },
+    }
+}
+
+/// A discovery's failure, as [`sign_in_err`]: one that says more than its
+/// kind is the core error it is; any other names the action that failed.
+fn discover_err(err: plugin_core::DiscoverError) -> StoreError {
+    match err {
+        plugin_core::DiscoverError::Provider(core) => crate::map_store_err(core),
+        other => StoreError::InvalidField {
+            field: "action_key".to_string(),
+            detail: other.to_string(),
+        },
     }
 }
 
@@ -10793,6 +10791,48 @@ mod tests {
             .unwrap()
             .iter()
             .all(|t| t["id"] != serde_json::json!(original)));
+    }
+
+    /// A sign-in or discovery failure that says more than its kind reaches
+    /// the shell as the core error it is, in the code and text the desktop
+    /// gives it (`a_sign_in_failure_with_facts_is_the_core_error_it_is` in
+    /// src-tauri); any other keeps the phone's own variant and words.
+    #[test]
+    fn a_sign_in_failure_with_facts_is_the_core_error_it_is() {
+        use plugin_core::{DiscoverError, InteractiveAuthError};
+        let busy = || {
+            cal_core::Error::provider_busy(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+            )
+        };
+        for got in [
+            super::sign_in_err(InteractiveAuthError::Provider(busy())),
+            super::discover_err(DiscoverError::Provider(busy())),
+        ] {
+            match got {
+                StoreError::Core { code, detail } => {
+                    assert_eq!(
+                        (code.as_str(), detail.as_str()),
+                        ("forbidden", "provider-busy: http-429")
+                    )
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        match super::sign_in_err(InteractiveAuthError::Plugin(
+            "plugin status 3: invalid_grant".into(),
+        )) {
+            StoreError::Auth { detail } => assert_eq!(detail, "plugin status 3: invalid_grant"),
+            other => panic!("{other:?}"),
+        }
+        match super::discover_err(DiscoverError::Plugin("plugin status 5: no endpoint".into())) {
+            StoreError::InvalidField { field, detail } => assert_eq!(
+                (field.as_str(), detail.as_str()),
+                ("action_key", "plugin status 5: no endpoint")
+            ),
+            other => panic!("{other:?}"),
+        }
     }
 
     /// A meeting adapter's errors keep the desktop's code and text on the

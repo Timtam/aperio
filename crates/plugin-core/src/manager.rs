@@ -1550,11 +1550,13 @@ impl PluginManager {
     ///     `aperio_plugin_interactive_auth` symbol (Basic-auth /
     ///     token-only adapters that don't need an interactive
     ///     setup step).
-    ///   - [`InteractiveAuthError::Plugin`] — the plugin
-    ///     returned a non-OK status; the message comes through
-    ///     verbatim so the user sees the OAuth error text
-    ///     (revoked grant, network problem, browser-closed
-    ///     timeout, …).
+    ///   - [`InteractiveAuthError::Provider`] — the plugin's
+    ///     error says more than its kind (a busy token
+    ///     endpoint): the core error it is.
+    ///   - [`InteractiveAuthError::Plugin`] — any other
+    ///     failure; its text comes through behind the status
+    ///     so the user sees the OAuth error text (revoked
+    ///     grant, network problem, browser-closed timeout, …).
     pub async fn interactive_auth(
         &self,
         plugin_id: &str,
@@ -1599,25 +1601,48 @@ impl PluginManager {
     }
 }
 
-/// A sign-in phase's failure as the plugin said it. One that says more than
-/// its kind (`plugin_sdk::auth_error`) is the text the shells read it by,
-/// so a busy token endpoint says the provider is busy, not "sign in again"
-/// (decision 270). Anything else names the status, a request never sent
-/// too: until stage 4 it reads as a network error (G9).
+/// A sign-in phase's failure as the plugin said it ([`facts_or_status`]).
 fn plugin_auth_failure(status: i32, bytes: &[u8]) -> InteractiveAuthError {
-    let (status, error) = hook_error(status, bytes);
+    facts_or_status(
+        status,
+        bytes,
+        InteractiveAuthError::Provider,
+        InteractiveAuthError::Plugin,
+    )
+}
+
+/// How a sign-in or discovery hook's failure reaches the hosts. One that
+/// says more than its kind (`plugin_sdk::auth_error`) is the core error it
+/// is (`provider`), so the shells read its facts as every other core
+/// error's: a busy token endpoint says the provider is busy, not "sign in
+/// again" (decision 270). Anything else is its text behind the status it
+/// names (`plugin`), a request never sent too: until stage 4 that reads as
+/// a network error (G9).
+fn facts_or_status<E>(
+    status: c_int,
+    payload: &[u8],
+    provider: fn(cal_core::Error) -> E,
+    plugin: fn(String) -> E,
+) -> E {
+    let (status, error) = hook_error(status, payload);
     if error.has_facts() && error.class() != cal_core::ErrorClass::Unreached {
-        return InteractiveAuthError::Plugin(error.shell_text());
+        return provider(error);
     }
-    InteractiveAuthError::Plugin(format!("plugin status {status}: {}", error.shell_text()))
+    plugin(format!("plugin status {status}: {}", error.shell_text()))
 }
 
 /// A failed hook call's status and core error, as the hooks have always
 /// named them: the status of the kind its error object names, with its
 /// facts, or, where it names no kind this host knows or sent no object, the
-/// status it gave (plugin ABI 6, [`crate::ffi::read_failure`]).
+/// status it gave (plugin ABI 6, [`crate::ffi::read_failure`]). The error is
+/// of the kind the status names where the object names none this host
+/// knows, as a call's is ([`crate::ffi::decode_error`]): a sign-in or a
+/// discovery hands it on whole ([`facts_or_status`]).
 fn hook_error(status: c_int, payload: &[u8]) -> (c_int, cal_core::Error) {
-    let (class, error) = crate::ffi::read_failure(status, payload);
+    let (class, mut error) = crate::ffi::read_failure(status, payload);
+    if let Some(named) = class.or(crate::ffi::class_of(status)) {
+        error.class = named;
+    }
     (
         class.map_or(status, crate::ffi::status_of),
         cal_core::Error::from(error),
@@ -1670,8 +1695,15 @@ pub enum InteractiveAuthError {
     #[error("plugin {0} doesn't support interactive_auth")]
     Unsupported(String),
 
-    /// Plugin returned a non-OK status. Carries the plugin's
-    /// own error message so the user sees actionable text.
+    /// The plugin's error says more than its kind, as a busy
+    /// token endpoint's does: the core error it is, which the
+    /// shells read as every other.
+    #[error("{0}")]
+    Provider(cal_core::Error),
+
+    /// Any other non-OK status. Carries the plugin's own error
+    /// message behind the status so the user sees actionable
+    /// text.
     #[error("{0}")]
     Plugin(String),
 }
@@ -1692,11 +1724,13 @@ impl PluginManager {
     ///     doesn't export the `aperio_plugin_discover` symbol
     ///     (adapters whose endpoints are hard-coded or supplied
     ///     by the user directly).
-    ///   - [`DiscoverError::Plugin`] — the plugin returned a
-    ///     non-OK status; the message comes through verbatim
-    ///     so the user sees actionable text ("no EWS endpoint
-    ///     found for hs-anhalt.de", "autodiscover HTTP 401",
-    ///     …).
+    ///   - [`DiscoverError::Provider`] — the plugin's error
+    ///     says more than its kind (a busy provider): the core
+    ///     error it is.
+    ///   - [`DiscoverError::Plugin`] — any other failure; its
+    ///     text comes through behind the status so the user
+    ///     sees actionable text ("no EWS endpoint found for
+    ///     hs-anhalt.de", "autodiscover HTTP 401", …).
     pub async fn discover(
         &self,
         plugin_id: &str,
@@ -1732,10 +1766,12 @@ impl PluginManager {
         if status == PLUGIN_CALL_OK {
             Ok(bytes)
         } else {
-            let (status, msg) = hook_failure(status, &bytes);
-            Err(DiscoverError::Plugin(format!(
-                "plugin status {status}: {msg}",
-            )))
+            Err(facts_or_status(
+                status,
+                &bytes,
+                DiscoverError::Provider,
+                DiscoverError::Plugin,
+            ))
         }
     }
 }
@@ -1753,9 +1789,16 @@ pub enum DiscoverError {
     #[error("plugin {0} doesn't support discover")]
     Unsupported(String),
 
-    /// Plugin returned a non-OK status. Carries the plugin's
-    /// own error message so the user sees actionable text
-    /// ("no endpoint found for hs-anhalt.de", "HTTP 401", …).
+    /// The plugin's error says more than its kind, as a busy
+    /// provider's does: the core error it is, which the shells
+    /// read as every other.
+    #[error("{0}")]
+    Provider(cal_core::Error),
+
+    /// Any other non-OK status. Carries the plugin's own error
+    /// message behind the status so the user sees actionable
+    /// text ("no endpoint found for hs-anhalt.de", "HTTP 401",
+    /// …).
     #[error("{0}")]
     Plugin(String),
 }
@@ -2115,9 +2158,9 @@ mod tests {
         assert_eq!(open_failure_text(br#"["bad config"]"#), r#"["bad config"]"#);
     }
 
-    /// A busy token endpoint's failure reaches the shells as the busy
-    /// provider it is, by its facts (decision 270); any other failure names
-    /// the plugin's status, a token in a bare text too, and a request never
+    /// A busy token endpoint's failure reaches the shells as the core error
+    /// it is, by its facts (decision 270); any other failure names the
+    /// plugin's status, a token in a bare text too, and a request never
     /// sent as the network error it reads as until stage 4 (G9).
     #[test]
     fn a_sign_in_failure_keeps_what_its_error_says() {
@@ -2127,7 +2170,13 @@ mod tests {
         );
         let object = serde_json::to_vec(&busy.to_write_error()).unwrap();
         match plugin_auth_failure(crate::ffi::PLUGIN_CALL_ERR_FORBIDDEN, &object) {
-            InteractiveAuthError::Plugin(msg) => assert_eq!(msg, "provider-busy: http-429"),
+            InteractiveAuthError::Provider(err) => {
+                assert!(err.busy().is_some(), "{err:?}");
+                assert_eq!(
+                    (err.code(), err.shell_text().as_str()),
+                    ("forbidden", "provider-busy: http-429")
+                );
+            }
             other => panic!("{other:?}"),
         }
         match plugin_auth_failure(crate::ffi::PLUGIN_CALL_ERR_AUTH, b"provider-busy: http-429") {

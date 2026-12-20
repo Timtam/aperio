@@ -1137,8 +1137,9 @@ fn account_setup_error(err: host_core::account_setup::AccountSetupError) -> Comm
 // plugin's failed interactive_auth phase (a `plugin_sdk::AuthFailure`,
 // sent as the error object of plugin ABI 6) flows through
 // `interactive_auth_error_to_command` as `code: "auth"`, its text
-// behind the `plugin status N:` the plugin manager puts in front
-// (a refusal or leftover token stays first). The localised German
+// behind the `plugin status N:` the plugin manager puts in front;
+// one that says more than its kind (a busy token endpoint) as the
+// core error it is. The localised German
 // "Verbindung abgelehnt" / "Anmeldung hat zu lange gedauert"
 // text is gone for now; a follow-up could either re-thread the
 // typed enum across the FFI boundary (extending the

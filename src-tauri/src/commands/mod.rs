@@ -143,6 +143,9 @@ pub fn interactive_auth_error_to_command(err: InteractiveAuthError) -> CommandEr
             code: "unsupported",
             message: format!("plugin {id} doesn't support interactive auth"),
         },
+        // A failure that says more than its kind (a busy token
+        // endpoint) is the core error it is, as on the phone.
+        InteractiveAuthError::Provider(err) => CommandError::from(err),
         // The plugin's own error message (Google's "invalid_grant",
         // Microsoft's CSRF mismatch, browser-closed timeout, …)
         // surfaces verbatim under the generic `auth` code so the
@@ -184,6 +187,9 @@ pub fn discover_error_to_command(err: DiscoverError) -> CommandError {
             code: "unsupported",
             message: format!("plugin {id} doesn't support discover"),
         },
+        // A failure that says more than its kind (a busy provider)
+        // is the core error it is, as on the phone.
+        DiscoverError::Provider(err) => CommandError::from(err),
         // Discovery failures land under `not_found` so the
         // AccountsDialog can suggest "enter the endpoint
         // manually" — the plugin's own message ("Autodiscover
@@ -283,6 +289,44 @@ mod tests {
                 "{was}"
             );
         }
+    }
+
+    /// A sign-in or discovery failure that says more than its kind is the
+    /// core error it is, in the code and text the phone gives it too
+    /// (`a_sign_in_failure_with_facts_is_the_core_error_it_is` in cal-ffi);
+    /// any other keeps its code and the plugin manager's words.
+    #[test]
+    fn a_sign_in_failure_with_facts_is_the_core_error_it_is() {
+        use plugin_core::manager::{DiscoverError, InteractiveAuthError};
+        let busy = || {
+            cal_core::Error::provider_busy(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+            )
+        };
+        for got in [
+            super::interactive_auth_error_to_command(InteractiveAuthError::Provider(busy())),
+            super::discover_error_to_command(DiscoverError::Provider(busy())),
+        ] {
+            assert_eq!(
+                (got.code, got.message.as_str()),
+                ("forbidden", "provider-busy: http-429")
+            );
+        }
+        let refused = super::interactive_auth_error_to_command(InteractiveAuthError::Plugin(
+            "plugin status 3: invalid_grant".into(),
+        ));
+        assert_eq!(
+            (refused.code, refused.message.as_str()),
+            ("auth", "plugin status 3: invalid_grant")
+        );
+        let none = super::discover_error_to_command(DiscoverError::Plugin(
+            "plugin status 5: no endpoint".into(),
+        ));
+        assert_eq!(
+            (none.code, none.message.as_str()),
+            ("not_found", "plugin status 5: no endpoint")
+        );
     }
 
     /// Every core error reaches the shell under its code with its text, an
