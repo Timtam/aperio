@@ -326,7 +326,7 @@ Siehe DESIGN §4.2.
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
         die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
         ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
-        in sechs PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
+        in acht PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
         Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
         2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
