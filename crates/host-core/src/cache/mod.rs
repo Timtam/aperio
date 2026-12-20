@@ -291,9 +291,11 @@ pub struct CacheStore {
     /// not decision 271's pause: one met while the provider named a wait (an
     /// answer naming it, or a round the gate held, stage 1b-1b-4). The gate
     /// holds the reads while the wait runs; once its entry is gone, passed
-    /// and dropped or lifted by a success, the next read asks. In memory:
-    /// after a restart a stored busy row pauses as decision 271 says, until
-    /// the warm pass asks it.
+    /// and dropped or lifted by a success, the next read asks. A round the
+    /// gate held over a container still paused by a busy answer without a
+    /// wait leaves that pause as it was: unmarked, the pause outlasts the
+    /// gate (review round 2 of #344). In memory: after a restart a stored
+    /// busy row pauses as decision 271 says, until the warm pass asks it.
     gate_marks:
         std::sync::Arc<std::sync::Mutex<std::collections::HashSet<(String, &'static str, String)>>>,
     /// Per container, the busy pause's generation and the ranges its
@@ -2194,9 +2196,11 @@ impl CacheStore {
     /// while it holds ([`Self::held`]). A busy failure met under a named
     /// wait, or a round the gate held, pauses nothing, so once the gate's
     /// entry is gone, passed and dropped or lifted by a success, the next
-    /// read asks. A container paused before by an answer without a wait
-    /// asks too while an entry of its family or the account is kept and no
-    /// longer holds, until a busy answer without a wait drops the entry.
+    /// read asks; save a round held over a container still paused by an
+    /// answer without a wait, which keeps that pause. A container paused
+    /// before by an answer without a wait asks too while an entry of its
+    /// family or the account is kept and no longer holds, until a busy
+    /// answer without a wait drops the entry.
     pub fn busy_paused(&self, account: &str, scope: SyncScope, container: &str) -> bool {
         if !self.busy_row(account, scope, container) {
             return false;

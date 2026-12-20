@@ -17,14 +17,16 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::{DbHandle, DbResult};
 
-/// The order of the gate's notes and successes on one database, per
-/// account ([`DbHandle`] keeps one for all its clones). A note takes its
-/// account's turn from reading the clock until it is stored, and a success
-/// from looking for an entry until it lifted it: an account's notes are
-/// stored in the order of their times, and a success never misses a note
-/// whose time came before its call started. Accounts never wait for each
-/// other; a success of an account waits only while a note of the same
-/// account is being stored.
+/// The order of the gate's notes, successes and busy answers without a
+/// wait on one database, per account ([`DbHandle`] keeps one for all its
+/// clones). A note takes its account's turn from reading the clock until it
+/// is stored, a success from looking for an entry until it lifted it, and a
+/// busy answer without a wait from reading the clock until it dropped the
+/// entries that passed ([`AccountGates::unnamed`]): an account's notes are
+/// stored in the order of their times, and neither a success nor such an
+/// answer misses a note whose time came before its call started. Accounts
+/// never wait for each other; a success or an answer of an account waits
+/// only while another of the same account holds the turn.
 #[derive(Default)]
 pub struct GateOrder {
     turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
