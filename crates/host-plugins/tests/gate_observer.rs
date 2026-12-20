@@ -231,6 +231,55 @@ impl<'ast> Visit<'ast> for SelfCalls {
     }
 }
 
+/// The name the last `let` of `block` binds to `self.<watched>(..)`; `None`
+/// where none does, or a later `let` binds that name to something else.
+fn watched_binding(block: &syn::Block, watched: &str) -> Option<String> {
+    let mut bound = None;
+    for stmt in &block.stmts {
+        let syn::Stmt::Local(local) = stmt else {
+            continue;
+        };
+        let pat = match &local.pat {
+            syn::Pat::Type(typed) => &*typed.pat,
+            pat => pat,
+        };
+        let syn::Pat::Ident(name) = pat else {
+            continue;
+        };
+        let name = name.ident.to_string();
+        let from_watch = local.init.as_ref().is_some_and(|init| {
+            matches!(&*init.expr, syn::Expr::MethodCall(call)
+                if call.method == watched
+                    && matches!(&*call.receiver, syn::Expr::Path(p) if p.path.is_ident("self")))
+        });
+        if from_watch {
+            bound = Some(name);
+        } else if bound.as_deref() == Some(name.as_str()) {
+            bound = None;
+        }
+    }
+    bound
+}
+
+/// The value of every two-argument `.insert(..)` in a body, by its name;
+/// anything that is not a plain name reads as `<not a name>`.
+#[derive(Default)]
+struct Inserted(Vec<String>);
+
+impl<'ast> Visit<'ast> for Inserted {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        if call.method == "insert" && call.args.len() == 2 {
+            let value = match &call.args[1] {
+                syn::Expr::Path(p) => p.path.get_ident().map(|ident| ident.to_string()),
+                _ => None,
+            };
+            self.0
+                .push(value.unwrap_or_else(|| "<not a name>".to_string()));
+        }
+        syn::visit::visit_expr_method_call(self, call);
+    }
+}
+
 #[test]
 fn every_surface_the_registry_opens_is_watched() {
     let path = "crates/host-core/src/registry.rs";
@@ -269,6 +318,17 @@ fn every_surface_the_registry_opens_is_watched() {
         assert!(
             calls.0.contains(watched),
             "AdapterRegistry::{insert} stores its adapter without {watched}"
+        );
+        // And what it stores is what the watch returned, not the adapter
+        // beside it.
+        let bound = watched_binding(&f.block, watched)
+            .unwrap_or_else(|| panic!("AdapterRegistry::{insert} binds no {watched}"));
+        let mut inserted = Inserted::default();
+        inserted.visit_block(&f.block);
+        assert_eq!(
+            inserted.0,
+            vec![bound],
+            "AdapterRegistry::{insert} stores something else than {watched} returned"
         );
     }
     // Only these store into the adapter maps: each insert_* its own map,
