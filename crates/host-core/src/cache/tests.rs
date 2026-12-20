@@ -4072,6 +4072,81 @@ fn a_held_round_leaves_a_pause_from_before_the_wait() {
     );
 }
 
+/// While a wait the provider named holds the account's tasks, a host that
+/// reads sections live serves what the cache keeps and asks nothing (G1,
+/// stage 1b-1b-5b), also for rows an invalidate marked stale; a list never
+/// read answers what the gate kept. The read after a section write asks
+/// anyway (G2), and so does every read once the wait is lifted.
+#[tokio::test]
+async fn a_held_account_serves_the_sections_it_keeps() {
+    use cal_core::account_gate::Family;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let store = setup();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let adapter = SectionAdapter {
+        sections: vec![section("s2", 0)],
+        calls: Arc::clone(&calls),
+    };
+    let ids = |sections: Vec<Section>| sections.into_iter().map(|s| s.id).collect::<Vec<_>>();
+    store
+        .replace_sections(ACC, LIST, &[section("s1", 0)])
+        .unwrap();
+    store.invalidate(ACC, SyncScope::Sections, LIST).unwrap();
+    // Not held: asked.
+    let read = super::sections_unless_held(&store, &adapter, ACC, LIST, false)
+        .await
+        .unwrap();
+    assert_eq!(ids(read), ["s2"]);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    // A wait named for the whole account holds its tasks too.
+    store
+        .gates
+        .note(
+            ACC,
+            Some(Family::Calendars),
+            &cal_core::Error::provider_busy_waiting(
+                cal_core::BusyDetail::TooManyRequests,
+                cal_core::BusyReach::Account,
+                Some(std::time::Duration::from_secs(600)),
+            ),
+        )
+        .unwrap();
+    let kept = super::sections_unless_held(&store, &adapter, ACC, LIST, false)
+        .await
+        .unwrap();
+    assert_eq!(ids(kept), ["s1"], "what the cache keeps");
+    // A list read once with no sections keeps that.
+    store.replace_sections(ACC, "list-2", &[]).unwrap();
+    let none = super::sections_unless_held(&store, &adapter, ACC, "list-2", false)
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+    // A list never read answers what the gate kept.
+    let err = super::sections_unless_held(&store, &adapter, ACC, "list-3", false)
+        .await
+        .unwrap_err();
+    let busy = err.busy().expect("a busy answer");
+    assert_eq!(busy.detail, cal_core::BusyDetail::TooManyRequests);
+    assert_eq!(busy.reach, cal_core::BusyReach::Account);
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "nothing asked while held");
+    // The read after a write asks.
+    let fresh = super::sections_unless_held(&store, &adapter, ACC, LIST, true)
+        .await
+        .unwrap();
+    assert_eq!(ids(fresh), ["s2"]);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // Lifted by a success: asked again.
+    store
+        .gates
+        .succeeded(ACC, Some(Family::Tasks), crate::account_gate::now_ms())
+        .unwrap();
+    let read = super::sections_unless_held(&store, &adapter, ACC, "list-3", false)
+        .await
+        .unwrap();
+    assert_eq!(ids(read), ["s2"]);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
 /// A busy answer that named a wait, and a round the gate held, pause
 /// nothing under decision 271: the gate governs them, so once its entry is
 /// gone, lifted by a success, the next read of every such container asks

@@ -1623,9 +1623,13 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Besprechungen auflisten, schreiben), nicht die Listen, die Plugins
     einige Minuten halten. Solange es eine Datenart hält, fragen der
     Abgleich und das Nachladen der Ansichten sie nicht, auch keinen nie
-    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen,
-    die eigene Person einer Aufgabenliste und am Desktop die Abschnitte
-    einer Liste fragen bis 1b-1b-5 noch). Ein Abgleich von Hand, „Kontakte
+    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen
+    und die eigene Person einer Aufgabenliste fragen bis 1b-1b-5 noch).
+    Die Abschnitte einer Liste liest der Desktop dann aus dem
+    Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er
+    nie las, sagt, was das Tor behielt, und das Lesen nach dem Schreiben
+    eines Abschnitts fragt trotzdem (1b-1b-5b, `swr::sections_unless_held`).
+    Ein Abgleich von Hand, „Kontakte
     jetzt abgleichen“ für die Kontakte und eine Kontoänderung für ihr Konto
     fragen trotzdem (G5, G13, `Forcing`), und
     was du selbst öffnest, auch (G14). Eine Runde, die das Tor zurückhielt,

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 
-use cal_core::{CalendarFeature, ContactsFeature, DateRange, TasksFeature};
+use cal_core::{CalendarFeature, ContactsFeature, DateRange, Section, TasksFeature};
 
 use super::{
     unbounded_window, Attempt, CacheObserver, CacheStore, CacheUpdatedPayload, Delta,
@@ -681,6 +681,52 @@ pub async fn refresh_sections(
     Ok(cache
         .replace_sections(account, list, &sections)
         .unwrap_or(true))
+}
+
+/// The sections of an external list for a host that reads them from the
+/// provider (the desktop; the phone serves them from the cache and its
+/// refresh waits for the gate). While a wait the provider named holds the
+/// account's tasks, it serves what the cache keeps and asks nothing (G1,
+/// stage 1b-1b-5b). A list the cache never read answers what the gate kept,
+/// as the busy provider would: its reader says why (decision 273) and asks
+/// again later; so does a cache that cannot be read. `fresh` asks anyway:
+/// the read after a section write is part of that write (G2).
+pub async fn sections_unless_held(
+    cache: &CacheStore,
+    ext: &dyn TasksFeature,
+    account: &str,
+    list: &str,
+    fresh: bool,
+) -> cal_core::Result<Vec<Section>> {
+    if fresh {
+        return ext.list_sections(list).await;
+    }
+    let Some((gate, entry)) = cache.held(account, SyncScope::Sections) else {
+        return ext.list_sections(list).await;
+    };
+    let kept = cache
+        .ever_loaded(account, SyncScope::Sections, list)
+        .and_then(|loaded| {
+            if loaded {
+                cache.read_sections(account, list).map(Some)
+            } else {
+                Ok(None)
+            }
+        });
+    match kept {
+        Ok(Some(sections)) => Ok(sections),
+        Ok(None) => Err(cal_core::account_gate::held_answer(gate, &entry)),
+        Err(err) => {
+            tracing::warn!(
+                target: "aperio::cache",
+                account,
+                list,
+                error = %err,
+                "the kept sections could not be read; answering the wait",
+            );
+            Err(cal_core::account_gate::held_answer(gate, &entry))
+        }
+    }
 }
 
 /// Refresh one external contact list into the snapshot cache. Returns

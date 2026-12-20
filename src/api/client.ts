@@ -389,9 +389,11 @@ export const getTasks = (list_id: string) =>
   invoke<Task[]>('get_tasks', { listId: list_id });
 
 /** List the sections (Vikunja buckets / Todoist sections) of a list.
- *  Section-less backends return an empty array. */
-export const getSections = (list_id: string) =>
-  invoke<Section[]>('get_sections', { listId: list_id });
+ *  Section-less backends return an empty array. While a wait the provider
+ *  named holds the list's account, the host serves what it keeps and asks
+ *  nothing; `fresh`, the read after a section write, asks anyway. */
+export const getSections = (list_id: string, fresh = false) =>
+  invoke<Section[]>('get_sections', { listId: list_id, fresh });
 
 /** Users assignable to a task in this list — its collaborator pool
  *  (DESIGN §9.7). Empty for local lists / providers without sharing. */

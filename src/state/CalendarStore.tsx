@@ -135,7 +135,9 @@ export interface CalendarStoreState {
    *  found, and a list never read keeps the failure in
    *  `sectionsReadFailure`. After a section write that landed, `afterWrite`
    *  names it: a read that fails then shows what was written (decision
-   *  277) — in `sectionsWritten` while the list was never read. */
+   *  277) — in `sectionsWritten` while the list was never read. That read
+   *  asks the provider even while a wait it named holds the account; any
+   *  other read serves what the host keeps then. */
   loadSections: (listId: string, afterWrite?: SectionWrite) => Promise<Section[]>;
   /** Each section's resolved *live* color hex, keyed by section id — the
    *  middle level of the task-color chain (task → section → list). A
@@ -337,7 +339,7 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
     // per consumer is a comparator that ends up applied in five of six.
     let secs: Section[];
     try {
-      secs = sortSections(await getSections(listId));
+      secs = sortSections(await getSections(listId, afterWrite !== undefined));
     } catch (err) {
       const known = sectionsRef.current[listId];
       // A list never read keeps why, for the pickers to say (273); its

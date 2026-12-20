@@ -93,9 +93,8 @@ Nennt der Anbieter, wie lange er warten lässt, fragt Aperio das Konto bis
 dahin gar nicht von sich aus, höchstens eine Stunde lang: weder beim
 automatischen Aktualisieren noch in den Ansichten, auch nicht für eine Woche
 oder Liste, die noch nie geladen wurde. In dieser Version fragen nur die
-Erinnerungen noch nach, am Desktop auch die Abschnitte einer Liste, und
-Aperio fragt weiter, wer du in einer Aufgabenliste bist (für die Aufgaben,
-die dir zugewiesen sind). Eine Aktualisierung, die du startest,
+Erinnerungen noch nach, und Aperio fragt weiter, wer du in einer
+Aufgabenliste bist (für die Aufgaben, die dir zugewiesen sind). Eine Aktualisierung, die du startest,
 **Kontakte jetzt abgleichen** und die Änderung eines Kontos fragen trotzdem,
 ebenso alles, was du selbst öffnest oder nachschlägst, etwa die
 Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting. Gelingt dabei ein

@@ -84,9 +84,8 @@ loaded, is still asked for, once.
 When the provider says how long to wait, Aperio asks nothing of the account
 by itself until then, for an hour at most: not when it updates automatically
 and not in the views, not even for a week or list that was never loaded.
-In this version only the reminders still ask, on the desktop a list's
-sections too, and Aperio still asks who you are in a task list (for the
-tasks assigned to you). An update you start, **Sync contacts now** and a change to an account still ask,
+In this version only the reminders still ask, and Aperio still asks who
+you are in a task list (for the tasks assigned to you). An update you start, **Sync contacts now** and a change to an account still ask,
 as does anything you open or look up yourself, such as availability, a
 list's members or a meeting. If a sync or a save succeeds meanwhile, the wait
 is over for that kind of data, and one for the whole account too; a lookup

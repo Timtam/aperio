@@ -362,4 +362,24 @@ describe('loadSections after a section write', () => {
     expect(screen.getByTestId('failed').textContent).toBe('false');
     warn.mockRestore();
   });
+
+  it('asks the provider fresh only for the read after a write', async () => {
+    // While a wait the provider named holds the account, the host serves
+    // the sections it keeps; the read after a write asks anyway (G2).
+    const fresh: unknown[] = [];
+    invokeMock.mockImplementation((cmd: string, args?: { fresh?: unknown }) => {
+      if (cmd !== 'get_sections') return Promise.resolve([]);
+      fresh.push(args?.fresh);
+      return Promise.resolve([errands]);
+    });
+    const seen = capture();
+    await waitFor(() => expect(seen.store).not.toBeNull());
+    await act(async () => {
+      await seen.store!.loadSections('L1');
+    });
+    await act(async () => {
+      await seen.store!.loadSections('L1', { upsert: section as unknown as Section });
+    });
+    expect(fresh).toEqual([false, true]);
+  });
 });

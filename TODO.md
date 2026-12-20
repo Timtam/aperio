@@ -336,9 +336,10 @@ Siehe DESIGN §4.2.
         trägt, damit Exchange das ganze Postfach hält, G7; 1b-1b-4 gebaut
         2026-12-20: der Abgleich und das Nachladen der Ansichten warten,
         ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
-        zurückgehaltene Runde zählt als ausgelastet; offen 1b-1b-5: die
-        Erinnerungen und die eigene Person eines wartenden Kontos, am
-        Desktop die Abschnitte einer Liste, am Handy die erteilte
+        zurückgehaltene Runde zählt als ausgelastet; 1b-1b-5b gebaut
+        2026-12-20: am Desktop kommen die Abschnitte einer wartenden Liste
+        aus dem Zwischenspeicher; offen 1b-1b-5a und 5c: die Erinnerungen
+        und die eigene Person eines wartenden Kontos, am Handy die erteilte
         Kalenderberechtigung und das Beitreten zu einem Datensatz, die
         Vorschläge für Antwortadressen. Die
         Kontaktsuche über alle Konten fragt bisher weiter, denn sie startet
@@ -1106,7 +1107,9 @@ Vorschläge sind nicht aufgenommen.
       Zwischenspeicher: Der letzte Stand bleibt, aber ein ausgelastetes
       Aktualisieren einer Ansicht zählt nicht als Warnung des Kontos.
       Angleichen. Aus der Planung von PR 7 (2026-10-23), berichtigt in
-      Prüfrunde 13 und 14.
+      Prüfrunde 13 und 14. Seit 1b-1b-5b (2026-12-20) liest der Desktop die
+      Abschnitte aus dem Zwischenspeicher, solange eine genannte Wartezeit
+      das Konto hält; sonst weiter beim Anbieter.
 - [ ] **Handy: Abschnittsauswahl ohne Wort, wenn nie Abschnitte kamen.**
       Wurden die Abschnitte einer Liste nie geladen (der Anbieter war
       ausgelastet), liefert der Zwischenspeicher am Handy keine, und die

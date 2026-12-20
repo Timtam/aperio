@@ -228,8 +228,8 @@ pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub use swr::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
-    refresh_tasks, spawn_item_refresh, spawn_read_refresh, spawn_refresh, ReadRefresh,
-    SWR_TTL_SECS,
+    refresh_tasks, sections_unless_held, spawn_item_refresh, spawn_read_refresh, spawn_refresh,
+    ReadRefresh, SWR_TTL_SECS,
 };
 
 /// The "unbounded" snapshot window recorded for folder-complete containers
@@ -1784,6 +1784,25 @@ impl CacheStore {
                 },
             )
             .optional()
+            .map_err(DbError::from)
+        })
+    }
+
+    /// Whether a refresh ever landed for a container: its rows are a read
+    /// of the provider, even where an invalidate has marked them stale since
+    /// (it moves `last_refreshed_at` into `last_success_at`). A container
+    /// never read has no rows to serve while a wait the provider named holds
+    /// its account (stage 1b-1b-5).
+    pub fn ever_loaded(&self, account: &str, scope: SyncScope, container: &str) -> DbResult<bool> {
+        self.db.with_read_conn(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM cache_sync_state
+                  WHERE account_id = ?1 AND scope = ?2 AND container_id = ?3
+                    AND (last_refreshed_at IS NOT NULL OR last_success_at IS NOT NULL)",
+                params![account, scope.as_str(), container],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|rows| rows > 0)
             .map_err(DbError::from)
         })
     }

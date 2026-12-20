@@ -473,13 +473,18 @@ pub async fn get_tasks(
 /// list. Routes by the list's owning account exactly like
 /// `get_tasks`: local lists hit the SQLite store, external lists hit
 /// the provider adapter. Section-less backends return an empty list
-/// via the `TasksFeature::list_sections` default.
+/// via the `TasksFeature::list_sections` default. While a wait the
+/// provider named holds the list's account, an external list serves what
+/// the cache keeps and asks nothing (G1, `sections_unless_held`); `fresh`,
+/// the read after a section write, asks anyway (G2).
 #[tauri::command]
 pub async fn get_sections(
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
     db: State<'_, DbHandle>,
     list_id: String,
+    fresh: Option<bool>,
 ) -> CommandResult<Vec<Section>> {
     let account = registry
         .account_for_task_list(&list_id)
@@ -493,7 +498,14 @@ pub async fn get_sections(
             host_core::registry::task_list_not_routable(&list_id),
         ));
     };
-    let mut sections = ext.list_sections(&list_id).await?;
+    let mut sections = cache_swr::sections_unless_held(
+        &cache,
+        ext.as_ref(),
+        &account,
+        &list_id,
+        fresh.unwrap_or(false),
+    )
+    .await?;
     // External sections carry no provider colour — stamp the local
     // override onto `color_label` so the cascade resolves uniformly.
     let shared = db.shared();
