@@ -2408,7 +2408,7 @@ mod tests {
     use chrono::{Local, TimeZone};
     use mockito::Server;
 
-    /// What the shells read of a CalDAV error: its core kind and text. A
+    /// A CalDAV error as the core reads it: its kind and its log text. A
     /// refusal reaches the core as its facts (stage 2-2c): the refusal they
     /// name is the one the text shows, and a text without one names none.
     fn said(err: CaldavError) -> (&'static str, String) {

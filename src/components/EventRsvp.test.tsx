@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { CalendarEvent } from '../api/types';
+import { Facts, coreError, iosError } from '../testing/coreErrors';
 import { EventRsvp } from './EventRsvp';
 
 /**
@@ -81,8 +82,14 @@ describe('EventRsvp → the scope the editor was opened on', () => {
     expect(screen.queryByRole('button', { name: 'Absagen' })).toBeNull();
   });
 
-  it('says in words that a calendar cannot answer one occurrence, and answers nothing else', async () => {
-    refusal.next = { code: 'unsupported', message: 'answering a single occurrence is not supported' };
+  // The phone's EventRsvp reads the refusal the same way (`codeOf`), and on
+  // iOS, where Expo drops the code, the core error's object still names it.
+  const unsupported = Facts.plain('unsupported', 'answering a single occurrence is not supported');
+  it.each([
+    ['the desktop', coreError(unsupported)],
+    ['an iPhone', iosError(unsupported, 'respondToEvent')],
+  ])('says in words that a calendar cannot answer one occurrence, and answers nothing else (%s)', async (_host, err) => {
+    refusal.next = err;
     render(<EventRsvp event={OCCURRENCE} scope="occurrence" onResponded={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Absagen' }));
     await screen.findByText(/Diesem einzelnen Termin kann Aperio in diesem Kalender nicht antworten/);

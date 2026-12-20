@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { refusedBesideMayStand } from '@aperio/shared';
 import type { StatusWrite, Task } from '@aperio/shared';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, coreError, rejected, rejectionOf } from '../testing/coreErrors';
 
 /**
  * The phone's status cascade (`applyStatusWrites`, the twin of the desktop's
@@ -57,7 +57,9 @@ beforeEach(() => {
 describe('the phone status cascade (277)', () => {
   it('reads a busy write as partly saved once another write landed', async () => {
     updateTask.mockRejectedValueOnce(BUSY).mockResolvedValueOnce({});
-    await expect(applyStatusWrites(WRITES, SNAPSHOT, false)).rejects.toEqual(coreError(Facts.partlySaved('cascade', Facts.busy())));
+    expect(await rejectionOf(applyStatusWrites(WRITES, SNAPSHOT, false))).toEqual(
+      rejected(Facts.partlySaved('cascade', Facts.busy())),
+    );
     expect(updateTask).toHaveBeenCalledTimes(2);
   });
 
@@ -71,7 +73,9 @@ describe('the phone status cascade (277)', () => {
     updateTask
       .mockRejectedValueOnce(BUSY)
       .mockRejectedValueOnce({ code: 'network', message: 'connection reset' });
-    await expect(applyStatusWrites(WRITES, SNAPSHOT, false)).rejects.toEqual(coreError(Facts.partlySaved('cascade', Facts.busy())));
+    expect(await rejectionOf(applyStatusWrites(WRITES, SNAPSHOT, false))).toEqual(
+      rejected(Facts.partlySaved('cascade', Facts.busy())),
+    );
   });
 });
 

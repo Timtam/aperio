@@ -24,10 +24,11 @@ import {
   zoneRefusedRows,
   zoneRefusedSentence,
   type ImportedEvent,
+  type WriteError,
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
 
 /**
  * The file-import rules both shells share (`shared/fileImport.ts`): which
@@ -139,20 +140,30 @@ describe('skippedSentence', () => {
 
 describe('importFailureSentence', () => {
   it('says each kind of failure in words, never the plugin’s English', () => {
-    const said = (err: unknown) => importFailureSentence('a.ics', err, t);
-    expect(said({ code: 'unsupported', message: 'no import format reads a.ics' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.',
+    // A read of a file fails only with a core error (stage 2-3a), the same
+    // on the desktop, under Android and on iOS, where Expo drops the code.
+    const said = (facts: WriteError) =>
+      [coreError(facts), androidError(facts, 'readImportFileJson'), iosError(facts, 'readImportFileJson')].map(
+        (err) => importFailureSentence('a.ics', err, t),
+      );
+    const each = (sentence: string) => [sentence, sentence, sentence];
+    expect(said(Facts.plain('unsupported', 'no import format reads a.ics'))).toEqual(
+      each('„a.ics“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.'),
     );
-    expect(said({ code: 'invalid_input', message: 'import-too-large: a.ics is 30 bytes' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Die Datei ist größer als 25 MB.',
+    expect(said(Facts.plain('invalid_input', 'import-too-large: a.ics is 30 bytes'))).toEqual(
+      each('„a.ics“ ließ sich nicht importieren: Die Datei ist größer als 25 MB.'),
     );
-    expect(said({ code: 'invalid_input', message: 'the file holds no calendar' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Die Datei ist keine Kalenderdatei oder beschädigt. ' +
-        'Einzelheiten stehen im Protokoll.',
+    expect(said(Facts.plain('invalid_input', 'the file holds no calendar'))).toEqual(
+      each(
+        '„a.ics“ ließ sich nicht importieren: Die Datei ist keine Kalenderdatei oder beschädigt. ' +
+          'Einzelheiten stehen im Protokoll.',
+      ),
     );
-    expect(said({ code: 'internal', message: 'could not open a.ics' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Die Datei ließ sich nicht öffnen. Einzelheiten ' +
-        'stehen im Protokoll.',
+    expect(said(Facts.plain('internal', 'could not open a.ics'))).toEqual(
+      each(
+        '„a.ics“ ließ sich nicht importieren: Die Datei ließ sich nicht öffnen. Einzelheiten ' +
+          'stehen im Protokoll.',
+      ),
     );
   });
 });

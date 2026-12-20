@@ -1,7 +1,7 @@
 //! No Rust outside the core writes a refusal's, a leftover's or a wait's
 //! text by hand (stage 2-2c, DESIGN-write-operations.md §9.5): an error
 //! says what it is as data ([`cal_core::WriteError`]), built through the
-//! core's constructors, and the core alone renders the text the shells read.
+//! core's constructors, and the core alone renders its log text.
 //! A literal that starts with a token, or that names a wait, would put text
 //! where a host reads data, and that error would miss every classifier.
 //!

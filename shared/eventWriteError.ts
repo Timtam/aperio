@@ -128,8 +128,11 @@ export interface CodedError {
   message: string;
 }
 
-/** The code and message a host error carries, or `null` for any other error. */
-export function codedError(err: unknown): CodedError | null {
+/** The code and message a host error carries as it sent them, or `null`
+ *  for any other error: the raw shape {@link handed} starts from, which no
+ *  surface reads, since the code is missing on iOS and a core error's
+ *  message is its object. */
+function codedError(err: unknown): CodedError | null {
   if (typeof err !== 'object' || err === null) return null;
   const candidate = err as { code?: unknown; message?: unknown };
   return typeof candidate.code === 'string' && typeof candidate.message === 'string'
@@ -154,12 +157,45 @@ function behindExpo(text: string): string {
 }
 
 /**
+ * `text` with every lone half of a surrogate pair replaced by U+FFFD, as
+ * `String.prototype.toWellFormed` does, which not every engine the surfaces
+ * run on has. `JSON.stringify` writes such a half as an escape the core's
+ * JSON reader refuses, and an error's words may hold one (a title cut in the
+ * middle of an emoji); the readers run in the catch that says a failure, so
+ * they never throw on its words.
+ */
+function wellFormed(text: string): string {
+  let out = '';
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+    const next = text.charCodeAt(at + 1);
+    if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+      out += text.slice(at, at + 2);
+      at += 1;
+    } else {
+      out += unit >= 0xd800 && unit <= 0xdfff ? '\ufffd' : text.charAt(at);
+    }
+  }
+  return out;
+}
+
+/**
  * `err` as a host handed it: the code it came with, where it came with one,
  * and its message behind Expo's words. An `Error` without a code is its
- * message; a core error's object carried as it is (a created task's left-out
- * cause, the cause of a save made in part) its JSON; anything else its text.
+ * message; any other object its JSON, a core error's object carried as it is
+ * among them (a created task's left-out cause, the cause of a save made in
+ * part); a bare value its text. Its words well formed ({@link wellFormed}).
  */
 function handed(err: unknown): HandedError {
+  const given = asHanded(err);
+  return {
+    code: given.code == null ? null : wellFormed(given.code),
+    message: wellFormed(given.message),
+  };
+}
+
+/** {@link handed}, its words as they came. */
+function asHanded(err: unknown): HandedError {
   const known = codedError(err);
   if (known) return { code: known.code, message: behindExpo(known.message) };
   if (err instanceof Error) return { code: null, message: behindExpo(err.message) };
@@ -186,8 +222,8 @@ function read(err: unknown): ShellError {
 /**
  * The message of any error as the host sent it, for a log line: what a host
  * error, an `Error` or a bare value carries, behind Expo's words on the
- * phone; a core error's object as its JSON. Never a sentence for the reader:
- * {@link errorMessageText} is that.
+ * phone; any other object, a core error's among them, as its JSON. Never a
+ * sentence for the reader: {@link errorMessageText} is that.
  */
 export function errorWireText(err: unknown): string {
   return handed(err).message;
@@ -616,7 +652,8 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  *
  * In order: a refusal; a plain "forbidden" from a provider that gave no
  * reason; a conflict, which means the copy on the server moved on; anything
- * else keeps today's `code: message`, so nothing is ever swallowed.
+ * else reads as its code and its own words (a core error's detail, never its
+ * JSON), so nothing is ever swallowed.
  */
 export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   // A refusal beside a write that may have landed: both, never "nothing was

@@ -23,7 +23,7 @@ vi.mock('../../mobile/src/api/client', () => ({
 
 import { moveTaskToList as desktopMoveTaskToList } from './moveActions';
 import { writeErrorOf } from '@aperio/shared';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, coreError, rejected, rejectionOf } from '../testing/coreErrors';
 
 /** The phone's module, through a path the type checker does not follow (see
  *  `moveActions.parity.test.ts`). */
@@ -104,7 +104,9 @@ describe('moveTaskToList: a subtask turned away after its parent moved (277)', (
   it.each(surfaces)('%s: the parent itself keeps its own error', async (_name, move) => {
     invokeMock.mockRejectedValue(coreError(Facts.busy()));
     phoneUpdateTask.mockRejectedValue(coreError(Facts.busy()));
-    await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual(coreError(Facts.busy()));
+    expect(await rejectionOf(move(task('p'), 'L2', [task('c', 'p')], null))).toEqual(
+      rejected(Facts.busy()),
+    );
   });
 });
 

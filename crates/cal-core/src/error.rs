@@ -51,7 +51,7 @@ pub enum Error {
     /// ([`crate::ErrorClass::Unreached`]), a kind no plain variant has, so it
     /// is always carried (stage 2-2d). Built only from its object
     /// ([`crate::WriteError`], through `From` and the constructors below),
-    /// which renders the text a shell reads once. Its `Display` starts with
+    /// which renders its log text once. Its `Display` starts with
     /// its kind's words, as every other variant's does, so a log line and a
     /// stored row read as they always have.
     #[error("{0}")]
@@ -111,8 +111,9 @@ impl Error {
     }
 
     /// [`Self::provider_busy`] with the wait the provider named, kept in
-    /// whole seconds rounded up (§9.4.5a); a shell reads it as the last word
-    /// of the text, `provider-busy: http-429 wait=600`.
+    /// whole seconds rounded up (§9.4.5a): a fact of the object the shells
+    /// read (`wait_ms`), and the last word of the log text,
+    /// `provider-busy: http-429 wait=600`.
     pub fn provider_busy_waiting(
         detail: crate::BusyDetail,
         reach: crate::BusyReach,
@@ -528,7 +529,7 @@ mod tests {
     use crate::{BusyDetail, BusyReach, ErrorClass, ReadRefusal, WriteError, WriteRefusal};
 
     /// A busy provider is a refusal by its facts: busy, never landed, how
-    /// far it reaches, its text the shells read.
+    /// far it reaches, its log text.
     #[test]
     fn a_busy_provider_is_a_refusal_by_its_facts() {
         let err = Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Family);
@@ -842,12 +843,19 @@ mod tests {
         }
     }
 
-    /// An OS refusal met after a landed step keeps its token in the cause,
+    /// An OS refusal met after a landed step keeps its refusal in the cause,
     /// as every host hands it on, so a shell says why in the refusal's own
-    /// words (stage 2-2a).
+    /// words (stage 2-2a); the log text names it by its token.
     #[test]
-    fn an_os_refusal_after_a_landed_step_keeps_its_token() {
+    fn an_os_refusal_after_a_landed_step_keeps_its_refusal() {
         let after = Error::AccessNotGranted("calendar".into()).after_landed("move");
+        assert_eq!(
+            after
+                .facts()
+                .and_then(|facts| facts.cause.as_deref())
+                .and_then(|cause| cause.refusal),
+            Some(WriteRefusal::AccessNotGranted)
+        );
         assert_eq!(
             after.message(),
             "partly-saved: move forbidden: access-not-granted: calendar"

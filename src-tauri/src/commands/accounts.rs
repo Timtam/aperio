@@ -874,7 +874,7 @@ pub async fn test_account(
 }
 
 /// A failed credential probe as the shells read it: the adapter's own error
-/// keeps its kind and its token first (a busy provider, decision 273); a
+/// keeps its kind and its object (a busy provider, decision 273); a
 /// failure before the adapter was asked stays `probe_failed`.
 fn probe_error(err: host_core::registry::RegistryError) -> CommandError {
     match err {

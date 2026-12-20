@@ -338,7 +338,10 @@ Siehe DESIGN §4.2.
         gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
         Wartezeiten sind Daten; 2-2d gebaut 2026-12-20: „zum Teil
         gespeichert“ und „nie losgeschickt“ sind Daten), 2-3 die Oberflächen
-        lesen ihn.
+        lesen ihn, in sieben Teilen (2-3a bis 2-3d gebaut 2026-12-20: das
+        Handy reicht jeden Fehler des Kerns weiter, Anmeldung und Suche
+        kommen mit ihren Tatsachen an, die Bildschirme nehmen die geteilten
+        Helfer, der Fehler reist als sein Objekt).
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -1083,7 +1086,7 @@ Vorschläge sind nicht aufgenommen.
       iCal-Abos auch (G6). Offen: das Konto bis dahin anhalten, auch über
       die Plugin-Grenze (1b-1b, nach Stufe 2).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
-      jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
+      jeder abgewiesenen `AsyncFunction` `error.code` fallen. Dann
       sind die Zweige, die nach einem eigenen Code des Hosts fragen, auf dem
       iPhone tot: `useSyncErrorMessage`, `EventGroupModal`,
       `client_secret_required` im `AccountsScreen`, `SyncTargetSchemaForm`,
@@ -1098,9 +1101,10 @@ Vorschläge sind nicht aufgenommen.
       56.0.10): `AsyncFunctionDefinition` gibt den Fehler an
       `JavaScriptPromise.reject`, und das baut `JavaScriptError` nur mit der
       Meldung; den Code hängt nur der Weg für synchrone Würfe an. Android
-      gibt ihn mit. Abhilfe: entweder expo-modules-jsi per patch-package den Code mitgeben lassen
-      oder den Code in den Text legen, ohne dass die Marke ihren ersten Platz
-      verliert. Aus der Planung von PR 7 (2026-10-23).
+      gibt ihn mit. Abhilfe: entweder expo-modules-jsi per patch-package den
+      Code mitgeben lassen oder einen eigenen Fehler des Hosts wie einen des
+      Kerns als Objekt mit seinem Code in der Meldung schicken. Aus der
+      Planung von PR 7 (2026-10-23).
 - [ ] **Ein Lesen sagt seinen Grund mit Code.** `readFailureReason` (shared/errors.ts)
       füllt den Rahmen eines Lesens mit `errorMessage`: am Desktop `Code: Text`
       mitten im Satz („Die Verfügbarkeit ließ sich nicht prüfen: network:

@@ -164,7 +164,7 @@ vi.mock('../state/taskCascadeContext', () => ({
 }));
 
 import { DayStartReviewChecker } from './DayStartReviewChecker';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, coreError, rejected, rejectionOf } from '../testing/coreErrors';
 
 // A failed batch goes to the log only (`console.warn`), as before.
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -492,7 +492,7 @@ describe('the undo of a silent carry-over', () => {
     const undo = toast.last?.undo;
     expect(undo).toBeTruthy();
     dialog.invalidateData.mockClear();
-    await expect(Promise.resolve(undo!.action())).rejects.toEqual(coreError(Facts.partlySaved('undo', Facts.busy())));
+    expect(await rejectionOf(undo!.action())).toEqual(rejected(Facts.partlySaved('undo', Facts.busy())));
     expect(dialog.invalidateData).toHaveBeenCalled();
   });
 

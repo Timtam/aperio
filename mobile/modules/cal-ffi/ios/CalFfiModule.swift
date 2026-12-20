@@ -159,10 +159,11 @@ public class CalFfiModule: Module {
     override var reason: String { syncDetail }
   }
 
-  /// A refused event write, with the desktop's own code and the adapter's
-  /// message — which starts with the token the surfaces translate
-  /// (`cal_core::WriteRefusal`). Without it an unmapped Swift error reaches
-  /// JS as its description and the shared translator matches nothing.
+  /// A failed host call, with the desktop's own code and its message: a core
+  /// error's object as JSON (`Error::shell_message`), which the shells read
+  /// through `shellErrorRead`, or a host's own words. Without it an unmapped
+  /// Swift error reaches JS as its description and the shared readers match
+  /// nothing.
   final class EventCodedError: Exception, @unchecked Sendable {
     let writeCode: String
     let writeDetail: String
@@ -1388,7 +1389,7 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    // Coded, so a refused read keeps its token (`cal_core::ReadRefusal`) and
+    // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and
     // the editor can say which permission the account's token lacks.
     AsyncFunction("taskListMembersJson") { (listId: String) -> String in
       try self.hostCoded { try self.host.taskListMembersJson(listId: listId) }

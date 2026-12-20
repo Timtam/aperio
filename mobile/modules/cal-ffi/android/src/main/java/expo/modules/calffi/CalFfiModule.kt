@@ -906,7 +906,8 @@ class CalFfiModule : Module() {
     // JSON passthrough in the cal_core/desktop wire shape. Routing (local vs
     // external account) happens Rust-side in the Host. A core error rejects the
     // JS promise as StoreException.Core, under the desktop's code and with its
-    // text (map_store_err); the other variants are the host's own errors. Both
+    // object as JSON (map_store_err); the other variants are the host's own
+    // errors. Both
     // reach JS through hostCoded, so a wrapper that catches one variant (as
     // groupCoded does) never sees a core error.
 
@@ -1361,7 +1362,7 @@ class CalFfiModule : Module() {
       hostCoded { host.respondToEvent(calendarId, eventId, status, sendResponse) }
     }.runOnQueue(writeScope)
 
-    // Coded, so a refused read keeps its token (`cal_core::ReadRefusal`) and
+    // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and
     // the editor can say which permission the account's token lacks.
     AsyncFunction("taskListMembersJson") { listId: String ->
       hostCoded { host.taskListMembersJson(listId) }

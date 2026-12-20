@@ -70,6 +70,20 @@ describe("a refusal on the phone, behind Expo's wrapper", () => {
       expect(codeOf(err)).toBe('conflict');
     }
   });
+
+  it('reads words cut in the middle of a character, and never throws on them', () => {
+    // A title sliced through an emoji leaves half of it, which the core's
+    // JSON reader refuses; the readers run in the catch that says a failure.
+    const desktop = { code: 'network', message: 'B\u00fcro \ud83d' };
+    expect(errorMessageText(desktop)).toBe('B\u00fcro \ufffd');
+    expect(codeOf(desktop)).toBe('network');
+    expect(writeNeverLanded(desktop)).toBe(false);
+    expect(errorMessageText(new Error('\udc00 B\u00fcro'))).toBe('\ufffd B\u00fcro');
+    expect(errorMessageText(new Error('\ud83d\ude00'))).toBe('\ud83d\ude00');
+    expect(writeErrorOf(afterLanded(desktop, 'status'))).toEqual(
+      Facts.partlySaved('status', Facts.plain('network', 'B\u00fcro \ufffd')),
+    );
+  });
 });
 
 describe('eventWriteErrorMessage', () => {
@@ -226,10 +240,14 @@ describe('eventWriteFailureReason', () => {
     expect(eventWriteFailureReason(command('auth', 'Vikunja HTTP 403'), t)).toBe(
       'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
     );
-    // A provider's 404 with an empty body: the core hands on no text, so
-    // the reason is the words alone, and the bare message its code.
-    expect(eventWriteFailureReason(command('not_found', ''), t)).toBe('der Anbieter fand es nicht');
-    expect(eventWriteErrorMessage(command('not_found', ''), t)).toBe('not_found');
+    // A provider's 404 with an empty body: a core error without a detail,
+    // so the reason is the words alone, and the bare message its code, on
+    // iOS too, where its object names its kind.
+    const notFound = Facts.plain('not_found');
+    expect(eventWriteFailureReason(coreError(notFound), t)).toBe('der Anbieter fand es nicht');
+    expect(eventWriteErrorMessage(coreError(notFound), t)).toBe('not_found');
+    expect(eventWriteErrorMessage(iosError(notFound), t)).toBe('not_found');
+    // An error with neither words nor a code: its name.
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.
     expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');

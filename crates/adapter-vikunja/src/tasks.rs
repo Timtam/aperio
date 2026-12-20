@@ -3720,7 +3720,7 @@ mod tests {
     }
 
     /// The core error of a failed update, checked to stand in part at
-    /// `step`, a fact of it; the text the shells read is returned.
+    /// `step`, a fact of it; its log text is returned.
     fn partly_saved_at(err: VikunjaError, step: &str) -> String {
         let core = crate::to_core_error_for_tests(err);
         assert!(core.is_partly_saved(), "{core:?}");

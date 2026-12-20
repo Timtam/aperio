@@ -9,10 +9,12 @@ import { describe, expect, it } from 'vitest';
  * and `writeErrorOf` (shared/eventWriteError.ts) is the one reader of it; the
  * words a refusal, a leftover or a read refusal is named by on the wire once
  * started the text both surfaces parsed (`provider-busy: http-429`). A string
- * literal that starts with one of them followed by a colon or a space is that
- * text again: a reader that parses it, or a test that feeds it one, which no
- * host sends any more. Comments may still quote it, and a literal may name a
- * token alone (a `Record` key, a comparison with a fact).
+ * literal, a template part or a JSX text that holds one of them followed by a
+ * colon or a space where a host's words start — at its start, behind Expo's
+ * `→ Caused by: `, or behind a code (`forbidden: `) — is that text again: a
+ * reader that parses it, or a test that feeds it one, which no host sends any
+ * more. Comments may still quote it, and a literal may name a token alone (a
+ * `Record` key, a comparison with a fact).
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -29,7 +31,8 @@ const TOKENS = [...wordsOf('WriteRefusal'), ...wordsOf('WriteLeftover'), ...word
 /**
  * The literals that spell such words on purpose: a host's own words that
  * only look like a marker, which a test hands over to show they stay words.
- * Each is `file: literal`, the file relative to the repository.
+ * Each is `file: literal`, the file relative to the repository; each must
+ * still be there, so none outlives its test.
  */
 const LOOKALIKES = new Set([
   'src/state/eventWriteError.test.ts: "server-refused: x"',
@@ -46,121 +49,107 @@ function sources(dir: string): string[] {
   });
 }
 
-/** The keywords after which a `/` starts a regular expression, not a division. */
-const STARTS_AN_EXPRESSION = new Set([
-  ts.SyntaxKind.ReturnKeyword,
-  ts.SyntaxKind.TypeOfKeyword,
-  ts.SyntaxKind.InstanceOfKeyword,
-  ts.SyntaxKind.InKeyword,
-  ts.SyntaxKind.OfKeyword,
-  ts.SyntaxKind.NewKeyword,
-  ts.SyntaxKind.DeleteKeyword,
-  ts.SyntaxKind.VoidKeyword,
-  ts.SyntaxKind.ThrowKeyword,
-  ts.SyntaxKind.CaseKeyword,
-  ts.SyntaxKind.DoKeyword,
-  ts.SyntaxKind.ElseKeyword,
-  ts.SyntaxKind.YieldKeyword,
-  ts.SyntaxKind.AwaitKeyword,
-]);
-
-/** The tokens after which a `/` divides: the end of an operand. */
-const ENDS_AN_OPERAND = new Set([
-  ts.SyntaxKind.Identifier,
-  ts.SyntaxKind.PrivateIdentifier,
-  ts.SyntaxKind.CloseParenToken,
-  ts.SyntaxKind.CloseBracketToken,
-  ts.SyntaxKind.NumericLiteral,
-  ts.SyntaxKind.BigIntLiteral,
-  ts.SyntaxKind.StringLiteral,
-  ts.SyntaxKind.NoSubstitutionTemplateLiteral,
-  ts.SyntaxKind.TemplateTail,
-  ts.SyntaxKind.RegularExpressionLiteral,
-  ts.SyntaxKind.PlusPlusToken,
-  ts.SyntaxKind.MinusMinusToken,
-  ts.SyntaxKind.ExclamationToken,
-]);
-
-function dividesAfter(kind: ts.SyntaxKind): boolean {
-  if (ENDS_AN_OPERAND.has(kind)) return true;
-  const keyword = kind >= ts.SyntaxKind.FirstKeyword && kind <= ts.SyntaxKind.LastKeyword;
-  return keyword && !STARTS_AN_EXPRESSION.has(kind);
-}
-
 /**
- * The text of every string literal and template part in a source file. The
- * scanner alone reads tokens without the parser's context, so this tracks it
- * as far as literals need: which `}` resumes a template, and which `/` starts
- * a regular expression, whose quotes are no string.
+ * The text of every string literal, template part and JSX text in `text`,
+ * read from its syntax tree, which knows a template's braces, a regular
+ * expression's quotes and JSX as a scanner alone does not.
  */
-function literals(path: string): string[] {
-  const text = readFileSync(path, 'utf8');
-  const variant = path.endsWith('x') ? ts.LanguageVariant.JSX : ts.LanguageVariant.Standard;
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, variant, text);
+export function literals(fileName: string, text: string): string[] {
+  const kind = fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const file = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind);
   const found: string[] = [];
-  // What each open brace closes: a block or an object, or a template's `${`.
-  const braces: ('brace' | 'template')[] = [];
-  let previous = ts.SyntaxKind.Unknown;
-  for (let kind = scanner.scan(); kind !== ts.SyntaxKind.EndOfFileToken; kind = scanner.scan()) {
-    if (kind === ts.SyntaxKind.OpenBraceToken) braces.push('brace');
-    if (kind === ts.SyntaxKind.CloseBraceToken && braces.pop() === 'template') {
-      kind = scanner.reScanTemplateToken(false);
-    }
+  const visit = (node: ts.Node): void => {
     if (
-      (kind === ts.SyntaxKind.SlashToken || kind === ts.SyntaxKind.SlashEqualsToken) &&
-      !dividesAfter(previous)
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
     ) {
-      kind = scanner.reScanSlashToken();
+      found.push(node.text);
+    } else if (ts.isJsxText(node)) {
+      found.push(node.text.trim());
     }
-    switch (kind) {
-      case ts.SyntaxKind.TemplateHead:
-      case ts.SyntaxKind.TemplateMiddle:
-        braces.push('template');
-        found.push(scanner.getTokenValue());
-        break;
-      case ts.SyntaxKind.StringLiteral:
-      case ts.SyntaxKind.NoSubstitutionTemplateLiteral:
-      case ts.SyntaxKind.TemplateTail:
-        found.push(scanner.getTokenValue());
-        break;
-    }
-    previous = kind;
-  }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
   return found;
 }
 
-/** Whether a literal starts with a token followed by a colon or a space. */
-export function startsWithMarker(literal: string, tokens: readonly string[]): boolean {
-  return tokens.some((token) => {
-    if (!literal.startsWith(token)) return false;
-    const next = literal.charAt(token.length);
-    return next === ':' || next === ' ';
-  });
+/** What Expo puts before the message a native module threw. */
+const EXPO_CAUSE = '\u2192 Caused by: ';
+
+/** A code in front of a host's words, as a desktop rejection was once said. */
+const CODE_IN_FRONT = /^[a-z_]+: /;
+
+/**
+ * Whether a literal holds a token followed by a colon or a space where a
+ * host's words start: at its start, behind Expo's words, or behind a code.
+ */
+export function holdsMarker(literal: string, tokens: readonly string[]): boolean {
+  const cause = literal.lastIndexOf(EXPO_CAUSE);
+  const starts = [literal, cause === -1 ? null : literal.slice(cause + EXPO_CAUSE.length)]
+    .filter((start): start is string => start != null)
+    .flatMap((start) => {
+      const code = CODE_IN_FRONT.exec(start);
+      return code ? [start, start.slice(code[0].length)] : [start];
+    });
+  return starts.some((start) =>
+    tokens.some((token) => {
+      if (!start.startsWith(token)) return false;
+      const next = start.charAt(token.length);
+      return next === ':' || next === ' ';
+    }),
+  );
 }
 
 describe('no marker text', () => {
-  it('knows the words', () => {
+  it('knows the words, and where a host would have put them', () => {
     expect(TOKENS).toContain('provider-busy');
     expect(TOKENS).toContain('partly-saved');
     expect(TOKENS).toContain('token-refused');
-    expect(startsWithMarker('partly-saved: x', TOKENS)).toBe(true);
-    expect(startsWithMarker('provider-busy http-429', TOKENS)).toBe(true);
-    expect(startsWithMarker('provider-busy', TOKENS)).toBe(false);
-    expect(startsWithMarker('access denied: provider-busy: http-429', TOKENS)).toBe(false);
+    expect(holdsMarker('partly-saved: x', TOKENS)).toBe(true);
+    expect(holdsMarker('provider-busy http-429', TOKENS)).toBe(true);
+    expect(holdsMarker('provider-busy', TOKENS)).toBe(false);
+    expect(holdsMarker('forbidden: provider-busy: http-429', TOKENS)).toBe(true);
+    expect(holdsMarker("has failed\n\u2192 Caused by: partly-saved: status", TOKENS)).toBe(true);
+    expect(holdsMarker("has failed\n\u2192 Caused by: network: partly-saved x", TOKENS)).toBe(true);
+    // Words that only quote one, as a refresh log's do, are words.
+    expect(holdsMarker('access denied: provider-busy: http-429', TOKENS)).toBe(false);
   });
 
-  it('finds none in a string literal of shared/, src/ or mobile/src', () => {
+  it('reads every literal, in JSX and behind a regular expression too', () => {
+    const snippet = [
+      "const a = <div><Foo onChange={() => f()} />{'partly-saved: a'}</div>;",
+      "const b = <p>Don't</p>; const c = 'provider-busy: c';",
+      'const d = /"/.test(x) ? `token-refused: ${d}` : "";',
+      "const e = new Error(`Calling the 'x' function has failed\\n\\u2192 Caused by: created-may-stand: e`);",
+      "const f = { code: 'network', message: 'forbidden: server-refused: f' };",
+      'const g = <p>uid-taken: g</p>;',
+    ].join('\n');
+    const found = literals('snippet.tsx', snippet).filter((literal) => holdsMarker(literal, TOKENS));
+    expect(found).toEqual([
+      'partly-saved: a',
+      'provider-busy: c',
+      'token-refused: ',
+      "Calling the 'x' function has failed\n\u2192 Caused by: created-may-stand: e",
+      'forbidden: server-refused: f',
+      'uid-taken: g',
+    ]);
+  });
+
+  it('finds none in shared/, src/ or mobile/src but the lookalikes it names', () => {
     // This file's own literals show the rule.
     const files = ['shared', 'src', join('mobile', 'src')]
       .flatMap((dir) => sources(join(ROOT, dir)))
       .filter((path) => path !== __filename);
     expect(files.length).toBeGreaterThan(500);
     const found = files.flatMap((path) =>
-      literals(path)
-        .filter((literal) => startsWithMarker(literal, TOKENS))
-        .map((literal) => `${relative(ROOT, path).replaceAll('\\', '/')}: ${JSON.stringify(literal)}`)
-        .filter((found) => !LOOKALIKES.has(found)),
+      literals(path, readFileSync(path, 'utf8'))
+        .filter((literal) => holdsMarker(literal, TOKENS))
+        .map((literal) => `${relative(ROOT, path).replaceAll('\\', '/')}: ${JSON.stringify(literal)}`),
     );
-    expect(found).toEqual([]);
+    expect(found.filter((one) => !LOOKALIKES.has(one))).toEqual([]);
+    expect([...LOOKALIKES].filter((one) => !found.includes(one))).toEqual([]);
   });
 });

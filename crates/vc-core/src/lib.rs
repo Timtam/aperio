@@ -354,8 +354,8 @@ pub enum VcError {
 
     /// A provider's error that says more than its kind (stage 2-2c): a busy
     /// provider, how far its refusal reaches and the wait it named. The
-    /// core's error as it is, so a host reads its facts and its text the
-    /// shells read; its own text names its kind in this error's words.
+    /// core's error as it is, so a host hands its object on to the shells;
+    /// its own text names its kind in this error's words.
     /// Built with [`VcError::from_core`].
     #[error("{}: {}", kind_word(.0.class()), .0.message())]
     Provider(cal_core::Error),

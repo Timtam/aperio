@@ -1447,7 +1447,7 @@ pub enum RegistryError {
     Construct(String),
     /// A credential smoke-test reached the adapter but its read probe failed —
     /// bad auth, an unreachable host, a protocol error, a busy provider. The
-    /// adapter's error itself, so the shells say it by its kind and its token
+    /// adapter's error itself, so the shells say it by its kind and its facts
     /// (decision 273): a busy provider is no failed probe of the credentials.
     #[error("{0}")]
     Probe(cal_core::Error),

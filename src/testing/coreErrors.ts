@@ -6,12 +6,17 @@
 // behind Expo's sentence, in an `Error` that carries the code on Android and
 // may not on iOS. `Facts` builds the object the way the core does
 // (`cal_core::Error`'s constructors); `coreError`, `androidError` and
-// `iosError` hand it over as each host does. No test spells a core error's
-// message by hand: `src/state/noMarkerText.test.ts` keeps the words the
-// surfaces once parsed out of every literal.
+// `iosError` hand it over in each host's shape. Their message is the
+// object's JSON as TypeScript writes it, which the core reads alike, but not
+// byte for byte what `Error::shell_message` writes: a test compares what a
+// surface reads (`writeErrorOf`, `codeOf`, {@link rejectionOf}), never the
+// message. No test spells a core error's message by hand:
+// `src/state/noMarkerText.test.ts` keeps the words the surfaces once parsed
+// out of every literal, at its start, behind Expo's words or behind a code.
 
 import {
   codeOf,
+  writeErrorOf,
   type BusyDetail,
   type BusyReach,
   type ErrorClass,
@@ -116,6 +121,24 @@ export function androidError(facts: WriteError, call = 'updateTaskJson'): Error 
     ),
     { code: codeOfFacts(facts) },
   );
+}
+
+/** What `run` rejected with, as a surface reads it: its code and its core
+ *  error's object; both `null` where it resolved. */
+export async function rejectionOf(
+  run: unknown,
+): Promise<{ code: string | null; error: WriteError | null }> {
+  const err = await Promise.resolve(run).then(
+    () => null,
+    (failure: unknown) => failure,
+  );
+  return { code: err == null ? null : codeOf(err), error: err == null ? null : writeErrorOf(err) };
+}
+
+/** What a surface reads from a run that rejected with the core error
+ *  `facts`: its code and its object ({@link rejectionOf}). */
+export function rejected(facts: WriteError): { code: string; error: WriteError } {
+  return { code: codeOfFacts(facts), error: facts };
 }
 
 /** A core error as a call to the phone's native module rejects with it on

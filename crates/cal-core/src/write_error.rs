@@ -326,7 +326,7 @@ impl WriteError {
     ///   trimmed and left out where it is empty;
     /// - a step and a cause only with a save that stands in part, which has
     ///   no text of its own: the step cut to its first word (one word, as
-    ///   the shells read it) and left out where there is none, the cause
+    ///   the log text writes it) and left out where there is none, the cause
     ///   read the same way, left out where it carries a leftover of its own,
     ///   a busy cause without its wait, and a sync backend's storage failure
     ///   as the internal one every core error reads it as.
@@ -358,7 +358,7 @@ impl WriteError {
         }
         if self.leftover == Some(WriteLeftover::PartlySaved) {
             self.detail.clear();
-            // A step is one word, as the shells read it from the text.
+            // A step is one word, as the log text writes it.
             self.step = self
                 .step
                 .and_then(|step| step.split_whitespace().next().map(str::to_owned));
@@ -539,7 +539,7 @@ where
 }
 
 /// `code: text`, or the code alone where there is no text: how a log line
-/// names the error, its facts written as a shell reads them
+/// names the error, its facts written as its log text
 /// ([`WriteError::render`]).
 impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -974,7 +974,7 @@ mod tests {
 
     /// A save that stands in part, as a plugin may send it, holds together
     /// as the core builds one: no wait, reason or text of its own; a step of
-    /// one word, as the shells read it; a busy cause without its wait, a
+    /// one word, as the log text writes it; a busy cause without its wait, a
     /// step run's cause with its own; never a cause that stands in part
     /// itself. A step or a cause without the leftover says nothing.
     #[test]

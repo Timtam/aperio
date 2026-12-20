@@ -1547,8 +1547,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   - **Ein ausgelasteter Anbieter (270-278, PR 7).** Weist ein Anbieter eine
     Anfrage ab, weil in kurzer Zeit zu viele kamen (429, Googles
     `rateLimitExceeded`, Exchanges `ErrorServerBusy`, ein 503 mit
-    `Retry-After` bei einer Anfrage, die nichts schreibt), ist das die Marke
-    `provider-busy:` mit einem Wort aus `cal_core::BusyDetail` dahinter, als
+    `Retry-After` bei einer Anfrage, die nichts schreibt), ist das die Ablehnung
+    `provider-busy` mit einem Wort aus `cal_core::BusyDetail` (`busy`), als
     `forbidden` (`Error::provider_busy`, 270). Es wurde nichts getan:
     `never_landed` gilt, ein Teilen nimmt seinen neuen Teil zurück. Ein
     Schreiben, dessen Antwort verloren ging und das noch einmal gesendet
@@ -1579,7 +1579,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     aus einem Schrittlauf behält ihre eigene in ihren Worten). Seit Stufe
     2-2d sind auch „zum Teil gespeichert“ (Schritt und Ursache) und „nie
     losgeschickt“ (`ErrorClass::Unreached`) Daten. Seit Stufe 2-3d liest
-    keine Oberfläche mehr Text: Ein Fehler des Kerns reist über beide Geräte
+    keine Oberfläche mehr Marken aus Text (bis 2-3f stehen nur drei
+    Einzelheiten noch in den Worten eines Fehlers: ein zu großer Import,
+    verlorene Ausnahmen einer Serie, eine Zone): Ein Fehler des Kerns reist über beide Geräte
     als sein Objekt (`WriteError` als JSON in der Meldung,
     `Error::shell_message`), und beide Oberflächen fragen den Kern, was es
     sagt (`cal_core::shell_error`, am Desktop über WASM, am Handy über
@@ -1589,8 +1591,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Attributen wie `#[error("…")]`) mit einer Marke beginnt oder eine
     Wartezeit nennt; aus Stücken zusammengesetzten Text sieht er nicht.
     Sein Gegenstück für TypeScript (`src/state/noMarkerText.test.ts`) prüft
-    jede Zeichenkette und jedes Stück einer Vorlage in `shared/`, `src/` und
-    `mobile/src`, Tests eingeschlossen. Ein Wartewort wie `wait=401` gilt nie
+    jede Zeichenkette, jedes Stück einer Vorlage und jeden JSX-Text in
+    `shared/`, `src/` und `mobile/src`, Tests eingeschlossen: am Anfang,
+    hinter Expos Satz und hinter einem Code. Ein Wartewort wie `wait=401` gilt nie
     als Anmeldefehler (`is_auth_shaped`). Die Sätze
     nennen die Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende
     Änderungen“). Die Schrittläufe beim Anlegen einer Serie (Google,

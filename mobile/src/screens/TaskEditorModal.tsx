@@ -127,8 +127,9 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // sub-4b; assignees (the same field states as the desktop, `assigneeField`),
 // per-task sound and colour label came later. Saving is pure JS: it assembles
 // a full CreateTaskRequest / Task that round-trips through the existing JSON
-// bridge. The assignee pool's read is not quite: its refusal token
-// (`cal_core::ReadRefusal`) reaches the editor because both native modules
+// bridge. The assignee pool's read is not quite: its refusal
+// (`cal_core::ReadRefusal`, a fact of the core error's object) reaches the
+// editor because both native modules
 // wrap every host call, `taskListMembersJson` among them, in `hostCoded`.
 // Every picker is a collapsed SelectFieldButton — one focus stop; the options
 // open in a dialog (RN has no native <select>).

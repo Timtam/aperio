@@ -9283,9 +9283,9 @@ fn discover_err(err: plugin_core::DiscoverError) -> StoreError {
 
 /// A meeting adapter's error as the core error it is
 /// ([`vc_core::VcError::into_core`]), handed on as every core error
-/// ([`crate::map_store_err`]): the code and the text the desktop's
-/// `CommandError` gives it, so both shells read a refusal token, a lost
-/// answer and a not-found alike.
+/// ([`crate::map_store_err`]): the code and the object the desktop's
+/// `CommandError` gives it, so both shells read a refusal, a lost answer
+/// and a not-found alike.
 fn vc_err(err: vc_core::VcError) -> StoreError {
     crate::map_store_err(err.into_core())
 }

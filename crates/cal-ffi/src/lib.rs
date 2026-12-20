@@ -714,9 +714,9 @@ pub fn without_duplicate_meetings(events_json: String) -> Result<String, StoreEr
 /// Errors surfaced from the on-device store to the foreign side.
 ///
 /// A core error crosses whole as [`StoreError::Core`], under the code and
-/// with the text the desktop's `CommandError` gives it (the `From<
-/// cal_core::Error>` mapping in `src-tauri/src/commands/mod.rs`), so both
-/// shells read one error alike. The other variants are the phone host's own
+/// with the message the desktop's `CommandError` gives it — its object as
+/// JSON (`Error::shell_message`; the `From<cal_core::Error>` mapping in
+/// `src-tauri/src/commands/mod.rs`) —, so both shells read one error alike. The other variants are the phone host's own
 /// errors, under the desktop's codes too, so the mobile UI can branch on the
 /// same distinctions — re-auth on `Auth`, an optimistic-concurrency retry on
 /// `Conflict`, a transient banner on `Network`, etc. — instead of getting one

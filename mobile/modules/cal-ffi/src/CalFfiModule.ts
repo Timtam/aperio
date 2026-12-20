@@ -406,7 +406,7 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Read the file at `path` (a filesystem path, not a URI) through the plugin
    *  for its format, as a JSON `FileImport`. Nothing is written. Rejects with
    *  the desktop's codes: `unsupported`, `invalid_input` (a too large file's
-   *  message starts with `import-too-large`), `internal`. */
+   *  detail starts with `import-too-large`), `internal`, each a core error. */
   readImportFileJson(path: string): Promise<string>;
   /** Android only: the calendar file a share or an "open with" brought,
    *  copied into the cache, as JSON `{path, name}` — `null` when there is

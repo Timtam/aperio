@@ -19,13 +19,15 @@ import {
  * A rejected FFI bridge call arrives as an `Error`, whose message Expo starts
  * with an English sentence of its own; only what follows it is the host's. A
  * rejected Tauri command arrives as a plain `{code, message}` object, which
- * read "[object Object]" before; it reads `code: message`, as the desktop's
- * own copies did. A rejected promise can carry anything at all. All of them
- * have to end up as a string, because the string is what the screen reader
- * says — and saying nothing is the one outcome that must never happen.
+ * read "[object Object]" before; it reads as its code and its own words
+ * (`code: words`) — a core error's detail, never the JSON of its object. A
+ * rejected promise can carry anything at all. All of them have to end up as
+ * a string, because the string is what the screen reader says — and saying
+ * nothing is the one outcome that must never happen.
  *
- * A host error with no text (a provider's 404 with an empty body) reads as its
- * code; an `Error` with neither as its name.
+ * An error with no words (a core error without a detail, such as a
+ * provider's 404 with an empty body) reads as its code; an `Error` with
+ * neither as its name.
  *
  * Four copies of this existed (three on mobile, one about to be written on the
  * desktop) before it was one.
@@ -95,12 +97,13 @@ export function readFailureSentence(
  * so does a leftover (`cal_core::WriteLeftover`: a new series that may stand,
  * decisions 203, 210).
  *
- * A refusal crosses the native module as a token at the start of the message
- * (`cal_core::WriteRefusal`), and only the event editor and deletes looked it
- * up; every other write said it raw, in English, with Expo's wrapper in
- * front — "Calling the 'updateTaskJson' function has failed → Caused by:
- * access-not-granted: reminders: Denied". Anything that is neither a refusal
- * nor a leftover comes out exactly as before.
+ * A refusal crosses the hosts as a fact of the core error's object
+ * (`WriteError.refusal`), which the core's rules read on both surfaces.
+ * Before, only the event editor and deletes looked it up; every other write
+ * said it raw, in English, with Expo's wrapper in front — "Calling the
+ * 'updateTaskJson' function has failed → Caused by: access-not-granted:
+ * reminders: Denied". Anything that is neither a refusal nor a leftover reads
+ * as {@link errorMessage} says it.
  */
 export function writeErrorMessage(err: unknown, t: Translate): string {
   // A save that would drop occurrences of a series says what and how many, as
