@@ -370,7 +370,7 @@ Siehe DESIGN §4.2.
         Löschungen beim Ändern das Nachlesen der Serie,
         die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
         Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
-        (DESIGN-write-operations.md §9.5, 1b-1b).
+        (DESIGN-write-operations.md §9.4.5a, 1b-1b).
       - [ ] Je Schreibart eine Funktion in `host-core` (Voraussetzung des
         Planers, §9.4.1): Aufgaben anlegen und löschen, Termine, Kontakte.
         Heute hat jede davon einen Desktop-Befehl und eine eigene Kopie in

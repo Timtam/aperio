@@ -17,15 +17,16 @@
 //! calendars, task lists and contact lists and a list's contacts (plugins
 //! keep them for minutes, Google's contact lists are fixed), the own
 //! address, the own person, a search, members, shares, sections, a photo,
-//! the free/busy times, and a meeting looked up by its link (an empty one
-//! asks nothing). The rows of a series and a meeting read by its id always
-//! ask, but are rare enough that they only set the gate. Each method names
-//! its own; `tests/gate_observer.rs` in `host-plugins` checks that every
-//! method of the four traits is forwarded here, to the same method, with
-//! its trait's family and with the answer its table there names. Checking
-//! an account's settings before saving (`AdapterRegistry::probe_account`)
-//! goes past the gate: it asks with the form's values, which may name
-//! another server than the account's.
+//! dropping the contacts cache (it asks nothing), the free/busy times, and
+//! a meeting looked up by its link (an empty one asks nothing). The rows of
+//! a series and a meeting read by its id always ask, but are rare enough
+//! that they only set the gate. Each method names its own;
+//! `tests/gate_observer.rs` in `host-plugins` checks that every method of
+//! the four traits is forwarded here, to the same method, with its trait's
+//! family and with the answer its table there names. Checking an account's
+//! settings before saving (`AdapterRegistry::probe_account`) goes past the
+//! gate: it asks with the form's values, which may name another server
+//! than the account's.
 
 use std::future::Future;
 use std::sync::Arc;
