@@ -350,6 +350,8 @@ impl WriteError {
     ///   and left out where it is empty;
     /// - a wait only with a busy refusal, a series whose deletions were not
     ///   kept and a create that may stand, in whole seconds rounded up;
+    /// - the busy answer behind a wait only with the last two, where they
+    ///   still carry their wait;
     /// - a reason and its invitees only with the last two, the reason
     ///   trimmed and left out where it is empty;
     /// - a step and a cause only with a save that stands in part, which has
@@ -571,7 +573,18 @@ impl WriteError {
                 .map(|(_, cause)| Box::new(cause)),
             busy: busy_at("busy"),
             wait_ms: object.get("wait_ms").and_then(serde_json::Value::as_u64),
-            wait_busy: busy_at("wait_busy"),
+            // An answer behind a wait in a word this build does not know is
+            // still one: a busy server, as far as it says, the whole account
+            // where that cannot be read either, as the core reads a busy
+            // refusal of an unknown word. Left out, it would hold only the
+            // family of the call.
+            wait_busy: object
+                .get("wait_busy")
+                .and_then(serde_json::Value::as_object)
+                .map(|busy| Busy {
+                    detail: member(busy, "detail").unwrap_or(BusyDetail::ServerBusy),
+                    reach: member(busy, "reach").unwrap_or_default(),
+                }),
             why: text("why").map(str::to_owned),
             invited: object
                 .get("invited")
@@ -874,6 +887,10 @@ mod tests {
             why: Some("busy".into()),
             invited: true,
             wait_ms: Some(42_000),
+            wait_busy: Some(Busy {
+                detail: BusyDetail::ServerBusy,
+                reach: BusyReach::Family,
+            }),
             ..WriteError::new(ErrorClass::Forbidden, "")
         };
         let read = WriteError {
@@ -920,7 +937,9 @@ mod tests {
 
     /// A later revision's facts never fail what carries them: a fact this
     /// reader cannot read is left out, a busy answer of an unknown reach is
-    /// the account's, one of an unknown word is no busy answer.
+    /// the account's, one of an unknown word is no busy answer, and the
+    /// answer behind a wait in an unknown word is a busy server, as far as
+    /// it says.
     #[test]
     fn a_fact_this_reader_cannot_read_is_left_out() {
         let read = |text: &str| {
@@ -960,11 +979,24 @@ mod tests {
                 reach: BusyReach::Account
             })
         );
-        let unread = read(
-            r#"{"class":"forbidden","refusal":"deletions-not-kept","wait_ms":5000,
-                "wait_busy":{"detail":"http-418"}}"#,
-        );
-        assert_eq!(unread.wait_busy, None);
+        for (reach, held) in [
+            ("", BusyReach::Account),
+            (r#","reach":"account""#, BusyReach::Account),
+            (r#","reach":"family""#, BusyReach::Family),
+        ] {
+            let unread = read(&format!(
+                r#"{{"class":"forbidden","refusal":"deletions-not-kept","wait_ms":5000,
+                    "wait_busy":{{"detail":"http-418"{reach}}}}}"#
+            ));
+            assert_eq!(
+                unread.wait_busy,
+                Some(Busy {
+                    detail: BusyDetail::ServerBusy,
+                    reach: held
+                }),
+                "{reach}"
+            );
+        }
     }
 
     /// How the facts hold together, whatever a plugin sent.

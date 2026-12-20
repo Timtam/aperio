@@ -223,7 +223,8 @@ The endpoint is discovered or user-supplied.
     named, the one ending last is kept (`cal_core::NamedWait`): a shorter
     one never shortens it,
     and what is left of it travels with the outcome (`deletions-not-kept`,
-    `created-may-stand`) as its wait, for the account's gate to honour from
+    `created-may-stand`) as its wait, with the busy answer that named it
+    (`wait_busy`, the whole mailbox), for the account's gate to honour from
     stage 1b-1b of the pending-changes arc on. The take-back sits out what
     is left of it before its first delete where that, and the time the
     delete takes (the slowest request so far, at least the 5 s floor it is

@@ -1817,8 +1817,6 @@ mod tests {
         run_on(fake, event, &Utc, today(), BUDGET).await
     }
 
-    /// A series not kept: whether it was taken back, and the error the
-    /// shells read of it.
     /// A busy answer as Exchange's throttle reaches: the whole account.
     fn mailbox(detail: BusyDetail) -> cal_core::Busy {
         cal_core::Busy {
@@ -1827,6 +1825,8 @@ mod tests {
         }
     }
 
+    /// A series not kept: whether it was taken back, and the error the
+    /// shells read of it.
     fn not_kept(result: EwsResult<Event>) -> (bool, cal_core::Error) {
         let err = result.expect_err("expected NotKept");
         let EwsError::NotKept { undone, .. } = &err else {

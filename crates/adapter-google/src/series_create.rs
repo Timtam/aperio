@@ -2499,6 +2499,15 @@ mod tests {
         let left = detail.wait.unwrap();
         assert!(left > Duration::from_secs(3), "{detail:?}");
         assert!(left <= Duration::from_secs(5), "{detail:?}");
+        // The token endpoint's answer reaches the whole account.
+        assert_eq!(
+            detail.held,
+            Some(cal_core::Busy {
+                detail: cal_core::BusyDetail::TooManyRequests,
+                reach: cal_core::BusyReach::Account,
+            }),
+            "{detail:?}"
+        );
         // A short one is waited out, then read again.
         let fake = Fake::new(
             shape.clone(),

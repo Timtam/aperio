@@ -404,7 +404,10 @@ starts with a token or names a wait; text built from pieces it cannot see.
   follows (stage 1b-1b of the pending-changes arc). Log one line at `info` per busy
   answer as well, with the `Retry-After` (or the provider's own back-off).
   A step run that gives up passes on what is left of the wait with its
-  outcome (`Error::deletions_not_kept`, `Error::created_may_stand`).
+  outcome (`Error::deletions_not_kept`, `Error::created_may_stand`), and the
+  busy answer that named it (`Error::with_wait_busy`, kept by
+  `cal_core::NamedWait`), so the gate holds as far as that answer reached;
+  without it, only the kind of data of the call waits.
 - **A status the server turned a write down with** is read through
   `WriteRefusal::turned_down_by_status`: `ProviderBusy` for 429,
   `ServerRefused` for 400, 413, 415, 422 and 507, `None` otherwise. Check it
