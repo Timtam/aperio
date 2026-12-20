@@ -2377,6 +2377,39 @@ mod tests {
         );
     }
 
+    /// A wait that fits the take-back's time beside the quick answers so far
+    /// but not beside the first delete's floor is not sat out: the delete
+    /// goes out at once, and the rest of the wait goes with the outcome.
+    #[tokio::test]
+    async fn a_take_back_keeps_room_for_its_first_deletes_floor() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(200))),
+                (Probe, 1, Fault::Busy(Some(200))),
+            ],
+        );
+        let budget = SettleBudget {
+            settle: Duration::from_millis(300),
+            undo: Duration::from_millis(550),
+        };
+        let event = series(vec![second], false);
+        let result = run_on(&fake, event, &Utc, today(), budget).await;
+        let (undone, core) = not_kept(result);
+        assert!(undone);
+        assert!(core.provider_wait().is_some(), "{core:?}");
+        assert_eq!(fake.bodies(DeleteSeries).len(), 1);
+        assert!(!fake.exists());
+        let last_busy = *fake.sent_at(Probe).last().expect("a probe");
+        let delete = fake.sent_at(DeleteSeries)[0];
+        assert!(
+            delete < last_busy + Duration::from_millis(200),
+            "the delete sat out a back-off that left no room for its floor"
+        );
+    }
+
     /// A wait Exchange named that the run waited out is not named with the
     /// outcome: by then it has passed.
     #[tokio::test]
