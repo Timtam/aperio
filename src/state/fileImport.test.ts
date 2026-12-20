@@ -150,9 +150,9 @@ describe('importFailureSentence', () => {
     expect(said(Facts.plain('unsupported', 'no import format reads a.ics'))).toEqual(
       each('„a.ics“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.'),
     );
-    expect(said(Facts.plain('invalid_input', 'import-too-large: a.ics is 30 bytes'))).toEqual(
-      each('„a.ics“ ließ sich nicht importieren: Die Datei ist größer als 25 MB.'),
-    );
+    expect(
+      said(Facts.readRefused('import-too-large', 'a.ics is 30 bytes', 'invalid_input')),
+    ).toEqual(each('„a.ics“ ließ sich nicht importieren: Die Datei ist größer als 25 MB.'));
     expect(said(Facts.plain('invalid_input', 'the file holds no calendar'))).toEqual(
       each(
         '„a.ics“ ließ sich nicht importieren: Die Datei ist keine Kalenderdatei oder beschädigt. ' +

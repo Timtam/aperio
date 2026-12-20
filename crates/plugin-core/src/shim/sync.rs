@@ -162,7 +162,7 @@ where
     let bytes = encode_args(args).map_err(|e| SyncError::Internal(format!("encode args: {e}")))?;
     let bytes = call_method(method, instance_addr, bytes)
         .await
-        .map_err(sync_error)?;
+        .map_err(|err| sync_error(*err))?;
     decode_payload(&bytes).map_err(|e| SyncError::Protocol(format!("decode plugin response: {e}")))
 }
 
@@ -174,7 +174,7 @@ async fn call_for_unit<A: Serialize>(
     let bytes = encode_args(args).map_err(|e| SyncError::Internal(format!("encode args: {e}")))?;
     call_method(method, instance_addr, bytes)
         .await
-        .map_err(sync_error)?;
+        .map_err(|err| sync_error(*err))?;
     Ok(())
 }
 

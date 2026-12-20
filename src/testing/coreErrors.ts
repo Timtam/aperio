@@ -20,6 +20,7 @@ import {
   type BusyDetail,
   type BusyReach,
   type ErrorClass,
+  type ExceptionsLoss,
   type ReadRefusal,
   type WriteError,
   type WriteRefusal,
@@ -58,6 +59,18 @@ export const Facts = {
    *  none. An OS refusal is `refused('access-not-granted', what)`. */
   refused(refusal: WriteRefusal, detail = '', kind: ErrorClass = 'forbidden'): WriteError {
     return detail === '' ? { class: kind, refusal } : { class: kind, refusal, detail };
+  },
+
+  /** An update that would lose the occurrences `loss` counts
+   *  (`Error::exceptions_would_be_lost`), as an error of `kind`. */
+  exceptionsWouldBeLost(loss: ExceptionsLoss, kind: ErrorClass = 'forbidden'): WriteError {
+    return { class: kind, refusal: 'exceptions-would-be-lost', loss };
+  },
+
+  /** A series' zone the calendar cannot store (`Error::series_zone_not_storable`):
+   *  its canonical name and the word for the log, as an error of `kind`. */
+  zoneNotStorable(zone: string, word: string, kind: ErrorClass = 'protocol'): WriteError {
+    return { class: kind, refusal: 'series-zone-not-storable', zone, detail: word };
   },
 
   /** A read refused for `refusal` (`Error::read_refused`). */

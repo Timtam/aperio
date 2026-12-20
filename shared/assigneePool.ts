@@ -13,8 +13,7 @@
 // error, or this field states something the code does not know.
 
 import { readFailureSentence } from './errors';
-import { writeErrorOf } from './eventWriteError';
-import type { ReadRefusal } from './generated/ReadRefusal';
+import { readRefusal } from './eventWriteError';
 import type { TaskAssignment } from './generated/TaskAssignment';
 import type { TaskUser } from './generated/TaskUser';
 
@@ -51,25 +50,6 @@ export function assigneesAfterMove(
   targetListId: string,
 ): TaskUser[] {
   return row.list_id === targetListId ? row.assignees : [];
-}
-
-/** The sentence each read refusal reads as. Typed by the generated union, so a
- *  new refusal in the core is a compile error here. */
-const READ_REFUSAL_KEYS: Record<ReadRefusal, string> = {
-  'token-refused': 'dialogs.task.assignees.tokenRefused',
-};
-
-/**
- * The read refusal an error says (`cal_core::ReadRefusal`), whatever kind
- * carried it, with the provider's detail: the permission the read needs.
- */
-export function readRefusal(
-  err: unknown,
-): { refusal: ReadRefusal; key: string; detail: string } | null {
-  const facts = writeErrorOf(err);
-  const refusal = facts?.read_refusal;
-  if (facts == null || refusal == null) return null;
-  return { refusal, key: READ_REFUSAL_KEYS[refusal], detail: (facts.detail ?? '').trim() };
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

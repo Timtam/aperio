@@ -112,6 +112,16 @@ object (since ABI 6):
   failure keeps only its kind and the text its members read as.
   - **`refusal`**: why a write certainly changed nothing, one of the
     `WriteRefusal` words (`server-refused`, `uid-taken`, `provider-busy`, …).
+  - **`loss`**: with the refusal `exceptions-would-be-lost`, what writing a
+    series again would make the provider drop: `{ "rewrite": <rewrite>,
+    "changed": <count>, "deleted": <count> }`. The rewrite is `slot` (start
+    and end), `zone` or `pattern`; `changed` counts the occurrences changed
+    on their own, `deleted` the deleted ones that would come back. The host
+    asks the user with it and sends the same write again with their consent.
+  - **`zone`**: with the refusal `series-zone-not-storable`, the canonical
+    tzdata name of the zone the calendar cannot store for a series
+    (`America/Vancouver`), which the host reads out as its city; `detail` is
+    then a word for the log.
   - **`read_refusal`**: why a read was turned away (`token-refused`).
   - **`busy`**: a provider asking to wait, `{ "detail": <word>, "reach":
     <reach> }`. The word is one of `http-429`, `http-503`, `rate-limit`,
@@ -129,7 +139,8 @@ object (since ABI 6):
     of it.
 
   In Rust, build these through `cal_core::Error`'s constructors
-  (`provider_busy_waiting`, `refused`, `read_refused`, `deletions_not_kept`,
+  (`provider_busy_waiting`, `refused`, `exceptions_would_be_lost`,
+  `series_zone_not_storable`, `read_refused`, `deletions_not_kept`,
   `created_may_stand`); the SDK writes them for you.
 - **A save that stands in part**: `leftover` `partly-saved`, class
   `network`, with **`step`**, the request that did not land (one word), and

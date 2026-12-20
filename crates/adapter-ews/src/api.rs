@@ -1055,10 +1055,9 @@ pub async fn update_event(
                     deleted = deleted_lost,
                     "the update would drop occurrences of the series; asking first",
                 );
-                return Err(EwsError::refused(
-                    cal_core::WriteRefusal::ExceptionsWouldBeLost,
-                    rewrite.detail(shape.changed, deleted_lost),
-                ));
+                return Err(EwsError::ExceptionsWouldBeLost {
+                    loss: cal_core::SeriesLoss::new(rewrite, shape.changed, deleted_lost),
+                });
             }
             if placeable {
                 shape.deleted.clone()

@@ -75,10 +75,11 @@ pub enum WriteRefusal {
     /// afterwards —, and the user has not agreed ([`crate::Event`]'s
     /// `accepts_exception_loss`), so nothing was sent (decisions 245-253).
     /// Exchange drops them whenever a series' start and end, the clock of its
-    /// zone or its pattern are written again. The detail is
-    /// [`SeriesRewrite::detail`]: what the update rewrites, and how many
-    /// changed and how many deleted occurrences would be lost, `slot:2:1`;
-    /// the surfaces ask with it and send the write again with the consent.
+    /// zone or its pattern are written again. What the update rewrites, and
+    /// how many changed and how many deleted occurrences would be lost, is
+    /// the error's `loss` ([`SeriesLoss`], built with
+    /// [`crate::Error::exceptions_would_be_lost`]); the surfaces ask with it
+    /// and send the write again with the consent.
     ExceptionsWouldBeLost,
     /// A new series was written, its deleted occurrences could not all be
     /// removed from it again one by one, and it was deleted itself, so nothing
@@ -122,10 +123,11 @@ pub enum WriteRefusal {
     /// written (decision 98a): writing it without one would leave the series
     /// on UTC, where it slides by the zone's daylight saving. Exchange cannot
     /// store a zone CLDR names no Windows id for, or names one that runs
-    /// another clock, and one server may not know an id at all. The detail is
-    /// the zone's canonical tzdata name, which the surfaces read out as its
-    /// city, and a machine token for the log after a space: `no-windows-zone`,
-    /// `other-clock`, `not-on-server`.
+    /// another clock, and one server may not know an id at all. The zone's
+    /// canonical tzdata name is the error's `zone`, which the surfaces read
+    /// out as its city; the detail is a machine word for the log:
+    /// `no-windows-zone`, `other-clock`, `not-on-server` (built with
+    /// [`crate::Error::series_zone_not_storable`]).
     SeriesZoneNotStorable,
     /// The section (a kanban column) already holds as many tasks as the
     /// provider allows there, so the task was not filed in it; this request
@@ -203,7 +205,7 @@ pub enum SeriesRewrite {
 }
 
 impl SeriesRewrite {
-    /// The token the detail starts with.
+    /// Its name on the wire, and the first word of a loss in the log text.
     pub const fn token(self) -> &'static str {
         match self {
             Self::Slot => "slot",
@@ -211,14 +213,49 @@ impl SeriesRewrite {
             Self::Pattern => "pattern",
         }
     }
+}
 
-    /// The detail of [`WriteRefusal::ExceptionsWouldBeLost`]: this rewrite,
-    /// and how many occurrences changed on their own and how many deleted ones
-    /// it would lose — a changed one takes the series' details again, a
-    /// deleted one comes back: `slot:2:1` (decision 252). The surfaces read
-    /// it (`shared/exceptionsLoss.ts`).
-    pub fn detail(self, changed: usize, deleted: usize) -> String {
-        format!("{}:{changed}:{deleted}", self.token())
+/// What an update that writes a series again would lose
+/// ([`WriteRefusal::ExceptionsWouldBeLost`], decision 252): what it rewrites,
+/// and how many occurrences changed on their own and how many deleted ones it
+/// would lose — a changed one takes the series' details again, a deleted one
+/// comes back. A fact of the refusal's error (`WriteError`'s `loss`, stage
+/// 2-3f), which the surfaces ask with (`shared/exceptionsLoss.ts`); the log
+/// text writes it as `slot:2:1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct SeriesLoss {
+    pub rewrite: SeriesRewrite,
+    /// Occurrences changed on their own: they take the series' details again.
+    pub changed: u32,
+    /// Deleted occurrences the adapter cannot delete again: they come back.
+    pub deleted: u32,
+}
+
+impl SeriesLoss {
+    /// `rewrite`, losing `changed` changed and `deleted` deleted occurrences;
+    /// a count past what a `u32` holds keeps the most it holds.
+    pub fn new(rewrite: SeriesRewrite, changed: usize, deleted: usize) -> Self {
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        Self {
+            rewrite,
+            changed: count(changed),
+            deleted: count(deleted),
+        }
+    }
+}
+
+/// The loss as the log text writes it: the rewrite's token and both counts,
+/// `slot:2:1`.
+impl std::fmt::Display for SeriesLoss {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}:{}:{}",
+            self.rewrite.token(),
+            self.changed,
+            self.deleted
+        )
     }
 }
 
@@ -467,30 +504,55 @@ mod tests {
         }
     }
 
+    /// A loss names the rewrite and both counts: as an object to the
+    /// surfaces, which ask with it (shared/exceptionsLoss.ts), and as
+    /// `slot:2:1` in the log text, as the detail said it until stage 2-3f.
     #[test]
-    fn a_series_rewrite_detail_names_the_rewrite_and_both_counts() {
+    fn a_series_loss_names_the_rewrite_and_both_counts() {
         for rewrite in [
             SeriesRewrite::Slot,
             SeriesRewrite::Zone,
             SeriesRewrite::Pattern,
         ] {
-            assert_eq!(rewrite.detail(2, 1), format!("{}:2:1", rewrite.token()));
+            let loss = SeriesLoss::new(rewrite, 2, 1);
+            assert_eq!(loss.to_string(), format!("{}:2:1", rewrite.token()));
             // The token is the serialized name the surfaces read.
             assert_eq!(
-                serde_json::to_value(rewrite).unwrap(),
-                serde_json::json!(rewrite.token()),
+                serde_json::to_value(loss).unwrap(),
+                serde_json::json!({"rewrite": rewrite.token(), "changed": 2, "deleted": 1}),
             );
         }
-        // The wire shape the surfaces parse (shared/exceptionsLoss.ts).
-        assert_eq!(SeriesRewrite::Slot.detail(2, 1), "slot:2:1");
+        let loss = SeriesLoss::new(SeriesRewrite::Zone, 1, 0);
+        let err = Error::exceptions_would_be_lost(ErrorClass::Forbidden, loss);
+        assert_eq!(err.message(), "exceptions-would-be-lost: zone:1:0");
+        assert_eq!(err.refusal(), Some(WriteRefusal::ExceptionsWouldBeLost));
+        assert_eq!(err.facts().and_then(|facts| facts.loss), Some(loss));
+        assert_eq!(err.facts().map(|facts| facts.detail.as_str()), Some(""));
+        // A count past what the wire holds keeps the most it holds.
+        let many = SeriesLoss::new(SeriesRewrite::Slot, usize::MAX, 0);
+        assert_eq!((many.changed, many.deleted), (u32::MAX, 0));
+    }
+
+    /// A zone the calendar cannot store is a fact of its own, read out as its
+    /// city; its detail is the log's word, behind the zone in the log text,
+    /// as the detail said both until stage 2-3f.
+    #[test]
+    fn a_zone_not_storable_names_the_zone_apart_from_its_word() {
+        let err = Error::series_zone_not_storable(
+            ErrorClass::Protocol,
+            "America/Vancouver",
+            "not-on-server",
+        );
         assert_eq!(
-            Error::refused(
-                ErrorClass::Forbidden,
-                WriteRefusal::ExceptionsWouldBeLost,
-                SeriesRewrite::Zone.detail(1, 0)
-            )
-            .message(),
-            "exceptions-would-be-lost: zone:1:0"
+            err.message(),
+            "series-zone-not-storable: America/Vancouver not-on-server"
+        );
+        assert_eq!(err.code(), "protocol");
+        assert_eq!(err.refusal(), Some(WriteRefusal::SeriesZoneNotStorable));
+        let facts = err.facts().unwrap();
+        assert_eq!(
+            (facts.zone.as_deref(), facts.detail.as_str()),
+            (Some("America/Vancouver"), "not-on-server")
         );
     }
 }

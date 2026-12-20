@@ -62,13 +62,31 @@ pub enum EwsError {
 
     /// Aperio turned the write down before sending anything, for a reason
     /// the core names: an all-day day or a cut on a zone it cannot read, a
-    /// copy it could not read, occurrences a rewrite would drop, a zone
-    /// Exchange cannot store. It reaches the core as these facts, never as a
-    /// text to read back (DESIGN-write-operations.md §9.5, stage 2-2c).
+    /// copy it could not read. It reaches the core as these facts, never as
+    /// a text to read back (DESIGN-write-operations.md §9.5, stage 2-2c).
     #[error("refused ({}): {detail}", .refusal.token())]
     Refused {
         refusal: cal_core::WriteRefusal,
         detail: String,
+    },
+
+    /// Aperio turned an update down before sending anything because it would
+    /// make Exchange drop occurrences of the series the user changed or
+    /// deleted on their own, and the user has not agreed (decisions
+    /// 246-253): `loss` is what it rewrites and how many it would lose,
+    /// counted from the copy just read (252). It reaches the core as that
+    /// fact ([`cal_core::Error::exceptions_would_be_lost`], stage 2-3f).
+    #[error("refused (exceptions-would-be-lost): {loss}")]
+    ExceptionsWouldBeLost { loss: cal_core::SeriesLoss },
+
+    /// Aperio turned a write of a series down before sending anything
+    /// because Exchange cannot store its zone `zone`, a canonical tzdata
+    /// name, for `reason` (decision 98a). It reaches the core as these facts
+    /// ([`cal_core::Error::series_zone_not_storable`], stage 2-3f).
+    #[error("refused (series-zone-not-storable): {zone} {}", .reason.token())]
+    ZoneNotStorable {
+        zone: String,
+        reason: crate::windows_tz::NotStorable,
     },
 
     #[error("invalid configuration: {0}")]
@@ -133,10 +151,10 @@ impl EwsError {
     /// A write turned down because Exchange cannot store `zone` for `reason`
     /// (decision 98a).
     pub(crate) fn zone_not_storable(reason: crate::windows_tz::NotStorable, zone: &str) -> Self {
-        Self::refused(
-            cal_core::WriteRefusal::SeriesZoneNotStorable,
-            reason.detail(zone),
-        )
+        EwsError::ZoneNotStorable {
+            zone: zone.to_owned(),
+            reason,
+        }
     }
 
     /// This error, met by the `step` of a save after an earlier step landed.

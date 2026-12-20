@@ -71,6 +71,13 @@ its parts, became that object within revision 6 too, where it was
 `{code, message}`. A plugin built before that still loads, but a cause in the
 older shape reads as none, as if the provider had filed the part elsewhere.
 
+Within revision 6 too, the object gained `loss` and `zone` beside the
+refusals they belong to, where `detail` held them (`slot:2:1`,
+`UTC not-on-server`). A plugin built before that still loads, but such a
+refusal reads without them: no question before a save that would make the
+provider drop occurrences of a series, and a zone the calendar cannot store
+said without its name.
+
 ## v4 → v5
 
 Deletions and a rebuild. Revision 5 removed vtable slots the host never called:

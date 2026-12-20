@@ -362,17 +362,11 @@ describe('an all-day day in a time zone Aperio cannot read', () => {
 describe('a series zone the calendar cannot store (decision 98a)', () => {
   it('names the city, not the zone id or the word for the log, and wrote nothing', () => {
     // Exchange refuses a series in a zone it, or this server, cannot store
-    // rather than leave it on UTC; the detail carries the canonical name and
-    // a word for the log.
-    const desktop = coreError(
-      Facts.refused('series-zone-not-storable', 'America/Vancouver not-on-server', 'protocol'),
-    );
+    // rather than leave it on UTC; the zone is a fact of its own, the detail
+    // a word for the log (stage 2-3f).
+    const desktop = coreError(Facts.zoneNotStorable('America/Vancouver', 'not-on-server'));
     const phone = iosError(
-      Facts.refused(
-        'series-zone-not-storable',
-        'America/Indiana/Indianapolis other-clock',
-        'protocol',
-      ),
+      Facts.zoneNotStorable('America/Indiana/Indianapolis', 'other-clock'),
       'createEventJson',
     );
     expect(eventWriteRefusal(desktop)?.refusal).toBe('series-zone-not-storable');
@@ -397,10 +391,18 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
   });
 
   it('reads a zone the world list does not hold as its name', () => {
-    const err = coreError(
-      Facts.refused('series-zone-not-storable', 'EST5EDT no-windows-zone', 'protocol'),
-    );
+    const err = coreError(Facts.zoneNotStorable('EST5EDT', 'no-windows-zone'));
     expect(eventWriteErrorMessage(err, t)).toContain('Zeitzone EST5EDT für');
+  });
+
+  it('never reads the zone from the detail', () => {
+    // A plugin built before stage 2-3f wrote the zone into the detail; the
+    // detail is words for the log, never a zone to read out.
+    const err = coreError(
+      Facts.refused('series-zone-not-storable', 'America/Vancouver not-on-server', 'protocol'),
+    );
+    expect(eventWriteRefusal(err)?.refusal).toBe('series-zone-not-storable');
+    expect(eventWriteErrorMessage(err, t)).not.toContain('Vancouver');
   });
 });
 
@@ -458,7 +460,7 @@ describe('a save that would drop occurrences of a series', () => {
     // occurrences when its start and end, its zone's clock or its pattern are
     // written again. Without consent nothing is sent; a path that does not ask
     // says what the save would rewrite and lose.
-    const refused = Facts.refused('exceptions-would-be-lost', 'zone:1:0');
+    const refused = Facts.exceptionsWouldBeLost({ rewrite: 'zone', changed: 1, deleted: 0 });
     const desktop = coreError(refused);
     const phone = iosError(refused, 'updateEventJson');
     for (const err of [desktop, phone]) {
@@ -475,10 +477,11 @@ describe('a save that would drop occurrences of a series', () => {
       'Exchange würde dabei ihre geänderten und gelöschten Vorkommen verwerfen',
     );
     expect(writeNeverLanded(desktop)).toBe(true);
-    // A detail this build cannot read keeps the plain sentence.
-    expect(
-      eventWriteErrorMessage(coreError(Facts.refused('exceptions-would-be-lost', 'zone')), t),
-    ).toBe(
+    // A refusal without its loss keeps the plain sentence: the detail, where
+    // a plugin built before stage 2-3f wrote the loss, is never read.
+    const older = coreError(Facts.refused('exceptions-would-be-lost', 'zone:1:0'));
+    expect(exceptionsLossOf(older)).toBeNull();
+    expect(eventWriteErrorMessage(older, t)).toBe(
       'Diese Änderung würde die Serie neu schreiben, und dabei verwirft Exchange ihre einzeln ' +
         'geänderten und gelöschten Vorkommen. Es wurde nichts geändert.',
     );
@@ -517,7 +520,10 @@ describe('any write on the phone, not only the event editor', () => {
     expect(writeErrorMessage('plain', t)).toBe('plain');
     // A copy whose series would lose occurrences says what and how many, as
     // the desktop does (decisions 243-253).
-    const loss = iosError(Facts.refused('exceptions-would-be-lost', 'slot:2:0'), 'updateEventJson');
+    const loss = iosError(
+      Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 2, deleted: 0 }),
+      'updateEventJson',
+    );
     expect(writeErrorMessage(loss, t)).toBe(
       'Diese Änderung schreibt Beginn und Ende der Serie neu. Exchange verwirft dabei 2 Vorkommen, ' +
         'die einzeln geändert wurden: Sie nehmen wieder die Angaben der Serie an. Es wurde nichts geändert.',

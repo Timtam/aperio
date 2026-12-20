@@ -21,8 +21,10 @@ use crate::ffi::PLUGIN_CALL_OK;
 use crate::vtables::VtableMethodFn;
 
 /// A finished FFI call: the payload of a success (JSON, may be empty) or the
-/// error it failed with.
-pub(crate) type CallOutcome = Result<Vec<u8>, WriteError>;
+/// error it failed with, boxed as the core error boxes it (`Carried`): the
+/// object is too large to travel inline in every `Result`. Each shim unboxes
+/// it into its family's error.
+pub(crate) type CallOutcome = Result<Vec<u8>, Box<WriteError>>;
 
 /// Serialise `args` to JSON bytes. The shim feeds the resulting
 /// `Vec<u8>` straight into [`call_method`].
@@ -52,10 +54,10 @@ pub(crate) async fn call_method(
     args: Vec<u8>,
 ) -> CallOutcome {
     let Some(method) = method else {
-        return Err(WriteError::new(
+        return Err(Box::new(WriteError::new(
             ErrorClass::Unsupported,
             "method not implemented by plugin",
-        ));
+        )));
     };
 
     // Move the args into the blocking closure so the lifetime
@@ -90,13 +92,13 @@ pub(crate) async fn call_method(
 
     match join {
         Ok((PLUGIN_CALL_OK, bytes)) => Ok(bytes),
-        Ok((status, bytes)) => Err(crate::ffi::decode_error(status, &bytes)),
+        Ok((status, bytes)) => Err(Box::new(crate::ffi::decode_error(status, &bytes))),
         Err(join_err) => {
             warn!(?join_err, "plugin call panicked or was cancelled");
-            Err(WriteError::new(
+            Err(Box::new(WriteError::new(
                 ErrorClass::Internal,
                 format!("plugin task: {join_err}"),
-            ))
+            )))
         }
     }
 }

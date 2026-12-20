@@ -90,7 +90,12 @@ use crate::error::{PluginError, PluginResult};
 ///   `left_out[].cause` (`cal_core::LeftOut`) became that object too
 ///   (stage 2-3d), where it was `{code, message}`: a plugin built from 6
 ///   before it still loads, but a cause in the older shape reads as none,
-///   as if the provider had filed the part elsewhere.
+///   as if the provider had filed the part elsewhere. Within 6 too, the
+///   object gained `loss` and `zone` beside the refusals they belong to
+///   (stage 2-3f), where `detail` held them (`slot:2:1`, `UTC
+///   not-on-server`): a plugin built from 6 before them still loads, but
+///   such a refusal reads without them — no question before a rewrite that
+///   would lose occurrences, a zone said without its name.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them

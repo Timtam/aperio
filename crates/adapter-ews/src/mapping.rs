@@ -5416,12 +5416,26 @@ pub fn parse_server_time_zones(xml: &str) -> EwsResult<ServerTimeZones> {
 mod tests {
     use super::*;
 
-    /// The refusal `err` is, with its detail: `None` for any other error.
-    fn refusal_of(err: &EwsError) -> Option<(cal_core::WriteRefusal, &str)> {
+    /// The refusal `err` is, with its words: its detail, or for a zone
+    /// Exchange cannot store the zone and its reason, as the log text writes
+    /// them (`UTC not-on-server`); `None` for any other error.
+    fn refusal_of(err: &EwsError) -> Option<(cal_core::WriteRefusal, String)> {
         match err {
-            EwsError::Refused { refusal, detail } => Some((*refusal, detail.as_str())),
+            EwsError::Refused { refusal, detail } => Some((*refusal, detail.clone())),
+            EwsError::ZoneNotStorable { zone, reason } => Some((
+                cal_core::WriteRefusal::SeriesZoneNotStorable,
+                format!("{zone} {}", reason.token()),
+            )),
             _ => None,
         }
+    }
+
+    /// `refusal` with `words`, as [`refusal_of`] reads it.
+    fn refused(
+        refusal: cal_core::WriteRefusal,
+        words: &str,
+    ) -> Option<(cal_core::WriteRefusal, String)> {
+        Some((refusal, words.to_owned()))
     }
 
     // ── reminders after the start (TODO B7 222) ───────────────────────────
@@ -5958,7 +5972,7 @@ mod tests {
             });
             create.tzid = Some(tzid.into());
             create.end_tzid = create.tzid.clone();
-            let want = Some((cal_core::WriteRefusal::SeriesZoneNotStorable, detail));
+            let want = refused(cal_core::WriteRefusal::SeriesZoneNotStorable, detail);
             match new_event_to_calendar_item_xml(&create) {
                 Err(err) => assert_eq!(refusal_of(&err), want, "create {tzid}"),
                 other => panic!("create {tzid}: {other:?}"),
@@ -6085,10 +6099,10 @@ mod tests {
         assert!(xml.contains(start), "create Berlin: {xml}");
         assert!(set.contains(start), "update Berlin: {set}");
 
-        let want = Some((
+        let want = refused(
             cal_core::WriteRefusal::SeriesZoneNotStorable,
             "Africa/Sao_Tome not-on-server",
-        ));
+        );
         let (xml, set) = written("Africa/Sao_Tome", Some(&server));
         match (xml, set) {
             (Err(create), Err(update)) => {
@@ -11147,10 +11161,10 @@ mod tests {
     #[test]
     fn only_a_new_unstorable_zone_is_refused() {
         let troll = zoned_master(Some("Antarctica/Troll"));
-        let refusal = Some((
+        let refusal = refused(
             cal_core::WriteRefusal::SeriesZoneNotStorable,
             "Antarctica/Troll no-windows-zone",
-        ));
+        );
         let update = |edit: &Event, before: Option<&Event>| {
             event_to_update_field_xml_on(edit, before, None, EventIdKind::RecurringMaster)
         };
@@ -11243,10 +11257,10 @@ mod tests {
         ) {
             Err(err) => assert_eq!(
                 refusal_of(&err),
-                Some((
+                refused(
                     cal_core::WriteRefusal::SeriesZoneNotStorable,
                     "UTC not-on-server"
-                ))
+                )
             ),
             other => panic!("{other:?}"),
         }
@@ -11279,10 +11293,10 @@ mod tests {
         ) {
             Err(err) => assert_eq!(
                 refusal_of(&err),
-                Some((
+                refused(
                     cal_core::WriteRefusal::SeriesZoneNotStorable,
                     "Asia/Tokyo not-on-server"
-                ))
+                )
             ),
             other => panic!("{other:?}"),
         }
@@ -11652,7 +11666,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             refusal_of(&err),
-            Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone"))
+            refused(cal_core::WriteRefusal::DayZoneUnreadable, "no-zone")
         );
         let mut renamed = before.clone();
         renamed.title = "Renamed".into();
@@ -12249,7 +12263,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             refusal_of(&err),
-            Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone"))
+            refused(cal_core::WriteRefusal::DayZoneUnreadable, "no-zone")
         );
     }
 
@@ -12662,7 +12676,7 @@ mod tests {
             let err = write(until, true).unwrap_err();
             assert_eq!(
                 refusal_of(&err),
-                Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone")),
+                refused(cal_core::WriteRefusal::DayZoneUnreadable, "no-zone"),
                 "{until}"
             );
         }
@@ -13646,10 +13660,10 @@ mod tests {
         ) {
             Err(err) => assert_eq!(
                 refusal_of(&err),
-                Some((
+                refused(
                     cal_core::WriteRefusal::SeriesZoneNotStorable,
                     "UTC not-on-server"
-                ))
+                )
             ),
             other => panic!("{other:?}"),
         }
@@ -13702,7 +13716,7 @@ mod tests {
             match create_xml(&new_series_in(Some(start), Some(end)), server) {
                 Err(err) => assert_eq!(
                     refusal_of(&err),
-                    Some((cal_core::WriteRefusal::SeriesZoneNotStorable, detail)),
+                    refused(cal_core::WriteRefusal::SeriesZoneNotStorable, detail),
                     "{start} {end}"
                 ),
                 other => panic!("{start} {end}: {other:?}"),
@@ -14362,10 +14376,10 @@ mod tests {
         ) {
             Err(err) => assert_eq!(
                 refusal_of(&err),
-                Some((
+                refused(
                     cal_core::WriteRefusal::SeriesZoneNotStorable,
                     "Asia/Tokyo not-on-server"
-                ))
+                )
             ),
             other => panic!("{other:?}"),
         }

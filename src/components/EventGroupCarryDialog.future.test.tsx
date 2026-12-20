@@ -9,6 +9,7 @@ import {
   tailZoneMove,
   type CarryableFields,
   type EventGroup,
+  type ExceptionsLoss,
   type FutureCopiesAsked,
   type ZoneAnswer,
   type ZoneMove,
@@ -44,9 +45,9 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
   /** The id an update comes back under, where it is a new one (Exchange
    *  folds its ChangeKey into the id). */
   const savedId: { current: string | null } = { current: null };
-  /** A series write refused as one that would lose occurrences, with this
-   *  detail, unless it carries the user's yes. */
-  const lossUnlessConsent: { current: string | null } = { current: null };
+  /** A series write refused as one that would lose these occurrences,
+   *  unless it carries the user's yes. */
+  const lossUnlessConsent: { current: ExceptionsLoss | null } = { current: null };
   /** What deleting a copy's new part fails with, when a test says so. */
   const deleteFails: { current: unknown } = { current: null };
   /** What creating a copy's new part fails with, when a test says so. */
@@ -92,7 +93,7 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
       }
       if (lossUnlessConsent.current != null && !event.accepts_exception_loss) {
         return Promise.reject(
-          coreError(Facts.refused('exceptions-would-be-lost', lossUnlessConsent.current)),
+          coreError(Facts.exceptionsWouldBeLost(lossUnlessConsent.current)),
         );
       }
       return Promise.resolve(
@@ -357,7 +358,9 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
   it('says, not asks, when cutting the copy short would drop its occurrences (251)', async () => {
     // A yes would write the new part a second time: the cut is refused with
     // the sentence, the new part is taken back, and nothing is asked.
-    await carryWhileTheCutFailsWith(coreError(Facts.refused('exceptions-would-be-lost', 'zone:1:0')));
+    await carryWhileTheCutFailsWith(
+      coreError(Facts.exceptionsWouldBeLost({ rewrite: 'zone', changed: 1, deleted: 0 })),
+    );
     await waitFor(() => expect(calls('delete_event')).toHaveLength(1));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/eine andere Zeitzone/);
@@ -933,7 +936,7 @@ describe('EventGroupCarryDialog → a copy whose series would lose occurrences (
   });
   async function carrySeries(onClose: () => void = () => {}, group: EventGroup = GROUP) {
     copyOnFile.current = { ...COPY, recurrence: weekly };
-    lossUnlessConsent.current = 'slot:1:0';
+    lossUnlessConsent.current = { rewrite: 'slot', changed: 1, deleted: 0 };
     const { EventGroupCarryDialog } = await import('./EventGroupCarryDialog');
     render(
       <EventGroupCarryDialog
@@ -1032,7 +1035,9 @@ describe('EventGroupCarryDialog → a copy whose series would lose occurrences (
     // A guard: the adapter does not refuse a write that carries the consent
     // (decision 246), but should one be refused anyway, the dialog says the
     // sentence instead of asking again in a loop.
-    truncateFails.current = coreError(Facts.refused('exceptions-would-be-lost', 'slot:2:0'));
+    truncateFails.current = coreError(
+      Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 2, deleted: 0 }),
+    );
     fireEvent.click(within(question).getByRole('button', { name: /trotzdem übertragen|carry over anyway/i }));
     await waitFor(() => expect(calls('update_event')).toHaveLength(2));
     const alert = await screen.findByRole('alert');

@@ -2,12 +2,7 @@
 // plugin has read a file — which appointment the editor gets, and how what
 // was left out is said.
 
-import {
-  codeOf,
-  errorMessageText,
-  eventWriteFailureReason,
-  saysBusy,
-} from './eventWriteError';
+import { codeOf, eventWriteFailureReason, readRefusal, saysBusy } from './eventWriteError';
 import { errorMessage, withLaterForBusy } from './errors';
 import {
   intoCalendarFailureText,
@@ -25,9 +20,6 @@ import { zoneCityName } from './zoneFormText';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-/** The token a too large file's error starts with (`host_core::file_import::TOO_LARGE`). */
-const TOO_LARGE = 'import-too-large';
-
 /** The most an import reads, in bytes (`host_core::file_import::
  *  MAX_IMPORT_BYTES`). A surface that hands the host a file's bytes hands at
  *  most one past it: enough for the host to call the file too large, without
@@ -36,22 +28,22 @@ export const IMPORT_MAX_BYTES = 25 * 1024 * 1024;
 
 /**
  * Why a file could not be imported, in the reader's words. The host says
- * which kind of failure it was by the error's code; the plugin's own detail
- * (a parser's English) goes to the log, not on screen.
+ * which kind of failure it was by the error's code, and a file too large to
+ * read by its read refusal (`import-too-large`, stage 2-3f); the plugin's own
+ * detail (a parser's English) goes to the log, not on screen.
  */
 export function importFailureSentence(fileName: string, err: unknown, t: Translate): string {
   const code = codeOf(err);
-  const message = errorMessageText(err);
-  const reason =
-    code === 'unsupported'
+  const read = readRefusal(err);
+  const reason = read
+    ? t(read.key, { permission: read.detail })
+    : code === 'unsupported'
       ? t('fileImport.reason.unsupported')
-      : code === 'invalid_input' && message.startsWith(TOO_LARGE)
-        ? t('fileImport.reason.tooLarge')
-        : code === 'invalid_input'
-          ? t('fileImport.reason.unreadable')
-          : code === 'internal'
-            ? t('fileImport.reason.notOpened')
-            : errorMessage(err);
+      : code === 'invalid_input'
+        ? t('fileImport.reason.unreadable')
+        : code === 'internal'
+          ? t('fileImport.reason.notOpened')
+          : errorMessage(err);
   return t('fileImport.failed', { file: fileName, reason });
 }
 

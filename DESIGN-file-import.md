@@ -222,8 +222,9 @@ Zielkalender über den Zeitraum der Termine.
   nacheinander in den gewählten Kalender, ohne zu benachrichtigen; was nicht
   ankam, wird mit Titel und Grund genannt, was ankam, als „importiert“
   markiert. Kein Termin, oder ein Fehler, ist ein Satz mit Schließen
-  (`importFailureSentence`, ein zu großer Datei am Marker
-  `import-too-large`). Die vorläufige Regel `importedForEditor` galt bis I6;
+  (`importFailureSentence`; eine zu große Datei an der Leseablehnung
+  `import-too-large`, seit Stufe 2-3f ein Feld des Fehlers statt der Marke
+  vor seinem Text). Die vorläufige Regel `importedForEditor` galt bis I6;
   seit I6b gelten `importInto`, `importPeople` und `importEditorPeople` in
   Editor und Liste.
 - **I4 UID**, in drei Teilen:

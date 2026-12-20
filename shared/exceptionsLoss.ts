@@ -4,42 +4,25 @@
 //
 // Only the adapter knows, from the provider's fresh copy, what an update
 // rewrites and how many occurrences that loses. Without the user's consent it
-// sends nothing and refuses with
-// `exceptions-would-be-lost: {rewrite}:{changed}:{deleted}`
-// (`cal_core::SeriesRewrite::detail`). Both editors, a drag of a series
+// sends nothing and refuses with `exceptions-would-be-lost`, the loss a fact of
+// the error (`WriteError.loss`, `cal_core::SeriesLoss`, stage 2-3f). Both
+// editors, a drag of a series
 // (decision 250) and the carry dialogs (251) ask with the sentence built here,
 // on the series' own write, and send that write again with
 // `accepts_exception_loss`. A split's cut does not ask — a yes would write the
 // new series twice — and says the same sentence as a refusal.
 
-import type { SeriesRewrite } from './generated/SeriesRewrite';
+import type { SeriesLoss } from './generated/SeriesLoss';
 import { localDateKey } from './dateKey';
 import { formatLongDay } from './intlNames';
 import { joinNames } from './listWords';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-/** What a save would rewrite, and how many occurrences it would lose. */
-export interface ExceptionsLoss {
-  rewrite: SeriesRewrite;
-  /** Occurrences changed on their own: they take the series' details again. */
-  changed: number;
-  /** Deleted occurrences Aperio cannot delete again: they come back. */
-  deleted: number;
-}
-
-const REWRITES: readonly SeriesRewrite[] = ['slot', 'zone', 'pattern'];
-
-/** The loss a refusal's detail names, as `cal_core::SeriesRewrite::detail`
- *  writes it (`slot:2:1`); `null` for anything else. */
-export function parseExceptionsLoss(detail: string): ExceptionsLoss | null {
-  const parts = detail.trim().split(':');
-  if (parts.length !== 3) return null;
-  const [token, changed, deleted] = parts;
-  const rewrite = REWRITES.find((r) => r === token);
-  if (!rewrite || !/^\d+$/.test(changed) || !/^\d+$/.test(deleted)) return null;
-  return { rewrite, changed: Number(changed), deleted: Number(deleted) };
-}
+/** What a save would rewrite, and how many occurrences it would lose
+ *  (`cal_core::SeriesLoss`): the changed ones take the series' details again,
+ *  the deleted ones Aperio cannot delete again come back. */
+export type ExceptionsLoss = SeriesLoss;
 
 /** What the save rewrites and what that loses, as two sentences. */
 export function exceptionsLossSentences(

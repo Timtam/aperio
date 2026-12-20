@@ -549,7 +549,9 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
   it('goes through the question about lost occurrences where the calendar would drop them', async () => {
     deviceInBerlin();
     answers.push(() =>
-      Promise.reject(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0'))),
+      Promise.reject(
+        coreError(Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 1, deleted: 0 })),
+      ),
     );
     await answered(/wo die termine jetzt liegen$/i);
     save();

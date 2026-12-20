@@ -1478,10 +1478,12 @@ fn to_update_error(err: EwsError) -> CoreError {
         EwsError::Refused {
             refusal:
                 refusal @ (cal_core::WriteRefusal::DayZoneUnreadable
-                | cal_core::WriteRefusal::CopyUnreadable
-                | cal_core::WriteRefusal::ExceptionsWouldBeLost),
+                | cal_core::WriteRefusal::CopyUnreadable),
             detail,
         } => CoreError::refused(cal_core::ErrorClass::Forbidden, refusal, detail),
+        EwsError::ExceptionsWouldBeLost { loss } => {
+            CoreError::exceptions_would_be_lost(cal_core::ErrorClass::Forbidden, loss)
+        }
         other => to_core_error(other),
     }
 }
@@ -1602,6 +1604,8 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
         | EwsError::NotBuilt(_)
         | EwsError::Protocol(_)
         | EwsError::Refused { .. }
+        | EwsError::ExceptionsWouldBeLost { .. }
+        | EwsError::ZoneNotStorable { .. }
         | EwsError::Config(_)
         | EwsError::NotKept { .. }
         | EwsError::PartlySaved { .. }
@@ -1724,6 +1728,14 @@ fn to_core_error(err: EwsError) -> CoreError {
         Refused { refusal, detail } => {
             CoreError::refused(cal_core::ErrorClass::Protocol, refusal, detail)
         }
+        ExceptionsWouldBeLost { loss } => {
+            CoreError::exceptions_would_be_lost(cal_core::ErrorClass::Protocol, loss)
+        }
+        ZoneNotStorable { zone, reason } => CoreError::series_zone_not_storable(
+            cal_core::ErrorClass::Protocol,
+            zone,
+            reason.token(),
+        ),
         Config(m) => CoreError::InvalidInput(m),
         DiscoveryFailed(m) => CoreError::NotFound(m),
     }
@@ -1737,11 +1749,20 @@ mod create_error_tests {
     /// A write Aperio turned down before sending anything reaches the core as
     /// its facts (stage 2-2c): forbidden where the create or update mapper
     /// names the refusal, a protocol error otherwise, never landed either way,
-    /// and in the words it always had.
+    /// and in the words it always had; a rewrite's loss and a zone Exchange
+    /// cannot store as facts of their own (stage 2-3f).
     #[test]
     fn a_refusal_before_sending_reaches_the_core_as_its_facts() {
         use cal_core::WriteRefusal::*;
         let refused = |refusal, detail: &str| EwsError::refused(refusal, detail);
+        let loss = cal_core::SeriesLoss::new(cal_core::SeriesRewrite::Zone, 1, 0);
+        let lost = || EwsError::ExceptionsWouldBeLost { loss };
+        let utc = || {
+            EwsError::zone_not_storable(
+                crate::windows_tz::NotStorable::NotOnServer { windows: "UTC" },
+                "UTC",
+            )
+        };
         let cases = [
             (
                 to_create_error(refused(DayZoneUnreadable, "no-zone")),
@@ -1750,7 +1771,13 @@ mod create_error_tests {
                 "day-zone-unreadable: no-zone",
             ),
             (
-                to_create_error(refused(SeriesZoneNotStorable, "UTC not-on-server")),
+                to_create_error(utc()),
+                "protocol",
+                SeriesZoneNotStorable,
+                "series-zone-not-storable: UTC not-on-server",
+            ),
+            (
+                to_update_error(utc()),
                 "protocol",
                 SeriesZoneNotStorable,
                 "series-zone-not-storable: UTC not-on-server",
@@ -1768,8 +1795,14 @@ mod create_error_tests {
                 "copy-unreadable: gone",
             ),
             (
-                to_update_error(refused(ExceptionsWouldBeLost, "zone:1:0")),
+                to_update_error(lost()),
                 "forbidden",
+                ExceptionsWouldBeLost,
+                "exceptions-would-be-lost: zone:1:0",
+            ),
+            (
+                to_core_error(lost()),
+                "protocol",
                 ExceptionsWouldBeLost,
                 "exceptions-would-be-lost: zone:1:0",
             ),
@@ -1791,6 +1824,25 @@ mod create_error_tests {
             assert_eq!(core.refusal(), Some(refusal), "{text}");
             assert!(core.never_landed(), "{text}");
         }
+        let facts = |core: CoreError| {
+            let facts = core.facts().cloned().expect("facts");
+            (facts.loss, facts.zone, facts.detail)
+        };
+        assert_eq!(
+            facts(to_update_error(lost())),
+            (Some(loss), None, String::new())
+        );
+        assert_eq!(
+            facts(to_create_error(EwsError::zone_not_storable(
+                crate::windows_tz::NotStorable::OtherClock { windows: "x" },
+                "America/Scoresbysund",
+            ))),
+            (
+                None,
+                Some("America/Scoresbysund".to_string()),
+                "other-clock".to_string()
+            )
+        );
     }
 
     fn soap(code: &str) -> EwsError {
@@ -4286,7 +4338,15 @@ mod server_zone_tests {
             .unwrap_err();
         assert_eq!(
             forbidden(&err),
-            Some((cal_core::WriteRefusal::ExceptionsWouldBeLost, "zone:1:0"))
+            Some((cal_core::WriteRefusal::ExceptionsWouldBeLost, ""))
+        );
+        assert_eq!(
+            err.facts().and_then(|facts| facts.loss),
+            Some(cal_core::SeriesLoss::new(
+                cal_core::SeriesRewrite::Zone,
+                1,
+                0
+            ))
         );
         assert!(
             !requests

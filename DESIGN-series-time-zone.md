@@ -305,7 +305,9 @@ keinen, dort ist die Wahl Tonis Sache.
   gelöschte Vorkommen hat und ob die Zone die Uhr wechselt. Er plant, was
   ein Ändern neu schreibt (Beginn und Ende, die Zone, das Muster), zählt,
   was verloren ginge, und schickt ohne Zustimmung nichts:
-  `exceptions-would-be-lost: {Neuschreiben}:{geändert}:{gelöscht}`. Die
+  `exceptions-would-be-lost` mit Neuschreiben, geändert und gelöscht (seit
+  Stufe 2-3f das Feld `loss` des Fehlers, vorher sein Detail
+  `{Neuschreiben}:{geändert}:{gelöscht}`). Die
   Editoren fragen damit und schicken dasselbe Speichern noch einmal, mit
   `accepts_exception_loss` auf genau diesem einen Aufruf. Kein
   Kalender-Merkmal: Ob Google Ausnahmen verwirft, verschiebt oder behält, ist
@@ -1732,9 +1734,10 @@ Handy im selben PR.
 7. **Exchange sagt, was es nicht speichern kann** — `fix(ews): keep what Exchange can store, and say when it cannot`.
    Nach der Messung aus Stufe 4, und vor den Editoren, damit ein Wechsel auf UTC
    oder eine nicht speicherbare Zone nie still verpufft. Gebaut (2026-11-21):
-   98a als `cal_core::WriteRefusal::SeriesZoneNotStorable` (Detail: die
-   kanonische Zone und ein Wort fürs Protokoll, `no-windows-zone`,
-   `other-clock`, `not-on-server`); beim Anlegen immer, beim Ändern nur,
+   98a als `cal_core::WriteRefusal::SeriesZoneNotStorable` (die kanonische
+   Zone seit Stufe 2-3f im Feld `zone` des Fehlers, vorher vorn im Detail;
+   im Detail ein Wort fürs Protokoll, `no-windows-zone`, `other-clock`,
+   `not-on-server`); beim Anlegen immer, beim Ändern nur,
    wo die Zone neu hinausginge (nicht, wo die Kopie des Servers schon auf
    ihr wiederholt). Beide Oberflächen lesen die Zone als ihre Stadt
    aus der Weltliste des Kerns (`zoneCityText`). Kopieren und Verschieben

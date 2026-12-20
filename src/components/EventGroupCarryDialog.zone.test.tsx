@@ -291,7 +291,9 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
 
   it('asks the loss question for a copy that takes the zone, and writes it again with the consent', async () => {
     const m = moved('asRule');
-    refusals.push(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0')));
+    refusals.push(
+      coreError(Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 1, deleted: 0 })),
+    );
     await openDialog([copyIn('private', 'ev-b')], m);
     fireEvent.click(await carryButton());
     const question = await screen.findByRole('dialog', { name: 'Vorkommen gehen verloren' });

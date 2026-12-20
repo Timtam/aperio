@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+import type { ExceptionsLoss } from '@aperio/shared';
 import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
 
@@ -11,7 +12,7 @@ import { Facts, coreError } from '../testing/coreErrors';
  *
  * The adapter knows what the save would rewrite and how many occurrences that
  * loses; without the user's consent it sends nothing and refuses with
- * `exceptions-would-be-lost`, its detail `{rewrite}:{changed}:{deleted}`. The editor asks
+ * `exceptions-would-be-lost`, with what it rewrites and how many it loses. The editor asks
  * with that, in a dialog over the form whose focus starts on Cancel. Yes saves
  * the same form again with `accepts_exception_loss`, on that one write only;
  * Cancel sends nothing more. And where deleted occurrences came back and could
@@ -103,8 +104,8 @@ afterEach(() => {
 });
 
 /** The refusal as the desktop host carries it. */
-function refusal(detail: string) {
-  return () => Promise.reject(coreError(Facts.refused('exceptions-would-be-lost', detail)));
+function refusal(loss: ExceptionsLoss) {
+  return () => Promise.reject(coreError(Facts.exceptionsWouldBeLost(loss)));
 }
 
 function updatesSent(): CalendarEvent[] {
@@ -127,7 +128,7 @@ async function openAndSave(onClose: () => void = () => {}) {
 
 describe('EventDialog → a save that would drop occurrences of the series', () => {
   it('asks, and on yes saves the same form again with the consent', async () => {
-    answers.push(refusal('slot:1:0'));
+    answers.push(refusal({ rewrite: 'slot', changed: 1, deleted: 0 }));
     const onClose = vi.fn();
     await openAndSave(onClose);
     const dialog = await screen.findByRole('dialog', { name: /vorkommen gehen verloren/i });
@@ -150,7 +151,7 @@ describe('EventDialog → a save that would drop occurrences of the series', () 
   });
 
   it('sends nothing more on cancel, and the form stays', async () => {
-    answers.push(refusal('zone:2:1'));
+    answers.push(refusal({ rewrite: 'zone', changed: 2, deleted: 1 }));
     const onClose = vi.fn();
     await openAndSave(onClose);
     const dialog = await screen.findByRole('dialog', { name: /vorkommen gehen verloren/i });
@@ -173,10 +174,12 @@ describe('EventDialog → a save that would drop occurrences of the series', () 
       () =>
         new Promise((_, reject) => {
           refuse = () =>
-            reject(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0')));
+            reject(
+              coreError(Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 1, deleted: 0 })),
+            );
         }),
     );
-    answers.push(refusal('slot:1:0'));
+    answers.push(refusal({ rewrite: 'slot', changed: 1, deleted: 0 }));
     await openAndSave();
     const title = screen.getByRole('combobox', { name: /^titel$|^title$/i });
     fireEvent.change(title, { target: { value: '' } });
@@ -206,10 +209,12 @@ describe('EventDialog → a save that would drop occurrences of the series', () 
       () =>
         new Promise((_, reject) => {
           refuse = () =>
-            reject(coreError(Facts.refused('exceptions-would-be-lost', 'slot:1:0')));
+            reject(
+              coreError(Facts.exceptionsWouldBeLost({ rewrite: 'slot', changed: 1, deleted: 0 })),
+            );
         }),
     );
-    answers.push(refusal('slot:1:2'));
+    answers.push(refusal({ rewrite: 'slot', changed: 1, deleted: 2 }));
     await openAndSave();
     const title = screen.getByRole('combobox', { name: /^titel$|^title$/i });
     fireEvent.change(title, { target: { value: 'Teamrunde neu' } });
@@ -236,7 +241,7 @@ describe('EventDialog → a save that would drop occurrences of the series', () 
       throw new TypeError('requestSubmit is not a function');
     };
     try {
-      answers.push(refusal('slot:1:0'));
+      answers.push(refusal({ rewrite: 'slot', changed: 1, deleted: 0 }));
       await openAndSave();
       const dialog = await screen.findByRole('dialog', { name: /vorkommen gehen verloren/i });
       fireEvent.click(within(dialog).getByRole('button', { name: /trotzdem speichern/i }));

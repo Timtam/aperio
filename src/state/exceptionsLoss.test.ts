@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   deletionsNotRestoredSentence,
   exceptionsLossQuestion,
-  parseExceptionsLoss,
   withDeletionsNotRestored,
 } from '@aperio/shared';
 import i18n from '../i18n';
@@ -18,21 +17,6 @@ const de = (key: string, values?: Record<string, unknown>): string =>
   i18n.getFixedT('de')(key, values as never) as unknown as string;
 const en = (key: string, values?: Record<string, unknown>): string =>
   i18n.getFixedT('en')(key, values as never) as unknown as string;
-
-describe('the refusal detail', () => {
-  it('reads as the core writes it, and nothing else', () => {
-    // cal_core::SeriesRewrite::detail, `{rewrite}:{changed}:{deleted}`.
-    expect(parseExceptionsLoss('slot:2:1')).toEqual({ rewrite: 'slot', changed: 2, deleted: 1 });
-    expect(parseExceptionsLoss(' pattern:0:3 ')).toEqual({
-      rewrite: 'pattern',
-      changed: 0,
-      deleted: 3,
-    });
-    for (const odd of ['zone', 'slot:3', 'slot:x:0', 'slot:1:0:9', 'moved:1:0', 'slot:-1:0']) {
-      expect(parseExceptionsLoss(odd)).toBeNull();
-    }
-  });
-});
 
 describe('the question', () => {
   it('says what the save rewrites and what that loses, in German and in English', () => {
