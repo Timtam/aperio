@@ -1,12 +1,22 @@
 // Why a save, a delete or an answer did not happen, in the reader's language.
 //
-// A refusal crosses several layers — the adapter, the host's error type, a
-// Tauri command or the phone's native module — and every one of them carries
-// only text. So the adapter starts the message with a token from
-// `cal_core::WriteRefusal`, and both surfaces look the sentence up here.
-// Before this, a blind user heard "forbidden: reply-only-invitation: title"
-// read out in English whatever language the app ran in.
+// A core error crosses the hosts as its object (`cal_core::WriteError`,
+// stage 2-3d of DESIGN-write-operations.md): the desktop's command error and
+// the phone's coded error carry it as JSON in their message, beside the code
+// of its kind. Both surfaces read it with the core's own rules, through their
+// binding (`cal_core::shell_error`, installed with
+// {@link installShellErrorRules}), and look its sentence up by its facts — a
+// refusal, a leftover, a busy provider, a step-wise run's reason. A host's
+// own error (a sync error, an invitation's) is words under a code of its own,
+// which the same rules read by its code. Before refusals crossed as facts, a
+// blind user heard "forbidden: reply-only-invitation: title" read out in
+// English whatever language the app ran in.
 
+import type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
+import type { HandedError } from './generated/HandedError';
+import type { Landed } from './generated/Landed';
+import type { ShellError } from './generated/ShellError';
+import type { WriteError } from './generated/WriteError';
 import type { WriteLeftover } from './generated/WriteLeftover';
 import type { WriteRefusal } from './generated/WriteRefusal';
 import {
@@ -35,8 +45,6 @@ const REFUSAL_KEYS: Record<WriteRefusal, string> = {
   'series-zone-not-storable': 'dialogs.event.writeError.seriesZoneNotStorable',
   'section-full': 'dialogs.event.writeError.sectionFull',
 };
-
-const TOKENS = Object.keys(REFUSAL_KEYS) as WriteRefusal[];
 
 /** The same refusals as a reason alone, for a sentence that goes on to say
  *  what DID change. */
@@ -70,12 +78,6 @@ const LEFTOVER_REASON_KEYS: Record<WriteLeftover, string> = {
   'partly-saved': 'dialogs.event.writeError.reason.partlySaved',
 };
 
-const LEFTOVER_TOKENS = Object.keys(LEFTOVER_KEYS) as WriteLeftover[];
-
-/** The word a step-wise write's detail starts with when the invitees may have
- *  heard of it (`cal_core::step_write::INVITED`). */
-const INVITED = 'invited';
-
 /** The reason a step-wise write gives when its steps took too long
  *  (`cal_core::step_write::OUT_OF_TIME`). */
 const OUT_OF_TIME = 'time';
@@ -92,27 +94,32 @@ const PROVIDER_BUSY = 'busy';
  */
 export const FAILED_WRITE_WATCH_MS = 15_000;
 
-/**
- * The word the core puts last behind a busy detail for the wait the provider
- * named (`wait=<seconds>`, from the error's `wait_ms`). The wait travels with
- * the refusal, for the account's gate to honour from stage 1b-1b on; a surface
- * only reads past it.
- */
-const WAIT_WORD = /^wait=\d+$/;
+/** This surface's door into `cal_core::shell_error`. */
+export interface ShellErrorRules {
+  /** A `HandedError` as JSON in, the `ShellError` read from it as JSON out. */
+  shellErrorReadJson(handedJson: string): string;
+  /** An `AfterLandedQuestion` as JSON in, the `HandedError` a host would hand
+   *  on as JSON out. */
+  shellAfterLandedJson(questionJson: string): string;
+}
 
-/**
- * The detail of a write that settles in steps, as the core writes it from the
- * error's facts (`why`, `invited`, `wait_ms`): its reason, a machine word for
- * the log, and whether the invitees may have heard of it — an invitation went
- * out, so a take-back sent its cancellation too (decisions 212, 264), or what
- * may stand may stand in their calendars (228). The wait the provider named
- * behind it is no part of either.
- */
-export function stepDetail(detail: string): { invited: boolean; why: string } {
-  const words = detail.trim().split(/\s+/).filter(Boolean);
-  if (words.length > 0 && WAIT_WORD.test(words[words.length - 1])) words.pop();
-  const invited = words[0] === INVITED;
-  return { invited, why: (invited ? words.slice(1) : words).join(' ') };
+let installedRules: ShellErrorRules | null = null;
+
+/** Bind this surface's door into the core. */
+export function installShellErrorRules(rules: ShellErrorRules): void {
+  installedRules = rules;
+}
+
+function rules(): ShellErrorRules {
+  if (installedRules === null) {
+    // Loud, not a local fallback: a copy of the rules here is the copy the
+    // core exists to replace (DESIGN-write-operations.md, O1).
+    throw new Error(
+      'shell error rules used before installShellErrorRules() — the surface must bind ' +
+        'its door into cal_core::shell_error at startup',
+    );
+  }
+  return installedRules;
 }
 
 /** An error as the hosts hand it over: a code and a message. */
@@ -121,8 +128,11 @@ export interface CodedError {
   message: string;
 }
 
-/** The code and message a host error carries, or `null` for any other error. */
-export function codedError(err: unknown): CodedError | null {
+/** The code and message a host error carries as it sent them, or `null`
+ *  for any other error: the raw shape {@link handed} starts from, which no
+ *  surface reads, since the code is missing on iOS and a core error's
+ *  message is its object. */
+function codedError(err: unknown): CodedError | null {
   if (typeof err !== 'object' || err === null) return null;
   const candidate = err as { code?: unknown; message?: unknown };
   return typeof candidate.code === 'string' && typeof candidate.message === 'string'
@@ -130,134 +140,203 @@ export function codedError(err: unknown): CodedError | null {
     : null;
 }
 
+/** What Expo puts between its own sentence and the error a native module
+ *  threw. A core error's JSON holds no raw new line, so a detail that happens
+ *  to say the same words never cuts into it. */
+const EXPO_CAUSE = '\n\u2192 Caused by: ';
+
+/**
+ * `text` without the sentence Expo puts in front of whatever a native module
+ * threw on the phone — "Call to function 'CalFfi.…' has been rejected." on
+ * Android, "Calling the '…' function has failed" on iOS — and the new line
+ * and `→ Caused by: ` behind it: only what follows is the host's.
+ */
+function behindExpo(text: string): string {
+  const cause = text.lastIndexOf(EXPO_CAUSE);
+  return cause === -1 ? text : text.slice(cause + EXPO_CAUSE.length);
+}
+
+/**
+ * `text` with every lone half of a surrogate pair replaced by U+FFFD, as
+ * `String.prototype.toWellFormed` does, which not every engine the surfaces
+ * run on has. `JSON.stringify` writes such a half as an escape the core's
+ * JSON reader refuses, and an error's words may hold one (a title cut in the
+ * middle of an emoji); the readers run in the catch that says a failure, so
+ * they never throw on its words.
+ */
+function wellFormed(text: string): string {
+  let out = '';
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+    const next = text.charCodeAt(at + 1);
+    if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+      out += text.slice(at, at + 2);
+      at += 1;
+    } else {
+      out += unit >= 0xd800 && unit <= 0xdfff ? '\ufffd' : text.charAt(at);
+    }
+  }
+  return out;
+}
+
+/**
+ * `err` as a host handed it: the code it came with, where it came with one,
+ * and its message behind Expo's words. An `Error` without a code is its
+ * message; any other object its JSON, a core error's object carried as it is
+ * among them (a created task's left-out cause, the cause of a save made in
+ * part); a bare value its text. Its words well formed ({@link wellFormed}).
+ */
+function handed(err: unknown): HandedError {
+  const given = asHanded(err);
+  return {
+    code: given.code == null ? null : wellFormed(given.code),
+    message: wellFormed(given.message),
+  };
+}
+
+/** {@link handed}, its words as they came. */
+function asHanded(err: unknown): HandedError {
+  const known = codedError(err);
+  if (known) return { code: known.code, message: behindExpo(known.message) };
+  if (err instanceof Error) return { code: null, message: behindExpo(err.message) };
+  if (typeof err === 'object' && err !== null) {
+    try {
+      return { code: null, message: JSON.stringify(err) };
+    } catch {
+      return { code: null, message: String(err) };
+    }
+  }
+  return { code: null, message: String(err) };
+}
+
+/** What the core's rules read from an error as it was handed. */
+function readHanded(given: HandedError): ShellError {
+  return JSON.parse(rules().shellErrorReadJson(JSON.stringify(given))) as ShellError;
+}
+
+/** What the core's rules read from `err` (`cal_core::shell_error`). */
+function read(err: unknown): ShellError {
+  return readHanded(handed(err));
+}
+
+/**
+ * The message of any error as the host sent it, for a log line: what a host
+ * error, an `Error` or a bare value carries, behind Expo's words on the
+ * phone; any other object, a core error's among them, as its JSON. Never a
+ * sentence for the reader: {@link errorMessageText} is that.
+ */
+export function errorWireText(err: unknown): string {
+  return handed(err).message;
+}
+
+/**
+ * The core error `err` carries, as its object (`cal_core::WriteError`) as the
+ * core reads it, or `null` for a host's own error and anything else.
+ */
+export function writeErrorOf(err: unknown): WriteError | null {
+  return read(err).error;
+}
+
+/**
+ * The code `err` reaches a surface under: a core error's by its kind, on iOS
+ * too, where Expo may drop the code; a host's own error's as it came; `null`
+ * for an error without one.
+ */
+export function codeOf(err: unknown): string | null {
+  return read(err).code;
+}
+
+/**
+ * Whether a failed write changed anything at the provider, as the core reads
+ * it (`cal_core::Error::landed`): `never`, `maybe`, or `partly` for a save
+ * that stands in part. A host's own error by the kind its code names, `maybe`
+ * where it names none of the core's. Pinned to the `landed` and
+ * `host_errors` rows of `writeOutcome.json`.
+ */
+export function landedOf(err: unknown): Landed {
+  return read(err).landed;
+}
+
 /**
  * What an error with no text of its own is called, so no reader says nothing:
  * its code, or an `Error`'s name.
  */
 export function withoutText(err: unknown): string {
-  const known = codedError(err);
-  if (known) return known.code;
+  const code = codeOf(err);
+  if (code != null) return code;
   if (err instanceof Error) return err.name;
   return String(err);
 }
 
-/** What Expo puts before the error a native module threw. */
-const EXPO_CAUSE = '\u2192 Caused by: ';
-
 /**
- * The text of any error, as a host, an `Error` or a bare value carries it.
- *
- * On the phone, Expo wraps whatever a native module threw in a sentence of its
- * own — "Call to function 'CalFfi.…' has been rejected." on Android, "Calling
- * the '…' function has failed" on iOS — followed by `→ Caused by: ` and the
- * module's own message. Only that last part is the host's: a refusal token
- * starts it, and read with the wrapper in front, no refusal was ever found on
- * the phone and a blind user heard Expo's English instead.
+ * The text of any error for a reader: a core error's detail, its own words
+ * without its facts; a host's own error, an `Error` or a bare value as it
+ * carries it, behind Expo's words on the phone ({@link errorWireText}).
  */
 export function errorMessageText(err: unknown): string {
-  const known = codedError(err);
-  const raw = known ? known.message : err instanceof Error ? err.message : String(err);
-  const cause = raw.lastIndexOf(EXPO_CAUSE);
-  return cause === -1 ? raw : raw.slice(cause + EXPO_CAUSE.length);
+  const given = handed(err);
+  const facts = readHanded(given).error;
+  return facts ? (facts.detail ?? '') : given.message;
 }
 
 /**
- * The refusal a message names, whatever error carried it.
- *
- * The token is read from the start of the message and not from the code: a
- * refusal travels as whichever error its layer already used, and an unknown
- * identity, for one, is a network error (the server could not be asked).
+ * The refusal an error says, whatever kind carries it: the kind is the path's
+ * (an unknown identity is a network error, the server could not be asked),
+ * the refusal is the reason. Its detail is what the provider said behind it.
  */
 export function eventWriteRefusal(
   err: unknown,
 ): { refusal: WriteRefusal; key: string; detail: string } | null {
-  const message = errorMessageText(err).trim();
-  for (const refusal of TOKENS) {
-    if (!message.startsWith(refusal)) continue;
-    const rest = message.slice(refusal.length);
-    if (rest === '') return { refusal, key: REFUSAL_KEYS[refusal], detail: '' };
-    if (rest.startsWith(':')) {
-      return { refusal, key: REFUSAL_KEYS[refusal], detail: rest.slice(1).trim() };
-    }
-  }
-  return null;
+  const facts = writeErrorOf(err);
+  const refusal = facts?.refusal;
+  if (facts == null || refusal == null) return null;
+  return { refusal, key: REFUSAL_KEYS[refusal], detail: (facts.detail ?? '').trim() };
 }
 
 /**
  * What a failed write may have left behind, whatever error carried it: a new
  * series that could neither be completed nor removed again (decisions 203,
- * 210). It always travels as a network error, never as a refusal — a caller
- * that read it as "nothing landed" would undo the rest of a write whose new
- * part stands.
+ * 210), or a save that stands in part (277). It always travels as a network
+ * error, never as a refusal — a caller that read it as "nothing landed" would
+ * undo the rest of a write whose new part stands.
  */
 export function eventWriteLeftover(err: unknown): {
   leftover: WriteLeftover;
   key: string;
-  detail: string;
+  /** Whether a series that may stand may stand in its invitees' calendars
+   *  (228); a save made in part never says so. */
   invited: boolean;
+  /** A step-wise run's reason, a machine word; `''` where it names none. */
+  why: string;
   /** A save made in part: the step that failed (`cal_core::Error::partly_saved_step`). */
   step: string;
-  /** A save made in part for another cause than a busy provider: that cause,
-   *  as the hosts hand errors over (`Error::after_landed`). */
-  cause: { code?: string; message: string } | null;
+  /** A save made in part: why that step failed, as its own error object
+   *  (`Error::after_landed`); a busy provider's too ({@link reasonCause}). */
+  cause: WriteError | null;
 } | null {
-  const message = errorMessageText(err).trim();
-  for (const leftover of LEFTOVER_TOKENS) {
-    if (!message.startsWith(leftover)) continue;
-    const rest = message.slice(leftover.length);
-    if (rest !== '' && !rest.startsWith(':')) continue;
-    const detail = rest.slice(1).trim();
-    const partly = leftover === 'partly-saved' ? partlySavedDetail(detail) : null;
-    return {
-      leftover,
-      key: LEFTOVER_KEYS[leftover],
-      detail,
-      // Only a series that may stand can stand in the invitees' calendars
-      // (228); a save made in part names its step, never "invited".
-      invited: leftover === 'created-may-stand' && stepDetail(detail).invited,
-      step: partly?.step ?? '',
-      cause: partly?.cause ?? null,
-    };
-  }
-  return null;
+  const facts = writeErrorOf(err);
+  const leftover = facts?.leftover;
+  if (facts == null || leftover == null) return null;
+  const partly = leftover === 'partly-saved';
+  return {
+    leftover,
+    key: LEFTOVER_KEYS[leftover],
+    invited: !partly && facts.invited === true,
+    why: facts.why ?? '',
+    step: partly ? (facts.step ?? '') : '',
+    cause: partly ? (facts.cause ?? null) : null,
+  };
 }
-
-/** The codes the hosts hand errors over under (`cal_core::Error::code`). */
-const HOST_CODES = new Set([
-  'auth',
-  'forbidden',
-  'not_found',
-  'conflict',
-  'network',
-  'protocol',
-  'invalid_input',
-  'unsupported',
-  'internal',
-]);
 
 /**
- * A partly saved write's detail read apart: the step, its first word, then
- * the cause behind it — `code: text`, or a text alone for an error that came
- * without a known code — or none for a busy provider.
+ * The cause a save made in part is said with, in words: any but a busy
+ * provider, whose sentences say "try the rest later" themselves — and a save
+ * whose cause is missing reads the same way, as the core's log text does.
  */
-function partlySavedDetail(detail: string): {
-  step: string;
-  cause: { code?: string; message: string } | null;
-} {
-  const trimmed = detail.trim();
-  const space = trimmed.search(/\s/);
-  const step = space === -1 ? trimmed : trimmed.slice(0, space);
-  const behind = space === -1 ? '' : trimmed.slice(space).trim();
-  if (behind === '') return { step, cause: null };
-  const colon = behind.indexOf(':');
-  const code = colon === -1 ? '' : behind.slice(0, colon);
-  return HOST_CODES.has(code)
-    ? { step, cause: { code, message: behind.slice(colon + 1).trim() } }
-    : { step, cause: { message: behind } };
+function reasonCause(leftover: { cause: WriteError | null }): WriteError | null {
+  const { cause } = leftover;
+  return cause != null && cause.refusal !== 'provider-busy' ? cause : null;
 }
-
-/** The step a task's status request goes under (`cal_core::STATUS_STEP`). */
-const STATUS_STEP = 'status';
 
 /**
  * Whether a task save that failed still completed its status change: it
@@ -267,13 +346,12 @@ const STATUS_STEP = 'status';
  * rows of `writeOutcome.json`.
  */
 export function writeStatusLanded(err: unknown): boolean {
-  const leftover = eventWriteLeftover(err);
-  return leftover?.leftover === 'partly-saved' && leftover.step !== STATUS_STEP;
+  return read(err).status_landed;
 }
 
 /**
  * Whether the provider turned the request away because it is busy (decision
- * 270), whichever error carries the token: nothing was written, and trying
+ * 270), whichever error carries the refusal: nothing was written, and trying
  * again later may work.
  */
 export function isProviderBusy(err: unknown): boolean {
@@ -283,14 +361,14 @@ export function isProviderBusy(err: unknown): boolean {
 /**
  * Whether the sentence for `err` says the provider is busy: a busy provider
  * ({@link isProviderBusy}), or a new series taken back because it was busy
- * (`deletions-not-kept: busy`, decision 276). Such a sentence ends with "try
- * again later" (decisions 272, 278).
+ * (a series whose deletions were not kept, for the reason `busy`, decision
+ * 276). Such a sentence ends with "try again later" (decisions 272, 278).
  */
 export function saysBusy(err: unknown): boolean {
-  if (isProviderBusy(err)) return true;
-  const refusal = eventWriteRefusal(err);
+  const facts = writeErrorOf(err);
   return (
-    refusal?.refusal === 'deletions-not-kept' && stepDetail(refusal.detail).why === PROVIDER_BUSY
+    facts?.refusal === 'provider-busy' ||
+    (facts?.refusal === 'deletions-not-kept' && facts.why === PROVIDER_BUSY)
   );
 }
 
@@ -306,59 +384,34 @@ export function exceptionsLossOf(err: unknown): ExceptionsLoss | null {
 }
 
 /**
- * The codes with which a host says a write was turned down as a whole: the
- * copy on the server moved on, the account may not, the write made no sense,
- * the event is gone, the sign-in failed, the provider cannot do it.
- */
-const REFUSED_CODES = new Set([
-  'conflict',
-  'forbidden',
-  'invalid_input',
-  'not_found',
-  'auth',
-  'unsupported',
-]);
-
-/**
- * Whether a failed write certainly changed nothing at the provider.
- *
- * A refusal token or a refusing code says so. Anything else may have reached
- * the provider before its answer was lost — a network failure above all, but
- * also a protocol error on an answer that could not be read, or an error
- * without a code. The desktop hands every error over with its code, and so
- * does the phone's Android module (`hostCoded`, TODO B9); on iOS the code is
- * lost on the way to JavaScript (TODO "iPhone: verliert Expo den
- * Fehlercode?"), so there only a token reads. Those are never taken as
- * "nothing happened": a caller that undoes on the strength of it would undo
- * half of a write that went through.
+ * Whether a failed write certainly changed nothing at the provider
+ * ({@link landedOf}): a refusal, or a refusing kind. Anything else may have
+ * reached the provider before its answer was lost — a network failure above
+ * all, but also a protocol error on an answer that could not be read, or an
+ * error without a code. Those are never taken as "nothing happened": a caller
+ * that undoes on the strength of it would undo half of a write that went
+ * through.
  */
 export function writeNeverLanded(err: unknown): boolean {
-  // Something stands that could not be taken back, whatever code carried it.
-  if (eventWriteLeftover(err)) return false;
-  if (eventWriteRefusal(err)) return true;
-  const code = codedError(err)?.code;
-  return code != null && REFUSED_CODES.has(code);
+  return landedOf(err) === 'never';
 }
 
 /**
  * What a failed request of a save becomes when an earlier request of the same
- * save had landed (decision 277): never an error a surface reads as "nothing
- * was changed", and never one that keeps an editor open whose save would
- * write it twice. Whatever the cause, the change stands in part: a busy
- * provider as `partly-saved: <step>`, any other cause behind the step with
- * its code and text (`partly-saved: <step> <code>: <text>`, Toni 2026-12-16),
- * so a surface says why in words. A task's status request is `status`, which
- * `writeStatusLanded` reads; the surfaces name the part of the steps
- * `PARTLY_SAVED_PART_KEYS` knows. What already says something stands (a
+ * save had landed (decision 277), as the core says
+ * (`cal_core::shell_error::after_landed`): never an error a surface reads as
+ * "nothing was changed", and never one that keeps an editor open whose save
+ * would write it twice. Whatever the cause, the change stands in part, with
+ * the step that did not land and the error it met as its cause: a busy
+ * provider, which the sentences say as "try the rest later", or any other,
+ * which they say in words (Toni 2026-12-16). A task's status request is
+ * `status`, which `writeStatusLanded` reads; the surfaces name the part of the
+ * steps `PARTLY_SAVED_PART_KEYS` knows. What already says something stands (a
  * leftover) stays as it is, under `network` — except a save made in part
  * under a step that carries OTHER items' writes ({@link OTHER_ITEMS_STEPS}),
- * which is said under that step, with its cause. The same rule as
- * `cal_core::Error::after_landed` otherwise, for the saves a surface sends as
- * several calls (a move's subtasks after their parent, a cascade); both read
- * the `after_landed` rows of `writeOutcome.json`. The cause rides in the text,
- * not the code: on iOS no host error reaches JavaScript with its code (TODO
- * "iPhone: verliert Expo den Fehlercode?"); an error without one keeps its
- * text alone.
+ * which is said under that step, with its cause. For the saves a surface
+ * sends as several calls (a move's subtasks after their parent, a cascade);
+ * pinned to the `after_landed` and `host_errors` rows of `writeOutcome.json`.
  */
 export function afterLanded(err: unknown, step: string): CodedError {
   // A refusal beside a write that may have landed: an earlier part of this
@@ -366,12 +419,14 @@ export function afterLanded(err: unknown, step: string): CodedError {
   // certain reason ("Prüfe, was angekommen ist" covers the other).
   const both = refusedBesideMayStand(err);
   if (both) return afterLanded(both.refused, step);
-  if (isProviderBusy(err)) return { code: 'network', message: partlySavedAt(step, null) };
-  const message = errorMessageText(err);
-  const leftover = eventWriteLeftover(err);
-  if (leftover) return otherItemsPartlySaved(leftover, step) ?? { code: 'network', message };
-  const code = codedError(err)?.code;
-  return { code: 'network', message: partlySavedAt(step, code == null ? { message } : { code, message }) };
+  const question: AfterLandedQuestion = {
+    ...handed(err),
+    step,
+    others: OTHER_ITEMS_STEPS.has(step),
+  };
+  const after = JSON.parse(rules().shellAfterLandedJson(JSON.stringify(question))) as HandedError;
+  // The core hands every error it writes on under a code: `network` here.
+  return { code: after.code ?? 'network', message: after.message };
 }
 
 /**
@@ -384,9 +439,10 @@ export function afterLanded(err: unknown, step: string): CodedError {
  * {@link failureOfWrites} say it under this step instead, keeping its cause.
  * A `cascade` carries the checked task's own failure too, first: wrapped, it
  * names this step as well, so `writeStatusLanded` is read on an item's own
- * error before it is wrapped, as both check-off paths do. The core never
- * wraps another item's save, so `cal_core::Error::after_landed` keeps a
- * leftover's step, and the shared rows use a step of its own.
+ * error before it is wrapped, as both check-off paths do. The core's own
+ * `Error::after_landed` never wraps another item's save, so it keeps a
+ * leftover's step; the door says it under this step where it is told the step
+ * carries other items' writes (`others`).
  */
 const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks', 'batch', 'undo']);
 
@@ -423,38 +479,18 @@ export function refusedBesideMayStand(err: unknown): RefusedBesideMayStand | nul
 }
 
 /**
- * Both, as one error: its code and text are those of the write that may have
- * landed, so every reader that knows only those (`writeNeverLanded`,
- * `writeStatusLanded`, `isProviderBusy`) reads "something may stand", never
- * "nothing was changed"; the sentences read both (TODO B14, from review
- * round 2 of #309).
+ * Both, as one error: its code and message are those of the write that may
+ * have landed, as the host sent it, so every reader that knows only those
+ * (`writeNeverLanded`, `writeStatusLanded`, `isProviderBusy`) reads
+ * "something may stand", never "nothing was changed"; the sentences read both
+ * (TODO B14, from review round 2 of #309).
  */
 function besideMayStand(step: string, refused: unknown, mayStand: unknown): CodedError {
   const both: RefusedBesideMayStand = { step, refused, mayStand };
   return Object.assign(
-    { code: 'network', message: errorMessageText(mayStand) },
+    { code: codeOf(mayStand) ?? 'network', message: errorWireText(mayStand) },
     { refusedBesideMayStand: both },
   );
-}
-
-/** Another item's save made in part, said under `step` with its cause when
- *  `step` carries other items' writes; else `null`. */
-function otherItemsPartlySaved(
-  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
-  step: string,
-): CodedError | null {
-  return leftover.leftover === 'partly-saved' && OTHER_ITEMS_STEPS.has(step)
-    ? { code: 'network', message: partlySavedAt(step, leftover.cause) }
-    : null;
-}
-
-/** A save made in part at `step`: busy without a cause, else the cause behind
- *  the step (`Error::after_landed`). */
-function partlySavedAt(step: string, cause: { code?: string; message: string } | null): string {
-  if (cause == null) return `partly-saved: ${step}`;
-  return cause.code == null
-    ? `partly-saved: ${step} ${cause.message}`
-    : `partly-saved: ${step} ${cause.code}: ${cause.message}`;
 }
 
 /**
@@ -519,8 +555,9 @@ export function failureOfWrites(
   const mayStand = failures.find((err) => !writeNeverLanded(err));
   if (mayStand == null) return first;
   if (isProviderBusy(first)) return afterLanded(first, step);
-  const leftover = eventWriteLeftover(mayStand);
-  if (leftover) return otherItemsPartlySaved(leftover, step) ?? mayStand;
+  if (eventWriteLeftover(mayStand)) {
+    return OTHER_ITEMS_STEPS.has(step) ? afterLanded(mayStand, step) : mayStand;
+  }
   const refused = ROOTLESS_STEPS.has(step)
     ? failures.find(isRefusal)
     : isRefusal(first)
@@ -532,12 +569,13 @@ export function failureOfWrites(
 /**
  * Whether a write met a busy provider: turned away because it is busy
  * ({@link saysBusy}), or saved in part because it turned a later request of
- * the save away (`partly-saved: <step>` without a cause, decision 277).
+ * the save away (a save made in part whose cause is a busy provider, or
+ * names none, decision 277).
  */
 export function metBusyProvider(err: unknown): boolean {
   if (saysBusy(err)) return true;
   const leftover = eventWriteLeftover(err);
-  return leftover?.leftover === 'partly-saved' && leftover.cause == null;
+  return leftover?.leftover === 'partly-saved' && reasonCause(leftover) == null;
 }
 
 /**
@@ -612,10 +650,10 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 /**
  * What to tell the user about a failed event write.
  *
- * In order: a refusal token in the message; a plain "forbidden" from a
- * provider that gave no token; a conflict, which means the copy on the server
- * moved on; anything else keeps today's `code: message`, so nothing is ever
- * swallowed.
+ * In order: a refusal; a plain "forbidden" from a provider that gave no
+ * reason; a conflict, which means the copy on the server moved on; anything
+ * else reads as its code and its own words (a core error's detail, never its
+ * JSON), so nothing is ever swallowed.
  */
 export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   // A refusal beside a write that may have landed: both, never "nothing was
@@ -635,25 +673,25 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   }
   const leftover = eventWriteLeftover(err);
   if (leftover) return leftoverSentence(leftover, t);
-  const refusal = eventWriteRefusal(err);
-  if (refusal) return refusalSentence(refusal, t);
-  const known = codedError(err);
-  if (known?.code === 'forbidden') {
+  const facts = writeErrorOf(err);
+  if (facts?.refusal) return refusalSentence(facts, facts.refusal, t);
+  const code = codeOf(err);
+  if (code === 'forbidden') {
     return t('dialogs.event.writeError.forbidden', { detail: errorMessageText(err) });
   }
-  if (known?.code === 'conflict') {
+  if (code === 'conflict') {
     return t('dialogs.event.writeError.changedOnServer');
   }
   // The provider cannot do this at all (an iCal subscription, a Webex
   // account without a personal room): said in words with its explanation,
   // as for "forbidden", without the bare code in front.
-  if (known?.code === 'unsupported') {
+  if (code === 'unsupported') {
     return t('dialogs.event.writeError.unsupported', { detail: errorMessageText(err) });
   }
   const text = errorMessageText(err);
   // A host error with no text (a provider's 404 with an empty body) reads as
   // its code, never as nothing.
-  if (known) return text.trim() === '' ? withoutText(err) : `${known.code}: ${text}`;
+  if (code != null) return text.trim() === '' ? withoutText(err) : `${code}: ${text}`;
   // A plain Error reads as "Error: …" when stringified; the prefix says
   // nothing to a reader.
   const plain = text.replace(/^Error:\s*/, '');
@@ -675,36 +713,37 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
     });
   }
   const leftover = eventWriteLeftover(err);
-  if (leftover?.cause) {
+  const cause = leftover ? reasonCause(leftover) : null;
+  if (cause) {
     return t('dialogs.event.writeError.reason.partlySavedBecause', {
-      reason: causeReason(leftover.cause, t),
+      reason: eventWriteFailureReason(cause, t),
     });
   }
   if (leftover) return t(LEFTOVER_REASON_KEYS[leftover.leftover]);
-  const refusal = eventWriteRefusal(err);
-  if (refusal) {
+  const facts = writeErrorOf(err);
+  const refusal = facts?.refusal;
+  if (facts && refusal) {
     // A series taken back because its steps took too long, or because the
     // provider was busy, says so (decisions 213, 276), as its sentence does.
-    if (refusal.refusal === 'deletions-not-kept') {
-      const { why } = stepDetail(refusal.detail);
-      if (why === OUT_OF_TIME) return t('dialogs.event.writeError.reason.deletionsNotKeptTime');
-      if (why === PROVIDER_BUSY) return t('dialogs.event.writeError.reason.deletionsNotKeptBusy');
+    if (refusal === 'deletions-not-kept') {
+      if (facts.why === OUT_OF_TIME) return t('dialogs.event.writeError.reason.deletionsNotKeptTime');
+      if (facts.why === PROVIDER_BUSY) return t('dialogs.event.writeError.reason.deletionsNotKeptBusy');
     }
-    return t(REFUSAL_REASON_KEYS[refusal.refusal], refusalVars(refusal));
+    return t(REFUSAL_REASON_KEYS[refusal], refusalVars({ refusal, detail: (facts.detail ?? '').trim() }));
   }
-  const known = codedError(err);
-  if (known?.code === 'forbidden') {
+  const code = codeOf(err);
+  if (code === 'forbidden') {
     return t('dialogs.event.writeError.reason.forbidden', { detail: errorMessageText(err) });
   }
-  if (known?.code === 'conflict') {
+  if (code === 'conflict') {
     return t('dialogs.event.writeError.reason.changedOnServer');
   }
-  if (known?.code === 'unsupported') {
+  if (code === 'unsupported') {
     return t('dialogs.event.writeError.reason.unsupported', { detail: errorMessageText(err) });
   }
   // Any other kind in words, with the provider's own text behind it: never
   // "auth: …" in the middle of a sentence (Toni, 2026-12-16).
-  const worded = known ? CODE_REASON_KEYS[known.code] : undefined;
+  const worded = code != null ? CODE_REASON_KEYS[code] : undefined;
   if (worded) {
     const detail = errorMessageText(err).trim();
     return detail === '' ? t(worded) : `${t(worded)} (${detail})`;
@@ -713,7 +752,7 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   // not save; a sync step's, `invitation_no_reply_address` on the phone) has
   // no words: its text alone, still no code in the middle of a sentence; its
   // code only where it has no text, never nothing.
-  if (known && !exceptionsLossOf(err)) {
+  if (code != null) {
     const detail = errorMessageText(err);
     return detail.trim() === '' ? withoutText(err) : detail;
   }
@@ -747,18 +786,8 @@ const CODE_REASON_KEYS: Record<string, string> = {
  */
 export function partlySavedCauseReason(err: unknown, t: Translate): string | null {
   const leftover = eventWriteLeftover(err);
-  return leftover?.leftover === 'partly-saved' && leftover.cause
-    ? causeReason(leftover.cause, t)
-    : null;
-}
-
-/** The reason a save made in part gives for its cause. A cause without a
- *  known code reads as its text, as any error without one does. */
-function causeReason(cause: { code?: string; message: string }, t: Translate): string {
-  return eventWriteFailureReason(
-    cause.code ? { code: cause.code, message: cause.message } : cause.message,
-    t,
-  );
+  const cause = leftover?.leftover === 'partly-saved' ? reasonCause(leftover) : null;
+  return cause ? eventWriteFailureReason(cause, t) : null;
 }
 
 /**
@@ -803,21 +832,19 @@ export function familyNotAllSentence(failures: readonly unknown[], t: Translate)
  * reason never reaches the reader — and, where an invitation may have gone
  * out, that its cancellation went too (212).
  */
-function refusalSentence(
-  refusal: { refusal: WriteRefusal; key: string; detail: string },
-  t: Translate,
-): string {
-  if (refusal.refusal !== 'deletions-not-kept') {
-    return t(refusal.key, refusalVars(refusal));
+function refusalSentence(facts: WriteError, refusal: WriteRefusal, t: Translate): string {
+  if (refusal !== 'deletions-not-kept') {
+    return t(REFUSAL_KEYS[refusal], refusalVars({ refusal, detail: (facts.detail ?? '').trim() }));
   }
-  const { invited, why } = stepDetail(refusal.detail);
   const sentence =
-    why === OUT_OF_TIME
+    facts.why === OUT_OF_TIME
       ? t('dialogs.event.writeError.deletionsNotKeptTime')
-      : why === PROVIDER_BUSY
+      : facts.why === PROVIDER_BUSY
         ? t('dialogs.event.writeError.deletionsNotKeptBusy')
-        : t(refusal.key);
-  return invited ? `${sentence} ${t('dialogs.event.writeError.invitationsCancelledToo')}` : sentence;
+        : t(REFUSAL_KEYS[refusal]);
+  return facts.invited === true
+    ? `${sentence} ${t('dialogs.event.writeError.invitationsCancelledToo')}`
+    : sentence;
 }
 
 /**
@@ -846,8 +873,9 @@ function partlySavedSentence(
 ): string {
   const partKey = PARTLY_SAVED_PART_KEYS[leftover.step];
   const part = partKey ? t(partKey) : null;
-  if (leftover.cause) {
-    const reason = causeReason(leftover.cause, t);
+  const cause = reasonCause(leftover);
+  if (cause) {
+    const reason = eventWriteFailureReason(cause, t);
     return part
       ? t('dialogs.event.writeError.partlySavedWithoutBecause', { part, reason })
       : t('dialogs.event.writeError.partlySavedBecause', { reason });

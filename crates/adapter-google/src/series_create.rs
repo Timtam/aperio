@@ -1873,8 +1873,8 @@ mod tests {
         .await
     }
 
-    /// What a series not kept tells (stage 2-2c): the text the shells read
-    /// behind its token, and the facts it carries.
+    /// What a series not kept tells (stage 2-2c): its log text behind its
+    /// token, and the facts it carries.
     #[derive(Debug)]
     struct Told {
         text: String,

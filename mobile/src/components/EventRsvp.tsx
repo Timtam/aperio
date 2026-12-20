@@ -1,4 +1,4 @@
-import { eventWriteErrorMessage } from '@aperio/shared';
+import { codeOf, eventWriteErrorMessage } from '@aperio/shared';
 import { answerTargetId, occurrenceIsoOf } from '@aperio/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -150,7 +150,8 @@ export function EventRsvp({
       // In words, and said: the error line below is a live region on Android
       // only, so VoiceOver heard nothing at all. A calendar that cannot
       // answer one occurrence refuses; the series is never answered instead.
-      const unsupported = (err as { code?: string } | null)?.code === 'unsupported';
+      // Its kind is read from the error itself: Expo drops the code on iOS.
+      const unsupported = codeOf(err) === 'unsupported';
       const message =
         oneOccurrence && unsupported
           ? t('dialogs.event.rsvp.occurrenceUnsupported')

@@ -228,6 +228,18 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  Synchronous. */
   eventZoneForm(questionJson: string): string;
 
+  /** What a shell reads from an error a host handed it, as JSON: a
+   *  `HandedError` in (its code, where Expo kept it, and its message behind
+   *  Expo's words), a `ShellError` out (`cal_core::shell_error`);
+   *  `shared/eventWriteError.ts` asks it. Synchronous. */
+  shellErrorRead(handedJson: string): string;
+
+  /** What the error a later call of a save met becomes when an earlier call
+   *  of it landed, as JSON: an `AfterLandedQuestion` in, the `HandedError` a
+   *  host would hand on out (`cal_core::shell_error::after_landed`).
+   *  Synchronous. */
+  shellAfterLanded(questionJson: string): string;
+
   /** The parts a repeat rule takes from a `YYYY-MM-DD` day, as JSON, or
    *  `null` for a key that names no day (`cal_core::day_parts`). Synchronous. */
   dayParts(dayKey: string): string;
@@ -394,7 +406,7 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Read the file at `path` (a filesystem path, not a URI) through the plugin
    *  for its format, as a JSON `FileImport`. Nothing is written. Rejects with
    *  the desktop's codes: `unsupported`, `invalid_input` (a too large file's
-   *  message starts with `import-too-large`), `internal`. */
+   *  detail starts with `import-too-large`), `internal`, each a core error. */
   readImportFileJson(path: string): Promise<string>;
   /** Android only: the calendar file a share or an "open with" brought,
    *  copied into the cache, as JSON `{path, name}` — `null` when there is

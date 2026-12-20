@@ -243,8 +243,9 @@ fn from_code(code: &str, message: &str) -> cal_core::Error {
     }
 }
 
-/// Every (code, message) the shared outcome rows name, both sides of each
-/// after-landed row, and texts a wire could mangle.
+/// Every (code, text) the shared outcome rows name — each error's log text
+/// and the wire it crosses to a shell as, both sides of each after-landed
+/// row, a host's own words — and texts a wire could mangle.
 fn cal_samples() -> Vec<(String, String)> {
     let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -253,25 +254,31 @@ fn cal_samples() -> Vec<(String, String)> {
     .unwrap();
     let mut samples = Vec::new();
     for row in rows["rows"].as_array().unwrap() {
-        let message = row["message"].as_str().unwrap();
-        samples.push(("forbidden".to_string(), message.to_string()));
-        samples.push(("network".to_string(), message.to_string()));
+        for key in ["log", "wire"] {
+            let text = row[key].as_str().unwrap();
+            samples.push(("forbidden".to_string(), text.to_string()));
+            samples.push(("network".to_string(), text.to_string()));
+        }
     }
-    let pair = |row: &serde_json::Value| {
+    let pair = |row: &serde_json::Value, key: &str| {
         (
             row["code"].as_str().unwrap().to_string(),
-            row["message"].as_str().unwrap().to_string(),
+            row[key].as_str().unwrap().to_string(),
         )
     };
-    for row in rows["landed"].as_array().unwrap() {
-        samples.push(pair(row));
+    for section in ["landed", "after_landed", "status_landed"] {
+        for row in rows[section].as_array().unwrap() {
+            samples.push(pair(row, "log"));
+            samples.push(pair(row, "wire"));
+        }
     }
     for row in rows["after_landed"].as_array().unwrap() {
-        samples.push(pair(row));
-        samples.push(pair(&row["after"]));
+        let after = row["after_log"].as_str().unwrap();
+        samples.push(("network".to_string(), after.to_string()));
     }
-    for row in rows["status_landed"].as_array().unwrap() {
-        samples.push(pair(row));
+    for row in rows["host_errors"].as_array().unwrap() {
+        let message = row["message"].as_str().unwrap();
+        samples.push(("internal".to_string(), message.to_string()));
     }
     for code in [
         "auth",
@@ -312,7 +319,13 @@ fn fact_samples() -> Vec<cal_core::WriteError> {
     )))
     .unwrap();
     let mut samples: Vec<cal_core::WriteError> = Vec::new();
-    for section in ["rows", "landed", "after_landed", "status_landed"] {
+    for section in [
+        "rows",
+        "landed",
+        "after_landed",
+        "host_errors",
+        "status_landed",
+    ] {
         for row in rows[section].as_array().unwrap() {
             for key in ["error", "after_error"] {
                 if !row[key].is_null() {
@@ -455,7 +468,7 @@ async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
     assert_eq!(format!("{got:?}"), format!("{:?}", never_sent()));
     assert!(
         matches!(&got, VcError::Provider(core)
-            if core.code() == "network" && core.shell_text() == "reset"),
+            if core.code() == "network" && core.to_write_error().text() == "reset"),
         "{got:?}"
     );
 }
@@ -536,7 +549,7 @@ async fn a_hook_failure_reads_as_the_host_has_always_said_it() {
         Err(InteractiveAuthError::Provider(err)) => {
             assert!(err.busy().is_some(), "{err:?}");
             assert_eq!(
-                (err.code(), err.shell_text().as_str()),
+                (err.code(), err.to_write_error().text().as_str()),
                 ("forbidden", "provider-busy: rate-limit")
             )
         }
@@ -555,7 +568,7 @@ async fn a_hook_failure_reads_as_the_host_has_always_said_it() {
                 Some(std::time::Duration::from_secs(30))
             );
             assert_eq!(
-                (err.code(), err.shell_text().as_str()),
+                (err.code(), err.to_write_error().text().as_str()),
                 ("forbidden", "provider-busy: http-429 wait=30")
             )
         }

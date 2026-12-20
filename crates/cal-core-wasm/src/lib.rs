@@ -272,6 +272,22 @@ pub fn event_zone_form(question_json: &str) -> Result<String, JsValue> {
     rules::event_zone_form(question_json).map_err(to_js)
 }
 
+/// What a shell reads from an error a host handed it, as JSON: a
+/// `HandedError` in (its code and its message), a `ShellError` out — its
+/// code, its object, whether it landed. See `cal_core::shell_error`.
+#[wasm_bindgen(js_name = shellErrorRead)]
+pub fn shell_error_read(handed_json: &str) -> Result<String, JsValue> {
+    rules::shell_error_read(handed_json).map_err(to_js)
+}
+
+/// What the error a later call of a save met becomes when an earlier call of
+/// it landed, as JSON: an `AfterLandedQuestion` in, the `HandedError` a host
+/// would hand on out. See `cal_core::shell_error::after_landed`.
+#[wasm_bindgen(js_name = shellAfterLanded)]
+pub fn shell_after_landed(question_json: &str) -> Result<String, JsValue> {
+    rules::shell_after_landed(question_json).map_err(to_js)
+}
+
 /// What one copy of a series gets when the series' zone change is carried to
 /// it, as JSON: unchanged, the copy as written on its new clock, or refused
 /// with a reason. See `cal_core::zone_carry`.

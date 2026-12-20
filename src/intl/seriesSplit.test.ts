@@ -50,6 +50,7 @@ import {
   type WholeSeriesPlan,
   installEventZoneFormRules,
 } from '@aperio/shared';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /** The tail's repeat with its zone in one object, as these cases read it.
  *  A case that names only the master's start zone stands for a stored row,
@@ -1073,9 +1074,9 @@ describe('writeSeriesSplit', () => {
       coded('conflict', 'the series changed on the server'),
       coded('forbidden', 'read-only calendar'),
       coded('invalid_input', 'no rule'),
-      // A refusal token says so whatever code carried it: an unknown identity
+      // A refusal says so whatever kind carried it: an unknown identity
       // travels as a network error, but no request went out.
-      coded('network', 'identity-unknown: me@example.org'),
+      coreError(Facts.refused('identity-unknown', 'me@example.org', 'network')),
     ]) {
       const { caught, removeTail } = await truncateFailsWith(refused);
       expect(caught, refused.message).toBe(refused);
@@ -1116,7 +1117,7 @@ describe('writeSeriesSplit', () => {
   it('marks a new series the provider could neither complete nor delete again, and cuts nothing (203, 210)', async () => {
     const truncate = vi.fn(async () => undefined);
     const removeTail = vi.fn(async () => undefined);
-    const leftover = coded('network', 'created-may-stand: invited no-occurrence');
+    const leftover = coreError(Facts.createdMayStand('no-occurrence', { invited: true }));
     let caught: unknown = null;
     try {
       await writeSeriesSplit(
@@ -1143,7 +1144,7 @@ describe('writeSeriesSplit', () => {
 
   it('leaves a new series the provider took back again as nothing changed', async () => {
     const truncate = vi.fn(async () => undefined);
-    const takenBack = coded('forbidden', 'deletions-not-kept: no-occurrence');
+    const takenBack = coreError(Facts.deletionsNotKept('no-occurrence'));
     let caught: unknown = null;
     try {
       await writeSeriesSplit(
@@ -1183,10 +1184,12 @@ describe('writeSeriesSplit', () => {
   });
 
   it('marks a refusal that is no object on an error of its own', async () => {
-    const { caught } = await truncateFailsWith('server-refused: quota', async () => {
+    // A core error's message thrown bare, without the host's object.
+    const bare = JSON.stringify(Facts.refused('server-refused', 'quota'));
+    const { caught } = await truncateFailsWith(bare, async () => {
       throw new Error('and the delete failed as well');
     });
-    expect((caught as Error).message).toBe('server-refused: quota');
+    expect((caught as Error).message).toBe(bare);
     expect(seriesMaybeShownTwice(caught)).toBe(true);
   });
 });

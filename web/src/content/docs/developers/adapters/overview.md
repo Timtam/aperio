@@ -365,13 +365,15 @@ them through `cal_core` and never writes the token text itself. Each shape is
 a fact of the error (`cal_core::WriteError`: its refusal, a busy answer's word
 and reach, the wait, a step run's reason and invitees, a leftover), built by
 the core's constructors and read by the core from there, never from the text.
-The core alone writes the text the surfaces read from those facts. A guard
-test (`crates/host-plugins/tests/no_marker_text.rs`) fails on any production
+The error crosses to the surfaces as that object (JSON in the error's
+message), and the surfaces ask the core what it says; the core alone writes
+the text a log shows. A guard test
+(`crates/host-plugins/tests/no_marker_text.rs`) fails on any production
 string literal outside `cal-core/src`, attribute arguments included, that
 starts with a token or names a wait; text built from pieces it cannot see.
 
 - **A busy provider** is `cal_core::Error::provider_busy(BusyDetail, BusyReach)`:
-  a `forbidden` whose text starts with `provider-busy:`. The reach says what
+  a `forbidden` refused as `provider-busy`. The reach says what
   else the throttle turns away: `Account` for a provider that throttles the
   whole account or mailbox (and every adapter that serves one kind of data),
   `Family` where kinds of data sit on limits or servers of their own:
@@ -386,8 +388,8 @@ starts with a token or names a wait; text built from pieces it cannot see.
   attempt: both stay unsure (a network error). A quota used up for hours is no
   throttle. Where the provider names how long to wait, pass it:
   `Error::provider_busy_waiting(detail, reach, Some(wait))` keeps it, in
-  whole seconds rounded up, and the text shows it as `wait=<seconds>` behind
-  the word (`cal_core::retry_after` reads a `Retry-After` in seconds or as an
+  whole seconds rounded up, and the log text shows it as `wait=<seconds>`
+  behind the word (`cal_core::retry_after` reads a `Retry-After` in seconds or as an
   HTTP date). Read a provider's own
   wait (a reset time, a field in its error body) on the busy answer only: some
   send it on every answer. Where it names a point in time on the server's
@@ -407,8 +409,8 @@ starts with a token or names a wait; text built from pieces it cannot see.
 - **A save of several requests** whose later request fails after an earlier
   one landed goes through `Error::after_landed(step)`: whatever the cause,
   it becomes the leftover `partly-saved`, with the step and the cause as
-  facts (`WriteError::step`, `WriteError::cause`); its text names the step,
-  then the cause's code and text for anything but a busy answer (an error
+  facts (`WriteError::step`, `WriteError::cause`); its log text names the
+  step, then the cause's code and text for anything but a busy answer (an error
   that is already a leftover, `created-may-stand` or `partly-saved`, passes
   through unchanged), and the surfaces
   close the editor with a sentence saying why. Never return a refusal there:

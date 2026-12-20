@@ -355,10 +355,11 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// anything, which is an allowlist that quietly widens itself every time one of
 /// those files grows a second include.
 ///
-/// All but ten read `shared/contracts/`, the directory holding the contracts
+/// All but eleven read `shared/contracts/`, the directory holding the contracts
 /// that BOTH languages check themselves against. The exceptions are the phone's
 /// series-clock, zone-list, repeat-summary, tail-exceptions, day-parts,
-/// wall-clock, clock-change, moved-slots, zone-carry and event-zone-form doors,
+/// wall-clock, clock-change, moved-slots, zone-carry, event-zone-form and
+/// shell-error doors,
 /// which read cal-core's own fixtures; cal-ffi never leaves this repository, so
 /// those reaches hold as long as cal-core stays beside it.
 /// All but the last are the app reading a file in its own checkout and are
@@ -373,7 +374,7 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// fix — a crate that owns the contracts and hands out their bytes — is the
 /// same move every `plugin.json` already made, and it is worth making once the
 /// mechanism is chosen rather than twice.
-const KNOWN_REACHES: [(&str, &str); 19] = [
+const KNOWN_REACHES: [(&str, &str); 20] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
     (
@@ -494,6 +495,13 @@ const KNOWN_REACHES: [(&str, &str); 19] = [
     (
         "crates/cal-ffi/src/lib.rs",
         "cal-core/tests/fixtures/eventZoneForm.json",
+    ),
+    // And for the shell-error doors (stage 2-3d of the pending-changes arc):
+    // the rows through the phone's doors prove a core error's wire reads as
+    // its object, with or without the code Expo may drop, as the core reads it.
+    (
+        "crates/cal-ffi/src/lib.rs",
+        "cal-core/tests/fixtures/writeOutcome.json",
     ),
     // THE ONE THAT IS DEBT. The far end of the chain — a reminder becoming a
     // VALARM a CalDAV server stores — asserted from the app's own numbers, by

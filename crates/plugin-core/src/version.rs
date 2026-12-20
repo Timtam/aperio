@@ -78,16 +78,19 @@ use crate::error::{PluginError, PluginResult};
 ///   the class `unreached` (status `NETWORK`), and the host stopped reading a
 ///   save that stands in part from `detail` too. A plugin built from 6
 ///   before them still loads, but those read as plain failures, a save that
-///   stands in part as a lost answer to the host (the surfaces still read
-///   its text until stage 2-3, but a recurring task checked off in part
-///   gets no completion record or next turn), and a busy sign-in as a
-///   failed one.
+///   stands in part as a lost answer (to the surfaces too, which read the
+///   object since stage 2-3d; a recurring task checked off in part gets no
+///   completion record or next turn), and a busy sign-in as a failed one.
 ///   One success changed with it: `move_event`'s `read_error`
 ///   (`cal_core::MovedEvent`) is that object too, where it was a
 ///   `code: text` string. No slot moved, and a 5's failures still read, as
 ///   the text of the kind their status names; but a 5's `read_error`
 ///   string would fail the whole answer of a move that landed, so
-///   [`ABI_VERSION_MIN`] rose with it.
+///   [`ABI_VERSION_MIN`] rose with it. Within 6, a task's
+///   `left_out[].cause` (`cal_core::LeftOut`) became that object too
+///   (stage 2-3d), where it was `{code, message}`: a plugin built from 6
+///   before it still loads, but a cause in the older shape reads as none,
+///   as if the provider had filed the part elsewhere.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them

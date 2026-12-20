@@ -874,7 +874,7 @@ pub async fn test_account(
 }
 
 /// A failed credential probe as the shells read it: the adapter's own error
-/// keeps its kind and its token first (a busy provider, decision 273); a
+/// keeps its kind and its object (a busy provider, decision 273); a
 /// failure before the adapter was asked stays `probe_failed`.
 fn probe_error(err: host_core::registry::RegistryError) -> CommandError {
     match err {
@@ -1502,18 +1502,19 @@ pub async fn update_account(
 mod tests {
     use super::*;
 
-    /// A probe the adapter failed keeps the adapter's kind and its token
-    /// first (decision 273); a failure before the adapter was asked stays
-    /// `probe_failed`.
+    /// A probe the adapter failed keeps the adapter's kind and its refusal
+    /// (decision 273), as its object (stage 2-3d); a failure before the
+    /// adapter was asked stays `probe_failed`.
     #[test]
-    fn a_busy_probe_keeps_its_token() {
+    fn a_busy_probe_keeps_its_refusal() {
         let busy = cal_core::Error::provider_busy(
             cal_core::BusyDetail::TooManyRequests,
             cal_core::BusyReach::Account,
         );
         let err = probe_error(host_core::registry::RegistryError::Probe(busy));
         assert_eq!(err.code, "forbidden");
-        assert_eq!(err.message, "provider-busy: http-429");
+        let facts: cal_core::WriteError = serde_json::from_str(&err.message).unwrap();
+        assert_eq!(facts.refusal, Some(cal_core::WriteRefusal::ProviderBusy));
         let other = probe_error(host_core::registry::RegistryError::Construct("x".into()));
         assert_eq!(other.code, "probe_failed");
     }

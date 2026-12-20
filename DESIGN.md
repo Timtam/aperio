@@ -1500,16 +1500,18 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     bekommt eine Absage“ (83b, noch nicht gemessen). „Diesen und alle
     folgenden“ wird nicht angeboten: Das schriebe die Regel um, die nur der
     Organisator ändern darf.
-  - Eine Ablehnung reist als Marke (`cal_core::WriteRefusal`:
-    `reply-only-invitation:`, `server-refused:`, `identity-unknown:`,
-    `occurrence-not-writable:`, `unsafe-to-write:`, `access-not-granted:`,
-    `day-zone-unreadable:`, `copy-unreadable:`, `exceptions-would-be-lost:`,
-    `deletions-not-kept:`, `provider-busy:`, `uid-taken:`,
-    `series-zone-not-storable:`, `section-full:`), und beide Oberflächen sagen daraus einen Satz in
+  - Eine Ablehnung ist eine Tatsache des Fehlers (`cal_core::WriteRefusal`:
+    `reply-only-invitation`, `server-refused`, `identity-unknown`,
+    `occurrence-not-writable`, `unsafe-to-write`, `access-not-granted`,
+    `day-zone-unreadable`, `copy-unreadable`, `exceptions-would-be-lost`,
+    `deletions-not-kept`, `provider-busy`, `uid-taken`,
+    `series-zone-not-storable`, `section-full`; bis Stufe 2-3d reiste sie als
+    Marke vor dem Text, seitdem als Feld `refusal` des Fehlerobjekts), und
+    beide Oberflächen sagen daraus einen Satz in
     der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
     Schreiben über `writeErrorMessage`). `access-not-granted` kommt vom
     Gerätekonto ohne vollen Zugriff (`cal_core::Error::AccessNotGranted`) und
-    reist als `forbidden`. Eine Marke heißt auch: Es wurde sicher
+    reist als `forbidden`. Eine Ablehnung heißt auch: Es wurde sicher
     nichts geschrieben (`writeNeverLanded`); beim Ändern eines Termins melden
     alle Adapter eine Ablehnung des Servers so (147), beim Anlegen Exchange und
     Google. `deletions-not-kept` heißt: geschrieben und wieder entfernt — es
@@ -1545,8 +1547,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   - **Ein ausgelasteter Anbieter (270-278, PR 7).** Weist ein Anbieter eine
     Anfrage ab, weil in kurzer Zeit zu viele kamen (429, Googles
     `rateLimitExceeded`, Exchanges `ErrorServerBusy`, ein 503 mit
-    `Retry-After` bei einer Anfrage, die nichts schreibt), ist das die Marke
-    `provider-busy:` mit einem Wort aus `cal_core::BusyDetail` dahinter, als
+    `Retry-After` bei einer Anfrage, die nichts schreibt), ist das die Ablehnung
+    `provider-busy` mit einem Wort aus `cal_core::BusyDetail` (`busy`), als
     `forbidden` (`Error::provider_busy`, 270). Es wurde nichts getan:
     `never_landed` gilt, ein Teilen nimmt seinen neuen Teil zurück. Ein
     Schreiben, dessen Antwort verloren ging und das noch einmal gesendet
@@ -1569,21 +1571,30 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Reichweite (`BusyReach`: das ganze Konto, bei CalDAV und Googles APIs
     nur die Datenart des Aufrufs, G7) und Grund und Eingeladene eines
     Schrittlaufs; der Kern liest sie dort (`Error::provider_wait`,
-    `is_provider_busy`, `refusal`), nie am Text. Den Text, den die
-    Oberflächen lesen, schreibt allein der Kern daraus
-    (`WriteError::render`): die Zeit als letztes Wort `wait=<Sekunden>`
-    hinter `provider-busy:`, `deletions-not-kept:` und
-    `created-may-stand:`, nie als Wartezeit eines `partly-saved:` (eine
-    ausgelastete Ursache verliert ihre; eine Ursache aus einem Schrittlauf
-    behält ihre eigene in ihren Worten). Seit Stufe 2-2d sind
-    auch „zum Teil gespeichert“ (Schritt und Ursache) und „nie
-    losgeschickt“ (`ErrorClass::Unreached`) Daten. Ein Wächtertest
+    `is_provider_busy`, `refusal`), nie am Text. Den Text fürs Protokoll
+    schreibt allein der Kern daraus (`WriteError::text`): die Zeit als
+    letztes Wort `wait=<Sekunden>` hinter `provider-busy:`,
+    `deletions-not-kept:` und `created-may-stand:`, nie als Wartezeit eines
+    `partly-saved:` (eine ausgelastete Ursache verliert ihre; eine Ursache
+    aus einem Schrittlauf behält ihre eigene in ihren Worten). Seit Stufe
+    2-2d sind auch „zum Teil gespeichert“ (Schritt und Ursache) und „nie
+    losgeschickt“ (`ErrorClass::Unreached`) Daten. Seit Stufe 2-3d liest
+    keine Oberfläche mehr Marken aus Text (bis 2-3f stehen nur drei
+    Einzelheiten noch in den Worten eines Fehlers: ein zu großer Import,
+    verlorene Ausnahmen einer Serie, eine Zone): Ein Fehler des Kerns reist über beide Geräte
+    als sein Objekt (`WriteError` als JSON in der Meldung,
+    `Error::shell_message`), und beide Oberflächen fragen den Kern, was es
+    sagt (`cal_core::shell_error`, am Desktop über WASM, am Handy über
+    UniFFI). Ein Wächtertest
     (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo eine
     Zeichenkette im Produktionscode außerhalb des Kerns (auch in
     Attributen wie `#[error("…")]`) mit einer Marke beginnt oder eine
-    Wartezeit nennt; aus Stücken zusammengesetzten Text sieht er nicht. Wer den
-    Text liest, überliest das Wort (TS `stepDetail`), und ein Wartewort wie
-    `wait=401` gilt nie als Anmeldefehler (`is_auth_shaped`). Die Sätze
+    Wartezeit nennt; aus Stücken zusammengesetzten Text sieht er nicht.
+    Sein Gegenstück für TypeScript (`src/state/noMarkerText.test.ts`) prüft
+    jede Zeichenkette, jedes Stück einer Vorlage und jeden JSX-Text in
+    `shared/`, `src/` und `mobile/src`, Tests eingeschlossen: am Anfang,
+    hinter Expos Satz und hinter einem Code. Ein Wartewort wie `wait=401` gilt nie
+    als Anmeldefehler (`is_auth_shaped`). Die Sätze
     nennen die Zeit weiter nicht (E4: sie gehört in die Liste „Ausstehende
     Änderungen“). Die Schrittläufe beim Anlegen einer Serie (Google,
     Exchange) merken sich von den genannten Zeiten die, die am spätesten
@@ -1619,8 +1630,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Fehler zählt als zum Teil gespeichert“ unten) — nie eine Ablehnung, die
     „Es wurde nichts geändert“ sagte. Die
     Oberflächen tun dasselbe für Speichern in mehreren Aufrufen
-    (`afterLanded`, `writeAfterLanded`, `writeAll`), an denselben Zeilen von
-    `writeOutcome.json` festgemacht. Mehrere Schreibvorgänge einer Aktion
+    (`afterLanded`, `writeAfterLanded`, `writeAll`); seit Stufe 2-3d fragen
+    sie dafür den Kern (`cal_core::shell_error::after_landed`), an denselben
+    Zeilen von `writeOutcome.json` festgemacht. Mehrere Schreibvorgänge einer Aktion
     (Sammelknöpfe, Kaskaden) lesen ihren ersten Fehler so, sobald einer
     angekommen ist oder angekommen sein kann (`failureOfWrites`), wie die
     Gänge im Kern eine Antwort behalten, die angekommen sein kann. Ein
@@ -1661,8 +1673,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Schreibvorgänge und nehmen auf beiden Geräten `writeErrorMessage`. Am
     Handy reicht `hostCoded` jeden
     Fehler des Rust-Hosts mit dem Code des Desktops weiter, einen Fehler des
-    Kerns seit 2-3a ganz, mit dem Text des Desktops (`StoreError::Core`); auf iOS kommt in
-    Expo 56 nur der Text in JavaScript an, dort tragen die Marken (TODO).
+    Kerns seit 2-3a ganz, seit 2-3d als sein Objekt wie am Desktop
+    (`StoreError::Core`); auf iOS kommt in Expo nur die Meldung in
+    JavaScript an, und der Kern liest die Art eines Fehlers des Kerns aus
+    dem Objekt darin. Die eigenen Codes des Hosts fehlen dort weiter (TODO).
 
 **Free/Busy-Abfrage (implementiert).** Im Termin-Dialog prüft „Verfügbarkeit
 prüfen" — sichtbar bei scheduling-fähigem Kalender und vorhandenen
@@ -2277,7 +2291,8 @@ Original noch etwas hält, weiß die Oberfläche nicht, und ein überzähliges
 Original ist harmloser als gelöschte Unteraufgaben.
 
 Bricht das Verschieben bei den Unteraufgaben ab, weil der Anbieter ausgelastet
-ist (`partly-saved: subtasks` ohne Ursache), sagt ein eigener Satz das einmal
+ist (zum Teil gespeichert beim Schritt `subtasks`, mit Auslastung oder ohne
+Ursache), sagt ein eigener Satz das einmal
 (`moveStoppedSentence`, Toni 2026-12-17: „Anleitung im Satz“): welche
 Unteraufgaben fehlen (der Fehler trägt ihre Titel, `withMovedRows(…,
 missing)`, die Editoren zählen sie in `subtasksLeft` mit), welche Originale
@@ -2324,8 +2339,8 @@ Ohne Rückfrage festgelegt:
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
   allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
   Schritt weiter als „zum Teil gespeichert“ (Entscheidung 277). Die Kopie
-  kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, Code
-  und Text des Fehlers). Die
+  kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, der
+  Fehler als sein Objekt, `WriteError` ohne Wartezeit). Die
   Kerne brauchen sonst nichts Neues: Sie löschen das Original wie nach jedem
   gelungenen Anlegen, und das Ziel wird ohnehin neu gelesen, sodass
   `left_out` nie in den Zwischenspeicher kommt.
@@ -2340,7 +2355,8 @@ Ohne Rückfrage festgelegt:
   ein unnötiger Satz ist harmloser als ein stumm verlorener Abschnitt. Ein
   gewöhnliches Anlegen bleibt dabei wie bisher: flach abgelegt, Eimer nach
   bestem Können, nur protokolliert.
-- `LeftOut` trägt den Fehler, wie er kam (`cause`: Code und Text), nie als
+- `LeftOut` trägt den Fehler, wie er kam (`cause`: sein Objekt, `WriteError`
+  ohne Wartezeit, seit Stufe 2-3d), nie als
   späterer Schritt verpackt: Der Teil nennt den Schritt schon, und ein
   Fehler mit dem Code `forbidden` bleibt so „der Anbieter erlaubt es nicht
   (…)“ statt eines Netzwerkfehlers. Jeder andere Code liest sich seit
@@ -2380,17 +2396,21 @@ eine zweite Kopie.
 
 Ohne Rückfrage festgelegt:
 
-- Die Ursache steht im Text hinter dem Schritt, mit ihrem Code:
+- Die Ursache steht hinter dem Schritt, mit ihrer Art, im Protokoll als
   `partly-saved: assignees auth: …` (`Error::after_landed`, in
   shared/ `afterLanded`; seit Stufe 2-2d sind Schritt und Ursache Daten des
   Fehlers, `WriteError::step` und `cause`, aus denen der Kern den Text
-  schreibt). Im Text, weil iOS den Code eines Fehlers auf dem
-  Weg zu JavaScript verliert. Ohne Ursache heißt wie seit 277: ausgelastet.
+  schreibt). Bis Stufe 2-3d stand sie im Text, den die Oberflächen lasen,
+  weil iOS den Code eines Fehlers auf dem Weg zu JavaScript verliert;
+  seitdem reist der ganze Fehler als sein Objekt, und der Kern liest die
+  Art daraus. Ohne Ursache heißt wie seit 277: ausgelastet.
   Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
   `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
-  Als Text der Ursache steht dort, was ein Gerät einer Oberfläche reicht
-  (`Error::shell_text`): Eine Ablehnung des Betriebssystems behält ihre
-  Marke (`access-not-granted: …`). Die Besprechungs-Befehle lesen den
+  Die Ursache ist der Fehler, wie er ist: Eine Ablehnung des
+  Betriebssystems bleibt eine (`access-not-granted`); ein eigener Fehler
+  einer Oberfläche ist eine Ursache seiner Art, einer ohne Code (oder mit
+  einem Code, den der Kern nicht kennt) eine der Art `internal`, mit seinen
+  Worten (Stufe 2-3d). Die Besprechungs-Befehle lesen den
   Fehler des Termins, nachdem ihre Besprechung steht oder schon weg ist,
   als Fehler des Kerns (`after_meeting_landed`, Stufe 2-2a); bis dahin baute
   jedes Gerät ihn aus Code und Text zurück, und das Handy sagte dabei eigene
@@ -2425,13 +2445,14 @@ Ohne Rückfrage festgelegt:
   die verlorene, bleibt es bei Prüfrunde 1. Beim Tagesstart (`batch`,
   `undo`), wo keine Aufgabe vorn steht, zählt jede Ablehnung. Wickelt ein
   Speichern, dessen erster Teil ankam, das Ergebnis ein (`afterLanded`), ist
-  die Ablehnung der Grund. Am iPhone geht der Code verloren: Eine Ablehnung
-  ohne Wort im Text (etwa ein nacktes „forbidden“) liest sich dort als
-  „kann angekommen sein“, und der Satz nennt sie nicht mit.
-- Der Schritt ist das erste Wort des Textes, im Kern seit Stufe 2-2d eine
-  Tatsache (`Error::partly_saved_step`); daran liest
-  `status_landed` (Rust) bzw. `writeStatusLanded` (TS), ob der Status mit
-  den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund
+  die Ablehnung der Grund. Am iPhone geht der Code verloren; seit Stufe
+  2-3d liest der Kern die Art eines Fehlers des Kerns aus seinem Objekt.
+  Nur ein eigener Fehler des Hosts ohne Code liest sich dort als „kann
+  angekommen sein“, und der Satz nennt ihn nicht als Ablehnung mit.
+- Der Schritt ist das erste Wort des Protokolltextes, im Kern seit Stufe
+  2-2d eine Tatsache (`Error::partly_saved_step`); daran liest
+  `status_landed`, ob der Status mit den Feldern ankam, seit Stufe 2-3d
+  auch für die Oberflächen (`writeStatusLanded` fragt den Kern). Ein Abhaken, dessen Personen danach aus anderem Grund
   scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
   Auslastung.
 - Benannt werden die Schritte `assignees` („Sie brach beim Speichern der

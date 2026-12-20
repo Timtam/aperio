@@ -2,16 +2,16 @@
 //!
 //! The reading twin of [`crate::WriteRefusal`], for the same reason: the
 //! refusal is a fact of its error ([`crate::WriteError`]'s `read_refusal`,
-//! [`crate::Error::read_refused`]), and it crosses a Tauri command or the
-//! phone's native module, which carry only text. So the text a shell reads
-//! starts with a token from this enum, written by the core's renderer alone,
-//! and the surfaces look the sentence up in their own locale files:
+//! [`crate::Error::read_refused`]), and it crosses to the shells as a fact
+//! of the error's object (stage 2-3d), which they read through
+//! [`crate::shell_error`]; the surfaces look the sentence up in their own
+//! locale files. Its token starts only the log text the core writes:
 //!
 //! ```text
 //! token-refused: users search (projects)
 //! ```
 //!
-//! The token is the rule; the detail behind the colon names what the provider
+//! The refusal is the rule; its detail names what the provider
 //! wanted, in the provider's own words, so the sentence can say which
 //! permission to grant without the surface knowing anything about the provider.
 

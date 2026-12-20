@@ -3,12 +3,13 @@
 //! A refusal is a fact of the error that says it ([`crate::WriteError`]'s
 //! `refusal`, stage 2-2c): an adapter builds it as data
 //! ([`crate::Error::refused`]) and the core reads it there
-//! ([`crate::Error::refusal`]). It reaches the user through layers that carry
-//! only text — a Tauri command or the phone's native module, a catch in the
-//! editor —, and a sentence written in the adapter would reach a blind user in
-//! English, whatever language the app runs in. So the text a shell reads
-//! starts with a token from this enum, written by the core's renderer alone,
-//! and the surfaces look the sentence up in their own locale files:
+//! ([`crate::Error::refusal`]). A sentence written in the adapter would reach
+//! a blind user in English, whatever language the app runs in, so the refusal
+//! crosses to the shells as a fact of the error's object
+//! ([`crate::Error::shell_message`], stage 2-3d), which they read through
+//! [`crate::shell_error`], and the surfaces look the sentence up in their own
+//! locale files. Its token starts only the log text the core writes
+//! ([`crate::WriteError::text`]):
 //!
 //! ```text
 //! reply-only-invitation: title
@@ -16,9 +17,10 @@
 //! identity-unknown
 //! ```
 //!
-//! The token is the rule; the detail behind the colon is a field name
+//! The refusal is the rule; its detail is a field name
 //! ([`crate::event_diff::EventField::token`]) or whatever the server named, and
-//! a surface that does not know the detail still has a sentence for the token.
+//! a surface that does not know the detail still has a sentence for the
+//! refusal.
 
 use serde::{Deserialize, Serialize};
 
@@ -138,6 +140,7 @@ pub enum WriteRefusal {
 /// Named on the wire ([`crate::Busy`]) by the word its text shows
 /// ([`Self::word`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum BusyDetail {
     /// HTTP 429, too many requests.
     #[serde(rename = "http-429")]
@@ -363,7 +366,10 @@ mod tests {
     #[test]
     fn the_access_refusal_is_said_by_its_kind() {
         let os = Error::AccessNotGranted("calendars: Denied".into());
-        assert_eq!(os.shell_text(), "access-not-granted: calendars: Denied");
+        assert_eq!(
+            os.to_write_error().text(),
+            "access-not-granted: calendars: Denied"
+        );
         assert_eq!(os.refusal(), Some(WriteRefusal::AccessNotGranted));
     }
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Copying or moving a series into a calendar that creates a new series in
@@ -257,7 +258,7 @@ describe('MoveCopyDialog → a series into a calendar that creates it in steps',
   });
 
   it('says a copy that may stand on screen, focused and only closed, and reads again (210)', async () => {
-    onFile.createFails = { code: 'network', message: 'created-may-stand: no-occurrence' };
+    onFile.createFails = coreError(Facts.createdMayStand('no-occurrence'));
     await copyTo(/Arbeit/);
     submit();
     const said = await screen.findByText(/möglicherweise zusätzlich|may now stand there as well/);
@@ -268,7 +269,7 @@ describe('MoveCopyDialog → a series into a calendar that creates it in steps',
   });
 
   it('says a copy taken back again in words, with Copy still there', async () => {
-    onFile.createFails = { code: 'forbidden', message: 'deletions-not-kept: no-occurrence' };
+    onFile.createFails = coreError(Facts.deletionsNotKept('no-occurrence'));
     await copyTo(/Arbeit/);
     submit();
     const said = await screen.findByRole('alert');
@@ -314,7 +315,7 @@ describe('MoveCopyDialog → a series into a calendar that creates it in steps',
   });
 
   it('says a moved series that may stand on screen, focused and only closed (210)', async () => {
-    onFile.updateFails = { code: 'network', message: 'created-may-stand: no-occurrence' };
+    onFile.updateFails = coreError(Facts.createdMayStand('no-occurrence'));
     await copyTo(/Arbeit/, () => {}, 'move');
     submitMove();
     const said = await screen.findByText(/möglicherweise zusätzlich|may now stand there as well/);

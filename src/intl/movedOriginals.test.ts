@@ -13,6 +13,7 @@ import {
 import type { LeftOut } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { Facts, coreError } from '../testing/coreErrors';
 
 const de = i18n.getFixedT('de');
 const en = i18n.getFixedT('en');
@@ -81,7 +82,7 @@ describe('carvedOccurrenceKeptSentence', () => {
  * The sentences name what is missing and why, and what to do about it.
  */
 describe('leftOutSentence', () => {
-  const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+  const busy = Facts.busy();
   const people: LeftOut = { part: 'assignees', cause: busy };
   const section: LeftOut = { part: 'section', cause: busy };
 
@@ -123,7 +124,7 @@ describe('leftOutSentence', () => {
   it('says a failure that was not a busy provider in its own kind, and to set it again now', () => {
     const lost: LeftOut = {
       part: 'status',
-      cause: { code: 'forbidden', message: 'project is archived' },
+      cause: Facts.plain('forbidden', 'project is archived'),
     };
     expect(leftOutSentence([{ title: 'Einkaufen', left_out: [lost] }], de)).toBe(
       '„Einkaufen“ wurde verschoben, aber ohne den Status „erledigt“. Grund: der Anbieter erlaubt es nicht (project is archived). Setze das im Editor erneut.',
@@ -144,7 +145,7 @@ describe('leftOutSentence', () => {
   it('says a section that is full as full, never as a changed server state', () => {
     const full: LeftOut = {
       part: 'section',
-      cause: { code: 'forbidden', message: 'section-full: vikunja-10004' },
+      cause: Facts.refused('section-full', 'vikunja-10004'),
     };
     const said = leftOutSentence([{ title: 'Einkaufen', left_out: [full] }], de);
     expect(said).toBe(
@@ -156,8 +157,8 @@ describe('leftOutSentence', () => {
   it('says the full section as the reason when the people failed too, and to make room later', () => {
     // Review round 2: Vikunja files the people before the section, so the
     // people's cause came first and "make room there" pointed at nothing.
-    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
-    const full = { code: 'forbidden', message: 'section-full: vikunja-10004' };
+    const busy = Facts.busy();
+    const full = Facts.refused('section-full', 'vikunja-10004');
     const rows = [
       {
         title: 'Einkaufen',
@@ -185,7 +186,7 @@ describe('leftOutSentence', () => {
 describe('movedSentence', () => {
   const people: LeftOut = {
     part: 'assignees',
-    cause: { code: 'forbidden', message: 'provider-busy: http-429' },
+    cause: Facts.busy(),
   };
 
   it('says a copy short of a part after its kept original, without saying the busy provider twice', () => {
@@ -242,12 +243,12 @@ describe('movedSentence', () => {
  */
 describe('movedThenFailedSentence', () => {
   it('says the kept original and the missing part before the failure', () => {
-    const err = withMovedRows({ code: 'network', message: 'partly-saved: subtasks' }, [
+    const err = withMovedRows(coreError(Facts.partlySaved('subtasks', Facts.busy())), [
       {
         title: 'Einkaufen',
         original_left_in: 'L1',
         left_out: [
-          { part: 'assignees', cause: { code: 'network', message: 'reset' } },
+          { part: 'assignees', cause: Facts.plain('network', 'reset') },
         ],
       },
     ]);
@@ -296,8 +297,8 @@ describe('stoppedFamily: what an editor hands the stop sentence', () => {
 });
 
 describe('moveStoppedSentence: a busy stop at the subtasks', () => {
-  const busyStop = { code: 'network', message: 'partly-saved: subtasks' };
-  const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+  const busyStop = coreError(Facts.partlySaved('subtasks', Facts.busy()));
+  const busy = Facts.busy();
 
   it('names the missing subtasks, the kept original, and to add them again before deleting it', () => {
     const err = withMovedRows(
@@ -431,7 +432,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
         title: 'Brot',
         list_id: 'L2',
         left_out: [
-          { part: 'section', cause: { code: 'forbidden', message: 'section-full: vikunja-10004' } },
+          { part: 'section', cause: Facts.refused('section-full', 'vikunja-10004') },
         ] as LeftOut[],
       },
     ];
@@ -462,7 +463,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
 
   it('keeps the plain sentence and its reason for a stop that was not a busy provider', () => {
     const err = withMovedRows(
-      { code: 'network', message: 'partly-saved: subtasks auth: Vikunja HTTP 403' },
+      coreError(Facts.partlySaved('subtasks', Facts.plain('auth', 'Vikunja HTTP 403'))),
       [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }],
       ['Milch'],
     );

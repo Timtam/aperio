@@ -338,7 +338,10 @@ Siehe DESIGN §4.2.
         gebaut 2026-12-19: Ablehnungen, Auslastung mit ihrer Reichweite und
         Wartezeiten sind Daten; 2-2d gebaut 2026-12-20: „zum Teil
         gespeichert“ und „nie losgeschickt“ sind Daten), 2-3 die Oberflächen
-        lesen ihn.
+        lesen ihn, in sieben Teilen (2-3a bis 2-3d gebaut 2026-12-20: das
+        Handy reicht jeden Fehler des Kerns weiter, Anmeldung und Suche
+        kommen mit ihren Tatsachen an, die Bildschirme nehmen die geteilten
+        Helfer, der Fehler reist als sein Objekt).
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -1083,23 +1086,25 @@ Vorschläge sind nicht aufgenommen.
       iCal-Abos auch (G6). Offen: das Konto bis dahin anhalten, auch über
       die Plugin-Grenze (1b-1b, nach Stufe 2).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
-      jeder abgewiesenen `AsyncFunction` `error.code` fallen zu lassen. Dann
-      sind die Zweige, die nach dem Code fragen, auf dem iPhone tot:
-      `useSyncErrorMessage`, `EventGroupModal`, `client_secret_required` im
-      `AccountsScreen`, `SyncTargetSchemaForm`, `invitation_no_uid` und
-      `invitation_no_attendees` im `SendInvitationModal` (dort sagt das
-      iPhone den englischen Text des Hosts im Satz), und in `shared` die Sätze zu
-      `conflict` und `forbidden` ohne Marke sowie `writeNeverLanded` über den
-      Code (eine Ablehnung ohne Marke liest dort als „ist vielleicht
-      angekommen“, die sichere Seite). PR 7 verlässt sich nur auf die Marke
-      im Text. Die achte Prüfrunde von #128 (2026-10-24) hat den Weg in den
+      jeder abgewiesenen `AsyncFunction` `error.code` fallen. Dann
+      sind die Zweige, die nach einem eigenen Code des Hosts fragen, auf dem
+      iPhone tot: `useSyncErrorMessage`, `EventGroupModal`,
+      `client_secret_required` im `AccountsScreen`, `SyncTargetSchemaForm`,
+      `invitation_no_uid` und `invitation_no_attendees` im
+      `SendInvitationModal` (dort sagt das iPhone den englischen Text des
+      Hosts im Satz), und in `shared` ein eigener Fehler des Hosts mit
+      `conflict` oder `forbidden` (er liest dort als „ist vielleicht
+      angekommen“, die sichere Seite). Ein Fehler des Kerns ist seit Stufe
+      2-3d (2026-12-20) davon frei: Er reist als sein Objekt, und der Kern
+      liest die Art daraus. Die achte Prüfrunde von #128 (2026-10-24) hat den Weg in den
       gesperrten Quellen gelesen (expo-modules-core 56.0.17, expo-modules-jsi
       56.0.10): `AsyncFunctionDefinition` gibt den Fehler an
       `JavaScriptPromise.reject`, und das baut `JavaScriptError` nur mit der
       Meldung; den Code hängt nur der Weg für synchrone Würfe an. Android
-      gibt ihn mit. Abhilfe: entweder expo-modules-jsi per patch-package den Code mitgeben lassen
-      oder den Code in den Text legen, ohne dass die Marke ihren ersten Platz
-      verliert. Aus der Planung von PR 7 (2026-10-23).
+      gibt ihn mit. Abhilfe: entweder expo-modules-jsi per patch-package den
+      Code mitgeben lassen oder einen eigenen Fehler des Hosts wie einen des
+      Kerns als Objekt mit seinem Code in der Meldung schicken. Aus der
+      Planung von PR 7 (2026-10-23).
 - [ ] **Ein Lesen sagt seinen Grund mit Code.** `readFailureReason` (shared/errors.ts)
       füllt den Rahmen eines Lesens mit `errorMessage`: am Desktop `Code: Text`
       mitten im Satz („Die Verfügbarkeit ließ sich nicht prüfen: network:
@@ -4641,9 +4646,10 @@ Vorteil.
       (`DeleteWalk`). Nach einem gescheiterten Verbindungsaufbau gilt nichts
       davon: da ging nichts hinaus. Am Android-Handy kommen seit PR 7 alle
       Fehler mit dem Code des Desktops an (B9), am iPhone nur der Text (siehe
-      „iPhone: verliert Expo den Fehlercode?“); eine Ablehnung mit Marke
-      (`server-refused`, `unsafe-to-write`) wird an der Marke erkannt, auf
-      beiden.
+      „iPhone: Expo verliert den Fehlercode“); eine Ablehnung (`server-refused`,
+      `unsafe-to-write`) wurde bis Stufe 2-3d an der Marke erkannt, seitdem
+      liest der Kern auf beiden das Objekt des Fehlers, seine Art auch am
+      iPhone.
 
     ✅ **A: Das Handy ändert eine Exchange-Ausnahme nicht direkt**, behoben in
     PR #78. Für „nur dieses Vorkommen“ öffnete es den Serienkopf. Dann löschte es
@@ -5272,8 +5278,9 @@ jede Variante mit dem Code des Desktops nach JS gibt (`auth`, `forbidden`,
 `check-ffi-bridges.mjs` lässt keine unumhüllte Registrierung durch. Kotlin
 lokal gebaut; Swift baut erst der iOS-Bau — Das gilt so nur für
 Android: Auf iOS kommt der Code nicht in JavaScript an (siehe „iPhone:
-verliert Expo den Fehlercode?“ unter B14), dort liest nur die Marke im
-Text.
+Expo verliert den Fehlercode“ unter B14); dort las bis Stufe 2-3d nur die
+Marke im Text, seitdem liest der Kern die Art eines Fehlers des Kerns aus
+seinem Objekt.
 
 #### B10 · iOS: VoiceOver tippte durch die Tab-Leiste (159) `[~]` — erledigte Punkte
 

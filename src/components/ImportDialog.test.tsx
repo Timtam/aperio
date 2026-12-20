@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 
 import type { Calendar, FileImport, ImportedEvent } from '../api/types';
 import i18n from '../i18n';
+import { Facts, coreError } from '../testing/coreErrors';
 
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
 
@@ -41,10 +42,10 @@ const invokeMock = vi.hoisted(() =>
     if (command === 'create_event') {
       const request = (payload as { request: { title: string } }).request;
       if (failTitles.current.has(request.title)) {
-        return Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' });
+        return Promise.reject(coreError(Facts.busy()));
       }
       if (inPartTitles.current.has(request.title)) {
-        return Promise.reject({ code: 'network', message: 'partly-saved: reply' });
+        return Promise.reject(coreError(Facts.partlySaved('reply', Facts.busy())));
       }
       if (lostTitles.current.has(request.title)) {
         return Promise.reject({ code: 'network', message: 'connection reset' });

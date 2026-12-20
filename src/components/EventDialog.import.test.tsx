@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * An appointment read from a file fills the editor as it stands
@@ -259,7 +260,7 @@ describe('EventDialog → an appointment from a file', () => {
   it('tells the list a create that may stand, so it is not offered again', async () => {
     // Review round 16 of #128: only a create that landed whole marked the
     // list's row; one that stood in part stayed checked there.
-    createFails.current = { code: 'network', message: 'partly-saved: deletions' };
+    createFails.current = coreError(Facts.partlySaved('deletions', Facts.busy()));
     const onImported = vi.fn();
     await openImport(onImported);
     await asked();

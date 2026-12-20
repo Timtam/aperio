@@ -21,8 +21,8 @@ use vc_core::VcError;
 use crate::response::write_error_response;
 
 /// Map a `cal_core::Error` into a [`PluginCallResult`]: its object
-/// ([`CalError::to_write_error`]), its kind and the text the core hands on
-/// with it. No plugin holds an OS permission today; if one ever does, it
+/// ([`CalError::to_write_error`]) under the status of its kind. No plugin
+/// holds an OS permission today; if one ever does, it
 /// crosses as the refusal it is, a fact of its object, so the plugin ABI
 /// needs no new kind. Used by every CalendarFeature /
 /// TasksFeature / ContactsFeature FFI fn the SDK generates.
@@ -229,7 +229,7 @@ mod tests {
             let (read_status, object) = read(cal_error_to_response(err));
             assert_eq!((read_status, object.class), (status, class), "{message}");
             assert_eq!(object.has_facts(), facts, "{message}");
-            assert_eq!(CalError::from(object).shell_text(), message);
+            assert_eq!(object.text(), message);
         }
     }
 

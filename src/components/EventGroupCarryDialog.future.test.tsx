@@ -15,6 +15,7 @@ import {
 } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Carrying "this and all following" to a copy with nothing before its cut
@@ -90,10 +91,9 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, save
         return Promise.reject(otherCopy.current.fails);
       }
       if (lossUnlessConsent.current != null && !event.accepts_exception_loss) {
-        return Promise.reject({
-          code: 'forbidden',
-          message: `exceptions-would-be-lost: ${lossUnlessConsent.current}`,
-        });
+        return Promise.reject(
+          coreError(Facts.refused('exceptions-would-be-lost', lossUnlessConsent.current)),
+        );
       }
       return Promise.resolve(
         truncateBack.current ? { ...event, deletions_not_restored: truncateBack.current } : event,
@@ -357,10 +357,7 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
   it('says, not asks, when cutting the copy short would drop its occurrences (251)', async () => {
     // A yes would write the new part a second time: the cut is refused with
     // the sentence, the new part is taken back, and nothing is asked.
-    await carryWhileTheCutFailsWith({
-      code: 'forbidden',
-      message: 'exceptions-would-be-lost: zone:1:0',
-    });
+    await carryWhileTheCutFailsWith(coreError(Facts.refused('exceptions-would-be-lost', 'zone:1:0')));
     await waitFor(() => expect(calls('delete_event')).toHaveLength(1));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/eine andere Zeitzone/);
@@ -439,7 +436,7 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
   it('does not offer a copy again whose new part may stand, and cuts nothing (203, 210)', async () => {
     // Created in steps, its deletions failed, and it could not be deleted
     // again: the copy's old series runs on uncut.
-    createFails.current = { code: 'network', message: 'created-may-stand: no-occurrence' };
+    createFails.current = coreError(Facts.createdMayStand('no-occurrence'));
     await carryWhileTheCutFailsWith(null);
     const said = await screen.findByText(/neuer Teil ließ sich weder|new part could neither/);
 
@@ -1035,7 +1032,7 @@ describe('EventGroupCarryDialog → a copy whose series would lose occurrences (
     // A guard: the adapter does not refuse a write that carries the consent
     // (decision 246), but should one be refused anyway, the dialog says the
     // sentence instead of asking again in a loop.
-    truncateFails.current = { code: 'forbidden', message: 'exceptions-would-be-lost: slot:2:0' };
+    truncateFails.current = coreError(Facts.refused('exceptions-would-be-lost', 'slot:2:0'));
     fireEvent.click(within(question).getByRole('button', { name: /trotzdem übertragen|carry over anyway/i }));
     await waitFor(() => expect(calls('update_event')).toHaveLength(2));
     const alert = await screen.findByRole('alert');

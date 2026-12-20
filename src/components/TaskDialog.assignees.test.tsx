@@ -10,6 +10,7 @@ import type { Task, TaskList } from '../api/types';
 // machine is busy) inside its own time limit, and a test that timed out
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The "Assigned to" field says what it knows (decision 130).
@@ -151,10 +152,7 @@ describe('TaskDialog → "Assigned to"', () => {
   it('names the permission a refused token lacks, and reads again on request', async () => {
     members.answers = [
       () =>
-        Promise.reject({
-          code: 'forbidden',
-          message: 'token-refused: users search (projects)',
-        }),
+        Promise.reject(coreError(Facts.readRefused('token-refused', 'users search (projects)'))),
       () => Promise.resolve([{ id: '3', name: 'bob' }]),
     ];
     await open('list-shared');
@@ -447,7 +445,7 @@ describe('TaskDialog → moving to another list', () => {
       'list-other': [{ id: 's9', list_id: 'list-other', name: 'Diese Woche' }],
     };
     saved.leftOut = {
-      t1: [{ part: 'assignees', cause: { code: 'forbidden', message: 'provider-busy: http-429' } }],
+      t1: [{ part: 'assignees', cause: Facts.busy() }],
     };
     // Each copy at the target gets an id of its own.
     saved.newId = { t1: 'n1', t2: 'n2' };
@@ -500,9 +498,9 @@ describe('TaskDialog → moving to another list', () => {
     saved.newId = { t1: 'n1' };
     saved.keptIn = { t1: 'list-shared' };
     saved.leftOut = {
-      t1: [{ part: 'assignees', cause: { code: 'forbidden', message: 'provider-busy: http-429' } }],
+      t1: [{ part: 'assignees', cause: Facts.busy() }],
     };
-    saved.fails = { t2: { code: 'forbidden', message: 'provider-busy: http-429' } };
+    saved.fails = { t2: coreError(Facts.busy()) };
     const task = {
       id: 't1',
       list_id: 'list-shared',
@@ -542,7 +540,7 @@ describe('TaskDialog → moving to another list', () => {
     // grandchild behind too, and both are named.
     saved.newId = { t1: 'n1' };
     saved.keptIn = { t1: 'list-shared' };
-    saved.fails = { t2: { code: 'forbidden', message: 'provider-busy: http-429' } };
+    saved.fails = { t2: coreError(Facts.busy()) };
     const task = {
       id: 't1',
       list_id: 'list-shared',
@@ -575,7 +573,7 @@ describe('TaskDialog → moving to another list', () => {
   it('names only the subtasks after the one that went', async () => {
     saved.newId = { t1: 'n1', t2: 'n2' };
     saved.keptIn = { t1: 'list-shared' };
-    saved.fails = { t3: { code: 'forbidden', message: 'provider-busy: http-429' } };
+    saved.fails = { t3: coreError(Facts.busy()) };
     const task = {
       id: 't1',
       list_id: 'list-shared',
@@ -614,7 +612,7 @@ describe('TaskDialog → moving to another list', () => {
       CASCADE.enabled = coupling;
       try {
         saved.newId = { t1: 'n1' };
-        saved.fails = { t2: { code: 'forbidden', message: 'provider-busy: http-429' } };
+        saved.fails = { t2: coreError(Facts.busy()) };
         const task = {
           id: 't1',
           list_id: 'list-shared',
@@ -655,7 +653,7 @@ describe('TaskDialog → moving to another list', () => {
     // would put it at the wrong place.
     saved.newId = { t1: 'n1', t2: 'n2' };
     saved.keptIn = { t1: 'list-shared' };
-    saved.fails = { t3: { code: 'forbidden', message: 'provider-busy: http-429' } };
+    saved.fails = { t3: coreError(Facts.busy()) };
     const task = {
       id: 't1',
       list_id: 'list-shared',

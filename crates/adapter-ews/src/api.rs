@@ -4863,11 +4863,13 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert!(
-            err.to_string().contains("occurrence-not-writable"),
-            "the surfaces read the refusal from the start of the message: {err}",
+        let core = crate::to_core_error_for_tests(err);
+        assert_eq!(
+            core.refusal(),
+            Some(cal_core::WriteRefusal::OccurrenceNotWritable),
+            "the surfaces read the refusal as a fact of the error: {core:?}",
         );
-        assert!(err.to_string().contains("own-copy-unreadable"), "{err}");
+        assert!(core.message().contains("own-copy-unreadable"), "{core:?}");
         let requests = requests.lock().unwrap();
         assert_eq!(requests.len(), 2, "the series, the copy that was not there");
         assert!(

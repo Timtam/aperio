@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AppState, Platform } from 'react-native';
 import * as Linking from 'expo-linking';
-import { errorMessageText, importFailureSentence } from '@aperio/shared';
+import { errorMessageText, errorWireText, importFailureSentence } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
@@ -104,7 +104,7 @@ export function IncomingFileImport() {
         })
         .catch((err: unknown) => {
           // A file that could not be opened: the error names it.
-          void logLine('warn', `taking a shared calendar file failed: ${errorMessageText(err)}`);
+          void logLine('warn', `taking a shared calendar file failed: ${errorWireText(err)}`);
           say(importFailureSentence(errorMessageText(err), err, latest.current.t));
         });
     };

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   afterLanded,
+  codeOf,
+  errorMessageText,
+  errorWireText,
   eventWriteErrorMessage,
   eventWriteFailureReason,
   eventWriteLeftover,
@@ -9,9 +12,9 @@ import {
   exceptionsLossOf,
   failureOfWrites,
   familyNotAllSentence,
+  landedOf,
   metBusyProvider,
   removeOriginalAfterCopy,
-  stepDetail,
   taskLane,
   LEFT_ALONE,
   writeAll,
@@ -19,16 +22,20 @@ import {
   refusedBesideMayStand,
   writeNeverLanded,
   writeFailureSentence,
+  writeErrorOf,
   writeStatusLanded,
+  type WriteError,
 } from '@aperio/shared';
 import outcome from '../../crates/cal-core/tests/fixtures/writeOutcome.json';
 import i18n from '../i18n';
+import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
 
 /**
  * What the user hears when a save, a delete or an answer did not happen.
  *
- * The adapter starts its message with a token, because the refusal crosses
- * several layers that carry only text. Before this, a blind user heard
+ * A core error crosses the hosts as its object, which the core's own rules
+ * read on both surfaces (stage 2-3d); a host's own error as its code and its
+ * words. Before refusals crossed as facts, a blind user heard
  * "forbidden: reply-only-invitation: title" read out in English whatever
  * language the app ran in.
  */
@@ -36,19 +43,15 @@ import i18n from '../i18n';
 const t = (key: string, values?: Record<string, unknown>): string =>
   i18n.getFixedT('de')(key, values as never) as unknown as string;
 
-/** An error as the desktop host hands it over. */
+/** A host's own error as the desktop host hands it over: its code and its
+ *  words, never an object. */
 const command = (code: string, message: string) => ({ code, message });
 
 describe("a refusal on the phone, behind Expo's wrapper", () => {
   it('is found after the cause marker, on Android and on iOS', () => {
-    const android = {
-      code: 'forbidden',
-      message:
-        "Call to function 'CalFfi.updateEventJson' has been rejected.\n\u2192 Caused by: reply-only-invitation: title",
-    };
-    const ios = new Error(
-      "Calling the 'updateEventJson' function has failed\n\u2192 Caused by: reply-only-invitation: title",
-    );
+    const refused = Facts.refused('reply-only-invitation', 'title');
+    const android = androidError(refused, 'updateEventJson');
+    const ios = iosError(refused, 'updateEventJson');
     for (const err of [android, ios]) {
       expect(eventWriteRefusal(err)).toEqual({
         refusal: 'reply-only-invitation',
@@ -56,6 +59,30 @@ describe("a refusal on the phone, behind Expo's wrapper", () => {
         detail: 'title',
       });
     }
+  });
+
+  it("keeps a detail that holds Expo's words, which the object escapes", () => {
+    // Expo puts its sentence before the module's message: the cause starts
+    // after the last line break Expo wrote, never inside the object.
+    const facts = Facts.plain('conflict', "two\nlines \u2192 Caused by: Büro");
+    for (const err of [androidError(facts), iosError(facts)]) {
+      expect(writeErrorOf(err)).toEqual(facts);
+      expect(codeOf(err)).toBe('conflict');
+    }
+  });
+
+  it('reads words cut in the middle of a character, and never throws on them', () => {
+    // A title sliced through an emoji leaves half of it, which the core's
+    // JSON reader refuses; the readers run in the catch that says a failure.
+    const desktop = { code: 'network', message: 'B\u00fcro \ud83d' };
+    expect(errorMessageText(desktop)).toBe('B\u00fcro \ufffd');
+    expect(codeOf(desktop)).toBe('network');
+    expect(writeNeverLanded(desktop)).toBe(false);
+    expect(errorMessageText(new Error('\udc00 B\u00fcro'))).toBe('\ufffd B\u00fcro');
+    expect(errorMessageText(new Error('\ud83d\ude00'))).toBe('\ud83d\ude00');
+    expect(writeErrorOf(afterLanded(desktop, 'status'))).toEqual(
+      Facts.partlySaved('status', Facts.plain('network', 'B\u00fcro \ufffd')),
+    );
   });
 });
 
@@ -74,7 +101,7 @@ describe('eventWriteErrorMessage', () => {
   it('says that an imported appointment is already in the calendar (I4)', () => {
     // CalDAV answers a kept UID that is taken with a conflict, carrying the
     // token; the conflict's own sentence ("changed on the server") is wrong.
-    const err = command('conflict', 'uid-taken: imported-1@example.test');
+    const err = coreError(Facts.refused('uid-taken', 'imported-1@example.test', 'conflict'));
     expect(eventWriteErrorMessage(err, t)).toBe(
       'Dieser Termin steht schon in diesem Kalender. Es wurde nichts angelegt.',
     );
@@ -84,7 +111,7 @@ describe('eventWriteErrorMessage', () => {
 
   it('says in words that only the organizer may change a meeting', () => {
     const message = eventWriteErrorMessage(
-      command('forbidden', 'reply-only-invitation: title'),
+      coreError(Facts.refused('reply-only-invitation', 'title')),
       t,
     );
     expect(message).toBe('Nur der Organisator kann diese Besprechung ändern. Es wurde nichts geändert.');
@@ -92,22 +119,28 @@ describe('eventWriteErrorMessage', () => {
   });
 
   it('names what the server refused, with its own condition', () => {
-    expect(eventWriteErrorMessage(command('forbidden', 'server-refused: need-privileges'), t)).toBe(
+    expect(eventWriteErrorMessage(coreError(Facts.refused('server-refused', 'need-privileges')), t)).toBe(
       'Der Kalenderserver hat diese Änderung abgelehnt (need-privileges). Es wurde nichts geändert.',
     );
   });
 
-  it('reads the token whatever error carried it', () => {
+  it('reads the refusal whatever kind carried it', () => {
     // The unknown identity travels as a network error: the server could not
     // be asked, and the write is worth retrying.
     const message = eventWriteErrorMessage(
-      command('network', 'identity-unknown: the account’s own addresses could not be read'),
+      coreError(
+        Facts.refused(
+          'identity-unknown',
+          'the account’s own addresses could not be read',
+          'network',
+        ),
+      ),
       t,
     );
     expect(message).toMatch(/^Aperio konnte die eigenen Adressen/);
-    expect(eventWriteRefusal(command('network', 'identity-unknown'))?.refusal).toBe(
-      'identity-unknown',
-    );
+    expect(
+      eventWriteRefusal(coreError(Facts.refused('identity-unknown', '', 'network')))?.refusal,
+    ).toBe('identity-unknown');
   });
 
   it('has a sentence for a provider that refused without a token', () => {
@@ -122,22 +155,28 @@ describe('eventWriteErrorMessage', () => {
     );
   });
 
-  it('gives the same sentence for the shape the phone throws', () => {
-    // Mobile throws an Error with a code on it; the desktop an object.
-    const mobile = Object.assign(new Error('reply-only-invitation: start'), {
-      code: 'forbidden',
-    });
-    expect(eventWriteErrorMessage(mobile, t)).toBe(
-      eventWriteErrorMessage(command('forbidden', 'reply-only-invitation: start'), t),
-    );
+  it('gives the same sentence for the shapes the phone throws', () => {
+    // Android throws an Error with a code on it, iOS one without; the
+    // desktop an object.
+    const refused = Facts.refused('reply-only-invitation', 'start');
+    for (const mobile of [androidError(refused), iosError(refused)]) {
+      expect(eventWriteErrorMessage(mobile, t)).toBe(eventWriteErrorMessage(coreError(refused), t));
+    }
   });
 
   it('keeps anything else it is given, without the Error prefix', () => {
     expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('io: disk full');
     expect(eventWriteErrorMessage(new Error('boom'), t)).toBe('boom');
     expect(eventWriteErrorMessage('plain', t)).toBe('plain');
-    // A message that only starts like a token is not one.
-    expect(eventWriteRefusal(command('forbidden', 'server-refused-by-proxy: x'))).toBeNull();
+    // Words that only look like a refusal are no refusal: a host's own text,
+    // a core error's detail.
+    for (const words of [
+      command('forbidden', 'server-refused: x'),
+      new Error('server-refused: x'),
+      coreError(Facts.plain('forbidden', 'server-refused: x')),
+    ]) {
+      expect(eventWriteRefusal(words)).toBeNull();
+    }
   });
 });
 
@@ -150,10 +189,12 @@ describe('writeNeverLanded', () => {
     expect(writeNeverLanded(Object.assign(new Error('no'), { code: 'conflict' }))).toBe(true);
   });
 
-  it('holds for a refusal token, whatever code carried it', () => {
+  it('holds for a refusal, whatever kind carried it, on iOS too', () => {
     // An unknown identity is a network error, but no request went out.
-    expect(writeNeverLanded(command('network', 'identity-unknown: me@example.org'))).toBe(true);
-    expect(writeNeverLanded(new Error('server-refused: quota'))).toBe(true);
+    expect(
+      writeNeverLanded(coreError(Facts.refused('identity-unknown', 'me@example.org', 'network'))),
+    ).toBe(true);
+    expect(writeNeverLanded(iosError(Facts.refused('server-refused', 'quota')))).toBe(true);
   });
 
   it('never holds where the write may have reached the provider', () => {
@@ -172,12 +213,12 @@ describe('eventWriteFailureReason', () => {
     // For a sentence that goes on to say what DID change: a split's new
     // series that could not be taken back.
     for (const err of [
-      command('conflict', 'etag mismatch'),
-      command('forbidden', 'read-only calendar'),
-      command('forbidden', 'reply-only-invitation: title'),
-      command('network', 'server-refused: quota'),
-      command('network', 'identity-unknown: me@example.org'),
-      command('invalid_input', 'occurrence-not-writable: 2026-08-24'),
+      coreError(Facts.plain('conflict', 'etag mismatch')),
+      coreError(Facts.plain('forbidden', 'read-only calendar')),
+      coreError(Facts.refused('reply-only-invitation', 'title')),
+      coreError(Facts.refused('server-refused', 'quota', 'network')),
+      coreError(Facts.refused('identity-unknown', 'me@example.org', 'network')),
+      coreError(Facts.refused('occurrence-not-writable', '2026-08-24', 'invalid_input')),
     ]) {
       const reason = eventWriteFailureReason(err, t);
       expect(reason, err.message).not.toMatch(/nichts geändert|erneut/);
@@ -199,13 +240,31 @@ describe('eventWriteFailureReason', () => {
     expect(eventWriteFailureReason(command('auth', 'Vikunja HTTP 403'), t)).toBe(
       'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
     );
-    // A provider's 404 with an empty body: the core hands on no text, so
-    // the reason is the words alone, and the bare message its code.
-    expect(eventWriteFailureReason(command('not_found', ''), t)).toBe('der Anbieter fand es nicht');
-    expect(eventWriteErrorMessage(command('not_found', ''), t)).toBe('not_found');
+    // A provider's 404 with an empty body: a core error without a detail,
+    // so the reason is the words alone, and the bare message its code, on
+    // iOS too, where its object names its kind.
+    const notFound = Facts.plain('not_found');
+    expect(eventWriteFailureReason(coreError(notFound), t)).toBe('der Anbieter fand es nicht');
+    expect(eventWriteErrorMessage(coreError(notFound), t)).toBe('not_found');
+    expect(eventWriteErrorMessage(iosError(notFound), t)).toBe('not_found');
+    // An error with neither words nor a code: its name.
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.
     expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');
+  });
+
+  it('says a request never sent as a lost connection, which may have landed (G9)', () => {
+    // Until stage 4 a never-sent request reads as any network error, on
+    // every carrier, though its object says `unreached`.
+    const facts = Facts.unreached('connection refused');
+    for (const err of [coreError(facts), androidError(facts), iosError(facts)]) {
+      expect(codeOf(err)).toBe('network');
+      expect(writeErrorOf(err)?.class).toBe('unreached');
+      expect(eventWriteFailureReason(err, t)).toBe(
+        'die Verbindung zum Anbieter ist gescheitert (connection refused)',
+      );
+      expect(writeNeverLanded(err)).toBe(false);
+    }
   });
 
   it("says a code of the host's own by its text, never the code in the middle of a sentence", () => {
@@ -239,8 +298,8 @@ describe('eventWriteFailureReason', () => {
 describe('a write Aperio will not risk', () => {
   it('reads as its own refusal, on either surface, and as nothing written', () => {
     // A CalDAV resource whose blocks name different organizers is not
-    // written: the adapter says so with a token of its own.
-    const err = command('forbidden', 'unsafe-to-write: mixed-organizers');
+    // written: the adapter says so with a refusal of its own.
+    const err = coreError(Facts.refused('unsafe-to-write', 'mixed-organizers'));
     expect(eventWriteRefusal(err)?.refusal).toBe('unsafe-to-write');
     expect(eventWriteErrorMessage(err, t)).toMatch(/nicht sicher ändern/);
     expect(eventWriteErrorMessage(err, t)).not.toMatch(/mixed-organizers/);
@@ -250,8 +309,9 @@ describe('a write Aperio will not risk', () => {
 
   it('counts a server that turned the write down as nothing written', () => {
     // 400, 429 and their kin, from every adapter's update (decision 147).
-    expect(writeNeverLanded(command('forbidden', 'server-refused: HTTP 429'))).toBe(true);
-    expect(eventWriteErrorMessage(command('forbidden', 'server-refused: HTTP 429'), t)).toMatch(
+    const refused = coreError(Facts.refused('server-refused', 'HTTP 429'));
+    expect(writeNeverLanded(refused)).toBe(true);
+    expect(eventWriteErrorMessage(refused, t)).toMatch(
       /abgelehnt \(HTTP 429\)/,
     );
   });
@@ -261,10 +321,9 @@ describe('a device store the OS has not opened', () => {
   it('reads as its own refusal, behind the wrapper too, and as nothing written', () => {
     // The device adapter refuses every call without full access (decision
     // 171): a delete reported as done while nothing changed was the bug.
-    const desktop = command('forbidden', 'access-not-granted: calendars: Denied');
-    const phone = new Error(
-      "Calling the 'deleteEventById' function has failed\n\u2192 Caused by: access-not-granted: calendars: Denied",
-    );
+    const refused = Facts.refused('access-not-granted', 'calendars: Denied');
+    const desktop = coreError(refused);
+    const phone = iosError(refused, 'deleteEventById');
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('access-not-granted');
       expect(eventWriteErrorMessage(err, t)).toMatch(/keinen Zugriff auf die Kalender/);
@@ -279,10 +338,9 @@ describe('an all-day day in a time zone Aperio cannot read', () => {
   it('reads as its own refusal, behind the wrapper too, and as nothing written', () => {
     // Decision 237: Exchange stores the appointment in a zone with no clock
     // Aperio can compute, so its day is not moved; the title still saves.
-    const desktop = command('forbidden', 'day-zone-unreadable: no-zone');
-    const phone = new Error(
-      "Calling the 'updateEventJson' function has failed\n→ Caused by: day-zone-unreadable: no-zone",
-    );
+    const refused = Facts.refused('day-zone-unreadable', 'no-zone');
+    const desktop = coreError(refused);
+    const phone = iosError(refused, 'updateEventJson');
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('day-zone-unreadable');
       expect(eventWriteErrorMessage(err, t)).toBe(
@@ -306,10 +364,16 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
     // Exchange refuses a series in a zone it, or this server, cannot store
     // rather than leave it on UTC; the detail carries the canonical name and
     // a word for the log.
-    const desktop = command('protocol', 'series-zone-not-storable: America/Vancouver not-on-server');
-    const phone = new Error(
-      "Calling the 'createEventJson' function has failed\n→ Caused by: " +
-        'series-zone-not-storable: America/Indiana/Indianapolis other-clock',
+    const desktop = coreError(
+      Facts.refused('series-zone-not-storable', 'America/Vancouver not-on-server', 'protocol'),
+    );
+    const phone = iosError(
+      Facts.refused(
+        'series-zone-not-storable',
+        'America/Indiana/Indianapolis other-clock',
+        'protocol',
+      ),
+      'createEventJson',
     );
     expect(eventWriteRefusal(desktop)?.refusal).toBe('series-zone-not-storable');
     expect(eventWriteErrorMessage(desktop, t)).toBe(
@@ -333,7 +397,9 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
   });
 
   it('reads a zone the world list does not hold as its name', () => {
-    const err = command('protocol', 'series-zone-not-storable: EST5EDT no-windows-zone');
+    const err = coreError(
+      Facts.refused('series-zone-not-storable', 'EST5EDT no-windows-zone', 'protocol'),
+    );
     expect(eventWriteErrorMessage(err, t)).toContain('Zeitzone EST5EDT für');
   });
 });
@@ -341,7 +407,7 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
 describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
   const en = (key: string, values?: Record<string, unknown>): string =>
     i18n.getFixedT('en')(key, values as never) as unknown as string;
-  const full = command('forbidden', 'section-full: vikunja-10004');
+  const full = coreError(Facts.refused('section-full', 'vikunja-10004'));
 
   it('says a first request into a full section changed nothing, never a conflict', () => {
     expect(eventWriteRefusal(full)?.refusal).toBe('section-full');
@@ -359,14 +425,9 @@ describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
 
   it('says an edit that stopped at a full section stands in part, the same on every surface', () => {
     const desktop = afterLanded(full, 'section');
-    const ios = new Error(
-      "Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: partly-saved: section forbidden: section-full: vikunja-10004",
-    );
-    const android = {
-      code: 'network',
-      message:
-        "Call to function 'CalFfi.updateTaskJson' has been rejected.\n\u2192 Caused by: partly-saved: section forbidden: section-full: vikunja-10004",
-    };
+    const stopped = Facts.partlySaved('section', Facts.refused('section-full', 'vikunja-10004'));
+    const ios = iosError(stopped);
+    const android = androidError(stopped);
     const said =
       'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zum Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Prüfe, was angekommen ist.';
     for (const err of [desktop, ios, android]) {
@@ -397,10 +458,9 @@ describe('a save that would drop occurrences of a series', () => {
     // occurrences when its start and end, its zone's clock or its pattern are
     // written again. Without consent nothing is sent; a path that does not ask
     // says what the save would rewrite and lose.
-    const desktop = command('forbidden', 'exceptions-would-be-lost: zone:1:0');
-    const phone = new Error(
-      "Calling the 'updateEventJson' function has failed\n\u2192 Caused by: exceptions-would-be-lost: zone:1:0",
-    );
+    const refused = Facts.refused('exceptions-would-be-lost', 'zone:1:0');
+    const desktop = coreError(refused);
+    const phone = iosError(refused, 'updateEventJson');
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('exceptions-would-be-lost');
       expect(exceptionsLossOf(err)).toEqual({ rewrite: 'zone', changed: 1, deleted: 0 });
@@ -416,7 +476,9 @@ describe('a save that would drop occurrences of a series', () => {
     );
     expect(writeNeverLanded(desktop)).toBe(true);
     // A detail this build cannot read keeps the plain sentence.
-    expect(eventWriteErrorMessage(command('forbidden', 'exceptions-would-be-lost: zone'), t)).toBe(
+    expect(
+      eventWriteErrorMessage(coreError(Facts.refused('exceptions-would-be-lost', 'zone')), t),
+    ).toBe(
       'Diese Änderung würde die Serie neu schreiben, und dabei verwirft Exchange ihre einzeln ' +
         'geänderten und gelöschten Vorkommen. Es wurde nichts geändert.',
     );
@@ -427,10 +489,10 @@ describe('a write that needs the current copy, when it cannot be read', () => {
   it('says to try again, and counts as nothing written', () => {
     // An all-day day is never written blind: without the copy nothing is sent,
     // so a split can take its new part back (decision 144).
-    const desktop = command('forbidden', 'copy-unreadable: EWS HTTP 503: Service Unavailable');
-    const phone = new Error(
-      "Calling the 'updateEventJson' function has failed\n→ Caused by: copy-unreadable: network down",
+    const desktop = coreError(
+      Facts.refused('copy-unreadable', 'EWS HTTP 503: Service Unavailable'),
     );
+    const phone = iosError(Facts.refused('copy-unreadable', 'network down'), 'updateEventJson');
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('copy-unreadable');
       expect(eventWriteErrorMessage(err, t)).toMatch(/aktuellen Stand dieses Termins nicht/);
@@ -448,18 +510,14 @@ describe('any write on the phone, not only the event editor', () => {
   it('says a refusal as its sentence and anything else as before', async () => {
     const { writeErrorMessage } = await import('@aperio/shared');
     // A reminder ticked off without access: the task screens said this raw.
-    const refused = new Error(
-      "Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: access-not-granted: reminders: Denied",
-    );
+    const refused = iosError(Facts.refused('access-not-granted', 'reminders: Denied'));
     expect(writeErrorMessage(refused, t)).toMatch(/keinen Zugriff auf die Kalender und Erinnerungen/);
     const other = new Error('network down');
     expect(writeErrorMessage(other, t)).toBe('network down');
     expect(writeErrorMessage('plain', t)).toBe('plain');
     // A copy whose series would lose occurrences says what and how many, as
     // the desktop does (decisions 243-253).
-    const loss = new Error(
-      "Calling the 'updateEventJson' function has failed\n→ Caused by: exceptions-would-be-lost: slot:2:0",
-    );
+    const loss = iosError(Facts.refused('exceptions-would-be-lost', 'slot:2:0'), 'updateEventJson');
     expect(writeErrorMessage(loss, t)).toBe(
       'Diese Änderung schreibt Beginn und Ende der Serie neu. Exchange verwirft dabei 2 Vorkommen, ' +
         'die einzeln geändert wurden: Sie nehmen wieder die Angaben der Serie an. Es wurde nichts geändert.',
@@ -467,189 +525,72 @@ describe('any write on the phone, not only the event editor', () => {
   });
 });
 
-describe('a new series written in steps (decisions 202-213, 263-266)', () => {
-  const de = i18n.getFixedT('de');
-  const en = i18n.getFixedT('en');
+describe('the shared rows, through both hosts and the core (stage 2-3d)', () => {
+  /** The ways a core error's message reaches a surface: the desktop's command
+   *  error, the phone's native error on Android with its code and on iOS
+   *  without one, each behind Expo's words. */
+  const carriers = (code: string, wire: string): unknown[] => [
+    { code, message: wire },
+    Object.assign(
+      new Error(`Call to function 'CalFfi.updateTaskJson' has been rejected.\n\u2192 Caused by: ${wire}`),
+      { code },
+    ),
+    new Error(`Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: ${wire}`),
+  ];
 
-  it('reads the shared rows as the core does', () => {
-    expect(outcome.rows.length).toBeGreaterThanOrEqual(8);
+  it('reads every object a host writes as the core reads it, whatever carried it', () => {
+    expect(outcome.rows.length).toBeGreaterThanOrEqual(30);
     for (const row of outcome.rows) {
-      const refusal = eventWriteRefusal(command('network', row.message));
-      const leftover = eventWriteLeftover(command('network', row.message));
-      expect(refusal?.refusal ?? null, row.message).toBe(row.refusal);
-      expect(leftover?.leftover ?? null, row.message).toBe(row.leftover);
-      const detail = refusal?.detail ?? leftover?.detail;
-      expect(detail === undefined ? null : stepDetail(detail).why, row.message).toBe(row.why);
-      expect(detail !== undefined && stepDetail(detail).invited, row.message).toBe(row.invited);
+      for (const err of carriers(row.code, row.wire)) {
+        expect(writeErrorOf(err), row.log).toEqual(JSON.parse(row.wire));
+        expect(codeOf(err), row.log).toBe(row.code);
+        // A log line carries what the host wrote, behind Expo's words.
+        expect(errorWireText(err), row.log).toBe(row.wire);
+      }
     }
   });
 
-  it('reads past the wait the provider named, which travels with the refusal', () => {
-    expect(stepDetail('invited busy wait=30')).toEqual({ invited: true, why: 'busy' });
-    expect(stepDetail('invited wait=30')).toEqual({ invited: true, why: '' });
-    expect(stepDetail('busy wait=x')).toEqual({ invited: false, why: 'busy wait=x' });
-    const waiting = command('forbidden', 'deletions-not-kept: busy wait=30');
-    expect(metBusyProvider(waiting)).toBe(true);
-    expect(metBusyProvider(command('forbidden', 'provider-busy: http-429 wait=600'))).toBe(true);
-    for (const t of [de, en]) {
-      expect(eventWriteErrorMessage(waiting, t)).toBe(
-        eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: busy'), t),
-      );
-      expect(writeErrorMessage(command('forbidden', 'provider-busy: http-429 wait=600'), t)).toBe(
-        writeErrorMessage(command('forbidden', 'provider-busy: http-429'), t),
-      );
-    }
-  });
-
-  it('decides what never landed as the core does, by code and message', () => {
-    expect(outcome.landed.length).toBeGreaterThanOrEqual(12);
+  it('decides whether a write landed as the core does', () => {
+    expect(outcome.landed.length).toBeGreaterThanOrEqual(25);
     for (const row of outcome.landed) {
-      expect(writeNeverLanded(command(row.code, row.message)), `${row.code}: ${row.message}`).toBe(
-        row.never_landed,
-      );
+      for (const err of carriers(row.code, row.wire)) {
+        expect(landedOf(err), row.log).toBe(row.landed);
+        expect(writeNeverLanded(err), row.log).toBe(row.landed === 'never');
+      }
     }
-  });
-
-  it('keeps a leftover that arrives without a code, as on the iPhone (277)', () => {
-    // Expo 56 rejects on iOS with the message only, behind its wrapper.
-    for (const err of [
-      new Error("Calling the 'updateTaskJson' function has failed\n→ Caused by: partly-saved: assignees"),
-      new Error('created-may-stand: time'),
-    ]) {
-      const after = afterLanded(err, 'photo');
-      expect(eventWriteLeftover(after), String(err)).not.toBeNull();
-      expect(writeErrorMessage(after, t)).toBe(writeErrorMessage(err, t));
-    }
-    // Another item's, under a surface's step for other items, is read
-    // through the wrapper too, and said under that step (round 2 of #309).
-    const wrapped = new Error(
-      "Calling the 'updateTaskJson' function has failed\n→ Caused by: partly-saved: assignees",
-    );
-    expect(eventWriteLeftover(afterLanded(wrapped, 'cascade'))?.step).toBe('cascade');
   });
 
   it('reads when a task save completed its status as the core does (277)', () => {
-    expect(outcome.status_landed.length).toBeGreaterThanOrEqual(7);
+    expect(outcome.status_landed.length).toBeGreaterThanOrEqual(10);
     for (const row of outcome.status_landed) {
-      expect(writeStatusLanded(command(row.code, row.message)), `${row.code}: ${row.message}`).toBe(
-        row.status_landed,
-      );
+      for (const err of carriers(row.code, row.wire)) {
+        expect(writeStatusLanded(err), row.log).toBe(row.status_landed);
+      }
     }
   });
 
   it('reads what a later request of a landed save leaves as the core does (277)', () => {
-    expect(outcome.after_landed.length).toBeGreaterThanOrEqual(14);
+    expect(outcome.after_landed.length).toBeGreaterThanOrEqual(27);
     for (const row of outcome.after_landed) {
-      const after = afterLanded(command(row.code, row.message), row.step);
-      expect(after, `${row.code}: ${row.message}`).toEqual(row.after);
-      // Never "nothing was changed": something of the save stands.
-      expect(writeNeverLanded(after), `${row.code}: ${row.message}`).toBe(false);
+      for (const err of carriers(row.code, row.wire)) {
+        const after = afterLanded(err, row.step);
+        expect(after.code, row.log).toBe('network');
+        expect(writeErrorOf(after), `${row.log} at ${row.step}`).toEqual(row.after_error);
+        // Never "nothing was changed": something of the save stands.
+        expect(writeNeverLanded(after), row.log).toBe(false);
+      }
     }
-    // Busy after a landed request reads as the partly-saved sentence, with
-    // the part a known step writes.
-    expect(writeErrorMessage(afterLanded(command('forbidden', 'provider-busy: http-429'), 'subtasks'), t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei den übrigen Unteraufgaben ab, ' +
-        'weil der Anbieter gerade ausgelastet ist. Prüfe, was angekommen ist, und versuche den Rest ' +
-        'später noch einmal.',
-    );
-    expect(writeErrorMessage(afterLanded(command('forbidden', 'provider-busy: http-429'), 'cascade'), t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
-        'Prüfe sie und versuche den Rest später noch einmal.',
-    );
   });
 
-  it('says a save left in part for another cause with that cause in words (Toni, 2026-12-16)', () => {
-    // A known step says where it stopped — never that only that part is
-    // missing (review round 1 of #309) —; any other says "partly saved"
-    // alone.
-    expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'assignees'), t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der Personen ab. Grund: der ' +
-        'Anbieter hat den Zugang abgelehnt (token refused). Prüfe, was angekommen ist.',
-    );
-    expect(writeErrorMessage(afterLanded(command('network', 'connection reset'), 'cascade'), t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
-        '(connection reset). Prüfe, was angekommen ist.',
-    );
-    // A refusal as the cause reads as its own reason.
-    expect(
-      eventWriteFailureReason(afterLanded(command('forbidden', 'server-refused: HTTP 400: bad'), 'photo'), t),
-    ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Kalenderserver hat es abgelehnt (HTTP 400: bad)');
-    // On iOS the host's code is lost: the cause rides in the text all the same.
-    const ios = new Error(
-      "Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: partly-saved: status auth: token refused",
-    );
-    expect(eventWriteLeftover(ios)).toMatchObject({
-      leftover: 'partly-saved',
-      step: 'status',
-      cause: { code: 'auth', message: 'token refused' },
-    });
-    expect(writeStatusLanded(ios)).toBe(false);
-    // The status step names no part: Todoist files a failed section move
-    // under it while the status is still due (review round 2 of #309).
-    expect(writeErrorMessage(ios, t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert. Grund: der Anbieter hat den Zugang abgelehnt ' +
-        '(token refused). Prüfe, was angekommen ist.',
-    );
-    // A surface's own error without a code keeps its text as the cause.
-    const own = afterLanded(new Error('Vikunja HTTP 403: nope'), 'parent');
-    expect(own).toEqual({ code: 'network', message: 'partly-saved: parent Vikunja HTTP 403: nope' });
-    expect(writeErrorMessage(own, t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zur übergeordneten Aufgabe ab. ' +
-        'Grund: Vikunja HTTP 403: nope. Prüfe, was angekommen ist.',
-    );
-    // In English too.
-    const english = (k: string, v?: Record<string, unknown>) =>
-      i18n.getFixedT('en')(k, v as never) as unknown as string;
-    expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'section'), english)).toBe(
-      "The change was only partly saved: it stopped while updating the task's section. Reason: the provider " +
-        'refused access (token refused). Check what got through.',
-    );
-  });
-
-  it("says another item's save left in part under this save's step, with its cause (round 2 of #309)", () => {
-    // A subtask's Todoist close lost its answer in the family's cascade: its
-    // `status` step would read as the edited task's own.
-    const child = command('network', 'partly-saved: status network: reset');
-    expect(afterLanded(child, 'cascade')).toEqual({
-      code: 'network',
-      message: 'partly-saved: cascade network: reset',
-    });
-    expect(writeErrorMessage(afterLanded(child, 'cascade'), t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
-        '(reset). Prüfe, was angekommen ist.',
-    );
-    // A moved subtask whose own parent link met a busy provider: the subtasks,
-    // never "the parent task".
-    expect(afterLanded(command('network', 'partly-saved: parent'), 'subtasks')).toEqual({
-      code: 'network',
-      message: 'partly-saved: subtasks',
-    });
-    // A cause without a code keeps its text.
-    expect(
-      afterLanded(command('network', 'partly-saved: parent Vikunja HTTP 403: nope'), 'subtasks').message,
-    ).toBe('partly-saved: subtasks Vikunja HTTP 403: nope');
-    // A later step of the same item keeps the leftover's own step, as the
-    // core does; a series that may stand is never re-stepped.
-    expect(afterLanded(command('network', 'partly-saved: members'), 'photo')).toEqual({
-      code: 'network',
-      message: 'partly-saved: members',
-    });
-    expect(afterLanded(command('network', 'created-may-stand: time'), 'subtasks')).toEqual({
-      code: 'network',
-      message: 'created-may-stand: time',
-    });
-  });
-
-  it("says another task's save left in part under the day-start review's step (round 3 of #309)", () => {
-    // "All to today" over several Vikunja tasks: one task's date landed, its
-    // people met a busy provider. The bulk move touched no people.
-    const other = command('network', 'partly-saved: assignees');
-    for (const step of ['batch', 'undo']) {
-      expect(afterLanded(other, step), step).toEqual({
-        code: 'network',
-        message: `partly-saved: ${step}`,
-      });
-      expect(writeErrorMessage(afterLanded(other, step), t), step).not.toMatch(/Personen/);
+  it("reads a host's own error by its code, and as the cause of a save made in part", () => {
+    expect(outcome.host_errors.length).toBeGreaterThanOrEqual(6);
+    for (const row of outcome.host_errors) {
+      const given = row.code == null ? new Error(row.message) : command(row.code, row.message);
+      expect(writeErrorOf(given), row.message).toBeNull();
+      expect(codeOf(given), row.message).toBe(row.code);
+      expect(landedOf(given), row.message).toBe(row.landed);
+      expect(errorMessageText(given), row.message).toBe(row.message);
+      expect(writeErrorOf(afterLanded(given, row.step)), row.message).toEqual(row.after_error);
     }
   });
 
@@ -658,17 +599,165 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     // a renamed step in either language fails here.
     expect(outcome.partly_saved_parts.length).toBeGreaterThanOrEqual(4);
     for (const step of outcome.partly_saved_parts) {
-      const said = writeErrorMessage(afterLanded(command('auth', 'no'), step), t);
+      const said = writeErrorMessage(afterLanded(coreError(Facts.plain('auth', 'no')), step), t);
       expect(said, step).toMatch(/^Die Änderung ist nur zum Teil gespeichert: Sie brach .+ ab\./);
       expect(said, step).not.toContain('{{');
+    }
+  });
+});
+
+describe('a new series written in steps (decisions 202-213, 263-266)', () => {
+  const de = i18n.getFixedT('de');
+  const en = i18n.getFixedT('en');
+
+  it('says the same with and without the wait the provider named', () => {
+    const waiting = coreError(Facts.deletionsNotKept('busy', { waitSecs: 30 }));
+    expect(metBusyProvider(waiting)).toBe(true);
+    expect(metBusyProvider(coreError(Facts.busy({ waitSecs: 600 })))).toBe(true);
+    for (const t of [de, en]) {
+      expect(eventWriteErrorMessage(waiting, t)).toBe(
+        eventWriteErrorMessage(coreError(Facts.deletionsNotKept('busy')), t),
+      );
+      expect(writeErrorMessage(coreError(Facts.busy({ waitSecs: 600 })), t)).toBe(
+        writeErrorMessage(coreError(Facts.busy()), t),
+      );
+    }
+  });
+
+  it('keeps a leftover that arrives without a code, as on the iPhone (277)', () => {
+    // Expo rejects on iOS with the message only, behind its words.
+    for (const err of [
+      iosError(Facts.partlySaved('assignees', Facts.busy())),
+      iosError(Facts.createdMayStand('time')),
+    ]) {
+      const after = afterLanded(err, 'photo');
+      expect(eventWriteLeftover(after), String(err)).not.toBeNull();
+      expect(writeErrorMessage(after, t)).toBe(writeErrorMessage(err, t));
+    }
+    // Another item's, under a surface's step for other items, is read
+    // through the wrapper too, and said under that step (round 2 of #309).
+    const wrapped = iosError(Facts.partlySaved('assignees', Facts.busy()));
+    expect(eventWriteLeftover(afterLanded(wrapped, 'cascade'))?.step).toBe('cascade');
+  });
+
+  it('says a busy provider after a landed request as the partly-saved sentence', () => {
+    // With the part a known step writes.
+    const busy = coreError(Facts.busy());
+    expect(writeErrorMessage(afterLanded(busy, 'subtasks'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei den übrigen Unteraufgaben ab, ' +
+        'weil der Anbieter gerade ausgelastet ist. Prüfe, was angekommen ist, und versuche den Rest ' +
+        'später noch einmal.',
+    );
+    expect(writeErrorMessage(afterLanded(busy, 'cascade'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
+        'Prüfe sie und versuche den Rest später noch einmal.',
+    );
+    // Its cause is the busy refusal, without the wait it named.
+    expect(writeErrorOf(afterLanded(coreError(Facts.busy({ waitSecs: 600 })), 'subtasks'))).toEqual(
+      Facts.partlySaved('subtasks', Facts.busy()),
+    );
+  });
+
+  it('says a save left in part for another cause with that cause in words (Toni, 2026-12-16)', () => {
+    // A known step says where it stopped — never that only that part is
+    // missing (review round 1 of #309) —; any other says "partly saved"
+    // alone.
+    expect(
+      writeErrorMessage(afterLanded(coreError(Facts.plain('auth', 'token refused')), 'assignees'), t),
+    ).toBe(
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der Personen ab. Grund: der ' +
+        'Anbieter hat den Zugang abgelehnt (token refused). Prüfe, was angekommen ist.',
+    );
+    expect(
+      writeErrorMessage(afterLanded(coreError(Facts.plain('network', 'connection reset')), 'cascade'), t),
+    ).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
+        '(connection reset). Prüfe, was angekommen ist.',
+    );
+    // A refusal as the cause reads as its own reason.
+    expect(
+      eventWriteFailureReason(
+        afterLanded(coreError(Facts.refused('server-refused', 'HTTP 400: bad')), 'photo'),
+        t,
+      ),
+    ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Kalenderserver hat es abgelehnt (HTTP 400: bad)');
+    // On iOS the host's code is lost: the cause is read from the object all
+    // the same.
+    const ios = iosError(Facts.partlySaved('status', Facts.plain('auth', 'token refused')));
+    expect(eventWriteLeftover(ios)).toMatchObject({
+      leftover: 'partly-saved',
+      step: 'status',
+      cause: { class: 'auth', detail: 'token refused' },
+    });
+    expect(writeStatusLanded(ios)).toBe(false);
+    // The status step names no part: Todoist files a failed section move
+    // under it while the status is still due (review round 2 of #309).
+    expect(writeErrorMessage(ios, t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: der Anbieter hat den Zugang abgelehnt ' +
+        '(token refused). Prüfe, was angekommen ist.',
+    );
+    // A surface's own error without a code is its cause as an internal one,
+    // its text said in words.
+    const own = afterLanded(new Error('Vikunja HTTP 403: nope'), 'parent');
+    expect(writeErrorOf(own)).toEqual(
+      Facts.partlySaved('parent', Facts.plain('internal', 'Vikunja HTTP 403: nope')),
+    );
+    expect(writeErrorMessage(own, t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zur übergeordneten Aufgabe ab. ' +
+        'Grund: in Aperio ist ein Fehler aufgetreten (Vikunja HTTP 403: nope). Prüfe, was angekommen ist.',
+    );
+    // In English too.
+    const english = (k: string, v?: Record<string, unknown>) =>
+      i18n.getFixedT('en')(k, v as never) as unknown as string;
+    expect(
+      writeErrorMessage(afterLanded(coreError(Facts.plain('auth', 'token refused')), 'section'), english),
+    ).toBe(
+      "The change was only partly saved: it stopped while updating the task's section. Reason: the provider " +
+        'refused access (token refused). Check what got through.',
+    );
+  });
+
+  it("says another item's save left in part under this save's step, with its cause (round 2 of #309)", () => {
+    // A subtask's Todoist close lost its answer in the family's cascade: its
+    // `status` step would read as the edited task's own.
+    const child = coreError(Facts.partlySaved('status', Facts.plain('network', 'reset')));
+    expect(writeErrorOf(afterLanded(child, 'cascade'))).toEqual(
+      Facts.partlySaved('cascade', Facts.plain('network', 'reset')),
+    );
+    expect(writeErrorMessage(afterLanded(child, 'cascade'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
+        '(reset). Prüfe, was angekommen ist.',
+    );
+    // A moved subtask whose own parent link met a busy provider: the subtasks,
+    // never "the parent task".
+    expect(
+      writeErrorOf(afterLanded(coreError(Facts.partlySaved('parent', Facts.busy())), 'subtasks')),
+    ).toEqual(Facts.partlySaved('subtasks', Facts.busy()));
+    // A later step of the same item keeps the leftover's own step, as the
+    // core does; a series that may stand is never re-stepped.
+    const members = Facts.partlySaved('members', Facts.busy());
+    expect(writeErrorOf(afterLanded(coreError(members), 'photo'))).toEqual(members);
+    const mayStand = Facts.createdMayStand('time');
+    expect(writeErrorOf(afterLanded(coreError(mayStand), 'subtasks'))).toEqual(mayStand);
+  });
+
+  it("says another task's save left in part under the day-start review's step (round 3 of #309)", () => {
+    // "All to today" over several Vikunja tasks: one task's date landed, its
+    // people met a busy provider. The bulk move touched no people.
+    const other = coreError(Facts.partlySaved('assignees', Facts.busy()));
+    for (const step of ['batch', 'undo']) {
+      expect(writeErrorOf(afterLanded(other, step)), step).toEqual(
+        Facts.partlySaved(step, Facts.busy()),
+      );
+      expect(writeErrorMessage(afterLanded(other, step), t), step).not.toMatch(/Personen/);
     }
   });
 
   it('reads several writes of which none landed and one may have as that one, never "partly saved" (#309)', () => {
     // A single check-off whose answer was lost: nothing surely stands.
-    const lost = command('network', 'connection reset');
-    const refused = command('forbidden', 'no access');
-    const busy = command('forbidden', 'provider-busy: http-429');
+    const lost = coreError(Facts.plain('network', 'connection reset'));
+    const refused = coreError(Facts.plain('forbidden', 'no access'));
+    const busy = coreError(Facts.busy());
     expect(failureOfWrites('cascade', [lost], false)).toBe(lost);
     // The checked task's own answer was lost: that alone, whatever a
     // relative said (round 1).
@@ -682,73 +771,75 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     expect(eventWriteLeftover(both)).toBeNull();
     // A busy first failure beside one that may have landed stays partly
     // saved, as 277 decided: never "nothing was changed".
-    expect(failureOfWrites('cascade', [busy, lost], false)).toEqual({
-      code: 'network',
-      message: 'partly-saved: cascade',
-    });
+    expect(writeErrorOf(failureOfWrites('cascade', [busy, lost], false))).toEqual(
+      Facts.partlySaved('cascade', Facts.busy()),
+    );
     // Every write certainly changed nothing: the first as itself.
     expect(failureOfWrites('cascade', [refused], false)).toBe(refused);
     expect(failureOfWrites('cascade', [busy, refused], false)).toBe(busy);
     // A relative's save made in part beside a refused root: something of
     // the family stands, said under this step, never as the root's people
     // (round 3 of #309).
-    const relative = command('network', 'partly-saved: assignees');
-    expect(failureOfWrites('cascade', [refused, relative], false)).toEqual({
-      code: 'network',
-      message: 'partly-saved: cascade',
-    });
+    const relative = coreError(Facts.partlySaved('assignees', Facts.busy()));
+    expect(writeErrorOf(failureOfWrites('cascade', [refused, relative], false))).toEqual(
+      Facts.partlySaved('cascade', Facts.busy()),
+    );
     expect(writeErrorMessage(failureOfWrites('batch', [refused, relative], false), t)).not.toMatch(
       /Personen/,
     );
     // A series that may stand is never re-stepped.
-    const mayStand = command('network', 'created-may-stand: time');
-    expect(failureOfWrites('cascade', [refused, mayStand], false)).toBe(mayStand);
+    const mayStand = coreError(Facts.createdMayStand('time'));
+    expect(writeErrorOf(failureOfWrites('cascade', [refused, mayStand], false))).toEqual(
+      Facts.createdMayStand('time'),
+    );
     // Another write landed: the change stands in part.
     expect(eventWriteLeftover(failureOfWrites('cascade', [lost], true))).toMatchObject({
       leftover: 'partly-saved',
       step: 'cascade',
-      cause: { code: 'network', message: 'connection reset' },
+      cause: { class: 'network', detail: 'connection reset' },
     });
   });
 
   it('says a series taken back in words, with the cancellation where invitees were invited', () => {
-    expect(eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: no-occurrence'), t)).toBe(
+    expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('no-occurrence')), t)).toBe(
       'Der Kalender hat die neue Serie nicht mit ihren gelöschten Terminen übernommen, deshalb hat ' +
         'Aperio sie wieder entfernt. Es wurde nichts geändert.',
     );
     expect(
-      eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: invited after-control'), t),
+      eventWriteErrorMessage(
+        coreError(Facts.deletionsNotKept('after-control', { invited: true })),
+        t,
+      ),
     ).toBe(
       'Der Kalender hat die neue Serie nicht mit ihren gelöschten Terminen übernommen, deshalb hat ' +
         'Aperio sie wieder entfernt. Es wurde nichts geändert. Falls Einladungen verschickt wurden, ' +
         'haben die Eingeladenen auch die Absage bekommen.',
     );
-    expect(eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: time'), t)).toMatch(
+    expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('time')), t)).toMatch(
       /^Die gelöschten Termine der neuen Serie einzeln wieder zu löschen, hat zu lange gedauert/,
     );
     // A machine word never reaches the reader.
-    const message = eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: invited time'), t);
-    expect(message).not.toMatch(/deletions|invited|time\b/);
-    expect(writeNeverLanded(command('forbidden', 'deletions-not-kept: x'))).toBe(true);
-    expect(eventWriteFailureReason(command('forbidden', 'deletions-not-kept: x'), t)).toBe(
+    const invitedTime = coreError(Facts.deletionsNotKept('time', { invited: true }));
+    expect(eventWriteErrorMessage(invitedTime, t)).not.toMatch(/deletions|invited|time\b/);
+    const other = coreError(Facts.deletionsNotKept('x'));
+    expect(writeNeverLanded(other)).toBe(true);
+    expect(eventWriteFailureReason(other, t)).toBe(
       'der Kalender hat die gelöschten Termine der neuen Serie nicht übernommen',
     );
     // Out of time, the reason alone says so too (Ctrl+D's sentence uses it).
-    expect(
-      eventWriteFailureReason(command('forbidden', 'deletions-not-kept: invited time'), t),
-    ).toBe('die gelöschten Termine der neuen Serie einzeln wieder zu löschen, hat zu lange gedauert');
+    expect(eventWriteFailureReason(invitedTime, t)).toBe(
+      'die gelöschten Termine der neuen Serie einzeln wieder zu löschen, hat zu lange gedauert',
+    );
   });
 
   it('says a series that may stand, behind the wrapper too, and never as nothing written', () => {
-    const phone = new Error(
-      "Calling the 'createEventJson' function has failed\n→ Caused by: created-may-stand: invited time",
-    );
-    const desktop = command('network', 'created-may-stand: create-answer-lost');
+    const phone = iosError(Facts.createdMayStand('time', { invited: true }), 'createEventJson');
+    const desktop = coreError(Facts.createdMayStand('create-answer-lost'));
     expect(eventWriteLeftover(phone)).toEqual({
       leftover: 'created-may-stand',
       key: 'dialogs.event.writeError.createdMayStand',
-      detail: 'invited time',
       invited: true,
+      why: 'time',
       step: '',
       cause: null,
     });
@@ -762,9 +853,10 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     expect(eventWriteFailureReason(desktop, t)).toBe(
       'eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch wieder entfernen',
     );
-    // Whatever code carried it: what may stand was written.
-    for (const code of ['network', 'forbidden', 'conflict', 'not_found']) {
-      expect(writeNeverLanded(command(code, 'created-may-stand: x')), code).toBe(false);
+    // Whatever kind carried it: what may stand was written.
+    for (const kind of ['network', 'forbidden', 'conflict', 'not_found'] as const) {
+      const carried = coreError({ ...Facts.createdMayStand('x'), class: kind });
+      expect(writeNeverLanded(carried), kind).toBe(false);
     }
   });
 
@@ -789,16 +881,13 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
 describe('a provider that is busy (decisions 270, 276, 277)', () => {
   const de = i18n.getFixedT('de');
   const en = i18n.getFixedT('en');
-  /** The ways a message reaches a surface: the desktop's command error under
-   *  two codes, and the phone's native error behind Expo's wrapper. */
-  const carriers = (message: string) => [
-    command('forbidden', message),
-    command('network', message),
-    new Error(`Calling the 'updateTaskJson' function has failed\n→ Caused by: ${message}`),
-  ];
+  /** The ways a core error reaches a surface: the desktop's command error,
+   *  and the phone's native error behind Expo's words, with its code on
+   *  Android and without it on iOS. */
+  const carriers = (facts: WriteError) => [coreError(facts), androidError(facts), iosError(facts)];
 
   it('says a busy provider in words, as nothing written, whatever carried it', () => {
-    for (const err of carriers('provider-busy: rate-limit')) {
+    for (const err of carriers(Facts.busy({ detail: 'rate-limit' }))) {
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.',
       );
@@ -807,7 +896,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
       expect(eventWriteFailureReason(err, t)).toBe('der Anbieter ist gerade ausgelastet');
     }
     // No machine word reaches the reader, in either language.
-    const english = eventWriteErrorMessage(command('forbidden', 'provider-busy: http-429'), (k, v) =>
+    const english = eventWriteErrorMessage(coreError(Facts.busy()), (k, v) =>
       en(k, v as never) as unknown as string,
     );
     expect(english).toBe('The provider is busy right now. Nothing was changed. Try again later.');
@@ -815,7 +904,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
   });
 
   it('says a save that stands only in part, never as nothing written', () => {
-    for (const err of carriers('partly-saved: photo')) {
+    for (const err of carriers(Facts.partlySaved('photo', Facts.busy()))) {
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
           'Prüfe sie und versuche den Rest später noch einmal.',
@@ -828,27 +917,29 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
   });
 
   it('says a new series taken back while the provider was busy', () => {
-    expect(eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: invited busy'), t)).toBe(
+    expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('busy', { invited: true })), t)).toBe(
       'Der Anbieter war ausgelastet, deshalb konnte Aperio die neue Serie nicht rechtzeitig ' +
         'fertigstellen und hat sie wieder entfernt. Es wurde nichts geändert. Versuche es später noch ' +
         'einmal. Falls Einladungen verschickt wurden, haben die Eingeladenen auch die Absage bekommen.',
     );
-    expect(eventWriteFailureReason(command('forbidden', 'deletions-not-kept: busy'), t)).toBe(
+    expect(eventWriteFailureReason(coreError(Facts.deletionsNotKept('busy')), t)).toBe(
       'der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen',
     );
     // "Took too long" stays for a slow provider.
-    expect(eventWriteErrorMessage(command('forbidden', 'deletions-not-kept: time'), t)).toMatch(
+    expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('time')), t)).toMatch(
       /hat zu lange gedauert/,
     );
   });
 
   it('says a save made in part without "invited", and its clause fits any frame', () => {
-    const inPart = eventWriteLeftover(command('network', 'partly-saved: invited x'));
-    expect(inPart?.invited).toBe(false);
-    expect(eventWriteLeftover(command('network', 'created-may-stand: invited time'))?.invited).toBe(
-      true,
+    const inPart = eventWriteLeftover(
+      coreError({ ...Facts.partlySaved('x', Facts.busy()), invited: true }),
     );
-    expect(eventWriteFailureReason(command('network', 'partly-saved: members'), t)).toBe(
+    expect(inPart?.invited).toBe(false);
+    expect(
+      eventWriteLeftover(coreError(Facts.createdMayStand('time', { invited: true })))?.invited,
+    ).toBe(true);
+    expect(eventWriteFailureReason(coreError(Facts.partlySaved('members', Facts.busy())), t)).toBe(
       'die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist',
     );
   });
@@ -868,7 +959,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
     for (const lng of ['de', 'en']) {
       const fixed = (key: string, values?: Record<string, unknown>): string =>
         i18n.getFixedT(lng)(key, values as never) as unknown as string;
-      const reason = eventWriteFailureReason(command('network', 'reset'), fixed);
+      const reason = eventWriteFailureReason(coreError(Facts.plain('network', 'reset')), fixed);
       expect(reason, lng).toMatch(/\(reset\)$/);
       for (const frame of frames) {
         const sentence = fixed(frame, {
@@ -909,8 +1000,8 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
 });
 
 describe('the writes of one action (decision 277)', () => {
-  const busy = command('forbidden', 'provider-busy: http-429');
-  const lost = command('network', 'connection reset');
+  const busy = coreError(Facts.busy());
+  const lost = coreError(Facts.plain('network', 'connection reset'));
   const run = (answers: unknown[], lanes?: string[]) => {
     const sent: number[] = [];
     let running = 0;
@@ -985,19 +1076,24 @@ describe('the writes of one action (decision 277)', () => {
     expect(sent).toEqual([0, 2]);
     expect(landed).toEqual([2]);
     // Another account's task landed: the rest stands in part, try later.
-    expect(eventWriteLeftover(failure)).toMatchObject({ leftover: 'partly-saved', cause: null });
+    expect(eventWriteLeftover(failure)).toMatchObject({
+      leftover: 'partly-saved',
+      cause: Facts.busy(),
+    });
   });
 
   it('holds back the lane of a save a busy provider left in part', async () => {
-    const partly = command('network', 'partly-saved: status');
+    const partly = coreError(Facts.partlySaved('status', Facts.busy()));
     expect(metBusyProvider(partly)).toBe(true);
-    expect(metBusyProvider(command('network', 'partly-saved: status not_found: gone'))).toBe(false);
+    expect(
+      metBusyProvider(coreError(Facts.partlySaved('status', Facts.plain('not_found', 'gone')))),
+    ).toBe(false);
     const { sent } = await run([partly, 'ok', 'ok'], ['a', 'a', 'b']);
     expect(sent).toEqual([0, 2]);
   });
 
   it('says the busy provider first where it held writes back', async () => {
-    const refused = command('forbidden', 'no access');
+    const refused = coreError(Facts.plain('forbidden', 'no access'));
     const { failure, sent } = await run([refused, busy, 'ok']);
     expect(sent).toEqual([0, 1]);
     expect(failure).toBe(busy);
@@ -1005,7 +1101,7 @@ describe('the writes of one action (decision 277)', () => {
   });
 
   it('keeps the first failure first where nothing was held back', async () => {
-    const refused = command('forbidden', 'no access');
+    const refused = coreError(Facts.plain('forbidden', 'no access'));
     const { failure } = await run([refused, busy]);
     expect(failure).toBe(refused);
   });
@@ -1018,8 +1114,8 @@ describe('the writes of one action (decision 277)', () => {
 });
 
 describe('a refusal beside a write whose answer was lost (TODO B14, from round 2 of #309)', () => {
-  const refused = command('forbidden', 'no access');
-  const lost = command('network', 'connection reset');
+  const refused = coreError(Facts.plain('forbidden', 'no access'));
+  const lost = coreError(Facts.plain('network', 'connection reset'));
   const en = (key: string, values?: Record<string, unknown>): string =>
     i18n.getFixedT('en')(key, values as never) as unknown as string;
 
@@ -1064,19 +1160,16 @@ describe('a refusal beside a write whose answer was lost (TODO B14, from round 2
   });
 
   it('reads as the refusal where an earlier part of the save landed', () => {
-    expect(afterLanded(failureOfWrites('cascade', [refused, lost], false), 'cascade')).toEqual({
-      code: 'network',
-      message: 'partly-saved: cascade forbidden: no access',
-    });
+    expect(
+      writeErrorOf(afterLanded(failureOfWrites('cascade', [refused, lost], false), 'cascade')),
+    ).toEqual(Facts.partlySaved('cascade', Facts.plain('forbidden', 'no access')));
   });
 
-  it('reads a refusal by its token behind Expo\'s wrapper, not a bare text without a code', () => {
-    const wrapped = new Error(
-      "Calling the 'updateTaskJson' function has failed\n→ Caused by: server-refused: 403",
-    );
+  it("reads a refusal by its object behind Expo's words, not a host's text without a code", () => {
+    const wrapped = iosError(Facts.refused('server-refused', '403'));
     expect(refusedBesideMayStand(failureOfWrites('cascade', [wrapped, lost], false))).not.toBeNull();
-    // iOS loses the code: a text alone is no refusal, so the lost answer is
-    // said by itself (TODO "iPhone: verliert Expo den Fehlercode?").
+    // A host's own error without a code is no refusal, so the lost answer is
+    // said by itself.
     const bare = new Error('no access');
     expect(refusedBesideMayStand(failureOfWrites('cascade', [bare, lost], false))).toBeNull();
   });
@@ -1095,14 +1188,12 @@ describe('removing the original after its copy landed (decision 277)', () => {
     await expect(removeOriginalAfterCopy('skip', () => Promise.resolve())).resolves.toBe(true);
     // A busy provider kept it: the caller says where it stayed.
     await expect(
-      removeOriginalAfterCopy('skip', () =>
-        Promise.reject(command('forbidden', 'provider-busy: http-429')),
-      ),
+      removeOriginalAfterCopy('skip', () => Promise.reject(coreError(Facts.busy()))),
     ).resolves.toBe(false);
   });
 
   it('reads any other failure as a later step, never as nothing written', async () => {
-    const refused = command('forbidden', 'server-refused: 403');
+    const refused = coreError(Facts.refused('server-refused', '403'));
     expect(eventWriteErrorMessage(refused, t)).toMatch(/nichts geändert/);
     const failure = await removeOriginalAfterCopy('skip', () => Promise.reject(refused)).catch(
       (err: unknown) => err,
@@ -1158,9 +1249,9 @@ describe('the reasons a frame about anything embeds (decision 273)', () => {
 });
 
 describe('familyNotAllSentence', () => {
-  const landedWithStatus = { code: 'network', message: 'partly-saved: assignees' };
-  const statusMissed = { code: 'network', message: 'partly-saved: status' };
-  const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+  const landedWithStatus = coreError(Facts.partlySaved('assignees', Facts.busy()));
+  const statusMissed = coreError(Facts.partlySaved('status', Facts.busy()));
+  const busy = coreError(Facts.busy());
 
   it('says the first write that kept its old status, with its reason', () => {
     expect(familyNotAllSentence([landedWithStatus, busy, statusMissed], t)).toBe(

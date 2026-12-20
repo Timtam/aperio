@@ -9,9 +9,11 @@ import {
   readFailureSentence,
   writeErrorMessage,
   writeFailureSentence,
+  type WriteError,
 } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
 
 /**
  * What a person hears when a read or a write failed, whatever carried the
@@ -30,6 +32,11 @@ function carriers(code: string, message: string): unknown[] {
   );
   const ios = new Error(`Calling the 'getTasksJson' function has failed\n→ Caused by: ${message}`);
   return [{ code, message }, android, ios];
+}
+
+/** The three carriers of one core error: its object in each host's message. */
+function coreCarriers(facts: WriteError): unknown[] {
+  return [coreError(facts), androidError(facts, 'getTasksJson'), iosError(facts, 'getTasksJson')];
 }
 
 describe('errorMessage', () => {
@@ -51,13 +58,19 @@ describe('errorMessage', () => {
   });
 
   it('never says nothing: an error without text reads as its code', () => {
-    // A provider's 404 with an empty body: the core hands on no text.
+    // A provider's 404 with an empty body: a core error without a detail,
+    // whose object names its kind on every carrier, on iOS too.
+    for (const err of coreCarriers(Facts.plain('not_found'))) {
+      expect(errorMessage(err)).toBe('not_found');
+      expect(writeErrorMessage(err, t)).toBe('not_found');
+    }
+    // A host's own error without words: its code where it came with one.
     const [desktop, android, ios] = carriers('not_found', '');
     expect(errorMessage(desktop)).toBe('not_found');
     expect(writeErrorMessage(desktop, t)).toBe('not_found');
     expect(errorMessage(android)).toBe('not_found');
     expect(writeErrorMessage(android, t)).toBe('not_found');
-    // iOS may lose the code: the error's name, still not nothing.
+    // iOS may lose a host's own code: the error's name, still not nothing.
     expect(errorMessage(ios)).toBe('Error');
     expect(writeErrorMessage(ios, t)).toBe('Error');
     expect(errorMessage(new Error(''))).toBe('Error');
@@ -66,7 +79,7 @@ describe('errorMessage', () => {
 
 describe('a read that failed', () => {
   it('says a busy provider without claiming a change was undone', () => {
-    for (const err of carriers('forbidden', 'provider-busy: http-429')) {
+    for (const err of coreCarriers(Facts.busy())) {
       const said = readErrorMessage(err, t);
       expect(said).toBe('Der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.');
       expect(said).not.toMatch(/geändert/);
@@ -75,7 +88,7 @@ describe('a read that failed', () => {
   });
 
   it('says a device without access as a read', () => {
-    const said = readErrorMessage({ code: 'forbidden', message: 'access-not-granted: reminders' }, t);
+    const said = readErrorMessage(coreError(Facts.refused('access-not-granted', 'reminders')), t);
     expect(said).toMatch(/keinen Zugriff/);
     expect(said).not.toMatch(/geändert/);
   });
@@ -86,7 +99,7 @@ describe('a read that failed', () => {
   });
 
   it('frames a busy reason and adds that trying later may work, without a duration', () => {
-    const busy = { code: 'forbidden', message: 'provider-busy: rate-limit' };
+    const busy = coreError(Facts.busy({ detail: 'rate-limit' }));
     expect(readFailureSentence('dialogs.event.availability.failed', busy, t)).toBe(
       'Die Verfügbarkeit ließ sich nicht prüfen: der Anbieter ist gerade ausgelastet. ' +
         'Versuche es später noch einmal.',
@@ -99,7 +112,7 @@ describe('a read that failed', () => {
 
 describe('writeFailureSentence', () => {
   it('says a busy provider in the caller\'s frame, and to try again later', () => {
-    for (const err of carriers('forbidden', 'provider-busy: http-429')) {
+    for (const err of coreCarriers(Facts.busy())) {
       expect(writeFailureSentence('toast.undoFailed', err, t)).toBe(
         'Das ließ sich nicht rückgängig machen: der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.',
       );
@@ -107,7 +120,7 @@ describe('writeFailureSentence', () => {
   });
 
   it('says what stands in full when part of it landed', () => {
-    for (const err of carriers('network', 'partly-saved: undo')) {
+    for (const err of coreCarriers(Facts.partlySaved('undo', Facts.busy()))) {
       expect(writeFailureSentence('toast.undoFailed', err, t)).toBe(
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.',
       );
@@ -130,7 +143,7 @@ describe('writeFailureSentence', () => {
 
 describe('meetingFailureSentence', () => {
   it('says a busy provider in the meeting frame, and to try again later', () => {
-    for (const err of carriers('forbidden', 'provider-busy: http-429')) {
+    for (const err of coreCarriers(Facts.busy())) {
       expect(meetingFailureSentence(err, t)).toBe(
         'Das Meeting konnte nicht bearbeitet werden: der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.',
       );
@@ -138,7 +151,7 @@ describe('meetingFailureSentence', () => {
   });
 
   it('says what stands in full when part of it landed', () => {
-    for (const err of carriers('network', 'partly-saved: event')) {
+    for (const err of coreCarriers(Facts.partlySaved('event', Facts.busy()))) {
       expect(meetingFailureSentence(err, t)).toBe(
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.',
       );

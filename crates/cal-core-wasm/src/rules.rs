@@ -393,6 +393,16 @@ pub fn event_zone_form(question_json: &str) -> Result<String, WireError> {
     cal_core::event_zone_form_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
+/// See [`shellErrorRead`](crate::shell_error_read).
+pub fn shell_error_read(handed_json: &str) -> Result<String, WireError> {
+    cal_core::shell_error_json(handed_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
+/// See [`shellAfterLanded`](crate::shell_after_landed).
+pub fn shell_after_landed(question_json: &str) -> Result<String, WireError> {
+    cal_core::after_landed_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
 /// See [`zoneCarry`](crate::zone_carry).
 pub fn zone_carry(question_json: &str) -> Result<String, WireError> {
     cal_core::zone_carry_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))

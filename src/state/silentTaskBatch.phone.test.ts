@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Task } from '@aperio/shared';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * The phone's silent day-start batch (`mobile/src/state/silentTaskBatch.ts`),
@@ -117,7 +118,7 @@ describe('the phone silent day-start batch', () => {
       accounts: { l1: 'a', l2: 'b' },
       refuse: {
         t1: { code: 'not_found', message: 'gone' },
-        t2: { code: 'forbidden', message: 'provider-busy: http-429' },
+        t2: coreError(Facts.busy()),
       },
     });
     const { written, failure } = await (await batch())('pin', planned, today, f.deps);

@@ -7,6 +7,7 @@ const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
 import { OriginalKeptError, moveEventToDay, moveEventToSlot } from './moveActions';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * A drop on a day moves an event on its own clock (DESIGN-event-time-zone.md,
@@ -148,7 +149,7 @@ describe('a single or one occurrence dropped on a day', () => {
     } as Partial<CalendarEvent>);
     invokeMock.mockImplementation((cmd: string) =>
       cmd === 'add_event_exdate'
-        ? Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' })
+        ? Promise.reject(coreError(Facts.busy()))
         : Promise.resolve({ id: 'copy', title: 'Call', calendar_id: 'c1' }),
     );
     const landed = vi.fn();

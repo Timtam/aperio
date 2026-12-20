@@ -19,7 +19,7 @@ type Row = {
   scheduled_date: string | null;
 };
 
-const BUSY = { code: 'forbidden', message: 'provider-busy: http-429' };
+const BUSY = coreError(Facts.busy());
 
 const h = vi.hoisted(() => {
   const fresh = (): Row[] => [
@@ -153,6 +153,7 @@ vi.mock('../state/taskCascadeContext', () => ({
 }));
 
 import { DayStartReviewChecker } from './DayStartReviewChecker';
+import { Facts, coreError } from '../testing/coreErrors';
 
 // A failed batch goes to the log only (`console.warn`), as before.
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

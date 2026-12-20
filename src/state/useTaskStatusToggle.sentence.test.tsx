@@ -74,12 +74,13 @@ vi.mock('./taskCascadeContext', () => ({
 
 import { invoke } from '@tauri-apps/api/core';
 import { useTaskStatusActions } from './useTaskStatusToggle';
+import { Facts, coreError } from '../testing/coreErrors';
 
 describe('a check-off whose related task failed, as said', () => {
   it('counts the failed ones and says the provider is busy and to try later', async () => {
     vi.mocked(invoke)
       .mockResolvedValueOnce({})
-      .mockRejectedValueOnce({ code: 'forbidden', message: 'provider-busy: http-429' });
+      .mockRejectedValueOnce(coreError(Facts.busy()));
     const { result } = renderHook(() => useTaskStatusActions());
     await act(async () => {
       await result.current.set(TASKS[0], 'completed');

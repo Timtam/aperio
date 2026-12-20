@@ -2,8 +2,9 @@
 //! surfaces can translate.
 //!
 //! The opposite of a [`crate::WriteRefusal`]: a refusal says nothing was
-//! written, a leftover says something was and may still stand. It is shown
-//! the same way, as the token at the start of the text a shell reads:
+//! written, a leftover says something was and may still stand. It crosses
+//! the same way, as a fact of the error's object (stage 2-3d); its token
+//! starts only the log text the core writes:
 //!
 //! ```text
 //! created-may-stand: invited no-occurrence
@@ -13,9 +14,8 @@
 //! that may stand ([`crate::Error::created_may_stand`]), and a save that
 //! stands in part ([`crate::Error::after_landed`]) with the step that did not
 //! land and why. The core writes the token, and reads only the facts. Both
-//! are network errors, the one kind that says "this may
-//! have landed" and keeps its message through the plugin boundary, the
-//! desktop's command error and the phone's native module. Never as a refusing
+//! are network errors, the one kind that says "this may have landed". Never
+//! as a refusing
 //! error: a surface that reads a write as never landed undoes the rest of it —
 //! a split deletes its new part —, and that is wrong where the new part stands.
 

@@ -3,6 +3,7 @@ import { markShownInNotice } from '@aperio/shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
+import { Facts, coreError } from '../../testing/coreErrors';
 
 /**
  * The Delete key in a view asks what the editor asks (decision 80a). On a
@@ -178,7 +179,7 @@ describe('AgendaView → the Delete key on a meeting the provider always cancels
   it('says a refused delete in words, as the editors do, not as its token', async () => {
     invokeMock.mockImplementation((command: string) =>
       command === 'delete_event'
-        ? Promise.reject({ code: 'forbidden', message: 'day-zone-unreadable: no-zone' })
+        ? Promise.reject(coreError(Facts.refused('day-zone-unreadable', 'no-zone')))
         : Promise.resolve([] as unknown),
     );
     const { AgendaView } = await import('./AgendaView');
@@ -282,7 +283,7 @@ describe('AgendaView → Ctrl+D that fails', () => {
     invalidations = 0;
     invokeMock.mockImplementation((command: string) =>
       command === 'create_event'
-        ? Promise.reject({ code: 'network', message: 'created-may-stand: no-occurrence' })
+        ? Promise.reject(coreError(Facts.createdMayStand('no-occurrence')))
         : Promise.resolve([] as unknown),
     );
     const { AgendaView } = await import('./AgendaView');
@@ -300,7 +301,7 @@ describe('AgendaView → Ctrl+D that fails', () => {
     waitSaysFailures = true;
     invokeMock.mockImplementation((command: string) =>
       command === 'create_event'
-        ? Promise.reject({ code: 'forbidden', message: 'deletions-not-kept: no-occurrence' })
+        ? Promise.reject(coreError(Facts.deletionsNotKept('no-occurrence')))
         : Promise.resolve([] as unknown),
     );
     const { AgendaView } = await import('./AgendaView');

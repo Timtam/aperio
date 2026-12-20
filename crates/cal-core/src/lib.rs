@@ -83,6 +83,7 @@ pub mod series_clock;
 pub mod series_clock_change;
 pub mod series_end;
 pub mod series_shift;
+pub mod shell_error;
 pub mod step_write;
 pub mod tail_exceptions;
 pub mod task_occurrences;
@@ -212,6 +213,10 @@ pub use series_end::{
 pub use series_shift::{
     series_shift_json, shift_series, SeriesShift, SeriesShiftQuestion, ShiftRefusal,
 };
+pub use shell_error::{
+    after_landed_json, read_shell_error, shell_error_json, AfterLandedQuestion, HandedError,
+    ShellError,
+};
 pub use signatures::{
     apply_signature, apply_signature_json, signature_in, signature_in_json, strip_signature,
     strip_signature_json, ApplySignatureInput, SignatureTextInput, SIGNATURE_MARKER,
@@ -271,7 +276,7 @@ pub use task_status::{
 pub use types::{
     AttendeeResponse, AttendeeStatus, Calendar, Contact, ContactAddress, ContactList, ContactPhoto,
     ContactValue, DateRange, Event, EventRecurrence, FreeBusy, FreeBusySlot, GroupMember,
-    InvitationImport, LeftOut, LeftOutCause, MemberRight, MonthDay, NewContact, NewEvent, NewTask,
+    InvitationImport, LeftOut, MemberRight, MonthDay, NewContact, NewEvent, NewTask,
     RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Section, Task,
     TaskAssignment, TaskEffort, TaskList, TaskListShare, TaskPart, TaskPriority, TaskRecurrence,
     TaskStatus, TaskUser, Weekday,

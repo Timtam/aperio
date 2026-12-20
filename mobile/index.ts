@@ -25,6 +25,7 @@ import {
   installSeriesClockRules,
   installZoneListRules,
   installEventZoneFormRules,
+  installShellErrorRules,
   installTaskPriorityRules,
   installTextCollation,
   type TaskPriority,
@@ -242,6 +243,14 @@ installZoneListRules({
 // what a pick, a switch and keeping the series' zone do (H7). Synchronous.
 installEventZoneFormRules({
   eventZoneFormJson: (questionJson) => CalFfi.eventZoneForm(questionJson),
+});
+
+// How a failed call reads: its code, its object, whether it landed, and what
+// a later call's error becomes once an earlier one landed (stage 2-3d).
+// Synchronous: every error sentence asks it.
+installShellErrorRules({
+  shellErrorReadJson: (handedJson) => CalFfi.shellErrorRead(handedJson),
+  shellAfterLandedJson: (questionJson) => CalFfi.shellAfterLanded(questionJson),
 });
 
 registerRootComponent(App);

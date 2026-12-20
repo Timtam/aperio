@@ -5,6 +5,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Move/Copy's "new section" against the real store (decision 277): a section
@@ -53,7 +54,7 @@ vi.mock('../state/dialogStateContext', () => ({
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 
-const BUSY = { code: 'forbidden', message: 'provider-busy: http-429' };
+const BUSY = coreError(Facts.busy());
 const SAID_BUSY =
   'Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.';
 const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 0, color_label: null };

@@ -24,9 +24,11 @@ import {
   zoneRefusedRows,
   zoneRefusedSentence,
   type ImportedEvent,
+  type WriteError,
 } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
 
 /**
  * The file-import rules both shells share (`shared/fileImport.ts`): which
@@ -138,20 +140,30 @@ describe('skippedSentence', () => {
 
 describe('importFailureSentence', () => {
   it('says each kind of failure in words, never the plugin’s English', () => {
-    const said = (err: unknown) => importFailureSentence('a.ics', err, t);
-    expect(said({ code: 'unsupported', message: 'no import format reads a.ics' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.',
+    // A read of a file fails only with a core error (stage 2-3a), the same
+    // on the desktop, under Android and on iOS, where Expo drops the code.
+    const said = (facts: WriteError) =>
+      [coreError(facts), androidError(facts, 'readImportFileJson'), iosError(facts, 'readImportFileJson')].map(
+        (err) => importFailureSentence('a.ics', err, t),
+      );
+    const each = (sentence: string) => [sentence, sentence, sentence];
+    expect(said(Facts.plain('unsupported', 'no import format reads a.ics'))).toEqual(
+      each('„a.ics“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.'),
     );
-    expect(said({ code: 'invalid_input', message: 'import-too-large: a.ics is 30 bytes' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Die Datei ist größer als 25 MB.',
+    expect(said(Facts.plain('invalid_input', 'import-too-large: a.ics is 30 bytes'))).toEqual(
+      each('„a.ics“ ließ sich nicht importieren: Die Datei ist größer als 25 MB.'),
     );
-    expect(said({ code: 'invalid_input', message: 'the file holds no calendar' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Die Datei ist keine Kalenderdatei oder beschädigt. ' +
-        'Einzelheiten stehen im Protokoll.',
+    expect(said(Facts.plain('invalid_input', 'the file holds no calendar'))).toEqual(
+      each(
+        '„a.ics“ ließ sich nicht importieren: Die Datei ist keine Kalenderdatei oder beschädigt. ' +
+          'Einzelheiten stehen im Protokoll.',
+      ),
     );
-    expect(said({ code: 'internal', message: 'could not open a.ics' })).toBe(
-      '„a.ics“ ließ sich nicht importieren: Die Datei ließ sich nicht öffnen. Einzelheiten ' +
-        'stehen im Protokoll.',
+    expect(said(Facts.plain('internal', 'could not open a.ics'))).toEqual(
+      each(
+        '„a.ics“ ließ sich nicht importieren: Die Datei ließ sich nicht öffnen. Einzelheiten ' +
+          'stehen im Protokoll.',
+      ),
     );
   });
 });
@@ -219,8 +231,9 @@ describe('importEditorPeople', () => {
 
 describe('partlyImportedSentence', () => {
   it('names each one that did not arrive with its own reason, and nothing after', () => {
-    // As the host hands it over: CalDAV's 412, a conflict, with the token.
-    const taken = { code: 'conflict', message: 'uid-taken: jf-1@example.org' };
+    // As the host hands it over: CalDAV's 412, a conflict, with the refusal
+    // `uid-taken`.
+    const taken = coreError(Facts.refused('uid-taken', 'jf-1@example.org', 'conflict'));
     const sentence = partlyImportedSentence(
       [
         { title: 'Jour fixe', err: taken },
@@ -244,7 +257,7 @@ describe('partlyImportedSentence', () => {
 
   it('ends a busy one with "try again later" (decision 272)', () => {
     // Review round 15 of #128: the list embedded the busy reason alone.
-    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const busy = coreError(Facts.busy());
     expect(partlyImportedSentence([{ title: 'Budget', err: busy }], 1, 2, 'Arbeit', t)).toBe(
       `1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „Budget“ – ${t(
         'dialogs.event.writeError.reason.providerBusy',
@@ -255,7 +268,7 @@ describe('partlyImportedSentence', () => {
   it('names one that stands in part apart, and offers no try again for it', () => {
     // Review round 15 of #128: a create that landed and failed later read as
     // "not imported", and the list offered it again.
-    const inPart = { code: 'network', message: 'partly-saved: reply' };
+    const inPart = coreError(Facts.partlySaved('reply', Facts.busy()));
     const sentence = partlyImportedSentence([], 1, 2, 'Arbeit', t, [
       { title: 'Jour fixe', err: inPart },
     ]);
@@ -587,7 +600,7 @@ describe('zones the calendar cannot take (K3)', () => {
 });
 
 describe('importedNotice', () => {
-  const failed = [{ title: 'Budget', err: { code: 'forbidden', message: 'provider-busy: http-429' } }];
+  const failed = [{ title: 'Budget', err: coreError(Facts.busy()) }];
   const notImported = 'Nicht importiert, weil „Arbeit“ das nicht speichern kann: „Messe“ (Zeitzone New York).';
   it('lets the list close where everything chosen arrived and nothing is left', () => {
     expect(

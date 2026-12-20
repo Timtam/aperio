@@ -7,6 +7,7 @@ import {
   readRefusal,
   type AssigneePool,
 } from '@aperio/shared';
+import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
 
 /** Echoes the key and its values, so a test sees which sentence was chosen. */
 const t = (key: string, values?: Record<string, unknown>) =>
@@ -33,25 +34,21 @@ describe('assigneeField', () => {
 
 describe('assigneePoolErrorMessage', () => {
   it('names the permission a refused token lacks', () => {
-    const err = { code: 'forbidden', message: 'token-refused: users search (projects)' };
+    const err = coreError(Facts.readRefused('token-refused', 'users search (projects)'));
     expect(readRefusal(err)?.refusal).toBe('token-refused');
     expect(assigneePoolErrorMessage(err, t)).toBe(
       'dialogs.task.assignees.tokenRefused {"permission":"users search (projects)"}',
     );
   });
 
-  it("reads the token on the phone, behind Expo's wrapper", () => {
-    // Android: Expo keeps the code and puts its sentence before the message.
-    const android = {
-      code: 'forbidden',
-      message:
-        "Call to function 'CalFfi.taskListMembersJson' has been rejected.\n\u2192 Caused by: token-refused: users search (projects)",
-    };
-    // iOS: Expo drops the code and describes the cause.
-    const ios = new Error(
-      "Calling the 'taskListMembersJson' function has failed\n\u2192 Caused by: token-refused: users search (projects)",
-    );
-    for (const err of [android, ios]) {
+  it("reads the refusal on the phone, behind Expo's wrapper", () => {
+    // Android: Expo keeps the code and puts its sentence before the message;
+    // iOS may drop the code. The object behind it says the refusal.
+    const refused = Facts.readRefused('token-refused', 'users search (projects)');
+    for (const err of [
+      androidError(refused, 'taskListMembersJson'),
+      iosError(refused, 'taskListMembersJson'),
+    ]) {
       expect(assigneePoolErrorMessage(err, t)).toBe(
         'dialogs.task.assignees.tokenRefused {"permission":"users search (projects)"}',
       );
@@ -65,9 +62,9 @@ describe('assigneePoolErrorMessage', () => {
     ).toBe('dialogs.task.assignees.loadFailed {"detail":"network: offline"}');
   });
 
-  it('reads the token from any error that carries it', () => {
+  it("never reads a host's own words as the refusal (stage 2-3d)", () => {
     expect(assigneePoolErrorMessage(new Error('token-refused: x'), t)).toBe(
-      'dialogs.task.assignees.tokenRefused {"permission":"x"}',
+      'dialogs.task.assignees.loadFailed {"detail":"token-refused: x"}',
     );
   });
 
@@ -78,15 +75,29 @@ describe('assigneePoolErrorMessage', () => {
     expect(assigneePoolErrorMessage(new Error('boom'), t)).toBe(
       'dialogs.task.assignees.loadFailed {"detail":"boom"}',
     );
-    // A word that merely starts like a token is not one.
-    expect(readRefusal({ code: 'forbidden', message: 'token-refusedx' })).toBeNull();
+    // A core error's detail that starts like a token is words, not the fact.
+    expect(readRefusal(coreError(Facts.plain('forbidden', 'token-refused: x')))).toBeNull();
+  });
+
+  it('says a failed read as every read does, never a code and a colon with nothing behind it', () => {
+    // A provider's 404 with an empty body: its code alone, on every carrier.
+    const empty = Facts.plain('not_found');
+    for (const err of [coreError(empty), androidError(empty), iosError(empty)]) {
+      expect(assigneePoolErrorMessage(err, t)).toBe(
+        'dialogs.task.assignees.loadFailed {"detail":"not_found"}',
+      );
+    }
+    // On the phone the reason is its words, as every read says it there.
+    expect(assigneePoolErrorMessage(androidError(Facts.plain('network', 'offline')), t)).toBe(
+      'dialogs.task.assignees.loadFailed {"detail":"offline"}',
+    );
   });
 });
 
 describe('a busy provider while the people load', () => {
   it('says it in words and that trying later may work, never as a token', () => {
     const said = assigneePoolErrorMessage(
-      { code: 'forbidden', message: 'provider-busy: http-429' },
+      coreError(Facts.busy()),
       t,
     );
     expect(said).toMatch(/^dialogs\.task\.assignees\.loadFailed/);

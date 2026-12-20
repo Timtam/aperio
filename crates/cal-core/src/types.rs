@@ -951,40 +951,53 @@ pub enum TaskPart {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct LeftOut {
     pub part: TaskPart,
-    /// The error the part's request met, as the provider's cause reads —
+    /// The error the part's request met, as its object (stage 2-3d) —
     /// never wrapped as a later step, since the part already names the step.
     /// `None` when the provider took the request but filed the part
-    /// elsewhere, so there is no error to say.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<LeftOutCause>,
+    /// elsewhere, so there is no error to say. Read as every error object
+    /// is read ([`crate::WriteError::parts_of`]): a cause this reader cannot
+    /// read is none, never a failed answer for a task that stands.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "left_out_cause"
+    )]
+    pub cause: Option<crate::WriteError>,
 }
 
-/// Why a part was left out: an error by its code and text, as a surface
-/// reads any write error.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct LeftOutCause {
-    pub code: String,
-    pub message: String,
+/// A left-out part's cause as [`LeftOut::new`] writes it: read through
+/// `From`, so its facts hold together, and without a wait.
+fn cause_of(err: crate::WriteError) -> crate::WriteError {
+    crate::Error::from(crate::WriteError {
+        wait_ms: None,
+        ..err
+    })
+    .to_write_error()
+}
+
+/// [`LeftOut::cause`] as every error object is read: a value that is no
+/// error object reads as no cause.
+fn left_out_cause<'de, D>(deserializer: D) -> Result<Option<crate::WriteError>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .as_ref()
+        .and_then(crate::WriteError::parts_of)
+        .map(|(_, err)| cause_of(err)))
 }
 
 impl LeftOut {
     /// `part`, left out because its request met `err` after the task stood:
-    /// its code and the text a shell reads ([`crate::Error::shell_text`]).
+    /// its object, as a shell reads it ([`crate::Error::to_write_error`]).
     /// A busy refusal comes without the wait it named (§9.4.5a): the task
     /// stands, so nothing waits for it, as for every busy answer swallowed
     /// where the result stands.
     pub fn new(part: TaskPart, err: &crate::Error) -> Self {
-        let cause = crate::Error::from(crate::WriteError {
-            wait_ms: None,
-            ..err.to_write_error()
-        });
         Self {
             part,
-            cause: Some(LeftOutCause {
-                code: cause.code().to_string(),
-                message: cause.shell_text(),
-            }),
+            cause: Some(cause_of(err.to_write_error())),
         }
     }
 
@@ -1780,19 +1793,19 @@ mod left_out_tests {
         );
         let left = LeftOut::new(TaskPart::Assignees, &busy);
         let cause = left.cause.expect("a cause");
-        assert_eq!(cause.message, "provider-busy: http-429");
-        assert_eq!(cause.code, busy.code());
+        assert_eq!(cause.text(), "provider-busy: http-429");
+        assert_eq!(cause.wait_ms, None);
+        assert_eq!(cause.busy, busy.busy());
+        assert_eq!(cause.class.code(), busy.code());
     }
 
-    /// An OS refusal keeps its token, as every host hands it on.
+    /// An OS refusal keeps its refusal, as every host hands it on.
     #[test]
-    fn an_os_refusal_keeps_its_token() {
+    fn an_os_refusal_keeps_its_refusal() {
         let os = crate::Error::AccessNotGranted("calendar".into());
         let cause = LeftOut::new(TaskPart::Parent, &os).cause.expect("a cause");
-        assert_eq!(
-            (cause.code.as_str(), cause.message.as_str()),
-            ("forbidden", "access-not-granted: calendar")
-        );
+        assert_eq!(cause, os.to_write_error());
+        assert_eq!(cause.refusal, Some(crate::WriteRefusal::AccessNotGranted));
     }
 
     /// Any other cause reads as it came, a last word that only looks like a
@@ -1801,9 +1814,46 @@ mod left_out_tests {
     fn another_cause_reads_as_it_came() {
         let other = crate::Error::Protocol("Vikunja HTTP 500: wait=3".into());
         let left = LeftOut::new(TaskPart::Section, &other);
-        assert_eq!(
-            left.cause.expect("a cause").message,
-            "Vikunja HTTP 500: wait=3"
+        assert_eq!(left.cause.expect("a cause"), other.to_write_error());
+    }
+
+    /// A cause reads as every error object does: its facts held together,
+    /// its wait gone, a kind this reader does not know internal, and a value
+    /// that is no error object no cause — never a failed answer for a task
+    /// that stands.
+    #[test]
+    fn a_cause_reads_as_any_error_object() {
+        let read = |value: serde_json::Value| -> LeftOut {
+            serde_json::from_value(serde_json::json!({"part": "section", "cause": value}))
+                .expect("a task that stands reads")
+        };
+        let busy = read(serde_json::json!({
+            "class": "forbidden",
+            "busy": {"detail": "http-429"},
+            "wait_ms": 30000
+        }))
+        .cause
+        .unwrap();
+        assert_eq!(busy.refusal, Some(crate::WriteRefusal::ProviderBusy));
+        assert_eq!(busy.wait_ms, None);
+        let later = read(serde_json::json!({"class": "teleported", "detail": "x"}))
+            .cause
+            .unwrap();
+        assert_eq!(later.class, crate::ErrorClass::Internal);
+        for value in [
+            serde_json::json!("forbidden: no"),
+            serde_json::json!({"code": "forbidden", "message": "no"}),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(read(value.clone()).cause, None, "{value}");
+        }
+        let none: LeftOut = serde_json::from_str(r#"{"part":"parent"}"#).unwrap();
+        assert_eq!(none.cause, None);
+        let round = LeftOut::new(
+            TaskPart::Assignees,
+            &crate::Error::Authentication("expired".into()),
         );
+        let back: LeftOut = serde_json::from_str(&serde_json::to_string(&round).unwrap()).unwrap();
+        assert_eq!(back, round);
     }
 }

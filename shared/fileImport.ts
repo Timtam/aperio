@@ -3,7 +3,7 @@
 // was left out is said.
 
 import {
-  codedError,
+  codeOf,
   errorMessageText,
   eventWriteFailureReason,
   saysBusy,
@@ -40,7 +40,7 @@ export const IMPORT_MAX_BYTES = 25 * 1024 * 1024;
  * (a parser's English) goes to the log, not on screen.
  */
 export function importFailureSentence(fileName: string, err: unknown, t: Translate): string {
-  const code = codedError(err)?.code;
+  const code = codeOf(err);
   const message = errorMessageText(err);
   const reason =
     code === 'unsupported'

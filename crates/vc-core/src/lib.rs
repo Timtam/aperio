@@ -354,8 +354,8 @@ pub enum VcError {
 
     /// A provider's error that says more than its kind (stage 2-2c): a busy
     /// provider, how far its refusal reaches and the wait it named. The
-    /// core's error as it is, so a host reads its facts and its text the
-    /// shells read; its own text names its kind in this error's words.
+    /// core's error as it is, so a host hands its object on to the shells;
+    /// its own text names its kind in this error's words.
     /// Built with [`VcError::from_core`].
     #[error("{}: {}", kind_word(.0.class()), .0.message())]
     Provider(cal_core::Error),
@@ -405,8 +405,8 @@ impl VcError {
 
     /// The core error a meeting provider's error is: the core error it
     /// carries, or the plain one of its kind with its text. Both shells hand
-    /// a meeting error on through it, under the core's code and text
-    /// (`cal_core::Error::code`, `shell_text`).
+    /// a meeting error on through it, under the core's code with its object
+    /// as the message (`cal_core::Error::code`, `shell_message`).
     pub fn into_core(self) -> cal_core::Error {
         use cal_core::Error as E;
         match self {
@@ -546,7 +546,7 @@ mod tests {
             let was = format!("{err:?}");
             let core = err.into_core();
             assert_eq!(
-                (core.code(), core.shell_text().as_str()),
+                (core.code(), core.to_write_error().text().as_str()),
                 (code, text),
                 "{was}"
             );

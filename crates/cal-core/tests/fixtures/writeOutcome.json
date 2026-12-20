@@ -1,117 +1,99 @@
 {
-  "_doc": "How a failed write's message reads on both sides: the refusal or the leftover its token names, whether its detail says the invitees may have heard of it (cal_core::step_write::INVITED), and the reason it names without that word and without the wait the provider named (`wait=<seconds>` as the last word); `wait` is that wait in seconds where a reader finds one, absent where it finds none. `error` is the error object the core renders that message from (cal_core::WriteError, stages 2-2c and 2-2d): its facts give the same refusal, leftover, invitees, reason and wait; a save that stands in part gives its step as the reason. `null` where the core never writes such a message (a wait of zero, a wait behind a refusal that names none). Read by crates/cal-core/src/write_error.rs and src/state/eventWriteError.test.ts.",
+  "_doc": "How a core error crosses to the shells (stage 2-3d, G10). `error` is an error object as an adapter or the core builds it (cal_core::WriteError); `wire` is the message a host hands it on with (cal_core::Error::shell_message: the object as the core reads it, as compact JSON), under `code` (cal_core::Error::code); `log` is its log text (cal_core::WriteError::text), which no surface reads. Words in a detail are no fact: a detail that starts like a token, holds JSON, quotes, a new line or Expo's `→ Caused by: ` stays a detail. Read, with the sections below, by crates/cal-core/src/write_error.rs, error.rs and shell_error.rs, crates/cal-ffi/src/lib.rs (the phone's doors), crates/plugin-sdk/tests/error_wire.rs and src/state/eventWriteError.test.ts, which hands each `wire` through the desktop's and the phone's carriers to the core's reader (`shellErrorRead`).",
   "rows": [
     {
-      "message": "deletions-not-kept: no-occurrence",
+      "log": "deletions-not-kept: no-occurrence",
       "error": {
         "class": "forbidden",
         "refusal": "deletions-not-kept",
         "why": "no-occurrence"
       },
-      "refusal": "deletions-not-kept",
-      "leftover": null,
-      "invited": false,
-      "why": "no-occurrence"
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"why\":\"no-occurrence\"}",
+      "code": "forbidden"
     },
     {
-      "message": "deletions-not-kept: invited after-control",
+      "log": "deletions-not-kept: invited after-control",
       "error": {
         "class": "forbidden",
         "refusal": "deletions-not-kept",
         "why": "after-control",
         "invited": true
       },
-      "refusal": "deletions-not-kept",
-      "leftover": null,
-      "invited": true,
-      "why": "after-control"
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"why\":\"after-control\",\"invited\":true}",
+      "code": "forbidden"
     },
     {
-      "message": "deletions-not-kept: invitation",
+      "log": "deletions-not-kept: invitation",
       "error": {
         "class": "forbidden",
         "refusal": "deletions-not-kept",
         "why": "invitation"
       },
-      "refusal": "deletions-not-kept",
-      "leftover": null,
-      "invited": false,
-      "why": "invitation"
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"why\":\"invitation\"}",
+      "code": "forbidden"
     },
     {
-      "message": "created-may-stand: invited time",
+      "log": "created-may-stand: invited time",
       "error": {
         "class": "network",
         "leftover": "created-may-stand",
         "why": "time",
         "invited": true
       },
-      "refusal": null,
-      "leftover": "created-may-stand",
-      "invited": true,
-      "why": "time"
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"why\":\"time\",\"invited\":true}",
+      "code": "network"
     },
     {
-      "message": "created-may-stand: create-answer-lost",
+      "log": "created-may-stand: create-answer-lost",
       "error": {
         "class": "network",
         "leftover": "created-may-stand",
         "why": "create-answer-lost"
       },
-      "refusal": null,
-      "leftover": "created-may-stand",
-      "invited": false,
-      "why": "create-answer-lost"
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"why\":\"create-answer-lost\"}",
+      "code": "network"
     },
     {
-      "message": "created-may-stand",
+      "log": "created-may-stand",
       "error": {
         "class": "network",
         "leftover": "created-may-stand"
       },
-      "refusal": null,
-      "leftover": "created-may-stand",
-      "invited": false,
-      "why": ""
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\"}",
+      "code": "network"
     },
     {
-      "message": "created-may-stand-elsewhere: invited x",
+      "log": "created-may-stand-elsewhere: invited x",
       "error": {
         "class": "network",
         "detail": "created-may-stand-elsewhere: invited x"
       },
-      "refusal": null,
-      "leftover": null,
-      "invited": false,
-      "why": null
+      "wire": "{\"class\":\"network\",\"detail\":\"created-may-stand-elsewhere: invited x\"}",
+      "code": "network"
     },
     {
-      "message": "server-refused: ErrorServerBusy",
+      "log": "server-refused: ErrorServerBusy",
       "error": {
         "class": "forbidden",
         "refusal": "server-refused",
         "detail": "ErrorServerBusy"
       },
-      "refusal": "server-refused",
-      "leftover": null,
-      "invited": false,
-      "why": "ErrorServerBusy"
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"ErrorServerBusy\",\"refusal\":\"server-refused\"}",
+      "code": "forbidden"
     },
     {
-      "message": "deletions-not-kept: invited time",
+      "log": "deletions-not-kept: invited time",
       "error": {
         "class": "forbidden",
         "refusal": "deletions-not-kept",
         "why": "time",
         "invited": true
       },
-      "refusal": "deletions-not-kept",
-      "leftover": null,
-      "invited": true,
-      "why": "time"
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"why\":\"time\",\"invited\":true}",
+      "code": "forbidden"
     },
     {
-      "message": "provider-busy: http-429",
+      "log": "provider-busy: http-429",
       "error": {
         "class": "forbidden",
         "refusal": "provider-busy",
@@ -120,60 +102,50 @@
           "reach": "account"
         }
       },
-      "refusal": "provider-busy",
-      "leftover": null,
-      "invited": false,
-      "why": "http-429"
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}",
+      "code": "forbidden"
     },
     {
-      "message": "provider-busy",
+      "log": "provider-busy",
       "error": {
         "class": "forbidden",
         "refusal": "provider-busy"
       },
-      "refusal": "provider-busy",
-      "leftover": null,
-      "invited": false,
-      "why": ""
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\"}",
+      "code": "forbidden"
     },
     {
-      "message": "provider-busy-elsewhere: x",
+      "log": "provider-busy-elsewhere: x",
       "error": {
         "class": "forbidden",
         "detail": "provider-busy-elsewhere: x"
       },
-      "refusal": null,
-      "leftover": null,
-      "invited": false,
-      "why": null
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"provider-busy-elsewhere: x\"}",
+      "code": "forbidden"
     },
     {
-      "message": "partly-saved: members",
+      "log": "partly-saved: members",
       "error": {
         "class": "network",
         "leftover": "partly-saved",
         "step": "members"
       },
-      "refusal": null,
-      "leftover": "partly-saved",
-      "invited": false,
-      "why": "members"
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"members\"}",
+      "code": "network"
     },
     {
-      "message": "deletions-not-kept: invited busy",
+      "log": "deletions-not-kept: invited busy",
       "error": {
         "class": "forbidden",
         "refusal": "deletions-not-kept",
         "why": "busy",
         "invited": true
       },
-      "refusal": "deletions-not-kept",
-      "leftover": null,
-      "invited": true,
-      "why": "busy"
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"why\":\"busy\",\"invited\":true}",
+      "code": "forbidden"
     },
     {
-      "message": "provider-busy: http-429 wait=600",
+      "log": "provider-busy: http-429 wait=600",
       "error": {
         "class": "forbidden",
         "refusal": "provider-busy",
@@ -183,35 +155,21 @@
         },
         "wait_ms": 599001
       },
-      "refusal": "provider-busy",
-      "leftover": null,
-      "invited": false,
-      "why": "http-429",
-      "wait": 600
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"},\"wait_ms\":600000}",
+      "code": "forbidden"
     },
     {
-      "message": "provider-busy: wait=5",
+      "log": "provider-busy: wait=5",
       "error": {
         "class": "forbidden",
         "refusal": "provider-busy",
         "wait_ms": 5000
       },
-      "refusal": "provider-busy",
-      "leftover": null,
-      "invited": false,
-      "why": "",
-      "wait": 5
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"wait_ms\":5000}",
+      "code": "forbidden"
     },
     {
-      "message": "provider-busy: http-429 wait=0",
-      "error": null,
-      "refusal": "provider-busy",
-      "leftover": null,
-      "invited": false,
-      "why": "http-429"
-    },
-    {
-      "message": "deletions-not-kept: invited busy wait=42",
+      "log": "deletions-not-kept: invited busy wait=42",
       "error": {
         "class": "forbidden",
         "refusal": "deletions-not-kept",
@@ -219,36 +177,22 @@
         "invited": true,
         "wait_ms": 41500
       },
-      "refusal": "deletions-not-kept",
-      "leftover": null,
-      "invited": true,
-      "why": "busy",
-      "wait": 42
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"deletions-not-kept\",\"wait_ms\":42000,\"why\":\"busy\",\"invited\":true}",
+      "code": "forbidden"
     },
     {
-      "message": "created-may-stand: busy wait=30",
+      "log": "created-may-stand: busy wait=30",
       "error": {
         "class": "network",
         "leftover": "created-may-stand",
         "why": "busy",
         "wait_ms": 29999
       },
-      "refusal": null,
-      "leftover": "created-may-stand",
-      "invited": false,
-      "why": "busy",
-      "wait": 30
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"wait_ms\":30000,\"why\":\"busy\"}",
+      "code": "network"
     },
     {
-      "message": "server-refused: wait=30",
-      "error": null,
-      "refusal": "server-refused",
-      "leftover": null,
-      "invited": false,
-      "why": ""
-    },
-    {
-      "message": "provider-busy: rate-limit wait=120",
+      "log": "provider-busy: rate-limit wait=120",
       "error": {
         "class": "forbidden",
         "refusal": "provider-busy",
@@ -258,14 +202,11 @@
         },
         "wait_ms": 120000
       },
-      "refusal": "provider-busy",
-      "leftover": null,
-      "invited": false,
-      "why": "rate-limit",
-      "wait": 120
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"rate-limit\",\"reach\":\"account\"},\"wait_ms\":120000}",
+      "code": "forbidden"
     },
     {
-      "message": "provider-busy: rate-limit wait=120",
+      "log": "provider-busy: rate-limit wait=120",
       "error": {
         "class": "forbidden",
         "refusal": "provider-busy",
@@ -275,255 +216,67 @@
         },
         "wait_ms": 120000
       },
-      "refusal": "provider-busy",
-      "leftover": null,
-      "invited": false,
-      "why": "rate-limit",
-      "wait": 120
-    }
-  ],
-  "_doc_landed": "Whether a failed write certainly changed nothing (cal_core::Error::never_landed, shared/eventWriteError.ts writeNeverLanded), by the code a host gives it and its message: a leftover never, a refusal token always, a read refusal (`token-refused`) by its code, else a refusing code; a request never sent (class `unreached`) reads as `network` until stage 4 (G9). `error`, as in `rows`, is the error object the core reads the same answer from.",
-  "landed": [
-    {
-      "code": "network",
-      "message": "connection reset",
-      "error": {
-        "class": "network",
-        "detail": "connection reset"
-      },
-      "never_landed": false
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"rate-limit\",\"reach\":\"family\"},\"wait_ms\":120000}",
+      "code": "forbidden"
     },
     {
-      "code": "protocol",
-      "message": "unreadable answer",
-      "error": {
-        "class": "protocol",
-        "detail": "unreadable answer"
-      },
-      "never_landed": false
-    },
-    {
-      "code": "internal",
-      "message": "oops",
-      "error": {
-        "class": "internal",
-        "detail": "oops"
-      },
-      "never_landed": false
-    },
-    {
-      "code": "network",
-      "message": "partly-saved: members",
-      "error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "members"
-      },
-      "never_landed": false
-    },
-    {
-      "code": "network",
-      "message": "created-may-stand: time",
-      "error": {
-        "class": "network",
-        "leftover": "created-may-stand",
-        "why": "time"
-      },
-      "never_landed": false
-    },
-    {
-      "code": "forbidden",
-      "message": "partly-saved: members",
-      "error": {
-        "class": "forbidden",
-        "leftover": "partly-saved",
-        "step": "members"
-      },
-      "never_landed": false
-    },
-    {
-      "code": "network",
-      "message": "provider-busy: http-429",
-      "error": {
-        "class": "network",
-        "refusal": "provider-busy",
-        "busy": {
-          "detail": "http-429",
-          "reach": "account"
-        }
-      },
-      "never_landed": true
-    },
-    {
-      "code": "forbidden",
-      "message": "provider-busy: rate-limit",
-      "error": {
-        "class": "forbidden",
-        "refusal": "provider-busy",
-        "busy": {
-          "detail": "rate-limit",
-          "reach": "family"
-        }
-      },
-      "never_landed": true
-    },
-    {
-      "code": "forbidden",
-      "message": "provider-busy: rate-limit wait=600",
-      "error": {
-        "class": "forbidden",
-        "refusal": "provider-busy",
-        "busy": {
-          "detail": "rate-limit",
-          "reach": "account"
-        },
-        "wait_ms": 600000
-      },
-      "never_landed": true
-    },
-    {
-      "code": "forbidden",
-      "message": "server-refused: HTTP 400: bad",
+      "log": "server-refused: Büro \"A\"\n→ Caused by: x",
       "error": {
         "class": "forbidden",
         "refusal": "server-refused",
-        "detail": "HTTP 400: bad"
+        "detail": "Büro \"A\"\n→ Caused by: x"
       },
-      "never_landed": true
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"Büro \\\"A\\\"\\n→ Caused by: x\",\"refusal\":\"server-refused\"}",
+      "code": "forbidden"
     },
     {
-      "code": "forbidden",
-      "message": "section-full: vikunja-10004",
-      "error": {
-        "class": "forbidden",
-        "refusal": "section-full",
-        "detail": "vikunja-10004"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "network",
-      "message": "identity-unknown: you",
-      "error": {
-        "class": "network",
-        "refusal": "identity-unknown",
-        "detail": "you"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "protocol",
-      "message": "move: access denied: server-refused: x",
-      "error": {
-        "class": "protocol",
-        "detail": "move: access denied: server-refused: x"
-      },
-      "never_landed": false
-    },
-    {
-      "code": "forbidden",
-      "message": "no access",
-      "error": {
-        "class": "forbidden",
-        "detail": "no access"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "auth",
-      "message": "token refused",
-      "error": {
-        "class": "auth",
-        "detail": "token refused"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "not_found",
-      "message": "gone",
-      "error": {
-        "class": "not_found",
-        "detail": "gone"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "conflict",
-      "message": "etag",
-      "error": {
-        "class": "conflict",
-        "detail": "etag"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "invalid_input",
-      "message": "bad",
-      "error": {
-        "class": "invalid_input",
-        "detail": "bad"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "unsupported",
-      "message": "no",
-      "error": {
-        "class": "unsupported",
-        "detail": "no"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "network",
-      "message": "token-refused: x",
-      "error": {
-        "class": "network",
-        "read_refusal": "token-refused",
-        "detail": "x"
-      },
-      "never_landed": false
-    },
-    {
-      "code": "forbidden",
-      "message": "token-refused: x",
-      "error": {
-        "class": "forbidden",
-        "read_refusal": "token-refused",
-        "detail": "x"
-      },
-      "never_landed": true
-    },
-    {
-      "code": "network",
-      "message": "connection refused",
+      "log": "connection refused",
       "error": {
         "class": "unreached",
         "detail": "connection refused"
       },
-      "never_landed": false
-    }
-  ],
-  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; what already says something stands stays, as a network error; any other cause leaves it partly saved too, with the step, then the cause's code and text (Toni, 2026-12-16). The rows use a core step: a surface that wraps OTHER items' writes (`cascade`, `subtasks`) says another item's leftover under its own step (review round 2 of #309). `error`, as in `rows`, is the error object of the input, `after_error` the one of what it becomes: the input itself as a network error where it already says something stands, else a save that stands in part with the step and the input as its cause, a busy one without its wait (stage 2-2d).",
-  "after_landed": [
+      "wire": "{\"class\":\"unreached\",\"detail\":\"connection refused\"}",
+      "code": "network"
+    },
     {
-      "code": "forbidden",
-      "message": "provider-busy: http-429 wait=600",
+      "log": "access-not-granted: calendars",
       "error": {
         "class": "forbidden",
-        "refusal": "provider-busy",
-        "busy": {
-          "detail": "http-429",
-          "reach": "account"
-        },
-        "wait_ms": 600000
+        "refusal": "access-not-granted",
+        "detail": "calendars"
       },
-      "step": "assignees",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: assignees"
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"calendars\",\"refusal\":\"access-not-granted\"}",
+      "code": "forbidden"
+    },
+    {
+      "log": "HTTP 400: {\"error\":\"invalid_grant\"}",
+      "error": {
+        "class": "protocol",
+        "detail": "HTTP 400: {\"error\":\"invalid_grant\"}"
       },
-      "after_error": {
+      "wire": "{\"class\":\"protocol\",\"detail\":\"HTTP 400: {\\\"error\\\":\\\"invalid_grant\\\"}\"}",
+      "code": "protocol"
+    },
+    {
+      "log": "disk full",
+      "error": {
+        "class": "io",
+        "detail": "disk full"
+      },
+      "wire": "{\"class\":\"internal\",\"detail\":\"disk full\"}",
+      "code": "internal"
+    },
+    {
+      "log": "",
+      "error": {
+        "class": "not_found"
+      },
+      "wire": "{\"class\":\"not_found\"}",
+      "code": "not_found"
+    },
+    {
+      "log": "partly-saved: assignees",
+      "error": {
         "class": "network",
         "leftover": "partly-saved",
         "step": "assignees",
@@ -533,410 +286,16 @@
           "busy": {
             "detail": "http-429",
             "reach": "account"
-          }
-        }
-      }
-    },
-    {
-      "code": "forbidden",
-      "message": "provider-busy: http-429",
-      "error": {
-        "class": "forbidden",
-        "refusal": "provider-busy",
-        "busy": {
-          "detail": "http-429",
-          "reach": "family"
+          },
+          "wait_ms": 30000
         }
       },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "forbidden",
-          "refusal": "provider-busy",
-          "busy": {
-            "detail": "http-429",
-            "reach": "family"
-          }
-        }
-      }
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"assignees\",\"cause\":{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}}",
+      "code": "network"
     },
     {
-      "code": "network",
-      "message": "provider-busy: http-429",
+      "log": "partly-saved: parent network: connection refused",
       "error": {
-        "class": "network",
-        "refusal": "provider-busy",
-        "busy": {
-          "detail": "http-429",
-          "reach": "account"
-        }
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "network",
-          "refusal": "provider-busy",
-          "busy": {
-            "detail": "http-429",
-            "reach": "account"
-          }
-        }
-      }
-    },
-    {
-      "code": "network",
-      "message": "connection reset",
-      "error": {
-        "class": "network",
-        "detail": "connection reset"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent network: connection reset"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "network",
-          "detail": "connection reset"
-        }
-      }
-    },
-    {
-      "code": "network",
-      "message": "partly-saved: members",
-      "error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "members"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: members"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "members"
-      }
-    },
-    {
-      "code": "network",
-      "message": "created-may-stand: time",
-      "error": {
-        "class": "network",
-        "leftover": "created-may-stand",
-        "why": "time"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "created-may-stand: time"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "created-may-stand",
-        "why": "time"
-      }
-    },
-    {
-      "code": "forbidden",
-      "message": "partly-saved: members",
-      "error": {
-        "class": "forbidden",
-        "leftover": "partly-saved",
-        "step": "members"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: members"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "members"
-      }
-    },
-    {
-      "code": "forbidden",
-      "message": "server-refused: HTTP 400: bad",
-      "error": {
-        "class": "forbidden",
-        "refusal": "server-refused",
-        "detail": "HTTP 400: bad"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent forbidden: server-refused: HTTP 400: bad"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "forbidden",
-          "refusal": "server-refused",
-          "detail": "HTTP 400: bad"
-        }
-      }
-    },
-    {
-      "code": "forbidden",
-      "message": "section-full: vikunja-10004",
-      "error": {
-        "class": "forbidden",
-        "refusal": "section-full",
-        "detail": "vikunja-10004"
-      },
-      "step": "section",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: section forbidden: section-full: vikunja-10004"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "section",
-        "cause": {
-          "class": "forbidden",
-          "refusal": "section-full",
-          "detail": "vikunja-10004"
-        }
-      }
-    },
-    {
-      "code": "network",
-      "message": "identity-unknown: you",
-      "error": {
-        "class": "network",
-        "refusal": "identity-unknown",
-        "detail": "you"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent network: identity-unknown: you"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "network",
-          "refusal": "identity-unknown",
-          "detail": "you"
-        }
-      }
-    },
-    {
-      "code": "forbidden",
-      "message": "no access",
-      "error": {
-        "class": "forbidden",
-        "detail": "no access"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent forbidden: no access"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "forbidden",
-          "detail": "no access"
-        }
-      }
-    },
-    {
-      "code": "auth",
-      "message": "token refused",
-      "error": {
-        "class": "auth",
-        "detail": "token refused"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent auth: token refused"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "auth",
-          "detail": "token refused"
-        }
-      }
-    },
-    {
-      "code": "not_found",
-      "message": "gone",
-      "error": {
-        "class": "not_found",
-        "detail": "gone"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent not_found: gone"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "not_found",
-          "detail": "gone"
-        }
-      }
-    },
-    {
-      "code": "conflict",
-      "message": "etag",
-      "error": {
-        "class": "conflict",
-        "detail": "etag"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent conflict: etag"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "conflict",
-          "detail": "etag"
-        }
-      }
-    },
-    {
-      "code": "protocol",
-      "message": "unreadable answer",
-      "error": {
-        "class": "protocol",
-        "detail": "unreadable answer"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent protocol: unreadable answer"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "protocol",
-          "detail": "unreadable answer"
-        }
-      }
-    },
-    {
-      "code": "internal",
-      "message": "oops",
-      "error": {
-        "class": "internal",
-        "detail": "oops"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent internal: oops"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "internal",
-          "detail": "oops"
-        }
-      }
-    },
-    {
-      "code": "invalid_input",
-      "message": "bad",
-      "error": {
-        "class": "invalid_input",
-        "detail": "bad"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent invalid_input: bad"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "invalid_input",
-          "detail": "bad"
-        }
-      }
-    },
-    {
-      "code": "unsupported",
-      "message": "no",
-      "error": {
-        "class": "unsupported",
-        "detail": "no"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent unsupported: no"
-      },
-      "after_error": {
-        "class": "network",
-        "leftover": "partly-saved",
-        "step": "parent",
-        "cause": {
-          "class": "unsupported",
-          "detail": "no"
-        }
-      }
-    },
-    {
-      "code": "network",
-      "message": "connection refused",
-      "error": {
-        "class": "unreached",
-        "detail": "connection refused"
-      },
-      "step": "parent",
-      "after": {
-        "code": "network",
-        "message": "partly-saved: parent network: connection refused"
-      },
-      "after_error": {
         "class": "network",
         "leftover": "partly-saved",
         "step": "parent",
@@ -944,24 +303,1043 @@
           "class": "unreached",
           "detail": "connection refused"
         }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"parent\",\"cause\":{\"class\":\"unreached\",\"detail\":\"connection refused\"}}",
+      "code": "network"
+    },
+    {
+      "log": "partly-saved: parent internal: disk full",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent",
+        "cause": {
+          "class": "io",
+          "detail": "disk full"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"parent\",\"cause\":{\"class\":\"internal\",\"detail\":\"disk full\"}}",
+      "code": "network"
+    },
+    {
+      "log": "partly-saved: parent forbidden: access-not-granted: calendars",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent",
+        "cause": {
+          "class": "forbidden",
+          "refusal": "access-not-granted",
+          "detail": "calendars"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"parent\",\"cause\":{\"class\":\"forbidden\",\"detail\":\"calendars\",\"refusal\":\"access-not-granted\"}}",
+      "code": "network"
+    }
+  ],
+  "_doc_landed": "Whether a failed write changed anything at the provider (cal_core::Error::landed; the shells read it through `shellErrorRead`): `never` for a refusal or a refusing kind, `partly` for a save that stands in part, else `maybe`; a request never sent (class `unreached`) reads as `network` and `maybe` until stage 4 (G9). Other columns as in `rows`.",
+  "landed": [
+    {
+      "log": "connection reset",
+      "error": {
+        "class": "network",
+        "detail": "connection reset"
+      },
+      "wire": "{\"class\":\"network\",\"detail\":\"connection reset\"}",
+      "code": "network",
+      "landed": "maybe"
+    },
+    {
+      "log": "unreadable answer",
+      "error": {
+        "class": "protocol",
+        "detail": "unreadable answer"
+      },
+      "wire": "{\"class\":\"protocol\",\"detail\":\"unreadable answer\"}",
+      "code": "protocol",
+      "landed": "maybe"
+    },
+    {
+      "log": "oops",
+      "error": {
+        "class": "internal",
+        "detail": "oops"
+      },
+      "wire": "{\"class\":\"internal\",\"detail\":\"oops\"}",
+      "code": "internal",
+      "landed": "maybe"
+    },
+    {
+      "log": "partly-saved: members",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members"
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"members\"}",
+      "code": "network",
+      "landed": "partly"
+    },
+    {
+      "log": "created-may-stand: time",
+      "error": {
+        "class": "network",
+        "leftover": "created-may-stand",
+        "why": "time"
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"why\":\"time\"}",
+      "code": "network",
+      "landed": "maybe"
+    },
+    {
+      "log": "partly-saved: members",
+      "error": {
+        "class": "forbidden",
+        "leftover": "partly-saved",
+        "step": "members"
+      },
+      "wire": "{\"class\":\"forbidden\",\"leftover\":\"partly-saved\",\"step\":\"members\"}",
+      "code": "forbidden",
+      "landed": "partly"
+    },
+    {
+      "log": "provider-busy: http-429",
+      "error": {
+        "class": "network",
+        "refusal": "provider-busy",
+        "busy": {
+          "detail": "http-429",
+          "reach": "account"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}",
+      "code": "network",
+      "landed": "never"
+    },
+    {
+      "log": "provider-busy: rate-limit",
+      "error": {
+        "class": "forbidden",
+        "refusal": "provider-busy",
+        "busy": {
+          "detail": "rate-limit",
+          "reach": "family"
+        }
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"rate-limit\",\"reach\":\"family\"}}",
+      "code": "forbidden",
+      "landed": "never"
+    },
+    {
+      "log": "provider-busy: rate-limit wait=600",
+      "error": {
+        "class": "forbidden",
+        "refusal": "provider-busy",
+        "busy": {
+          "detail": "rate-limit",
+          "reach": "account"
+        },
+        "wait_ms": 600000
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"rate-limit\",\"reach\":\"account\"},\"wait_ms\":600000}",
+      "code": "forbidden",
+      "landed": "never"
+    },
+    {
+      "log": "server-refused: HTTP 400: bad",
+      "error": {
+        "class": "forbidden",
+        "refusal": "server-refused",
+        "detail": "HTTP 400: bad"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"HTTP 400: bad\",\"refusal\":\"server-refused\"}",
+      "code": "forbidden",
+      "landed": "never"
+    },
+    {
+      "log": "section-full: vikunja-10004",
+      "error": {
+        "class": "forbidden",
+        "refusal": "section-full",
+        "detail": "vikunja-10004"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"vikunja-10004\",\"refusal\":\"section-full\"}",
+      "code": "forbidden",
+      "landed": "never"
+    },
+    {
+      "log": "identity-unknown: you",
+      "error": {
+        "class": "network",
+        "refusal": "identity-unknown",
+        "detail": "you"
+      },
+      "wire": "{\"class\":\"network\",\"detail\":\"you\",\"refusal\":\"identity-unknown\"}",
+      "code": "network",
+      "landed": "never"
+    },
+    {
+      "log": "move: access denied: server-refused: x",
+      "error": {
+        "class": "protocol",
+        "detail": "move: access denied: server-refused: x"
+      },
+      "wire": "{\"class\":\"protocol\",\"detail\":\"move: access denied: server-refused: x\"}",
+      "code": "protocol",
+      "landed": "maybe"
+    },
+    {
+      "log": "no access",
+      "error": {
+        "class": "forbidden",
+        "detail": "no access"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"no access\"}",
+      "code": "forbidden",
+      "landed": "never"
+    },
+    {
+      "log": "token refused",
+      "error": {
+        "class": "auth",
+        "detail": "token refused"
+      },
+      "wire": "{\"class\":\"auth\",\"detail\":\"token refused\"}",
+      "code": "auth",
+      "landed": "never"
+    },
+    {
+      "log": "gone",
+      "error": {
+        "class": "not_found",
+        "detail": "gone"
+      },
+      "wire": "{\"class\":\"not_found\",\"detail\":\"gone\"}",
+      "code": "not_found",
+      "landed": "never"
+    },
+    {
+      "log": "etag",
+      "error": {
+        "class": "conflict",
+        "detail": "etag"
+      },
+      "wire": "{\"class\":\"conflict\",\"detail\":\"etag\"}",
+      "code": "conflict",
+      "landed": "never"
+    },
+    {
+      "log": "bad",
+      "error": {
+        "class": "invalid_input",
+        "detail": "bad"
+      },
+      "wire": "{\"class\":\"invalid_input\",\"detail\":\"bad\"}",
+      "code": "invalid_input",
+      "landed": "never"
+    },
+    {
+      "log": "no",
+      "error": {
+        "class": "unsupported",
+        "detail": "no"
+      },
+      "wire": "{\"class\":\"unsupported\",\"detail\":\"no\"}",
+      "code": "unsupported",
+      "landed": "never"
+    },
+    {
+      "log": "token-refused: x",
+      "error": {
+        "class": "network",
+        "read_refusal": "token-refused",
+        "detail": "x"
+      },
+      "wire": "{\"class\":\"network\",\"detail\":\"x\",\"read_refusal\":\"token-refused\"}",
+      "code": "network",
+      "landed": "maybe"
+    },
+    {
+      "log": "token-refused: x",
+      "error": {
+        "class": "forbidden",
+        "read_refusal": "token-refused",
+        "detail": "x"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"x\",\"read_refusal\":\"token-refused\"}",
+      "code": "forbidden",
+      "landed": "never"
+    },
+    {
+      "log": "connection refused",
+      "error": {
+        "class": "unreached",
+        "detail": "connection refused"
+      },
+      "wire": "{\"class\":\"unreached\",\"detail\":\"connection refused\"}",
+      "code": "network",
+      "landed": "maybe"
+    },
+    {
+      "log": "disk full",
+      "error": {
+        "class": "io",
+        "detail": "disk full"
+      },
+      "wire": "{\"class\":\"internal\",\"detail\":\"disk full\"}",
+      "code": "internal",
+      "landed": "maybe"
+    },
+    {
+      "log": "access-not-granted: calendars",
+      "error": {
+        "class": "forbidden",
+        "refusal": "access-not-granted",
+        "detail": "calendars"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"calendars\",\"refusal\":\"access-not-granted\"}",
+      "code": "forbidden",
+      "landed": "never"
+    },
+    {
+      "log": "partly-saved: assignees",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "assignees",
+        "cause": {
+          "class": "forbidden",
+          "refusal": "provider-busy",
+          "busy": {
+            "detail": "http-429",
+            "reach": "account"
+          }
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"assignees\",\"cause\":{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}}",
+      "code": "network",
+      "landed": "partly"
+    }
+  ],
+  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed; the shells ask cal_core::shell_error::after_landed through `shellAfterLanded`): a save that stands in part at `step` with the input as its cause, a busy one without its wait; what already says something stands stays as it is, as a network error — except, where `others` says the step carries other items' writes (a surface's `cascade`, `subtasks`, `batch`, `undo`), another item's save made in part, which is said under `step` with its cause (review rounds 2 and 3 of #309). `after_error` is what it becomes, as the core reads it, `after_log` its log text. Other columns as in `rows`.",
+  "after_landed": [
+    {
+      "log": "provider-busy: http-429 wait=600",
+      "error": {
+        "class": "forbidden",
+        "refusal": "provider-busy",
+        "busy": {
+          "detail": "http-429",
+          "reach": "account"
+        },
+        "wait_ms": 600000
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"},\"wait_ms\":600000}",
+      "code": "forbidden",
+      "step": "assignees",
+      "others": false,
+      "after_log": "partly-saved: assignees",
+      "after_error": {
+        "cause": {
+          "busy": {
+            "detail": "http-429",
+            "reach": "account"
+          },
+          "class": "forbidden",
+          "refusal": "provider-busy"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "assignees"
+      }
+    },
+    {
+      "log": "provider-busy: http-429",
+      "error": {
+        "class": "forbidden",
+        "refusal": "provider-busy",
+        "busy": {
+          "detail": "http-429",
+          "reach": "family"
+        }
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"family\"}}",
+      "code": "forbidden",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent",
+      "after_error": {
+        "cause": {
+          "busy": {
+            "detail": "http-429",
+            "reach": "family"
+          },
+          "class": "forbidden",
+          "refusal": "provider-busy"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "provider-busy: http-429",
+      "error": {
+        "class": "network",
+        "refusal": "provider-busy",
+        "busy": {
+          "detail": "http-429",
+          "reach": "account"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}",
+      "code": "network",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent",
+      "after_error": {
+        "cause": {
+          "busy": {
+            "detail": "http-429",
+            "reach": "account"
+          },
+          "class": "network",
+          "refusal": "provider-busy"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "connection reset",
+      "error": {
+        "class": "network",
+        "detail": "connection reset"
+      },
+      "wire": "{\"class\":\"network\",\"detail\":\"connection reset\"}",
+      "code": "network",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent network: connection reset",
+      "after_error": {
+        "cause": {
+          "class": "network",
+          "detail": "connection reset"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "partly-saved: members",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members"
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"members\"}",
+      "code": "network",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: members",
+      "after_error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members"
+      }
+    },
+    {
+      "log": "created-may-stand: time",
+      "error": {
+        "class": "network",
+        "leftover": "created-may-stand",
+        "why": "time"
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"why\":\"time\"}",
+      "code": "network",
+      "step": "parent",
+      "others": false,
+      "after_log": "created-may-stand: time",
+      "after_error": {
+        "class": "network",
+        "leftover": "created-may-stand",
+        "why": "time"
+      }
+    },
+    {
+      "log": "partly-saved: members",
+      "error": {
+        "class": "forbidden",
+        "leftover": "partly-saved",
+        "step": "members"
+      },
+      "wire": "{\"class\":\"forbidden\",\"leftover\":\"partly-saved\",\"step\":\"members\"}",
+      "code": "forbidden",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: members",
+      "after_error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members"
+      }
+    },
+    {
+      "log": "server-refused: HTTP 400: bad",
+      "error": {
+        "class": "forbidden",
+        "refusal": "server-refused",
+        "detail": "HTTP 400: bad"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"HTTP 400: bad\",\"refusal\":\"server-refused\"}",
+      "code": "forbidden",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent forbidden: server-refused: HTTP 400: bad",
+      "after_error": {
+        "cause": {
+          "class": "forbidden",
+          "detail": "HTTP 400: bad",
+          "refusal": "server-refused"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "section-full: vikunja-10004",
+      "error": {
+        "class": "forbidden",
+        "refusal": "section-full",
+        "detail": "vikunja-10004"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"vikunja-10004\",\"refusal\":\"section-full\"}",
+      "code": "forbidden",
+      "step": "section",
+      "others": false,
+      "after_log": "partly-saved: section forbidden: section-full: vikunja-10004",
+      "after_error": {
+        "cause": {
+          "class": "forbidden",
+          "detail": "vikunja-10004",
+          "refusal": "section-full"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "section"
+      }
+    },
+    {
+      "log": "identity-unknown: you",
+      "error": {
+        "class": "network",
+        "refusal": "identity-unknown",
+        "detail": "you"
+      },
+      "wire": "{\"class\":\"network\",\"detail\":\"you\",\"refusal\":\"identity-unknown\"}",
+      "code": "network",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent network: identity-unknown: you",
+      "after_error": {
+        "cause": {
+          "class": "network",
+          "detail": "you",
+          "refusal": "identity-unknown"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "no access",
+      "error": {
+        "class": "forbidden",
+        "detail": "no access"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"no access\"}",
+      "code": "forbidden",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent forbidden: no access",
+      "after_error": {
+        "cause": {
+          "class": "forbidden",
+          "detail": "no access"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "token refused",
+      "error": {
+        "class": "auth",
+        "detail": "token refused"
+      },
+      "wire": "{\"class\":\"auth\",\"detail\":\"token refused\"}",
+      "code": "auth",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent auth: token refused",
+      "after_error": {
+        "cause": {
+          "class": "auth",
+          "detail": "token refused"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "gone",
+      "error": {
+        "class": "not_found",
+        "detail": "gone"
+      },
+      "wire": "{\"class\":\"not_found\",\"detail\":\"gone\"}",
+      "code": "not_found",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent not_found: gone",
+      "after_error": {
+        "cause": {
+          "class": "not_found",
+          "detail": "gone"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "etag",
+      "error": {
+        "class": "conflict",
+        "detail": "etag"
+      },
+      "wire": "{\"class\":\"conflict\",\"detail\":\"etag\"}",
+      "code": "conflict",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent conflict: etag",
+      "after_error": {
+        "cause": {
+          "class": "conflict",
+          "detail": "etag"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "unreadable answer",
+      "error": {
+        "class": "protocol",
+        "detail": "unreadable answer"
+      },
+      "wire": "{\"class\":\"protocol\",\"detail\":\"unreadable answer\"}",
+      "code": "protocol",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent protocol: unreadable answer",
+      "after_error": {
+        "cause": {
+          "class": "protocol",
+          "detail": "unreadable answer"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "oops",
+      "error": {
+        "class": "internal",
+        "detail": "oops"
+      },
+      "wire": "{\"class\":\"internal\",\"detail\":\"oops\"}",
+      "code": "internal",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent internal: oops",
+      "after_error": {
+        "cause": {
+          "class": "internal",
+          "detail": "oops"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "bad",
+      "error": {
+        "class": "invalid_input",
+        "detail": "bad"
+      },
+      "wire": "{\"class\":\"invalid_input\",\"detail\":\"bad\"}",
+      "code": "invalid_input",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent invalid_input: bad",
+      "after_error": {
+        "cause": {
+          "class": "invalid_input",
+          "detail": "bad"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "no",
+      "error": {
+        "class": "unsupported",
+        "detail": "no"
+      },
+      "wire": "{\"class\":\"unsupported\",\"detail\":\"no\"}",
+      "code": "unsupported",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent unsupported: no",
+      "after_error": {
+        "cause": {
+          "class": "unsupported",
+          "detail": "no"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "connection refused",
+      "error": {
+        "class": "unreached",
+        "detail": "connection refused"
+      },
+      "wire": "{\"class\":\"unreached\",\"detail\":\"connection refused\"}",
+      "code": "network",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent network: connection refused",
+      "after_error": {
+        "cause": {
+          "class": "unreached",
+          "detail": "connection refused"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "partly-saved: members auth: token refused",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members",
+        "cause": {
+          "class": "auth",
+          "detail": "token refused"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"members\",\"cause\":{\"class\":\"auth\",\"detail\":\"token refused\"}}",
+      "code": "network",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: members auth: token refused",
+      "after_error": {
+        "cause": {
+          "class": "auth",
+          "detail": "token refused"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members"
+      }
+    },
+    {
+      "log": "partly-saved: members auth: token refused",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members",
+        "cause": {
+          "class": "auth",
+          "detail": "token refused"
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"members\",\"cause\":{\"class\":\"auth\",\"detail\":\"token refused\"}}",
+      "code": "network",
+      "step": "subtasks",
+      "others": true,
+      "after_log": "partly-saved: subtasks auth: token refused",
+      "after_error": {
+        "cause": {
+          "class": "auth",
+          "detail": "token refused"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "subtasks"
+      }
+    },
+    {
+      "log": "partly-saved: members",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "members"
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"members\"}",
+      "code": "network",
+      "step": "subtasks",
+      "others": true,
+      "after_log": "partly-saved: subtasks",
+      "after_error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "subtasks"
+      }
+    },
+    {
+      "log": "created-may-stand: time",
+      "error": {
+        "class": "network",
+        "leftover": "created-may-stand",
+        "why": "time"
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"why\":\"time\"}",
+      "code": "network",
+      "step": "subtasks",
+      "others": true,
+      "after_log": "created-may-stand: time",
+      "after_error": {
+        "class": "network",
+        "leftover": "created-may-stand",
+        "why": "time"
+      }
+    },
+    {
+      "log": "provider-busy: http-429",
+      "error": {
+        "class": "forbidden",
+        "refusal": "provider-busy",
+        "busy": {
+          "detail": "http-429",
+          "reach": "account"
+        }
+      },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}",
+      "code": "forbidden",
+      "step": "subtasks",
+      "others": true,
+      "after_log": "partly-saved: subtasks",
+      "after_error": {
+        "cause": {
+          "busy": {
+            "detail": "http-429",
+            "reach": "account"
+          },
+          "class": "forbidden",
+          "refusal": "provider-busy"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "subtasks"
+      }
+    },
+    {
+      "log": "connection reset",
+      "error": {
+        "class": "network",
+        "detail": "connection reset"
+      },
+      "wire": "{\"class\":\"network\",\"detail\":\"connection reset\"}",
+      "code": "network",
+      "step": "subtasks",
+      "others": true,
+      "after_log": "partly-saved: subtasks network: connection reset",
+      "after_error": {
+        "cause": {
+          "class": "network",
+          "detail": "connection reset"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "subtasks"
+      }
+    },
+    {
+      "log": "disk full",
+      "error": {
+        "class": "io",
+        "detail": "disk full"
+      },
+      "wire": "{\"class\":\"internal\",\"detail\":\"disk full\"}",
+      "code": "internal",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent internal: disk full",
+      "after_error": {
+        "cause": {
+          "class": "internal",
+          "detail": "disk full"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "log": "access-not-granted: calendars",
+      "error": {
+        "class": "forbidden",
+        "refusal": "access-not-granted",
+        "detail": "calendars"
+      },
+      "wire": "{\"class\":\"forbidden\",\"detail\":\"calendars\",\"refusal\":\"access-not-granted\"}",
+      "code": "forbidden",
+      "step": "parent",
+      "others": false,
+      "after_log": "partly-saved: parent forbidden: access-not-granted: calendars",
+      "after_error": {
+        "cause": {
+          "class": "forbidden",
+          "detail": "calendars",
+          "refusal": "access-not-granted"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
       }
     }
   ],
-  "_doc_status_landed": "Whether a task save that failed still completed its status change (cal_core::Error::status_landed, shared/eventWriteError.ts writeStatusLanded): it stands in part at a step other than cal_core::STATUS_STEP. `error`, as in `rows`, is the error object of the input.",
-  "status_landed": [
+  "_doc_host_errors": "A host's own error (a sync error, an invitation's, a bare `Error` on a surface), which crosses as its code, where it has one, and its words, never as an object: the shells read it by its code (cal_core::shell_error::read_shell_error), `landed` as the kind its code names, `maybe` where it names none of the core's, and words that look like JSON stay words. After an earlier request of a save landed (`step`), it is the cause of a save that stands in part, as the kind its code names, internal where it names none (`after_error`, `after_log`).",
+  "host_errors": [
+    {
+      "code": "forbidden",
+      "message": "no access",
+      "landed": "never",
+      "step": "parent",
+      "after_log": "partly-saved: parent forbidden: no access",
+      "after_error": {
+        "cause": {
+          "class": "forbidden",
+          "detail": "no access"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
     {
       "code": "network",
-      "message": "partly-saved: assignees",
+      "message": "",
+      "landed": "maybe",
+      "step": "parent",
+      "after_log": "partly-saved: parent network",
+      "after_error": {
+        "cause": {
+          "class": "network"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "code": "invitation_file",
+      "message": "no file",
+      "landed": "maybe",
+      "step": "parent",
+      "after_log": "partly-saved: parent internal: no file",
+      "after_error": {
+        "cause": {
+          "class": "internal",
+          "detail": "no file"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "code": null,
+      "message": "boom",
+      "landed": "maybe",
+      "step": "parent",
+      "after_log": "partly-saved: parent internal: boom",
+      "after_error": {
+        "cause": {
+          "class": "internal",
+          "detail": "boom"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "code": "protocol",
+      "message": "{\"error\":\"invalid_grant\"}",
+      "landed": "maybe",
+      "step": "parent",
+      "after_log": "partly-saved: parent protocol: {\"error\":\"invalid_grant\"}",
+      "after_error": {
+        "cause": {
+          "class": "protocol",
+          "detail": "{\"error\":\"invalid_grant\"}"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    },
+    {
+      "code": "conflict",
+      "message": "{\"class\":",
+      "landed": "never",
+      "step": "parent",
+      "after_log": "partly-saved: parent conflict: {\"class\":",
+      "after_error": {
+        "cause": {
+          "class": "conflict",
+          "detail": "{\"class\":"
+        },
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "parent"
+      }
+    }
+  ],
+  "_doc_status_landed": "Whether a task save that failed still completed its status change (cal_core::Error::status_landed; the shells read it through `shellErrorRead`): it stands in part at a step other than cal_core::STATUS_STEP. Other columns as in `rows`.",
+  "status_landed": [
+    {
+      "log": "partly-saved: assignees",
       "error": {
         "class": "network",
         "leftover": "partly-saved",
         "step": "assignees"
       },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"assignees\"}",
+      "code": "network",
       "status_landed": true
     },
     {
-      "code": "network",
-      "message": "partly-saved: assignees auth: token refused",
+      "log": "partly-saved: assignees auth: token refused",
       "error": {
         "class": "network",
         "leftover": "partly-saved",
@@ -971,41 +1349,45 @@
           "detail": "token refused"
         }
       },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"assignees\",\"cause\":{\"class\":\"auth\",\"detail\":\"token refused\"}}",
+      "code": "network",
       "status_landed": true
     },
     {
-      "code": "network",
-      "message": "partly-saved: move",
+      "log": "partly-saved: move",
       "error": {
         "class": "network",
         "leftover": "partly-saved",
         "step": "move"
       },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"move\"}",
+      "code": "network",
       "status_landed": true
     },
     {
-      "code": "forbidden",
-      "message": "partly-saved: subtasks",
+      "log": "partly-saved: subtasks",
       "error": {
         "class": "forbidden",
         "leftover": "partly-saved",
         "step": "subtasks"
       },
+      "wire": "{\"class\":\"forbidden\",\"leftover\":\"partly-saved\",\"step\":\"subtasks\"}",
+      "code": "forbidden",
       "status_landed": true
     },
     {
-      "code": "network",
-      "message": "partly-saved: status",
+      "log": "partly-saved: status",
       "error": {
         "class": "network",
         "leftover": "partly-saved",
         "step": "status"
       },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"status\"}",
+      "code": "network",
       "status_landed": false
     },
     {
-      "code": "network",
-      "message": "partly-saved: status auth: token refused",
+      "log": "partly-saved: status auth: token refused",
       "error": {
         "class": "network",
         "leftover": "partly-saved",
@@ -1015,11 +1397,12 @@
           "detail": "token refused"
         }
       },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"status\",\"cause\":{\"class\":\"auth\",\"detail\":\"token refused\"}}",
+      "code": "network",
       "status_landed": false
     },
     {
-      "code": "forbidden",
-      "message": "provider-busy: http-429",
+      "log": "provider-busy: http-429",
       "error": {
         "class": "forbidden",
         "refusal": "provider-busy",
@@ -1028,26 +1411,49 @@
           "reach": "account"
         }
       },
+      "wire": "{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}",
+      "code": "forbidden",
       "status_landed": false
     },
     {
-      "code": "network",
-      "message": "connection reset",
+      "log": "connection reset",
       "error": {
         "class": "network",
         "detail": "connection reset"
       },
+      "wire": "{\"class\":\"network\",\"detail\":\"connection reset\"}",
+      "code": "network",
       "status_landed": false
     },
     {
-      "code": "network",
-      "message": "created-may-stand: time",
+      "log": "created-may-stand: time",
       "error": {
         "class": "network",
         "leftover": "created-may-stand",
         "why": "time"
       },
+      "wire": "{\"class\":\"network\",\"leftover\":\"created-may-stand\",\"why\":\"time\"}",
+      "code": "network",
       "status_landed": false
+    },
+    {
+      "log": "partly-saved: assignees",
+      "error": {
+        "class": "network",
+        "leftover": "partly-saved",
+        "step": "assignees",
+        "cause": {
+          "class": "forbidden",
+          "refusal": "provider-busy",
+          "busy": {
+            "detail": "http-429",
+            "reach": "account"
+          }
+        }
+      },
+      "wire": "{\"class\":\"network\",\"leftover\":\"partly-saved\",\"step\":\"assignees\",\"cause\":{\"class\":\"forbidden\",\"refusal\":\"provider-busy\",\"busy\":{\"detail\":\"http-429\",\"reach\":\"account\"}}}",
+      "code": "network",
+      "status_landed": true
     }
   ],
   "_doc_partly_saved_parts": "The steps whose part a surface names when a save stopped at them (cal_core::PARTLY_SAVED_PARTS, shared/eventWriteError.ts PARTLY_SAVED_PART_KEYS): the core checks the list is its constants, the surfaces that each word renders a sentence naming where the save stopped.",

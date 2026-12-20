@@ -64,6 +64,7 @@ import {
   installSeriesClockRules,
   installZoneListRules,
   installEventZoneFormRules,
+  installShellErrorRules,
 } from '@aperio/shared';
 
 import { initSync } from '../crates/cal-core-wasm/pkg/cal_core_wasm';
@@ -123,6 +124,8 @@ import {
   zoneOffsetsJson,
   zoneGroupsJson,
   eventZoneFormJson,
+  shellErrorReadJson,
+  shellAfterLandedJson,
 } from './wasm/coreRules';
 
 initSync({
@@ -210,3 +213,4 @@ installZoneListRules({
   zoneGroupsJson,
 });
 installEventZoneFormRules({ eventZoneFormJson });
+installShellErrorRules({ shellErrorReadJson, shellAfterLandedJson });

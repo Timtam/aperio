@@ -62,6 +62,8 @@ import uniffi.cal_ffi.seriesClockChange as uniffiSeriesClockChange
 import uniffi.cal_ffi.movedSlots as uniffiMovedSlots
 import uniffi.cal_ffi.zoneCarry as uniffiZoneCarry
 import uniffi.cal_ffi.eventZoneForm as uniffiEventZoneForm
+import uniffi.cal_ffi.shellErrorRead as uniffiShellErrorRead
+import uniffi.cal_ffi.shellAfterLanded as uniffiShellAfterLanded
 import uniffi.cal_ffi.seriesShift as uniffiSeriesShift
 import uniffi.cal_ffi.tailExceptions as uniffiTailExceptions
 import uniffi.cal_ffi.collapseEventGroups as uniffiCollapseEventGroups
@@ -262,7 +264,8 @@ class CalFfiModule : Module() {
       block()
     } catch (e: StoreException) {
       throw when (e) {
-        // A core error, whole: the desktop's code and text (`map_store_err`).
+        // A core error, whole: the desktop's code and its object as JSON
+        // (`map_store_err`).
         is StoreException.Core -> CodedException(e.code, e.detail, e)
         is StoreException.Sync -> CodedException(e.code, e.detail, e)
         is StoreException.Auth -> CodedException("auth", e.detail, e)
@@ -692,6 +695,16 @@ class CalFfiModule : Module() {
       uniffiEventZoneForm(questionJson)
     }
 
+    // A failed call as a shell reads it, and what a later call's error
+    // becomes once an earlier one landed: the core's rules (stage 2-3d).
+    Function("shellErrorRead") { handedJson: String ->
+      uniffiShellErrorRead(handedJson)
+    }
+
+    Function("shellAfterLanded") { questionJson: String ->
+      uniffiShellAfterLanded(questionJson)
+    }
+
     Function("wallClock") { questionJson: String ->
       uniffiWallClock(questionJson)
     }
@@ -893,7 +906,8 @@ class CalFfiModule : Module() {
     // JSON passthrough in the cal_core/desktop wire shape. Routing (local vs
     // external account) happens Rust-side in the Host. A core error rejects the
     // JS promise as StoreException.Core, under the desktop's code and with its
-    // text (map_store_err); the other variants are the host's own errors. Both
+    // object as JSON (map_store_err); the other variants are the host's own
+    // errors. Both
     // reach JS through hostCoded, so a wrapper that catches one variant (as
     // groupCoded does) never sees a core error.
 
@@ -1348,7 +1362,7 @@ class CalFfiModule : Module() {
       hostCoded { host.respondToEvent(calendarId, eventId, status, sendResponse) }
     }.runOnQueue(writeScope)
 
-    // Coded, so a refused read keeps its token (`cal_core::ReadRefusal`) and
+    // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and
     // the editor can say which permission the account's token lacks.
     AsyncFunction("taskListMembersJson") { listId: String ->
       hostCoded { host.taskListMembersJson(listId) }

@@ -643,6 +643,32 @@ pub fn event_zone_form(question_json: String) -> Result<String, StoreError> {
     })
 }
 
+/// What a shell reads from an error a host handed it, as JSON: a
+/// `cal_core::HandedError` in (its code, where Expo kept it, and its message
+/// behind Expo's words), a `cal_core::ShellError` out — its code, its object,
+/// whether it landed (cal_core::shell_error, stage 2-3d). The desktop asks
+/// the same rules through WebAssembly.
+#[uniffi::export]
+pub fn shell_error_read(handed_json: String) -> Result<String, StoreError> {
+    cal_core::shell_error_json(&handed_json).map_err(|e| StoreError::InvalidField {
+        field: "handed error".into(),
+        detail: e.to_string(),
+    })
+}
+
+/// What the error a later call of a save met becomes when an earlier call of
+/// it landed, as JSON: a `cal_core::AfterLandedQuestion` in, the
+/// `cal_core::HandedError` a host would hand on out
+/// (cal_core::shell_error::after_landed). The desktop asks the same rule
+/// through WebAssembly.
+#[uniffi::export]
+pub fn shell_after_landed(question_json: String) -> Result<String, StoreError> {
+    cal_core::after_landed_json(&question_json).map_err(|e| StoreError::InvalidField {
+        field: "after landed question".into(),
+        detail: e.to_string(),
+    })
+}
+
 /// The parts a repeat rule takes from the day a series starts on, as JSON,
 /// and JSON `null` for a key that names no day (cal_core::day_parts): the
 /// desktop asks the same rule through WebAssembly.
@@ -688,9 +714,9 @@ pub fn without_duplicate_meetings(events_json: String) -> Result<String, StoreEr
 /// Errors surfaced from the on-device store to the foreign side.
 ///
 /// A core error crosses whole as [`StoreError::Core`], under the code and
-/// with the text the desktop's `CommandError` gives it (the `From<
-/// cal_core::Error>` mapping in `src-tauri/src/commands/mod.rs`), so both
-/// shells read one error alike. The other variants are the phone host's own
+/// with the message the desktop's `CommandError` gives it — its object as
+/// JSON (`Error::shell_message`; the `From<cal_core::Error>` mapping in
+/// `src-tauri/src/commands/mod.rs`) —, so both shells read one error alike. The other variants are the phone host's own
 /// errors, under the desktop's codes too, so the mobile UI can branch on the
 /// same distinctions — re-auth on `Auth`, an optimistic-concurrency retry on
 /// `Conflict`, a transient banner on `Network`, etc. — instead of getting one
@@ -744,24 +770,25 @@ pub enum StoreError {
     /// `schema_too_old`, `stale_device`, `internal`.
     #[error("{detail}")]
     Sync { code: String, detail: String },
-    /// A core error, whole: its code ([`cal_core::Error::code`]) and the
-    /// text the core hands on with it ([`cal_core::Error::shell_text`]), as
-    /// the desktop's `CommandError` carries them. `detail`, not `message`,
+    /// A core error, whole: its code ([`cal_core::Error::code`]) and its
+    /// object as JSON ([`cal_core::Error::shell_message`], G10), as the
+    /// desktop's `CommandError` carries them; the shell reads it with the
+    /// core's rules (`shellErrorRead`). `detail`, not `message`,
     /// so the Kotlin binding does not clash with `Throwable.message`.
     #[error("{code}: {detail}")]
     Core { code: String, detail: String },
 }
 
 /// A core error as the shell gets it: [`StoreError::Core`], under the code
-/// the desktop's `CommandError` gives it and with the same text, so an OS
-/// refusal is `forbidden` with its token in front (decision 273), a request
-/// never sent `network` until stage 4 (G9), and a not-found or invalid input
-/// says what the core says. One rule on both shells; `hostCoded` hands it to
-/// JavaScript as it is.
+/// the desktop's `CommandError` gives it and with the same message, its
+/// object (G10): an OS refusal is `forbidden` with its refusal (decision
+/// 273), a request never sent `network` until stage 4 (G9). One rule on both
+/// shells; `hostCoded` hands it to JavaScript as it is, and on iOS, where
+/// Expo drops the code, the object still says its kind.
 fn map_store_err(e: cal_core::Error) -> StoreError {
     StoreError::Core {
         code: e.code().to_string(),
-        detail: e.shell_text(),
+        detail: e.shell_message(),
     }
 }
 
@@ -789,57 +816,83 @@ fn from_json<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<
 #[cfg(test)]
 mod tests {
     /// What `after_meeting_landed` says, the one rule the meeting commands
-    /// apply once their meeting stands: each cause as the core reads it, its
-    /// code and text behind the step; busy alone has none, and nothing of a
-    /// store error's own wording. Mirrors the desktop
+    /// apply once their meeting stands: a save that stands in part, its
+    /// cause as the core reads it, a busy one without its wait; the log text
+    /// names its code and text behind the step, busy alone none, and nothing
+    /// of a store error's own wording. Mirrors the desktop
     /// (`a_core_error_after_a_landed_event_keeps_its_cause`). No test drives
     /// the commands themselves: none can register a meeting adapter.
     #[test]
     fn a_core_error_after_a_landed_event_reads_as_the_desktop_reads_it() {
         use cal_core::Error;
-        for (err, message) in [
+        use serde_json::json;
+        for (err, cause, log) in [
             (
-                Error::provider_busy(
+                Error::provider_busy_waiting(
                     cal_core::BusyDetail::TooManyRequests,
                     cal_core::BusyReach::Account,
+                    Some(std::time::Duration::from_secs(30)),
                 ),
+                json!({
+                    "class": "forbidden",
+                    "refusal": "provider-busy",
+                    "busy": { "detail": "http-429", "reach": "account" },
+                }),
                 "partly-saved: event",
             ),
             (
                 Error::Network("reset".into()),
+                json!({"class": "network", "detail": "reset"}),
                 "partly-saved: event network: reset",
             ),
             (
                 Error::NotFound("gone".into()),
+                json!({"class": "not_found", "detail": "gone"}),
                 "partly-saved: event not_found: gone",
             ),
             (
                 Error::InvalidInput("bad".into()),
+                json!({"class": "invalid_input", "detail": "bad"}),
                 "partly-saved: event invalid_input: bad",
             ),
             (
                 Error::Internal("oops".into()),
+                json!({"class": "internal", "detail": "oops"}),
                 "partly-saved: event internal: oops",
             ),
             (
                 Error::AccessNotGranted("calendar".into()),
+                json!({"class": "forbidden", "refusal": "access-not-granted", "detail": "calendar"}),
                 "partly-saved: event forbidden: access-not-granted: calendar",
             ),
         ] {
             let was = format!("{err:?}");
             let after = crate::host::after_meeting_landed(err);
-            assert!(
-                matches!(&after, super::StoreError::Core { code, detail } if code == "network" && detail == message),
-                "{was}: {after:?}"
+            let super::StoreError::Core { code, detail } = &after else {
+                panic!("{was}: {after:?}");
+            };
+            assert_eq!(code, "network", "{was}");
+            let object: serde_json::Value = serde_json::from_str(detail).expect("an object");
+            assert_eq!(
+                object,
+                json!({
+                    "class": "network",
+                    "leftover": "partly-saved",
+                    "step": "event",
+                    "cause": cause,
+                }),
+                "{was}"
             );
+            let facts: cal_core::WriteError = serde_json::from_str(detail).expect("an object");
+            assert_eq!(facts.text(), log, "{was}");
         }
     }
 
     /// Every core error reaches the shell whole, as the desktop's
-    /// `CommandError` carries it: its code and the core's text, an OS
-    /// refusal with its token in front, a request never sent as `network`
-    /// until stage 4 (G9), a not-found or invalid input with what the core
-    /// says of it, and one with no text with none.
+    /// `CommandError` carries it: its code and its object (G10), whose log
+    /// text says an OS refusal with its token in front, a request never sent
+    /// as `network` until stage 4 (G9), a not-found or invalid input with
+    /// what the core says of it, and one with no text with none.
     #[test]
     fn a_core_error_reaches_the_shell_whole() {
         use cal_core::Error;
@@ -873,10 +926,16 @@ mod tests {
         ] {
             let was = format!("{err:?}");
             assert_eq!(code, err.code(), "{was}");
-            assert_eq!(detail, err.shell_text(), "{was}");
+            let message = err.shell_message();
+            let object: cal_core::WriteError = serde_json::from_str(&message).unwrap();
+            assert_eq!(
+                (object.text(), object),
+                (detail.to_owned(), err.to_write_error()),
+                "{was}"
+            );
             let mapped = super::map_store_err(err);
             assert!(
-                matches!(&mapped, super::StoreError::Core { code: c, detail: d } if c == code && d == detail),
+                matches!(&mapped, super::StoreError::Core { code: c, detail: d } if c == code && *d == message),
                 "{was}: {mapped:?}"
             );
         }
@@ -1139,6 +1198,67 @@ mod tests {
                 assert_eq!(field, "event zone form question")
             }
             other => panic!("expected an invalid-field error, got {other:?}"),
+        }
+    }
+
+    /// The shared error rows through the phone's doors: a core error's wire
+    /// reads as its object under its code, with or without the code Expo
+    /// may drop, a host's own error by its code, and a later call's error as
+    /// the rows say; JSON that is no question is the field error the bridge
+    /// throws.
+    #[test]
+    fn shell_error_doors_answer_the_shared_rows() {
+        const ROWS: &str = include_str!("../../cal-core/tests/fixtures/writeOutcome.json");
+        let doc: serde_json::Value = serde_json::from_str(ROWS).expect("the rows parse");
+        let read = |code: &serde_json::Value, message: &serde_json::Value| -> serde_json::Value {
+            let handed = serde_json::json!({ "code": code, "message": message });
+            serde_json::from_str(&shell_error_read(handed.to_string()).expect("read")).unwrap()
+        };
+        for row in doc["rows"].as_array().unwrap() {
+            let wire: serde_json::Value =
+                serde_json::from_str(row["wire"].as_str().unwrap()).unwrap();
+            for code in [row["code"].clone(), serde_json::Value::Null] {
+                let got = read(&code, &row["wire"]);
+                assert_eq!(got["code"], row["code"], "{}", row["log"]);
+                assert_eq!(got["error"], wire, "{}", row["log"]);
+            }
+        }
+        for row in doc["landed"].as_array().unwrap() {
+            assert_eq!(read(&row["code"], &row["wire"])["landed"], row["landed"]);
+        }
+        for row in doc["host_errors"].as_array().unwrap() {
+            let got = read(&row["code"], &row["message"]);
+            assert_eq!(
+                (&got["code"], &got["error"], &got["landed"]),
+                (&row["code"], &serde_json::Value::Null, &row["landed"])
+            );
+        }
+        for row in doc["after_landed"].as_array().unwrap() {
+            let question = serde_json::json!({
+                "code": row["code"],
+                "message": row["wire"],
+                "step": row["step"],
+                "others": row["others"],
+            });
+            let after: serde_json::Value =
+                serde_json::from_str(&shell_after_landed(question.to_string()).expect("after"))
+                    .unwrap();
+            assert_eq!(after["code"], "network", "{}", row["log"]);
+            assert_eq!(
+                read(&after["code"], &after["message"])["error"],
+                row["after_error"],
+                "{}",
+                row["log"]
+            );
+        }
+        for (answer, field) in [
+            (shell_error_read("not json".into()), "handed error"),
+            (shell_after_landed("{}".into()), "after landed question"),
+        ] {
+            match answer {
+                Err(StoreError::InvalidField { field: got, .. }) => assert_eq!(got, field),
+                other => panic!("expected an invalid-field error, got {other:?}"),
+            }
         }
     }
 

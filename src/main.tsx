@@ -28,6 +28,7 @@ import {
   installSeriesClockRules,
   installZoneListRules,
   installEventZoneFormRules,
+  installShellErrorRules,
 } from '@aperio/shared';
 
 import { hostTzdataVersion } from './api/client';
@@ -92,6 +93,8 @@ import {
   zoneOffsetsJson,
   zoneGroupsJson,
   eventZoneFormJson,
+  shellErrorReadJson,
+  shellAfterLandedJson,
 } from './wasm/coreRules';
 import i18n from './i18n';
 import './styles.css';
@@ -269,6 +272,11 @@ initCoreRules()
     // The zone part of an event's form: how its two edges open, show, save,
     // and what a pick, a switch and keeping the series' zone do (H7).
     installEventZoneFormRules({ eventZoneFormJson });
+
+    // How a failed call reads: its code, its object, whether it landed, and
+    // what a later call's error becomes once an earlier one landed (stage
+    // 2-3d). Every error sentence asks it.
+    installShellErrorRules({ shellErrorReadJson, shellAfterLandedJson });
 
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>

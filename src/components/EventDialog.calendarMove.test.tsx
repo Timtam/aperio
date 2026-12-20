@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * A whole series saved into another calendar is written there as a NEW
@@ -257,7 +258,7 @@ describe('EventDialog → a whole series into a calendar that creates it in step
 
   it('says a series that may stand in the other calendar, focused and only closed (210)', async () => {
     inSteps('cal-home');
-    onUpdate.fails = { code: 'network', message: 'created-may-stand: no-occurrence' };
+    onUpdate.fails = coreError(Facts.createdMayStand('no-occurrence'));
     const picker = await open();
     fireEvent.change(picker, { target: { value: 'cal-home' } });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));

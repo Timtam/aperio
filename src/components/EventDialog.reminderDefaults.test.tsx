@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import type { DefaultReminder } from '@aperio/shared';
 import type { Calendar, CalendarEvent } from '../api/types';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Which of a calendar's default reminders may appear as an editable row.
@@ -44,7 +45,7 @@ const invokeMock = vi.hoisted(() =>
     // A carve-out creates the standalone copy; the dialog keys its private
     // reminders by what came back.
     if (command === 'add_event_exdate' && exdateBusy.current) {
-      return Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' });
+      return Promise.reject(coreError(Facts.busy()));
     }
     if (command === 'create_event') {
       if (createFails.current) return Promise.reject(new Error('offline'));

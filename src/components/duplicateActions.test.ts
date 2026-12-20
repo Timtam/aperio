@@ -15,6 +15,7 @@ import {
   duplicateTaskAndSay,
 } from './duplicateActions';
 import { SeriesNotLoadedError } from '../state/moveActions';
+import { Facts, coreError } from '../testing/coreErrors';
 
 /**
  * Ctrl+D duplicates the whole series from its own start (decision 260), with
@@ -188,21 +189,21 @@ describe('duplicateEvent', () => {
 
   it('says to try later for a copy taken back because the provider was busy (276)', () => {
     const t = (key: string, values?: Record<string, unknown>) => `${key} ${JSON.stringify(values)}`;
-    const takenBack = { code: 'forbidden', message: 'deletions-not-kept: busy' };
+    const takenBack = coreError(Facts.deletionsNotKept('busy'));
     const said = duplicateFailedSentence(takenBack, 'Standup', t);
     expect(said).toMatch(/^actions\.duplicateFailed/);
     expect(said).toContain('dialogs.event.writeError.reason.deletionsNotKeptBusy');
     expect(said).toMatch(/ common\.tryAgainLater /);
     // Taken back for another reason: nothing to wait for.
-    const late = { code: 'forbidden', message: 'deletions-not-kept: time' };
+    const late = coreError(Facts.deletionsNotKept('time'));
     expect(duplicateFailedSentence(late, 'Standup', t)).not.toContain('common.tryAgainLater');
   });
 
   it('says a copy that may stand only for a new series that may stand', () => {
     const t = (key: string, values?: Record<string, unknown>) => `${key} ${JSON.stringify(values)}`;
-    const mayStand = { code: 'network', message: 'created-may-stand: time' };
+    const mayStand = coreError(Facts.createdMayStand('time'));
     expect(duplicateFailedSentence(mayStand, 'Standup', t)).toMatch(/^actions\.copyMayStand/);
-    const inPart = { code: 'network', message: 'partly-saved: children' };
+    const inPart = coreError(Facts.partlySaved('children', Facts.busy()));
     expect(duplicateFailedSentence(inPart, 'Standup', t)).toMatch(
       /^dialogs\.event\.writeError\.partlySaved/,
     );
@@ -215,7 +216,7 @@ describe('duplicateTaskAndSay (Ctrl+D on a task)', () => {
 
   it('says a busy provider in words, and reads the list again (273)', async () => {
     invokeMock.mockReset();
-    invokeMock.mockRejectedValue({ code: 'forbidden', message: 'provider-busy: http-429' });
+    invokeMock.mockRejectedValue(coreError(Facts.busy()));
     const announce = vi.fn();
     const invalidateData = vi.fn();
     // Resolves: a failure is said, never an unhandled rejection.

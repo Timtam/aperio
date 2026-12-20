@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { answerTargetId, eventWriteErrorMessage } from '@aperio/shared';
+import { answerTargetId, codeOf, eventWriteErrorMessage } from '@aperio/shared';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { respondToEvent } from '../api/client';
@@ -137,7 +137,7 @@ export function EventRsvp({ event, scope, onResponded }: EventRsvpProps) {
     } catch (err) {
       // A calendar that cannot answer one occurrence refuses; the series is
       // never answered instead.
-      const unsupported = (err as { code?: string } | null)?.code === 'unsupported';
+      const unsupported = codeOf(err) === 'unsupported';
       setError(
         oneOccurrence && unsupported
           ? t('dialogs.event.rsvp.occurrenceUnsupported')

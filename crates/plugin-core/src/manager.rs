@@ -1628,7 +1628,10 @@ fn facts_or_status<E>(
     if error.has_facts() && error.class() != cal_core::ErrorClass::Unreached {
         return provider(error);
     }
-    plugin(format!("plugin status {status}: {}", error.shell_text()))
+    plugin(format!(
+        "plugin status {status}: {}",
+        error.to_write_error().text()
+    ))
 }
 
 /// A failed hook call's status and core error, as the hooks have always
@@ -1649,10 +1652,11 @@ fn hook_error(status: c_int, payload: &[u8]) -> (c_int, cal_core::Error) {
     )
 }
 
-/// [`hook_error`] with the text the shells read the error by.
+/// [`hook_error`] with the error's log text ([`cal_core::WriteError::text`]):
+/// the words a host's own error carries on.
 fn hook_failure(status: c_int, payload: &[u8]) -> (c_int, String) {
     let (status, error) = hook_error(status, payload);
-    (status, error.shell_text())
+    (status, error.to_write_error().text())
 }
 
 /// Why an account did not open, in the plugin's words: the text of its
@@ -2173,7 +2177,7 @@ mod tests {
             InteractiveAuthError::Provider(err) => {
                 assert!(err.busy().is_some(), "{err:?}");
                 assert_eq!(
-                    (err.code(), err.shell_text().as_str()),
+                    (err.code(), err.to_write_error().text().as_str()),
                     ("forbidden", "provider-busy: http-429")
                 );
             }

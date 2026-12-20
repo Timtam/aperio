@@ -159,10 +159,11 @@ public class CalFfiModule: Module {
     override var reason: String { syncDetail }
   }
 
-  /// A refused event write, with the desktop's own code and the adapter's
-  /// message — which starts with the token the surfaces translate
-  /// (`cal_core::WriteRefusal`). Without it an unmapped Swift error reaches
-  /// JS as its description and the shared translator matches nothing.
+  /// A failed host call, with the desktop's own code and its message: a core
+  /// error's object as JSON (`Error::shell_message`), which the shells read
+  /// through `shellErrorRead`, or a host's own words. Without it an unmapped
+  /// Swift error reaches JS as its description and the shared readers match
+  /// nothing.
   final class EventCodedError: Exception, @unchecked Sendable {
     let writeCode: String
     let writeDetail: String
@@ -183,15 +184,16 @@ public class CalFfiModule: Module {
   /// translator serves both surfaces; a sync failure keeps the engine's own.
   /// Every registration that calls the host goes through it or `groupCoded`
   /// (check-ffi-bridges.mjs fails one that does not). Expo 56 rejects an
-  /// AsyncFunction's promise on iOS with the message only, so JS reads the
-  /// token first in it, not the code (TODO "iPhone: verliert Expo den
-  /// Fehlercode?").
+  /// AsyncFunction's promise on iOS with the message only, so JS asks the
+  /// core what a core error's object in it says, never the code (stage
+  /// 2-3d; TODO "iPhone: Expo verliert den Fehlercode").
   private func hostCoded<T>(_ block: () throws -> T) throws -> T {
     do {
       return try block()
     } catch let error as StoreError {
       switch error {
-      // A core error, whole: the desktop's code and text (`map_store_err`).
+      // A core error, whole: the desktop's code and its object as JSON
+      // (`map_store_err`).
       case let .Core(code, detail):
         throw EventCodedError(code: code, detail: detail)
       case let .Sync(code, detail):
@@ -548,6 +550,16 @@ public class CalFfiModule: Module {
     // pick, a switch, the series' zone, into a calendar, onto a copy.
     Function("eventZoneForm") { (questionJson: String) -> String in
       try eventZoneForm(questionJson: questionJson)
+    }
+
+    // A failed call as a shell reads it, and what a later call's error
+    // becomes once an earlier one landed: the core's rules (stage 2-3d).
+    Function("shellErrorRead") { (handedJson: String) -> String in
+      try shellErrorRead(handedJson: handedJson)
+    }
+
+    Function("shellAfterLanded") { (questionJson: String) -> String in
+      try shellAfterLanded(questionJson: questionJson)
     }
 
     // Dates and times on a series' clock: wallOf, instantOf, untilOn.
@@ -1377,7 +1389,7 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    // Coded, so a refused read keeps its token (`cal_core::ReadRefusal`) and
+    // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and
     // the editor can say which permission the account's token lacks.
     AsyncFunction("taskListMembersJson") { (listId: String) -> String in
       try self.hostCoded { try self.host.taskListMembersJson(listId: listId) }
