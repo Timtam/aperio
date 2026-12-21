@@ -69,6 +69,7 @@ import {
   WITHOUT_TIMES,
   toBackend,
   type AssigneePool,
+  type CurrentUserRead,
 } from '@aperio/shared';
 
 import {
@@ -1065,7 +1066,12 @@ export default function TaskEditorModal({
     // a step of its own is made. `true` when all were made.
     // `said`: what a list change that came before says first, as on the
     // desktop.
-    const makeDrafts = async (parent: Task, said: string | null = null): Promise<boolean> => {
+    const makeDrafts = async (
+      parent: Task,
+      said: string | null = null,
+      // The save's reader of me, so its ancestor recompute asks a list once.
+      myPerson?: CurrentUserRead,
+    ): Promise<boolean> => {
       const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
       const draftStatus =
         parent.status === 'completed' || parent.status === 'cancelled'
@@ -1173,7 +1179,7 @@ export default function TaskEditorModal({
       }
       if (made == null) made = 'saved';
       await writeAfterLanded('cascade', async () =>
-        recomputeAncestors(parent.id, await getTasks(parent.list_id)),
+        recomputeAncestors(parent.id, await getTasks(parent.list_id), myPerson),
       );
       return true;
     };
@@ -1433,7 +1439,7 @@ export default function TaskEditorModal({
         // A task this editor created whose subtasks did not all follow: the
         // drafts left are made under it now, and a draft that fails says the
         // move's sentence first.
-        if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept))) return;
+        if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept, myPerson))) return;
         if (kept != null) {
           showNotice(kept);
           return;

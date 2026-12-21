@@ -1632,7 +1632,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     und nur was du öffnest oder drückst fragt: der Aufgaben-Editor, das
     Abhaken oder Setzen des Status einer Aufgabe, wo auch immer, bei
     eingeschalteter Selbstzuweisung (nicht „Alle erledigt“ im Tagesstart
-    und nicht das Zurücklegen in den Backlog, die nicht zuweisen) und die
+    und nicht das Zurücklegen in den Backlog, die nicht zuweisen; am Handy
+    auch eine Unteraufgabe, die den Status ihrer Eltern ändert) und die
     Vorschläge für Antwortadressen. Ein bearbeitetes oder umbenanntes
     Konto gilt als nie gefragt
     (1b-1b-5a-1, `cache::own_person`, `own_address`, `Lookup`).

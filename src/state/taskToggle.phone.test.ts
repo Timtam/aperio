@@ -254,4 +254,22 @@ describe('who you are on a phone press (G14)', () => {
     expect(myPerson.mock.calls).toEqual([['L1']]);
     expect(pressMe).not.toHaveBeenCalled();
   });
+
+  it('recomputes a parent after the editor’s subtasks with the save’s reader', async () => {
+    BEHAVIOUR.autoSelfAssign = true;
+    updateTask.mockResolvedValue({});
+    const kid = { ...task('kid'), parent_id: 'root', status: 'completed' } as unknown as Task;
+    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
+      recomputeAncestors: (
+        parentId: string,
+        snapshot: Task[],
+        myPerson: (listId: string) => Promise<null>,
+      ) => Promise<void>;
+    };
+    const myPerson = vi.fn(async (_listId: string) => null);
+    await phoneModule.recomputeAncestors('root', [task('root'), kid], myPerson);
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(myPerson.mock.calls).toEqual([['L1']]);
+    expect(pressMe).not.toHaveBeenCalled();
+  });
 });

@@ -151,6 +151,10 @@ describe('the presses and task editors', () => {
     expect(editor).toMatch(/await myPerson\(form\.listId\)/);
     expect(editor).toMatch(/movedById,\s*myPerson,\s*\)/);
     expect(editor.match(/\bmyPerson,\s*\)/g)).toHaveLength(2);
+    expect(editor).toMatch(/makeDrafts\(saved, kept, myPerson\)/);
+    expect(editor).toMatch(
+      /recomputeAncestors\(parent\.id, await getTasks\(parent\.list_id\), myPerson\)/,
+    );
     expect(editor).not.toMatch(/currentUserForList/);
   });
 
