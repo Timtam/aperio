@@ -125,6 +125,11 @@ describe('useTaskStatusActions — what the user is told', () => {
     // Root and kid are written; the list is asked once for both.
     expect(pressMe.mock.calls).toEqual([['L1']]);
     expect(invoke).toHaveBeenCalledTimes(2);
+    // The next press asks again.
+    await act(async () => {
+      await result.current.set(TASKS[0], 'completed');
+    });
+    expect(pressMe.mock.calls).toEqual([['L1'], ['L1']]);
   });
 
   it('announces the status and the cascade count when every write lands', async () => {

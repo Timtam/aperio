@@ -1342,6 +1342,7 @@ export default function TaskEditorModal({
                 familyTasks.map((row) =>
                   row.id === loaded.id ? { ...row, status: form.status } : row,
                 ),
+                myPerson,
               );
             } catch (planErr) {
               failures = [planErr];

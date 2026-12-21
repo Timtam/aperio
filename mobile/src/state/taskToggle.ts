@@ -272,6 +272,7 @@ export async function followEditorStatus(
   listId: string,
   list: TaskList | undefined,
   snapshot: Task[],
+  myPerson?: CurrentUserRead,
 ): Promise<unknown[]> {
   const { writes, autoSelfAssign } = await planEditorStatus(
     taskId,
@@ -280,9 +281,9 @@ export async function followEditorStatus(
     list,
     snapshot,
   );
-  return (await tryStatusWrites(writes, snapshot, autoSelfAssign)).failures.map(
-    (failure) => failure.err,
-  );
+  return (
+    await tryStatusWrites(writes, snapshot, autoSelfAssign, undefined, myPerson)
+  ).failures.map((failure) => failure.err);
 }
 
 /** The family's writes an editor's status change makes, the root's own left
