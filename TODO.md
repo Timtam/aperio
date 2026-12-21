@@ -319,13 +319,13 @@ Siehe DESIGN §4.2.
       Ersetzt A6. Toni beantwortete am 2026-12-19 alle Fragen aus §8 und
       §9.6 (§10): Stufen 0 bis 2 jetzt, ab Stufe 4 nach PR 9 und 10; auch
       Lesen läuft über den Planer. Stufe 0 (Doku) ist gebaut.
-      - [ ] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
+      - [x] Stufe 1: Sammelaktionen schreiben nacheinander; die Wartezeit
         des Anbieters reist bis in den Kern und wird beim Lesen und in den
         Schrittläufen beachtet. 1a (nacheinander schreiben) und 1b-1a (die
         Wartezeit als `wait=` in der Marke, Google, Graph, Exchange, Webex)
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
         die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
-        ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
+        ausgelastet) sind es auch, ebenso 1b-1b (Sperre je Konto im Host,
         in neun PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
         Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
@@ -346,10 +346,11 @@ Siehe DESIGN §4.2.
         Aufgaben-Editor und eine Statusänderung bei eingeschalteter
         Selbstzuweisung fragen, die Vorschläge für
         Antwortadressen nehmen für ein wartendes Konto die gemerkte Adresse
-        und fragen es nur ohne eine; offen 1b-1b-5a-2: die Erinnerungen eines
-        wartenden Kontos, auch nach einem Lesefehler ohne genannte Zeit
-        (alles Toni 2026-12-21). Die Kontaktsuche über alle Konten fragt
-        weiter, denn sie startet der Nutzer, G14).
+        und fragen es nur ohne eine; 1b-1b-5a-2 gebaut 2026-12-21: die
+        Erinnerungen eines wartenden Kontos kommen aus dem Zwischenspeicher,
+        auch nach einem Lesefehler ohne genannte Zeit (alles Toni
+        2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
+        startet der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
@@ -1130,6 +1131,15 @@ Vorschläge sind nicht aufgenommen.
       Anbieter. Die eigene Person einer Aufgabenliste lesen seit 1b-1b-5a-1
       (2026-12-21) beide Geräte gleich: gemerkt auf dem Gerät, beim Warten von
       dort.
+- [ ] **Zwischenspeicher: ein Vorkommen, verschoben über den Rand des
+      Zeitraums.** `CacheStore::read_events` nimmt jede Zeile nach ihrer
+      eigenen Zeit. Wurde ein Vorkommen einer Serie über den Rand des
+      gelesenen Zeitraums verschoben (etwa fünf Monate nach vorn), fehlt seine
+      Ausnahme-Zeile, und die Serie zeigt es an der alten Stelle und klingelt
+      dort. Live liest CalDAV jede Ausnahme einer Serie mit. Betrifft die
+      Ansichten und seit 1b-1b-5a-2 auch die Erinnerungen eines wartenden oder
+      nicht erreichbaren Kontos. Besser: zu jeder Serie im Zeitraum ihre
+      Ausnahme-Zeilen mitlesen. Aus Prüfrunde 1 von #348 (2026-12-21).
 - [ ] **Handy: Abschnittsauswahl ohne Wort, wenn nie Abschnitte kamen.**
       Wurden die Abschnitte einer Liste nie geladen (der Anbieter war
       ausgelastet), liefert der Zwischenspeicher am Handy keine, und die

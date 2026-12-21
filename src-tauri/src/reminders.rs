@@ -70,8 +70,11 @@ struct ExternalTriggerCache {
 impl ExternalTriggerCache {
     /// Put what was read again for one container in place of what the cache
     /// holds for it. A calendar and a task list may share an id (a CalDAV
-    /// collection that holds both), so the kind decides with it. `None` (the
-    /// read failed) keeps what the cache holds: the next full scan settles it.
+    /// collection that holds both), so the kind decides with it. `None` (not
+    /// read: no route, or a failed or held read of a container the cache
+    /// never loaded, `ContainerTriggers::Unread`) keeps what the cache holds:
+    /// the next full scan settles it. A failed read of a container the cache
+    /// did load comes as `Some`, from the cache (stage 1b-1b-5a-2).
     fn replace(&mut self, kind: ItemKind, container_id: &str, fresh: Option<Vec<Trigger>>) {
         let Some(fresh) = fresh else {
             return;
@@ -608,7 +611,9 @@ impl ReminderScheduler {
         let generation = self.external_generation.load(Ordering::SeqCst);
         let mut read = Vec::new();
         for id in written.calendars {
-            let fresh = match external_calendar_triggers(&self.registry, &self.db, &id).await {
+            let fresh = match external_calendar_triggers(&self.registry, &self.cache, &self.db, &id)
+                .await
+            {
                 ContainerTriggers::Read(triggers) => Some(triggers),
                 ContainerTriggers::Unread => None,
                 ContainerTriggers::Shared => return None,
@@ -616,11 +621,13 @@ impl ReminderScheduler {
             read.push((ItemKind::Event, id, fresh));
         }
         for id in written.task_lists {
-            let fresh = match external_task_list_triggers(&self.registry, &self.db, &id).await {
-                ContainerTriggers::Read(triggers) => Some(triggers),
-                ContainerTriggers::Unread => None,
-                ContainerTriggers::Shared => return None,
-            };
+            let fresh =
+                match external_task_list_triggers(&self.registry, &self.cache, &self.db, &id).await
+                {
+                    ContainerTriggers::Read(triggers) => Some(triggers),
+                    ContainerTriggers::Unread => None,
+                    ContainerTriggers::Shared => return None,
+                };
             read.push((ItemKind::Task, id, fresh));
         }
         for id in written.removed_calendars {
@@ -654,7 +661,7 @@ impl ReminderScheduler {
     /// the cache.
     async fn fetch_all_external_triggers(&self) -> Vec<Trigger> {
         let generation = self.external_generation.load(Ordering::SeqCst);
-        let mut fresh = enumerate_external_triggers(&self.registry, &self.db).await;
+        let mut fresh = enumerate_external_triggers(&self.registry, &self.cache, &self.db).await;
         // Synthetic birthday calendars aren't adapters, so the external fan-out
         // above skips them. Fold their configured default reminders in here so
         // they share the same TTL cache (and the same
@@ -1075,7 +1082,7 @@ mod tests {
         }
 
         #[test]
-        fn a_failed_read_keeps_what_the_cache_holds() {
+        fn an_unread_container_keeps_what_the_cache_holds() {
             let mut cache = cache();
             cache.replace(ItemKind::Event, "shared-id", None);
             assert_eq!(ids(&cache), vec!["old-event", "old-task", "other"]);

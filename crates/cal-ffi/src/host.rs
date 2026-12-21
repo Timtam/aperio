@@ -5813,9 +5813,14 @@ impl Host {
         let latest = now + chrono::Duration::minutes(i64::from(horizon_minutes));
         let shared = self.db.shared();
         let triggers = self.runtime.block_on(async {
-            let mut acc =
-                host_core::reminders::enumerate_triggers(&shared, &self.registry, now, latest)
-                    .await;
+            let mut acc = host_core::reminders::enumerate_triggers(
+                &shared,
+                &self.registry,
+                &self.cache,
+                now,
+                latest,
+            )
+            .await;
             // Synthetic birthday calendars aren't adapters, so the external
             // fan-out inside `enumerate_triggers` skips them. Fold their
             // configured default reminders in here, windowed to [now, latest]
@@ -5907,6 +5912,7 @@ impl Host {
             let mut acc = host_core::reminders::enumerate_scan(
                 &shared,
                 &self.registry,
+                &self.cache,
                 earliest,
                 latest,
                 Some(&mut sink),

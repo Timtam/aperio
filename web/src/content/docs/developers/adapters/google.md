@@ -250,12 +250,10 @@ through `series_create` (decisions 202-213, 263-269):
   answer that named it (`wait_busy`: the calendars, or the whole account
   where the token endpoint answered): until it has passed, Aperio asks
   nothing of what that answer reached of its own accord (the account's
-  gate, stage 1b-1b of the pending-changes arc; the reminders follow in
-  1b-1b-5). The take-back sits out
-  what is
-  left of it before its first delete where that, and the time the delete
-  takes (the slowest request so far, at least the 5 s floor it is always
-  given), fit what is left of the time kept for it
+  gate, stage 1b-1b of the pending-changes arc; the reminders ring from what
+  it read last). The take-back sits out what is left of it before its first
+  delete where that, and the time the delete takes (the slowest request so
+  far, at least the 5 s floor it is always given), fit what is left of the time kept for it
   (`cal_core::take_back_wait`); a longer one is not waited, and the first
   delete goes out at once (226).
 - Any failure deletes the series again inside the 15 s kept for that,
@@ -290,9 +288,8 @@ through `series_create` (decisions 202-213, 263-269):
   (`Retry-After`, in seconds or as an HTTP date, `cal_core::retry_after`),
   it travels with the refusal as its wait, and until it has passed Aperio
   asks nothing of that kind of data of its own accord (the account's gate,
-  stage 1b-1b of the pending-changes arc; the reminders follow in
-  1b-1b-5); no sentence
-  says it (278). A busy API answer reaches only its kind of data
+  stage 1b-1b of the pending-changes arc; the reminders ring from what it
+  read last); no sentence says it (278). A busy API answer reaches only its kind of data
   (`BusyReach::Family`: Calendar, Tasks and People are limited apart); a busy
   token endpoint reaches the whole account. The contact typeahead says so only when none of
   its three sources answered and one was busy; any answer gives what it
