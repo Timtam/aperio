@@ -97,21 +97,21 @@ Erinnerungen noch nach. Wer du in einer Aufgabenliste bist (für die Aufgaben,
 die dir zugewiesen sind) und deine Adresse bei einem Konto merkt sich Aperio
 auf dem Gerät. Wartet ein Konto, nimmt Aperio das Gemerkte; wo es noch nichts
 gemerkt hat, warten die Ansichten, und nur was du öffnest oder drückst, fragt,
-wer du bist: der Aufgaben-Editor und das Abhaken oder Beginnen einer Aufgabe,
-die dich dabei zuweist. Ohne Netz nimmt es, was es zuletzt wusste; bearbeitest
-du ein Konto, vergisst es beides. Eine Aktualisierung, die du startest,
-**Kontakte jetzt abgleichen** und die Änderung eines Kontos fragen trotzdem,
-am Handy auch ein erteilter Zugriff auf die Kalender des Geräts für die Konten
-des Geräts. Ebenso fragt alles, was du selbst öffnest oder nachschlägst, etwa
-die Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting; verschickst du
-eine Einladung als Datei oder stellst du die Antwortadresse eines Kalenders
-ein, fragt Aperio diesen Kalender nach seiner Adresse; für die vorgeschlagenen
-Antwortadressen nimmt es bei einem wartenden Konto die gemerkte und fragt nur,
-wo es keine kennt. Gelingt inzwischen ein Abgleich oder ein Speichern, ist die
-Wartezeit für diese Art von Daten vorbei, und eine fürs ganze Konto auch; ein
-Nachschlagen wie die Verfügbarkeit beendet sie nicht. Eine automatische
-Aktualisierung, die so wartet, zählt wie eine, die auf den ausgelasteten
-Anbieter traf.
+wer du bist: der Aufgaben-Editor und jede Änderung des Status einer Aufgabe,
+solange **In geteilten Listen mir zuweisen** an ist. Ohne Netz nimmt es, was
+es zuletzt wusste; bearbeitest du ein Konto, vergisst es beides. Eine
+Aktualisierung, die du startest, **Kontakte jetzt abgleichen** und die
+Änderung eines Kontos fragen trotzdem, am Handy auch ein erteilter Zugriff auf
+die Kalender des Geräts für die Konten des Geräts. Ebenso fragt alles, was du
+selbst öffnest oder nachschlägst, etwa die Verfügbarkeit, die Mitglieder einer
+Liste oder ein Meeting; verschickst du eine Einladung als Datei oder stellst
+du die Antwortadresse eines Kalenders ein, fragt Aperio diesen Kalender nach
+seiner Adresse; für die vorgeschlagenen Antwortadressen nimmt es bei einem
+wartenden Konto die gemerkte und fragt nur, wo es keine kennt. Gelingt
+inzwischen ein Abgleich oder ein Speichern, ist die Wartezeit für diese Art
+von Daten vorbei, und eine fürs ganze Konto auch; ein Nachschlagen wie die
+Verfügbarkeit beendet sie nicht. Eine automatische Aktualisierung, die so
+wartet, zählt wie eine, die auf den ausgelasteten Anbieter traf.
 
 Ein kurzer, einmaliger Verbindungsaussetzer löst die Warnung nicht aus: Ein
 Netzwerkfehler oder ein ausgelasteter Anbieter wird erst gezeigt, wenn er bei

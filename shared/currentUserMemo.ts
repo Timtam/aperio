@@ -8,11 +8,15 @@
 import { isProviderBusy } from './eventWriteError';
 import type { TaskUser } from './generated/TaskUser';
 
-/** How long a busy answer stands before a view asks again: a minute, as
- *  automatic rounds less than a minute apart count once (decision 271). A
- *  waiting account with nothing noted answers busy without asking anyone;
- *  a busy provider that named no wait is asked at most this often. */
+/** How long a first busy answer stands before the views ask again: a
+ *  minute. A waiting account with nothing noted answers busy without asking
+ *  anyone; a busy provider that named no wait is asked again, and each busy
+ *  answer in a row doubles the wait, up to {@link BUSY_ANSWER_STANDS_AT_MOST_MS}. */
 export const BUSY_ANSWER_STANDS_MS = 60_000;
+
+/** The longest a busy answer stands: an hour, as the longest wait the
+ *  account gate keeps (G12). */
+export const BUSY_ANSWER_STANDS_AT_MOST_MS = 60 * 60_000;
 
 /** Asks the host for your own person at `listId`'s account; `opened`: the
  *  user opened or pressed something, which asks even a waiting account where
@@ -20,77 +24,107 @@ export const BUSY_ANSWER_STANDS_MS = 60_000;
 export type AskCurrentUser = (listId: string, opened: boolean) => Promise<TaskUser | null>;
 
 export interface CurrentUserMemo {
-  /** Aperio's own read (the views, the day start, the badge): memoized for
-   *  the session, a failure as `null`. A list with no identity is `null`. A
-   *  busy answer is `null` too, and the next call after
-   *  {@link BUSY_ANSWER_STANDS_MS} asks again. */
+  /** Aperio's own read (the views, the day start, the badge, the widget):
+   *  memoized for the session, a failure as `null`. A list with no identity
+   *  is `null`. A busy answer is `null` too, and stands until its timer
+   *  says the views may ask again. */
   forList(listId: string): Promise<TaskUser | null>;
-  /** What the user pressed (checking off or starting a task): the
-   *  remembered person, and where none is known, asks as the user's own act
-   *  and remembers the answer (G14). Never rejects. */
+  /** A status change the user made while self-assign is on: the remembered
+   *  person, and where none is known, asks as the user's own act (G14), once
+   *  per answer: the further writes of the same press, and further presses
+   *  while that answer stands, take it. A list the host said has nobody is
+   *  not asked again. Never rejects. */
   forPress(listId: string): Promise<TaskUser | null>;
   /** What the user opened (the task editor): asks every time, as the user's
-   *  own act, and remembers a person it finds. Rejects as the host did. */
+   *  own act, and remembers the answer. Never rejects; a failure is `null`. */
   forOpened(listId: string): Promise<TaskUser | null>;
   /** Calls `listener` with a list whose answer may have changed: a person
-   *  the user's own act found, or a busy answer that stood its time.
-   *  Returns the unsubscribe. */
+   *  the user's own act found (then every list, as the person belongs to the
+   *  account and the host now knows it), or a busy answer that stood its
+   *  time. Returns the unsubscribe. */
   subscribe(listener: (listId: string) => void): () => void;
 }
 
 interface Entry {
-  readonly answer: Promise<TaskUser | null>;
-  /** When the host answered busy; unset for any other answer. */
-  busyAt?: number;
+  answer: Promise<TaskUser | null>;
+  /** How it came out, once it did: a person or nobody, another failure,
+   *  or busy. */
+  state?: 'answered' | 'failed' | 'busy';
+  /** A busy answer that stood its time, or a busy or failed one that a
+   *  person found for another list outdated: the next read asks again. */
+  stale?: boolean;
+  /** Busy answers in a row for this list, counting this one. */
+  busyInARow: number;
+  /** A press asked already while this answer stands. */
+  pressed?: boolean;
 }
 
-export function currentUserMemo(
-  ask: AskCurrentUser,
-  // Looked up on each call, so a clock set later (a test's) is the one read.
-  now: () => number = () => Date.now(),
-): CurrentUserMemo {
+/** How long the `n`-th busy answer in a row stands. */
+function busyStands(n: number): number {
+  return Math.min(BUSY_ANSWER_STANDS_MS * 2 ** (n - 1), BUSY_ANSWER_STANDS_AT_MOST_MS);
+}
+
+export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
   const entries = new Map<string, Entry>();
   const listeners = new Set<(listId: string) => void>();
   const tell = (listId: string) => {
     for (const listener of [...listeners]) listener(listId);
   };
-  const remember = (listId: string, user: TaskUser) => {
-    entries.set(listId, { answer: Promise.resolve(user) });
-    tell(listId);
-  };
-  const forOpened = async (listId: string) => {
-    const user = await ask(listId, true);
-    if (user) remember(listId, user);
-    return user;
+  const read = (listId: string, opened: boolean): Entry => {
+    const before = entries.get(listId);
+    const entry: Entry = { answer: Promise.resolve(null), busyInARow: 0 };
+    entry.answer = ask(listId, opened).then(
+      (user) => {
+        entry.state = 'answered';
+        if (user && opened && entries.get(listId) === entry) {
+          // The host noted the account's person: every list the views show
+          // that got none asks again, and takes it.
+          const ids = [...entries.keys()];
+          for (const other of entries.values()) {
+            if (other.state !== 'answered') other.stale = true;
+          }
+          for (const id of ids) tell(id);
+        }
+        return user;
+      },
+      (err: unknown) => {
+        if (!isProviderBusy(err)) {
+          entry.state = 'failed';
+          return null;
+        }
+        entry.state = 'busy';
+        entry.busyInARow = (before?.state === 'busy' ? before.busyInARow : 0) + 1;
+        // Only this timer ends the wait, so a clock set back does not keep a
+        // view on nobody. It keeps no process alive.
+        const timer = setTimeout(() => {
+          if (entries.get(listId) !== entry) return;
+          entry.stale = true;
+          tell(listId);
+        }, busyStands(entry.busyInARow)) as unknown as { unref?: () => void };
+        timer.unref?.();
+        return null;
+      },
+    );
+    entries.set(listId, entry);
+    return entry;
   };
   return {
     forList(listId) {
       const known = entries.get(listId);
-      if (known && (known.busyAt === undefined || now() - known.busyAt < BUSY_ANSWER_STANDS_MS)) {
-        return known.answer;
-      }
-      const entry: { answer: Promise<TaskUser | null>; busyAt?: number } = {
-        answer: ask(listId, false).catch((err: unknown) => {
-          if (isProviderBusy(err)) {
-            entry.busyAt = now();
-            // Tell the views once the answer stood its time, so a view that
-            // stays open asks again (a timer that keeps no process alive).
-            const timer = setTimeout(() => tell(listId), BUSY_ANSWER_STANDS_MS) as unknown as {
-              unref?: () => void;
-            };
-            timer.unref?.();
-          }
-          return null;
-        }),
-      };
-      entries.set(listId, entry);
-      return entry.answer;
+      if (known && !known.stale) return known.answer;
+      return read(listId, false).answer;
     },
     async forPress(listId) {
-      const known = await (entries.get(listId)?.answer ?? Promise.resolve(null));
-      return known ?? forOpened(listId).catch(() => null);
+      const known = entries.get(listId);
+      if (known) {
+        const user = await known.answer;
+        if (user || known.state === 'answered' || (known.pressed && !known.stale)) return user;
+      }
+      const entry = read(listId, true);
+      entry.pressed = true;
+      return entry.answer;
     },
-    forOpened,
+    forOpened: (listId) => read(listId, true).answer,
     subscribe(listener) {
       listeners.add(listener);
       return () => {

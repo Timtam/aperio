@@ -18,12 +18,13 @@ const memo = currentUserMemo(taskCurrentUser);
  *  noted answers `null` without being asked (stage 1b-1b-5a). */
 export const currentUserForList = memo.forList;
 
-/** The connected user for a press (checking off or starting a task): asks as
- *  the user's own act where nobody is known yet (G14). Never rejects. */
+/** The connected user for a status change the user made while self-assign is
+ *  on: asks as the user's own act where nobody is known yet (G14), once per
+ *  answer for all the writes of a press. Never rejects. */
 export const currentUserForPress = memo.forPress;
 
 /** The connected user for the task editor, which the user opened: asks every
- *  time (G14) and tells the views a person it finds. */
+ *  time (G14) and tells the views a person it finds. Never rejects. */
 export const currentUserForOpened = memo.forOpened;
 
 /** Map `list_id → connected user` for the lists the given tasks belong to,

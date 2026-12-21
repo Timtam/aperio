@@ -862,7 +862,8 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   taskListMembersJson(listId: string): Promise<string>;
   /** The connected account's identity ("me") for `listId` as a JSON `TaskUser`
    *  (or `null`) — marks "assigned to me". `null` for local lists. `opened`:
-   *  the task editor asks a waiting account that has nothing noted; every
+   *  what the user opened or pressed (the task editor, a status change while
+   *  self-assign is on) asks a waiting account that has nothing noted; every
    *  other read answers its wait. */
   taskCurrentUserJson(listId: string, opened: boolean): Promise<string>;
   /** The editable membership/shares of `listId` as a JSON `TaskListShare[]`.
