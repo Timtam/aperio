@@ -225,6 +225,7 @@ pub fn drop_unserved_caches(
 }
 
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};
+pub(crate) use own_identity::own_person_asked;
 pub use own_identity::{own_address, own_person, Lookup};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};

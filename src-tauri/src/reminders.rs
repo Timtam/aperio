@@ -70,8 +70,11 @@ struct ExternalTriggerCache {
 impl ExternalTriggerCache {
     /// Put what was read again for one container in place of what the cache
     /// holds for it. A calendar and a task list may share an id (a CalDAV
-    /// collection that holds both), so the kind decides with it. `None` (the
-    /// read failed) keeps what the cache holds: the next full scan settles it.
+    /// collection that holds both), so the kind decides with it. `None` (not
+    /// read: no route, or a failed or held read of a container the cache
+    /// never loaded, `ContainerTriggers::Unread`) keeps what the cache holds:
+    /// the next full scan settles it. A failed read of a container the cache
+    /// did load comes as `Some`, from the cache (stage 1b-1b-5a-2).
     fn replace(&mut self, kind: ItemKind, container_id: &str, fresh: Option<Vec<Trigger>>) {
         let Some(fresh) = fresh else {
             return;
@@ -1079,7 +1082,7 @@ mod tests {
         }
 
         #[test]
-        fn a_failed_read_keeps_what_the_cache_holds() {
+        fn an_unread_container_keeps_what_the_cache_holds() {
             let mut cache = cache();
             cache.replace(ItemKind::Event, "shared-id", None);
             assert_eq!(ids(&cache), vec!["old-event", "old-task", "other"]);

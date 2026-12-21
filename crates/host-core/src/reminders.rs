@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
 use crate::accounts::{AccountsRepo, AdapterKind};
-use crate::cache::{own_person, CacheStore, Lookup, SyncScope};
+use crate::cache::{own_person_asked, CacheStore, Lookup, SyncScope};
 use crate::db::{DbResult, SharedConn};
 use crate::registry::AdapterRegistry;
 use crate::sound::{ContainerKind, SoundPrefs};
@@ -461,8 +461,8 @@ pub async fn enumerate_external_scan(
         // OTHERS produce no reminder. `None` for local-style adapters with no
         // identity → nothing is filtered. Fetched once per account; on the
         // desktop this whole pass is wrapped in the external TTL cache.
-        let me = my_person(cache, adapter.as_ref(), &account_id).await;
         let mut read = FamilyRead::new(cache, &account_id);
+        let me = read.person(adapter.as_ref()).await;
         let Some(lists) = read
             .read(
                 SyncScope::TaskLists,
@@ -500,7 +500,10 @@ pub async fn enumerate_external_scan(
 /// with or without a wait, the rest of the family comes from the cache in
 /// this read too (Q2): a failed read used to drop the account's reminders
 /// until the next good scan, and on the phone cancelled its notifications.
-/// Nothing here counts a round or lifts the gate; the warm pass does that.
+/// Asking who you are is a read of the tasks family ([`Self::person`]).
+/// Nothing here counts a round or writes a failure to the cache; the warm
+/// pass does that. The gate's observer under the adapters sees the provider
+/// calls made here as any other (stage 1b-1b-3); a held family is not asked.
 struct FamilyRead<'a> {
     cache: &'a CacheStore,
     account: &'a str,
@@ -518,6 +521,25 @@ impl<'a> FamilyRead<'a> {
             failed: false,
             held_said: false,
         }
+    }
+
+    /// Your own person at the account, so a shared list's tasks assigned only
+    /// to others ring nothing (stage 1b-1b-5a), read first, before the
+    /// family's lists: the person noted last where the gate holds the tasks,
+    /// else asked; a failed lookup is a failed read of the family, so the rest
+    /// of it comes from the cache. `None`, which filters nothing, where no
+    /// person is known.
+    async fn person(&mut self, adapter: &dyn cal_core::TasksFeature) -> Option<TaskUser> {
+        let (person, failed) =
+            own_person_asked(self.cache, adapter, self.account, Lookup::Waits).await;
+        if failed {
+            warn!(
+                account_id = %self.account,
+                "a reminder read of who you are failed; the cache answers for the rest of this family",
+            );
+            self.failed = true;
+        }
+        person.ok().flatten()
     }
 
     /// One `container` of `scope` (`""` for the listing): `live` asks the
@@ -540,7 +562,7 @@ impl<'a> FamilyRead<'a> {
                             account_id = %self.account,
                             container,
                             ?err,
-                            "a reminder read failed; the cache answers for the rest of the account",
+                            "a reminder read failed; the cache answers for the rest of this family",
                         );
                         self.failed = true;
                     }
@@ -569,21 +591,6 @@ impl<'a> FamilyRead<'a> {
         })
         .ok()
     }
-}
-
-/// Your own person at `account`, so a shared list's tasks assigned only to
-/// others ring nothing: the person noted last while the gate holds the tasks
-/// or the lookup fails (stage 1b-1b-5a); `None`, which filters nothing, where
-/// none was ever noted.
-async fn my_person(
-    cache: &CacheStore,
-    adapter: &dyn cal_core::TasksFeature,
-    account: &str,
-) -> Option<TaskUser> {
-    own_person(cache, adapter, account, Lookup::Waits)
-        .await
-        .ok()
-        .flatten()
 }
 
 /// What reading ONE external calendar or list again came to
@@ -672,8 +679,9 @@ pub async fn external_task_list_triggers(
         return ContainerTriggers::Unread;
     };
     let pass = ExternalPass::load(db);
-    let me = my_person(cache, adapter.as_ref(), &account_id).await;
-    let tasks = FamilyRead::new(cache, &account_id)
+    let mut read = FamilyRead::new(cache, &account_id);
+    let me = read.person(adapter.as_ref()).await;
+    let tasks = read
         .read(
             SyncScope::Tasks,
             list_id,
@@ -6145,7 +6153,12 @@ mod tests {
             events: Vec<Event>,
             tasks: Vec<Task>,
             me: Option<TaskUser>,
+            /// Reading events and tasks fails, offline.
             fail: bool,
+            /// Listing calendars and task lists fails, offline.
+            fail_listings: bool,
+            /// Asking who you are fails, offline.
+            fail_me: bool,
             calendar_listings: AtomicU32,
             list_listings: AtomicU32,
             /// Every read of events, tasks or the own person, in order.
@@ -6160,6 +6173,8 @@ mod tests {
                     tasks,
                     me,
                     fail: false,
+                    fail_listings: false,
+                    fail_me: false,
                     calendar_listings: AtomicU32::new(0),
                     list_listings: AtomicU32::new(0),
                     reads: StdMutex::new(Vec::new()),
@@ -6171,6 +6186,9 @@ mod tests {
         impl CalendarFeature for Account {
             async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
                 self.calendar_listings.fetch_add(1, Ordering::SeqCst);
+                if self.fail_listings {
+                    return Err(cal_core::Error::Network("offline".into()));
+                }
                 Ok(self.calendars.iter().map(|id| calendar(id)).collect())
             }
             async fn get_events(
@@ -6209,6 +6227,9 @@ mod tests {
         impl TasksFeature for Account {
             async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
                 self.list_listings.fetch_add(1, Ordering::SeqCst);
+                if self.fail_listings {
+                    return Err(cal_core::Error::Network("offline".into()));
+                }
                 Ok(vec![inbox()])
             }
             async fn get_tasks(&self, list_id: &str) -> cal_core::Result<Vec<Task>> {
@@ -6229,6 +6250,9 @@ mod tests {
             }
             async fn current_user(&self) -> cal_core::Result<Option<TaskUser>> {
                 self.reads.lock().unwrap().push("me".to_string());
+                if self.fail_me {
+                    return Err(cal_core::Error::Network("offline".into()));
+                }
                 Ok(self.me.clone())
             }
         }
@@ -6640,9 +6664,12 @@ mod tests {
                 &shared,
                 &["cal-1", "cal-2"],
                 &[soon()],
-                &[due_tomorrow("t", Vec::new())],
+                &[
+                    due_tomorrow("t", Vec::new()),
+                    due_tomorrow("theirs", vec![user("someone-else")]),
+                ],
             );
-            let mut account = Account::new(Vec::new(), Vec::new(), None);
+            let mut account = Account::new(Vec::new(), Vec::new(), Some(user("me")));
             account.calendars = vec!["cal-1", "cal-2", "cal-3"];
             account.fail = true;
             let account = Arc::new(account);
@@ -6665,6 +6692,204 @@ mod tests {
                 external_calendar_triggers(&registry, &cache, &shared, "cal-3").await,
                 ContainerTriggers::Unread
             ));
+            // A list read alone after its read failed: what the cache keeps,
+            // for the person the account named.
+            let ContainerTriggers::Read(list) =
+                external_task_list_triggers(&registry, &cache, &shared, "list-1").await
+            else {
+                panic!("the cache answers for a failed read");
+            };
+            assert_eq!(ids(&list), ["t"]);
+        }
+
+        /// Listings that fail, here offline, ring what the cache listed, and
+        /// nothing more of either family is asked (Q2): the path every
+        /// reminder takes without a network.
+        #[tokio::test]
+        async fn a_failed_listing_rings_what_the_cache_listed() {
+            let db = DbHandle::open_in_memory().expect("in-memory db");
+            let shared = db.shared();
+            let cache = CacheStore::new(db.clone());
+            add_account(&shared);
+            keep(
+                &cache,
+                &shared,
+                &["cal-1"],
+                &[soon()],
+                &[due_tomorrow("t", Vec::new())],
+            );
+            let live = Event {
+                id: "live".into(),
+                ..soon()
+            };
+            let mut account =
+                Account::new(vec![live], vec![due_tomorrow("live-t", Vec::new())], None);
+            account.fail_listings = true;
+            let account = Arc::new(account);
+            let registry = registry_with(account.clone());
+
+            let full = enumerate_external_triggers(&registry, &cache, &shared).await;
+            assert_eq!(ids(&full), ["ev-1@cal-1", "t"]);
+            assert_eq!(account.calendar_listings.load(Ordering::SeqCst), 1);
+            assert_eq!(account.list_listings.load(Ordering::SeqCst), 1);
+            assert_eq!(*account.reads.lock().unwrap(), ["me"]);
+        }
+
+        /// Asking who you are is a read of the tasks family: where it fails,
+        /// the person noted last filters, and the lists and tasks come from
+        /// the cache, in the full scan and read alone (Q2, review round 1 of
+        /// #348).
+        #[tokio::test]
+        async fn a_failed_lookup_of_who_you_are_reads_the_tasks_from_the_cache() {
+            let db = DbHandle::open_in_memory().expect("in-memory db");
+            let shared = db.shared();
+            let cache = CacheStore::new(db.clone());
+            add_account(&shared);
+            keep(
+                &cache,
+                &shared,
+                &[],
+                &[],
+                &[
+                    due_tomorrow("mine", vec![user("me")]),
+                    due_tomorrow("theirs", vec![user("someone-else")]),
+                    due_tomorrow("nobodys", Vec::new()),
+                ],
+            );
+            cache.note_person("acc-1", Some(&user("me"))).unwrap();
+            let mut account = Account::new(
+                Vec::new(),
+                vec![due_tomorrow("live", Vec::new())],
+                Some(user("someone-else")),
+            );
+            account.fail_me = true;
+            let account = Arc::new(account);
+            let registry = registry_with(account.clone());
+
+            let full = enumerate_external_triggers(&registry, &cache, &shared).await;
+            assert_eq!(ids(&full), ["mine", "nobodys"]);
+            assert_eq!(account.list_listings.load(Ordering::SeqCst), 0);
+            assert_eq!(*account.reads.lock().unwrap(), ["events cal-1", "me"]);
+            let ContainerTriggers::Read(alone) =
+                external_task_list_triggers(&registry, &cache, &shared, "list-1").await
+            else {
+                panic!("the cache answers");
+            };
+            assert_eq!(ids(&alone), ["mine", "nobodys"]);
+            assert_eq!(*account.reads.lock().unwrap(), ["events cal-1", "me", "me"]);
+        }
+
+        /// While the gate holds the tasks and no person was ever noted,
+        /// nothing is filtered, as after a failed lookup: every task rings.
+        #[tokio::test]
+        async fn a_held_task_family_with_nobody_noted_rings_every_task() {
+            use cal_core::account_gate::Family;
+            let db = DbHandle::open_in_memory().expect("in-memory db");
+            let shared = db.shared();
+            let cache = CacheStore::new(db.clone());
+            add_account(&shared);
+            keep(
+                &cache,
+                &shared,
+                &[],
+                &[],
+                &[
+                    due_tomorrow("mine", vec![user("me")]),
+                    due_tomorrow("theirs", vec![user("someone-else")]),
+                    due_tomorrow("nobodys", Vec::new()),
+                ],
+            );
+            hold(&db, Family::Tasks);
+            let account = Arc::new(Account::new(Vec::new(), Vec::new(), Some(user("me"))));
+            let registry = registry_with(account.clone());
+
+            let full = enumerate_external_triggers(&registry, &cache, &shared).await;
+            assert_eq!(ids(&full), ["mine", "nobodys", "theirs"]);
+            assert_eq!(*account.reads.lock().unwrap(), ["events cal-1"]);
+        }
+
+        /// The reminder read counts no round and records no failure, held or
+        /// failed: the cache's sync state is as it was, and the gate still
+        /// holds.
+        #[tokio::test]
+        async fn the_reminder_read_counts_no_round_and_keeps_the_gate() {
+            use cal_core::account_gate::Family;
+            let db = DbHandle::open_in_memory().expect("in-memory db");
+            let shared = db.shared();
+            let cache = CacheStore::new(db.clone());
+            add_account(&shared);
+            keep(
+                &cache,
+                &shared,
+                &["cal-1"],
+                &[soon()],
+                &[due_tomorrow("t", Vec::new())],
+            );
+            hold(&db, Family::Calendars);
+            let state = || -> Vec<String> {
+                let conn = shared.lock().unwrap();
+                let mut stmt = conn.prepare("SELECT * FROM cache_sync_state").unwrap();
+                let columns = stmt.column_count();
+                let rows = stmt
+                    .query_map([], |row| {
+                        (0..columns)
+                            .map(|i| row.get_ref(i).map(|v| format!("{v:?}")))
+                            .collect::<rusqlite::Result<Vec<_>>>()
+                    })
+                    .unwrap();
+                rows.map(|row| row.unwrap().join("|")).collect()
+            };
+            let before = state();
+            assert!(!before.is_empty(), "the cache keeps a sync state");
+            let mut account = Account::new(Vec::new(), Vec::new(), None);
+            account.fail = true;
+            let registry = registry_with(Arc::new(account));
+
+            let full = enumerate_external_triggers(&registry, &cache, &shared).await;
+            assert_eq!(ids(&full), ["ev-1@cal-1", "t"]);
+            external_calendar_triggers(&registry, &cache, &shared, "cal-1").await;
+            external_task_list_triggers(&registry, &cache, &shared, "list-1").await;
+            assert_eq!(state(), before);
+            assert!(cache.held("acc-1", SyncScope::Events).is_some());
+        }
+
+        /// The phone's Live Activity plan takes a held calendar's events from
+        /// the cache too, and asks nothing of it.
+        #[tokio::test]
+        async fn the_live_activity_plan_reads_a_held_calendar_from_the_cache() {
+            use cal_core::account_gate::Family;
+            let db = DbHandle::open_in_memory().expect("in-memory db");
+            let shared = db.shared();
+            let cache = CacheStore::new(db.clone());
+            add_account(&shared);
+            keep(&cache, &shared, &["cal-1"], &[soon()], &[]);
+            hold(&db, Family::Calendars);
+            let live = Event {
+                id: "live".into(),
+                ..soon()
+            };
+            let account = Arc::new(Account::new(vec![live], Vec::new(), None));
+            let registry = registry_with(account.clone());
+            let now = Utc::now();
+            let mut sink = OccurrenceSink::new(
+                now - ChronoDuration::hours(1),
+                now + ChronoDuration::days(1),
+            );
+
+            enumerate_external_scan(&registry, &cache, &shared, Some(&mut sink)).await;
+            let seen: Vec<_> = sink
+                .into_occurrences()
+                .into_iter()
+                .map(|o| o.item_id)
+                .collect();
+            assert_eq!(seen, ["ev-1@cal-1"]);
+            assert_eq!(account.calendar_listings.load(Ordering::SeqCst), 0);
+            assert!(!account
+                .reads
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|read| read.starts_with("events")));
         }
 
         /// A held container the cache never loaded is left unread, not read as

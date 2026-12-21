@@ -22,9 +22,9 @@ use crate::db::{DbError, DbResult};
 /// How a lookup treats an account the gate holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lookup {
-    /// Aperio's own read (the views, the badge, the widget, the day start;
-    /// the reminder scan from stage 1b-1b-5a-2 on): a held account answers
-    /// what was noted, and the wait where nothing was (G1).
+    /// Aperio's own read (the views, the badge, the widget, the day start,
+    /// the reminder scan): a held account answers what was noted, and the
+    /// wait where nothing was (G1).
     Waits,
     /// What the user opened or pressed that needs the value to offer or do
     /// something (the task editor, checking off or starting a task that
@@ -207,9 +207,21 @@ pub async fn own_person(
     account: &str,
     lookup: Lookup,
 ) -> cal_core::Result<Option<TaskUser>> {
+    own_person_asked(cache, ext, account, lookup).await.0
+}
+
+/// [`own_person`], and whether the account was asked and failed: the reminder
+/// scan then reads the rest of the account's tasks from the cache as after
+/// any failed read (stage 1b-1b-5a-2, Q2).
+pub(crate) async fn own_person_asked(
+    cache: &CacheStore,
+    ext: &dyn TasksFeature,
+    account: &str,
+    lookup: Lookup,
+) -> (cal_core::Result<Option<TaskUser>>, bool) {
     let noted = cache.noted_or_log(account, "person", cache.noted_person(account));
     if let Some(answer) = while_held(cache, account, SyncScope::Tasks, lookup, &noted) {
-        return answer;
+        return (answer, false);
     }
     let row = cache.account_row(account);
     match ext.current_user().await {
@@ -219,9 +231,9 @@ pub async fn own_person(
                     note_failed(account, "person", &err);
                 }
             }
-            Ok(person)
+            (Ok(person), false)
         }
-        Err(err) => noted.ok_or(err),
+        Err(err) => (noted.ok_or(err), true),
     }
 }
 
