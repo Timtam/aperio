@@ -4251,8 +4251,8 @@ async fn a_live_section_read_overtaken_by_a_write_keeps_nothing() {
     );
 }
 
-/// A read from before a write is refused under the writer lock, not only
-/// before it (review round 2 of #345).
+/// A read from before a write is not kept, one from after it is (review
+/// round 2 of #345).
 #[test]
 fn a_section_read_from_before_a_write_is_not_kept() {
     let store = setup();
@@ -4278,6 +4278,91 @@ fn a_section_read_from_before_a_write_is_not_kept() {
         Some(true)
     );
     assert_eq!(store.read_sections(ACC, LIST).unwrap()[0].id, "s2");
+}
+
+/// Holds the database's writer on another thread until the returned
+/// sender is dropped or sent to.
+fn hold_the_writer(
+    store: &Arc<CacheStore>,
+) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let store = Arc::clone(store);
+    let holder = std::thread::spawn(move || {
+        store.db.with_conn(|_| {
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        })
+    });
+    held_rx.recv().unwrap();
+    (release_tx, holder)
+}
+
+/// A read waiting for the writer asks its generation once it has it: a
+/// write that marked the list stale while the read waited keeps the read
+/// out. Asked before the wait, the read would land over the write (review
+/// rounds 2 and 3 of #345).
+#[test]
+fn a_section_read_waiting_for_the_writer_is_asked_once_it_has_it() {
+    let store = Arc::new(setup());
+    store
+        .replace_sections(ACC, LIST, &[section("s1", 0)])
+        .unwrap();
+    let generation = store.refresh_generation(ACC, SyncScope::Sections, LIST);
+    let (release, holder) = hold_the_writer(&store);
+    let read = {
+        let store = Arc::clone(&store);
+        std::thread::spawn(move || {
+            store.replace_sections_if_current(ACC, LIST, &[section("s2", 0)], generation)
+        })
+    };
+    // Time for the read to reach the writer; a slower start only lets the
+    // old order pass as well, never fails the right one.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    store.bump_refresh_generation(ACC, SyncScope::Sections, LIST);
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    assert_eq!(read.join().unwrap().unwrap(), None);
+    assert_eq!(store.read_sections(ACC, LIST).unwrap()[0].id, "s1");
+}
+
+/// A section write marks the list stale before it waits for the writer, so
+/// no read can pass its question between the row and the mark (review
+/// rounds 2 and 3 of #345).
+#[test]
+fn a_section_write_marks_the_list_stale_before_it_waits_for_the_writer() {
+    let store = Arc::new(setup());
+    store
+        .replace_sections(ACC, LIST, &[section("s1", 0)])
+        .unwrap();
+    for removal in [false, true] {
+        let generation = store.refresh_generation(ACC, SyncScope::Sections, LIST);
+        let (release, holder) = hold_the_writer(&store);
+        let write = {
+            let store = Arc::clone(&store);
+            std::thread::spawn(move || {
+                if removal {
+                    store.write_through_section_removal(ACC, LIST, "s1")
+                } else {
+                    let mut renamed = section("s1", 0);
+                    renamed.name = "Renamed".into();
+                    store.write_through_section(ACC, LIST, &renamed)
+                }
+            })
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while store.refresh_generation(ACC, SyncScope::Sections, LIST) == generation {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the write waits for the writer unmarked (removal: {removal})"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        release.send(()).unwrap();
+        holder.join().unwrap();
+        write.join().unwrap().unwrap();
+    }
+    assert!(store.read_sections(ACC, LIST).unwrap().is_empty());
 }
 
 /// Only a wait that reaches the account's tasks holds its sections: one for
@@ -4339,9 +4424,9 @@ async fn a_held_list_whose_kept_sections_cannot_be_read_answers_the_wait() {
 
 /// A section created, renamed or deleted at the provider is written through
 /// to what the cache keeps, so a read the gate holds serves it as written
-/// (decision 277, review rounds 1 and 2 of #345); a list without cached rows
-/// keeps none, and each marks the list stale, so a refresh under way cannot
-/// land over it.
+/// (decision 277, review rounds 1 and 2 of #345); a list never read keeps
+/// none, one read as empty keeps its first (round 3), and each marks the
+/// list stale, so a refresh under way cannot land over it.
 #[test]
 fn a_section_write_is_kept_through() {
     let store = setup();
@@ -4405,6 +4490,16 @@ fn a_section_write_is_kept_through() {
         .write_through_section(ACC, "list-2", &renamed)
         .unwrap();
     assert!(ids(&store, "list-2").is_empty());
+    // A list read as empty keeps its first section: the empty read was the
+    // whole list.
+    store.replace_sections(ACC, "list-3", &[]).unwrap();
+    store
+        .write_through_section(ACC, "list-3", &section("s4", 0))
+        .unwrap();
+    assert_eq!(
+        ids(&store, "list-3"),
+        [("s4".to_string(), "Section s4".to_string())]
+    );
 }
 
 /// A busy answer that named a wait, and a round the gate held, pause
