@@ -23,25 +23,30 @@ export const BUSY_ANSWER_STANDS_AT_MOST_MS = 60 * 60_000;
  *  nothing is noted (G14). */
 export type AskCurrentUser = (listId: string, opened: boolean) => Promise<TaskUser | null>;
 
+/** Reads your own person for a list. */
+export type CurrentUserRead = (listId: string) => Promise<TaskUser | null>;
+
 export interface CurrentUserMemo {
   /** Aperio's own read (the views, the day start, the badge, the widget):
    *  memoized for the session, a failure as `null`. A list with no identity
    *  is `null`. A busy answer is `null` too, and stands until its timer
-   *  says the views may ask again. */
+   *  says the views may ask again. A busy or failed answer is also asked
+   *  again once the user's own act finds a person the memo did not know. */
   forList(listId: string): Promise<TaskUser | null>;
   /** A status change the user made while self-assign is on: the remembered
-   *  person, and where none is known, asks as the user's own act (G14), once
-   *  per answer: the further writes of the same press, and further presses
-   *  while that answer stands, take it. A list the host said has nobody is
-   *  not asked again. Never rejects. */
+   *  person, and where none is known, asks as the user's own act (G14), every
+   *  press anew; {@link oncePerPress} keeps it to one ask for all the writes
+   *  of one press. A list the host said has nobody is not asked again. Never
+   *  rejects; a failure is the person the memo knew, if any. */
   forPress(listId: string): Promise<TaskUser | null>;
   /** What the user opened (the task editor): asks every time, as the user's
-   *  own act, and remembers the answer. Never rejects; a failure is `null`. */
+   *  own act, and remembers the answer. Never rejects; a failure is the
+   *  person the memo knew, if any, and leaves the memo as it was. */
   forOpened(listId: string): Promise<TaskUser | null>;
   /** Calls `listener` with a list whose answer may have changed: a person
-   *  the user's own act found (then every list, as the person belongs to the
-   *  account and the host now knows it), or a busy answer that stood its
-   *  time. Returns the unsubscribe. */
+   *  the user's own act found (then also every list that answered busy or
+   *  failed, as the person belongs to the account and the host now knows
+   *  it), or a busy answer that stood its time. Returns the unsubscribe. */
   subscribe(listener: (listId: string) => void): () => void;
 }
 
@@ -50,13 +55,14 @@ interface Entry {
   /** How it came out, once it did: a person or nobody, another failure,
    *  or busy. */
   state?: 'answered' | 'failed' | 'busy';
-  /** A busy answer that stood its time, or a busy or failed one that a
-   *  person found for another list outdated: the next read asks again. */
-  stale?: boolean;
-  /** Busy answers in a row for this list, counting this one. */
+  /** The answer, once `state` is `answered`. */
+  user?: TaskUser | null;
+  /** Why the next read asks again: a busy answer stood its time (`timer`),
+   *  or the user's own act found a person the memo did not know (`found`). */
+  stale?: 'timer' | 'found';
+  /** Busy answers in a row for this list, counting this one; a read a found
+   *  person brought forward does not count again. */
   busyInARow: number;
-  /** A press asked already while this answer stands. */
-  pressed?: boolean;
 }
 
 /** How long the `n`-th busy answer in a row stands. */
@@ -70,21 +76,14 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
   const tell = (listId: string) => {
     for (const listener of [...listeners]) listener(listId);
   };
-  const read = (listId: string, opened: boolean): Entry => {
+  /** Aperio's own read, which a waiting account answers without asking. */
+  const listRead = (listId: string): Entry => {
     const before = entries.get(listId);
     const entry: Entry = { answer: Promise.resolve(null), busyInARow: 0 };
-    entry.answer = ask(listId, opened).then(
+    entry.answer = ask(listId, false).then(
       (user) => {
         entry.state = 'answered';
-        if (user && opened && entries.get(listId) === entry) {
-          // The host noted the account's person: every list the views show
-          // that got none asks again, and takes it.
-          const ids = [...entries.keys()];
-          for (const other of entries.values()) {
-            if (other.state !== 'answered') other.stale = true;
-          }
-          for (const id of ids) tell(id);
-        }
+        entry.user = user;
         return user;
       },
       (err: unknown) => {
@@ -93,12 +92,13 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
           return null;
         }
         entry.state = 'busy';
-        entry.busyInARow = (before?.state === 'busy' ? before.busyInARow : 0) + 1;
-        // Only this timer ends the wait, so a clock set back does not keep a
-        // view on nobody. It keeps no process alive.
+        entry.busyInARow =
+          before?.state === 'busy' ? before.busyInARow + (before.stale === 'found' ? 0 : 1) : 1;
+        // This timer ends the wait, not the clock, so a clock set back does
+        // not keep a view on nobody. It keeps no process alive.
         const timer = setTimeout(() => {
-          if (entries.get(listId) !== entry) return;
-          entry.stale = true;
+          if (entries.get(listId) !== entry || entry.stale) return;
+          entry.stale = 'timer';
           tell(listId);
         }, busyStands(entry.busyInARow)) as unknown as { unref?: () => void };
         timer.unref?.();
@@ -108,29 +108,78 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
     entries.set(listId, entry);
     return entry;
   };
+  /** The user's own act, which asks even a waiting account (G14). Only an
+   *  answer is remembered: a failure leaves the memo as it was and answers
+   *  the person it knew, if any. */
+  const userRead = async (listId: string): Promise<TaskUser | null> => {
+    let user: TaskUser | null;
+    try {
+      user = await ask(listId, true);
+    } catch {
+      const known = entries.get(listId);
+      return known ? known.answer : null;
+    }
+    const before = entries.get(listId);
+    const knew = before?.state === 'answered' ? (before.user?.id ?? null) : undefined;
+    entries.set(listId, {
+      answer: Promise.resolve(user),
+      state: 'answered',
+      user,
+      busyInARow: 0,
+    });
+    if (knew === (user?.id ?? null)) return user;
+    const changed = [listId];
+    if (user) {
+      // The host noted the account's person: every list the views asked
+      // that answered busy or failed asks again, and the account's lists
+      // take it. A read still under way is left to finish.
+      for (const [id, other] of entries) {
+        if (id === listId || other.stale) continue;
+        if (other.state === 'busy' || other.state === 'failed') {
+          other.stale = 'found';
+          changed.push(id);
+        }
+      }
+    }
+    for (const id of changed) tell(id);
+    return user;
+  };
   return {
     forList(listId) {
       const known = entries.get(listId);
       if (known && !known.stale) return known.answer;
-      return read(listId, false).answer;
+      return listRead(listId).answer;
     },
     async forPress(listId) {
       const known = entries.get(listId);
       if (known) {
         const user = await known.answer;
-        if (user || known.state === 'answered' || (known.pressed && !known.stale)) return user;
+        if (known.state === 'answered') return user;
       }
-      const entry = read(listId, true);
-      entry.pressed = true;
-      return entry.answer;
+      return userRead(listId);
     },
-    forOpened: (listId) => read(listId, true).answer,
+    forOpened: userRead,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     },
+  };
+}
+
+/** One press's reads of your person: each list asked at most once, however
+ *  many tasks the press writes (a check-off's subtasks and parents, the
+ *  editor's task and its family). */
+export function oncePerPress(read: CurrentUserRead): CurrentUserRead {
+  const asked = new Map<string, Promise<TaskUser | null>>();
+  return (listId) => {
+    let answer = asked.get(listId);
+    if (!answer) {
+      answer = read(listId);
+      asked.set(listId, answer);
+    }
+    return answer;
   };
 }
 

@@ -343,7 +343,8 @@ Siehe DESIGN §4.2.
         Beitreten zu einem Datensatz keines; 1b-1b-5a-1 gebaut 2026-12-21:
         die eigene Person und die Adresse eines Kontos auf dem Gerät
         gemerkt, ohne gemerkte Person wartet eine Ansicht und nur der
-        Aufgaben-Editor und das Abhaken fragen, die Vorschläge für
+        Aufgaben-Editor und eine Statusänderung bei eingeschalteter
+        Selbstzuweisung fragen, die Vorschläge für
         Antwortadressen nehmen für ein wartendes Konto die gemerkte Adresse
         und fragen es nur ohne eine; offen 1b-1b-5a-2: die Erinnerungen eines
         wartenden Kontos, auch nach einem Lesefehler ohne genannte Zeit
@@ -801,6 +802,17 @@ Vorschläge in Claude Code, die mit dem Screenreader kaum erreichbar sind und
 von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
+
+- [ ] **Selbstzuweisung: die Familie einer Aufgabe am Desktop ohne, am Handy
+      mit** (Prüfrunde 4 von #347, geprüft 2026-12-21): Änderst du im
+      Aufgaben-Editor den Status einer Aufgabe mit Unteraufgaben, oder ändert
+      das Anlegen oder Löschen einer Unteraufgabe den Status ihrer Eltern,
+      weist das Handy dich diesen Aufgaben zu, wenn „In geteilten Listen mir
+      zuweisen“ an ist (`cascadeEditorStatus`, `recomputeAncestors` in
+      mobile/src/state/taskToggle.ts). Der Desktop schreibt dort nur ihren
+      Status (`applyAncestorWrites` in src/components/TaskDialog.tsx). Beim
+      Abhaken in der Liste weisen beide die ganze Familie zu. Eine Regel für
+      beide Geräte festlegen.
 
 - [ ] **Handy: neue wiederkehrende Aufgabe in einer externen Liste ohne
       Serien-Kennung** (Kartierung zu Stufe 2 der ausstehenden Änderungen,

@@ -22,18 +22,21 @@ const memo = currentUserMemo(taskCurrentUser);
 export const currentUserForList = memo.forList;
 
 /** The connected user for a status change the user made while self-assign is
- *  on: asks as the user's own act where nobody is known yet (G14), once per
- *  answer for all the writes of a press. Never rejects. */
+ *  on: asks as the user's own act where nobody is known yet (G14), on every
+ *  press; a press reads it through `oncePerPress`, so it asks each list once
+ *  for all the tasks it writes. Never rejects. */
 export const currentUserForPress = memo.forPress;
 
 /** The connected user for the task editor, which the user opened: asks every
- *  time (G14) and tells the views a person it finds. Never rejects. */
+ *  time (G14) and tells the views a person it finds; a failure keeps what the
+ *  memo knew. Never rejects. */
 export const currentUserForOpened = memo.forOpened;
 
 /** Map `list_id → connected user` for the lists the given tasks belong to,
  *  populated lazily. Re-reads when the SET of lists changes, and when the memo
- *  says a list's answer may have changed (a person the user's own act found, a
- *  busy answer that stood its time), not on every render. Absent / null
+ *  says a list's answer may have changed (a person the user's own act found,
+ *  which also re-reads the lists that answered busy or failed; a busy answer
+ *  that stood its time), not on every render. Absent / null
  *  entries mean "no identity" (local lists) or nobody known yet. */
 export function useCurrentUserByList(
   tasks: readonly { list_id: string }[],

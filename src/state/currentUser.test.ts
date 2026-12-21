@@ -135,19 +135,26 @@ describe('a view’s map of your own person', () => {
 describe('the presses and task editors', () => {
   // G14: what you open or press asks. The phone's cannot render here, and the
   // desktop editor's save needs the whole dialog, so their source.
-  it.each([
-    ['desktop', 'src/components/TaskDialog.tsx'],
-    ['phone', 'mobile/src/screens/TaskEditorModal.tsx'],
-  ])('ask as the user’s own act in the %s task editor', (_, path) => {
-    const editor = readFileSync(path, 'utf8');
-    expect(editor).toMatch(/currentUserForOpened\((form\.listId|list)\)/);
+  it('asks as the user’s own act in the desktop task editor', () => {
+    const editor = readFileSync('src/components/TaskDialog.tsx', 'utf8');
+    expect(editor).toMatch(/currentUserForOpened\(form\.listId\)/);
     expect(editor).toMatch(/await currentUserForPress\(form\.listId\)/);
     expect(editor).not.toMatch(/currentUserForList/);
   });
 
-  it('ask as the user’s own act when the phone checks off a task', () => {
+  it('asks as the user’s own act in the phone task editor, once for task and family', () => {
+    const editor = readFileSync('mobile/src/screens/TaskEditorModal.tsx', 'utf8');
+    expect(editor).toMatch(/currentUserForOpened\(list\)/);
+    expect(editor).toMatch(/const myPerson = oncePerPress\(currentUserForPress\);/);
+    expect(editor).toMatch(/await myPerson\(form\.listId\)/);
+    expect(editor).toMatch(/movedById,\s*myPerson,\s*\)/);
+    expect(editor).not.toMatch(/currentUserForList/);
+  });
+
+  it('asks as the user’s own act when the phone checks off a task, once per press', () => {
     const toggle = readFileSync('mobile/src/state/taskToggle.ts', 'utf8');
-    expect(toggle).toMatch(/await currentUserForPress\(target\.list_id\)/);
+    expect(toggle).toMatch(/myPerson: CurrentUserRead = oncePerPress\(currentUserForPress\)/);
+    expect(toggle).toMatch(/await myPerson\(target\.list_id\)/);
     expect(toggle).not.toMatch(/currentUserForList/);
   });
 });

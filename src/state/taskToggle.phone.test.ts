@@ -12,11 +12,14 @@ import { Facts, coreError, rejected, rejectionOf } from '../testing/coreErrors';
  * here.
  */
 
-const { updateTask } = vi.hoisted(() => ({ updateTask: vi.fn() }));
+const { updateTask, pressMe } = vi.hoisted(() => ({
+  updateTask: vi.fn(),
+  pressMe: vi.fn(async (_listId: string) => null),
+}));
 vi.mock('../../mobile/src/api/client', () => ({ updateTask }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
 vi.mock('../../mobile/src/state/currentUser', () => ({
-  currentUserForPress: async () => null,
+  currentUserForPress: pressMe,
 }));
 vi.mock('../../mobile/src/state/taskBehaviour', () => ({
   canStoreInProgress: () => true,
@@ -52,6 +55,7 @@ const BUSY = coreError(Facts.busy());
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
   updateTask.mockReset();
+  pressMe.mockClear();
 });
 
 describe('the phone status cascade (277)', () => {
@@ -196,5 +200,14 @@ describe('the phone editor cascade after a list change', () => {
     );
     expect(updateTask).toHaveBeenCalledTimes(1);
     expect(updateTask.mock.calls[0][0]).toMatchObject({ id: 'kid-new', list_id: 'L2' });
+  });
+});
+
+describe('who you are on a phone press (G14)', () => {
+  it('asks once per list for all the writes of a press', async () => {
+    updateTask.mockResolvedValue({});
+    await applyStatusWrites(WRITES, SNAPSHOT, true);
+    expect(updateTask).toHaveBeenCalledTimes(2);
+    expect(pressMe.mock.calls).toEqual([['L1']]);
   });
 });
