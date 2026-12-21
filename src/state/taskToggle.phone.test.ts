@@ -16,7 +16,7 @@ const { updateTask } = vi.hoisted(() => ({ updateTask: vi.fn() }));
 vi.mock('../../mobile/src/api/client', () => ({ updateTask }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
 vi.mock('../../mobile/src/state/currentUser', () => ({
-  currentUserForList: async () => null,
+  currentUserForPress: async () => null,
 }));
 vi.mock('../../mobile/src/state/taskBehaviour', () => ({
   canStoreInProgress: () => true,

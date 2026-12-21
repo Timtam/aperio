@@ -12,7 +12,7 @@ import type { StatusWrite, Task, TaskList, TaskStatus } from '@aperio/shared';
 
 import { updateTask } from '../api/client';
 import { logLine } from '../api/logs';
-import { currentUserForList } from './currentUser';
+import { currentUserForPress } from './currentUser';
 import {
   canStoreInProgress,
   effectiveForList,
@@ -72,9 +72,10 @@ async function tryStatusWrites(
   for (const w of writes) {
     const target = since.get(w.taskId) ?? byId.get(w.taskId);
     if (target == null) continue;
-    // "me" is resolved per the task's list (session-cached); a list with no
-    // identity yields null → the helper no-ops, as does the setting being off.
-    const me = autoSelfAssign ? await currentUserForList(target.list_id) : null;
+    // "me" is resolved per the task's list (session-cached; a press asks a
+    // waiting account where nobody is known, G14); a list with no identity
+    // yields null → the helper no-ops, as does the setting being off.
+    const me = autoSelfAssign ? await currentUserForPress(target.list_id) : null;
     const nextAssignees = selfAssignOnStatusChange(
       w.status,
       target.assignees,

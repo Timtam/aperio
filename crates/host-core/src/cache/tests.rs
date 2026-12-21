@@ -4723,8 +4723,9 @@ async fn your_own_person_is_noted_and_answered_while_held() {
     assert_eq!(me.asked(), 2);
 }
 
-/// Held with nothing noted: the background answers the wait and asks
-/// nothing; a view or dialog asks once, and the next wait answers that.
+/// Held with nothing noted: Aperio's own read answers the wait and asks
+/// nothing; what the user opened or pressed asks, and the next wait answers
+/// that.
 #[tokio::test]
 async fn a_held_account_never_noted_answers_the_wait_or_is_asked_once() {
     use super::{own_person, Lookup};
@@ -4837,11 +4838,11 @@ fn only_the_task_editor_asks_a_held_account_for_your_person() {
 }
 
 /// An answer to a lookup that began before the account was edited is
-/// returned but not kept: it may come from the adapter of before the edit
-/// (review round 1 of #347).
+/// returned but not kept, your person's and your address alike: it may come
+/// from the adapter of before the edit (review rounds 1 and 2 of #347).
 #[tokio::test]
 async fn an_answer_from_before_an_edit_is_not_kept() {
-    use super::{own_person, Lookup};
+    use super::{own_address, own_person, Lookup};
     struct EditedWhileAsking {
         store: Arc<CacheStore>,
     }
@@ -4863,16 +4864,51 @@ async fn an_answer_from_before_an_edit_is_not_kept() {
             unreachable!()
         }
         async fn current_user(&self) -> cal_core::Result<Option<cal_core::TaskUser>> {
+            self.edit();
+            Ok(Some(person("1", "Before the edit")))
+        }
+    }
+    #[async_trait]
+    impl cal_core::CalendarFeature for EditedWhileAsking {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+            Ok(vec![])
+        }
+        async fn get_events(&self, _c: &str, _r: DateRange) -> cal_core::Result<Vec<Event>> {
+            Ok(vec![])
+        }
+        async fn create_event(&self, _c: &str, _e: cal_core::NewEvent) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn update_event(&self, _e: Event) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn delete_event(&self, _id: &str, _send: bool) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn get_free_busy(
+            &self,
+            _emails: &[&str],
+            _range: DateRange,
+        ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
+            Ok(vec![])
+        }
+        async fn current_user_email(&self) -> cal_core::Result<Option<String>> {
+            self.edit();
+            Ok(Some("before@example.org".into()))
+        }
+    }
+    impl EditedWhileAsking {
+        /// The account is edited while the adapter answers.
+        fn edit(&self) {
             self.store
                 .db
                 .with_conn(|c| {
                     c.execute(
-                        "UPDATE accounts SET updated_at = '2026-12-21T00:00:00Z' WHERE id = ?1",
+                        "UPDATE accounts SET updated_at = updated_at || '+' WHERE id = ?1",
                         params![ACC],
                     )
                 })
                 .unwrap();
-            Ok(Some(person("1", "Before the edit")))
         }
     }
     let store = Arc::new(setup());
@@ -4884,6 +4920,11 @@ async fn an_answer_from_before_an_edit_is_not_kept() {
         .unwrap();
     assert_eq!(answer, Some(person("1", "Before the edit")));
     assert_eq!(store.noted_person(ACC).unwrap(), None, "not kept");
+    let address = own_address(&store, &adapter, ACC, Lookup::Waits)
+        .await
+        .unwrap();
+    assert_eq!(address.as_deref(), Some("before@example.org"));
+    assert_eq!(store.noted_address(ACC).unwrap(), None, "not kept");
 }
 
 /// What was noted outlives a restart, is forgotten when the account is

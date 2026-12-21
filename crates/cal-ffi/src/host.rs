@@ -6303,8 +6303,9 @@ impl Host {
     /// The connected account's own identity ("me") for the account owning
     /// `list_id`, as a JSON `TaskUser` (or `null`). Lets the assignee picker mark
     /// "assigned to me". `null` for local lists. Where nothing is noted and the
-    /// gate holds the account, the task editor the user `opened` asks and every
-    /// other read answers the wait (`Lookup::for_task_user`). Mirrors
+    /// gate holds the account, what the user `opened` or pressed (the task
+    /// editor, checking off a task) asks and every other read answers the
+    /// wait (`Lookup::for_task_user`). Mirrors
     /// `task_current_user`.
     pub fn task_current_user_json(
         &self,

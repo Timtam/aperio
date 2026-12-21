@@ -409,9 +409,10 @@ export const taskListMembers = (list_id: string) =>
 
 /** The connected account's own identity ("me") for the account that
  *  owns this list. `null` for local lists / providers without users.
- *  `opened`: for the task editor, which asks a waiting account that has
- *  nothing noted (G14); every other read answers its wait (G1, stage
- *  1b-1b-5a). */
+ *  `opened`: for what the user opened or pressed (the task editor,
+ *  checking off a task), which asks a waiting account that has nothing
+ *  noted (G14); every other read answers its wait (G1, stage 1b-1b-5a).
+ *  Called through `state/currentUser`, which remembers the answers. */
 export const taskCurrentUser = (list_id: string, opened = false) =>
   invoke<TaskUser | null>('task_current_user', { listId: list_id, opened });
 

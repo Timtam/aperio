@@ -276,8 +276,10 @@ export const taskListMembers = async (listId: string): Promise<TaskUser[]> =>
 
 /** The connected account's identity ("me") for `listId`, to mark "assigned to
  *  me". `null` for local lists / providers without a user concept. `opened`:
- *  for the task editor, which asks a waiting account that has nothing noted
- *  (G14); every other read answers its wait (G1, stage 1b-1b-5a). */
+ *  for what the user opened or pressed (the task editor, checking off a task),
+ *  which asks a waiting account that has nothing noted (G14); every other read
+ *  answers its wait (G1, stage 1b-1b-5a). Called through `state/currentUser`,
+ *  which remembers the answers. */
 export const taskCurrentUser = async (
   listId: string,
   opened = false,

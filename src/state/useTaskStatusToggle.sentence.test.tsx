@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 const announce = vi.fn();
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('./dialogStateContext', () => ({ useDialogState: () => ({ invalidateData: vi.fn() }) }));
-vi.mock('./currentUser', () => ({ currentUserForList: async () => null }));
+vi.mock('./currentUser', () => ({ currentUserForPress: async () => null }));
 
 const LIST: TaskList = {
   id: 'L1',

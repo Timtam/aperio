@@ -74,7 +74,6 @@ import {
   createTask,
   getTaskById,
   getTasks,
-  taskCurrentUser,
   taskListMembers,
   updateTask,
 } from '../api/client';
@@ -105,7 +104,7 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
 import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
-import { currentUserForList } from '../state/currentUser';
+import { currentUserForOpened, currentUserForPress } from '../state/currentUser';
 import { writeLastUsedTaskList } from '../state/lastUsedTaskList';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -491,7 +490,7 @@ export default function TaskEditorModal({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void taskCurrentUser(list, true)
+    void currentUserForOpened(list)
       .then((me) => {
         if (!cancelled) setCurrentUserId(me?.id ?? null);
       })
@@ -1266,7 +1265,7 @@ export default function TaskEditorModal({
         if (statusChanged) {
           const behaviour = await readTaskBehaviour();
           const me = behaviour.autoSelfAssign
-            ? await currentUserForList(form.listId)
+            ? await currentUserForPress(form.listId)
             : null;
           rootAssignees =
             selfAssignOnStatusChange(
