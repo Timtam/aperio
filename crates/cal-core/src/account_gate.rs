@@ -97,8 +97,10 @@ pub struct GateNote {
     /// Whether the provider named a longer wait, cut to [`LONGEST_WAIT`].
     pub cut: bool,
     /// What the provider answered, where the error says it: a busy refusal
-    /// does, unless its word is one this build does not know; the outcome of
-    /// a run of steps keeps only the wait.
+    /// does, unless it came without an answer this build can read (none, or
+    /// no object; a word it does not know reads as a busy server's), and so
+    /// does the outcome of a run of steps, unless a plugin from before sent
+    /// it.
     pub detail: Option<BusyDetail>,
 }
 
@@ -108,21 +110,24 @@ pub struct GateNote {
 /// this build cannot read reaches the whole account, as the core reads it
 /// everywhere ([`crate::WriteError::normalized`]); a call of no family
 /// reaches the whole account. A run of steps whose deletions were not kept,
-/// or whose create may stand, says no reach yet: its wait holds the family
-/// of the call, and another family meets the busy answer once itself.
-/// Partly saved, nothing waits (stage 1b-1a): its error names no wait.
+/// or whose create may stand, holds as far as the busy answer behind its
+/// wait reached ([`Error::wait_busy`], stage 1b-1b-3b); where it does not
+/// say (a plugin from before), its wait holds the family of the call, and
+/// another family meets the busy answer once itself. Partly saved, nothing
+/// waits (stage 1b-1a): its error names no wait.
 pub fn wait_of(err: &Error, call: Option<Family>) -> Option<GateNote> {
     let asked = err.provider_wait()?;
+    let answer = err.busy().or(err.wait_busy());
     let reach = if err.is_provider_busy() {
         busy_reach(err)
     } else {
-        BusyReach::Family
+        answer.map_or(BusyReach::Family, |answer| answer.reach)
     };
     Some(GateNote {
         scope: scope_of(reach, call),
         wait: asked.min(LONGEST_WAIT),
         cut: asked > LONGEST_WAIT,
-        detail: err.busy().map(|busy| busy.detail),
+        detail: answer.map(|answer| answer.detail),
     })
 }
 
@@ -339,8 +344,10 @@ mod tests {
 
     #[test]
     fn a_busy_answer_whose_reach_cannot_be_read_holds_the_whole_account() {
-        // A later plugin's word this build does not know: the refusal and
-        // the wait stay, the fact goes, and busy reads as the account's.
+        // A busy refusal whose answer cannot be read (none sent, or no
+        // object): the refusal and the wait stay, and busy reads as the
+        // account's. An answer in a word this build does not know is read
+        // as a busy server's ([`crate::WriteError::parts_of`]).
         let err = Error::from(crate::WriteError {
             refusal: Some(crate::WriteRefusal::ProviderBusy),
             wait_ms: Some(600_000),
@@ -358,7 +365,38 @@ mod tests {
     }
 
     #[test]
+    fn a_run_of_steps_holds_as_far_as_the_answer_behind_its_wait() {
+        let mailbox = crate::Busy {
+            detail: BusyDetail::ServerBusy,
+            reach: BusyReach::Account,
+        };
+        for err in [
+            Error::deletions_not_kept("busy", false, Some(mins(5))),
+            Error::created_may_stand("busy", false, Some(mins(5))),
+        ] {
+            let err = err.with_wait_busy(Some(mailbox));
+            assert_eq!(err.wait_busy(), Some(mailbox));
+            let note = wait_of(&err, Some(Family::Calendars)).expect("a wait");
+            assert_eq!(note.scope, GateScope::Account);
+            assert_eq!(note.detail, Some(BusyDetail::ServerBusy));
+            // Still no busy answer of its own.
+            assert!(!err.is_provider_busy());
+            assert_eq!(busy_scope(&err, Some(Family::Calendars)), None);
+        }
+        let family = crate::Busy {
+            detail: BusyDetail::RateLimit,
+            reach: BusyReach::Family,
+        };
+        let err =
+            Error::deletions_not_kept("busy", false, Some(mins(5))).with_wait_busy(Some(family));
+        let note = wait_of(&err, Some(Family::Calendars)).expect("a wait");
+        assert_eq!(note.scope, GateScope::Family(Family::Calendars));
+        assert_eq!(note.detail, Some(BusyDetail::RateLimit));
+    }
+
+    #[test]
     fn a_run_of_steps_holds_the_family_of_its_call() {
+        // A plugin from before says no answer behind the wait.
         for err in [
             Error::deletions_not_kept("busy", false, Some(mins(5))),
             Error::created_may_stand("busy", false, Some(mins(5))),

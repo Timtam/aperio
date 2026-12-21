@@ -95,7 +95,10 @@ use crate::error::{PluginError, PluginResult};
 ///   (stage 2-3f), where `detail` held them (`slot:2:1`, `UTC
 ///   not-on-server`): a plugin built from 6 before them still loads, but
 ///   such a refusal reads without them — no question before a rewrite that
-///   would lose occurrences, a zone said without its name.
+///   would lose occurrences, a zone said without its name. Within 6 too, a
+///   step run's outcome that names a wait gained `wait_busy`, the busy
+///   answer behind it (stage 1b-1b-3b): a plugin built before it still
+///   loads, and its wait holds only the kind of data of the call.
 ///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them

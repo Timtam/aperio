@@ -61,21 +61,38 @@ fn http_date(value: &str) -> Option<DateTime<Utc>> {
 /// a shorter one never shortens it. What is left of it goes with the run's
 /// outcome. The run passes in how long it has been going (`now`); its clock
 /// stays with the adapter. The account gate keeps its waits by the same
-/// rule ([`crate::account_gate`]).
+/// rule ([`crate::account_gate`]). The busy answer that named the kept wait
+/// goes with it, so the gate holds as far as that answer reached (G7); a
+/// wait and its answer stay together, so the gate never holds a kind of
+/// data longer, or another one at all, than an answer asked. An outcome
+/// carries one wait, so the shorter one goes: where the whole account's
+/// wait ends after the one a kind of data was asked, the account's is kept,
+/// and a success of another kind lifts it (G3) before the dropped wait
+/// would have ended; that kind of data then meets its busy answer once
+/// itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NamedWait {
     /// When the kept wait ends, measured from the run's start.
     ends: Option<Duration>,
+    /// The busy answer that named it.
+    answer: Option<crate::Busy>,
 }
 
 impl NamedWait {
-    /// Keep the wait `asked`, named `now` into the run, unless the one kept
-    /// ends later.
-    pub fn note(&mut self, asked: Duration, now: Duration) {
+    /// Keep the wait `asked`, named `now` into the run by the busy answer
+    /// `answer`, with that answer, unless the one kept ends later.
+    pub fn note(&mut self, asked: Duration, now: Duration, answer: crate::Busy) {
         let ends = now.saturating_add(asked);
         if self.ends.is_none_or(|kept| ends >= kept) {
             self.ends = Some(ends);
+            self.answer = Some(answer);
         }
+    }
+
+    /// The busy answer that named the kept wait; `None` where none was
+    /// named.
+    pub fn answer(&self) -> Option<crate::Busy> {
+        self.answer
     }
 
     /// What is left of the kept wait `now` into the run: `None` once it has
@@ -96,15 +113,25 @@ mod tests {
         Duration::from_secs(n)
     }
 
+    const MAILBOX: crate::Busy = crate::Busy {
+        detail: BusyDetail::ServerBusy,
+        reach: BusyReach::Account,
+    };
+    const CALENDARS: crate::Busy = crate::Busy {
+        detail: BusyDetail::RateLimit,
+        reach: BusyReach::Family,
+    };
+
     #[test]
     fn a_run_keeps_no_wait_until_one_is_named() {
         assert_eq!(NamedWait::default().left(secs(5)), None);
+        assert_eq!(NamedWait::default().answer(), None);
     }
 
     #[test]
     fn a_named_wait_is_left_for_its_rest() {
         let mut wait = NamedWait::default();
-        wait.note(secs(60), secs(10));
+        wait.note(secs(60), secs(10), MAILBOX);
         assert_eq!(wait.left(secs(10)), Some(secs(60)));
         assert_eq!(wait.left(secs(40)), Some(secs(30)));
         assert_eq!(wait.left(secs(70)), None);
@@ -114,24 +141,54 @@ mod tests {
     #[test]
     fn a_shorter_wait_never_shortens_a_longer_one() {
         let mut wait = NamedWait::default();
-        wait.note(secs(60), secs(0));
+        wait.note(secs(60), secs(0), MAILBOX);
         // Ends at 25 s, before the kept one's 60 s.
-        wait.note(secs(5), secs(20));
+        wait.note(secs(5), secs(20), CALENDARS);
         assert_eq!(wait.left(secs(20)), Some(secs(40)));
+        // The answer that named the kept wait stays with it.
+        assert_eq!(wait.answer(), Some(MAILBOX));
     }
 
     #[test]
     fn a_wait_ending_later_replaces_the_kept_one() {
         let mut wait = NamedWait::default();
-        wait.note(secs(5), secs(0));
+        wait.note(secs(5), secs(0), CALENDARS);
         // Named while the first still runs, and ends later.
-        wait.note(secs(30), secs(2));
+        wait.note(secs(30), secs(2), MAILBOX);
         assert_eq!(wait.left(secs(2)), Some(secs(30)));
+        assert_eq!(wait.answer(), Some(MAILBOX));
         // A wait named after the kept one passed replaces it too.
         let mut passed = NamedWait::default();
-        passed.note(secs(5), secs(0));
-        passed.note(secs(1), secs(10));
+        passed.note(secs(5), secs(0), MAILBOX);
+        passed.note(secs(1), secs(10), CALENDARS);
         assert_eq!(passed.left(secs(10)), Some(secs(1)));
+        assert_eq!(passed.answer(), Some(CALENDARS));
+    }
+
+    #[test]
+    fn the_kept_wait_keeps_the_answer_that_named_it() {
+        // The calendars' wait named at 10 s ends later than the account's:
+        // it is kept with its own answer, never widened to the account,
+        // whose success elsewhere would lift it.
+        let mut later = NamedWait::default();
+        later.note(secs(30), secs(0), MAILBOX);
+        later.note(secs(60), secs(10), CALENDARS);
+        assert_eq!(later.left(secs(10)), Some(secs(60)));
+        assert_eq!(later.answer(), Some(CALENDARS));
+        // The account's wait ends sooner than the calendars' one: the
+        // calendars' stays, and so does its answer.
+        let mut sooner = NamedWait::default();
+        sooner.note(secs(60), secs(0), CALENDARS);
+        sooner.note(secs(5), secs(10), MAILBOX);
+        assert_eq!(sooner.left(secs(10)), Some(secs(50)));
+        assert_eq!(sooner.answer(), Some(CALENDARS));
+        // The account's wait ending later is kept with its answer; the
+        // calendars' goes, so a success of another kind of data, lifting the
+        // account's, frees the calendars before their own wait ends.
+        let mut wider = NamedWait::default();
+        wider.note(secs(60), secs(0), CALENDARS);
+        wider.note(secs(90), secs(10), MAILBOX);
+        assert_eq!(wider.answer(), Some(MAILBOX));
     }
 
     fn at(s: &str) -> DateTime<Utc> {

@@ -233,6 +233,26 @@ mod tests {
         }
     }
 
+    /// A run of steps that names a wait sends the busy answer behind it,
+    /// and the host reads it back; it stays out of the text.
+    #[test]
+    fn the_answer_behind_a_wait_crosses_with_it() {
+        let mailbox = cal_core::Busy {
+            detail: cal_core::BusyDetail::ServerBusy,
+            reach: cal_core::BusyReach::Account,
+        };
+        let wait = Some(std::time::Duration::from_secs(90));
+        for err in [
+            CalError::created_may_stand("busy", false, wait),
+            CalError::deletions_not_kept("busy", true, wait),
+        ] {
+            let (_, object) = read(cal_error_to_response(err.with_wait_busy(Some(mailbox))));
+            assert_eq!(object.wait_ms, Some(90_000));
+            assert_eq!(object.wait_busy, Some(mailbox));
+            assert!(!object.text().contains("server-busy"), "{}", object.text());
+        }
+    }
+
     /// An interactive-auth error that says more than its kind stays as it
     /// is; anything else is a refused sign-in named by its phase, a token in
     /// its text too.

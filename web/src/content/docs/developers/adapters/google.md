@@ -246,8 +246,10 @@ through `series_create` (decisions 202-213, 263-269):
   last is kept (`cal_core::NamedWait`; a shorter one never shortens it):
   the read after a lost answer waits out a short one and does not read
   through a longer one, and what is left of it travels with the outcome as
-  its wait, the take-back's and the lost create's alike,
-  for the account's gate (which honours it from stage
+  its wait, the take-back's and the lost create's alike, with the busy
+  answer that named it (`wait_busy`: the calendars, or the whole account
+  where the token endpoint answered), for the account's gate (which
+  honours it from stage
   1b-1b of the pending-changes arc on). The take-back sits out what is
   left of it before its first delete where that, and the time the delete
   takes (the slowest request so far, at least the 5 s floor it is always

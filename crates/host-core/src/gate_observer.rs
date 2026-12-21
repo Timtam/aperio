@@ -787,13 +787,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_run_of_steps_holds_the_family_of_its_call() {
+    async fn a_run_of_steps_holds_as_far_as_the_answer_behind_its_wait() {
+        // Exchange's mailbox answered: the whole account waits.
         let a = account();
-        let not_kept = Error::deletions_not_kept("busy", false, Some(TEN_MINUTES));
+        let mailbox = cal_core::Busy {
+            detail: BusyDetail::ServerBusy,
+            reach: BusyReach::Account,
+        };
+        let not_kept = Error::created_may_stand("busy", false, Some(TEN_MINUTES))
+            .with_wait_busy(Some(mailbox));
         a.provider.fail(not_kept.to_write_error());
         assert!(a.calendar.delete_event("e", false).await.is_err());
-        assert!(a.holds(Family::Calendars));
-        assert!(!a.holds(Family::Tasks));
+        for family in Family::ALL {
+            assert!(a.holds(family), "{family:?}");
+        }
+        // A plugin from before names no answer: the family of the call.
+        let b = account();
+        let not_kept = Error::deletions_not_kept("busy", false, Some(TEN_MINUTES));
+        b.provider.fail(not_kept.to_write_error());
+        assert!(b.calendar.delete_event("e", false).await.is_err());
+        assert!(b.holds(Family::Calendars));
+        assert!(!b.holds(Family::Tasks));
     }
 
     #[tokio::test]

@@ -1576,7 +1576,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     letztes Wort `wait=<Sekunden>` hinter `provider-busy:`,
     `deletions-not-kept:` und `created-may-stand:`, nie als Wartezeit eines
     `partly-saved:` (eine ausgelastete Ursache verliert ihre; eine Ursache
-    aus einem Schrittlauf behält ihre eigene in ihren Worten). Seit Stufe
+    aus einem Schrittlauf behält ihre eigene in ihren Worten). Ein
+    Schrittlauf behält neben seiner Zeit auch das „ausgelastet“, das sie
+    nannte (`WriteError::wait_busy`, seit 1b-1b-3b), damit das Tor so weit
+    hält, wie es reichte; der Text nennt es nicht. Seit Stufe
     2-2d sind auch „zum Teil gespeichert“ (Schritt und Ursache) und „nie
     losgeschickt“ (`ErrorClass::Unreached`) Daten. Seit Stufe 2-3d liest
     keine Oberfläche mehr Marken aus Text, seit Stufe 2-3f auch keine

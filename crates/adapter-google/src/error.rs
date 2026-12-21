@@ -106,16 +106,18 @@ pub enum GoogleError {
     /// A new series was created, its deleted occurrences could not all be
     /// cancelled (decisions 202, 203), and it was deleted again (`undone`) or
     /// could not be (`!undone`, it may stand). `why` is the step's reason,
-    /// `invited` whether invitations may have gone out, and `wait` what is
-    /// left of the wait Google named that ends last, if any. Mapped to a
-    /// refusal or a leftover, never to an error a caller reads as "never
-    /// landed" when something may stand.
+    /// `invited` whether invitations may have gone out, `wait` what is left
+    /// of the wait Google named that ends last, if any, and `answer` the
+    /// busy answer that named it, so the account gate holds as far as it
+    /// reached. Mapped to a refusal or a leftover, never to an error a
+    /// caller reads as "never landed" when something may stand.
     #[error("the new series kept not its deleted occurrences ({why})")]
     NotKept {
         undone: bool,
         why: String,
         invited: bool,
         wait: Option<std::time::Duration>,
+        answer: Option<cal_core::Busy>,
     },
 
     /// A save of several requests failed after an earlier one had landed

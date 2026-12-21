@@ -304,14 +304,15 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
     /// the wait it names kept ([`Self::note_wait`]).
     fn heard(&mut self, step: &str, answer: &Answer) {
         log_if_busy(step, answer);
-        if let Some(asked) = answer.retry_after.filter(|_| rate_limited(answer)) {
-            self.note_wait(asked);
+        if let (Some(asked), Some(busy)) = (answer.retry_after, busy_of(answer)) {
+            self.note_wait(asked, busy);
         }
     }
 
-    /// A wait Google named, kept: never shortened by a shorter one (§9.4.5a).
-    fn note_wait(&mut self, asked: Duration) {
-        self.named.note(asked, self.started.elapsed());
+    /// A wait Google named, kept with the busy answer that named it: never
+    /// shortened by a shorter one (§9.4.5a).
+    fn note_wait(&mut self, asked: Duration, busy: cal_core::Busy) {
+        self.named.note(asked, self.started.elapsed(), busy);
     }
 
     /// What is left of the wait Google named, `None` once it has passed.
@@ -471,10 +472,11 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
                     // A busy token endpoint, renewing the sign-in on the way:
                     // its wait counts as any other Google named.
                     Err(GoogleError::Busy {
+                        detail,
                         retry_after: Some(asked),
-                        ..
+                        reach,
                     }) => {
-                        self.note_wait(asked);
+                        self.note_wait(asked, cal_core::Busy { detail, reach });
                         if asked > self.pacing.max_wait {
                             break;
                         }
@@ -506,6 +508,7 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             why: "create-answer-lost".to_owned(),
             invited: self.invited,
             wait: self.wait_left(),
+            answer: self.named.answer(),
         })
     }
 
@@ -846,11 +849,16 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             // A busy token endpoint, renewing the sign-in on the way: the
             // step stops, and the wait it named goes with the outcome.
             if let Err(GoogleError::Busy {
+                detail,
                 retry_after: Some(asked),
-                ..
+                reach,
             }) = &answer
             {
-                self.note_wait(*asked);
+                let busy = cal_core::Busy {
+                    detail: *detail,
+                    reach: *reach,
+                };
+                self.note_wait(*asked, busy);
             }
             throttled = matches!(&answer, Ok(answer) if rate_limited(answer));
             let again = throttled
@@ -1014,6 +1022,7 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             why: failure.why,
             invited: self.invited,
             wait: self.wait_left(),
+            answer: self.named.answer(),
         }
     }
 
@@ -1197,18 +1206,25 @@ fn log_if_busy(step: &str, answer: &Answer) {
     }
 }
 
-/// Whether Google asked to slow down ([`crate::api::throttled`]): not a
-/// quota used up for a while, which waiting seconds does not help.
+/// Whether Google asked to slow down ([`busy_of`]).
 fn rate_limited(answer: &Answer) -> bool {
-    matches!(
-        crate::api::throttled(
-            answer.status,
-            answer.retry_after,
-            &answer.body,
-            cal_core::BusyReach::Family,
-        ),
-        Some(GoogleError::Busy { .. })
-    )
+    busy_of(answer).is_some()
+}
+
+/// What Google answered where it asked to slow down
+/// ([`crate::api::throttled`]): not a quota used up for a while, which
+/// waiting seconds does not help. Calendar's throttle reaches the calendars
+/// only (G7).
+fn busy_of(answer: &Answer) -> Option<cal_core::Busy> {
+    match crate::api::throttled(
+        answer.status,
+        answer.retry_after,
+        &answer.body,
+        cal_core::BusyReach::Family,
+    ) {
+        Some(GoogleError::Busy { detail, reach, .. }) => Some(cal_core::Busy { detail, reach }),
+        _ => None,
+    }
 }
 
 /// The reason an answer gives, for the log: Google's own where it names one.
@@ -1908,7 +1924,16 @@ mod tests {
         why: String,
         invited: bool,
         wait: Option<Duration>,
+        /// The busy answer behind `wait`: how far the account gate holds.
+        held: Option<cal_core::Busy>,
     }
+
+    /// Google's answer 429 for the calendars: a calendar call that met it
+    /// holds no other kind of data.
+    const CALENDARS_BUSY: cal_core::Busy = cal_core::Busy {
+        detail: cal_core::BusyDetail::TooManyRequests,
+        reach: cal_core::BusyReach::Family,
+    };
 
     /// A series not kept: whether it was taken back, and what it tells.
     fn not_kept(result: GoogleResult<Event>) -> (bool, Told) {
@@ -1933,6 +1958,7 @@ mod tests {
             why: facts.why.clone().unwrap_or_default(),
             invited: facts.invited,
             wait: core.provider_wait(),
+            held: core.wait_busy(),
         };
         (undone, told)
     }
@@ -2205,6 +2231,8 @@ mod tests {
         let left = detail.wait.unwrap();
         assert!(left > Duration::from_secs(26), "{detail:?}");
         assert!(left <= Duration::from_secs(30), "{detail:?}");
+        // With the answer that named it: the gate holds the calendars.
+        assert_eq!(detail.held, Some(CALENDARS_BUSY), "{detail:?}");
         // The take-back tells the invitees who heard of the series (212).
         assert!(fake.requests(Delete)[0].0.ends_with("sendUpdates=all"));
     }
@@ -2329,6 +2357,12 @@ mod tests {
         let left = detail.wait.unwrap();
         assert!(left > Duration::from_secs(26), "{detail:?}");
         assert!(left <= Duration::from_secs(30), "{detail:?}");
+        // The token endpoint's answer reaches the whole account.
+        let account = cal_core::Busy {
+            detail: cal_core::BusyDetail::TooManyRequests,
+            reach: cal_core::BusyReach::Account,
+        };
+        assert_eq!(detail.held, Some(account), "{detail:?}");
     }
 
     #[tokio::test]
@@ -2345,6 +2379,7 @@ mod tests {
         );
         let (_, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert_eq!(detail.wait, None, "{detail:?}");
+        assert_eq!(detail.held, None, "{detail:?}");
     }
 
     #[tokio::test]
@@ -2375,6 +2410,7 @@ mod tests {
         let left = detail.wait.unwrap();
         assert!(left > Duration::from_secs(3), "{detail:?}");
         assert!(left <= Duration::from_secs(5), "{detail:?}");
+        assert_eq!(detail.held, Some(CALENDARS_BUSY), "{detail:?}");
         // A short one is waited out, then read again.
         let fake = Fake::new(
             shape.clone(),
@@ -2463,6 +2499,15 @@ mod tests {
         let left = detail.wait.unwrap();
         assert!(left > Duration::from_secs(3), "{detail:?}");
         assert!(left <= Duration::from_secs(5), "{detail:?}");
+        // The token endpoint's answer reaches the whole account.
+        assert_eq!(
+            detail.held,
+            Some(cal_core::Busy {
+                detail: cal_core::BusyDetail::TooManyRequests,
+                reach: cal_core::BusyReach::Account,
+            }),
+            "{detail:?}"
+        );
         // A short one is waited out, then read again.
         let fake = Fake::new(
             shape.clone(),

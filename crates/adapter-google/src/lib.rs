@@ -864,13 +864,15 @@ fn to_core_error(err: GoogleError) -> CoreError {
             why,
             invited,
             wait,
-        } => CoreError::deletions_not_kept(&why, invited, wait),
+            answer,
+        } => CoreError::deletions_not_kept(&why, invited, wait).with_wait_busy(answer),
         NotKept {
             undone: false,
             why,
             invited,
             wait,
-        } => CoreError::created_may_stand(&why, invited, wait),
+            answer,
+        } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
         // Throttling: nothing was done, try later (decision 270), and not
         // before the wait Google named (DESIGN-write-operations.md §9.4.5a).
         Busy {
@@ -1805,13 +1807,20 @@ mod delta_tests {
     /// realistic envelope arrives cut: its reason is still read.
     #[test]
     fn a_series_not_kept_is_a_refusal_or_a_leftover() {
+        let calendars = cal_core::Busy {
+            detail: cal_core::BusyDetail::RateLimit,
+            reach: cal_core::BusyReach::Family,
+        };
         // Deleted again: nothing stands, a refusal the shells read as such.
+        // Its wait has passed, so the answer behind it holds nothing.
         let core = to_core_error(GoogleError::NotKept {
             undone: true,
             why: "time".into(),
             invited: true,
             wait: None,
+            answer: Some(calendars),
         });
+        assert_eq!(core.wait_busy(), None);
         assert_eq!(
             (core.code(), core.message()),
             ("forbidden", "deletions-not-kept: invited time")
@@ -1821,18 +1830,37 @@ mod delta_tests {
             Some(cal_core::WriteRefusal::DeletionsNotKept)
         );
         assert!(core.never_landed());
+        // Deleted again while the wait still runs: the answer behind it
+        // comes along, and the outcome stays the run's refusal.
+        let core = to_core_error(GoogleError::NotKept {
+            undone: true,
+            why: "time".into(),
+            invited: false,
+            wait: Some(std::time::Duration::from_secs(5)),
+            answer: Some(calendars),
+        });
+        assert_eq!(core.wait_busy(), Some(calendars));
+        assert_eq!(core.busy(), None, "never a busy refusal");
+        assert_eq!(
+            core.refusal(),
+            Some(cal_core::WriteRefusal::DeletionsNotKept)
+        );
         // Not deleted again: it may stand, never a refusal, with the wait
-        // Google named in whole seconds.
+        // Google named in whole seconds and the answer that named it, which
+        // the log text leaves out.
         let core = to_core_error(GoogleError::NotKept {
             undone: false,
             why: "create-answer-lost".into(),
             invited: false,
             wait: Some(std::time::Duration::from_millis(4_200)),
+            answer: Some(calendars),
         });
         assert_eq!(
             (core.code(), core.message()),
             ("network", "created-may-stand: create-answer-lost wait=5")
         );
+        assert_eq!(core.wait_busy(), Some(calendars));
+        assert_eq!(core.busy(), None, "a leftover is never a busy refusal");
         assert_eq!(core.refusal(), None, "{core:?}");
         assert_eq!(
             core.facts().and_then(|facts| facts.leftover),

@@ -326,13 +326,13 @@ Siehe DESIGN §4.2.
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
         die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
         ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
-        in fünf PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
+        in sechs PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
         Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
         2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
         Gerät, noch ohne Leser; 1b-1b-3 gebaut 2026-12-20: jeder Aufruf
-        eines Adapters setzt das Tor oder hebt es auf; vor 1b-1b-4 bringt
-        ein Schrittlauf Reichweite und Wort der Antwort mit, deren Zeit er
+        eines Adapters setzt das Tor oder hebt es auf; 1b-1b-3b gebaut
+        2026-12-20: ein Schrittlauf bringt die Antwort mit, deren Zeit er
         trägt, damit Exchange das ganze Postfach hält, G7).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs

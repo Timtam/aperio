@@ -233,6 +233,27 @@ impl Error {
         })
     }
 
+    /// This error with the busy answer behind its wait, where it is a
+    /// step-wise run's outcome that still names a wait
+    /// ([`crate::WriteError::wait_busy`]): the account's gate then holds as
+    /// far as that answer reached (G7). Any other error stays as it is.
+    #[must_use]
+    pub fn with_wait_busy(self, busy: Option<crate::Busy>) -> Self {
+        match self {
+            Self::Write(carried) => Self::from(crate::WriteError {
+                wait_busy: busy,
+                ..*carried.error
+            }),
+            other => other,
+        }
+    }
+
+    /// The busy answer behind the wait of a step-wise run's outcome; `None`
+    /// for any other error ([`Self::busy`] names a busy refusal's).
+    pub fn wait_busy(&self) -> Option<crate::Busy> {
+        self.facts().and_then(|facts| facts.wait_busy)
+    }
+
     /// What this error says beyond its kind and text, as its object; `None`
     /// for an error that says nothing more.
     pub fn facts(&self) -> Option<&crate::WriteError> {

@@ -237,6 +237,14 @@ pub struct WriteError {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(as = "Option<f64>"))]
     pub wait_ms: Option<u64>,
+    /// The busy answer whose wait a step-wise run carries, and how far it
+    /// reaches, so the account's gate holds as far as that answer did (G7,
+    /// stage 1b-1b-3b). Only with `wait_ms`, on
+    /// [`WriteRefusal::DeletionsNotKept`] or
+    /// [`WriteLeftover::CreatedMayStand`]; a busy refusal says its answer in
+    /// `busy`. Not in the log text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_busy: Option<Busy>,
     /// A step-wise run's reason, a machine word
     /// ([`crate::step_write::OUT_OF_TIME`],
     /// [`crate::step_write::PROVIDER_BUSY`], `no-occurrence`, …): only with
@@ -300,6 +308,7 @@ impl WriteError {
             cause: None,
             busy: None,
             wait_ms: None,
+            wait_busy: None,
             why: None,
             invited: false,
         }
@@ -324,6 +333,7 @@ impl WriteError {
             || self.cause.is_some()
             || self.busy.is_some()
             || self.wait_ms.is_some()
+            || self.wait_busy.is_some()
             || self.why.is_some()
             || self.invited
     }
@@ -340,6 +350,8 @@ impl WriteError {
     ///   and left out where it is empty;
     /// - a wait only with a busy refusal, a series whose deletions were not
     ///   kept and a create that may stand, in whole seconds rounded up;
+    /// - the busy answer behind a wait only with the last two, where they
+    ///   still carry their wait;
     /// - a reason and its invitees only with the last two, the reason
     ///   trimmed and left out where it is empty;
     /// - a step and a cause only with a save that stands in part, which has
@@ -374,6 +386,9 @@ impl WriteError {
             self.wait_ms = None;
         }
         self.wait_ms = self.wait_ms.and_then(|ms| whole_seconds(ms.div_ceil(1000)));
+        if !step_wise || self.wait_ms.is_none() {
+            self.wait_busy = None;
+        }
         if step_wise {
             self.why = self
                 .why
@@ -518,9 +533,11 @@ impl WriteError {
     /// later revision's words never fail what carries them: the kind it
     /// names, if this reader knows that kind, and the object as far as this
     /// reader reads it — its text `""` where it is missing or no string, a
-    /// fact it cannot read left out, a busy answer of a reach it does not
-    /// know the account's, a cause read the same way. Its kind is internal
-    /// where it names none this
+    /// fact it cannot read left out, a cause read the same way. A busy
+    /// answer, in a refusal or behind a wait, is one rule: in a word this
+    /// reader does not know it is a busy server's, as far as its reach says,
+    /// and of a reach it does not know the whole account's. Its kind is
+    /// internal where it names none this
     /// reader knows: what stands in is the caller's, a failed call's status,
     /// or internal for a moved event's read error
     /// ([`crate::MovedEvent::read_error`]). `None` for anything that is no
@@ -531,15 +548,19 @@ impl WriteError {
             .as_object()
             .filter(|object| object.contains_key("class"))?;
         let class = member::<ErrorClass>(object, "class");
-        let busy = object
-            .get("busy")
-            .and_then(serde_json::Value::as_object)
-            .and_then(|busy| {
-                Some(Busy {
-                    detail: member(busy, "detail")?,
+        // A busy answer in a word this build does not know is still one: a
+        // busy server, as far as it says, the whole account where that
+        // cannot be read either. Left out, a refusal would hold the whole
+        // account whatever it said, and a wait only the family of the call.
+        let busy_at = |key: &str| {
+            object
+                .get(key)
+                .and_then(serde_json::Value::as_object)
+                .map(|busy| Busy {
+                    detail: member(busy, "detail").unwrap_or(BusyDetail::ServerBusy),
                     reach: member(busy, "reach").unwrap_or_default(),
                 })
-            });
+        };
         let text = |key: &str| object.get(key).and_then(serde_json::Value::as_str);
         let error = Self {
             class: class.unwrap_or(ErrorClass::Internal),
@@ -554,8 +575,9 @@ impl WriteError {
                 .get("cause")
                 .and_then(Self::parts_of)
                 .map(|(_, cause)| Box::new(cause)),
-            busy,
+            busy: busy_at("busy"),
             wait_ms: object.get("wait_ms").and_then(serde_json::Value::as_u64),
+            wait_busy: busy_at("wait_busy"),
             why: text("why").map(str::to_owned),
             invited: object
                 .get("invited")
@@ -858,6 +880,10 @@ mod tests {
             why: Some("busy".into()),
             invited: true,
             wait_ms: Some(42_000),
+            wait_busy: Some(Busy {
+                detail: BusyDetail::ServerBusy,
+                reach: BusyReach::Family,
+            }),
             ..WriteError::new(ErrorClass::Forbidden, "")
         };
         let read = WriteError {
@@ -903,8 +929,9 @@ mod tests {
     }
 
     /// A later revision's facts never fail what carries them: a fact this
-    /// reader cannot read is left out, a busy answer of an unknown reach is
-    /// the account's, one of an unknown word is no busy answer.
+    /// reader cannot read is left out, and a busy answer, in a refusal or
+    /// behind a wait, of an unknown reach is the account's and of an unknown
+    /// word a busy server's, as far as it says.
     #[test]
     fn a_fact_this_reader_cannot_read_is_left_out() {
         let read = |text: &str| {
@@ -929,10 +956,38 @@ mod tests {
                 reach: BusyReach::Account
             })
         );
-        let word =
-            read(r#"{"class":"forbidden","refusal":"provider-busy","busy":{"detail":"http-418"}}"#);
-        assert_eq!(word.busy, None);
-        assert_eq!(word.refusal, Some(WriteRefusal::ProviderBusy));
+        let behind = read(
+            r#"{"class":"forbidden","refusal":"deletions-not-kept","wait_ms":5000,
+                "wait_busy":{"detail":"server-busy","reach":"account"}}"#,
+        );
+        assert_eq!(
+            behind.wait_busy,
+            Some(Busy {
+                detail: BusyDetail::ServerBusy,
+                reach: BusyReach::Account
+            })
+        );
+        for (reach, held) in [
+            ("", BusyReach::Account),
+            (r#","reach":"account""#, BusyReach::Account),
+            (r#","reach":"family""#, BusyReach::Family),
+        ] {
+            let read_as = Some(Busy {
+                detail: BusyDetail::ServerBusy,
+                reach: held,
+            });
+            let refused = read(&format!(
+                r#"{{"class":"forbidden","refusal":"provider-busy",
+                    "busy":{{"detail":"http-418"{reach}}}}}"#
+            ));
+            assert_eq!(refused.refusal, Some(WriteRefusal::ProviderBusy), "{reach}");
+            assert_eq!(refused.busy, read_as, "{reach}");
+            let behind = read(&format!(
+                r#"{{"class":"forbidden","refusal":"deletions-not-kept","wait_ms":5000,
+                    "wait_busy":{{"detail":"http-418"{reach}}}}}"#
+            ));
+            assert_eq!(behind.wait_busy, read_as, "{reach}");
+        }
     }
 
     /// How the facts hold together, whatever a plugin sent.
@@ -1024,6 +1079,29 @@ mod tests {
         );
         assert_eq!(step(Some(WriteRefusal::ProviderBusy), None), (None, false));
         assert_eq!(step(None, None), (None, false));
+        // The answer behind a wait only with a step-wise run's outcome that
+        // still names one, and never as a busy refusal.
+        let behind = |refusal, leftover, wait_ms| {
+            let err = WriteError {
+                refusal,
+                leftover,
+                wait_ms,
+                wait_busy: Some(busy),
+                ..WriteError::new(ErrorClass::Forbidden, "")
+            }
+            .normalized();
+            (err.refusal, err.busy, err.wait_busy)
+        };
+        let kept = Some(WriteRefusal::DeletionsNotKept);
+        assert_eq!(behind(kept, None, Some(5_000)), (kept, None, Some(busy)));
+        assert_eq!(
+            behind(None, Some(WriteLeftover::CreatedMayStand), Some(5_000)),
+            (None, None, Some(busy))
+        );
+        assert_eq!(behind(kept, None, None), (kept, None, None));
+        assert_eq!(behind(kept, None, Some(0)), (kept, None, None));
+        let refused = Some(WriteRefusal::ProviderBusy);
+        assert_eq!(behind(refused, None, Some(5_000)), (refused, None, None));
         let empty = WriteError {
             refusal: Some(WriteRefusal::DeletionsNotKept),
             why: Some("  ".into()),

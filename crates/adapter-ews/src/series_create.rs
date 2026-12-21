@@ -275,7 +275,7 @@ pub(crate) enum Answer {
 
 /// [`Answer`] of a GetItem on one occurrence, read from its raw body.
 pub(crate) fn probe_answer(xml: &str) -> Answer {
-    if let Some(back_off) = busy_in(xml) {
+    if let Some((_, back_off)) = busy_in(xml) {
         return Answer::Busy(back_off);
     }
     let start = crate::mapping::parse_get_calendar_items_response(xml)
@@ -296,24 +296,36 @@ pub(crate) fn probe_answer(xml: &str) -> Answer {
 }
 
 /// Whether an answer says the server is busy (`ErrorServerBusy` as a
-/// response code or a fault, or HTTP 429, [`crate::busy_detail`]), and the
-/// wait it names ([`crate::busy_wait`]): `BackOffMilliseconds`, read from the
-/// raw body — a fault sent with HTTP 500 keeps its body as the error's
-/// message —, or `Retry-After` on HTTP 429.
-pub(crate) fn busy_of(answer: &EwsResult<String>) -> Option<Option<Duration>> {
+/// response code or a fault, or HTTP 429, [`crate::busy_detail`]), what it
+/// answered, and the wait it names ([`crate::busy_wait`]):
+/// `BackOffMilliseconds`, read from the raw body — a fault sent with HTTP
+/// 500 keeps its body as the error's message —, or `Retry-After` on HTTP
+/// 429.
+pub(crate) fn busy_of(answer: &EwsResult<String>) -> Option<(cal_core::Busy, Option<Duration>)> {
     match answer {
         Ok(xml) => busy_in(xml),
-        Err(err) => crate::busy_detail(err).map(|_| crate::busy_wait(err)),
+        Err(err) => busy_answer(err),
     }
 }
 
-fn busy_in(xml: &str) -> Option<Option<Duration>> {
+fn busy_in(xml: &str) -> Option<(cal_core::Busy, Option<Duration>)> {
     // The answer's own code says so, never text somebody wrote: a subject, a
     // place or a description may name the code as well.
     match crate::soap::check_for_fault(xml) {
-        Err(err) => crate::busy_detail(&err).map(|_| crate::busy_wait(&err)),
+        Err(err) => busy_answer(&err),
         Ok(()) => None,
     }
+}
+
+/// A busy error's answer, as far as Exchange's throttle reaches
+/// ([`crate::BUSY_REACH`]), and the wait it names.
+fn busy_answer(err: &EwsError) -> Option<(cal_core::Busy, Option<Duration>)> {
+    let detail = crate::busy_detail(err)?;
+    let busy = cal_core::Busy {
+        detail,
+        reach: crate::BUSY_REACH,
+    };
+    Some((busy, crate::busy_wait(err)))
 }
 
 /// What a write's answer says: done only where a response message says
@@ -487,10 +499,10 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         }
     }
 
-    /// Keep the wait a busy answer named: never shortened by a shorter one
-    /// (§9.4.5a).
-    fn note_wait(&mut self, asked: Duration) {
-        self.named.note(asked, self.started.elapsed());
+    /// Keep the wait a busy answer named, with the answer: never shortened
+    /// by a shorter one (§9.4.5a).
+    fn note_wait(&mut self, asked: Duration, busy: cal_core::Busy) {
+        self.named.note(asked, self.started.elapsed(), busy);
     }
 
     /// What is left of the wait Exchange named, `None` once it has passed.
@@ -537,6 +549,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             why: why.to_owned(),
             invited: false,
             wait: None,
+            answer: None,
         };
         let response = match answer {
             Ok(response) => response,
@@ -721,11 +734,11 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                     Err(_) => Err(EwsError::Network("timed out".into())),
                 };
             self.slowest = self.slowest.max(sent.elapsed());
-            let Some(back_off) = busy_of(&answer) else {
+            let Some((busy, back_off)) = busy_of(&answer) else {
                 return Ok(answer);
             };
             if let Some(asked) = back_off {
-                self.note_wait(asked);
+                self.note_wait(asked, busy);
             }
             let wait = back_off.unwrap_or_else(|| {
                 self.pacing
@@ -1072,6 +1085,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             why: failure.why,
             invited: self.invited,
             wait: self.wait_left(),
+            answer: self.named.answer(),
         }
     }
 
@@ -1288,7 +1302,7 @@ mod tests {
     //! answers each request as Exchange would, and faults a test injects by
     //! the kind of request and how many of that kind came before.
     use super::*;
-    use cal_core::EventRecurrence;
+    use cal_core::{BusyDetail, EventRecurrence};
     use std::collections::BTreeSet;
     use std::sync::Mutex;
 
@@ -1803,6 +1817,14 @@ mod tests {
         run_on(fake, event, &Utc, today(), BUDGET).await
     }
 
+    /// A busy answer as Exchange's throttle reaches: the whole account.
+    fn mailbox(detail: BusyDetail) -> cal_core::Busy {
+        cal_core::Busy {
+            detail,
+            reach: cal_core::BusyReach::Account,
+        }
+    }
+
     /// A series not kept: whether it was taken back, and the error the
     /// shells read of it.
     fn not_kept(result: EwsResult<Event>) -> (bool, cal_core::Error) {
@@ -2297,6 +2319,8 @@ mod tests {
             left > Duration::from_secs(55) && left <= Duration::from_secs(60),
             "{core:?}"
         );
+        // With the answer that named it, which holds the whole account.
+        assert_eq!(core.wait_busy(), Some(mailbox(BusyDetail::ServerBusy)));
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
     }
@@ -2332,6 +2356,7 @@ mod tests {
             left > Duration::from_secs(55) && left <= Duration::from_secs(60),
             "{core:?}"
         );
+        assert_eq!(core.wait_busy(), Some(mailbox(BusyDetail::TooManyRequests)));
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
     }
@@ -2427,6 +2452,7 @@ mod tests {
         assert!(undone);
         assert_eq!(core.message(), "deletions-not-kept: after-control");
         assert_eq!(core.provider_wait(), None, "{core:?}");
+        assert_eq!(core.wait_busy(), None, "{core:?}");
     }
 
     #[tokio::test]
@@ -2590,6 +2616,7 @@ mod tests {
             left > Duration::from_secs(590) && left <= Duration::from_secs(600),
             "{core:?}"
         );
+        assert_eq!(core.wait_busy(), Some(mailbox(BusyDetail::ServerBusy)));
         assert!(fake.exists());
     }
 
@@ -2742,13 +2769,20 @@ mod tests {
             probe_answer(&busy(Some(1500))),
             Answer::Busy(Some(Duration::from_millis(1500)))
         );
-        assert_eq!(busy_of(&Ok(busy(None))), Some(None));
+        // Every busy answer reaches the whole account: Exchange throttles
+        // per mailbox.
+        let answered = |detail, wait| {
+            let reach = cal_core::BusyReach::Account;
+            Some((cal_core::Busy { detail, reach }, wait))
+        };
+        let server_busy = |wait| answered(cal_core::BusyDetail::ServerBusy, wait);
+        assert_eq!(busy_of(&Ok(busy(None))), server_busy(None));
         assert_eq!(
             busy_of(&Err(EwsError::Http {
                 status: 500,
                 message: busy_fault(Some(250)),
             })),
-            Some(Some(Duration::from_millis(250)))
+            server_busy(Some(Duration::from_millis(250)))
         );
         assert_eq!(
             busy_of(&Err(EwsError::Soap {
@@ -2756,11 +2790,14 @@ mod tests {
                 message: String::new(),
                 back_off: None,
             })),
-            Some(None)
+            server_busy(None)
         );
         assert_eq!(busy_of(&Err(EwsError::Network("reset".into()))), None);
         // HTTP 429 without a `Retry-After` names no wait.
-        assert_eq!(busy_of(&Err(EwsError::Busy { wait: None })), Some(None));
+        assert_eq!(
+            busy_of(&Err(EwsError::Busy { wait: None })),
+            answered(cal_core::BusyDetail::TooManyRequests, None)
+        );
         // A subject that names the code is no busy answer.
         let named = success(
             "GetItemResponse",
