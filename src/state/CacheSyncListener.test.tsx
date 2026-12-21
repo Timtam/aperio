@@ -6,10 +6,12 @@ import { render, waitFor } from '@testing-library/react';
  * scope `sections`). A list a view already read, or tried to and was told
  * of a wait, is read again, so what a wait served from the cache, or the
  * wait itself, does not stay for the session; a list no view asked for
- * stays unread (review rounds 1 and 2 of #345). A list whose read failed
- * is read again at the end of every pass, which names no list it found
- * unchanged (round 3).
+ * stays unread (review rounds 1 and 2 of #345). A list whose read met a busy
+ * provider is read again at the end of every pass, which names no list it
+ * found unchanged; one that failed otherwise is not (rounds 3 and 4).
  */
+
+const BUSY = vi.hoisted(() => new Error('busy'));
 
 const state = vi.hoisted(() => ({
   listeners: {} as Record<string, (event: { payload: unknown }) => void>,
@@ -22,6 +24,10 @@ vi.mock('@tauri-apps/api/event', () => ({
     return () => {};
   },
 }));
+vi.mock('@aperio/shared', async (original) => ({
+  ...(await original<object>()),
+  isProviderBusy: (err: unknown) => err === BUSY,
+}));
 vi.mock('../api/client', () => ({
   getCacheRefreshStatus: async () => ({ refreshing: false }),
 }));
@@ -31,7 +37,7 @@ vi.mock('./calendarStoreContext', () => ({
     refreshTaskLists: async () => {},
     refreshContactLists: async () => {},
     sectionsByList: { L1: [] },
-    sectionsReadFailure: { L2: new Error('busy') },
+    sectionsReadFailure: { L2: BUSY, L3: new Error('offline') },
     loadSections: state.loadSections,
   }),
 }));
@@ -53,7 +59,7 @@ describe('CacheSyncListener and sections', () => {
     expect(state.loadSections.mock.calls).toEqual([['L1'], ['L2']]);
   });
 
-  it('reads again a list whose read failed at the end of every pass', async () => {
+  it('reads again a list whose read met a busy provider at the end of every pass', async () => {
     state.loadSections.mockClear();
     render(<CacheSyncListener />);
     await waitFor(() => expect(state.listeners['cache-refresh-status']).toBeDefined());
