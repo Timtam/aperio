@@ -493,6 +493,9 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** The same after a change of ONE account: forced for that account only,
    *  an automatic round for the others (decision 271). Fire-and-forget. */
   refreshAccountCache(accountId: string): Promise<void>;
+  /** The same for several accounts in ONE pass, the ids a JSON array: forced
+   *  for those, an automatic round for the others. Fire-and-forget. */
+  refreshAccountsCacheJson(accountIdsJson: string): Promise<void>;
   /** The OS background round's warm pass: un-forced (a failure needs a second
    *  round before it shows, decision 271), queued so it is never lost. */
   refreshExternalCacheInBackground(): Promise<void>;

@@ -338,12 +338,15 @@ Siehe DESIGN §4.2.
         ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
         zurückgehaltene Runde zählt als ausgelastet; 1b-1b-5b gebaut
         2026-12-20: am Desktop kommen die Abschnitte einer wartenden Liste
-        aus dem Zwischenspeicher; offen 1b-1b-5a und 5c: die Erinnerungen
-        und die eigene Person eines wartenden Kontos, am Handy die erteilte
-        Kalenderberechtigung und das Beitreten zu einem Datensatz, die
-        Vorschläge für Antwortadressen. Die
-        Kontaktsuche über alle Konten fragt bisher weiter, denn sie startet
-        der Nutzer, G14).
+        aus dem Zwischenspeicher; 1b-1b-5c gebaut 2026-12-20: am Handy
+        erzwingt eine erteilte Kalenderberechtigung nur die Gerätekonten, das
+        Beitreten zu einem Datensatz keines; offen 1b-1b-5a: die
+        Erinnerungen eines wartenden Kontos, auch nach einem Lesefehler ohne
+        genannte Zeit, und seine eigene Person, auf dem Gerät gespeichert;
+        die Vorschläge für Antwortadressen nehmen für ein wartendes Konto die
+        gespeicherte Adresse und fragen es nur ohne eine (alles Toni
+        2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
+        startet der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
@@ -1061,7 +1064,7 @@ Vorschläge sind nicht aufgenommen.
       `carvedOccurrenceKeptSentence` und tragen die Farbe nach. Gefunden in
       der fünften Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier
       statt im PR.
-- [ ] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
+- [x] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
       den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
       (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
       also eine erzwungene Runde über alle Konten (`warm_all_queued(true)`,
@@ -1077,7 +1080,9 @@ Vorschläge sind nicht aufgenommen.
       `adapter_kind` `device_calendar` suchen). Älter als PR 7, gefunden in
       der neunten Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier.
       Seit 1b-1b-4 fragt die erzwungene Runde so auch Konten, die gerade
-      eine genannte Wartezeit abwarten; geplant in 1b-1b-5.
+      eine genannte Wartezeit abwarten. Gebaut in 1b-1b-5c (2026-12-20):
+      `refreshDeviceAccountCaches` erzwingt nur die Gerätekonten, ohne
+      Gerätekonto läuft eine automatische Runde.
 - [ ] **Ein Lesen vor dem Ersetzen, das nicht an Auslastung scheitert, kann
       Daten verlieren.** Manche Speicherungen lesen zuerst, was sie nicht
       selbst kennen, und schreiben dann das Ganze. Ist der Anbieter dabei

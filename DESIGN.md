@@ -1635,11 +1635,12 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     (`CacheStore::write_through_section`).
     Ein Abgleich von Hand, „Kontakte jetzt abgleichen“ für die Kontakte und
     eine Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`),
-    am Handy bis 1b-1b-5 auch der Beitritt zu einem Datensatz und eine
-    erteilte Kalenderberechtigung, die jedes Konto von Hand abgleichen, und
-    was du selbst öffnest, auch (G14), die Vorschläge für Antwortadressen
-    dabei bei jedem Konto. Eine Runde,
-    die das Tor zurückhielt, zählt wie eine, die auf Auslastung traf, mit
+    eine erteilte Kalenderberechtigung am Handy nur für die Gerätekonten
+    (1b-1b-5c, `refreshDeviceAccountCaches`; das Beitreten zu einem
+    Datensatz erzwingt keines), und was du selbst öffnest, auch (G14), die
+    Vorschläge für Antwortadressen dabei bis 1b-1b-5a bei jedem Konto
+    (danach nimmt ein wartendes Konto seine gespeicherte Adresse, Q4).
+    Eine Runde, die das Tor zurückhielt, zählt wie eine, die auf Auslastung traf, mit
     dem Wort, das das Tor behielt (G15, `CacheStore::held_round`), auch auf
     einem Behälter, den eine mitten im Durchlauf genannte Zeit zurückhielt:
     Die Zeile sagt es ab der zweiten automatischen Runde. Was diese Zeit

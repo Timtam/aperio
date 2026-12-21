@@ -51,8 +51,9 @@ export async function settleExternalCaches(
   // What starts the pass: the unforced warm on the interval's terms by
   // default — it then joins the round's own pass instead of queueing a
   // second one with the read-only directories (the launch pass reads those
-  // anyway); the start check after a grant kicks the (queued) manual refresh
-  // instead.
+  // anyway); the device-access check after a grant kicks its own pass first
+  // (forced for the device's accounts, `refreshDeviceAccountCaches`) and
+  // passes a kick that starts nothing.
   kick: () => Promise<void> = warmCacheOnInterval,
 ): Promise<'confirmed' | 'capped'> {
   try {

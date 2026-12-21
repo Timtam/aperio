@@ -96,17 +96,16 @@ oder Liste, die noch nie geladen wurde. In dieser Version fragen nur die
 Erinnerungen noch nach, und Aperio fragt weiter, wer du in einer Aufgabenliste
 bist (für die Aufgaben, die dir zugewiesen sind). Eine Aktualisierung, die du
 startest, **Kontakte jetzt abgleichen** und die Änderung eines Kontos fragen
-trotzdem, am Handy auch der Beitritt zu einem Aperio-Datensatz und ein
-erteilter Zugriff auf die Kalender des Geräts, die beide jedes Konto
-aktualisieren. Ebenso fragt alles, was du selbst öffnest oder nachschlägst,
-etwa die Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting;
-verschickst du eine Einladung als Datei oder stellst du die Antwortadresse
-eines Kalenders ein, fragt Aperio jedes Konto nach seiner Adresse (für die
-vorgeschlagenen Antwortadressen). Gelingt inzwischen ein Abgleich oder ein
-Speichern, ist die Wartezeit für diese Art von Daten vorbei, und eine fürs
-ganze Konto auch; ein Nachschlagen wie die Verfügbarkeit beendet sie nicht.
-Eine automatische Aktualisierung, die so wartet, zählt wie eine, die auf den
-ausgelasteten Anbieter traf.
+trotzdem, am Handy auch ein erteilter Zugriff auf die Kalender des Geräts für
+die Konten des Geräts. Ebenso fragt alles, was du selbst öffnest oder
+nachschlägst, etwa die Verfügbarkeit, die Mitglieder einer Liste oder ein
+Meeting; verschickst du eine Einladung als Datei oder stellst du die
+Antwortadresse eines Kalenders ein, fragt Aperio jedes Konto nach seiner
+Adresse (für die vorgeschlagenen Antwortadressen). Gelingt inzwischen ein
+Abgleich oder ein Speichern, ist die Wartezeit für diese Art von Daten vorbei,
+und eine fürs ganze Konto auch; ein Nachschlagen wie die Verfügbarkeit beendet
+sie nicht. Eine automatische Aktualisierung, die so wartet, zählt wie eine,
+die auf den ausgelasteten Anbieter traf.
 
 Ein kurzer, einmaliger Verbindungsaussetzer löst die Warnung nicht aus: Ein
 Netzwerkfehler oder ein ausgelasteter Anbieter wird erst gezeigt, wenn er bei

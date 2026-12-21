@@ -295,6 +295,11 @@ export const refreshExternalCache = (): Promise<void> =>
 export const refreshAccountCache = (accountId: string): Promise<void> =>
   CalFfi.refreshAccountCache(accountId);
 
+/** {@link refreshAccountCache} for several accounts in one pass, so the others
+ *  are asked once, not once per account. */
+export const refreshAccountsCache = (accountIds: readonly string[]): Promise<void> =>
+  CalFfi.refreshAccountsCacheJson(JSON.stringify(accountIds));
+
 /** The OS background round's warm pass: automatic, so un-forced — a busy
  *  provider or a blip needs a second round before it warns (decision 271) —
  *  and queued, so it is not lost while another pass runs. */
