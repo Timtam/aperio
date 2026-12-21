@@ -175,11 +175,13 @@ async function applyCheckOff(
  * created or deleted, honouring the synced cascade-coupling + auto-date knobs —
  * the mobile twin of the desktop TaskDialog's applyAncestorWrites. `snapshot`
  * must already reflect the mutation (the created task present / the deleted task
- * removed). A no-op when coupling is off.
+ * removed). A no-op when coupling is off. `myPerson`: the reader of me of the
+ * press it follows, if any (the editor's save), so it asks a list once.
  */
 export async function recomputeAncestors(
   parentId: string,
   snapshot: Task[],
+  myPerson?: CurrentUserRead,
 ): Promise<void> {
   const behaviour = await readTaskBehaviour();
   // Resolve cascade/auto-date for the parent's OWN list (subtasks stay in it),
@@ -193,7 +195,7 @@ export async function recomputeAncestors(
     cascadeEnabled: eff.cascade,
     ...(eff.autoDate ? { todayKey: todayIsoKey() } : {}),
   });
-  await applyStatusWrites(writes, snapshot, behaviour.autoSelfAssign);
+  await applyStatusWrites(writes, snapshot, behaviour.autoSelfAssign, undefined, myPerson);
 }
 
 /** All descendants of `parentId` (children, grandchildren, …) in `all` — the

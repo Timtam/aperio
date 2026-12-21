@@ -320,6 +320,14 @@ describe('a press (forPress)', () => {
     expect(await busyRead).toBeNull();
     expect(await failedRead).toBeNull();
     expect(told.mock.calls.map(([id]) => id).sort()).toEqual(['B', 'F']);
+    // The read it brought forward is not one more busy answer in a row: if
+    // it comes back busy again, it stands a minute, as the first did.
+    told.mockClear();
+    expect(await memo.forList('B')).toBeNull();
+    await vi.advanceTimersByTimeAsync(BUSY_ANSWER_STANDS_MS - 1);
+    expect(told).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(told).toHaveBeenCalledWith('B');
     ask.mockImplementation(() => Promise.resolve({ ...ME }));
     expect(await memo.forList('B')).toEqual(ME);
     expect(await memo.forList('F')).toEqual(ME);

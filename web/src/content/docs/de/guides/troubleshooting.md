@@ -101,20 +101,21 @@ wer du bist: der Aufgaben-Editor und das Abhaken einer Aufgabe oder ein
 Status, den du selbst an ihr setzt, wo auch immer, solange **In geteilten
 Listen mir zuweisen** an ist; **Alle erledigt** im Tagesstart und das
 Zurücklegen einer Aufgabe in den Backlog weisen dich nicht zu und fragen daher
-nicht. Ohne Netz nimmt es, was es zuletzt wusste; bearbeitest du ein Konto,
-vergisst es beides. Eine Aktualisierung, die du startest, **Kontakte jetzt
-abgleichen** und die Änderung eines Kontos fragen trotzdem, am Handy auch ein
-erteilter Zugriff auf die Kalender des Geräts für die Konten des Geräts.
-Ebenso fragt alles, was du selbst öffnest oder nachschlägst, etwa die
-Verfügbarkeit, die Mitglieder einer Liste oder ein Meeting; verschickst du
-eine Einladung als Datei oder stellst du die Antwortadresse eines Kalenders
-ein, fragt Aperio diesen Kalender nach seiner Adresse; für die vorgeschlagenen
-Antwortadressen nimmt es bei einem wartenden Konto die gemerkte und fragt nur,
-wo es keine kennt. Gelingt inzwischen ein Abgleich oder ein Speichern, ist die
-Wartezeit für diese Art von Daten vorbei, und eine fürs ganze Konto auch; ein
-Nachschlagen wie die Verfügbarkeit beendet sie nicht. Eine automatische
-Aktualisierung, die so wartet, zählt wie eine, die auf den ausgelasteten
-Anbieter traf.
+nicht; am Handy fragt auch das Anlegen oder Löschen einer Unteraufgabe, das
+den Status ihrer Elternaufgabe ändert. Ohne Netz nimmt es, was es zuletzt
+wusste; bearbeitest du ein Konto, vergisst es beides. Eine Aktualisierung, die
+du startest, **Kontakte jetzt abgleichen** und die Änderung eines Kontos
+fragen trotzdem, am Handy auch ein erteilter Zugriff auf die Kalender des
+Geräts für die Konten des Geräts. Ebenso fragt alles, was du selbst öffnest
+oder nachschlägst, etwa die Verfügbarkeit, die Mitglieder einer Liste oder ein
+Meeting; verschickst du eine Einladung als Datei oder stellst du die
+Antwortadresse eines Kalenders ein, fragt Aperio diesen Kalender nach seiner
+Adresse; für die vorgeschlagenen Antwortadressen nimmt es bei einem wartenden
+Konto die gemerkte und fragt nur, wo es keine kennt. Gelingt inzwischen ein
+Abgleich oder ein Speichern, ist die Wartezeit für diese Art von Daten vorbei,
+und eine fürs ganze Konto auch; ein Nachschlagen wie die Verfügbarkeit beendet
+sie nicht. Eine automatische Aktualisierung, die so wartet, zählt wie eine,
+die auf den ausgelasteten Anbieter traf.
 
 Ein kurzer, einmaliger Verbindungsaussetzer löst die Warnung nicht aus: Ein
 Netzwerkfehler oder ein ausgelasteter Anbieter wird erst gezeigt, wenn er bei
