@@ -224,7 +224,12 @@ The endpoint is discovered or user-supplied.
     one never shortens it,
     and what is left of it travels with the outcome (`deletions-not-kept`,
     `created-may-stand`) as its wait, for the account's gate to honour from
-    stage 1b-1b of the pending-changes arc on.
+    stage 1b-1b of the pending-changes arc on. The take-back sits out what
+    is left of it before its first delete where that, and the time the
+    delete takes (the slowest request so far, at least the 5 s floor it is
+    always given), fit what is left of the time kept for it
+    (`cal_core::take_back_wait`); a longer one is not waited, and the first
+    delete goes out at once (226).
     A lost delete answer is decided by probing the
     occurrence; a ChangeKey refusal reads the master's key and sends once
     more.

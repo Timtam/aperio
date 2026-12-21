@@ -498,6 +498,20 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         self.named.left(self.started.elapsed())
     }
 
+    /// Sit out what is left of the wait Exchange named before a take-back,
+    /// where it fits the time until `until` ([`cal_core::take_back_wait`]).
+    async fn sit_out_before_take_back(&mut self, until: Instant) {
+        let remaining = until.saturating_duration_since(Instant::now());
+        let floor = self.pacing.undo_floor;
+        if let Some(wait) =
+            cal_core::take_back_wait(self.wait_left(), remaining, self.slowest, floor)
+        {
+            self.waited += wait;
+            self.busy_waited += wait;
+            tokio::time::sleep(wait).await;
+        }
+    }
+
     /// The silent `CreateItem` (225), never cut short by the clock (226).
     /// Turned down before anything was saved, it is that error; where the
     /// series may have been saved but its id never arrived, nothing can be
@@ -993,6 +1007,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let body = crate::soap::delete_calendar_item(&self.master, None, self.invited);
         let read = crate::soap::get_calendar_items_with_recurrence(&[(self.master.clone(), None)]);
         let mut undone = false;
+        // A wait Exchange named that fits the time kept is sat out first
+        // (G4); a longer one is not, and the first delete goes out at once.
+        self.sit_out_before_take_back(until).await;
         // The first delete and the first read that confirms it are sent
         // whatever the budget says (226); a busy answer is waited out inside
         // it (critique 6).
@@ -1443,6 +1460,8 @@ mod tests {
         deleted: BTreeSet<u32>,
         faults: Vec<(Kind, usize, Fault)>,
         seen: Vec<(Kind, String)>,
+        /// When each request went out, in order.
+        sent: Vec<(Kind, Instant)>,
     }
 
     struct Fake {
@@ -1459,6 +1478,7 @@ mod tests {
                     deleted: BTreeSet::new(),
                     faults,
                     seen: Vec::new(),
+                    sent: Vec::new(),
                 }),
             }
         }
@@ -1471,6 +1491,13 @@ mod tests {
                 .iter()
                 .map(|(k, _)| *k)
                 .collect()
+        }
+
+        /// When each request of `kind` went out.
+        fn sent_at(&self, kind: Kind) -> Vec<Instant> {
+            let state = self.state.lock().unwrap();
+            let sent = state.sent.iter().filter(|(k, _)| *k == kind);
+            sent.map(|(_, at)| *at).collect()
         }
 
         fn bodies(&self, kind: Kind) -> Vec<String> {
@@ -1627,6 +1654,7 @@ mod tests {
                 let kind = kind_of(&body);
                 let nth = state.seen.iter().filter(|(k, _)| *k == kind).count();
                 state.seen.push((kind, body.clone()));
+                state.sent.push((kind, Instant::now()));
                 let fault = state
                     .faults
                     .iter()
@@ -2306,6 +2334,80 @@ mod tests {
         );
         assert_eq!(fake.bodies(DeleteSeries).len(), 2);
         assert!(!fake.exists());
+    }
+
+    /// A busy answer whose wait no longer fits the time to settle stops the
+    /// run; the take-back's time holds it, so it is sat out before the
+    /// delete (G4), and by the outcome it has passed.
+    #[tokio::test]
+    async fn a_take_back_sits_out_a_short_wait_first() {
+        // Exchange backs off 200 ms on both probes: the second does not fit
+        // what is left to settle, so the step stops busy. The time kept to
+        // take back holds the rest of the wait and the first delete's floor,
+        // so the wait is sat out before the delete goes out (G4).
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(200))),
+                (Probe, 1, Fault::Busy(Some(200))),
+            ],
+        );
+        let budget = SettleBudget {
+            settle: Duration::from_millis(300),
+            undo: Duration::from_secs(1),
+        };
+        let event = series(vec![second], false);
+        let result = run_on(&fake, event, &Utc, today(), budget).await;
+        let (undone, core) = not_kept(result);
+        assert!(undone);
+        assert_eq!(
+            core.facts().and_then(|facts| facts.why.as_deref()),
+            Some(cal_core::PROVIDER_BUSY)
+        );
+        assert_eq!(core.provider_wait(), None, "{core:?}");
+        assert_eq!(fake.bodies(DeleteSeries).len(), 1);
+        assert!(!fake.exists());
+        let last_busy = *fake.sent_at(Probe).last().expect("a probe");
+        let delete = fake.sent_at(DeleteSeries)[0];
+        assert!(
+            delete >= last_busy + Duration::from_millis(200),
+            "the delete went out while Exchange's back-off ran"
+        );
+    }
+
+    /// A wait that fits the take-back's time beside the quick answers so far
+    /// but not beside the first delete's floor is not sat out: the delete
+    /// goes out at once, and the rest of the wait goes with the outcome.
+    #[tokio::test]
+    async fn a_take_back_keeps_room_for_its_first_deletes_floor() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(
+            shape,
+            vec![
+                (Probe, 0, Fault::Busy(Some(200))),
+                (Probe, 1, Fault::Busy(Some(200))),
+            ],
+        );
+        let budget = SettleBudget {
+            settle: Duration::from_millis(300),
+            undo: Duration::from_millis(550),
+        };
+        let event = series(vec![second], false);
+        let result = run_on(&fake, event, &Utc, today(), budget).await;
+        let (undone, core) = not_kept(result);
+        assert!(undone);
+        assert!(core.provider_wait().is_some(), "{core:?}");
+        assert_eq!(fake.bodies(DeleteSeries).len(), 1);
+        assert!(!fake.exists());
+        let last_busy = *fake.sent_at(Probe).last().expect("a probe");
+        let delete = fake.sent_at(DeleteSeries)[0];
+        assert!(
+            delete < last_busy + Duration::from_millis(200),
+            "the delete sat out a back-off that left no room for its floor"
+        );
     }
 
     /// A wait Exchange named that the run waited out is not named with the

@@ -325,9 +325,10 @@ Siehe DESIGN §4.2.
         Wartezeit als `wait=` in der Marke, Google, Graph, Exchange, Webex)
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
         die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
-        ausgelastet) sind es auch; offen ist 1b-1b (Plugin-Grenze und Sperre
-        je Konto im Host; Fragen G1-G8 beantwortet 2026-12-19, kommt nach
-        Stufe 2).
+        ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
+        in fünf PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
+        2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
+        Serie sitzt eine kurze genannte Wartezeit erst aus).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
