@@ -98,9 +98,14 @@ impl Watch {
         result
     }
 
+    /// A wait the error names is kept; a busy answer that names none drops
+    /// a passed one where it reaches (stage 1b-1b-4).
     fn note(&self, family: Option<Family>, err: &cal_core::Error) {
         if let Err(db) = self.gates.note(&self.account, family, err) {
             tracing::warn!(account = %self.account, error = %db, "the account gate could not keep a wait");
+        }
+        if let Err(db) = self.gates.unnamed(&self.account, family, err) {
+            tracing::warn!(account = %self.account, error = %db, "the account gate could not drop a passed wait");
         }
     }
 
@@ -817,6 +822,35 @@ mod tests {
         a.provider.fail(unnamed.to_write_error());
         assert!(a.calendar.list_calendars().await.is_err());
         assert!(!a.holds(Family::Calendars));
+    }
+
+    /// A busy answer without a wait drops a wait that has passed, where it
+    /// reaches, so decision 271's pause governs the reads again; a running
+    /// wait stays (stage 1b-1b-4).
+    #[tokio::test]
+    async fn a_busy_answer_without_a_wait_drops_a_passed_wait() {
+        let a = account();
+        let long_ago = crate::account_gate::now_ms() - 20 * 60 * 1000;
+        a.gates
+            .note_at(
+                "acc",
+                Some(Family::Calendars),
+                &Error::from(busy(BusyReach::Family)),
+                long_ago,
+            )
+            .expect("note");
+        a.gates
+            .note(
+                "acc",
+                Some(Family::Tasks),
+                &Error::from(busy(BusyReach::Family)),
+            )
+            .expect("note");
+        let unnamed = Error::provider_busy(BusyDetail::ServerBusy, BusyReach::Account);
+        a.provider.fail(unnamed.to_write_error());
+        assert!(a.calendar.get_events("cal", range()).await.is_err());
+        assert!(!a.gates.names_wait("acc", Family::Calendars).expect("named"));
+        assert!(a.holds(Family::Tasks), "a running wait stays");
     }
 
     #[tokio::test]

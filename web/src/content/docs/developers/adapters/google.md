@@ -248,9 +248,11 @@ through `series_create` (decisions 202-213, 263-269):
   through a longer one, and what is left of it travels with the outcome as
   its wait, the take-back's and the lost create's alike, with the busy
   answer that named it (`wait_busy`: the calendars, or the whole account
-  where the token endpoint answered), for the account's gate (which
-  honours it from stage
-  1b-1b of the pending-changes arc on). The take-back sits out what is
+  where the token endpoint answered): until it has passed, Aperio asks
+  nothing of what that answer reached of its own accord (the account's
+  gate, stage 1b-1b of the pending-changes arc; the reminders follow in
+  1b-1b-5). The take-back sits out
+  what is
   left of it before its first delete where that, and the time the delete
   takes (the slowest request so far, at least the 5 s floor it is always
   given), fit what is left of the time kept for it
@@ -286,8 +288,10 @@ through `series_create` (decisions 202-213, 263-269):
   (`cal_core::Error::provider_busy_waiting`, decision 270): a write was
   turned away and nothing changed, a read failed. Where Google named a wait
   (`Retry-After`, in seconds or as an HTTP date, `cal_core::retry_after`),
-  it travels with the refusal as its wait for the account's gate (which
-  honours it from stage 1b-1b of the pending-changes arc on); no sentence
+  it travels with the refusal as its wait, and until it has passed Aperio
+  asks nothing of that kind of data of its own accord (the account's gate,
+  stage 1b-1b of the pending-changes arc; the reminders follow in
+  1b-1b-5); no sentence
   says it (278). A busy API answer reaches only its kind of data
   (`BusyReach::Family`: Calendar, Tasks and People are limited apart); a busy
   token endpoint reaches the whole account. The contact typeahead says so only when none of

@@ -1611,10 +1611,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     (226), in seine Zeit passt, vor dieser Anfrage aus (G4,
     `cal_core::take_back_wait`). Ein Teil,
     den eine Kopie beim Verschieben ohne sich anlegt, nennt seine Ursache
-    ohne Zeit: die Kopie steht (`LeftOut::new`). Das Konto bis dahin
-    anzuhalten folgt (1b-1b). Das Tor dafür steht schon und wird gesetzt,
-    noch ohne Leser (1b-1b-2, 1b-1b-3): seine Regeln im Kern
-    (`cal_core::account_gate`), seine Einträge in der Tabelle
+    ohne Zeit: die Kopie steht (`LeftOut::new`). Bis dahin fragt Aperio
+    das Konto nicht von sich aus (1b-1b), über ein Tor: seine Regeln im
+    Kern (`cal_core::account_gate`), seine Einträge in der Tabelle
     `account_gates`, je Konto eine Zeile fürs ganze Konto und eine je
     Datenart, nur auf dem Gerät (nie abgeglichen, mit dem Konto gelöscht);
     eine genannte Zeit gilt höchstens eine Stunde (G12). Jeder Aufruf eines
@@ -1622,20 +1621,52 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     beiden Geräten (`host_core::gate_observer`); aufheben nur Aufrufe, die
     immer beim Anbieter fragen (Termine, Aufgaben und Änderungen lesen,
     Besprechungen auflisten, schreiben), nicht die Listen, die Plugins
-    einige Minuten halten.
+    einige Minuten halten. Solange es eine Datenart hält, fragen der
+    Abgleich und das Nachladen der Ansichten sie nicht, auch keinen nie
+    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen,
+    die eigene Person einer Aufgabenliste und am Desktop die Abschnitte
+    einer Liste fragen bis 1b-1b-5 noch). Ein Abgleich von Hand, „Kontakte
+    jetzt abgleichen“ für die Kontakte und eine Kontoänderung für ihr Konto
+    fragen trotzdem (G5, G13, `Forcing`), am Handy bis 1b-1b-5 auch der
+    Beitritt zu einem Datensatz und eine erteilte Kalenderberechtigung, die
+    jedes Konto von Hand abgleichen, und was du selbst öffnest, auch (G14),
+    die Vorschläge für Antwortadressen dabei bei jedem Konto. Eine Runde,
+    die das Tor zurückhielt, zählt wie eine, die auf Auslastung traf, mit
+    dem Wort, das das Tor behielt (G15, `CacheStore::held_round`), auch auf
+    einem Behälter, den eine mitten im Durchlauf genannte Zeit zurückhielt:
+    Die Zeile sagt es ab der zweiten automatischen Runde. Was diese Zeit
+    sonst erreicht, spart der Durchlauf dann, nur nicht, was er von Hand
+    liest (G5). Ein Durchlauf, der jedes Konto zurückhielt, endet wie einer,
+    den der Anbieter abwies, nie als „aktualisiert“; einer, der nichts
+    fragte und nichts zurückhielt, ist nicht „nichts konnte aktualisiert
+    werden“. Ist die Zeit um, fragt das
+    nächste Lesen, auch wenn sein Behälter seit einer Auslastung angehalten
+    war: Wo der Anbieter eine Zeit nannte, entscheidet das Tor statt der
+    Pause aus 271, bis eine Antwort ohne Zeit einen abgelaufenen Eintrag
+    fallen lässt (`AccountGates::unnamed`). Eine Auslastung mit genannter
+    Zeit und eine zurückgehaltene Runde halten nach 271 nichts an: Ist der
+    Eintrag weg, abgelaufen und geräumt oder von einem Erfolg aufgehoben,
+    fragt das nächste Lesen jedes solchen Behälters
+    (`CacheStore::busy_paused`). Einen Behälter, den 271 schon vor der Zeit
+    anhielt, lässt eine zurückgehaltene Runde der Pause: Sie gilt wieder,
+    sobald das Tor loslässt. Dass das Tor einen Behälter regelt, steht nur
+    im Speicher (`gate_marks`): Nach einem Neustart hält 271 ihn wieder an,
+    bis der Abgleich ihn liest.
   - Das Aktualisieren zählt Auslastung wie andere Fehler, nur anders
     (271): Die Hintergrund-Aktualisierung eines Lesevorgangs zählt sie
     nicht und hält die weiteren Lesevorgänge des Behälters an, bis ein
     eigenes Schreiben die Generation weiterzählt (`busy_paused`); ein nie
     geladener Bereich, auch ein ganzer Behälter ohne Stand (eine Liste, deren
     erstes Lesen schon auf Auslastung traf), wird je Pause einmal gefragt
-    (`ReadRefresh::Uncovered`, `CacheStore::ask_uncovered`). Weil ein gescheitertes Fragen kein
+    (`ReadRefresh::Uncovered`, `CacheStore::ask_uncovered`), nur nicht,
+    solange eine genannte Zeit hält (oben). Weil ein gescheitertes Fragen kein
     Fenster schreibt, fragte sonst jedes Lesen erneut, auch nach einem
     eigenen Schreiben, das das Fenster leert. Automatische Runden zählen, aber weniger als eine Minute auseinander nur
     einmal (`ROUND_SPAN`); eine Runde, die jemand startet, zeigt ihr
     Ergebnis sofort, und eine Kontoänderung erzwingt nur dieses Konto
     (`Forcing`). Ein Durchlauf fragt eine Familie, die ausgelastet war,
-    nicht weiter. Die Zeile sagt „Der Anbieter ist ausgelastet.“, mit Rang
+    nicht weiter; eine Antwort fürs ganze Konto spart auch seine anderen
+    Familien samt ihren Listen. Die Zeile sagt „Der Anbieter ist ausgelastet.“, mit Rang
     zwischen „anderes“ und „Anmeldung“ (`RefreshCause::Busy`).
   - Schritte, die zu lange dauerten, und Schritte, die der Anbieter immer
     wieder warten ließ, sagen verschiedene Gründe: `time` und `busy`

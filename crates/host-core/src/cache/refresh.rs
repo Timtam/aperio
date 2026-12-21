@@ -37,6 +37,7 @@ use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
+use cal_core::account_gate::{self as gate, Family, GateEntry, GateScope};
 use cal_core::{CalendarFeature, ContactsFeature, DateRange, TasksFeature};
 
 use super::{
@@ -109,16 +110,28 @@ pub struct CacheRefresher {
     /// alone: "Sync contacts now" asks for the address books, so a calendar
     /// that a follow-up merged with it reads is not forced by it.
     pass_contacts_forcing: Arc<Mutex<Forcing>>,
-    /// The (account, listing family) pairs a busy provider turned away in the
+    /// The (account, family) pairs a busy provider turned away in the
     /// CURRENT pass (decision 271): the pass asks none of that family's
-    /// remaining containers, and records nothing for them. Reset as each pass
-    /// begins, so the next one asks again.
-    busy_families: Arc<Mutex<std::collections::HashSet<(String, &'static str)>>>,
+    /// remaining containers, and records nothing for them. As far as the
+    /// answer reached: one about the whole account turns all its families
+    /// away. Reset as each pass begins, so the next one asks again.
+    busy_families: Arc<Mutex<std::collections::HashSet<(String, Family)>>>,
     /// Whether the running pass read anything successfully: a listing, or a
     /// container. Reset at the start of every pass; "nothing could be
     /// updated" is said only when it stayed false, not because every account
     /// has SOME failing container.
     pass_succeeded: Arc<AtomicBool>,
+    /// Whether the running pass asked any account. Reset at the start of
+    /// every pass.
+    pass_asked: Arc<AtomicBool>,
+    /// Whether the running pass left a family or a container unasked because
+    /// the account gate held it: such a round counts like one the busy
+    /// provider turned away (G15), so a pass that held every account ends
+    /// as one that met the busy provider. With [`Self::pass_asked`], whether
+    /// the pass could fail to update at all: a contacts-only pass with no
+    /// address book asked and held nothing. Reset at the start of every
+    /// pass.
+    pass_held: Arc<AtomicBool>,
     /// A pass asked for through [`Self::warm_all_queued`] while another ran:
     /// `Some(forcing)` runs once more when the running pass ends. Bounded to
     /// one: any number of requests during a pass collapse into a single
@@ -139,10 +152,13 @@ pub struct CacheRefresher {
     last_refreshed: Arc<Mutex<Option<DateTime<Utc>>>>,
 }
 
-/// Which accounts a warm pass runs forced for: a failure there shows at once
-/// instead of waiting for a confirming second round (decision 271). A manual
-/// refresh forces every account; a change of one account forces only that
-/// one (Toni, 2026-10-23); the rest count as an automatic round.
+/// Which accounts a warm pass runs forced for: the user asked for them. A
+/// manual refresh forces every account; a change of one account forces only
+/// that one (Toni, 2026-10-23); the rest count as an automatic round. A
+/// failure of a forced account shows at once instead of waiting for a
+/// confirming second round (decision 271), and a wait the provider named
+/// does not hold it (G5, G13, Toni 2026-12-19/20): a pass the user started
+/// asks anyway.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Forcing {
     #[default]
@@ -279,6 +295,29 @@ impl PassRequest {
     }
 }
 
+impl RefreshTarget {
+    /// The account a target belongs to, and the family of its reads.
+    fn account_family(&self) -> (&str, Family) {
+        match self {
+            Self::Events { account, .. } => (account, Family::Calendars),
+            Self::Tasks { account, .. } | Self::Sections { account, .. } => {
+                (account, Family::Tasks)
+            }
+            Self::Contacts { account, .. } => (account, Family::Contacts),
+        }
+    }
+
+    /// The scope and container a target reads.
+    fn scope_container(&self) -> (SyncScope, &str) {
+        match self {
+            Self::Events { cal_id, .. } => (SyncScope::Events, cal_id),
+            Self::Tasks { list_id, .. } => (SyncScope::Tasks, list_id),
+            Self::Sections { list_id, .. } => (SyncScope::Sections, list_id),
+            Self::Contacts { list_id, .. } => (SyncScope::Contacts, list_id),
+        }
+    }
+}
+
 /// A host's contacts-sync status holder and its done-signal sink.
 type ContactSync = (Arc<ContactSyncCore>, Arc<dyn ContactSyncObserver>);
 
@@ -346,6 +385,8 @@ impl CacheRefresher {
             pass_contacts_forcing: Arc::new(Mutex::new(Forcing::None)),
             busy_families: Arc::new(Mutex::new(std::collections::HashSet::new())),
             pass_succeeded: Arc::new(AtomicBool::new(false)),
+            pass_asked: Arc::new(AtomicBool::new(false)),
+            pass_held: Arc::new(AtomicBool::new(false)),
             follow_up: Arc::new(Mutex::new(None)),
             running_scope: Arc::new(Mutex::new(PassScope::FULL)),
             contact_sync: Arc::new(Mutex::new(None)),
@@ -637,7 +678,7 @@ impl CacheRefresher {
             let (total, contacts) = self.pass(&request).await;
             // Before the lock below: a read here must not widen the gap
             // between clearing `in_flight` and saying "finished".
-            let outcome = self.pass_outcome(request.scope);
+            let outcome = self.pass_outcome();
             // Under the same lock that queues a follow-up, so a request is
             // either taken here or finds the flag cleared and runs itself.
             let next = {
@@ -740,6 +781,8 @@ impl CacheRefresher {
             .lock()
             .expect("cache refresher poisoned") = request.contacts_forcing.clone();
         self.pass_succeeded.store(false, Ordering::Relaxed);
+        self.pass_asked.store(false, Ordering::Relaxed);
+        self.pass_held.store(false, Ordering::Relaxed);
         self.busy_families
             .lock()
             .expect("busy families poisoned")
@@ -813,6 +856,12 @@ impl CacheRefresher {
 
     async fn enumerate_calendars(&self, out: &mut Vec<RefreshTarget>) {
         for (account, adapter) in self.registry.snapshot_calendar_adapters() {
+            if self.turned_away(&account, Family::Calendars)
+                || self.held_round(&account, Family::Calendars)
+            {
+                continue;
+            }
+            self.pass_asked.store(true, Ordering::Relaxed);
             // Taken before the fetch: a write landing while it runs must not
             // be paused by its busy answer (decision 271).
             let generation = self
@@ -850,6 +899,11 @@ impl CacheRefresher {
 
     async fn enumerate_task_lists(&self, out: &mut Vec<RefreshTarget>) {
         for (account, adapter) in self.registry.snapshot_task_adapters() {
+            if self.turned_away(&account, Family::Tasks) || self.held_round(&account, Family::Tasks)
+            {
+                continue;
+            }
+            self.pass_asked.store(true, Ordering::Relaxed);
             // Taken before the fetch: a write landing while it runs must not
             // be paused by its busy answer (decision 271).
             let generation = self
@@ -907,6 +961,13 @@ impl CacheRefresher {
         read_only_directories: bool,
     ) {
         for (account, adapter) in self.registry.snapshot_contact_adapters() {
+            // Unasked, its contacts are neither synced nor failed.
+            if self.turned_away(&account, Family::Contacts)
+                || self.held_round(&account, Family::Contacts)
+            {
+                continue;
+            }
+            self.pass_asked.store(true, Ordering::Relaxed);
             // Taken before the fetch: a write landing while it runs must not
             // be paused by its busy answer (decision 271).
             let generation = self
@@ -955,6 +1016,47 @@ impl CacheRefresher {
         // the pass: asking its other containers now would only be turned away
         // too (decision 271).
         if self.family_busy(&target) {
+            return;
+        }
+        // Nor while the gate holds it: a wait named since the listing, in
+        // this pass or by a read beside it (G1). Unasked, the round counts as
+        // one that met the busy provider (G15), and as that one would: on
+        // the first container held, the rest of what the wait reaches spared
+        // (review round 2 of #344), save a family the pass reads by hand,
+        // which the gate does not hold (G5, review round 3). The first is
+        // the one that spares its family: targets of the family that passed
+        // the check above at once count no more (review round 4). Never on a
+        // list's sections: they are read beside its tasks, of no provider
+        // where the adapter has none.
+        let (account, family) = target.account_family();
+        if let Some((gate, entry)) = self.held(account, family) {
+            self.pass_held.store(true, Ordering::Relaxed);
+            let (scope, container) = target.scope_container();
+            if scope == SyncScope::Sections {
+                return;
+            }
+            let spared: Vec<Family> = gate
+                .families()
+                .into_iter()
+                .filter(|family| !self.by_hand(account, *family))
+                .collect();
+            let first = {
+                let mut busy = self.busy_families.lock().expect("busy families poisoned");
+                let first = !busy.contains(&(account.to_string(), family));
+                for family in spared {
+                    busy.insert((account.to_string(), family));
+                }
+                first
+            };
+            if !first {
+                return;
+            }
+            if let Err(err) = self
+                .cache
+                .held_container(account, scope, container, gate, &entry)
+            {
+                warn!(target: "aperio::cache", account, error = %err, "a held round could not be counted");
+            }
             return;
         }
         match target {
@@ -1091,16 +1193,65 @@ impl CacheRefresher {
     /// Whether a busy provider turned this target's family of its account
     /// away earlier in the pass.
     fn family_busy(&self, target: &RefreshTarget) -> bool {
-        let (account, scope) = match target {
-            RefreshTarget::Events { account, .. } => (account, SyncScope::Events),
-            RefreshTarget::Tasks { account, .. } => (account, SyncScope::Tasks),
-            RefreshTarget::Sections { account, .. } => (account, SyncScope::Sections),
-            RefreshTarget::Contacts { account, .. } => (account, SyncScope::Contacts),
-        };
+        let (account, family) = target.account_family();
+        self.turned_away(account, family)
+    }
+
+    /// Whether a busy provider turned `family` of `account` away earlier in
+    /// the pass: an answer about the whole account spares the listings of
+    /// its other families too, and records nothing for them (decision 271).
+    fn turned_away(&self, account: &str, family: Family) -> bool {
         self.busy_families
             .lock()
             .expect("busy families poisoned")
-            .contains(&(account.clone(), super::listing_of(scope).as_str()))
+            .contains(&(account.to_string(), family))
+    }
+
+    /// Whether the pass runs by hand for `family` of `account`: forced for
+    /// it in every read, or in its contact reads alone ("Sync contacts
+    /// now"), so a calendar that a follow-up merged with that request reads
+    /// is not.
+    fn by_hand(&self, account: &str, family: Family) -> bool {
+        self.pass_forcing
+            .lock()
+            .expect("cache refresher poisoned")
+            .covers(account)
+            || (family == Family::Contacts
+                && self
+                    .pass_contacts_forcing
+                    .lock()
+                    .expect("cache refresher poisoned")
+                    .covers(account))
+    }
+
+    /// What the account gate holds of `family` at `account` for this pass:
+    /// `None` where it holds nothing, or the pass runs by hand for it (G5,
+    /// G13).
+    fn held(&self, account: &str, family: Family) -> Option<(GateScope, GateEntry)> {
+        if self.by_hand(account, family) {
+            return None;
+        }
+        self.cache.held_family(account, family)
+    }
+
+    /// Whether the gate holds `family` of `account` for this pass ([`Self::held`]).
+    /// A held family is not asked, and the round counts as one that met the
+    /// busy provider (G15).
+    fn held_round(&self, account: &str, family: Family) -> bool {
+        let Some((scope, entry)) = self.held(account, family) else {
+            return false;
+        };
+        self.pass_held.store(true, Ordering::Relaxed);
+        debug!(
+            target: "aperio::cache",
+            account,
+            family = family.word(),
+            "the provider named a wait; this round does not ask",
+        );
+        if let Err(err) = self.cache.held_round(account, family, scope, &entry) {
+            warn!(target: "aperio::cache", account, error = %err, "a held round could not be counted");
+        }
+        true
     }
 
     /// Record a failed attempt of this pass, and log it when it is news:
@@ -1117,28 +1268,17 @@ impl CacheRefresher {
         err: &cal_core::Error,
         generation: u64,
     ) {
-        let contacts_read = matches!(scope, SyncScope::ContactLists | SyncScope::Contacts);
-        let forced = self
-            .pass_forcing
-            .lock()
-            .expect("cache refresher poisoned")
-            .covers(account)
-            || (contacts_read
-                && self
-                    .pass_contacts_forcing
-                    .lock()
-                    .expect("cache refresher poisoned")
-                    .covers(account));
-        let attempt = if forced {
+        let family = super::family_of(scope);
+        let attempt = if self.by_hand(account, family) {
             Attempt::Forced { generation }
         } else {
             Attempt::Background { generation }
         };
-        if err.is_provider_busy() {
-            self.busy_families
-                .lock()
-                .expect("busy families poisoned")
-                .insert((account.to_string(), super::listing_of(scope).as_str()));
+        if let Some(reach) = gate::busy_scope(err, Some(family)) {
+            let mut busy = self.busy_families.lock().expect("busy families poisoned");
+            for family in reach.families() {
+                busy.insert((account.to_string(), family));
+            }
         }
         let news = self
             .cache
@@ -1184,10 +1324,10 @@ impl CacheRefresher {
     /// What the pass left undone, named for the sentence that ends it: the
     /// accounts the error surface shows ([`CacheStore::refresh_errors`],
     /// so a first network blip of an unforced pass is not named before it
-    /// is confirmed), and whether the pass, trying at least one account,
+    /// is confirmed), and whether the pass, asking at least one account,
     /// read nothing at all. `None` when either could not be read; the
     /// surfaces then say a sentence that claims neither.
-    fn pass_outcome(&self, scope: PassScope) -> Option<PassOutcome> {
+    fn pass_outcome(&self) -> Option<PassOutcome> {
         let errors = self
             .cache
             .refresh_errors()
@@ -1210,31 +1350,15 @@ impl CacheRefresher {
                 })
             })
             .collect();
-        // What this pass asked: a contacts-only one asked no calendar or
-        // task account, so their accounts must not make it "all failed".
-        let (calendars, task_lists) = if scope.only_contacts {
-            (Vec::new(), Vec::new())
-        } else {
-            (
-                self.registry.snapshot_calendar_adapters(),
-                self.registry.snapshot_task_adapters(),
-            )
-        };
-        let attempted: std::collections::HashSet<String> = calendars
-            .into_iter()
-            .map(|(account, _)| account)
-            .chain(task_lists.into_iter().map(|(a, _)| a))
-            .chain(
-                self.registry
-                    .snapshot_contact_adapters()
-                    .into_iter()
-                    .map(|(a, _)| a),
-            )
-            .collect();
         // Not "every account has a failure": one failing calendar of six, or
         // a withheld calendar next to readable reminders, still updated
-        // something, and "except: …" says what it did not.
-        let all_failed = !attempted.is_empty() && !self.pass_succeeded.load(Ordering::Relaxed);
+        // something, and "except: …" says what it did not. Only what this
+        // pass asked or held counts: a contacts-only one asked no calendar
+        // or task account, and a round the gate held counts as one the busy
+        // provider turned away (G15), never as "updated".
+        let all_failed = (self.pass_asked.load(Ordering::Relaxed)
+            || self.pass_held.load(Ordering::Relaxed))
+            && !self.pass_succeeded.load(Ordering::Relaxed);
         Some(PassOutcome {
             failing,
             all_failed,
@@ -1529,15 +1653,42 @@ mod tests {
     }
 
     /// An account whose ten calendars all answer that the provider is busy,
-    /// and whose one task list answers; it counts what was asked.
+    /// as far as `reach` says, and whose one task list answers; it counts
+    /// what was asked. With `listing_busy`, the listing of its calendars
+    /// answers so already.
     struct Throttled {
         events_asked: AtomicU32,
         tasks_asked: AtomicU32,
+        calendar_listings: AtomicU32,
+        task_listings: AtomicU32,
+        reach: cal_core::BusyReach,
+        listing_busy: bool,
+    }
+
+    fn throttled(reach: cal_core::BusyReach, listing_busy: bool) -> Arc<Throttled> {
+        Arc::new(Throttled {
+            events_asked: AtomicU32::new(0),
+            tasks_asked: AtomicU32::new(0),
+            calendar_listings: AtomicU32::new(0),
+            task_listings: AtomicU32::new(0),
+            reach,
+            listing_busy,
+        })
+    }
+
+    impl Throttled {
+        fn busy(&self) -> cal_core::Error {
+            cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests, self.reach)
+        }
     }
 
     #[async_trait]
     impl CalendarFeature for Throttled {
         async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+            self.calendar_listings.fetch_add(1, Ordering::SeqCst);
+            if self.listing_busy {
+                return Err(self.busy());
+            }
             Ok((0..10)
                 .map(|n| Calendar {
                     color_label: None,
@@ -1564,10 +1715,7 @@ mod tests {
         }
         async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
             self.events_asked.fetch_add(1, Ordering::SeqCst);
-            Err(cal_core::Error::provider_busy(
-                cal_core::BusyDetail::TooManyRequests,
-                cal_core::BusyReach::Account,
-            ))
+            Err(self.busy())
         }
         async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
             unreachable!()
@@ -1586,6 +1734,7 @@ mod tests {
     #[async_trait]
     impl TasksFeature for Throttled {
         async fn list_task_lists(&self) -> cal_core::Result<Vec<cal_core::TaskList>> {
+            self.task_listings.fetch_add(1, Ordering::SeqCst);
             Ok(vec![cal_core::TaskList {
                 id: "list-1".into(),
                 name: "Inbox".into(),
@@ -1670,17 +1819,14 @@ mod tests {
             .busy_paused("acc-1", SyncScope::TaskLists, ""));
     }
 
-    /// Once a calendar of an account answers busy, the pass asks none of the
-    /// account's other calendars (decision 271), records nothing for them,
-    /// and still asks its task lists; the next pass, forced or not, asks
-    /// again.
+    /// Once a calendar of an account answers busy for its calendars, the
+    /// pass asks none of the account's other calendars (decision 271),
+    /// records nothing for them, and still asks its task lists; the next
+    /// pass, forced or not, asks again.
     #[tokio::test]
     async fn a_busy_answer_spares_the_rest_of_its_family_in_that_pass() {
         let (refresher, _gated, _statuses) = refresher();
-        let throttled = Arc::new(Throttled {
-            events_asked: AtomicU32::new(0),
-            tasks_asked: AtomicU32::new(0),
-        });
+        let throttled = throttled(cal_core::BusyReach::Family, false);
         refresher.registry.register_host_adapter(
             "acc-1",
             Some(Arc::clone(&throttled) as Arc<dyn CalendarFeature>),
@@ -1716,6 +1862,432 @@ mod tests {
             "asked {again} of 10 calendars again"
         );
         assert_eq!(throttled.tasks_asked.load(Ordering::SeqCst), 2);
+    }
+
+    /// A busy answer reaches in the pass as far as it says: one about the
+    /// whole account spares its other families too, their listings with
+    /// them, and records nothing for them; one about its family does not.
+    /// The next pass asks again.
+    #[tokio::test]
+    async fn a_busy_answer_spares_as_far_as_it_reaches() {
+        for (reach, listed) in [
+            (cal_core::BusyReach::Family, 1),
+            (cal_core::BusyReach::Account, 0),
+        ] {
+            let (refresher, _gated, _statuses) = refresher();
+            let throttled = throttled(reach, true);
+            refresher.registry.register_host_adapter(
+                "acc-1",
+                Some(Arc::clone(&throttled) as Arc<dyn CalendarFeature>),
+                Some(Arc::clone(&throttled) as Arc<dyn TasksFeature>),
+            );
+            refresher.warm_all(false).await;
+            assert_eq!(throttled.calendar_listings.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                throttled.task_listings.load(Ordering::SeqCst),
+                listed,
+                "{reach:?}"
+            );
+            assert_eq!(
+                throttled.tasks_asked.load(Ordering::SeqCst),
+                listed,
+                "{reach:?}"
+            );
+            let task_rows: u32 = refresher
+                .db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM cache_sync_state
+                     WHERE account_id = 'acc-1' AND scope IN ('task_lists', 'tasks')
+                       AND last_error IS NOT NULL",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(task_rows, 0, "the spared family records nothing");
+            refresher.warm_all(false).await;
+            assert_eq!(throttled.calendar_listings.load(Ordering::SeqCst), 2);
+        }
+    }
+
+    /// A busy answer of `reach` that names a wait of ten minutes.
+    fn named_wait(reach: cal_core::BusyReach) -> cal_core::Error {
+        cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            reach,
+            Some(StdDuration::from_secs(600)),
+        )
+    }
+
+    /// While a wait the provider named holds a family, the automatic pass
+    /// asks none of it, not even its listing, and the round counts like one
+    /// that met the busy provider: the account says so from the second
+    /// round (G1, G15). The other family is asked as ever, so the pass
+    /// updated something.
+    #[tokio::test]
+    async fn a_held_family_is_not_asked_and_its_round_counts_as_busy() {
+        let (refresher, _gated, statuses) = refresher();
+        let throttled = throttled(cal_core::BusyReach::Family, false);
+        refresher.registry.register_host_adapter(
+            "acc-1",
+            Some(Arc::clone(&throttled) as Arc<dyn CalendarFeature>),
+            Some(Arc::clone(&throttled) as Arc<dyn TasksFeature>),
+        );
+        refresher
+            .cache
+            .gates
+            .note(
+                "acc-1",
+                Some(Family::Calendars),
+                &named_wait(cal_core::BusyReach::Family),
+            )
+            .unwrap();
+        let shown = |refresher: &CacheRefresher| {
+            refresher
+                .cache
+                .refresh_errors()
+                .unwrap()
+                .into_iter()
+                .find(|a| a.account_id == "acc-1")
+                .map(|a| a.cause)
+        };
+        refresher.warm_all(false).await;
+        assert_eq!(throttled.calendar_listings.load(Ordering::SeqCst), 0);
+        assert_eq!(throttled.events_asked.load(Ordering::SeqCst), 0);
+        assert_eq!(throttled.task_listings.load(Ordering::SeqCst), 1);
+        assert_eq!(throttled.tasks_asked.load(Ordering::SeqCst), 1);
+        assert!(!statuses.last_outcome().all_failed);
+        assert_eq!(shown(&refresher), None, "a first round is not shown");
+        refresher
+            .cache
+            .age_counted_round("acc-1", SyncScope::Calendars, "");
+        refresher.warm_all(false).await;
+        assert_eq!(throttled.calendar_listings.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            shown(&refresher),
+            Some(super::super::RefreshCause::Busy),
+            "the second round says the provider is busy"
+        );
+    }
+
+    /// A pass that held every account read nothing: it ends as one the
+    /// busy provider turned away, never as "updated", and says the account
+    /// from the second round (G15).
+    #[tokio::test]
+    async fn a_pass_that_held_every_account_ends_as_a_busy_one() {
+        let (refresher, _gated, statuses) = refresher();
+        let throttled = throttled(cal_core::BusyReach::Account, false);
+        refresher.registry.register_host_adapter(
+            "acc-1",
+            Some(Arc::clone(&throttled) as Arc<dyn CalendarFeature>),
+            Some(Arc::clone(&throttled) as Arc<dyn TasksFeature>),
+        );
+        refresher
+            .cache
+            .gates
+            .note(
+                "acc-1",
+                Some(Family::Calendars),
+                &named_wait(cal_core::BusyReach::Account),
+            )
+            .unwrap();
+        refresher.warm_all(false).await;
+        assert_eq!(throttled.calendar_listings.load(Ordering::SeqCst), 0);
+        assert_eq!(throttled.task_listings.load(Ordering::SeqCst), 0);
+        let outcome = statuses.last_outcome();
+        assert!(outcome.all_failed, "nothing was updated");
+        assert!(outcome.failing.is_empty(), "a first round is not shown");
+        for scope in [SyncScope::Calendars, SyncScope::TaskLists] {
+            refresher.cache.age_counted_round("acc-1", scope, "");
+        }
+        refresher.warm_all(false).await;
+        let outcome = statuses.last_outcome();
+        assert!(outcome.all_failed);
+        let failing: Vec<_> = outcome
+            .failing
+            .iter()
+            .map(|account| account.account_id.as_str())
+            .collect();
+        assert_eq!(failing, ["acc-1"]);
+    }
+
+    /// A pass the user started asks an account the gate holds, and only the
+    /// accounts it was started for: a refresh by hand every one, a change
+    /// of an account that one (G5, G13).
+    #[tokio::test]
+    async fn a_pass_by_hand_asks_a_held_account() {
+        let (refresher, _gated, _statuses) = refresher();
+        refresher
+            .cache
+            .db
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                     VALUES ('acc-2', 'caldav', 'Home', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                    [],
+                )
+            })
+            .unwrap();
+        let (one, two) = (withheld(true), withheld(true));
+        for (account, adapter) in [("acc-1", &one), ("acc-2", &two)] {
+            refresher.registry.register_host_adapter(
+                account,
+                Some(Arc::clone(adapter) as Arc<dyn CalendarFeature>),
+                None,
+            );
+            refresher
+                .cache
+                .gates
+                .note(
+                    account,
+                    Some(Family::Calendars),
+                    &named_wait(cal_core::BusyReach::Account),
+                )
+                .unwrap();
+        }
+        let listed = || {
+            (
+                one.listings.load(Ordering::SeqCst),
+                two.listings.load(Ordering::SeqCst),
+            )
+        };
+        refresher.warm_all(false).await;
+        assert_eq!(listed(), (0, 0), "an automatic pass waits");
+        refresher.warm_all(Forcing::account("acc-1")).await;
+        assert_eq!(listed(), (1, 0), "the changed account is asked");
+        refresher.warm_all(true).await;
+        assert_eq!(listed(), (2, 1), "a refresh by hand asks every one");
+    }
+
+    /// A calendar account whose listing, as it answers, finds a wait for the
+    /// whole account named meanwhile, as a read beside the pass may name
+    /// one.
+    struct NamedWhileListing {
+        cache: Arc<CacheStore>,
+        events_asked: AtomicU32,
+        /// How many calendars the listing names, `cal-1` on.
+        calendars: u32,
+    }
+
+    #[async_trait]
+    impl CalendarFeature for NamedWhileListing {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+            self.cache
+                .gates
+                .note(
+                    "acc-1",
+                    Some(Family::Calendars),
+                    &named_wait(cal_core::BusyReach::Account),
+                )
+                .unwrap();
+            Ok((1..=self.calendars)
+                .map(|n| Calendar {
+                    color_label: None,
+                    supports_scheduling: false,
+                    supports_event_color: false,
+                    always_notifies_attendees: false,
+                    invitations_reply_only: false,
+                    stores_occurrence_exceptions: false,
+                    notifier_name: None,
+                    invites_by_file: false,
+                    id: format!("cal-{n}"),
+                    name: "Calendar".into(),
+                    color: None,
+                    read_only: false,
+                    default_sound: None,
+                    invitation_import: Default::default(),
+                    keeps_uid: false,
+                    time_zones: cal_core::CalendarZones::Every,
+                    end_zone: true,
+                    occurrence_zone: false,
+                    clears_zone: true,
+                })
+                .collect())
+        }
+        async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+            self.events_asked.fetch_add(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }
+        async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn update_event(&self, _: Event) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn delete_event(&self, _: &str, _: bool) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
+            unreachable!()
+        }
+    }
+
+    #[async_trait]
+    impl TasksFeature for NamedWhileListing {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<cal_core::TaskList>> {
+            Ok(["list-1", "list-2", "list-3"]
+                .into_iter()
+                .map(|id| cal_core::TaskList {
+                    id: id.into(),
+                    name: id.into(),
+                    color: None,
+                    read_only: false,
+                    parent_id: None,
+                    color_label: None,
+                    default_sound: None,
+                    embedded_in_calendar: None,
+                })
+                .collect())
+        }
+        async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<cal_core::Task>> {
+            // A read beside the pass names a wait while the first list is
+            // read: the sections read beside that list are held next.
+            if self.events_asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                self.cache
+                    .gates
+                    .note(
+                        "acc-1",
+                        Some(Family::Tasks),
+                        &named_wait(cal_core::BusyReach::Family),
+                    )
+                    .unwrap();
+            }
+            Ok(Vec::new())
+        }
+        async fn create_task(
+            &self,
+            _: &str,
+            _: cal_core::NewTask,
+        ) -> cal_core::Result<cal_core::Task> {
+            unreachable!()
+        }
+        async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
+            unreachable!()
+        }
+        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+            unreachable!()
+        }
+    }
+
+    /// A wait named after the listing holds the rest of an automatic pass,
+    /// not one by hand (G1, G5); the container it held counts its round
+    /// there, as one that met the busy provider (G15).
+    #[tokio::test]
+    async fn a_wait_named_during_the_pass_holds_its_rest() {
+        for (forced, asked) in [(false, 0), (true, 1)] {
+            let (refresher, _gated, _statuses) = refresher();
+            let named = Arc::new(NamedWhileListing {
+                cache: Arc::clone(&refresher.cache),
+                events_asked: AtomicU32::new(0),
+                calendars: 1,
+            });
+            refresher.registry.register_host_adapter(
+                "acc-1",
+                Some(Arc::clone(&named) as Arc<dyn CalendarFeature>),
+                None,
+            );
+            refresher.warm_all(forced).await;
+            assert_eq!(
+                named.events_asked.load(Ordering::SeqCst),
+                asked,
+                "forced: {forced}"
+            );
+            let busy: i64 = refresher
+                .cache
+                .db
+                .with_conn(|c| {
+                    c.query_row(
+                        "SELECT COUNT(*) FROM cache_sync_state
+                         WHERE account_id = 'acc-1' AND scope = ?1
+                           AND container_id = 'cal-1' AND failure_kind = 'busy'",
+                        [SyncScope::Events.as_str()],
+                        |r| r.get(0),
+                    )
+                })
+                .unwrap();
+            assert_eq!(busy, 1 - i64::from(asked), "forced: {forced}");
+        }
+    }
+
+    /// A wait named during the pass counts the round once, as a busy answer
+    /// would: on the first list it held, never on the sections read beside a
+    /// list, which an adapter without sections asks of no provider (review
+    /// round 2 of #344).
+    #[tokio::test]
+    async fn a_wait_named_during_the_pass_counts_its_round_once() {
+        let (refresher, _gated, _statuses) = refresher();
+        let named = Arc::new(NamedWhileListing {
+            cache: Arc::clone(&refresher.cache),
+            events_asked: AtomicU32::new(0),
+            calendars: 1,
+        });
+        // A tasks account alone: the gated calendars would hold the pass.
+        refresher.registry.unregister("acc-1");
+        refresher.registry.register_host_adapter(
+            "acc-1",
+            None,
+            Some(Arc::clone(&named) as Arc<dyn TasksFeature>),
+        );
+        refresher.warm_all(false).await;
+        assert_eq!(
+            named.events_asked.load(Ordering::SeqCst),
+            1,
+            "only the first list asked"
+        );
+        let busy = |scope: SyncScope| -> i64 {
+            refresher
+                .cache
+                .db
+                .with_conn(|c| {
+                    c.query_row(
+                        "SELECT COUNT(*) FROM cache_sync_state
+                         WHERE account_id = 'acc-1' AND scope = ?1 AND failure_kind = 'busy'",
+                        [scope.as_str()],
+                        |r| r.get(0),
+                    )
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            busy(SyncScope::Tasks),
+            1,
+            "the second list counts the round"
+        );
+        assert_eq!(busy(SyncScope::Sections), 0, "never the sections");
+    }
+
+    /// The targets a pass runs at once count a wait named since the listing
+    /// once between them, also on a runtime with several workers, where they
+    /// run side by side (review round 4 of #344).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn targets_held_side_by_side_count_their_round_once() {
+        let (refresher, _gated, _statuses) = refresher();
+        let named = Arc::new(NamedWhileListing {
+            cache: Arc::clone(&refresher.cache),
+            events_asked: AtomicU32::new(0),
+            calendars: 24,
+        });
+        refresher.registry.register_host_adapter(
+            "acc-1",
+            Some(Arc::clone(&named) as Arc<dyn CalendarFeature>),
+            None,
+        );
+        refresher.warm_all(false).await;
+        assert_eq!(named.events_asked.load(Ordering::SeqCst), 0);
+        let busy: i64 = refresher
+            .cache
+            .db
+            .with_conn(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM cache_sync_state
+                     WHERE account_id = 'acc-1' AND scope = ?1 AND failure_kind = 'busy'",
+                    [SyncScope::Events.as_str()],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(busy, 1, "one container counts the round");
     }
 
     #[tokio::test]
@@ -2258,6 +2830,91 @@ mod tests {
         assert_eq!(synced.len(), 1);
         assert!(synced[0].succeeded_accounts.is_empty());
         assert_eq!(synced[0].failed_accounts, vec!["acc-1".to_string()]);
+    }
+
+    /// "Sync contacts now" asks an address book the gate holds; an
+    /// automatic pass asks none of the account and ends as one the busy
+    /// provider turned away (G5, G15).
+    #[tokio::test]
+    async fn sync_contacts_now_asks_a_held_book() {
+        let set_up = book_refresher();
+        set_up
+            .refresher
+            .cache
+            .gates
+            .note(
+                "acc-1",
+                Some(Family::Contacts),
+                &named_wait(cal_core::BusyReach::Account),
+            )
+            .unwrap();
+        set_up.refresher.warm_all(false).await;
+        assert!(set_up.book.reads().is_empty());
+        assert_eq!(set_up.calendars.listings.load(Ordering::SeqCst), 0);
+        assert!(set_up.statuses.last_outcome().all_failed);
+        set_up.refresher.warm_contacts(false).await;
+        assert_eq!(set_up.book.reads(), vec!["book"]);
+        assert_eq!(set_up.calendars.listings.load(Ordering::SeqCst), 0);
+    }
+
+    /// A pass that merged "Sync contacts now" with an automatic one asks
+    /// the held address book by hand, not the held calendars it reads
+    /// beside it (G1, G5).
+    #[tokio::test]
+    async fn a_merged_pass_asks_only_the_contacts_by_hand() {
+        let set_up = book_refresher();
+        set_up
+            .refresher
+            .cache
+            .gates
+            .note(
+                "acc-1",
+                Some(Family::Contacts),
+                &named_wait(cal_core::BusyReach::Account),
+            )
+            .unwrap();
+        set_up
+            .refresher
+            .warm_scoped(PassRequest {
+                scope: PassScope::FULL,
+                forcing: Forcing::None,
+                contacts_forcing: Forcing::All,
+            })
+            .await;
+        assert_eq!(set_up.book.reads(), vec!["book", "directory"]);
+        assert_eq!(set_up.calendars.listings.load(Ordering::SeqCst), 0);
+    }
+
+    /// A wait for the whole account, named after the listing, spares the
+    /// rest of what it reaches, but not the address books a merged pass
+    /// reads by hand (G5, review round 3 of #344).
+    #[tokio::test]
+    async fn a_wait_named_during_a_merged_pass_spares_not_the_contacts_by_hand() {
+        let set_up = book_refresher();
+        let named = Arc::new(NamedWhileListing {
+            cache: Arc::clone(&set_up.refresher.cache),
+            events_asked: AtomicU32::new(0),
+            calendars: 1,
+        });
+        set_up.refresher.registry.register_host_adapter(
+            "acc-1",
+            Some(Arc::clone(&named) as Arc<dyn CalendarFeature>),
+            None,
+        );
+        set_up
+            .refresher
+            .warm_scoped(PassRequest {
+                scope: PassScope::FULL,
+                forcing: Forcing::None,
+                contacts_forcing: Forcing::All,
+            })
+            .await;
+        assert_eq!(
+            named.events_asked.load(Ordering::SeqCst),
+            0,
+            "the calendars wait"
+        );
+        assert_eq!(set_up.book.reads(), vec!["book", "directory"]);
     }
 
     /// A contacts-only pass with calendar accounts and no address book asked

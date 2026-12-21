@@ -30,7 +30,9 @@ use serde::Serialize;
 use cal_core::{Calendar, Contact, ContactList, DateRange, Event, Section, Task, TaskList};
 use tracing::{debug, info};
 
+use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
+use cal_core::account_gate::{Family, GateEntry, GateScope};
 
 mod observer;
 mod refresh;
@@ -285,6 +287,17 @@ pub struct CacheStore {
     busy_generations: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<(String, &'static str, String), u64>>,
     >,
+    /// The containers whose last busy failure the account gate governs,
+    /// not decision 271's pause: one met while the provider named a wait (an
+    /// answer naming it, or a round the gate held, stage 1b-1b-4). The gate
+    /// holds the reads while the wait runs; once its entry is gone, passed
+    /// and dropped or lifted by a success, the next read asks. A round the
+    /// gate held over a container still paused by a busy answer without a
+    /// wait leaves that pause as it was: unmarked, the pause outlasts the
+    /// gate (review round 2 of #344). In memory: after a restart a stored
+    /// busy row pauses as decision 271 says, until the warm pass asks it.
+    gate_marks:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashSet<(String, &'static str, String)>>>,
     /// Per container, the busy pause's generation and the ranges its
     /// snapshot did not reach that a read asked for during it and met the
     /// busy provider again ([`Self::ask_uncovered`]): each is asked once per
@@ -302,6 +315,12 @@ pub struct CacheStore {
             std::collections::HashMap<(String, &'static str, String), std::time::Instant>,
         >,
     >,
+    /// The account gate (stage 1b-1b-4): while a wait the provider named
+    /// holds a family of an account, Aperio's own reads of it do not ask
+    /// ([`Self::held`]), and decision 271's busy pause gives way to it
+    /// ([`Self::busy_paused`]). Kept in the database, so every handle on it
+    /// agrees.
+    gates: AccountGates,
 }
 
 /// Where a refresh attempt came from, which decides how its failure counts
@@ -327,6 +346,19 @@ impl Attempt {
             | Self::Forced { generation } => generation,
         }
     }
+}
+
+/// Who decides when a container that failed busy is read again (stage
+/// 1b-1b-4): decision 271's pause or the account gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Governs {
+    /// Decision 271's pause: the answer named no wait.
+    Pause,
+    /// The account gate: the answer named a wait.
+    Gate,
+    /// A round the gate held: whoever governed the container's last busy
+    /// failure, and the gate where its last attempt was no busy failure.
+    Held,
 }
 
 /// Automatic rounds less than this apart count as one round toward the
@@ -506,6 +538,24 @@ fn listing_of(scope: SyncScope) -> SyncScope {
     }
 }
 
+/// The family of the account gate a scope's reads belong to.
+pub(crate) fn family_of(scope: SyncScope) -> Family {
+    match scope {
+        SyncScope::Calendars | SyncScope::Events => Family::Calendars,
+        SyncScope::TaskLists | SyncScope::Tasks | SyncScope::Sections => Family::Tasks,
+        SyncScope::ContactLists | SyncScope::Contacts => Family::Contacts,
+    }
+}
+
+/// The scopes of a family: its listing first.
+fn scopes_of(family: Family) -> &'static [SyncScope] {
+    match family {
+        Family::Calendars => &[SyncScope::Calendars, SyncScope::Events],
+        Family::Tasks => &[SyncScope::TaskLists, SyncScope::Tasks, SyncScope::Sections],
+        Family::Contacts => &[SyncScope::ContactLists, SyncScope::Contacts],
+    }
+}
+
 /// Consecutive failed refresh attempts a NON-auth (network) error must
 /// reach before the error surface shows it. Confirms a real outage vs. a
 /// one-off cold-start blip (whose next attempt succeeds and resets the
@@ -594,6 +644,7 @@ pub struct CacheUpdatedPayload {
 impl CacheStore {
     pub fn new(db: DbHandle) -> Self {
         Self {
+            gates: AccountGates::new(db.clone()),
             db,
             refresh_generations: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
@@ -604,6 +655,9 @@ impl CacheStore {
             busy_generations: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
             )),
+            gate_marks: std::sync::Arc::new(
+                std::sync::Mutex::new(std::collections::HashSet::new()),
+            ),
             uncovered_asks: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
             )),
@@ -1896,7 +1950,8 @@ impl CacheStore {
     /// attempt came from (decision 271): a read's busy failure does not
     /// count, and pauses the container's reads ([`Self::busy_paused`]);
     /// automatic rounds less than [`ROUND_SPAN`] apart count once; a forced
-    /// round shows at once.
+    /// round shows at once. A busy failure whose answer named a wait pauses
+    /// nothing: the account gate governs it ([`Self::busy_paused`]).
     pub fn mark_failure(
         &self,
         account: &str,
@@ -1904,6 +1959,25 @@ impl CacheStore {
         container: &str,
         err: &cal_core::Error,
         attempt: Attempt,
+    ) -> DbResult<bool> {
+        let governs = if cal_core::account_gate::wait_of(err, Some(family_of(scope))).is_some() {
+            Governs::Gate
+        } else {
+            Governs::Pause
+        };
+        self.mark_failure_as(account, scope, container, err, attempt, governs)
+    }
+
+    /// [`Self::mark_failure`], `governs` saying who decides when a busy
+    /// failure is read again.
+    fn mark_failure_as(
+        &self,
+        account: &str,
+        scope: SyncScope,
+        container: &str,
+        err: &cal_core::Error,
+        attempt: Attempt,
+        governs: Governs,
     ) -> DbResult<bool> {
         // The log text without the wait the provider named (stage 2-3g): a
         // busy provider naming another wait each time is the same failure.
@@ -1914,6 +1988,10 @@ impl CacheStore {
         let key = (account.to_string(), scope.as_str(), container.to_string());
         // Whether this failure starts a pause, or meets the one already on.
         let pausing_again = busy && self.busy_paused(account, scope, container);
+        // A round the gate held leaves a container that failed busy to
+        // whoever governed it: a pause of decision 271 from before the wait
+        // governs again once the gate lets go (review round 2 of #344).
+        let kept = busy && governs == Governs::Held && self.busy_row(account, scope, container);
         let counts = match attempt {
             Attempt::Read { .. } => !busy,
             Attempt::Forced { .. } => true,
@@ -1935,7 +2013,10 @@ impl CacheStore {
                 .lock()
                 .expect("busy generations poisoned");
             let mut asks = self.uncovered_asks.lock().expect("uncovered asks poisoned");
-            if busy {
+            let mut marks = self.gate_marks.lock().expect("gate marks poisoned");
+            if kept {
+                // Counted below; the pause, its generation and its mark stay.
+            } else if busy {
                 // An older attempt's busy answer never moves a newer pause
                 // back: two reads of a container can be in flight across one
                 // of Aperio's writes, and their answers come in either order.
@@ -1946,6 +2027,11 @@ impl CacheStore {
                     .is_some_and(|stored| *stored > attempt.generation());
                 if !newer {
                     generations.insert(key.clone(), attempt.generation());
+                    if governs == Governs::Pause {
+                        marks.remove(&key);
+                    } else {
+                        marks.insert(key.clone());
+                    }
                     // A new pause starts with nothing asked. So does one this
                     // process has no note of: a pause stored before a restart
                     // outlives it, and its never-loaded ranges are asked once
@@ -1960,6 +2046,7 @@ impl CacheStore {
             } else {
                 generations.remove(&key);
                 asks.remove(&key);
+                marks.remove(&key);
             }
         }
         let forced = matches!(attempt, Attempt::Forced { .. });
@@ -1982,14 +2069,153 @@ impl CacheStore {
         })
     }
 
+    /// What the account gate holds of `scope`'s family at `account`: the
+    /// scope of the wait and its entry; `None` where nothing holds. Aperio's
+    /// own reads do not ask while it holds, not even for what was never
+    /// loaded (G1, Toni 2026-12-19); what the user starts asks anyway (G5,
+    /// G13, G14). A gate that cannot be read holds nothing, and the log says
+    /// so.
+    pub fn held(&self, account: &str, scope: SyncScope) -> Option<(GateScope, GateEntry)> {
+        self.held_family(account, family_of(scope))
+    }
+
+    /// [`Self::held`] for a family.
+    pub(crate) fn held_family(
+        &self,
+        account: &str,
+        family: Family,
+    ) -> Option<(GateScope, GateEntry)> {
+        self.gates.held(account, family).unwrap_or_else(|err| {
+            tracing::warn!(
+                target: "aperio::cache",
+                account,
+                family = family.word(),
+                error = %err,
+                "the account gate could not be read; the read asks",
+            );
+            None
+        })
+    }
+
+    /// A round of the warm pass that left `family` of `account` unasked
+    /// because the gate held it for `scope` (G15, Toni 2026-12-20): it
+    /// counts like a round that met the busy provider, with the answer the
+    /// gate kept ([`cal_core::account_gate::held_answer`]), where such a
+    /// round counted: on every container of the family whose last failure
+    /// was a busy one, else on the family's listing. So the account says
+    /// the provider is busy from the second automatic round, as ever;
+    /// rounds less than [`ROUND_SPAN`] apart count once.
+    pub fn held_round(
+        &self,
+        account: &str,
+        family: Family,
+        gate: GateScope,
+        entry: &GateEntry,
+    ) -> DbResult<()> {
+        let scopes = scopes_of(family);
+        let mut busy: Vec<(SyncScope, String)> = Vec::new();
+        self.db.with_read_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT container_id FROM cache_sync_state
+                 WHERE account_id = ?1 AND scope = ?2
+                   AND last_error IS NOT NULL AND failure_kind = ?3
+                 ORDER BY container_id",
+            )?;
+            for scope in scopes {
+                let containers = stmt
+                    .query_map(params![account, scope.as_str(), FAILURE_BUSY], |r| {
+                        r.get::<_, String>(0)
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                busy.extend(containers.into_iter().map(|c| (*scope, c)));
+            }
+            Ok::<_, rusqlite::Error>(())
+        })?;
+        if busy.is_empty() {
+            busy.push((scopes[0], String::new()));
+        }
+        for (scope, container) in busy {
+            self.held_container(account, scope, &container, gate, entry)?;
+        }
+        Ok(())
+    }
+
+    /// A container of `account` that the gate held for `gate` in a round of
+    /// the warm pass: the round counts there like one that met the busy
+    /// provider (G15), with the answer the gate kept, and pauses nothing
+    /// under decision 271 ([`Self::busy_paused`]). A container whose last
+    /// attempt failed busy already stays with whoever governed it: one that
+    /// decision 271 paused before the wait is paused again once the gate
+    /// lets go.
+    pub fn held_container(
+        &self,
+        account: &str,
+        scope: SyncScope,
+        container: &str,
+        gate: GateScope,
+        entry: &GateEntry,
+    ) -> DbResult<()> {
+        let err = cal_core::account_gate::held_answer(gate, entry);
+        let generation = self.refresh_generation(account, scope, container);
+        self.mark_failure_as(
+            account,
+            scope,
+            container,
+            &err,
+            Attempt::Background { generation },
+            Governs::Held,
+        )
+        .map(|_| ())
+    }
+
     /// Whether a busy provider pauses the per-read refreshes of this
     /// container (decision 271): its last attempt failed busy, and nothing of
     /// Aperio's has changed it since (its generation is the one that attempt
     /// was claimed at). Any success, any other failure, or Aperio's own write
-    /// lifts it; the warm pass is never paused.
+    /// lifts it; the warm pass is never paused. Where the provider named a
+    /// wait, the account gate decides instead (stage 1b-1b-4): nothing asks
+    /// while it holds ([`Self::held`]). A busy failure met under a named
+    /// wait, or a round the gate held, pauses nothing, so once the gate's
+    /// entry is gone, passed and dropped or lifted by a success, the next
+    /// read asks; save a round held over a container still paused by an
+    /// answer without a wait, which keeps that pause. A container paused
+    /// before by an answer without a wait asks too while an entry of its
+    /// family or the account is kept and no longer holds, until a busy
+    /// answer without a wait drops the entry.
     pub fn busy_paused(&self, account: &str, scope: SyncScope, container: &str) -> bool {
-        let busy_now = self
-            .db
+        if !self.busy_row(account, scope, container) {
+            return false;
+        }
+        let key = (account.to_string(), scope.as_str(), container.to_string());
+        if self
+            .gate_marks
+            .lock()
+            .expect("gate marks poisoned")
+            .contains(&key)
+        {
+            return false;
+        }
+        if self
+            .gates
+            .names_wait(account, family_of(scope))
+            .unwrap_or(false)
+        {
+            return false;
+        }
+        let claimed = self
+            .busy_generations
+            .lock()
+            .expect("busy generations poisoned")
+            .get(&key)
+            .copied()
+            .unwrap_or(0);
+        claimed == self.refresh_generation(account, scope, container)
+    }
+
+    /// Whether the last attempt of a container failed busy. A row that
+    /// cannot be read did not.
+    fn busy_row(&self, account: &str, scope: SyncScope, container: &str) -> bool {
+        self.db
             .with_read_conn(|c| {
                 c.query_row(
                     "SELECT 1 FROM cache_sync_state
@@ -2002,18 +2228,7 @@ impl CacheStore {
             })
             .ok()
             .flatten()
-            .is_some();
-        if !busy_now {
-            return false;
-        }
-        let claimed = self
-            .busy_generations
-            .lock()
-            .expect("busy generations poisoned")
-            .get(&(account.to_string(), scope.as_str(), container.to_string()))
-            .copied()
-            .unwrap_or(0);
-        claimed == self.refresh_generation(account, scope, container)
+            .is_some()
     }
 
     /// Whether a read of a range the container's snapshot does not reach may

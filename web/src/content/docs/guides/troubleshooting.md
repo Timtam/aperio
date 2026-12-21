@@ -74,12 +74,28 @@ before anything else, wherever Aperio names only one of them. An account that
 is already failing is announced again only when its cause grows more severe.
 
 When the provider is busy — it turns requests away because many arrived in a
-short time — the warning says so, and that you need do nothing: on the
-desktop Aperio tries again by itself, on the phone the next time it updates,
-for instance when you open the app again. Its rows say "The provider is
+short time — the warning says so, and that you need do nothing: Aperio
+tries again by itself, on the phone the next time it updates, for instance
+when you open the app again. Its rows say "The provider is
 busy." While it is busy, the views stop asking the provider for what they
 already show; a week or month that was never loaded, or a list that never
 loaded, is still asked for, once.
+
+When the provider says how long to wait, Aperio asks nothing of the account by
+itself until then, for an hour at most: not when it updates automatically and
+not in the views, not even for a week or list that was never loaded. In this
+version only the reminders still ask, on the desktop a list's sections too,
+and Aperio still asks who you are in a task list (for the tasks assigned to
+you). An update you start, **Sync contacts now** and a change to an account
+still ask, on the phone also joining an Aperio dataset and granting access to
+the device's calendars, which both update every account. So does anything you
+open or look up yourself, such as availability, a list's members or a meeting;
+when you send an invitation as a file or set a calendar's reply address,
+Aperio asks every account for its address (for the suggested reply addresses).
+If a sync or a save succeeds meanwhile, the wait is over for that kind of
+data, and one for the whole account too; a lookup such as availability does
+not end it. An automatic update that waits like this counts like one that met
+the busy provider.
 
 A brief, one-off connection hiccup does not raise the warning: a network
 failure or a busy provider is only shown once it recurs in a second automatic
@@ -510,8 +526,9 @@ away for a while. Aperio then says "The provider is busy right now": with
 availability and for meetings. In an editor, what you entered stays; the
 views show what was loaded last. On the desktop, where a list's sections
 could not be loaded yet, the section picker of the task editor and of
-Move/Copy says so; a section you create there still shows in it. Aperio does not say how long the
-provider asks to wait; the log does.
+Move/Copy says so; a section you create there still shows in it. Aperio
+does not say how long the provider asks to wait; the log does. Until then,
+Aperio asks nothing of the account by itself.
 
 What you can do: wait a moment and try again.
 

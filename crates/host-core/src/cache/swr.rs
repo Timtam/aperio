@@ -84,9 +84,10 @@ pub enum ReadRefresh {
     Stale,
     /// The snapshot does not reach this range — a week or month never
     /// loaded, or a container with no snapshot at all (its whole range).
-    /// Asked once even while the provider is busy (Toni, 2026-10-23):
-    /// otherwise the view shows empty days or an empty list with nothing to
-    /// say why ([`CacheStore::ask_uncovered`]).
+    /// Asked once even while the provider is busy without naming a wait
+    /// (Toni, 2026-10-23): otherwise the view shows empty days or an empty
+    /// list with nothing to say why ([`CacheStore::ask_uncovered`]). While
+    /// a wait it named holds, not at all (G1, Toni 2026-12-19).
     Uncovered(DateRange),
 }
 
@@ -142,6 +143,11 @@ pub fn spawn_refresh<T, Fut, Fetch, Write>(
     // old snapshot, while the provider is busy for this container (decision
     // 271); a listing never loaded is asked once anyway.
     if cache.access_withheld(&account, scope) {
+        return;
+    }
+    // Nor while a wait the provider named holds this family (G1): not for
+    // an old snapshot, not for what was never loaded. It records nothing.
+    if cache.held(&account, scope).is_some() {
         return;
     }
     let why = container_refresh(&cache, &account, scope, &container);
@@ -242,6 +248,10 @@ pub fn spawn_read_refresh<F, Fut>(
     // old snapshot, while the provider is busy for this container. What was
     // never loaded is asked once anyway (Toni, 2026-10-23).
     if cache.access_withheld(&account, scope) {
+        return;
+    }
+    // Nor while a wait the provider named holds this family (G1).
+    if cache.held(&account, scope).is_some() {
         return;
     }
     let paused = match why {
@@ -790,7 +800,6 @@ mod tests {
     /// of a container that failed with `failure`: through `spawn_refresh`
     /// (lists) or `spawn_item_refresh` (the day views' event reads).
     async fn fetches_with(failure: cal_core::Error, item: bool) -> usize {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         let db = DbHandle::open_in_memory().unwrap();
         db.with_conn(|c| {
             c.execute(
@@ -820,6 +829,13 @@ mod tests {
             )
         })
         .unwrap();
+        fetches_from(cache, item).await
+    }
+
+    /// How often a list refresh (`item` false) or an item refresh of cal-1
+    /// at acc-1 asks.
+    async fn fetches_from(cache: Arc<CacheStore>, item: bool) -> usize {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let fetched = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&fetched);
         let observer = Arc::new(RecordingObserver::default()) as Arc<dyn CacheObserver>;
@@ -951,6 +967,92 @@ mod tests {
             read_fetches(&cache, ReadRefresh::Uncovered(range()), None, |_| {}).await,
             1
         );
+    }
+
+    /// A busy answer of the whole account that names a wait of ten minutes.
+    fn named_wait() -> cal_core::Error {
+        cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Account,
+            Some(std::time::Duration::from_secs(600)),
+        )
+    }
+
+    /// While a wait the provider named holds the family, a read asks
+    /// nothing, neither for an old snapshot nor for what was never loaded
+    /// (G1), and records nothing. Once the wait has passed, the gate
+    /// decides instead of the busy pause: the next read asks.
+    #[tokio::test]
+    async fn a_named_wait_holds_every_read_until_it_passes() {
+        let cache = store_with_account();
+        cache
+            .mark_failure(
+                "acc-1",
+                SyncScope::Events,
+                "cal-1",
+                &busy(),
+                Attempt::Background { generation: 0 },
+            )
+            .unwrap();
+        cache
+            .gates
+            .note(
+                "acc-1",
+                Some(cal_core::account_gate::Family::Calendars),
+                &named_wait(),
+            )
+            .unwrap();
+        for why in [ReadRefresh::Stale, ReadRefresh::Uncovered(range())] {
+            assert_eq!(read_fetches(&cache, why, None, |_| {}).await, 0, "{why:?}");
+        }
+        // The wait ran out ten minutes ago.
+        let long_ago = crate::account_gate::now_ms() - 20 * 60 * 1000;
+        let passed = store_with_account();
+        passed
+            .mark_failure(
+                "acc-1",
+                SyncScope::Events,
+                "cal-1",
+                &busy(),
+                Attempt::Background { generation: 0 },
+            )
+            .unwrap();
+        passed
+            .gates
+            .note_at(
+                "acc-1",
+                Some(cal_core::account_gate::Family::Calendars),
+                &named_wait(),
+                long_ago,
+            )
+            .unwrap();
+        assert_eq!(
+            read_fetches(&passed, ReadRefresh::Stale, None, |_| {}).await,
+            1,
+            "the busy pause gives way to the gate"
+        );
+    }
+
+    /// The lists' and the items' refreshes ask nothing either while a
+    /// named wait holds the family (G1).
+    #[tokio::test]
+    async fn a_named_wait_holds_the_list_and_item_refreshes() {
+        for item in [false, true] {
+            let held = store_with_account();
+            held.gates
+                .note(
+                    "acc-1",
+                    Some(cal_core::account_gate::Family::Calendars),
+                    &named_wait(),
+                )
+                .unwrap();
+            assert_eq!(fetches_from(held, item).await, 0, "item: {item}");
+            assert_eq!(
+                fetches_from(store_with_account(), item).await,
+                1,
+                "item: {item}"
+            );
+        }
     }
 
     /// A container never loaded — a list whose first read met the busy
