@@ -4826,6 +4826,66 @@ async fn the_same_answer_is_not_written_again() {
     );
 }
 
+/// Only the task editor the user opened asks a held account for your person
+/// where nothing is noted; every other read waits (G1, G14; review round 1 of
+/// #347). Both devices' commands take this rule.
+#[test]
+fn only_the_task_editor_asks_a_held_account_for_your_person() {
+    use super::Lookup;
+    assert_eq!(Lookup::for_task_user(true), Lookup::WaitsUnlessUnknown);
+    assert_eq!(Lookup::for_task_user(false), Lookup::Waits);
+}
+
+/// An answer to a lookup that began before the account was edited is
+/// returned but not kept: it may come from the adapter of before the edit
+/// (review round 1 of #347).
+#[tokio::test]
+async fn an_answer_from_before_an_edit_is_not_kept() {
+    use super::{own_person, Lookup};
+    struct EditedWhileAsking {
+        store: Arc<CacheStore>,
+    }
+    #[async_trait]
+    impl TasksFeature for EditedWhileAsking {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+            Ok(vec![])
+        }
+        async fn get_tasks(&self, _l: &str) -> cal_core::Result<Vec<Task>> {
+            Ok(vec![])
+        }
+        async fn create_task(&self, _l: &str, _t: NewTask) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn current_user(&self) -> cal_core::Result<Option<cal_core::TaskUser>> {
+            self.store
+                .db
+                .with_conn(|c| {
+                    c.execute(
+                        "UPDATE accounts SET updated_at = '2026-12-21T00:00:00Z' WHERE id = ?1",
+                        params![ACC],
+                    )
+                })
+                .unwrap();
+            Ok(Some(person("1", "Before the edit")))
+        }
+    }
+    let store = Arc::new(setup());
+    let adapter = EditedWhileAsking {
+        store: Arc::clone(&store),
+    };
+    let answer = own_person(&store, &adapter, ACC, Lookup::Waits)
+        .await
+        .unwrap();
+    assert_eq!(answer, Some(person("1", "Before the edit")));
+    assert_eq!(store.noted_person(ACC).unwrap(), None, "not kept");
+}
+
 /// What was noted outlives a restart, is forgotten when the account is
 /// edited (another server or user), and goes with its account.
 #[test]

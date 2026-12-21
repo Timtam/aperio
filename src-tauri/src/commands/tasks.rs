@@ -543,14 +543,16 @@ pub async fn task_list_members(
 /// The connected account's own identity ("me") for the account that
 /// owns `list_id`, used to mark "assigned to me" in the UI. Local lists
 /// (and providers without a user concept) return `None`. A held account
-/// answers the person noted last and is asked only where none is known;
-/// a lookup that fails answers what was noted
-/// (`host_core::cache::own_person`, stage 1b-1b-5a).
+/// answers the person noted last; where none is known, the task editor the
+/// user `opened` asks and every other read answers the wait (G1, G14); a
+/// lookup that fails answers what was noted (`host_core::cache::own_person`,
+/// `Lookup::for_task_user`, stage 1b-1b-5a).
 #[tauri::command]
 pub async fn task_current_user(
     registry: State<'_, Arc<AdapterRegistry>>,
     cache: State<'_, Arc<CacheStore>>,
     list_id: String,
+    opened: bool,
 ) -> CommandResult<Option<TaskUser>> {
     let account = registry
         .account_for_task_list(&list_id)
@@ -561,7 +563,13 @@ pub async fn task_current_user(
     let Some(ext) = registry.task_adapter(&account) else {
         return Ok(None);
     };
-    Ok(own_person(&cache, ext.as_ref(), &account, Lookup::WaitsUnlessUnknown).await?)
+    Ok(own_person(
+        &cache,
+        ext.as_ref(),
+        &account,
+        Lookup::for_task_user(opened),
+    )
+    .await?)
 }
 
 /// The editable membership/shares of `list_id` (DESIGN §9.7), driving

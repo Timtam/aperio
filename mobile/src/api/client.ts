@@ -275,11 +275,14 @@ export const taskListMembers = async (listId: string): Promise<TaskUser[]> =>
   JSON.parse(await CalFfi.taskListMembersJson(listId)) as TaskUser[];
 
 /** The connected account's identity ("me") for `listId`, to mark "assigned to
- *  me". `null` for local lists / providers without a user concept. */
+ *  me". `null` for local lists / providers without a user concept. `opened`:
+ *  for the task editor, which asks a waiting account that has nothing noted
+ *  (G14); every other read answers its wait (G1, stage 1b-1b-5a). */
 export const taskCurrentUser = async (
   listId: string,
+  opened = false,
 ): Promise<TaskUser | null> =>
-  JSON.parse(await CalFfi.taskCurrentUserJson(listId)) as TaskUser | null;
+  JSON.parse(await CalFfi.taskCurrentUserJson(listId, opened)) as TaskUser | null;
 
 /** The editable membership/shares of `listId` (with rights + pending state).
  *  Empty for local / non-manageable backends. */

@@ -342,8 +342,10 @@ Siehe DESIGN §4.2.
         erzwingt eine erteilte Kalenderberechtigung nur die Gerätekonten, das
         Beitreten zu einem Datensatz keines; 1b-1b-5a-1 gebaut 2026-12-21:
         die eigene Person und die Adresse eines Kontos auf dem Gerät
-        gemerkt, die Vorschläge für Antwortadressen nehmen für ein wartendes
-        Konto die gemerkte Adresse und fragen es nur ohne eine; offen
+        gemerkt, ohne gemerkte Person wartet eine Ansicht und nur der
+        Aufgaben-Editor fragt, die Vorschläge für Antwortadressen nehmen für
+        ein wartendes Konto die gemerkte Adresse und fragen es nur ohne eine;
+        offen
         1b-1b-5a-2: die Erinnerungen eines wartenden Kontos, auch nach einem
         Lesefehler ohne genannte Zeit (alles Toni 2026-12-21). Die
         Kontaktsuche über alle Konten fragt weiter, denn sie startet der
@@ -1101,21 +1103,22 @@ Vorschläge sind nicht aufgenommen.
       ohne Wort. Besser: einen Satz zeigen und später neu fragen. Aus der
       Planung von PR 7 (2026-10-23).
 - [ ] **Desktop: Lesen am Zwischenspeicher vorbei.** Abschnitte
-      (`get_sections`), Mitglieder einer Liste und die eigene Person einer
-      Aufgabenliste liest der Desktop direkt beim Anbieter, nicht über den
-      Zwischenspeicher. Ein ausgelasteter Anbieter hält diese Lesevorgänge
-      daher nicht an und zählt sie nicht. Gesagt wird es nur zum Teil: die
-      Personen im Feld des Aufgaben-Editors, die Abschnitte in den
-      Abschnittsauswahlen von Aufgaben-Editor und Verschieben/Kopieren.
-      Aufgabenansicht, Rückstau und Kalenderansichten zeigen eine Liste,
-      deren Abschnitte nie gelesen wurden, ohne Wort ungegliedert; die eigene
-      Person fällt ohne Wort weg. Am Handy laufen sie über den
-      Zwischenspeicher: Der letzte Stand bleibt, aber ein ausgelastetes
-      Aktualisieren einer Ansicht zählt nicht als Warnung des Kontos.
-      Angleichen. Aus der Planung von PR 7 (2026-10-23), berichtigt in
-      Prüfrunde 13 und 14. Seit 1b-1b-5b (2026-12-20) liest der Desktop die
-      Abschnitte aus dem Zwischenspeicher, solange eine genannte Wartezeit
-      das Konto hält; sonst weiter beim Anbieter.
+      (`get_sections`) und Mitglieder einer Liste liest der Desktop direkt
+      beim Anbieter, nicht über den Zwischenspeicher. Ein ausgelasteter
+      Anbieter hält diese Lesevorgänge daher nicht an und zählt sie nicht.
+      Gesagt wird es nur zum Teil: die Personen im Feld des Aufgaben-Editors,
+      die Abschnitte in den Abschnittsauswahlen von Aufgaben-Editor und
+      Verschieben/Kopieren. Aufgabenansicht, Rückstau und Kalenderansichten
+      zeigen eine Liste, deren Abschnitte nie gelesen wurden, ohne Wort
+      ungegliedert. Am Handy laufen sie über den Zwischenspeicher: Der letzte
+      Stand bleibt, aber ein ausgelastetes Aktualisieren einer Ansicht zählt
+      nicht als Warnung des Kontos. Angleichen. Aus der Planung von PR 7
+      (2026-10-23), berichtigt in Prüfrunde 13 und 14. Seit 1b-1b-5b
+      (2026-12-20) liest der Desktop die Abschnitte aus dem Zwischenspeicher,
+      solange eine genannte Wartezeit das Konto hält; sonst weiter beim
+      Anbieter. Die eigene Person einer Aufgabenliste lesen seit 1b-1b-5a-1
+      (2026-12-21) beide Geräte gleich: gemerkt auf dem Gerät, beim Warten von
+      dort.
 - [ ] **Handy: Abschnittsauswahl ohne Wort, wenn nie Abschnitte kamen.**
       Wurden die Abschnitte einer Liste nie geladen (der Anbieter war
       ausgelastet), liefert der Zwischenspeicher am Handy keine, und die

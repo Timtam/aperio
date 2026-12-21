@@ -6302,8 +6302,15 @@ impl Host {
 
     /// The connected account's own identity ("me") for the account owning
     /// `list_id`, as a JSON `TaskUser` (or `null`). Lets the assignee picker mark
-    /// "assigned to me". `null` for local lists. Mirrors `task_current_user`.
-    pub fn task_current_user_json(&self, list_id: String) -> Result<String, StoreError> {
+    /// "assigned to me". `null` for local lists. Where nothing is noted and the
+    /// gate holds the account, the task editor the user `opened` asks and every
+    /// other read answers the wait (`Lookup::for_task_user`). Mirrors
+    /// `task_current_user`.
+    pub fn task_current_user_json(
+        &self,
+        list_id: String,
+        opened: bool,
+    ) -> Result<String, StoreError> {
         let me = match self.route_task_list(&list_id).ok().flatten() {
             None => None,
             Some(ext) => {
@@ -6316,7 +6323,7 @@ impl Host {
                         &self.cache,
                         ext.as_ref(),
                         &account,
-                        host_core::cache::Lookup::WaitsUnlessUnknown,
+                        host_core::cache::Lookup::for_task_user(opened),
                     ))
                     .map_err(map_store_err)?
             }
@@ -10542,6 +10549,55 @@ mod tests {
             assert!(errors.contains(account.as_str()), "{errors}");
         }
         assert!(!errors.contains(&other), "{errors}");
+    }
+
+    /// Your own person on the phone: where nothing is noted and the gate holds
+    /// the account's tasks, every read but the task editor's answers the wait
+    /// without asking, and the editor asks (G1, G14); what is noted answers
+    /// both (stage 1b-1b-5a, review round 1 of #347).
+    #[test]
+    fn the_own_person_of_a_held_account_waits_unless_the_editor_asks() {
+        let (_dir, host, _kc) = open_host();
+        let req = r#"{
+            "adapter_kind": "vikunja",
+            "display_name": "Tasks",
+            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
+            "secret": "tok_123"
+        }"#;
+        let created = host.create_account_json(req.to_string()).unwrap();
+        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
+        let account_id = id["id"].as_str().unwrap().to_string();
+        host.registry.note_task_list_route("list-x", &account_id);
+        let wait = cal_core::Error::provider_busy_waiting(
+            cal_core::BusyDetail::TooManyRequests,
+            cal_core::BusyReach::Family,
+            Some(std::time::Duration::from_secs(600)),
+        );
+        host_core::account_gate::AccountGates::new(host.db.clone())
+            .note(
+                &account_id,
+                Some(cal_core::account_gate::Family::Tasks),
+                &wait,
+            )
+            .unwrap();
+        let code = |opened| match host.task_current_user_json("list-x".to_string(), opened) {
+            Err(StoreError::Core { code, .. }) => code,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(code(false), wait.code(), "a view's read answers the wait");
+        assert_eq!(code(true), "network", "the editor asks the server");
+        let me = cal_core::TaskUser {
+            id: "7".into(),
+            name: "Toni".into(),
+            email: None,
+        };
+        host.cache.note_person(&account_id, Some(&me)).unwrap();
+        for opened in [false, true] {
+            let answer = host
+                .task_current_user_json("list-x".to_string(), opened)
+                .unwrap();
+            assert_eq!(answer, serde_json::to_string(&Some(&me)).unwrap());
+        }
     }
 
     #[test]

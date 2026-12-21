@@ -491,7 +491,7 @@ export default function TaskEditorModal({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void taskCurrentUser(list)
+    void taskCurrentUser(list, true)
       .then((me) => {
         if (!cancelled) setCurrentUserId(me?.id ?? null);
       })

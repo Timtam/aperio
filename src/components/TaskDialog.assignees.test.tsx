@@ -419,6 +419,17 @@ describe('TaskDialog → "Assigned to"', () => {
     await screen.findByText(/niemanden zum Zuweisen|Nobody on this list/);
   });
 
+  it('asks who you are as a dialog you opened, which asks even a waiting account', async () => {
+    // G14: what you open asks; a view's lookup waits (stage 1b-1b-5a).
+    await open('list-shared');
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('task_current_user', {
+        listId: 'list-shared',
+        opened: true,
+      }),
+    );
+  });
+
   it('shows no field where the list cannot hold assignees at all', async () => {
     await open('list-local');
     await waitFor(() => expect(poolReads()).toBe(1));

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { isProviderBusy } from '@aperio/shared';
+
 import type { TaskUser } from '../api/types';
 import { taskCurrentUser } from '../api/client';
 
@@ -13,11 +15,17 @@ const cache = new Map<string, Promise<TaskUser | null>>();
 
 /** The connected user for `listId`'s account, memoized for the session. A list
  *  whose backend has no identity resolves to `null`. Best-effort: a failed
- *  lookup is cached as `null` rather than retried on every call. */
+ *  lookup is cached as `null` rather than retried on every call, except a
+ *  busy answer: a waiting account with nothing noted answers its wait
+ *  (stage 1b-1b-5a), and the next caller asks again rather than keep
+ *  "nobody" for the session. */
 export function currentUserForList(listId: string): Promise<TaskUser | null> {
   let pending = cache.get(listId);
   if (!pending) {
-    pending = taskCurrentUser(listId).catch(() => null);
+    pending = taskCurrentUser(listId).catch((err: unknown) => {
+      if (isProviderBusy(err)) cache.delete(listId);
+      return null;
+    });
     cache.set(listId, pending);
   }
   return pending;

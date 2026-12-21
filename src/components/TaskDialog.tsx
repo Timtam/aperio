@@ -763,7 +763,7 @@ export function TaskDialog({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void taskCurrentUser(form.listId)
+    void taskCurrentUser(form.listId, true)
       .then((u) => {
         if (!cancelled) setCurrentUserId(u?.id ?? null);
       })

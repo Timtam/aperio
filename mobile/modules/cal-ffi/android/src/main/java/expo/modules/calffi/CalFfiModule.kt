@@ -1374,9 +1374,9 @@ class CalFfiModule : Module() {
       hostCoded { host.taskListMembersJson(listId) }
     }.runOnQueue(lookupScope)
 
-    AsyncFunction("taskCurrentUserJson") { listId: String ->
+    AsyncFunction("taskCurrentUserJson") { listId: String, opened: Boolean ->
       hostCoded {
-        host.taskCurrentUserJson(listId)
+        host.taskCurrentUserJson(listId, opened)
       }
     }.runOnQueue(lookupScope)
 

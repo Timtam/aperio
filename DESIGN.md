@@ -1627,8 +1627,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     fragen bis 1b-1b-5a-2 noch). Wer du bei einem Konto bist, deine eigene
     Person in seinen Aufgabenlisten und deine Adresse, merkt sich Aperio
     auf dem Gerät und antwortet damit, solange das Tor hält oder ein
-    Nachschlagen scheitert; wo nichts gemerkt ist, fragt eine Ansicht
-    einmal (1b-1b-5a-1, `cache::own_person`, `own_address`).
+    Nachschlagen scheitert; wo nichts gemerkt ist, wartet eine Ansicht,
+    und nur der Aufgaben-Editor und die Vorschläge für Antwortadressen
+    fragen. Ein bearbeitetes oder umbenanntes Konto gilt als nie gefragt
+    (1b-1b-5a-1, `cache::own_person`, `own_address`, `Lookup`).
     Die Abschnitte einer Liste liest der Desktop dann aus dem
     Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er
     nie las, sagt, was das Tor behielt, und das Lesen nach dem Schreiben

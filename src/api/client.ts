@@ -408,9 +408,12 @@ export const taskListMembers = (list_id: string) =>
   invoke<TaskUser[]>('task_list_members', { listId: list_id });
 
 /** The connected account's own identity ("me") for the account that
- *  owns this list. `null` for local lists / providers without users. */
-export const taskCurrentUser = (list_id: string) =>
-  invoke<TaskUser | null>('task_current_user', { listId: list_id });
+ *  owns this list. `null` for local lists / providers without users.
+ *  `opened`: for the task editor, which asks a waiting account that has
+ *  nothing noted (G14); every other read answers its wait (G1, stage
+ *  1b-1b-5a). */
+export const taskCurrentUser = (list_id: string, opened = false) =>
+  invoke<TaskUser | null>('task_current_user', { listId: list_id, opened });
 
 // ── Task-list membership (DESIGN §9.7) ───────────────────────────────────────
 
