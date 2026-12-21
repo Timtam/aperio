@@ -45,8 +45,9 @@ export interface CurrentUserMemo {
   forOpened(listId: string): Promise<TaskUser | null>;
   /** Calls `listener` with a list whose answer may have changed: a person
    *  the user's own act found (then also every list that answered busy or
-   *  failed, as the person belongs to the account and the host now knows
-   *  it), or a busy answer that stood its time. Returns the unsubscribe. */
+   *  failed, or does so later from a read under way then, as the person
+   *  belongs to the account and the host now knows it), or a busy answer
+   *  that stood its time. Returns the unsubscribe. */
   subscribe(listener: (listId: string) => void): () => void;
 }
 
@@ -76,10 +77,21 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
   const tell = (listId: string) => {
     for (const listener of [...listeners]) listener(listId);
   };
+  /** How many people the user's own act found that the memo did not know. */
+  let found = 0;
   /** Aperio's own read, which a waiting account answers without asking. */
   const listRead = (listId: string): Entry => {
     const before = entries.get(listId);
+    const foundBefore = found;
     const entry: Entry = { answer: Promise.resolve(null), busyInARow: 0 };
+    // A read that was under way when the user's own act found a person, and
+    // came back without one, asks again at once, as a settled one would.
+    const broughtForward = () => {
+      if (found === foundBefore || entries.get(listId) !== entry || entry.stale) return false;
+      entry.stale = 'found';
+      tell(listId);
+      return true;
+    };
     entry.answer = ask(listId, false).then(
       (user) => {
         entry.state = 'answered';
@@ -89,11 +101,13 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
       (err: unknown) => {
         if (!isProviderBusy(err)) {
           entry.state = 'failed';
+          broughtForward();
           return null;
         }
         entry.state = 'busy';
         entry.busyInARow =
           before?.state === 'busy' ? before.busyInARow + (before.stale === 'found' ? 0 : 1) : 1;
+        if (broughtForward()) return null;
         // This timer ends the wait, not the clock, so a clock set back does
         // not keep a view on nobody. It keeps no process alive.
         const timer = setTimeout(() => {
@@ -132,7 +146,8 @@ export function currentUserMemo(ask: AskCurrentUser): CurrentUserMemo {
     if (user) {
       // The host noted the account's person: every list the views asked
       // that answered busy or failed asks again, and the account's lists
-      // take it. A read still under way is left to finish.
+      // take it. A read still under way finishes first (`broughtForward`).
+      found += 1;
       for (const [id, other] of entries) {
         if (id === listId || other.stale) continue;
         if (other.state === 'busy' || other.state === 'failed') {

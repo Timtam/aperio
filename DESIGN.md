@@ -1629,10 +1629,12 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Person in seinen Aufgabenlisten und deine Adresse, merkt sich Aperio
     auf dem Gerät und antwortet damit, solange das Tor hält oder ein
     Nachschlagen scheitert; wo nichts gemerkt ist, wartet eine Ansicht,
-    und nur was du öffnest oder drückst fragt: der Aufgaben-Editor, eine
-    Statusänderung in einer Liste oder im Editor bei eingeschalteter
-    Selbstzuweisung und die Vorschläge für Antwortadressen. Ein
-    bearbeitetes oder umbenanntes Konto gilt als nie gefragt
+    und nur was du öffnest oder drückst fragt: der Aufgaben-Editor, das
+    Abhaken oder Setzen des Status einer Aufgabe, wo auch immer, bei
+    eingeschalteter Selbstzuweisung (nicht „Alle erledigt“ im Tagesstart
+    und nicht das Zurücklegen in den Backlog, die nicht zuweisen) und die
+    Vorschläge für Antwortadressen. Ein bearbeitetes oder umbenanntes
+    Konto gilt als nie gefragt
     (1b-1b-5a-1, `cache::own_person`, `own_address`, `Lookup`).
     Die Abschnitte einer Liste liest der Desktop dann aus dem
     Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er

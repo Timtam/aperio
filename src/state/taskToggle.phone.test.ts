@@ -12,9 +12,10 @@ import { Facts, coreError, rejected, rejectionOf } from '../testing/coreErrors';
  * here.
  */
 
-const { updateTask, pressMe } = vi.hoisted(() => ({
+const { updateTask, pressMe, BEHAVIOUR } = vi.hoisted(() => ({
   updateTask: vi.fn(),
   pressMe: vi.fn(async (_listId: string) => null),
+  BEHAVIOUR: { autoSelfAssign: false },
 }));
 vi.mock('../../mobile/src/api/client', () => ({ updateTask }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
@@ -25,7 +26,7 @@ vi.mock('../../mobile/src/state/taskBehaviour', () => ({
   canStoreInProgress: () => true,
   effectiveForList: () => ({ cascade: true, autoDate: false }),
   nextCheckoffStatus: () => 'completed',
-  readTaskBehaviour: async () => ({ autoSelfAssign: false }),
+  readTaskBehaviour: async () => ({ autoSelfAssign: BEHAVIOUR.autoSelfAssign }),
 }));
 
 /** Through a path the type checker does not follow (see
@@ -56,6 +57,7 @@ const BUSY = coreError(Facts.busy());
 beforeEach(() => {
   updateTask.mockReset();
   pressMe.mockClear();
+  BEHAVIOUR.autoSelfAssign = false;
 });
 
 describe('the phone status cascade (277)', () => {
@@ -204,10 +206,52 @@ describe('the phone editor cascade after a list change', () => {
 });
 
 describe('who you are on a phone press (G14)', () => {
-  it('asks once per list for all the writes of a press', async () => {
+  it('asks once per list for all the writes of a press, and again on the next', async () => {
     updateTask.mockResolvedValue({});
     await applyStatusWrites(WRITES, SNAPSHOT, true);
     expect(updateTask).toHaveBeenCalledTimes(2);
     expect(pressMe.mock.calls).toEqual([['L1']]);
+    await applyStatusWrites(WRITES, SNAPSHOT, true);
+    expect(pressMe.mock.calls).toEqual([['L1'], ['L1']]);
+  });
+
+  it('asks once for a check-off of a task and its family', async () => {
+    BEHAVIOUR.autoSelfAssign = true;
+    updateTask.mockResolvedValue({});
+    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
+    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
+      setTaskStatusTo: (task: Task, status: string, list: undefined, all: Task[]) => Promise<number>;
+    };
+    await phoneModule.setTaskStatusTo(task('root'), 'completed', undefined, [task('root'), kid]);
+    expect(updateTask).toHaveBeenCalledTimes(2);
+    expect(pressMe.mock.calls).toEqual([['L1']]);
+  });
+
+  it('asks the family after a save that stood in part with the save’s own reader', async () => {
+    BEHAVIOUR.autoSelfAssign = true;
+    updateTask.mockResolvedValue({});
+    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
+    const phoneModule = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
+      followEditorStatus: (
+        taskId: string,
+        status: string,
+        listId: string,
+        list: undefined,
+        snapshot: Task[],
+        myPerson: (listId: string) => Promise<null>,
+      ) => Promise<unknown[]>;
+    };
+    const myPerson = vi.fn(async (_listId: string) => null);
+    await phoneModule.followEditorStatus(
+      'root',
+      'completed',
+      'L1',
+      undefined,
+      [{ ...task('root'), status: 'completed' } as Task, kid],
+      myPerson,
+    );
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(myPerson.mock.calls).toEqual([['L1']]);
+    expect(pressMe).not.toHaveBeenCalled();
   });
 });

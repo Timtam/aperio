@@ -145,9 +145,12 @@ describe('the presses and task editors', () => {
   it('asks as the user’s own act in the phone task editor, once for task and family', () => {
     const editor = readFileSync('mobile/src/screens/TaskEditorModal.tsx', 'utf8');
     expect(editor).toMatch(/currentUserForOpened\(list\)/);
-    expect(editor).toMatch(/const myPerson = oncePerPress\(currentUserForPress\);/);
+    // One reader per save, inside the save (not shared across saves), handed
+    // to the family's writes on both paths.
+    expect(editor).toMatch(/\n {6,}const myPerson = oncePerPress\(currentUserForPress\);/);
     expect(editor).toMatch(/await myPerson\(form\.listId\)/);
     expect(editor).toMatch(/movedById,\s*myPerson,\s*\)/);
+    expect(editor.match(/\bmyPerson,\s*\)/g)).toHaveLength(2);
     expect(editor).not.toMatch(/currentUserForList/);
   });
 

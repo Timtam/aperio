@@ -20,9 +20,12 @@ import { Facts, coreError } from '../testing/coreErrors';
 const ME = { id: '7', name: 'Toni', email: null };
 const BUSY = coreError(Facts.busy());
 const OFFLINE = new Error('offline');
-/** Answers busy to Aperio's own read, and `ME` to the user's own act. */
+/** Answers busy to Aperio's own read, and `ME` to the user's own act, as a
+ *  new object each time, as the host's answers are. */
 const askedOnlyByTheUser = () =>
-  vi.fn((_: string, opened: boolean) => (opened ? Promise.resolve(ME) : Promise.reject(BUSY)));
+  vi.fn((_: string, opened: boolean) =>
+    opened ? Promise.resolve({ ...ME }) : Promise.reject(BUSY),
+  );
 
 /** The minutes after which `told` first hears of `listId`, up to an hour. */
 async function minutesUntilTold(told: ReturnType<typeof vi.fn>, listId: string): Promise<number> {
@@ -280,9 +283,46 @@ describe('a press (forPress)', () => {
     const told = vi.fn();
     memo.subscribe(told);
     await memo.forList('L');
+    expect(await minutesUntilTold(told, 'L')).toBe(1);
+    // The second busy answer in a row stands two minutes; a person found
+    // meanwhile brings the next read forward, which stands two minutes too.
+    await memo.forList('L');
     await memo.forPress('A');
     await memo.forList('L');
-    expect(await minutesUntilTold(told, 'L')).toBe(1);
+    expect(await minutesUntilTold(told, 'L')).toBe(2);
+  });
+
+  it('re-asks a read under way that ends busy or failed after a person was found', async () => {
+    const ask = askedOnlyByTheUser();
+    const memo = currentUserMemo(ask);
+    const told = vi.fn();
+    memo.subscribe(told);
+    let busy: (err: unknown) => void = () => {};
+    let failed: (err: unknown) => void = () => {};
+    ask.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          busy = reject;
+        }),
+    );
+    ask.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          failed = reject;
+        }),
+    );
+    const busyRead = memo.forList('B');
+    const failedRead = memo.forList('F');
+    await memo.forPress('A');
+    told.mockClear();
+    busy(BUSY);
+    failed(OFFLINE);
+    expect(await busyRead).toBeNull();
+    expect(await failedRead).toBeNull();
+    expect(told.mock.calls.map(([id]) => id).sort()).toEqual(['B', 'F']);
+    ask.mockImplementation(() => Promise.resolve({ ...ME }));
+    expect(await memo.forList('B')).toEqual(ME);
+    expect(await memo.forList('F')).toEqual(ME);
   });
 });
 
