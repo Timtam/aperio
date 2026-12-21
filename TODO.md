@@ -330,7 +330,10 @@ Siehe DESIGN §4.2.
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
         Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
         2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
-        Gerät, noch ohne Leser).
+        Gerät, noch ohne Leser; 1b-1b-3 gebaut 2026-12-20: jeder Aufruf
+        eines Adapters setzt das Tor oder hebt es auf; vor 1b-1b-4 bringt
+        ein Schrittlauf Reichweite und Wort der Antwort mit, deren Zeit er
+        trägt, damit Exchange das ganze Postfach hält, G7).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
@@ -348,6 +351,26 @@ Siehe DESIGN §4.2.
         Antwortdatei sagt einen Fehler des Anbieters in Worten, verlorene
         Vorkommen, eine Zone und eine zu große Datei sind Felder, ein
         gespeicherter Abruffehler behält keine Wartezeit).
+      - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
+        das Tor nicht (1b-1b-3), und das Konto wird bis zu seiner nächsten
+        Antwort weiter gefragt: Graphs Löschen nach einem gelungenen
+        `/cancel`, die Kontaktsuche von Google und Graph mit einer
+        antwortenden Quelle, das Kontaktfoto nach dem Anlegen (Google,
+        Graph, Exchange), die Eingeladenen einer Besprechung bei Webex
+        (`invitees_for`), bei Google das Aufräumen geänderter Vorkommen nach
+        dem Ändern einer Serie, ein Teil, den die Kopie beim Verschieben ohne
+        sich anlegt (`LeftOut`), bei
+        CalDAV die Suche in den Adressbüchern, die eigene Adresse (auch bei
+        Google und Graph), die Probe auf Einladungen
+        (`Discovery::apply_scheduling`) und beim Umstellen eines per Datei
+        eingeladenen Termins ETag und Gäste, bei Exchange die Kontaktsuche
+        (Ordner und globale Adressliste), die Zonen des Servers, das Lesen vor
+        dem Ändern eines einzelnen Termins, das Wegräumen der Anfrage beim
+        Übernehmen einer Einladung und nach dem Wiederherstellen von
+        Löschungen beim Ändern das Nachlesen der Serie,
+        die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
+        Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
+        (DESIGN-write-operations.md §9.4.5a, 1b-1b).
       - [ ] Je Schreibart eine Funktion in `host-core` (Voraussetzung des
         Planers, §9.4.1): Aufgaben anlegen und löschen, Termine, Kontakte.
         Heute hat jede davon einen Desktop-Befehl und eine eigene Kopie in

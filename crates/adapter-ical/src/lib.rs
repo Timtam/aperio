@@ -24,6 +24,7 @@
 //! same syntax (VCALENDAR with VEVENTs), so a single parser covers
 //! both.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -123,6 +124,12 @@ pub struct IcalAdapter {
     /// enough to absorb a typical view-switch storm, short enough
     /// that a feed update is picked up within a coffee sip.
     cache_ttl: chrono::Duration,
+    /// How many times the feed asked to wait. A body whose request left
+    /// before the latest such answer is the feed's answer from before it
+    /// asked: it is kept for a conditional GET, never served as fresh. The
+    /// host's account gate takes a read's success for an answer of the feed
+    /// (stage 1b-1b-3).
+    busy_answers: AtomicU64,
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +138,9 @@ struct CachedFeed {
     last_modified: Option<String>,
     body: String,
     fetched_at: chrono::DateTime<chrono::Utc>,
+    /// Whether no busy answer came after this body's request left: only
+    /// then may it be served without asking ([`IcalAdapter::busy_answers`]).
+    fresh: bool,
 }
 
 impl IcalAdapter {
@@ -156,6 +166,7 @@ impl IcalAdapter {
             http,
             cache: Mutex::new(None),
             cache_ttl: chrono::Duration::seconds(30),
+            busy_answers: AtomicU64::new(0),
         })
     }
 
@@ -198,13 +209,14 @@ impl IcalAdapter {
         // `await`) and return without touching the network.
         {
             let guard = self.cache.lock().expect("cache poison");
-            if let Some(c) = guard.as_ref() {
+            if let Some(c) = guard.as_ref().filter(|c| c.fresh) {
                 let age = chrono::Utc::now().signed_duration_since(c.fetched_at);
                 if age >= chrono::Duration::zero() && age < self.cache_ttl {
                     return Ok(c.body.clone());
                 }
             }
         }
+        let busy_before = self.busy_answers.load(Ordering::SeqCst);
 
         let (cached_etag, cached_lastmod, cached_body) = {
             let guard = self.cache.lock().expect("cache poison");
@@ -259,6 +271,7 @@ impl IcalAdapter {
             return Err(IcalError::Auth(status.as_u16()));
         }
         if let Some(busy) = busy_answer(&response) {
+            self.asked_to_wait();
             return Err(busy);
         }
         if !status.is_success() {
@@ -277,14 +290,29 @@ impl IcalAdapter {
             .map(|s| s.to_string());
         let body = response.text().await?;
 
-        *self.cache.lock().expect("cache poison") = Some(CachedFeed {
+        // The count is read under the lock that `asked_to_wait` takes after
+        // counting: a busy answer either counts before this read, and the
+        // body is kept stale, or marks it stale once it is stored.
+        let mut kept = self.cache.lock().expect("cache poison");
+        let fresh = self.busy_answers.load(Ordering::SeqCst) == busy_before;
+        *kept = Some(CachedFeed {
             etag,
             last_modified,
             body: body.clone(),
             fetched_at: chrono::Utc::now(),
+            fresh,
         });
+        drop(kept);
 
         Ok(body)
+    }
+
+    /// The feed asked to wait: no body kept so far is served as fresh.
+    fn asked_to_wait(&self) {
+        self.busy_answers.fetch_add(1, Ordering::SeqCst);
+        if let Some(c) = self.cache.lock().expect("cache poison").as_mut() {
+            c.fresh = false;
+        }
     }
 
     /// Derive a display name. Most producers (Apple, Google, others)
@@ -615,6 +643,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_body_sent_before_a_busy_answer_is_asked_for_again() {
+        // Two reads overlap: one gets the body while the other's busy
+        // answer arrives. The body is the feed's answer from before it
+        // asked to wait, so the next read asks again instead of serving it.
+        let mut server = mockito::Server::new_async().await;
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
+        let ok = server
+            .mock("GET", "/cal.ics")
+            .with_status(200)
+            .with_body_from_request(move |_| {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                body.into()
+            })
+            .expect(2)
+            .create_async()
+            .await;
+        let adapter = std::sync::Arc::new(
+            IcalAdapter::new(cfg(&format!("{}/cal.ics", server.url()))).unwrap(),
+        );
+        let reading = {
+            let adapter = adapter.clone();
+            tokio::spawn(async move { adapter.fetch_body().await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        adapter.asked_to_wait();
+        reading.await.unwrap().unwrap();
+        adapter.fetch_body().await.unwrap();
+        ok.assert_async().await;
+        // That answer came after the feed asked to wait: it is fresh.
+        adapter.fetch_body().await.unwrap();
+        ok.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_busy_answer_makes_the_kept_body_stale() {
+        let mut server = mockito::Server::new_async().await;
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
+        let ok = server
+            .mock("GET", "/cal.ics")
+            .with_status(200)
+            .with_body(body)
+            .expect(2)
+            .create_async()
+            .await;
+        let adapter = IcalAdapter::new(cfg(&format!("{}/cal.ics", server.url()))).unwrap();
+        adapter.fetch_body().await.unwrap();
+        // Another read met a busy feed meanwhile.
+        adapter.asked_to_wait();
+        adapter.fetch_body().await.unwrap();
+        ok.assert_async().await;
+    }
+
+    #[tokio::test]
     async fn list_calendars_synthesises_one_read_only_row() {
         let mut server = mockito::Server::new_async().await;
         server
@@ -785,6 +866,12 @@ mod tests {
                     "{case}"
                 );
             }
+            // Each busy answer leaves every body sent before it stale.
+            assert_eq!(
+                adapter.busy_answers.load(Ordering::SeqCst),
+                if busy.is_some() { 2 } else { 0 },
+                "{status} {retry_after:?}"
+            );
         }
     }
 

@@ -719,10 +719,16 @@ pub async fn set_contact_photo(
     Ok(())
 }
 
-/// Delete the photo, leaving the rest of the contact alone.
+/// Delete the photo, leaving the rest of the contact alone. A group has
+/// none and is refused, as [`set_contact_photo`] refuses it: answered
+/// without asking Google, a success would tell the account gate that Google
+/// answered (stage 1b-1b-3).
 pub async fn delete_contact_photo(state: &ApiState, contact_id: &str) -> GoogleResult<()> {
     if contact_id.starts_with("contactGroups/") {
-        return Ok(());
+        return Err(GoogleError::Http {
+            status: 400,
+            message: "contact groups do not support photos".into(),
+        });
     }
     let url = format!(
         "{}/{contact_id}:deleteContactPhoto?personFields={}",
@@ -2320,6 +2326,34 @@ mod tests {
         assert!(!personal.read_only);
         assert!(other.read_only);
         assert!(directory.read_only);
+    }
+
+    /// A group has no photo: removing one is refused before any request,
+    /// as setting one is, so a success always asked Google (the account
+    /// gate lifts on it, stage 1b-1b-3).
+    #[tokio::test]
+    async fn a_groups_photo_is_refused_without_a_request() {
+        let state = fixture_state("https://unreachable.invalid");
+        for err in [
+            delete_contact_photo(&state, "contactGroups/abc")
+                .await
+                .unwrap_err(),
+            set_contact_photo(
+                &state,
+                "contactGroups/abc",
+                ContactPhoto {
+                    content_type: "image/jpeg".into(),
+                    data: vec![1],
+                },
+            )
+            .await
+            .unwrap_err(),
+        ] {
+            match err {
+                GoogleError::Http { status, .. } => assert_eq!(status, 400),
+                other => panic!("expected Http error, got {other:?}"),
+            }
+        }
     }
 
     #[tokio::test]
