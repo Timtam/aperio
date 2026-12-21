@@ -341,11 +341,12 @@ Siehe DESIGN §4.2.
         aus dem Zwischenspeicher; 1b-1b-5c gebaut 2026-12-20: am Handy
         erzwingt eine erteilte Kalenderberechtigung nur die Gerätekonten, das
         Beitreten zu einem Datensatz keines; offen 1b-1b-5a: die
-        Erinnerungen und die eigene Person eines wartenden Kontos; die
-        Vorschläge für Antwortadressen fragen weiter jedes Konto (Frage mit
-        der Kontaktsuche). Die
-        Kontaktsuche über alle Konten fragt bisher weiter, denn sie startet
-        der Nutzer, G14).
+        Erinnerungen eines wartenden Kontos, auch nach einem Lesefehler ohne
+        genannte Zeit, und seine eigene Person, auf dem Gerät gespeichert;
+        die Vorschläge für Antwortadressen nehmen für ein wartendes Konto die
+        gespeicherte Adresse und fragen es nur ohne eine (alles Toni
+        2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
+        startet der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`

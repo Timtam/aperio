@@ -1,5 +1,5 @@
 import { ADAPTER_KIND_DEVICE_CALENDAR, listAccounts } from '../api/accounts';
-import { refreshAccountCache, refreshExternalCacheInBackground } from '../api/sync';
+import { refreshAccountsCache, refreshExternalCacheInBackground } from '../api/sync';
 
 /**
  * The reload after the system granted (or showed) access to the device's
@@ -7,7 +7,9 @@ import { refreshAccountCache, refreshExternalCacheInBackground } from '../api/sy
  * for the others (stage 1b-1b-5c). A forced pass over every account asked an
  * account waiting out a wait its provider named too, and showed another
  * account's busy provider after one round instead of two (decision 271).
- * Without a device account the pass is an automatic one.
+ * Every device account in one pass: two of them (an older version could add
+ * "This device" twice) ran two passes, two rounds for the others (review
+ * round 1 of #346). Without a device account the pass is an automatic one.
  */
 export async function refreshDeviceAccountCaches(): Promise<void> {
   const device = (await listAccounts()).filter(
@@ -17,5 +19,5 @@ export async function refreshDeviceAccountCaches(): Promise<void> {
     await refreshExternalCacheInBackground();
     return;
   }
-  await Promise.all(device.map((account) => refreshAccountCache(account.id)));
+  await refreshAccountsCache(device.map((account) => account.id));
 }

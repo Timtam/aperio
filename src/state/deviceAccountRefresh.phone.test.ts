@@ -22,8 +22,11 @@ vi.mock('../../mobile/src/api/accounts', () => ({
   listAccounts: async () => state.accounts,
 }));
 vi.mock('../../mobile/src/api/sync', () => ({
+  refreshAccountsCache: async (ids: readonly string[]) => {
+    state.calls.push(`forced ${ids.join(' ')}`);
+  },
   refreshAccountCache: async (id: string) => {
-    state.calls.push(`forced ${id}`);
+    state.calls.push(`forced alone ${id}`);
   },
   refreshExternalCacheInBackground: async () => {
     state.calls.push('automatic');
@@ -33,7 +36,16 @@ vi.mock('../../mobile/src/api/sync', () => ({
   },
 }));
 
-import { refreshDeviceAccountCaches } from '../../mobile/src/state/deviceAccountRefresh';
+/** Through a path the type checker does not follow: a static import pulls
+ *  the phone's sources and the Expo bridge into the desktop's `tsc`, which
+ *  runs without the phone's packages (see `moveActions.parity.test.ts`). */
+const PHONE_DEVICE_ACCOUNT_REFRESH = '../../mobile/src/state/deviceAccountRefresh';
+async function refreshDeviceAccountCaches(): Promise<void> {
+  const phoneModule = (await import(/* @vite-ignore */ PHONE_DEVICE_ACCOUNT_REFRESH)) as {
+    refreshDeviceAccountCaches: () => Promise<void>;
+  };
+  return phoneModule.refreshDeviceAccountCaches();
+}
 
 describe('the reload after the device calendars were granted (1b-1b-5c)', () => {
   beforeEach(() => {
@@ -50,17 +62,40 @@ describe('the reload after the device calendars were granted (1b-1b-5c)', () => 
     expect(state.calls).toEqual(['forced device-1']);
   });
 
+  it('forces two device accounts in one pass', async () => {
+    // An older version could add "This device" twice: one pass each counted
+    // two rounds for the other accounts (review round 1 of #346).
+    state.accounts = [
+      { id: 'device-1', adapter_kind: 'device_calendar' },
+      { id: 'google-1', adapter_kind: 'google' },
+      { id: 'device-2', adapter_kind: 'device_calendar' },
+    ];
+    await refreshDeviceAccountCaches();
+    expect(state.calls).toEqual(['forced device-1 device-2']);
+  });
+
   it('runs an automatic round where there is no device account', async () => {
     state.accounts = [{ id: 'google-1', adapter_kind: 'google' }];
     await refreshDeviceAccountCaches();
     expect(state.calls).toEqual(['automatic']);
+  });
+
+  it('is what the device-access check reloads with', () => {
+    // The check needs React Native to run, so its source is read: every
+    // caller of its reload (the start check, the return to the foreground,
+    // "Zugriff erlauben…") goes through the helper above.
+    const gate = readFileSync('mobile/src/state/deviceAccessGate.ts', 'utf8');
+    expect(gate).toMatch(/await refreshDeviceAccountCaches\(\)/);
+    expect(gate).not.toMatch(/refreshExternalCache\b/);
+    expect(gate).not.toMatch(/refreshAccountCache\b/);
   });
 });
 
 describe('joining a dataset on the phone (1b-1b-5c)', () => {
   // The component needs React Native to render, so its source is read: the
   // accounts that came with the dataset are warmed by the host in an
-  // automatic round (`register_synced_accounts`), and the form forces none.
+  // automatic round (`register_synced_accounts`, tested in cal-ffi), and the
+  // form forces none.
   it('forces no account', () => {
     const form = readFileSync('mobile/src/components/sync/SyncTargetSchemaForm.tsx', 'utf8');
     expect(form).toMatch(/acceptRemoteDatasetValues\(/);

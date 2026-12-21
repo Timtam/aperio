@@ -911,6 +911,12 @@ public class CalFfiModule: Module {
       }
     }
 
+    AsyncFunction("refreshAccountsCacheJson") { (accountIdsJson: String) in
+      try self.hostCoded {
+        try self.host.refreshAccountsCacheJson(accountIdsJson: accountIdsJson)
+      }
+    }
+
     AsyncFunction("refreshExternalCacheInBackground") {
       try self.hostCoded {
         self.host.refreshExternalCacheInBackground()
