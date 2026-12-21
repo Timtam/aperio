@@ -88,17 +88,18 @@ then ring from what Aperio read last, and they do so too when an account
 cannot be reached at all (no network, a server error). Who you are in a task
 list (for the tasks assigned to you) and your address at an account Aperio
 keeps on the device. While an account waits, Aperio takes what it kept; where
-it kept nothing yet, the views wait and only the task editor asks who you are.
-Without a network it takes what it knew last; editing an account forgets both.
-An update you start, **Sync contacts now** and a change to an account still
-ask, on the phone also granting access to the device's calendars, for the
-device's own accounts. So does anything you open or look up yourself, such as
-availability, a list's members or a meeting; when you send an invitation as a
-file or set a calendar's reply address, Aperio asks that calendar for its
-address; for the suggested reply addresses it takes the kept one of a waiting
-account and asks only where it kept none. If a sync or a save succeeds
-meanwhile, the wait is over for that kind of data, and one for the whole
-account too; a lookup such as availability does not end it. An automatic
+it kept nothing yet, the views wait, and only what you open or press asks who
+you are: the task editor, and checking off or starting a task that assigns it
+to you. Without a network it takes what it knew last; editing an account
+forgets both. An update you start, **Sync contacts now** and a change to an
+account still ask, on the phone also granting access to the device's
+calendars, for the device's own accounts. So does anything you open or look up
+yourself, such as availability, a list's members or a meeting; when you send
+an invitation as a file or set a calendar's reply address, Aperio asks that
+calendar for its address; for the suggested reply addresses it takes the kept
+one of a waiting account and asks only where it kept none. If a sync or a save
+succeeds meanwhile, the wait is over for that kind of data, and one for the
+whole account too; a lookup such as availability does not end it. An automatic
 update that waits like this counts like one that met the busy provider.
 
 A brief, one-off connection hiccup does not raise the warning: a network

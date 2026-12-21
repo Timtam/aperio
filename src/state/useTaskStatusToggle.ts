@@ -13,7 +13,7 @@ import {
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { todayIsoKey } from '../intl/taskDay';
-import { currentUserForList } from './currentUser';
+import { currentUserForPress } from './currentUser';
 import { useDialogState } from './dialogStateContext';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { canStoreInProgress } from './taskMoves';
@@ -300,10 +300,11 @@ async function applyCascade(
     if (!target) continue;
     // Self-assignment (shared lists): assign me on →in_progress/→completed when
     // nobody owns the task, drop only me on →open. "me" is resolved per the
-    // task's list (session-cached); a list with no identity yields null → the
-    // helper no-ops, as does the setting being off.
+    // task's list (session-cached; a press asks a waiting account where nobody
+    // is known, G14); a list with no identity yields null → the helper no-ops,
+    // as does the setting being off.
     const me = autoSelfAssign
-      ? await currentUserForList(target.list_id)
+      ? await currentUserForPress(target.list_id)
       : null;
     const nextAssignees = selfAssignOnStatusChange(
       w.status,

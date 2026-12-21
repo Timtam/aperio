@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BUSY_ANSWER_STANDS_MS } from '@aperio/shared';
 import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
 
 /**
- * The session memo of your own person in a task list (`currentUserForList`),
- * on both surfaces. A view's lookup waits on a waiting account where nothing
- * is noted (stage 1b-1b-5a), so it answers busy; the memo forgets that answer
- * and the next caller asks again rather than keep "nobody" for the session.
- * Any other failure stays a memoized `null`. The phone has no test runner of
- * its own, so its twin runs here.
+ * Both surfaces' `currentUser` modules over the shared memo
+ * (`currentUserMemo.test.ts` pins the memo itself): Aperio's own read asks as
+ * its own read, a press and the task editor as the user's own act (G14), and a
+ * busy answer, as each surface receives it, stands a minute. The phone has no
+ * test runner of its own, so its twin runs here.
  */
 
 const { desktopAsk, phoneAsk } = vi.hoisted(() => ({
@@ -20,19 +21,23 @@ const { desktopAsk, phoneAsk } = vi.hoisted(() => ({
 vi.mock('../api/client', () => ({ taskCurrentUser: desktopAsk }));
 vi.mock('../../mobile/src/api/client', () => ({ taskCurrentUser: phoneAsk }));
 
+import { currentUserForPress, useCurrentUserByList } from './currentUser';
+
 /** Through a path the type checker does not follow (see
  *  `moveActions.parity.test.ts`). */
 const PHONE_CURRENT_USER = '../../mobile/src/state/currentUser';
-type Memo = (listId: string) => Promise<unknown>;
-const desktopMemo = async () => (await import('./currentUser')).currentUserForList;
-const phoneMemo = async () =>
-  ((await import(/* @vite-ignore */ PHONE_CURRENT_USER)) as { currentUserForList: Memo })
-    .currentUserForList;
+interface Twin {
+  currentUserForList(listId: string): Promise<unknown>;
+  currentUserForPress(listId: string): Promise<unknown>;
+  currentUserForOpened(listId: string): Promise<unknown>;
+}
+const desktop = async () => (await import('./currentUser')) as Twin;
+const phone = async () => (await import(/* @vite-ignore */ PHONE_CURRENT_USER)) as Twin;
 /** Each surface with the shape its busy answer arrives in. */
-const SURFACES: [string, () => Promise<Memo>, ReturnType<typeof vi.fn>, unknown][] = [
-  ['desktop', desktopMemo, desktopAsk, coreError(Facts.busy())],
-  ['Android phone', phoneMemo, phoneAsk, androidError(Facts.busy(), 'taskCurrentUserJson')],
-  ['iPhone', phoneMemo, phoneAsk, iosError(Facts.busy(), 'taskCurrentUserJson')],
+const SURFACES: [string, () => Promise<Twin>, ReturnType<typeof vi.fn>, unknown][] = [
+  ['desktop', desktop, desktopAsk, coreError(Facts.busy())],
+  ['Android phone', phone, phoneAsk, androidError(Facts.busy(), 'taskCurrentUserJson')],
+  ['iPhone', phone, phoneAsk, iosError(Facts.busy(), 'taskCurrentUserJson')],
 ];
 const ME = { id: '7', name: 'Toni', email: null };
 
@@ -40,34 +45,109 @@ const ME = { id: '7', name: 'Toni', email: null };
 beforeEach(() => {
   desktopAsk.mockReset();
   phoneAsk.mockReset();
+  // Time also runs on its own, so the hook tests' `waitFor` polls.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
-describe.each(SURFACES)('your own person in a list on the %s', (surface, memoOf, ask, busy) => {
-  it('asks again after a busy answer', async () => {
-    const memo = await memoOf();
+describe.each(SURFACES)('your own person in a list on the %s', (surface, twin, ask, busy) => {
+  it('keeps a busy answer of its own read a minute, then asks again', async () => {
+    const { currentUserForList } = await twin();
     const list = `busy-${surface}`;
-    ask.mockRejectedValueOnce(busy).mockResolvedValueOnce(ME);
-    expect(await memo(list)).toBeNull();
-    expect(await memo(list)).toEqual(ME);
-    expect(await memo(list)).toEqual(ME);
-    expect(ask).toHaveBeenCalledTimes(2);
-    expect(ask).toHaveBeenCalledWith(list);
+    ask.mockRejectedValueOnce(busy).mockResolvedValue(ME);
+    expect(await currentUserForList(list)).toBeNull();
+    expect(await currentUserForList(list)).toBeNull();
+    vi.advanceTimersByTime(BUSY_ANSWER_STANDS_MS);
+    expect(await currentUserForList(list)).toEqual(ME);
+    expect(ask.mock.calls).toEqual([
+      [list, false],
+      [list, false],
+    ]);
   });
 
-  it('keeps any other failure as nobody for the session', async () => {
-    const memo = await memoOf();
-    const list = `offline-${surface}`;
-    ask.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(ME);
-    expect(await memo(list)).toBeNull();
-    expect(await memo(list)).toBeNull();
-    expect(ask).toHaveBeenCalledTimes(1);
+  it('asks for a press as the user’s own act where nobody is known', async () => {
+    const { currentUserForList, currentUserForPress: press } = await twin();
+    const list = `press-${surface}`;
+    ask.mockImplementation((_: string, opened: boolean) =>
+      opened ? Promise.resolve(ME) : Promise.reject(busy),
+    );
+    expect(await currentUserForList(list)).toBeNull();
+    expect(await press(list)).toEqual(ME);
+    expect(await currentUserForList(list)).toEqual(ME);
+    expect(ask.mock.calls).toEqual([
+      [list, false],
+      [list, true],
+    ]);
+  });
+
+  it('asks for the task editor every time as the user’s own act', async () => {
+    const { currentUserForOpened } = await twin();
+    const list = `editor-${surface}`;
+    ask.mockResolvedValue(ME);
+    await currentUserForOpened(list);
+    await currentUserForOpened(list);
+    expect(ask.mock.calls).toEqual([
+      [list, true],
+      [list, true],
+    ]);
   });
 });
 
-describe("the phone's task editor", () => {
-  it('asks who you are as a dialog you opened, which asks even a waiting account', () => {
-    // G14: what you open asks; the editor cannot render here, so its source.
-    const editor = readFileSync('mobile/src/screens/TaskEditorModal.tsx', 'utf8');
-    expect(editor).toMatch(/taskCurrentUser\(\w+, true\)/);
+describe('a view’s map of your own person', () => {
+  const tasks = (list: string) => [{ list_id: list }];
+
+  it('takes the person a press found while the view stays open', async () => {
+    desktopAsk.mockImplementation((_: string, opened: boolean) =>
+      opened ? Promise.resolve(ME) : Promise.reject(coreError(Facts.busy())),
+    );
+    const rows = tasks('view-press');
+    const { result } = renderHook(() => useCurrentUserByList(rows));
+    await waitFor(() => expect(result.current).toEqual({ 'view-press': null }));
+    await act(async () => {
+      await currentUserForPress('view-press');
+    });
+    await waitFor(() => expect(result.current).toEqual({ 'view-press': ME }));
+  });
+
+  it('asks again once a busy answer stood its minute, while the view stays open', async () => {
+    desktopAsk.mockRejectedValueOnce(coreError(Facts.busy())).mockResolvedValue(ME);
+    const rows = tasks('view-busy');
+    const { result } = renderHook(() => useCurrentUserByList(rows));
+    await waitFor(() => expect(result.current).toEqual({ 'view-busy': null }));
+    await act(async () => {
+      vi.advanceTimersByTime(BUSY_ANSWER_STANDS_MS);
+    });
+    await waitFor(() => expect(result.current).toEqual({ 'view-busy': ME }));
+    expect(desktopAsk).toHaveBeenCalledTimes(2);
+  });
+
+  it('is the same hook on the phone', () => {
+    const hook = (path: string) => {
+      const text = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+      return text.slice(text.indexOf('export function useCurrentUserByList'));
+    };
+    expect(hook('mobile/src/state/currentUser.ts')).toBe(hook('src/state/currentUser.ts'));
+  });
+});
+
+describe('the presses and task editors', () => {
+  // G14: what you open or press asks. The phone's cannot render here, and the
+  // desktop editor's save needs the whole dialog, so their source.
+  it.each([
+    ['desktop', 'src/components/TaskDialog.tsx'],
+    ['phone', 'mobile/src/screens/TaskEditorModal.tsx'],
+  ])('ask as the user’s own act in the %s task editor', (_, path) => {
+    const editor = readFileSync(path, 'utf8');
+    expect(editor).toMatch(/currentUserForOpened\((form\.listId|list)\)/);
+    expect(editor).toMatch(/await currentUserForPress\(form\.listId\)/);
+    expect(editor).not.toMatch(/currentUserForList/);
+  });
+
+  it('ask as the user’s own act when the phone checks off a task', () => {
+    const toggle = readFileSync('mobile/src/state/taskToggle.ts', 'utf8');
+    expect(toggle).toMatch(/await currentUserForPress\(target\.list_id\)/);
+    expect(toggle).not.toMatch(/currentUserForList/);
   });
 });

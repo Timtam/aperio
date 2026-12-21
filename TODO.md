@@ -343,13 +343,13 @@ Siehe DESIGN §4.2.
         Beitreten zu einem Datensatz keines; 1b-1b-5a-1 gebaut 2026-12-21:
         die eigene Person und die Adresse eines Kontos auf dem Gerät
         gemerkt, ohne gemerkte Person wartet eine Ansicht und nur der
-        Aufgaben-Editor fragt, die Vorschläge für Antwortadressen nehmen für
-        ein wartendes Konto die gemerkte Adresse und fragen es nur ohne eine;
-        1b-1b-5a-2 gebaut 2026-12-21: die Erinnerungen eines wartenden
-        Kontos kommen aus dem Zwischenspeicher, auch nach einem Lesefehler
-        ohne genannte Zeit (alles Toni 2026-12-21). Die
-        Kontaktsuche über alle Konten fragt weiter, denn sie startet der
-        Nutzer, G14).
+        Aufgaben-Editor und das Abhaken fragen, die Vorschläge für
+        Antwortadressen nehmen für ein wartendes Konto die gemerkte Adresse
+        und fragen es nur ohne eine; 1b-1b-5a-2 gebaut 2026-12-21: die
+        Erinnerungen eines wartenden Kontos kommen aus dem Zwischenspeicher,
+        auch nach einem Lesefehler ohne genannte Zeit (alles Toni
+        2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
+        startet der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`

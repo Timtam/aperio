@@ -22,12 +22,13 @@ use crate::db::{DbError, DbResult};
 /// How a lookup treats an account the gate holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lookup {
-    /// Aperio's own read (the views, the badge, the widget, the day start,
-    /// the reminder scan): a held account answers what was noted, and the
-    /// wait where nothing was (G1).
+    /// Aperio's own read (the views, the badge, the widget, the day start;
+    /// the reminder scan from stage 1b-1b-5a-2 on): a held account answers
+    /// what was noted, and the wait where nothing was (G1).
     Waits,
-    /// A dialog the user opened that needs the value to offer something
-    /// (the task editor, the reply-address suggestions, Toni 2026-12-21,
+    /// What the user opened or pressed that needs the value to offer or do
+    /// something (the task editor, checking off or starting a task that
+    /// assigns it to you, the reply-address suggestions, Toni 2026-12-21,
     /// Q4): a held account answers what was noted, and is asked where
     /// nothing was (G14). The answer is noted, so a later wait answers it.
     WaitsUnlessUnknown,
@@ -36,9 +37,10 @@ pub enum Lookup {
 }
 
 impl Lookup {
-    /// The lookup of your own person for a task list: the task editor the
-    /// user `opened` asks where nothing is noted, every other read waits
-    /// (G1; review round 1 of #347). One rule for both devices' commands.
+    /// The lookup of your own person for a task list: what the user
+    /// `opened` or pressed (the task editor, checking off or starting a task)
+    /// asks where nothing is noted, every other read waits (G1, G14; review
+    /// rounds 1 and 2 of #347). One rule for both devices' commands.
     pub fn for_task_user(opened: bool) -> Self {
         if opened {
             Self::WaitsUnlessUnknown

@@ -543,8 +543,9 @@ pub async fn task_list_members(
 /// The connected account's own identity ("me") for the account that
 /// owns `list_id`, used to mark "assigned to me" in the UI. Local lists
 /// (and providers without a user concept) return `None`. A held account
-/// answers the person noted last; where none is known, the task editor the
-/// user `opened` asks and every other read answers the wait (G1, G14); a
+/// answers the person noted last; where none is known, what the user
+/// `opened` or pressed (the task editor, checking off a task) asks and every
+/// other read answers the wait (G1, G14); a
 /// lookup that fails answers what was noted (`host_core::cache::own_person`,
 /// `Lookup::for_task_user`, stage 1b-1b-5a).
 #[tauri::command]
