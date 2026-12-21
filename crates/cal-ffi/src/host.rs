@@ -6310,7 +6310,8 @@ impl Host {
     /// `list_id`, as a JSON `TaskUser` (or `null`). Lets the assignee picker mark
     /// "assigned to me". `null` for local lists. Where nothing is noted and the
     /// gate holds the account, what the user `opened` or pressed (the task
-    /// editor, checking off a task) asks and every other read answers the
+    /// editor, a status change while self-assign is on) asks and every other
+    /// read answers the
     /// wait (`Lookup::for_task_user`). Mirrors
     /// `task_current_user`.
     pub fn task_current_user_json(
@@ -10559,11 +10560,11 @@ mod tests {
     }
 
     /// Your own person on the phone: where nothing is noted and the gate holds
-    /// the account's tasks, every read but the task editor's answers the wait
-    /// without asking, and the editor asks (G1, G14); what is noted answers
-    /// both (stage 1b-1b-5a, review round 1 of #347).
+    /// the account's tasks, Aperio's own read answers the wait without asking,
+    /// and what the user opened or pressed (`opened`) asks (G1, G14); what is
+    /// noted answers both (stage 1b-1b-5a, review rounds 1 and 2 of #347).
     #[test]
-    fn the_own_person_of_a_held_account_waits_unless_the_editor_asks() {
+    fn the_own_person_of_a_held_account_waits_unless_the_user_asks() {
         let (_dir, host, _kc) = open_host();
         let req = r#"{
             "adapter_kind": "vikunja",

@@ -4827,11 +4827,12 @@ async fn the_same_answer_is_not_written_again() {
     );
 }
 
-/// Only the task editor the user opened asks a held account for your person
-/// where nothing is noted; every other read waits (G1, G14; review round 1 of
-/// #347). Both devices' commands take this rule.
+/// Only what the user opened or pressed (the task editor, a status change
+/// while self-assign is on) asks a held account for your person where nothing
+/// is noted; every other read waits (G1, G14; review rounds 1 and 2 of #347).
+/// Both devices' commands take this rule.
 #[test]
-fn only_the_task_editor_asks_a_held_account_for_your_person() {
+fn only_what_you_open_or_press_asks_a_held_account_for_your_person() {
     use super::Lookup;
     assert_eq!(Lookup::for_task_user(true), Lookup::WaitsUnlessUnknown);
     assert_eq!(Lookup::for_task_user(false), Lookup::Waits);

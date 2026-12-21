@@ -27,8 +27,8 @@ pub enum Lookup {
     /// wait where nothing was (G1).
     Waits,
     /// What the user opened or pressed that needs the value to offer or do
-    /// something (the task editor, checking off or starting a task that
-    /// assigns it to you, the reply-address suggestions, Toni 2026-12-21,
+    /// something (the task editor, a status change while self-assign is on,
+    /// the reply-address suggestions, Toni 2026-12-21,
     /// Q4): a held account answers what was noted, and is asked where
     /// nothing was (G14). The answer is noted, so a later wait answers it.
     WaitsUnlessUnknown,
@@ -38,7 +38,8 @@ pub enum Lookup {
 
 impl Lookup {
     /// The lookup of your own person for a task list: what the user
-    /// `opened` or pressed (the task editor, checking off or starting a task)
+    /// `opened` or pressed (the task editor, a status change while self-assign
+    /// is on)
     /// asks where nothing is noted, every other read waits (G1, G14; review
     /// rounds 1 and 2 of #347). One rule for both devices' commands.
     pub fn for_task_user(opened: bool) -> Self {
