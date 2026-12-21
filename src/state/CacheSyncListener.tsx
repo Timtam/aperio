@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { isProviderBusy } from '@aperio/shared';
 
 import { getCacheRefreshStatus } from '../api/client';
 import { useCalendarStore } from './calendarStoreContext';
@@ -25,8 +26,8 @@ import { useDialogState } from './dialogStateContext';
  *     `sectionsReadFailure`), so what a wait served from the cache, or the
  *     wait it answered, does not stay for the session (review rounds 1 and
  *     2 of #345; the phone reloads on the same scope). A list whose read
- *     failed is also read again at the end of every pass, which names no
- *     list it found unchanged (round 3).
+ *     met a busy provider is also read again at the end of every pass,
+ *     which names no list it found unchanged (rounds 3 and 4).
  *
  * Reload-wave gating: a warm pass spreads its per-container emissions
  * over seconds, which used to defeat a fixed trailing debounce and turn
@@ -190,11 +191,15 @@ export function CacheSyncListener(): null {
       refreshing = event.payload.refreshing;
       if (was && !refreshing) {
         // Pass end: paint the settled state NOW instead of waiting out a
-        // long throttle window armed mid-pass. Every list whose read failed
-        // is read again as well: a pass that found its sections as the
-        // cache keeps them changed nothing and named no list (review round
-        // 3 of #345).
-        for (const listId of Object.keys(handlers.current.sectionsReadFailure)) {
+        // long throttle window armed mid-pass. Every list whose read met a
+        // busy provider is read again as well: a pass that found its
+        // sections as the cache keeps them changed nothing and named no list
+        // (review round 3 of #345). While the wait holds, the host answers it
+        // without asking; any other failure waits for the views to ask again,
+        // rather than asking at the end of every pass (round 4).
+        const failures = handlers.current.sectionsReadFailure;
+        for (const [listId, err] of Object.entries(failures)) {
+          if (!isProviderBusy(err)) continue;
           sectionLists.add(listId);
           pending.add('sections');
         }
