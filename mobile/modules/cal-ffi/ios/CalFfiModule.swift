@@ -1387,6 +1387,12 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(lookupQueue)
 
+    AsyncFunction("ownAddressSuggestion") { (calendarId: String) -> String? in
+      try self.hostCoded {
+        try self.host.ownAddressSuggestion(calendarId: calendarId)
+      }
+    }.runOnQueue(lookupQueue)
+
     AsyncFunction("respondToEvent") {
       (calendarId: String, eventId: String, status: String, sendResponse: Bool) in
       try self.hostCoded {
@@ -1401,9 +1407,9 @@ public class CalFfiModule: Module {
       try self.hostCoded { try self.host.taskListMembersJson(listId: listId) }
     }.runOnQueue(lookupQueue)
 
-    AsyncFunction("taskCurrentUserJson") { (listId: String) -> String in
+    AsyncFunction("taskCurrentUserJson") { (listId: String, opened: Bool) -> String in
       try self.hostCoded {
-        try self.host.taskCurrentUserJson(listId: listId)
+        try self.host.taskCurrentUserJson(listId: listId, opened: opened)
       }
     }.runOnQueue(lookupQueue)
 

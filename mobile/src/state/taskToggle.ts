@@ -1,6 +1,7 @@
 import {
   familyNotAllSentence,
   failureOfWrites,
+  oncePerPress,
   planAncestorRecompute,
   planStatusCascade,
   selfAssignOnStatusChange,
@@ -8,11 +9,17 @@ import {
   writeErrorMessage,
   writeStatusLanded,
 } from '@aperio/shared';
-import type { StatusWrite, Task, TaskList, TaskStatus } from '@aperio/shared';
+import type {
+  CurrentUserRead,
+  StatusWrite,
+  Task,
+  TaskList,
+  TaskStatus,
+} from '@aperio/shared';
 
 import { updateTask } from '../api/client';
 import { logLine } from '../api/logs';
-import { currentUserForList } from './currentUser';
+import { currentUserForPress } from './currentUser';
 import {
   canStoreInProgress,
   effectiveForList,
@@ -27,14 +34,23 @@ import {
  *  `autoSelfAssign` is on, also self-assigns me on a →in_progress/→completed of
  *  an unassigned task and drops only me on →open (shared lists with an identity).
  *  Shared by the check-off cascade, the ancestor recompute, and the editor
- *  cascade. */
+ *  cascade. `myPerson`: the press's reader of me, so a press asks each list
+ *  once however many tasks it writes (the editor passes the one it read the
+ *  task's own with). */
 export async function applyStatusWrites(
   writes: StatusWrite[],
   snapshot: Task[],
   autoSelfAssign: boolean,
   since?: Map<string, Task>,
+  myPerson: CurrentUserRead = oncePerPress(currentUserForPress),
 ): Promise<void> {
-  const { failures, landed } = await tryStatusWrites(writes, snapshot, autoSelfAssign, since);
+  const { failures, landed } = await tryStatusWrites(
+    writes,
+    snapshot,
+    autoSelfAssign,
+    since,
+    myPerson,
+  );
   if (failures.length > 0) {
     throw failureOfWrites(
       'cascade',
@@ -54,6 +70,7 @@ async function tryStatusWrites(
   snapshot: Task[],
   autoSelfAssign: boolean,
   since: Map<string, Task> = new Map(),
+  myPerson: CurrentUserRead = oncePerPress(currentUserForPress),
 ): Promise<{ failures: { taskId: string; err: unknown }[]; landed: boolean }> {
   const failures: { taskId: string; err: unknown }[] = [];
   let landed = false;
@@ -72,9 +89,11 @@ async function tryStatusWrites(
   for (const w of writes) {
     const target = since.get(w.taskId) ?? byId.get(w.taskId);
     if (target == null) continue;
-    // "me" is resolved per the task's list (session-cached); a list with no
-    // identity yields null → the helper no-ops, as does the setting being off.
-    const me = autoSelfAssign ? await currentUserForList(target.list_id) : null;
+    // "me" is resolved per the task's list (session-cached; a press asks a
+    // waiting account where nobody is known, G14, once per list for the whole
+    // press); a list with no identity yields null → the helper no-ops, as does
+    // the setting being off.
+    const me = autoSelfAssign ? await myPerson(target.list_id) : null;
     const nextAssignees = selfAssignOnStatusChange(
       w.status,
       target.assignees,
@@ -156,11 +175,13 @@ async function applyCheckOff(
  * created or deleted, honouring the synced cascade-coupling + auto-date knobs —
  * the mobile twin of the desktop TaskDialog's applyAncestorWrites. `snapshot`
  * must already reflect the mutation (the created task present / the deleted task
- * removed). A no-op when coupling is off.
+ * removed). A no-op when coupling is off. `myPerson`: the reader of me of the
+ * press it follows, if any (the editor's save), so it asks a list once.
  */
 export async function recomputeAncestors(
   parentId: string,
   snapshot: Task[],
+  myPerson?: CurrentUserRead,
 ): Promise<void> {
   const behaviour = await readTaskBehaviour();
   // Resolve cascade/auto-date for the parent's OWN list (subtasks stay in it),
@@ -174,7 +195,7 @@ export async function recomputeAncestors(
     cascadeEnabled: eff.cascade,
     ...(eff.autoDate ? { todayKey: todayIsoKey() } : {}),
   });
-  await applyStatusWrites(writes, snapshot, behaviour.autoSelfAssign);
+  await applyStatusWrites(writes, snapshot, behaviour.autoSelfAssign, undefined, myPerson);
 }
 
 /** All descendants of `parentId` (children, grandchildren, …) in `all` — the
@@ -215,6 +236,7 @@ export async function cascadeEditorStatus(
   list: TaskList | undefined,
   snapshot: Task[],
   since?: Map<string, Task>,
+  myPerson?: CurrentUserRead,
 ): Promise<void> {
   const { writes, autoSelfAssign } = await planEditorStatus(
     taskId,
@@ -223,7 +245,7 @@ export async function cascadeEditorStatus(
     list,
     snapshot,
   );
-  await applyStatusWrites(writes, snapshot, autoSelfAssign, since);
+  await applyStatusWrites(writes, snapshot, autoSelfAssign, since, myPerson);
 }
 
 /** Whether the editor's status change passes anything on to the family:
@@ -252,6 +274,7 @@ export async function followEditorStatus(
   listId: string,
   list: TaskList | undefined,
   snapshot: Task[],
+  myPerson?: CurrentUserRead,
 ): Promise<unknown[]> {
   const { writes, autoSelfAssign } = await planEditorStatus(
     taskId,
@@ -260,9 +283,9 @@ export async function followEditorStatus(
     list,
     snapshot,
   );
-  return (await tryStatusWrites(writes, snapshot, autoSelfAssign)).failures.map(
-    (failure) => failure.err,
-  );
+  return (
+    await tryStatusWrites(writes, snapshot, autoSelfAssign, undefined, myPerson)
+  ).failures.map((failure) => failure.err);
 }
 
 /** The family's writes an editor's status change makes, the root's own left

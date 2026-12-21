@@ -69,7 +69,8 @@ async function collectTasks(): Promise<{ tasks: Task[]; lists: TaskList[] }> {
 
 /** `list_id → connected user`, for the ownership filter. Session-memoized per
  *  list by `currentUserForList`, so this costs a bridge call once per list per
- *  app run and nothing thereafter. */
+ *  app run, and again after a busy answer stood its time or once the user's
+ *  own act found a person. */
 async function resolveMe(lists: TaskList[]): Promise<Record<string, TaskUser | null>> {
   const entries = await Promise.all(
     lists.map(async (l) => [l.id, await currentUserForList(l.id)] as const),

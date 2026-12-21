@@ -843,6 +843,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** The connected account's email for `calendarId` (RSVP "who am I"), or null
    *  for local/iCal calendars + providers that can't report an identity. */
   calendarCurrentUserEmail(calendarId: string): Promise<string | null>;
+  /** The address of `calendarId`'s account offered among the reply addresses:
+   *  a held account answers the one noted last, asked only where none is
+   *  known (stage 1b-1b-5a). */
+  ownAddressSuggestion(calendarId: string): Promise<string | null>;
   /** RSVP to an invitation: set the connected user's participation `status`
    *  ('accepted' | 'tentative' | 'declined' | 'needs-action') on
    *  `calendarId`/`eventId`. `sendResponse` also emails the organizer on a
@@ -857,8 +861,11 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  `TaskUser[]`. Empty for local lists / providers without sharing. */
   taskListMembersJson(listId: string): Promise<string>;
   /** The connected account's identity ("me") for `listId` as a JSON `TaskUser`
-   *  (or `null`) — marks "assigned to me". `null` for local lists. */
-  taskCurrentUserJson(listId: string): Promise<string>;
+   *  (or `null`) — marks "assigned to me". `null` for local lists. `opened`:
+   *  what the user opened or pressed (the task editor, a status change while
+   *  self-assign is on) asks a waiting account that has nothing noted; every
+   *  other read answers its wait. */
+  taskCurrentUserJson(listId: string, opened: boolean): Promise<string>;
   /** The editable membership/shares of `listId` as a JSON `TaskListShare[]`.
    *  Empty for local / non-manageable backends. */
   taskListSharesJson(listId: string): Promise<string>;

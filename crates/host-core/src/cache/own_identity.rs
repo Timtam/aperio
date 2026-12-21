@@ -1,0 +1,285 @@
+//! Who you are at each account, as it answered last (stage 1b-1b-5a, Toni
+//! 2026-12-21): your own person in its task lists and your own address at
+//! its calendars, kept on this device (`account_own_identity`, migration
+//! 0055). While a wait the provider named holds the account, Aperio's own
+//! reads answer from here instead of asking (G1), and a lookup that fails
+//! (offline, a server error) answers from here too, so "assigned to me"
+//! stays right after a restart or without a network.
+//!
+//! One rule for both devices: the desktop's and the phone's commands, and
+//! from stage 1b-1b-5a-2 on the reminder scan, call [`own_person`] and
+//! [`own_address`]. What is kept holds for the account row it was noted for
+//! (`accounts.updated_at`): an account edited or renamed since reads as never
+//! noted, and is asked again once the gate lets go.
+
+use cal_core::account_gate::held_answer;
+use cal_core::{CalendarFeature, TaskUser, TasksFeature};
+use rusqlite::{params, OptionalExtension};
+
+use super::{to_json, CacheStore, SyncScope};
+use crate::db::{DbError, DbResult};
+
+/// How a lookup treats an account the gate holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lookup {
+    /// Aperio's own read (the views, the badge, the widget, the day start;
+    /// the reminder scan from stage 1b-1b-5a-2 on): a held account answers
+    /// what was noted, and the wait where nothing was (G1).
+    Waits,
+    /// What the user opened or pressed that needs the value to offer or do
+    /// something (the task editor, a status change while self-assign is on,
+    /// the reply-address suggestions, Toni 2026-12-21,
+    /// Q4): a held account answers what was noted, and is asked where
+    /// nothing was (G14). The answer is noted, so a later wait answers it.
+    WaitsUnlessUnknown,
+    /// What the user opened asks for itself: asks, held or not (G14).
+    Asks,
+}
+
+impl Lookup {
+    /// The lookup of your own person for a task list: what the user
+    /// `opened` or pressed (the task editor, a status change while self-assign
+    /// is on)
+    /// asks where nothing is noted, every other read waits (G1, G14; review
+    /// rounds 1 and 2 of #347). One rule for both devices' commands.
+    pub fn for_task_user(opened: bool) -> Self {
+        if opened {
+            Self::WaitsUnlessUnknown
+        } else {
+            Self::Waits
+        }
+    }
+}
+
+/// One column pair of `account_own_identity`.
+#[derive(Clone, Copy)]
+enum Kept {
+    Person,
+    Address,
+}
+
+impl Kept {
+    fn columns(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Person => ("person", "person_noted_at_ms"),
+            Self::Address => ("address", "address_noted_at_ms"),
+        }
+    }
+}
+
+impl CacheStore {
+    /// Your own person at `account` as noted last: `None` where it was
+    /// never noted, or the account was edited since (another server or
+    /// user); `Some(None)` where the account answered it has none.
+    pub fn noted_person(&self, account: &str) -> DbResult<Option<Option<TaskUser>>> {
+        Ok(match self.noted(account, Kept::Person)? {
+            None => None,
+            Some(None) => Some(None),
+            // A row this build cannot read stands for nothing noted.
+            Some(Some(json)) => serde_json::from_str::<TaskUser>(&json).ok().map(Some),
+        })
+    }
+
+    /// Note your own person at `account` (`None`: it has none), for the
+    /// account row as it is now.
+    pub fn note_person(&self, account: &str, person: Option<&TaskUser>) -> DbResult<()> {
+        self.note_person_for(account, None, person)
+    }
+
+    /// [`Self::note_person`] for the account row `noted_for` names (its
+    /// `updated_at` when the lookup began; `None`: as it is now). Nothing is
+    /// noted where the account was edited since: the answer may come from
+    /// the adapter of before the edit.
+    fn note_person_for(
+        &self,
+        account: &str,
+        noted_for: Option<&str>,
+        person: Option<&TaskUser>,
+    ) -> DbResult<()> {
+        let json = person
+            .map(|person| to_json(person, "account_own_identity"))
+            .transpose()?;
+        self.note(account, Kept::Person, json.as_deref(), noted_for)
+    }
+
+    /// Your own address at `account` as noted last; read as
+    /// [`Self::noted_person`].
+    pub fn noted_address(&self, account: &str) -> DbResult<Option<Option<String>>> {
+        self.noted(account, Kept::Address)
+    }
+
+    /// Note your own address at `account` (`None`: it has none), for the
+    /// account row as it is now.
+    pub fn note_address(&self, account: &str, address: Option<&str>) -> DbResult<()> {
+        self.note(account, Kept::Address, address, None)
+    }
+
+    /// The account row's `updated_at`, which what is noted holds for;
+    /// `None` where the account is gone or cannot be read.
+    fn account_row(&self, account: &str) -> Option<String> {
+        self.db
+            .with_read_conn(|c| {
+                c.query_row(
+                    "SELECT updated_at FROM accounts WHERE id = ?1",
+                    params![account],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+            })
+            .ok()
+            .flatten()
+    }
+
+    fn noted(&self, account: &str, kept: Kept) -> DbResult<Option<Option<String>>> {
+        let (value, noted_at) = kept.columns();
+        let sql = format!(
+            "SELECT i.{value} FROM account_own_identity i
+               JOIN accounts a ON a.id = i.account_id
+              WHERE i.account_id = ?1 AND i.noted_for = a.updated_at
+                AND i.{noted_at} IS NOT NULL"
+        );
+        self.db.with_read_conn(|c| {
+            Ok::<_, DbError>(
+                c.query_row(&sql, params![account], |row| {
+                    row.get::<_, Option<String>>(0)
+                })
+                .optional()?,
+            )
+        })
+    }
+
+    /// Note one half; the other half stays where the account is the one it
+    /// was noted for, and is dropped where it was edited since. An account
+    /// without a row notes nothing, nor one whose row is no longer
+    /// `noted_for` (when given).
+    fn note(
+        &self,
+        account: &str,
+        kept: Kept,
+        value: Option<&str>,
+        noted_for: Option<&str>,
+    ) -> DbResult<()> {
+        let (column, noted_at) = kept.columns();
+        let (other, other_noted_at) = match kept {
+            Kept::Person => Kept::Address.columns(),
+            Kept::Address => Kept::Person.columns(),
+        };
+        let sql = format!(
+            "INSERT INTO account_own_identity (account_id, noted_for, {column}, {noted_at})
+             SELECT id, updated_at, ?2, ?3 FROM accounts
+              WHERE id = ?1 AND (?4 IS NULL OR updated_at = ?4)
+             ON CONFLICT(account_id) DO UPDATE SET
+                {column} = excluded.{column},
+                {noted_at} = excluded.{noted_at},
+                {other} = CASE WHEN noted_for = excluded.noted_for THEN {other} END,
+                {other_noted_at} =
+                    CASE WHEN noted_for = excluded.noted_for THEN {other_noted_at} END,
+                noted_for = excluded.noted_for"
+        );
+        let now = crate::account_gate::now_ms();
+        self.db.with_conn(|c| {
+            c.execute(&sql, params![account, value, now, noted_for])?;
+            Ok::<_, DbError>(())
+        })
+    }
+
+    /// What was noted, logged and dropped where the table cannot be read.
+    fn noted_or_log<T>(&self, account: &str, what: &str, read: DbResult<Option<T>>) -> Option<T> {
+        read.unwrap_or_else(|err| {
+            tracing::warn!(
+                target: "aperio::cache",
+                account,
+                what,
+                error = %err,
+                "what the account answered last could not be read; it is asked",
+            );
+            None
+        })
+    }
+}
+
+/// Your own person at `account`'s task lists (`TasksFeature::current_user`).
+/// A held account answers what was noted (see [`Lookup`]); a lookup that
+/// fails answers what was noted, and its error where nothing was. What the
+/// account answers is noted.
+pub async fn own_person(
+    cache: &CacheStore,
+    ext: &dyn TasksFeature,
+    account: &str,
+    lookup: Lookup,
+) -> cal_core::Result<Option<TaskUser>> {
+    let noted = cache.noted_or_log(account, "person", cache.noted_person(account));
+    if let Some(answer) = while_held(cache, account, SyncScope::Tasks, lookup, &noted) {
+        return answer;
+    }
+    let row = cache.account_row(account);
+    match ext.current_user().await {
+        Ok(person) => {
+            if noted.as_ref() != Some(&person) {
+                if let Err(err) = cache.note_person_for(account, row.as_deref(), person.as_ref()) {
+                    note_failed(account, "person", &err);
+                }
+            }
+            Ok(person)
+        }
+        Err(err) => noted.ok_or(err),
+    }
+}
+
+/// Your own address at `account`'s calendars
+/// (`CalendarFeature::current_user_email`), by the rule of [`own_person`].
+pub async fn own_address(
+    cache: &CacheStore,
+    ext: &dyn CalendarFeature,
+    account: &str,
+    lookup: Lookup,
+) -> cal_core::Result<Option<String>> {
+    let noted = cache.noted_or_log(account, "address", cache.noted_address(account));
+    if let Some(answer) = while_held(cache, account, SyncScope::Events, lookup, &noted) {
+        return answer;
+    }
+    let row = cache.account_row(account);
+    match ext.current_user_email().await {
+        Ok(address) => {
+            if noted.as_ref() != Some(&address) {
+                if let Err(err) =
+                    cache.note(account, Kept::Address, address.as_deref(), row.as_deref())
+                {
+                    note_failed(account, "address", &err);
+                }
+            }
+            Ok(address)
+        }
+        Err(err) => noted.ok_or(err),
+    }
+}
+
+/// The answer while the gate holds `scope`'s family at `account`: what was
+/// noted, or the wait where nothing was and the lookup waits. `None`: ask.
+fn while_held<T: Clone>(
+    cache: &CacheStore,
+    account: &str,
+    scope: SyncScope,
+    lookup: Lookup,
+    noted: &Option<T>,
+) -> Option<cal_core::Result<T>> {
+    if lookup == Lookup::Asks {
+        return None;
+    }
+    let (gate, entry) = cache.held(account, scope)?;
+    match (noted, lookup) {
+        (Some(value), _) => Some(Ok(value.clone())),
+        (None, Lookup::Waits) => Some(Err(held_answer(gate, &entry))),
+        (None, _) => None,
+    }
+}
+
+fn note_failed(account: &str, what: &str, err: &DbError) {
+    tracing::warn!(
+        target: "aperio::cache",
+        account,
+        what,
+        error = %err,
+        "what the account answered could not be kept",
+    );
+}

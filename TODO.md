@@ -326,7 +326,7 @@ Siehe DESIGN §4.2.
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
         die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
         ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
-        in acht PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
+        in neun PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
         Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
         2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
@@ -340,13 +340,16 @@ Siehe DESIGN §4.2.
         2026-12-20: am Desktop kommen die Abschnitte einer wartenden Liste
         aus dem Zwischenspeicher; 1b-1b-5c gebaut 2026-12-20: am Handy
         erzwingt eine erteilte Kalenderberechtigung nur die Gerätekonten, das
-        Beitreten zu einem Datensatz keines; offen 1b-1b-5a: die
-        Erinnerungen eines wartenden Kontos, auch nach einem Lesefehler ohne
-        genannte Zeit, und seine eigene Person, auf dem Gerät gespeichert;
-        die Vorschläge für Antwortadressen nehmen für ein wartendes Konto die
-        gespeicherte Adresse und fragen es nur ohne eine (alles Toni
-        2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
-        startet der Nutzer, G14).
+        Beitreten zu einem Datensatz keines; 1b-1b-5a-1 gebaut 2026-12-21:
+        die eigene Person und die Adresse eines Kontos auf dem Gerät
+        gemerkt, ohne gemerkte Person wartet eine Ansicht und nur der
+        Aufgaben-Editor und eine Statusänderung bei eingeschalteter
+        Selbstzuweisung fragen, die Vorschläge für
+        Antwortadressen nehmen für ein wartendes Konto die gemerkte Adresse
+        und fragen es nur ohne eine; offen 1b-1b-5a-2: die Erinnerungen eines
+        wartenden Kontos, auch nach einem Lesefehler ohne genannte Zeit
+        (alles Toni 2026-12-21). Die Kontaktsuche über alle Konten fragt
+        weiter, denn sie startet der Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`
@@ -800,6 +803,17 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
+- [ ] **Selbstzuweisung: die Familie einer Aufgabe am Desktop ohne, am Handy
+      mit** (Prüfrunde 4 von #347, geprüft 2026-12-21): Änderst du im
+      Aufgaben-Editor den Status einer Aufgabe mit Unteraufgaben, oder ändert
+      das Anlegen oder Löschen einer Unteraufgabe den Status ihrer Eltern,
+      weist das Handy dich diesen Aufgaben zu, wenn „In geteilten Listen mir
+      zuweisen“ an ist (`cascadeEditorStatus`, `recomputeAncestors` in
+      mobile/src/state/taskToggle.ts). Der Desktop schreibt dort nur ihren
+      Status (`applyAncestorWrites` in src/components/TaskDialog.tsx). Beim
+      Abhaken in der Liste weisen beide die ganze Familie zu. Eine Regel für
+      beide Geräte festlegen.
+
 - [ ] **Handy: neue wiederkehrende Aufgabe in einer externen Liste ohne
       Serien-Kennung** (Kartierung zu Stufe 2 der ausstehenden Änderungen,
       geprüft 2026-12-19): Legst du am Handy in einer externen Liste eine
@@ -1100,21 +1114,22 @@ Vorschläge sind nicht aufgenommen.
       ohne Wort. Besser: einen Satz zeigen und später neu fragen. Aus der
       Planung von PR 7 (2026-10-23).
 - [ ] **Desktop: Lesen am Zwischenspeicher vorbei.** Abschnitte
-      (`get_sections`), Mitglieder einer Liste und die eigene Person einer
-      Aufgabenliste liest der Desktop direkt beim Anbieter, nicht über den
-      Zwischenspeicher. Ein ausgelasteter Anbieter hält diese Lesevorgänge
-      daher nicht an und zählt sie nicht. Gesagt wird es nur zum Teil: die
-      Personen im Feld des Aufgaben-Editors, die Abschnitte in den
-      Abschnittsauswahlen von Aufgaben-Editor und Verschieben/Kopieren.
-      Aufgabenansicht, Rückstau und Kalenderansichten zeigen eine Liste,
-      deren Abschnitte nie gelesen wurden, ohne Wort ungegliedert; die eigene
-      Person fällt ohne Wort weg. Am Handy laufen sie über den
-      Zwischenspeicher: Der letzte Stand bleibt, aber ein ausgelastetes
-      Aktualisieren einer Ansicht zählt nicht als Warnung des Kontos.
-      Angleichen. Aus der Planung von PR 7 (2026-10-23), berichtigt in
-      Prüfrunde 13 und 14. Seit 1b-1b-5b (2026-12-20) liest der Desktop die
-      Abschnitte aus dem Zwischenspeicher, solange eine genannte Wartezeit
-      das Konto hält; sonst weiter beim Anbieter.
+      (`get_sections`) und Mitglieder einer Liste liest der Desktop direkt
+      beim Anbieter, nicht über den Zwischenspeicher. Ein ausgelasteter
+      Anbieter hält diese Lesevorgänge daher nicht an und zählt sie nicht.
+      Gesagt wird es nur zum Teil: die Personen im Feld des Aufgaben-Editors,
+      die Abschnitte in den Abschnittsauswahlen von Aufgaben-Editor und
+      Verschieben/Kopieren. Aufgabenansicht, Rückstau und Kalenderansichten
+      zeigen eine Liste, deren Abschnitte nie gelesen wurden, ohne Wort
+      ungegliedert. Am Handy laufen sie über den Zwischenspeicher: Der letzte
+      Stand bleibt, aber ein ausgelastetes Aktualisieren einer Ansicht zählt
+      nicht als Warnung des Kontos. Angleichen. Aus der Planung von PR 7
+      (2026-10-23), berichtigt in Prüfrunde 13 und 14. Seit 1b-1b-5b
+      (2026-12-20) liest der Desktop die Abschnitte aus dem Zwischenspeicher,
+      solange eine genannte Wartezeit das Konto hält; sonst weiter beim
+      Anbieter. Die eigene Person einer Aufgabenliste lesen seit 1b-1b-5a-1
+      (2026-12-21) beide Geräte gleich: gemerkt auf dem Gerät, beim Warten von
+      dort.
 - [ ] **Handy: Abschnittsauswahl ohne Wort, wenn nie Abschnitte kamen.**
       Wurden die Abschnitte einer Liste nie geladen (der Anbieter war
       ausgelastet), liefert der Zwischenspeicher am Handy keine, und die

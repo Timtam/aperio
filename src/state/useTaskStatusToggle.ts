@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   failureOfWrites,
   familyNotAllSentence,
+  oncePerPress,
   planStatusCascade,
   selfAssignOnStatusChange,
   type StatusWrite,
@@ -13,7 +14,7 @@ import {
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { todayIsoKey } from '../intl/taskDay';
-import { currentUserForList } from './currentUser';
+import { currentUserForPress } from './currentUser';
 import { useDialogState } from './dialogStateContext';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { canStoreInProgress } from './taskMoves';
@@ -295,16 +296,17 @@ async function applyCascade(
   const applied: string[] = [];
   const failed: CascadeOutcome['failed'] = [];
   const byId = new Map(snapshot.map((row) => [row.id, row]));
+  // One ask per list for the whole press, however many tasks it writes.
+  const myPerson = oncePerPress(currentUserForPress);
   for (const w of writes) {
     const target = byId.get(w.taskId);
     if (!target) continue;
     // Self-assignment (shared lists): assign me on →in_progress/→completed when
     // nobody owns the task, drop only me on →open. "me" is resolved per the
-    // task's list (session-cached); a list with no identity yields null → the
-    // helper no-ops, as does the setting being off.
-    const me = autoSelfAssign
-      ? await currentUserForList(target.list_id)
-      : null;
+    // task's list (session-cached; a press asks a waiting account where nobody
+    // is known, G14); a list with no identity yields null → the helper no-ops,
+    // as does the setting being off.
+    const me = autoSelfAssign ? await myPerson(target.list_id) : null;
     const nextAssignees = selfAssignOnStatusChange(
       w.status,
       target.assignees,

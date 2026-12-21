@@ -22,7 +22,6 @@ import {
   createTask as apiCreateTask,
   deleteSection,
   showContextMenu,
-  taskCurrentUser,
   taskListMembers,
   updateSection,
   type ContextMenuItemRequest,
@@ -89,7 +88,7 @@ import type {
 import { useCalendarStore } from '../state/calendarStoreContext';
 import type { SectionWrite } from '../state/CalendarStore';
 import { sectionColorAfterLanded } from '../state/sectionColor';
-import { currentUserForList } from '../state/currentUser';
+import { currentUserForOpened, currentUserForPress } from '../state/currentUser';
 import { useViewState } from '../state/viewStateContext';
 import { timeInputStep } from '../state/timeStep';
 import {
@@ -763,7 +762,7 @@ export function TaskDialog({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void taskCurrentUser(form.listId)
+    void currentUserForOpened(form.listId)
       .then((u) => {
         if (!cancelled) setCurrentUserId(u?.id ?? null);
       })
@@ -1610,7 +1609,7 @@ export function TaskDialog({
               : null;
           let rootAssignees = form.assignees;
           if (autoSelfAssign && statusChanged) {
-            const me = await currentUserForList(form.listId);
+            const me = await currentUserForPress(form.listId);
             rootAssignees =
               selfAssignOnStatusChange(form.status, form.assignees, me, true) ??
               form.assignees;

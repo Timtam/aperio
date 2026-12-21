@@ -37,6 +37,7 @@ export * from './dayParts';
 export * from './wallClock';
 export * from './intlNames';
 export * from './eventWriteError';
+export * from './currentUserMemo';
 export * from './stepWrite';
 export * from './exceptionsLoss';
 export * from './seriesClock';

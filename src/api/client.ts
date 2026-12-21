@@ -313,6 +313,13 @@ export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string 
 export const calendarCurrentUserEmail = (calendarId: string) =>
   invoke<string | null>('calendar_current_user_email', { calendarId });
 
+/** The address of `calendarId`'s account offered among the reply addresses of
+ *  an invitation sent as a file: an account waiting out a wait its provider
+ *  named answers the address noted last, and is asked only where none is
+ *  known (stage 1b-1b-5a). */
+export const ownAddressSuggestion = (calendarId: string) =>
+  invoke<string | null>('own_address_suggestion', { calendarId });
+
 /** RSVP to an invitation: set the connected user's participation status
  *  on the event. When `sendResponse` is true the provider also emails the
  *  reply to the organizer. Only valid on scheduling-capable external
@@ -401,9 +408,14 @@ export const taskListMembers = (list_id: string) =>
   invoke<TaskUser[]>('task_list_members', { listId: list_id });
 
 /** The connected account's own identity ("me") for the account that
- *  owns this list. `null` for local lists / providers without users. */
-export const taskCurrentUser = (list_id: string) =>
-  invoke<TaskUser | null>('task_current_user', { listId: list_id });
+ *  owns this list. `null` for local lists / providers without users.
+ *  `opened`: for what the user opened or pressed (the task editor,
+ *  a status change while self-assign is on), which asks a waiting account
+ *  that has nothing
+ *  noted (G14); every other read answers its wait (G1, stage 1b-1b-5a).
+ *  Called through `state/currentUser`, which remembers the answers. */
+export const taskCurrentUser = (list_id: string, opened = false) =>
+  invoke<TaskUser | null>('task_current_user', { listId: list_id, opened });
 
 // ── Task-list membership (DESIGN §9.7) ───────────────────────────────────────
 

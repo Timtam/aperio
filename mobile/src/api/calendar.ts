@@ -218,6 +218,13 @@ export const calendarCurrentUserEmail = async (
   calendarId: string,
 ): Promise<string | null> => CalFfi.calendarCurrentUserEmail(calendarId);
 
+/** The address of `calendarId`'s account offered among the reply addresses of
+ *  an invitation sent as a file: an account waiting out a wait its provider
+ *  named answers the address noted last, and is asked only where none is known
+ *  (stage 1b-1b-5a). Mirrors the desktop's `ownAddressSuggestion`. */
+export const ownAddressSuggestion = async (calendarId: string): Promise<string | null> =>
+  CalFfi.ownAddressSuggestion(calendarId);
+
 /** The file written for an invitation sent as a file, and who it goes to: what
  *  the mail composer gets (DESIGN-invitation-file.md, stage 5). */
 export interface InvitationMailFile {

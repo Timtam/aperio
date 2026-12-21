@@ -24,7 +24,11 @@ vi.mock('./dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData }),
 }));
 
-vi.mock('./currentUser', () => ({ currentUserForList: async () => null }));
+const { pressMe, CASCADE } = vi.hoisted(() => ({
+  pressMe: vi.fn(async (_listId: string) => null),
+  CASCADE: { autoSelfAssign: false },
+}));
+vi.mock('./currentUser', () => ({ currentUserForPress: pressMe }));
 
 const LIST: TaskList = {
   id: 'L1',
@@ -80,7 +84,7 @@ vi.mock('./taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({
     effectiveForList: () => ({ cascade: true, autoDate: false }),
     checkoffMode: 'binary',
-    autoSelfAssign: false,
+    autoSelfAssign: CASCADE.autoSelfAssign,
   }),
 }));
 
@@ -107,6 +111,25 @@ describe('useTaskStatusActions — what the user is told', () => {
 
   afterEach(() => {
     vi.mocked(invoke).mockReset();
+    pressMe.mockClear();
+    CASCADE.autoSelfAssign = false;
+  });
+
+  it('asks who you are once per press, which asks even a waiting account (G14)', async () => {
+    CASCADE.autoSelfAssign = true;
+    vi.mocked(invoke).mockResolvedValue({});
+    const { result } = renderHook(() => useTaskStatusActions());
+    await act(async () => {
+      await result.current.set(TASKS[0], 'completed');
+    });
+    // Root and kid are written; the list is asked once for both.
+    expect(pressMe.mock.calls).toEqual([['L1']]);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    // The next press asks again.
+    await act(async () => {
+      await result.current.set(TASKS[0], 'completed');
+    });
+    expect(pressMe.mock.calls).toEqual([['L1'], ['L1']]);
   });
 
   it('announces the status and the cascade count when every write lands', async () => {

@@ -4605,3 +4605,381 @@ fn what_the_gate_governs_is_not_paused_once_it_lets_go() {
         .unwrap();
     assert!(!store.busy_paused(ACC, SyncScope::Calendars, ""));
 }
+
+// ── Who you are at each account (stage 1b-1b-5a) ────────────────────────
+
+/// An account that answers who you are there, counting its answers.
+struct Me {
+    person: Option<cal_core::TaskUser>,
+    address: Option<String>,
+    fails: bool,
+    asked: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Me {
+    fn answering() -> Self {
+        Self {
+            person: Some(person("7", "Toni")),
+            address: Some("me@example.org".into()),
+            fails: false,
+            asked: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+    fn asked(&self) -> usize {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn answer<T>(&self, value: T) -> cal_core::Result<T> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.fails {
+            Err(cal_core::Error::Network("offline".into()))
+        } else {
+            Ok(value)
+        }
+    }
+}
+
+#[async_trait]
+impl TasksFeature for Me {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        Ok(vec![])
+    }
+    async fn get_tasks(&self, _l: &str) -> cal_core::Result<Vec<Task>> {
+        Ok(vec![])
+    }
+    async fn create_task(&self, _l: &str, _t: NewTask) -> cal_core::Result<Task> {
+        unreachable!()
+    }
+    async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
+        unreachable!()
+    }
+    async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+        unreachable!()
+    }
+    async fn current_user(&self) -> cal_core::Result<Option<cal_core::TaskUser>> {
+        self.answer(self.person.clone())
+    }
+}
+
+#[async_trait]
+impl cal_core::CalendarFeature for Me {
+    async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+        Ok(vec![])
+    }
+    async fn get_events(&self, _c: &str, _r: DateRange) -> cal_core::Result<Vec<Event>> {
+        Ok(vec![])
+    }
+    async fn create_event(&self, _c: &str, _e: cal_core::NewEvent) -> cal_core::Result<Event> {
+        unreachable!()
+    }
+    async fn update_event(&self, _e: Event) -> cal_core::Result<Event> {
+        unreachable!()
+    }
+    async fn delete_event(&self, _id: &str, _send: bool) -> cal_core::Result<()> {
+        unreachable!()
+    }
+    async fn get_free_busy(
+        &self,
+        _emails: &[&str],
+        _range: DateRange,
+    ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
+        Ok(vec![])
+    }
+    async fn current_user_email(&self) -> cal_core::Result<Option<String>> {
+        self.answer(self.address.clone())
+    }
+}
+
+fn person(id: &str, name: &str) -> cal_core::TaskUser {
+    cal_core::TaskUser {
+        id: id.into(),
+        name: name.into(),
+        email: None,
+    }
+}
+
+/// What an account answers is noted, and a held account answers it without
+/// being asked (G1, Toni 2026-12-21).
+#[tokio::test]
+async fn your_own_person_is_noted_and_answered_while_held() {
+    use super::{own_person, Lookup};
+    use cal_core::account_gate::Family;
+    let store = setup();
+    let me = Me::answering();
+    let first = own_person(&store, &me, ACC, Lookup::Waits).await.unwrap();
+    assert_eq!(first, Some(person("7", "Toni")));
+    assert_eq!(me.asked(), 1, "not held: asked");
+    assert_eq!(
+        store.noted_person(ACC).unwrap(),
+        Some(Some(person("7", "Toni")))
+    );
+    note_wait(&store, Family::Tasks, cal_core::BusyReach::Family);
+    for lookup in [Lookup::Waits, Lookup::WaitsUnlessUnknown] {
+        let held = own_person(&store, &me, ACC, lookup).await.unwrap();
+        assert_eq!(held, Some(person("7", "Toni")), "{lookup:?}");
+    }
+    assert_eq!(me.asked(), 1, "held: nothing asked");
+    // What the user opened asks anyway (G14).
+    own_person(&store, &me, ACC, Lookup::Asks).await.unwrap();
+    assert_eq!(me.asked(), 2);
+}
+
+/// Held with nothing noted: Aperio's own read answers the wait and asks
+/// nothing; what the user opened or pressed asks, and the next wait answers
+/// that.
+#[tokio::test]
+async fn a_held_account_never_noted_answers_the_wait_or_is_asked_once() {
+    use super::{own_person, Lookup};
+    use cal_core::account_gate::Family;
+    let store = setup();
+    let me = Me::answering();
+    note_wait(&store, Family::Calendars, cal_core::BusyReach::Account);
+    let err = own_person(&store, &me, ACC, Lookup::Waits)
+        .await
+        .unwrap_err();
+    assert!(err.busy().is_some(), "{err}");
+    assert_eq!(me.asked(), 0);
+    let asked = own_person(&store, &me, ACC, Lookup::WaitsUnlessUnknown)
+        .await
+        .unwrap();
+    assert_eq!(asked, Some(person("7", "Toni")));
+    assert_eq!(me.asked(), 1);
+    let noted = own_person(&store, &me, ACC, Lookup::Waits).await.unwrap();
+    assert_eq!(noted, Some(person("7", "Toni")));
+    assert_eq!(me.asked(), 1);
+}
+
+/// A lookup that fails (offline, a server error) answers what was noted,
+/// and its own error where nothing was (Toni 2026-12-21).
+#[tokio::test]
+async fn a_failed_lookup_answers_what_was_noted() {
+    use super::{own_address, own_person, Lookup};
+    let store = setup();
+    let mut me = Me::answering();
+    me.fails = true;
+    assert!(own_person(&store, &me, ACC, Lookup::Asks).await.is_err());
+    assert!(own_address(&store, &me, ACC, Lookup::Asks).await.is_err());
+    // A person the account answered it has none is noted as such.
+    store.note_person(ACC, None).unwrap();
+    store.note_address(ACC, Some("old@example.org")).unwrap();
+    assert_eq!(
+        own_person(&store, &me, ACC, Lookup::Asks).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        own_address(&store, &me, ACC, Lookup::Asks).await.unwrap(),
+        Some("old@example.org".to_string())
+    );
+}
+
+/// The address follows the same rule, held by a wait over the calendars;
+/// one over the tasks leaves it asked (G7).
+#[tokio::test]
+async fn your_own_address_waits_for_the_calendars_alone() {
+    use super::{own_address, Lookup};
+    use cal_core::account_gate::Family;
+    let store = setup();
+    let me = Me::answering();
+    own_address(&store, &me, ACC, Lookup::Waits).await.unwrap();
+    assert_eq!(me.asked(), 1);
+    note_wait(&store, Family::Tasks, cal_core::BusyReach::Family);
+    own_address(&store, &me, ACC, Lookup::Waits).await.unwrap();
+    assert_eq!(me.asked(), 2, "a tasks wait: asked");
+    note_wait(&store, Family::Calendars, cal_core::BusyReach::Family);
+    let held = own_address(&store, &me, ACC, Lookup::WaitsUnlessUnknown)
+        .await
+        .unwrap();
+    assert_eq!(held, Some("me@example.org".to_string()));
+    assert_eq!(me.asked(), 2, "a calendars wait: held");
+}
+
+/// What was noted is written only when the answer changed: the phone looks
+/// up often.
+#[tokio::test]
+async fn the_same_answer_is_not_written_again() {
+    use super::{own_person, Lookup};
+    let store = setup();
+    let mut me = Me::answering();
+    own_person(&store, &me, ACC, Lookup::Asks).await.unwrap();
+    let noted_at = |store: &CacheStore| -> i64 {
+        store
+            .db
+            .with_conn(|c| {
+                c.query_row(
+                    "SELECT person_noted_at_ms FROM account_own_identity WHERE account_id = ?1",
+                    params![ACC],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap()
+    };
+    store
+        .db
+        .with_conn(|c| c.execute("UPDATE account_own_identity SET person_noted_at_ms = 1", []))
+        .unwrap();
+    own_person(&store, &me, ACC, Lookup::Asks).await.unwrap();
+    assert_eq!(noted_at(&store), 1, "unchanged: not written");
+    me.person = Some(person("8", "Someone else"));
+    own_person(&store, &me, ACC, Lookup::Asks).await.unwrap();
+    assert_ne!(noted_at(&store), 1, "changed: written");
+    assert_eq!(
+        store.noted_person(ACC).unwrap(),
+        Some(Some(person("8", "Someone else")))
+    );
+}
+
+/// Only what the user opened or pressed (the task editor, a status change
+/// while self-assign is on) asks a held account for your person where nothing
+/// is noted; every other read waits (G1, G14; review rounds 1 and 2 of #347).
+/// Both devices' commands take this rule.
+#[test]
+fn only_what_you_open_or_press_asks_a_held_account_for_your_person() {
+    use super::Lookup;
+    assert_eq!(Lookup::for_task_user(true), Lookup::WaitsUnlessUnknown);
+    assert_eq!(Lookup::for_task_user(false), Lookup::Waits);
+}
+
+/// An answer to a lookup that began before the account was edited is
+/// returned but not kept, your person's and your address alike: it may come
+/// from the adapter of before the edit (review rounds 1 and 2 of #347).
+#[tokio::test]
+async fn an_answer_from_before_an_edit_is_not_kept() {
+    use super::{own_address, own_person, Lookup};
+    struct EditedWhileAsking {
+        store: Arc<CacheStore>,
+    }
+    #[async_trait]
+    impl TasksFeature for EditedWhileAsking {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+            Ok(vec![])
+        }
+        async fn get_tasks(&self, _l: &str) -> cal_core::Result<Vec<Task>> {
+            Ok(vec![])
+        }
+        async fn create_task(&self, _l: &str, _t: NewTask) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn update_task(&self, _t: Task) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn current_user(&self) -> cal_core::Result<Option<cal_core::TaskUser>> {
+            self.edit();
+            Ok(Some(person("1", "Before the edit")))
+        }
+    }
+    #[async_trait]
+    impl cal_core::CalendarFeature for EditedWhileAsking {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+            Ok(vec![])
+        }
+        async fn get_events(&self, _c: &str, _r: DateRange) -> cal_core::Result<Vec<Event>> {
+            Ok(vec![])
+        }
+        async fn create_event(&self, _c: &str, _e: cal_core::NewEvent) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn update_event(&self, _e: Event) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn delete_event(&self, _id: &str, _send: bool) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn get_free_busy(
+            &self,
+            _emails: &[&str],
+            _range: DateRange,
+        ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
+            Ok(vec![])
+        }
+        async fn current_user_email(&self) -> cal_core::Result<Option<String>> {
+            self.edit();
+            Ok(Some("before@example.org".into()))
+        }
+    }
+    impl EditedWhileAsking {
+        /// The account is edited while the adapter answers.
+        fn edit(&self) {
+            self.store
+                .db
+                .with_conn(|c| {
+                    c.execute(
+                        "UPDATE accounts SET updated_at = updated_at || '+' WHERE id = ?1",
+                        params![ACC],
+                    )
+                })
+                .unwrap();
+        }
+    }
+    let store = Arc::new(setup());
+    let adapter = EditedWhileAsking {
+        store: Arc::clone(&store),
+    };
+    let answer = own_person(&store, &adapter, ACC, Lookup::Waits)
+        .await
+        .unwrap();
+    assert_eq!(answer, Some(person("1", "Before the edit")));
+    assert_eq!(store.noted_person(ACC).unwrap(), None, "not kept");
+    let address = own_address(&store, &adapter, ACC, Lookup::Waits)
+        .await
+        .unwrap();
+    assert_eq!(address.as_deref(), Some("before@example.org"));
+    assert_eq!(store.noted_address(ACC).unwrap(), None, "not kept");
+}
+
+/// What was noted outlives a restart, is forgotten when the account is
+/// edited (another server or user), and goes with its account.
+#[test]
+fn the_noted_identity_outlives_a_restart_not_an_edit() {
+    let store = setup();
+    store.note_person(ACC, Some(&person("7", "Toni"))).unwrap();
+    store.note_address(ACC, Some("me@example.org")).unwrap();
+    let restarted = CacheStore::new(store.db.clone());
+    assert_eq!(
+        restarted.noted_person(ACC).unwrap(),
+        Some(Some(person("7", "Toni")))
+    );
+    assert_eq!(
+        restarted.noted_address(ACC).unwrap(),
+        Some(Some("me@example.org".to_string()))
+    );
+    // Edited: both halves read as never noted; noting one leaves the other
+    // unknown.
+    store
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "UPDATE accounts SET updated_at = '2026-12-21T00:00:00Z' WHERE id = ?1",
+                params![ACC],
+            )
+        })
+        .unwrap();
+    assert_eq!(store.noted_person(ACC).unwrap(), None);
+    store.note_address(ACC, Some("new@example.org")).unwrap();
+    assert_eq!(
+        store.noted_address(ACC).unwrap(),
+        Some(Some("new@example.org".to_string()))
+    );
+    assert_eq!(
+        store.noted_person(ACC).unwrap(),
+        None,
+        "dropped with the edit"
+    );
+    // An account without a row notes nothing.
+    store.note_person("gone", Some(&person("1", "Me"))).unwrap();
+    assert_eq!(store.noted_person("gone").unwrap(), None);
+    store
+        .db
+        .with_conn(|c| c.execute("DELETE FROM accounts WHERE id = ?1", params![ACC]))
+        .unwrap();
+    let rows: i64 = store
+        .db
+        .with_conn(|c| {
+            c.query_row("SELECT COUNT(*) FROM account_own_identity", [], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap();
+    assert_eq!(rows, 0, "gone with its account");
+}

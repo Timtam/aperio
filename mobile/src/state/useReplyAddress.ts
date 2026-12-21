@@ -7,14 +7,16 @@ import {
   withUsedAddress,
 } from '@aperio/shared';
 
-import { calendarCurrentUserEmail, listCalendars } from '../api/calendar';
+import { calendarCurrentUserEmail, listCalendars, ownAddressSuggestion } from '../api/calendar';
 import { getUserPref, setUserPref } from '../api/prefs';
 
 /**
  * Where the answers to an invitation sent as a file go (E9): the calendar's
  * own setting, else its account's address; and the addresses to choose from
- * — every account's own, then those used before (a synced list). Mirrors the
- * desktop's `useReplyAddress`.
+ * — every account's own, then those used before (a synced list). An account
+ * waiting out a wait its provider named offers the address noted last and is
+ * asked only where none is known (stage 1b-1b-5a); the calendar itself is
+ * asked, as what you opened (G14). Mirrors the desktop's `useReplyAddress`.
  */
 export function useReplyAddress(calendarId: string): {
   /** The address the field opens with; `null` until read, `''` if none. */
@@ -53,7 +55,7 @@ export function useReplyAddress(calendarId: string): {
         const ids = [...new Set(calendars.map((c) => c.account_id))]
           .map((account) => calendars.find((c) => c.account_id === account)?.id)
           .filter((id): id is string => id != null);
-        return Promise.all(ids.map((id) => calendarCurrentUserEmail(id).catch(() => null)));
+        return Promise.all(ids.map((id) => ownAddressSuggestion(id).catch(() => null)));
       })
       .then((addresses) => {
         if (live) setAccountAddresses(addresses);
