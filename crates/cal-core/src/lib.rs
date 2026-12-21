@@ -3,6 +3,7 @@
 //! This crate has no dependency on any concrete adapter. All adapters
 //! depend on `cal-core`, never the other way around.
 
+pub mod account_gate;
 pub mod adapter;
 pub mod attendee;
 pub mod calendar_week;

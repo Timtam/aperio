@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 53;
+pub const CURRENT_SCHEMA_VERSION: u32 = 54;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -244,6 +244,10 @@ const MIGRATIONS: &[Migration] = &[
         target: 53,
         sql: include_str!("sql/0053_event_zone.sql"),
     },
+    Migration {
+        target: 54,
+        sql: include_str!("sql/0054_account_gates.sql"),
+    },
 ];
 
 /// Bring `conn` up to [`CURRENT_SCHEMA_VERSION`] by applying every
@@ -445,6 +449,51 @@ mod tests {
             r#"{"id":"floating","recurrence":{"rrule":"FREQ=DAILY","exceptions":[]},"tzid":null,"end_tzid":null}"#
         );
         assert_eq!(payload("once"), r#"{"id":"once","recurrence":null}"#);
+    }
+
+    /// Migration 0054 adds the account gate's table and touches nothing
+    /// else; its rows go with their account.
+    #[test]
+    fn migration_0054_adds_the_account_gates() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 54) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, adapter_kind, display_name, created_at, updated_at)
+               VALUES ('acc', 'google', 'Work', '2026-12-20', '2026-12-20'),
+                      ('other', 'caldav', 'iCloud', '2026-12-20', '2026-12-20');
+             INSERT INTO cache_sync_state (account_id, scope, container_id, last_error)
+               VALUES ('acc', 'calendars', '', 'provider-busy: http-429');",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0054_account_gates.sql"))
+            .unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(
+            count("SELECT COUNT(*) FROM accounts WHERE id IN ('acc', 'other')"),
+            2
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM cache_sync_state"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM account_gates"), 0);
+        conn.execute_batch(
+            "INSERT INTO account_gates
+               (account_id, scope, not_before_ms, noted_at_ms, anchored_at_ms, detail)
+               VALUES ('acc', 'account', 1766000600000, 1766000000000, 1766000000000,
+                       'http-429'),
+                      ('other', 'tasks', 1766000600000, 1766000000000, 1766000000000, NULL),
+                      ('other', 'calendars', 1766000600000, NULL, 1766000000000, NULL);
+             DELETE FROM accounts WHERE id = 'acc';",
+        )
+        .unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM account_gates"), 2);
+        assert_eq!(
+            count("SELECT COUNT(*) FROM account_gates WHERE account_id = 'other'"),
+            2
+        );
     }
 
     /// Migration 0006 collapses the old `deadline_type` enum into the

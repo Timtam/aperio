@@ -138,6 +138,9 @@ pub struct DbHandle {
     /// databases (tests): `:memory:` can't be reopened as a second
     /// connection, so reads fall back to the writer connection.
     read_pool: Option<Arc<ReadPool>>,
+    /// The order the account gate keeps its notes and successes in on this
+    /// database, shared by every clone ([`crate::account_gate::GateOrder`]).
+    gate_order: Arc<crate::account_gate::GateOrder>,
 }
 
 impl DbHandle {
@@ -188,8 +191,14 @@ impl DbHandle {
         let handle = Self {
             conn: Arc::new(Mutex::new(conn)),
             read_pool: None,
+            gate_order: Arc::default(),
         };
         Ok(handle)
+    }
+
+    /// The account gate's order on this database.
+    pub(crate) fn gate_order(&self) -> &crate::account_gate::GateOrder {
+        &self.gate_order
     }
 
     /// Borrow the shared connection so it can be handed to subsystems that
@@ -210,13 +219,45 @@ impl DbHandle {
         f(&guard)
     }
 
+    /// [`Self::with_conn`] only where the writer is free at once: `None`
+    /// where another thread holds it, or this one further up its stack.
+    /// Never waits for it.
+    pub fn try_with_conn<F, R>(&self, f: F) -> Option<R>
+    where
+        F: FnOnce(&Connection) -> R,
+    {
+        match self.conn.try_lock() {
+            Ok(guard) => Some(f(&guard)),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+            Err(std::sync::TryLockError::Poisoned(_)) => panic!("db mutex poisoned"),
+        }
+    }
+
     /// Run a closure inside an exclusive write transaction.
     pub fn with_tx<F, R>(&self, f: F) -> DbResult<R>
     where
         F: FnOnce(&rusqlite::Transaction<'_>) -> DbResult<R>,
     {
+        self.with_tx_as(rusqlite::TransactionBehavior::Deferred, f)
+    }
+
+    /// [`Self::with_tx`] taking the file's write lock before the first
+    /// read (`BEGIN IMMEDIATE`): for a read that decides the write, where
+    /// another process on the same file commits in between. A deferred
+    /// transaction would then fail at its first write; this one waits.
+    pub fn with_immediate_tx<F, R>(&self, f: F) -> DbResult<R>
+    where
+        F: FnOnce(&rusqlite::Transaction<'_>) -> DbResult<R>,
+    {
+        self.with_tx_as(rusqlite::TransactionBehavior::Immediate, f)
+    }
+
+    fn with_tx_as<F, R>(&self, behavior: rusqlite::TransactionBehavior, f: F) -> DbResult<R>
+    where
+        F: FnOnce(&rusqlite::Transaction<'_>) -> DbResult<R>,
+    {
         let mut guard = self.conn.lock().expect("db mutex poisoned");
-        let tx = guard.transaction()?;
+        let tx = guard.transaction_with_behavior(behavior)?;
         let result = f(&tx)?;
         tx.commit()?;
         Ok(result)

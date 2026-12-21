@@ -328,7 +328,9 @@ Siehe DESIGN §4.2.
         ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
         in fünf PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
-        Serie sitzt eine kurze genannte Wartezeit erst aus).
+        Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
+        2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
+        Gerät, noch ohne Leser).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`

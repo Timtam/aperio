@@ -60,7 +60,8 @@ fn http_date(value: &str) -> Option<DateTime<Utc>> {
 /// (§9.4.5a): a wait named later replaces it only where it ends no sooner, so
 /// a shorter one never shortens it. What is left of it goes with the run's
 /// outcome. The run passes in how long it has been going (`now`); its clock
-/// stays with the adapter.
+/// stays with the adapter. The account gate keeps its waits by the same
+/// rule ([`crate::account_gate`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NamedWait {
     /// When the kept wait ends, measured from the run's start.
