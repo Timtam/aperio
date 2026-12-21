@@ -83,15 +83,16 @@ loaded, is still asked for, once.
 
 When the provider says how long to wait, Aperio asks nothing of the account by
 itself until then, for an hour at most: not when it updates automatically and
-not in the views, not even for a week or list that was never loaded. In this
-version only the reminders still ask. Who you are in a task list (for the
-tasks assigned to you) and your address at an account Aperio keeps on the
-device. While an account waits, Aperio takes what it kept; where it kept
-nothing yet, the views wait and only the task editor asks who you are. Without
-a network it takes what it knew last; editing an account forgets both. An
-update you start, **Sync contacts now** and a change to an account still ask,
-on the phone also granting access to the device's calendars, for the device's
-own accounts. So does anything you open or look up yourself, such as
+not in the views, not even for a week or list that was never loaded. Reminders
+then ring from what Aperio read last, and they do so too when an account
+cannot be reached at all (no network, a server error). Who you are in a task
+list (for the tasks assigned to you) and your address at an account Aperio
+keeps on the device. While an account waits, Aperio takes what it kept; where
+it kept nothing yet, the views wait and only the task editor asks who you are.
+Without a network it takes what it knew last; editing an account forgets both.
+An update you start, **Sync contacts now** and a change to an account still
+ask, on the phone also granting access to the device's calendars, for the
+device's own accounts. So does anything you open or look up yourself, such as
 availability, a list's members or a meeting; when you send an invitation as a
 file or set a calendar's reply address, Aperio asks that calendar for its
 address; for the suggested reply addresses it takes the kept one of a waiting

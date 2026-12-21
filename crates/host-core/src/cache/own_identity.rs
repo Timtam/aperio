@@ -7,7 +7,7 @@
 //! stays right after a restart or without a network.
 //!
 //! One rule for both devices: the desktop's and the phone's commands, and
-//! from stage 1b-1b-5a-2 on the reminder scan, call [`own_person`] and
+//! the reminder scan (stage 1b-1b-5a-2), call [`own_person`] and
 //! [`own_address`]. What is kept holds for the account row it was noted for
 //! (`accounts.updated_at`): an account edited or renamed since reads as never
 //! noted, and is asked again once the gate lets go.

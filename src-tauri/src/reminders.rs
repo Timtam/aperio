@@ -608,7 +608,9 @@ impl ReminderScheduler {
         let generation = self.external_generation.load(Ordering::SeqCst);
         let mut read = Vec::new();
         for id in written.calendars {
-            let fresh = match external_calendar_triggers(&self.registry, &self.db, &id).await {
+            let fresh = match external_calendar_triggers(&self.registry, &self.cache, &self.db, &id)
+                .await
+            {
                 ContainerTriggers::Read(triggers) => Some(triggers),
                 ContainerTriggers::Unread => None,
                 ContainerTriggers::Shared => return None,
@@ -616,11 +618,13 @@ impl ReminderScheduler {
             read.push((ItemKind::Event, id, fresh));
         }
         for id in written.task_lists {
-            let fresh = match external_task_list_triggers(&self.registry, &self.db, &id).await {
-                ContainerTriggers::Read(triggers) => Some(triggers),
-                ContainerTriggers::Unread => None,
-                ContainerTriggers::Shared => return None,
-            };
+            let fresh =
+                match external_task_list_triggers(&self.registry, &self.cache, &self.db, &id).await
+                {
+                    ContainerTriggers::Read(triggers) => Some(triggers),
+                    ContainerTriggers::Unread => None,
+                    ContainerTriggers::Shared => return None,
+                };
             read.push((ItemKind::Task, id, fresh));
         }
         for id in written.removed_calendars {
@@ -654,7 +658,7 @@ impl ReminderScheduler {
     /// the cache.
     async fn fetch_all_external_triggers(&self) -> Vec<Trigger> {
         let generation = self.external_generation.load(Ordering::SeqCst);
-        let mut fresh = enumerate_external_triggers(&self.registry, &self.db).await;
+        let mut fresh = enumerate_external_triggers(&self.registry, &self.cache, &self.db).await;
         // Synthetic birthday calendars aren't adapters, so the external fan-out
         // above skips them. Fold their configured default reminders in here so
         // they share the same TTL cache (and the same
