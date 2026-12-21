@@ -57,6 +57,7 @@ import {
   assigneesAfterMove,
   assigneePoolErrorMessage,
   clampAssignees,
+  oncePerPress,
   selfAssignOnStatusChange,
   taskAssignmentMode,
   taskPrefillFrom,
@@ -1260,12 +1261,14 @@ export default function TaskEditorModal({
         // Editor self-assign (shared lists): a status change here applies the
         // check-off rule to the ROOT too — assign me on →in_progress/→completed
         // of an unassigned task, drop only me on →open. Gated on a real status
-        // change; the family (children) self-assign via cascadeEditorStatus below.
+        // change; the family (children) self-assign via cascadeEditorStatus below,
+        // with the same reader of me, so the save asks each list once.
+        const myPerson = oncePerPress(currentUserForPress);
         let rootAssignees = form.assignees;
         if (statusChanged) {
           const behaviour = await readTaskBehaviour();
           const me = behaviour.autoSelfAssign
-            ? await currentUserForPress(form.listId)
+            ? await myPerson(form.listId)
             : null;
           rootAssignees =
             selfAssignOnStatusChange(
@@ -1415,6 +1418,7 @@ export default function TaskEditorModal({
               taskLists.find((l) => l.id === form.listId),
               cascadeSnapshot,
               movedById,
+              myPerson,
             ),
           );
         }

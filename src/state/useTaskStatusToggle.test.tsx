@@ -115,14 +115,15 @@ describe('useTaskStatusActions — what the user is told', () => {
     CASCADE.autoSelfAssign = false;
   });
 
-  it('asks who you are as a press, which asks even a waiting account (G14)', async () => {
+  it('asks who you are once per press, which asks even a waiting account (G14)', async () => {
     CASCADE.autoSelfAssign = true;
     vi.mocked(invoke).mockResolvedValue({});
     const { result } = renderHook(() => useTaskStatusActions());
     await act(async () => {
       await result.current.set(TASKS[0], 'completed');
     });
-    expect(pressMe).toHaveBeenCalledWith('L1');
+    // Root and kid are written; the list is asked once for both.
+    expect(pressMe.mock.calls).toEqual([['L1']]);
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 

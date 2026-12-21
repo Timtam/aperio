@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   failureOfWrites,
   familyNotAllSentence,
+  oncePerPress,
   planStatusCascade,
   selfAssignOnStatusChange,
   type StatusWrite,
@@ -295,6 +296,8 @@ async function applyCascade(
   const applied: string[] = [];
   const failed: CascadeOutcome['failed'] = [];
   const byId = new Map(snapshot.map((row) => [row.id, row]));
+  // One ask per list for the whole press, however many tasks it writes.
+  const myPerson = oncePerPress(currentUserForPress);
   for (const w of writes) {
     const target = byId.get(w.taskId);
     if (!target) continue;
@@ -303,9 +306,7 @@ async function applyCascade(
     // task's list (session-cached; a press asks a waiting account where nobody
     // is known, G14); a list with no identity yields null → the helper no-ops,
     // as does the setting being off.
-    const me = autoSelfAssign
-      ? await currentUserForPress(target.list_id)
-      : null;
+    const me = autoSelfAssign ? await myPerson(target.list_id) : null;
     const nextAssignees = selfAssignOnStatusChange(
       w.status,
       target.assignees,
