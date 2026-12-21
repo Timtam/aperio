@@ -6,7 +6,9 @@ import { render, waitFor } from '@testing-library/react';
  * scope `sections`). A list a view already read, or tried to and was told
  * of a wait, is read again, so what a wait served from the cache, or the
  * wait itself, does not stay for the session; a list no view asked for
- * stays unread (review rounds 1 and 2 of #345).
+ * stays unread (review rounds 1 and 2 of #345). A list whose read failed
+ * is read again at the end of every pass, which names no list it found
+ * unchanged (round 3).
  */
 
 const state = vi.hoisted(() => ({
@@ -49,5 +51,16 @@ describe('CacheSyncListener and sections', () => {
     }
     await waitFor(() => expect(state.loadSections).toHaveBeenCalledTimes(2));
     expect(state.loadSections.mock.calls).toEqual([['L1'], ['L2']]);
+  });
+
+  it('reads again a list whose read failed at the end of every pass', async () => {
+    state.loadSections.mockClear();
+    render(<CacheSyncListener />);
+    await waitFor(() => expect(state.listeners['cache-refresh-status']).toBeDefined());
+    const status = state.listeners['cache-refresh-status']!;
+    status({ payload: { refreshing: true } });
+    expect(state.loadSections).not.toHaveBeenCalled();
+    status({ payload: { refreshing: false } });
+    expect(state.loadSections.mock.calls).toEqual([['L2']]);
   });
 });

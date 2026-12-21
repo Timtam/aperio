@@ -24,7 +24,9 @@ import { useDialogState } from './dialogStateContext';
  *     view already read or tried to (CalendarStore's `sectionsByList` and
  *     `sectionsReadFailure`), so what a wait served from the cache, or the
  *     wait it answered, does not stay for the session (review rounds 1 and
- *     2 of #345; the phone reloads on the same scope).
+ *     2 of #345; the phone reloads on the same scope). A list whose read
+ *     failed is also read again at the end of every pass, which names no
+ *     list it found unchanged (round 3).
  *
  * Reload-wave gating: a warm pass spreads its per-container emissions
  * over seconds, which used to defeat a fixed trailing debounce and turn
@@ -188,7 +190,14 @@ export function CacheSyncListener(): null {
       refreshing = event.payload.refreshing;
       if (was && !refreshing) {
         // Pass end: paint the settled state NOW instead of waiting out a
-        // long throttle window armed mid-pass.
+        // long throttle window armed mid-pass. Every list whose read failed
+        // is read again as well: a pass that found its sections as the
+        // cache keeps them changed nothing and named no list (review round
+        // 3 of #345).
+        for (const listId of Object.keys(handlers.current.sectionsReadFailure)) {
+          sectionLists.add(listId);
+          pending.add('sections');
+        }
         if (timer) clearTimeout(timer);
         timer = undefined;
         flush();

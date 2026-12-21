@@ -1436,9 +1436,10 @@ impl CacheStore {
     /// the gate holds afterwards, even after a restart, serves the section as
     /// written, not as it was (decision 277, review rounds 1 and 2 of #345),
     /// and a read already under way cannot land over it
-    /// ([`Self::replace_sections_if_current`]). Like
-    /// [`Self::write_through_task`], skipped for a list without cached rows:
-    /// a lone row would stand as the whole list.
+    /// ([`Self::replace_sections_if_current`]). Skipped for a list never
+    /// read: a lone row would stand as the whole list. A list read as empty
+    /// keeps it, its first section most of all: the empty read was the whole
+    /// list (review round 3 of #345).
     pub fn write_through_section(
         &self,
         account: &str,
@@ -1446,11 +1447,7 @@ impl CacheStore {
         section: &Section,
     ) -> DbResult<()> {
         self.invalidate(account, SyncScope::Sections, list)?;
-        let has_rows = self
-            .read_sections(account, list)
-            .map(|rows| !rows.is_empty())
-            .unwrap_or(false);
-        if has_rows {
+        if self.ever_loaded(account, SyncScope::Sections, list)? {
             self.upsert_by_list("cache_sections", account, list, section, &section.id)?;
         }
         Ok(())
