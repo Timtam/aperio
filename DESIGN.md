@@ -1623,14 +1623,22 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Besprechungen auflisten, schreiben), nicht die Listen, die Plugins
     einige Minuten halten. Solange es eine Datenart hält, fragen der
     Abgleich und das Nachladen der Ansichten sie nicht, auch keinen nie
-    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen,
-    die eigene Person einer Aufgabenliste und am Desktop die Abschnitte
-    einer Liste fragen bis 1b-1b-5 noch). Ein Abgleich von Hand, „Kontakte
-    jetzt abgleichen“ für die Kontakte und eine Kontoänderung für ihr Konto
-    fragen trotzdem (G5, G13, `Forcing`), am Handy bis 1b-1b-5 auch der
-    Beitritt zu einem Datensatz und eine erteilte Kalenderberechtigung, die
-    jedes Konto von Hand abgleichen, und was du selbst öffnest, auch (G14),
-    die Vorschläge für Antwortadressen dabei bei jedem Konto. Eine Runde,
+    geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen
+    und die eigene Person einer Aufgabenliste fragen bis 1b-1b-5 noch).
+    Die Abschnitte einer Liste liest der Desktop dann aus dem
+    Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er
+    nie las, sagt, was das Tor behielt, und das Lesen nach dem Schreiben
+    eines Abschnitts beim Anbieter fragt trotzdem (1b-1b-5b,
+    `swr::sections_unless_held`). Dafür behält der Zwischenspeicher, was
+    der Desktop sonst beim Anbieter liest, und einen neu angelegten,
+    umbenannten oder gelöschten Abschnitt an beiden Geräten
+    (`CacheStore::write_through_section`).
+    Ein Abgleich von Hand, „Kontakte jetzt abgleichen“ für die Kontakte und
+    eine Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`),
+    am Handy bis 1b-1b-5 auch der Beitritt zu einem Datensatz und eine
+    erteilte Kalenderberechtigung, die jedes Konto von Hand abgleichen, und
+    was du selbst öffnest, auch (G14), die Vorschläge für Antwortadressen
+    dabei bei jedem Konto. Eine Runde,
     die das Tor zurückhielt, zählt wie eine, die auf Auslastung traf, mit
     dem Wort, das das Tor behielt (G15, `CacheStore::held_round`), auch auf
     einem Behälter, den eine mitten im Durchlauf genannte Zeit zurückhielt:

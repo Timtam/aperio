@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { isProviderBusy } from '@aperio/shared';
 
 import { getCacheRefreshStatus } from '../api/client';
 import { useCalendarStore } from './calendarStoreContext';
@@ -19,7 +20,14 @@ import { useDialogState } from './dialogStateContext';
  *     so the SWR hooks (`useEvents` / `useTasks` / `useContacts`) refetch
  *     and pick up the now-fresh cache;
  *   - listing scopes (`calendars` / `task_lists` / `contact_lists`) →
- *     re-run the matching CalendarStore refresh so the sidebar updates.
+ *     re-run the matching CalendarStore refresh so the sidebar updates;
+ *   - `sections` → read again the sections of each list it names that a
+ *     view already read or tried to (CalendarStore's `sectionsByList` and
+ *     `sectionsReadFailure`), so what a wait served from the cache, or the
+ *     wait it answered, does not stay for the session (review rounds 1 and
+ *     2 of #345; the phone reloads on the same scope). A list whose read
+ *     met a busy provider is also read again at the end of every pass,
+ *     which names no list it found unchanged (rounds 3 and 4).
  *
  * Reload-wave gating: a warm pass spreads its per-container emissions
  * over seconds, which used to defeat a fixed trailing debounce and turn
@@ -56,8 +64,14 @@ const PASS_THROTTLE_MS = 2500;
 
 export function CacheSyncListener(): null {
   const { invalidateData } = useDialogState();
-  const { refreshCalendars, refreshTaskLists, refreshContactLists } =
-    useCalendarStore();
+  const {
+    refreshCalendars,
+    refreshTaskLists,
+    refreshContactLists,
+    sectionsByList,
+    sectionsReadFailure,
+    loadSections,
+  } = useCalendarStore();
 
   // Keep the latest callbacks in a ref so the listen() effect can stay
   // mounted once for the app's lifetime without re-subscribing.
@@ -66,12 +80,18 @@ export function CacheSyncListener(): null {
     refreshCalendars,
     refreshTaskLists,
     refreshContactLists,
+    sectionsByList,
+    sectionsReadFailure,
+    loadSections,
   });
   handlers.current = {
     invalidateData,
     refreshCalendars,
     refreshTaskLists,
     refreshContactLists,
+    sectionsByList,
+    sectionsReadFailure,
+    loadSections,
   };
 
   useEffect(() => {
@@ -81,6 +101,8 @@ export function CacheSyncListener(): null {
     let refreshing = false;
     // Pending scopes accumulated within the current coalesce window.
     const pending = new Set<string>();
+    // The lists whose sections the window's `sections` events named.
+    const sectionLists = new Set<string>();
 
     // Seed the pass state: a listener mounting MID-pass (webview reload,
     // renderer restart) would otherwise coalesce the pass's remaining
@@ -107,6 +129,13 @@ export function CacheSyncListener(): null {
       if (scopes.has('calendars')) void h.refreshCalendars();
       if (scopes.has('task_lists')) void h.refreshTaskLists();
       if (scopes.has('contact_lists')) void h.refreshContactLists();
+      const lists = [...sectionLists];
+      sectionLists.clear();
+      for (const listId of lists) {
+        if (listId in h.sectionsByList || listId in h.sectionsReadFailure) {
+          void h.loadSections(listId).catch(() => {});
+        }
+      }
       // Item-scope changes invalidate the SWR data hooks. A *listing*-scope
       // change does too: when a cold catalog finishes its background refresh
       // it registers the container→account routes for the first time, so the
@@ -146,6 +175,7 @@ export function CacheSyncListener(): null {
 
     listen<CacheUpdatedPayload>('cache-updated', (event) => {
       pending.add(event.payload.scope);
+      if (event.payload.scope === 'sections') sectionLists.add(event.payload.container_id);
       schedule();
     })
       .then((fn) => {
@@ -161,7 +191,18 @@ export function CacheSyncListener(): null {
       refreshing = event.payload.refreshing;
       if (was && !refreshing) {
         // Pass end: paint the settled state NOW instead of waiting out a
-        // long throttle window armed mid-pass.
+        // long throttle window armed mid-pass. Every list whose read met a
+        // busy provider is read again as well: a pass that found its
+        // sections as the cache keeps them changed nothing and named no list
+        // (review round 3 of #345). While the wait holds, the host answers it
+        // without asking; any other failure waits for the views to ask again,
+        // rather than asking at the end of every pass (round 4).
+        const failures = handlers.current.sectionsReadFailure;
+        for (const [listId, err] of Object.entries(failures)) {
+          if (!isProviderBusy(err)) continue;
+          sectionLists.add(listId);
+          pending.add('sections');
+        }
         if (timer) clearTimeout(timer);
         timer = undefined;
         flush();

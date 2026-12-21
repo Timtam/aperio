@@ -228,8 +228,8 @@ pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub use swr::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
-    refresh_tasks, spawn_item_refresh, spawn_read_refresh, spawn_refresh, ReadRefresh,
-    SWR_TTL_SECS,
+    refresh_tasks, sections_unless_held, spawn_item_refresh, spawn_read_refresh, spawn_refresh,
+    ReadRefresh, SWR_TTL_SECS,
 };
 
 /// The "unbounded" snapshot window recorded for folder-complete containers
@@ -1406,6 +1406,65 @@ impl CacheStore {
         )
     }
 
+    /// [`Self::replace_sections`] for a read that began at refresh
+    /// generation `generation`: written only if no write of this app changed
+    /// the list since, asked inside the write transaction, under the
+    /// database's writer lock (as [`Self::replace_calendar_events_if_current`]
+    /// asks). `Ok(None)` when it was not written. Asked only before the lock,
+    /// a read from before a section write could pass the question and land
+    /// over the row the write kept (review round 2 of #345).
+    pub fn replace_sections_if_current(
+        &self,
+        account: &str,
+        list: &str,
+        sections: &[Section],
+        generation: u64,
+    ) -> DbResult<Option<bool>> {
+        self.replace_by_list_checked(
+            "cache_sections",
+            SyncScope::Sections,
+            account,
+            list,
+            sections,
+            |s| s.id.as_str(),
+            Some(generation),
+        )
+    }
+
+    /// A section this app created or renamed at the provider, written
+    /// through to the list's snapshot, which is marked stale first: a read
+    /// the gate holds afterwards, even after a restart, serves the section as
+    /// written, not as it was (decision 277, review rounds 1 and 2 of #345),
+    /// and a read already under way cannot land over it
+    /// ([`Self::replace_sections_if_current`]). Skipped for a list never
+    /// read: a lone row would stand as the whole list. A list read as empty
+    /// keeps it, its first section most of all: the empty read was the whole
+    /// list (review round 3 of #345).
+    pub fn write_through_section(
+        &self,
+        account: &str,
+        list: &str,
+        section: &Section,
+    ) -> DbResult<()> {
+        self.invalidate(account, SyncScope::Sections, list)?;
+        if self.ever_loaded(account, SyncScope::Sections, list)? {
+            self.upsert_by_list("cache_sections", account, list, section, &section.id)?;
+        }
+        Ok(())
+    }
+
+    /// Delete-side twin of [`Self::write_through_section`]: the row goes, so
+    /// a read the gate holds cannot bring the section back.
+    pub fn write_through_section_removal(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> DbResult<()> {
+        self.invalidate(account, SyncScope::Sections, list)?;
+        self.remove_by_list("cache_sections", account, list, id)
+    }
+
     // ── Contacts ─────────────────────────────────────────────────────
 
     pub fn read_contacts(&self, account: &str, list: &str) -> DbResult<Vec<Contact>> {
@@ -1786,6 +1845,25 @@ impl CacheStore {
                 },
             )
             .optional()
+            .map_err(DbError::from)
+        })
+    }
+
+    /// Whether a refresh ever landed for a container: its rows are a read
+    /// of the provider, even where an invalidate has marked them stale since
+    /// (it moves `last_refreshed_at` into `last_success_at`). A container
+    /// never read has no rows to serve while a wait the provider named holds
+    /// its account (stage 1b-1b-5).
+    pub fn ever_loaded(&self, account: &str, scope: SyncScope, container: &str) -> DbResult<bool> {
+        self.db.with_read_conn(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM cache_sync_state
+                  WHERE account_id = ?1 AND scope = ?2 AND container_id = ?3
+                    AND (last_refreshed_at IS NOT NULL OR last_success_at IS NOT NULL)",
+                params![account, scope.as_str(), container],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|rows| rows > 0)
             .map_err(DbError::from)
         })
     }
@@ -2531,6 +2609,25 @@ impl CacheStore {
         items: &[T],
         id_of: impl Fn(&T) -> &str,
     ) -> DbResult<bool> {
+        Ok(self
+            .replace_by_list_checked(table, scope, account, list, items, id_of, None)?
+            .unwrap_or(false))
+    }
+
+    /// [`Self::replace_by_list`], written only where `generation` is the
+    /// container's refresh generation still; asked inside the transaction.
+    /// `Ok(None)` when it was not written.
+    #[allow(clippy::too_many_arguments)]
+    fn replace_by_list_checked<T: Serialize>(
+        &self,
+        table: &str,
+        scope: SyncScope,
+        account: &str,
+        list: &str,
+        items: &[T],
+        id_of: impl Fn(&T) -> &str,
+        generation: Option<u64>,
+    ) -> DbResult<Option<bool>> {
         let now = now_ts();
         let sel = format!("SELECT id, payload FROM {table} WHERE account_id = ?1 AND list_id = ?2");
         let del = format!("DELETE FROM {table} WHERE account_id = ?1 AND list_id = ?2");
@@ -2543,6 +2640,11 @@ impl CacheStore {
             incoming.insert(id_of(item), to_json(item, table)?);
         }
         self.db.with_tx(|tx| {
+            if generation.is_some_and(|generation| {
+                self.refresh_generation(account, scope, list) != generation
+            }) {
+                return Ok(None);
+            }
             let unchanged = rows_match(tx, &sel, params![account, list], &incoming)?;
             if !unchanged {
                 tx.execute(&del, params![account, list])?;
@@ -2553,7 +2655,7 @@ impl CacheStore {
                 }
             }
             mark_refreshed(tx, account, scope, list, &now)?;
-            Ok(!unchanged)
+            Ok(Some(!unchanged))
         })
     }
 

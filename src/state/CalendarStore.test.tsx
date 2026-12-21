@@ -362,4 +362,58 @@ describe('loadSections after a section write', () => {
     expect(screen.getByTestId('failed').textContent).toBe('false');
     warn.mockRestore();
   });
+
+  it('asks the provider fresh only for the read after a write', async () => {
+    // While a wait the provider named holds the account, the host serves
+    // the sections it keeps; the read after a write asks anyway (G2).
+    const fresh: unknown[] = [];
+    invokeMock.mockImplementation((cmd: string, args?: { fresh?: unknown }) => {
+      if (cmd !== 'get_sections') return Promise.resolve([]);
+      fresh.push(args?.fresh);
+      return Promise.resolve([errands]);
+    });
+    const seen = capture();
+    await waitFor(() => expect(seen.store).not.toBeNull());
+    await act(async () => {
+      await seen.store!.loadSections('L1');
+    });
+    await act(async () => {
+      await seen.store!.loadSections('L1', { upsert: section as unknown as Section });
+    });
+    // A colour stays on this device: the read after it waits like any other.
+    await act(async () => {
+      await seen.store!.loadSections('L1', {
+        upsert: section as unknown as Section,
+        local: true,
+      });
+    });
+    expect(fresh).toEqual([false, true, false]);
+  });
+
+  it('asks nothing for a list whose adapter has no sections', async () => {
+    // A held account would answer busy for a list it never read; there is
+    // nothing to read (review round 1 of #345).
+    const asked: string[] = [];
+    invokeMock.mockImplementation((cmd: string, args?: { listId?: string }) => {
+      if (cmd === 'list_task_lists') {
+        return Promise.resolve([
+          { id: 'L1', name: 'Plain', task_capabilities: { sections: false } },
+          { id: 'L2', name: 'Kanban', task_capabilities: { sections: true } },
+        ]);
+      }
+      if (cmd !== 'get_sections') return Promise.resolve([]);
+      asked.push(args?.listId ?? '');
+      return Promise.resolve([errands]);
+    });
+    const seen = capture();
+    await waitFor(() => expect(seen.store?.taskLists.length).toBe(2));
+    let plain: Section[] = [{} as Section];
+    await act(async () => {
+      plain = await seen.store!.loadSections('L1');
+      await seen.store!.loadSections('L2');
+    });
+    expect(plain).toEqual([]);
+    expect(screen.getByTestId('sections').textContent).toBe('');
+    expect(asked).toEqual(['L2']);
+  });
 });

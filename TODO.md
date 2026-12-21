@@ -326,7 +326,7 @@ Siehe DESIGN §4.2.
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
         die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
         ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
-        in sechs PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
+        in acht PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
         Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
         2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
@@ -336,9 +336,10 @@ Siehe DESIGN §4.2.
         trägt, damit Exchange das ganze Postfach hält, G7; 1b-1b-4 gebaut
         2026-12-20: der Abgleich und das Nachladen der Ansichten warten,
         ein Abgleich von Hand und eine Kontoänderung fragen trotzdem, eine
-        zurückgehaltene Runde zählt als ausgelastet; offen 1b-1b-5: die
-        Erinnerungen und die eigene Person eines wartenden Kontos, am
-        Desktop die Abschnitte einer Liste, am Handy die erteilte
+        zurückgehaltene Runde zählt als ausgelastet; 1b-1b-5b gebaut
+        2026-12-20: am Desktop kommen die Abschnitte einer wartenden Liste
+        aus dem Zwischenspeicher; offen 1b-1b-5a und 5c: die Erinnerungen
+        und die eigene Person eines wartenden Kontos, am Handy die erteilte
         Kalenderberechtigung und das Beitreten zu einem Datensatz, die
         Vorschläge für Antwortadressen. Die
         Kontaktsuche über alle Konten fragt bisher weiter, denn sie startet
@@ -1106,7 +1107,9 @@ Vorschläge sind nicht aufgenommen.
       Zwischenspeicher: Der letzte Stand bleibt, aber ein ausgelastetes
       Aktualisieren einer Ansicht zählt nicht als Warnung des Kontos.
       Angleichen. Aus der Planung von PR 7 (2026-10-23), berichtigt in
-      Prüfrunde 13 und 14.
+      Prüfrunde 13 und 14. Seit 1b-1b-5b (2026-12-20) liest der Desktop die
+      Abschnitte aus dem Zwischenspeicher, solange eine genannte Wartezeit
+      das Konto hält; sonst weiter beim Anbieter.
 - [ ] **Handy: Abschnittsauswahl ohne Wort, wenn nie Abschnitte kamen.**
       Wurden die Abschnitte einer Liste nie geladen (der Anbieter war
       ausgelastet), liefert der Zwischenspeicher am Handy keine, und die

@@ -15,7 +15,7 @@ use crate::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
 // sites across the command layer resolve unchanged.
 pub use crate::cache::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_tasks,
-    spawn_item_refresh, spawn_read_refresh, spawn_refresh, SWR_TTL_SECS,
+    sections_unless_held, spawn_item_refresh, spawn_read_refresh, spawn_refresh, SWR_TTL_SECS,
 };
 
 /// Unwrap a snapshot-cache read to its rows, LOGGING a failure instead of

@@ -179,8 +179,8 @@ export default function MoveCopyModal({
     }
     let cancelled = false;
     // Through the store, as every other section picker: a section written
-    // here or in the list editor shows over the host's rows from before until
-    // its refresh lands (review round 18 of #128). Mirrors the desktop.
+    // here or in the list editor shows over what the host serves until a read
+    // shows it (review round 18 of #128). Mirrors the desktop.
     void loadSections(pickedContainerId)
       .then((rows) => {
         if (!cancelled) setSections(rows);
