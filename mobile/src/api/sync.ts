@@ -296,7 +296,7 @@ export const refreshAccountCache = (accountId: string): Promise<void> =>
   CalFfi.refreshAccountCache(accountId);
 
 /** {@link refreshAccountCache} for several accounts in one pass, so the others
- *  count one automatic round, not one per account (decision 271). */
+ *  are asked once, not once per account. */
 export const refreshAccountsCache = (accountIds: readonly string[]): Promise<void> =>
   CalFfi.refreshAccountsCacheJson(JSON.stringify(accountIds));
 

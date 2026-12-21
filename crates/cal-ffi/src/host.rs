@@ -5286,8 +5286,8 @@ impl Host {
     /// ids a JSON array: forced for those, an automatic round for the others.
     /// The reload after a device-calendar grant names every device account at
     /// once (stage 1b-1b-5c), so two of them (an older version could add
-    /// "This device" twice) count one round for the other accounts, not two
-    /// (decision 271, review round 1 of #346). No ids: no pass.
+    /// "This device" twice) ask the other accounts once, not twice (review
+    /// rounds 1 and 2 of #346). No ids: no pass.
     pub fn refresh_accounts_cache_json(&self, account_ids_json: String) -> Result<(), StoreError> {
         let ids: Vec<String> = from_json("account ids", &account_ids_json)?;
         if !ids.is_empty() {
@@ -10454,8 +10454,11 @@ mod tests {
         assert!(!errors.contains(&account_id), "{errors}");
     }
 
-    /// Several accounts are refreshed in one pass from a JSON array of ids;
-    /// none starts no pass, and what is not an array is refused.
+    /// Several accounts are refreshed from a JSON array of ids, forced for
+    /// the accounts it names and automatic for the rest: an unreachable
+    /// provider named is said after that one round, one not named is not
+    /// (decision 271). What is not an array is refused (review round 2 of
+    /// #346).
     #[test]
     fn refreshing_several_accounts_takes_a_json_array() {
         let (_dir, host, _kc) = open_host();
@@ -10463,9 +10466,45 @@ mod tests {
             .refresh_accounts_cache_json("device-1".to_string())
             .is_err());
         host.refresh_accounts_cache_json("[]".to_string()).unwrap();
-        let status: serde_json::Value =
-            serde_json::from_str(&host.get_cache_refresh_status_json().unwrap()).unwrap();
-        assert_eq!(status["refreshing"], false);
+        let create = |name: &str| {
+            let req = serde_json::json!({
+                "adapter_kind": "vikunja",
+                "display_name": name,
+                "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
+                "secret": "tok_123",
+            });
+            let created = host.create_account_json(req.to_string()).unwrap();
+            let id: serde_json::Value = serde_json::from_str(&created).unwrap();
+            id["id"].as_str().unwrap().to_string()
+        };
+        let named = [create("First"), create("Second")];
+        let other = create("Other");
+        host.refresh_accounts_cache_json(serde_json::to_string(&named).unwrap())
+            .unwrap();
+        // Every account is read once (bounded, so a stall fails loudly) ...
+        let mut read = false;
+        for _ in 0..600 {
+            let failed = named.iter().chain([&other]).all(|account| {
+                host.cache
+                    .get_sync_state(account, SyncScope::TaskLists, "")
+                    .unwrap()
+                    .is_some_and(|state| state.last_error.is_some())
+            });
+            let status: serde_json::Value =
+                serde_json::from_str(&host.get_cache_refresh_status_json().unwrap()).unwrap();
+            if failed && status["refreshing"] == false {
+                read = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(read, "the pass read every account");
+        // ... and only the forced ones say the failure after one round.
+        let errors = host.refresh_errors_json().unwrap();
+        for account in &named {
+            assert!(errors.contains(account.as_str()), "{errors}");
+        }
+        assert!(!errors.contains(&other), "{errors}");
     }
 
     #[test]

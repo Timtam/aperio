@@ -8,8 +8,9 @@ import { refreshAccountsCache, refreshExternalCacheInBackground } from '../api/s
  * account waiting out a wait its provider named too, and showed another
  * account's busy provider after one round instead of two (decision 271).
  * Every device account in one pass: two of them (an older version could add
- * "This device" twice) ran two passes, two rounds for the others (review
- * round 1 of #346). Without a device account the pass is an automatic one.
+ * "This device" twice) ran two passes, and the second asked every other
+ * account once more (review rounds 1 and 2 of #346). Without a device
+ * account the pass is an automatic one.
  */
 export async function refreshDeviceAccountCaches(): Promise<void> {
   const device = (await listAccounts()).filter(

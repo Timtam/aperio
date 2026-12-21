@@ -63,8 +63,8 @@ describe('the reload after the device calendars were granted (1b-1b-5c)', () => 
   });
 
   it('forces two device accounts in one pass', async () => {
-    // An older version could add "This device" twice: one pass each counted
-    // two rounds for the other accounts (review round 1 of #346).
+    // An older version could add "This device" twice: one pass each asked
+    // the other accounts twice (review rounds 1 and 2 of #346).
     state.accounts = [
       { id: 'device-1', adapter_kind: 'device_calendar' },
       { id: 'google-1', adapter_kind: 'google' },
@@ -87,7 +87,7 @@ describe('the reload after the device calendars were granted (1b-1b-5c)', () => 
     const gate = readFileSync('mobile/src/state/deviceAccessGate.ts', 'utf8');
     expect(gate).toMatch(/await refreshDeviceAccountCaches\(\)/);
     expect(gate).not.toMatch(/refreshExternalCache\b/);
-    expect(gate).not.toMatch(/refreshAccountCache\b/);
+    expect(gate).not.toMatch(/refreshAccounts?Cache\b/);
   });
 });
 
@@ -100,6 +100,6 @@ describe('joining a dataset on the phone (1b-1b-5c)', () => {
     const form = readFileSync('mobile/src/components/sync/SyncTargetSchemaForm.tsx', 'utf8');
     expect(form).toMatch(/acceptRemoteDatasetValues\(/);
     expect(form).not.toMatch(/refreshExternalCache\b/);
-    expect(form).not.toMatch(/refreshAccountCache\b/);
+    expect(form).not.toMatch(/refreshAccounts?Cache\b/);
   });
 });
