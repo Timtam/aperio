@@ -35,6 +35,7 @@ use crate::db::{DbError, DbHandle, DbResult};
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 
 mod observer;
+mod own_identity;
 mod refresh;
 mod search;
 mod series;
@@ -224,6 +225,7 @@ pub fn drop_unserved_caches(
 }
 
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};
+pub use own_identity::{own_address, own_person, Lookup};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub use swr::{

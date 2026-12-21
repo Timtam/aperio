@@ -1358,6 +1358,12 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(lookupScope)
 
+    AsyncFunction("ownAddressSuggestion") { calendarId: String ->
+      hostCoded {
+        host.ownAddressSuggestion(calendarId)
+      }
+    }.runOnQueue(lookupScope)
+
     AsyncFunction("respondToEvent") { calendarId: String, eventId: String, status: String, sendResponse: Boolean ->
       hostCoded { host.respondToEvent(calendarId, eventId, status, sendResponse) }
     }.runOnQueue(writeScope)

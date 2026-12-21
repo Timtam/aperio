@@ -843,6 +843,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** The connected account's email for `calendarId` (RSVP "who am I"), or null
    *  for local/iCal calendars + providers that can't report an identity. */
   calendarCurrentUserEmail(calendarId: string): Promise<string | null>;
+  /** The address of `calendarId`'s account offered among the reply addresses:
+   *  a held account answers the one noted last, asked only where none is
+   *  known (stage 1b-1b-5a). */
+  ownAddressSuggestion(calendarId: string): Promise<string | null>;
   /** RSVP to an invitation: set the connected user's participation `status`
    *  ('accepted' | 'tentative' | 'declined' | 'needs-action') on
    *  `calendarId`/`eventId`. `sendResponse` also emails the organizer on a

@@ -1387,6 +1387,12 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(lookupQueue)
 
+    AsyncFunction("ownAddressSuggestion") { (calendarId: String) -> String? in
+      try self.hostCoded {
+        try self.host.ownAddressSuggestion(calendarId: calendarId)
+      }
+    }.runOnQueue(lookupQueue)
+
     AsyncFunction("respondToEvent") {
       (calendarId: String, eventId: String, status: String, sendResponse: Bool) in
       try self.hostCoded {

@@ -18,7 +18,7 @@ use super::cache_swr;
 use super::cache_swr::TauriCacheObserver;
 use super::{CommandError, CommandResult};
 use crate::accounts::{AccountsRepo, AdapterKind};
-use crate::cache::{CacheObserver, CacheStore, RefreshCoordinator, SyncScope};
+use crate::cache::{own_person, CacheObserver, CacheStore, Lookup, RefreshCoordinator, SyncScope};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::overrides::{
@@ -542,10 +542,14 @@ pub async fn task_list_members(
 
 /// The connected account's own identity ("me") for the account that
 /// owns `list_id`, used to mark "assigned to me" in the UI. Local lists
-/// (and providers without a user concept) return `None`.
+/// (and providers without a user concept) return `None`. A held account
+/// answers the person noted last and is asked only where none is known;
+/// a lookup that fails answers what was noted
+/// (`host_core::cache::own_person`, stage 1b-1b-5a).
 #[tauri::command]
 pub async fn task_current_user(
     registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
     list_id: String,
 ) -> CommandResult<Option<TaskUser>> {
     let account = registry
@@ -557,7 +561,7 @@ pub async fn task_current_user(
     let Some(ext) = registry.task_adapter(&account) else {
         return Ok(None);
     };
-    Ok(ext.current_user().await?)
+    Ok(own_person(&cache, ext.as_ref(), &account, Lookup::WaitsUnlessUnknown).await?)
 }
 
 /// The editable membership/shares of `list_id` (DESIGN §9.7), driving

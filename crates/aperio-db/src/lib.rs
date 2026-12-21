@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 54;
+pub const CURRENT_SCHEMA_VERSION: u32 = 55;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -247,6 +247,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 54,
         sql: include_str!("sql/0054_account_gates.sql"),
+    },
+    Migration {
+        target: 55,
+        sql: include_str!("sql/0055_account_own_identity.sql"),
     },
 ];
 
@@ -493,6 +497,51 @@ mod tests {
         assert_eq!(
             count("SELECT COUNT(*) FROM account_gates WHERE account_id = 'other'"),
             2
+        );
+    }
+
+    /// Migration 0055 adds the table of who you are at each account and
+    /// touches nothing else; its rows go with their account.
+    #[test]
+    fn migration_0055_adds_the_own_identity() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 55) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, adapter_kind, display_name, created_at, updated_at)
+               VALUES ('acc', 'vikunja', 'Work', '2026-12-21', '2026-12-21'),
+                      ('other', 'google', 'Home', '2026-12-21', '2026-12-21');
+             INSERT INTO account_gates
+               (account_id, scope, not_before_ms, noted_at_ms, anchored_at_ms, detail)
+               VALUES ('acc', 'tasks', 1766000600000, 1766000000000, 1766000000000, NULL);",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0055_account_own_identity.sql"))
+            .unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(
+            count("SELECT COUNT(*) FROM accounts WHERE id IN ('acc', 'other')"),
+            2
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM account_gates"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM account_own_identity"), 0);
+        conn.execute_batch(
+            "INSERT INTO account_own_identity
+               (account_id, noted_for, person, person_noted_at_ms, address, address_noted_at_ms)
+               VALUES ('acc', '2026-12-21', '{\"id\":\"7\",\"name\":\"Toni\"}',
+                       1766000000000, NULL, NULL),
+                      ('other', '2026-12-21', NULL, NULL, 'me@example.org', 1766000000000);
+             DELETE FROM accounts WHERE id = 'acc';",
+        )
+        .unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM account_own_identity"), 1);
+        assert_eq!(
+            count("SELECT COUNT(*) FROM account_own_identity WHERE account_id = 'other'"),
+            1
         );
     }
 

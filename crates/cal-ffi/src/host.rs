@@ -1066,6 +1066,25 @@ impl Host {
             .write_through_task_removal(&account, list_id, task_id);
     }
 
+    /// Your own address at `calendar_id`'s account; `None` for a local or
+    /// unroutable calendar and for a lookup that fails with nothing noted.
+    fn own_address_for(
+        &self,
+        calendar_id: &str,
+        lookup: host_core::cache::Lookup,
+    ) -> Option<String> {
+        let ext = self.route(calendar_id).ok().flatten()?;
+        let account = self.registry.account_for_calendar(calendar_id)?;
+        self.runtime
+            .block_on(host_core::cache::own_address(
+                &self.cache,
+                ext.as_ref(),
+                &account,
+                lookup,
+            ))
+            .unwrap_or(None)
+    }
+
     /// A pass forced for `accounts`, an automatic round for the others
     /// (decision 271); queued behind a pass under way, never dropped.
     fn refresh_accounts(&self, accounts: std::collections::BTreeSet<String>) {
@@ -6036,18 +6055,26 @@ impl Host {
     /// The connected account's email for `calendar_id`, used by the RSVP UI to
     /// tell an *attendee* from the *organizer*. `None` for local/iCal calendars
     /// and any provider that can't report an identity (which hides RSVP).
-    /// Mirrors the desktop `calendar_current_user_email`.
+    /// The calendar the user opened asks, held or not (G14); what it answers
+    /// is noted (`host_core::cache::own_address`). Mirrors the desktop
+    /// `calendar_current_user_email`.
     pub fn calendar_current_user_email(
         &self,
         calendar_id: String,
     ) -> Result<Option<String>, StoreError> {
-        let Some(ext) = self.route(&calendar_id).ok().flatten() else {
-            return Ok(None);
-        };
-        Ok(self
-            .runtime
-            .block_on(async { ext.current_user_email().await })
-            .unwrap_or(None))
+        Ok(self.own_address_for(&calendar_id, host_core::cache::Lookup::Asks))
+    }
+
+    /// The address of `calendar_id`'s account offered among the reply
+    /// addresses of an invitation sent as a file: a held account answers the
+    /// address noted last, and is asked only where none is known (Toni
+    /// 2026-12-21, stage 1b-1b-5a). Mirrors the desktop
+    /// `own_address_suggestion`.
+    pub fn own_address_suggestion(
+        &self,
+        calendar_id: String,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(self.own_address_for(&calendar_id, host_core::cache::Lookup::WaitsUnlessUnknown))
     }
 
     /// RSVP to an invitation on `calendar_id` / `event_id`: set the connected
@@ -6279,10 +6306,20 @@ impl Host {
     pub fn task_current_user_json(&self, list_id: String) -> Result<String, StoreError> {
         let me = match self.route_task_list(&list_id).ok().flatten() {
             None => None,
-            Some(ext) => self
-                .runtime
-                .block_on(async { ext.current_user().await })
-                .map_err(map_store_err)?,
+            Some(ext) => {
+                let account = self
+                    .registry
+                    .account_for_task_list(&list_id)
+                    .unwrap_or_else(|| LOCAL_ID.to_string());
+                self.runtime
+                    .block_on(host_core::cache::own_person(
+                        &self.cache,
+                        ext.as_ref(),
+                        &account,
+                        host_core::cache::Lookup::WaitsUnlessUnknown,
+                    ))
+                    .map_err(map_store_err)?
+            }
         };
         to_json(&me)
     }

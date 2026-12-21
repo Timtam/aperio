@@ -12,7 +12,9 @@ use tauri::{AppHandle, State};
 
 use super::cache_swr;
 use super::cache_swr::TauriCacheObserver;
-use crate::cache::{CacheObserver, CacheStore, RefreshCoordinator, SeriesRows, SyncScope};
+use crate::cache::{
+    own_address, CacheObserver, CacheStore, Lookup, RefreshCoordinator, SeriesRows, SyncScope,
+};
 
 use host_core::builtin_adapters::{
     local_reminder_capabilities, recurrence_capabilities_for_account,
@@ -1322,21 +1324,49 @@ pub async fn query_free_busy(
 /// affordance to decide whether the user is an *attendee* (not the
 /// organizer) of a meeting. Local/iCal calendars and any provider that
 /// can't report an identity return `None`, which hides the RSVP buttons.
+/// The calendar the user opened asks, held or not (G14); what it answers
+/// is noted, and a lookup that fails answers what was noted
+/// (`host_core::cache::own_address`).
 #[tauri::command]
 pub async fn calendar_current_user_email(
     registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
     calendar_id: String,
 ) -> CommandResult<Option<String>> {
+    Ok(own_address_for(&registry, &cache, &calendar_id, Lookup::Asks).await)
+}
+
+/// The address of `calendar_id`'s account offered among the reply
+/// addresses of an invitation sent as a file: a held account answers the
+/// address noted last, and is asked only where none is known (Toni
+/// 2026-12-21, stage 1b-1b-5a).
+#[tauri::command]
+pub async fn own_address_suggestion(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    calendar_id: String,
+) -> CommandResult<Option<String>> {
+    Ok(own_address_for(&registry, &cache, &calendar_id, Lookup::WaitsUnlessUnknown).await)
+}
+
+/// Your own address at `calendar_id`'s account; `None` for a local or
+/// unroutable calendar and for a lookup that fails with nothing noted.
+async fn own_address_for(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    calendar_id: &str,
+    lookup: Lookup,
+) -> Option<String> {
     let account = registry
-        .account_for_calendar(&calendar_id)
+        .account_for_calendar(calendar_id)
         .unwrap_or_else(|| LOCAL_ID.to_string());
     if account == LOCAL_ID {
-        return Ok(None);
+        return None;
     }
-    let Some(ext) = registry.calendar_adapter(&account) else {
-        return Ok(None);
-    };
-    Ok(ext.current_user_email().await.unwrap_or(None))
+    let ext = registry.calendar_adapter(&account)?;
+    own_address(cache, ext.as_ref(), &account, lookup)
+        .await
+        .unwrap_or(None)
 }
 
 /// RSVP to an invitation: set the connected user's participation status

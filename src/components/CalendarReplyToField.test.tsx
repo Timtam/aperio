@@ -12,7 +12,11 @@ import type { Calendar } from '../api/types';
 const { invokeMock, prefs } = vi.hoisted(() => {
   const prefs: Record<string, string> = {};
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'calendar_current_user_email') return Promise.resolve('me@example.com');
+    // The dialog's calendar is asked, each account's suggestion is what it
+    // noted or asked (stage 1b-1b-5a); both are this one address here.
+    if (command === 'calendar_current_user_email' || command === 'own_address_suggestion') {
+      return Promise.resolve('me@example.com');
+    }
     if (command === 'get_user_pref') {
       return Promise.resolve(prefs[(payload as { key: string }).key] ?? null);
     }

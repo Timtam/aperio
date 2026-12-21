@@ -1624,7 +1624,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     einige Minuten halten. Solange es eine Datenart hält, fragen der
     Abgleich und das Nachladen der Ansichten sie nicht, auch keinen nie
     geladenen Bereich (G1, 1b-1b-4, `CacheStore::held`; die Erinnerungen
-    und die eigene Person einer Aufgabenliste fragen bis 1b-1b-5 noch).
+    fragen bis 1b-1b-5a-2 noch). Wer du bei einem Konto bist, deine eigene
+    Person in seinen Aufgabenlisten und deine Adresse, merkt sich Aperio
+    auf dem Gerät und antwortet damit, solange das Tor hält oder ein
+    Nachschlagen scheitert; wo nichts gemerkt ist, fragt eine Ansicht
+    einmal (1b-1b-5a-1, `cache::own_person`, `own_address`).
     Die Abschnitte einer Liste liest der Desktop dann aus dem
     Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er
     nie las, sagt, was das Tor behielt, und das Lesen nach dem Schreiben
@@ -1637,10 +1641,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     eine Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`),
     eine erteilte Kalenderberechtigung am Handy nur für die Gerätekonten
     (1b-1b-5c, `refreshDeviceAccountCaches`; das Beitreten zu einem
-    Datensatz erzwingt keines), und was du selbst öffnest, auch (G14), die
-    Vorschläge für Antwortadressen dabei bis 1b-1b-5a bei jedem Konto
-    (danach nimmt ein wartendes Konto seine gespeicherte Adresse, Q4).
-    Eine Runde, die das Tor zurückhielt, zählt wie eine, die auf Auslastung traf, mit
+    Datensatz erzwingt keines), und was du selbst öffnest, auch (G14); die
+    Vorschläge für Antwortadressen nehmen bei einem wartenden Konto die
+    gemerkte Adresse und fragen es nur ohne eine. Eine Runde,
+    die das Tor zurückhielt, zählt wie eine, die auf Auslastung traf, mit
     dem Wort, das das Tor behielt (G15, `CacheStore::held_round`), auch auf
     einem Behälter, den eine mitten im Durchlauf genannte Zeit zurückhielt:
     Die Zeile sagt es ab der zweiten automatischen Runde. Was diese Zeit

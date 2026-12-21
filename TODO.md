@@ -326,7 +326,7 @@ Siehe DESIGN §4.2.
         und 1b-2 (dieselbe Marke bei CalDAV, Vikunja, Todoist) sind gebaut;
         die iCal-Abos (G6: 429 und 503 mit `Retry-After` gelten als
         ausgelastet) sind es auch; offen ist 1b-1b (Sperre je Konto im Host,
-        in acht PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
+        in neun PRs; Fragen G1-G8 beantwortet 2026-12-19, G12-G15 am
         2026-12-20; 1b-1b-1 gebaut 2026-12-20: das Zurücknehmen einer neuen
         Serie sitzt eine kurze genannte Wartezeit erst aus; 1b-1b-2 gebaut
         2026-12-20: die Regel des Tors im Kern und seine Tabelle auf dem
@@ -340,13 +340,14 @@ Siehe DESIGN §4.2.
         2026-12-20: am Desktop kommen die Abschnitte einer wartenden Liste
         aus dem Zwischenspeicher; 1b-1b-5c gebaut 2026-12-20: am Handy
         erzwingt eine erteilte Kalenderberechtigung nur die Gerätekonten, das
-        Beitreten zu einem Datensatz keines; offen 1b-1b-5a: die
-        Erinnerungen eines wartenden Kontos, auch nach einem Lesefehler ohne
-        genannte Zeit, und seine eigene Person, auf dem Gerät gespeichert;
-        die Vorschläge für Antwortadressen nehmen für ein wartendes Konto die
-        gespeicherte Adresse und fragen es nur ohne eine (alles Toni
-        2026-12-21). Die Kontaktsuche über alle Konten fragt weiter, denn sie
-        startet der Nutzer, G14).
+        Beitreten zu einem Datensatz keines; 1b-1b-5a-1 gebaut 2026-12-21:
+        die eigene Person und die Adresse eines Kontos auf dem Gerät
+        gemerkt, die Vorschläge für Antwortadressen nehmen für ein wartendes
+        Konto die gemerkte Adresse und fragen es nur ohne eine; offen
+        1b-1b-5a-2: die Erinnerungen eines wartenden Kontos, auch nach einem
+        Lesefehler ohne genannte Zeit (alles Toni 2026-12-21). Die
+        Kontaktsuche über alle Konten fragt weiter, denn sie startet der
+        Nutzer, G14).
       - [x] Stufe 2: Fehler als Daten (`WriteError`, ABI 6) und der erste
         Schreibweg in `host-core`, für `update_task`. Zwölf PRs
         (DESIGN-write-operations.md §9.5): 2-1 `update_task` in `host-core`

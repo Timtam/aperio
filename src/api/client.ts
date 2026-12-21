@@ -313,6 +313,13 @@ export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string 
 export const calendarCurrentUserEmail = (calendarId: string) =>
   invoke<string | null>('calendar_current_user_email', { calendarId });
 
+/** The address of `calendarId`'s account offered among the reply addresses of
+ *  an invitation sent as a file: an account waiting out a wait its provider
+ *  named answers the address noted last, and is asked only where none is
+ *  known (stage 1b-1b-5a). */
+export const ownAddressSuggestion = (calendarId: string) =>
+  invoke<string | null>('own_address_suggestion', { calendarId });
+
 /** RSVP to an invitation: set the connected user's participation status
  *  on the event. When `sendResponse` is true the provider also emails the
  *  reply to the organizer. Only valid on scheduling-capable external
