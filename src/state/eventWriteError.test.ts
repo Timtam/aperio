@@ -886,6 +886,21 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     );
   });
 
+  it('says that inviting failed, not that the calendar refused the deletions', () => {
+    // The deletions were made and checked before the invitation went out.
+    const turnedDown = coreError(Facts.deletionsNotKept('invitation'));
+    expect(eventWriteErrorMessage(turnedDown, t)).toBe(
+      'Das Einladen zur neuen Serie ist fehlgeschlagen, deshalb hat Aperio die Serie wieder ' +
+        'entfernt. Es wurde nichts geändert. Prüfe die Eingeladenen und versuche es noch einmal.',
+    );
+    expect(
+      eventWriteErrorMessage(coreError(Facts.deletionsNotKept('invitation', { invited: true })), t),
+    ).toMatch(/noch einmal\. Falls Einladungen verschickt wurden, haben die Eingeladenen/);
+    expect(eventWriteFailureReason(turnedDown, t)).toBe(
+      'das Einladen zur neuen Serie ist fehlgeschlagen',
+    );
+  });
+
   it('says a series that may stand, behind the wrapper too, and never as nothing written', () => {
     const phone = iosError(Facts.createdMayStand('time', { invited: true }), 'createEventJson');
     const desktop = coreError(Facts.createdMayStand('create-answer-lost'));
@@ -918,11 +933,13 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     for (const key of [
       'dialogs.event.writeError.deletionsNotKept',
       'dialogs.event.writeError.deletionsNotKeptTime',
+      'dialogs.event.writeError.invitationFailed',
       'dialogs.event.writeError.invitationsCancelledToo',
       'dialogs.event.writeError.createdMayStand',
       'dialogs.event.writeError.invitationsMayHaveGone',
       'dialogs.event.writeError.reason.deletionsNotKept',
       'dialogs.event.writeError.reason.deletionsNotKeptTime',
+      'dialogs.event.writeError.reason.invitationFailed',
       'dialogs.event.writeError.reason.createdMayStand',
     ]) {
       expect(i18n.exists(key, { lng: 'de' }), key).toBe(true);

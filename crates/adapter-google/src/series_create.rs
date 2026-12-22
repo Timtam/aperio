@@ -16,7 +16,8 @@ use cal_core::{Event, NewEvent, SettleBudget};
 use chrono::{DateTime, TimeZone, Utc};
 use reqwest::Method;
 use series_steps::{
-    Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request, Run, Slot,
+    Cause, Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request, Run,
+    Slot,
 };
 
 use crate::api::{error_reason, urlencoding, Answer, ApiState};
@@ -274,15 +275,7 @@ impl<C: Calendar + Sync> Google<'_, C> {
                         answer.retry_after
                     }
                     Ok(_) => continue,
-                    Err(err) => {
-                        // A busy token endpoint, renewing the sign-in on the
-                        // way: its wait counts as any other Google named.
-                        let named = no_answer(&err).named;
-                        if let Some((asked, busy)) = named {
-                            run.note_wait(asked, busy);
-                        }
-                        named.map(|(asked, _)| asked)
-                    }
+                    Err(err) => run.named_on_the_way(&no_answer(&err)),
                 };
                 if let Some(asked) = asked {
                     if asked > pacing.max_wait {
@@ -481,25 +474,23 @@ fn no_answer(err: &GoogleError) -> NoAnswer {
         GoogleError::Busy { .. } => cal_core::PROVIDER_BUSY.to_string(),
         _ => "other".to_string(),
     };
-    let named = match err {
+    let cause = match err {
+        GoogleError::Network(_) => Cause::Lost,
+        GoogleError::Unreached(_) => Cause::Unreached,
         GoogleError::Busy {
             detail,
-            retry_after: Some(asked),
+            retry_after,
             reach,
-        } => Some((
-            *asked,
+        } => Cause::Busy(
             cal_core::Busy {
                 detail: *detail,
                 reach: *reach,
             },
-        )),
-        _ => None,
+            *retry_after,
+        ),
+        _ => Cause::Failed,
     };
-    NoAnswer {
-        lost: matches!(err, GoogleError::Network(_)),
-        why,
-        named,
-    }
+    NoAnswer { cause, why }
 }
 
 fn throttled(answer: &Answer) -> Option<GoogleError> {

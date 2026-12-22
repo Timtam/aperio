@@ -220,9 +220,9 @@ public class CalFfiModule: Module {
     }
   }
 
-  /// Run an event write as an iOS background task (decision 229): a new
-  /// series removes its deleted occurrences again one by one (Exchange,
-  /// Google) and can take up to half a minute, and a write the system
+  /// Run an event write as an iOS background task (decision 229): a new series
+  /// removes its deleted occurrences again one by one (Exchange, Google,
+  /// Microsoft 365) and can take up to half a minute, and a write the system
   /// suspends halfway leaves a series that may stand. iOS grants about half a
   /// minute after the app leaves the foreground, and does not promise it; the
   /// task ends with the write, or when the grant runs out. Both may come from

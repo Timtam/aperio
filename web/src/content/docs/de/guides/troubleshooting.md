@@ -552,11 +552,14 @@ jeden Termin eine Absage bekommen haben, den Aperio vorher abgesagt hatte.
 Sagt sie, es habe zu lange gedauert, hat der Kalender langsam geantwortet,
 oder die Serie hat ab heute sehr viele gelöschte Termine. Sagt sie, der
 Anbieter sei ausgelastet gewesen, hat der Kalender Aperio immer wieder warten
-lassen: Das tut er, wenn in kurzer Zeit viele Anfragen kommen.
+lassen: Das tut er, wenn in kurzer Zeit viele Anfragen kommen. Sagt sie, das
+Einladen sei fehlgeschlagen, stand die Serie schon richtig da, und nur die
+Einladung ging nicht durch, etwa weil der Kalender eine Adresse nicht annimmt.
 
-Was du tun kannst: Versuche es später noch einmal. Scheitert es weiter,
-schick das Protokoll mit der Meldung (siehe unten): Es nennt den Schritt, der
-gescheitert ist, und warum, ohne Kennungen von Terminen oder Kalendern.
+Was du tun kannst: Versuche es später noch einmal; ist das Einladen
+fehlgeschlagen, prüfe vorher die Eingeladenen. Scheitert es weiter, schick das
+Protokoll mit der Meldung (siehe unten): Es nennt den Schritt, der gescheitert
+ist, und warum, ohne Kennungen von Terminen oder Kalendern.
 
 ## Eine neue Serie steht möglicherweise zusätzlich im Kalender
 

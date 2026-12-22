@@ -224,7 +224,8 @@ What is Microsoft's own:
 (`@odata.deltaLink` / `@odata.nextLink`). Tests cover the initial-vs-follow
 delta paths, the `410 → resync` fallback, and the calendarView instance
 mapping. A new series with deletions runs against a scripted mailbox
-(`series_create`'s tests): every fault at the first four requests of each
-kind, alone and after a lost answer, must end in what the outcome says, and
-never in a second series. Live testing needs an Azure app registration with
-the relevant Graph scopes.
+(`series_create`'s tests): what can go wrong with a request (refused, busy,
+failed, lost, slow, stale) goes wrong with the first four of each kind, alone
+and after a lost answer, and must end in what the outcome says, never in a
+second series. Live testing needs an Azure app registration with the relevant
+Graph scopes.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buildRRule,
@@ -114,7 +114,8 @@ export function RecurrenceSelector({
   // written (D6): the field shows the end it had and says why, aloud too —
   // the note is no live region, and the focus stays where it was.
   const [untilRefused, setUntilRefused] = useState(false);
-  const update = (next: ParsedRule) => {
+  /** The rule it wrote, `undefined` where it wrote none. */
+  const update = (next: ParsedRule): string | null | undefined => {
     let built: string | null;
     try {
       built = buildRRule(next, endFacts ?? undefined);
@@ -123,12 +124,25 @@ export function RecurrenceSelector({
         setUntilRefused(true);
         setUntilDraft(rule.until);
         announce?.(t('dialogs.event.recurrence.untilUnavailable'));
-        return;
+        return undefined;
       }
       throw e;
     }
     setUntilRefused(false);
     onChange(built);
+    return built;
+  };
+
+  // Choosing yearly in a calendar that stores it without an interval drops the
+  // interval. The arrow keys pass over it on the way to another frequency, so
+  // the interval comes back with the next one that takes it, as long as nothing
+  // else changed the rule.
+  const dropped = useRef<{ from: string; interval: number } | null>(null);
+  const chooseFreq = (freq: Freq) => {
+    const kept = dropped.current?.from === value ? dropped.current.interval : 1;
+    const interval = Math.max(rule.interval, kept);
+    const written = update(withFreq({ ...rule, interval }, freq, caps));
+    dropped.current = written ? { from: written, interval } : null;
   };
 
   const isMonthlyish = rule.freq === 'MONTHLY' || rule.freq === 'YEARLY';
@@ -245,7 +259,7 @@ export function RecurrenceSelector({
         </span>
         <select
           value={rule.freq}
-          onChange={(e) => update(withFreq(rule, e.target.value as Freq, caps))}
+          onChange={(e) => chooseFreq(e.target.value as Freq)}
         >
           <option value="NONE">{t('dialogs.event.recurrence.none')}</option>
           <option value="DAILY" disabled={!freqSupported('DAILY', caps)}>

@@ -127,13 +127,47 @@ describe('RecurrenceSelector interval in a calendar that stores less', () => {
     expect(interval().disabled).toBe(true);
   });
 
-  it('drops the interval a newly chosen frequency goes without', () => {
-    const onChange = renderIn('FREQ=WEEKLY;INTERVAL=2;BYDAY=WE', EXCHANGE);
-    const frequency = screen.getAllByRole('combobox')[0]!;
-    fireEvent.change(frequency, { target: { value: 'YEARLY' } });
-    expect(onChange).toHaveBeenLastCalledWith('FREQ=YEARLY');
-    fireEvent.change(frequency, { target: { value: 'MONTHLY' } });
-    expect(onChange).toHaveBeenLastCalledWith('FREQ=MONTHLY;INTERVAL=2');
+  // In a closed list each arrow key chooses: passing over "yearly" must not
+  // make "every two months" monthly.
+  it('drops the interval yearly goes without, and gives it back to monthly', () => {
+    const written: (string | null)[] = [];
+    const Held = () => {
+      const [value, setValue] = useState<string | null>('FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=7');
+      return (
+        <RecurrenceSelector
+          value={value}
+          onChange={(next) => {
+            written.push(next);
+            setValue(next);
+          }}
+          startDay="2026-01-07"
+          capabilities={{ ...DEFAULT_RECURRENCE_CAPABILITIES, ...EXCHANGE }}
+        />
+      );
+    };
+    render(<Held />);
+    const choose = (freq: string) =>
+      fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: freq } });
+    choose('YEARLY');
+    expect(interval().value).toBe('1');
+    expect(written.at(-1)).not.toContain('INTERVAL');
+    choose('MONTHLY');
+    expect(interval().value).toBe('2');
+    expect(written.at(-1)).toContain('FREQ=MONTHLY;INTERVAL=2');
+
+    // An interval set to 1 stays 1.
+    fireEvent.change(interval(), { target: { value: '1' } });
+    choose('YEARLY');
+    choose('WEEKLY');
+    expect(interval().value).toBe('1');
+
+    // Another change in between: yearly was meant.
+    fireEvent.change(interval(), { target: { value: '3' } });
+    choose('YEARLY');
+    fireEvent.change(screen.getAllByRole('combobox').at(-1)!, { target: { value: 'COUNT' } });
+    choose('MONTHLY');
+    expect(written.at(-1)).toContain('FREQ=MONTHLY');
+    expect(written.at(-1)).not.toContain('INTERVAL');
   });
 
   it('offers the last Sunday, not the fifth, and says so where the rule holds the fifth', () => {

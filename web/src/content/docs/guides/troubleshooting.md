@@ -509,11 +509,14 @@ notified them, they may also have got a cancellation for each occurrence
 Aperio had cancelled before. When it says it took too long, the calendar
 answered slowly, or the series has very many deleted occurrences from today
 on. When it says the provider was busy, the calendar kept asking Aperio to
-wait: it does that when many requests arrive in a short time.
+wait: it does that when many requests arrive in a short time. When it says
+inviting failed, the series was already there as it should be, and only the
+invitation did not go through, for example because the calendar does not accept
+an address.
 
-What you can do: try again later. If it keeps failing, send the log with the
-report (see below): it names the step that failed and why, without any
-appointment or calendar id.
+What you can do: try again later; if inviting failed, check the invitees
+first. If it keeps failing, send the log with the report (see below): it names
+the step that failed and why, without any appointment or calendar id.
 
 ## A new series may stand in the calendar as well
 

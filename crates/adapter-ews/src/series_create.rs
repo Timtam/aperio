@@ -95,6 +95,13 @@ const SERVER_FAILED_CODES: &[&str] = &[
     "Unknown",
 ];
 
+/// Whether a SOAP code says the server failed: one of those, or a fault
+/// without a code of Exchange's own (`soap:Server`).
+fn server_failed(code: &str) -> bool {
+    let code = bare_code(code);
+    SERVER_FAILED_CODES.contains(&code) || !code.starts_with("Error")
+}
+
 /// The codes with which Exchange turns down a write to an item whose
 /// ChangeKey moved on: each occurrence delete changes the series' key, and
 /// the deletes send none, which Exchange accepted (live round 7); should it
@@ -376,20 +383,29 @@ fn why_of(err: &EwsError) -> String {
     }
 }
 
-/// Whether a read that failed so may be answered the next time: its answer was
-/// lost, or the server failed at it.
-fn worth_reading_again(err: &EwsError) -> bool {
-    match err {
-        EwsError::Network(_) | EwsError::Unreached(_) => true,
-        EwsError::Soap { code, .. } => SERVER_FAILED_CODES.contains(&bare_code(code)),
+/// A request, by what sending it twice would do.
+#[derive(Clone, Copy)]
+enum Soap<'a> {
+    /// It changes nothing: sent again where its answer says nothing.
+    Read(&'a str),
+    /// It may have been made though its answer is lost: sent again only where
+    /// the server was busy.
+    Write(&'a str),
+}
+
+/// Whether the answer to a read says nothing, so that the same read may be
+/// answered the next time: it was lost, a body lost on the way or a proxy's
+/// page among it ([`write_outcome`]), or the server failed at it.
+fn says_nothing(answer: &EwsResult<String>) -> bool {
+    let body = match answer {
+        Ok(xml) => xml,
         // A fault sent with HTTP 500 keeps its body as the message.
-        EwsError::Http { status, message } if *status >= 500 => {
-            match crate::soap::check_for_fault(message) {
-                Err(EwsError::Soap { code, .. }) => SERVER_FAILED_CODES.contains(&bare_code(&code)),
-                _ => true,
-            }
-        }
-        _ => false,
+        Err(EwsError::Http { status, message }) if *status >= 500 => message,
+        Err(err) => return matches!(err, EwsError::Network(_) | EwsError::Unreached(_)),
+    };
+    match crate::soap::check_for_fault(body) {
+        Err(EwsError::Soap { code, .. }) => server_failed(&code),
+        _ => !body.contains("ResponseClass="),
     }
 }
 
@@ -587,10 +603,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 status: 500,
                 message,
             }) => match crate::soap::check_for_fault(&message) {
-                Err(EwsError::Soap { code, .. })
-                    if !SERVER_FAILED_CODES.contains(&bare_code(&code))
-                        && bare_code(&code).starts_with("Error") =>
-                {
+                Err(EwsError::Soap { code, .. }) if !server_failed(&code) => {
                     return Err(EwsError::Http {
                         status: 500,
                         message,
@@ -612,7 +625,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         };
         if let Err(err) = crate::soap::check_for_fault(&response) {
             return match &err {
-                EwsError::Soap { code, .. } if SERVER_FAILED_CODES.contains(&bare_code(code)) => {
+                EwsError::Soap { code, .. } if server_failed(code) => {
                     self.log_lost(&why_of(&err));
                     Err(lost("create-answer-lost"))
                 }
@@ -693,7 +706,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         // The proof (208, 230): the series' deletions are exactly the ones
         // this run made. Silent when invitations follow, so a mismatch is
         // taken back before anyone hears of the series (225).
-        let proved = self.read_proof().await?;
+        let proof_until = settle_until + self.pacing.proof_borrow;
+        let proved = self.read_master(proof_until, "after-control").await?;
         self.prove(&proved, &slot_of)?;
         if !self.invite {
             return Ok(proved.change_key);
@@ -703,7 +717,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         self.send_invitation(attendees_xml, settle_until).await?;
         // The invitation wrote only the invitees; read once more that it
         // kept the deletions, and for the key it left.
-        let final_read = self.read_proof().await?;
+        let final_read = self.read_master(proof_until, "after-control").await?;
         self.prove(&final_read, &slot_of)?;
         Ok(final_read.change_key)
     }
@@ -721,51 +735,85 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     /// Post one request inside the time left until `until`, waiting out busy
     /// answers while they fit; a request that cannot be sent in time fails
     /// with [`cal_core::OUT_OF_TIME`].
+    ///
+    /// A write cut off halfway may have been made, so it goes out only where
+    /// the slowest request so far would fit. A read goes out while any time is
+    /// left, is sent again where its answer says nothing, and one that hangs is
+    /// cut off at half that time, so that another one fits. As
+    /// `series_steps::Run` sends its own.
     async fn send(
         &mut self,
-        body: &str,
+        request: Soap<'_>,
         until: Instant,
         step: &'static str,
         must_send: bool,
     ) -> Result<EwsResult<String>, Failure> {
+        let (body, read) = match request {
+            Soap::Read(body) => (body, true),
+            Soap::Write(body) => (body, false),
+        };
         let mut attempt = 0u32;
         let mut first = true;
+        // Whether the last answer was a busy one.
+        let mut throttled = false;
         loop {
             let remaining = until.saturating_duration_since(Instant::now());
-            let floor = if must_send && first {
-                self.pacing.undo_floor
-            } else {
-                Duration::ZERO
-            };
-            if !(first && must_send) && !cal_core::may_send(remaining, Duration::ZERO, self.slowest)
-            {
-                return Err(Failure::new(step, self.out_of_time(attempt > 0)));
+            let needed = if read { Duration::ZERO } else { self.slowest };
+            let must_go = std::mem::take(&mut first) && must_send;
+            let fits =
+                !remaining.is_zero() && cal_core::may_send(remaining, Duration::ZERO, needed);
+            if !must_go && !fits {
+                return Err(Failure::new(step, self.out_of_time(throttled)));
             }
-            first = false;
-            let window = remaining.max(floor);
+            let mut window = remaining;
+            if read {
+                window = window.min((remaining / 2).max(self.pacing.undo_floor));
+            }
+            if must_go {
+                window = window.max(self.pacing.undo_floor);
+            }
             self.requests += 1;
             let sent = Instant::now();
-            let answer =
-                match tokio::time::timeout(window, self.mailbox.post(body.to_string())).await {
-                    Ok(answer) => answer,
-                    Err(_) => Err(EwsError::Network("timed out".into())),
-                };
-            self.slowest = self.slowest.max(sent.elapsed());
-            let Some((busy, back_off)) = busy_of(&answer) else {
-                return Ok(answer);
-            };
-            if let Some(asked) = back_off {
-                self.note_wait(asked, busy);
+            let answer = tokio::time::timeout(window, self.mailbox.post(body.to_string())).await;
+            let cut_off = answer.is_err();
+            let answer = answer.unwrap_or_else(|_| Err(EwsError::Network("timed out".into())));
+            // How long a read hung says nothing about the next request.
+            if !read || answer.is_ok() {
+                self.slowest = self.slowest.max(sent.elapsed());
             }
-            let wait = back_off.unwrap_or_else(|| self.back_off(attempt));
+            // How long to wait before it is sent again, and what the step
+            // hears where that does not fit.
+            let busy = busy_of(&answer);
+            throttled = busy.is_some();
+            let (wait, last) = match busy {
+                Some((busy, asked)) => {
+                    if let Some(asked) = asked {
+                        self.note_wait(asked, busy);
+                    }
+                    let last = Err(Failure::new(step, cal_core::PROVIDER_BUSY));
+                    (asked.unwrap_or_else(|| self.back_off(attempt)), last)
+                }
+                None if read && says_nothing(&answer) => {
+                    let last = if cut_off {
+                        Err(Failure::new(step, self.out_of_time(false)))
+                    } else {
+                        Ok(answer)
+                    };
+                    (self.back_off(attempt), last)
+                }
+                None => return Ok(answer),
+            };
             attempt += 1;
             let remaining = until.saturating_duration_since(Instant::now());
-            if !cal_core::may_send(remaining, wait, self.slowest) {
-                return Err(Failure::new(step, cal_core::PROVIDER_BUSY));
+            let needed = if read { Duration::ZERO } else { self.slowest };
+            if !cal_core::may_send(remaining, wait, needed) {
+                return last;
             }
             self.retries += 1;
             self.waited += wait;
-            self.busy_waited += wait;
+            if throttled {
+                self.busy_waited += wait;
+            }
             tokio::time::sleep(wait).await;
         }
     }
@@ -786,45 +834,16 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         cal_core::out_of_time_reason(after_busy, self.busy_waited, self.budget)
     }
 
-    /// The master after the deletes, and once more after the invitation, in
-    /// the time borrowed for it. Finished work hangs on it, and past the
-    /// invitation a mail to everyone: it is read while its time lasts, however
-    /// slow the writes before it were.
-    async fn read_proof(&mut self) -> Result<ParsedItem, Failure> {
-        let until = self.settle_until() + self.pacing.proof_borrow;
-        let slowest = std::mem::take(&mut self.slowest);
-        let read = self.read_master(until, "after-control").await;
-        self.slowest = self.slowest.max(slowest);
-        read
-    }
-
-    /// The master as Exchange holds it now. The read changes nothing, so one
-    /// whose answer was lost, or that the server failed at, is sent again
-    /// while the time lasts.
+    /// The master as Exchange holds it now.
     async fn read_master(
         &mut self,
         until: Instant,
         step: &'static str,
     ) -> Result<ParsedItem, Failure> {
         let body = crate::soap::get_calendar_items_with_recurrence(&[(self.master.clone(), None)]);
-        let mut attempt = 0u32;
-        let xml = loop {
-            let answer = self.send(&body, until, step, false).await?;
-            let checked = answer.and_then(|xml| crate::soap::check_for_fault(&xml).map(|()| xml));
-            let err = match checked {
-                Ok(xml) => break xml,
-                Err(err) => err,
-            };
-            let wait = self.back_off(attempt);
-            attempt += 1;
-            let remaining = until.saturating_duration_since(Instant::now());
-            if !worth_reading_again(&err) || !cal_core::may_send(remaining, wait, self.slowest) {
-                return Err(Failure::new(step, why_of(&err)));
-            }
-            self.retries += 1;
-            self.waited += wait;
-            tokio::time::sleep(wait).await;
-        };
+        let answer = self.send(Soap::Read(&body), until, step, false).await?;
+        let xml = answer.map_err(|err| Failure::new(step, why_of(&err)))?;
+        crate::soap::check_for_fault(&xml).map_err(|err| Failure::new(step, why_of(&err)))?;
         crate::mapping::parse_get_calendar_items_response(&xml)
             .ok()
             .and_then(|items| items.into_iter().find(|it| it.item_id == self.master))
@@ -837,7 +856,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             return Ok(answer);
         }
         let body = crate::soap::get_occurrence_item(&self.master, None, index);
-        let answer = match self.send(&body, until, "probe", false).await? {
+        let answer = match self.send(Soap::Read(&body), until, "probe", false).await? {
             Ok(xml) => probe_answer(&xml),
             Err(_) => Answer::Unreadable,
         };
@@ -950,7 +969,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 index,
                 false,
             );
-            let answer = self.send(&body, until, "delete", false).await?;
+            let answer = self
+                .send(Soap::Write(&body), until, "delete", false)
+                .await?;
             match write_outcome(answer) {
                 Ok(()) => break,
                 Err(EwsError::Soap { code, .. })
@@ -1039,7 +1060,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let body = crate::soap::update_calendar_item(&self.master, None, &set, "", true);
         // Not sent in time, or only ever answered busy: Exchange processed
         // nothing, and no invitation went out.
-        let answer = self.send(&body, until, "invitation", false).await?;
+        let step = cal_core::INVITATION;
+        let answer = self.send(Soap::Write(&body), until, step, false).await?;
         match write_outcome(answer) {
             Ok(()) => {
                 self.invited = true;
@@ -1053,7 +1075,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 self.invited = !(crate::turned_down_whole(&err)
                     || crate::names_sign_in_or_gone(&err)
                     || matches!(err, EwsError::Unreached(_) | EwsError::NotBuilt(_)));
-                Err(Failure::new("invitation", "invitation"))
+                Err(Failure::new(step, step))
             }
         }
     }
@@ -1079,7 +1101,10 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let mut first_delete = true;
         let mut first_read = true;
         for _ in 0..3 {
-            let Ok(answer) = self.send(&body, until, "take-back", first_delete).await else {
+            let Ok(answer) = self
+                .send(Soap::Write(&body), until, "take-back", first_delete)
+                .await
+            else {
                 break;
             };
             first_delete = false;
@@ -1096,7 +1121,10 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                     // The answer may be lost after the delete was made: the
                     // series says. Exchange gives a series moved to Deleted
                     // Items a new id, so the old one is not found.
-                    let Ok(answer) = self.send(&read, until, "take-back", first_read).await else {
+                    let Ok(answer) = self
+                        .send(Soap::Read(&read), until, "take-back", first_read)
+                        .await
+                    else {
                         break;
                     };
                     first_read = false;
@@ -1376,6 +1404,9 @@ mod tests {
         Soap(&'static str),
         /// Answer this HTTP status, without making the change.
         Http(u16),
+        /// Answer HTTP 500 with a SOAP fault of this code, without making the
+        /// change.
+        FaultAs500(&'static str),
         /// Answer only after this long.
         Slow(Duration),
         /// Answer success, but delete nothing.
@@ -1756,6 +1787,16 @@ mod tests {
                         Err(EwsError::Http {
                             status,
                             message: "server error".into(),
+                        }),
+                        None,
+                    ),
+                    Some(Fault::FaultAs500(code)) => (
+                        Err(EwsError::Http {
+                            status: 500,
+                            message: envelope(&format!(
+                                "<s:Fault><faultcode>{code}</faultcode>\
+                                 <faultstring>No.</faultstring></s:Fault>"
+                            )),
                         }),
                         None,
                     ),
@@ -2611,6 +2652,11 @@ mod tests {
             vec![(Read, 2, Fault::LostAfter)],
             vec![(Read, 2, Fault::Unreached), (Read, 3, Fault::Http(502))],
             vec![(Read, 2, Fault::Soap("ErrorInternalServerTransientError"))],
+            vec![(Read, 2, Fault::FaultAs500("soap:Server"))],
+            // A body lost on the way, a proxy's page.
+            vec![(Read, 2, Fault::Empty), (Read, 3, Fault::Garbled)],
+            // It hangs: cut off with time left for another one.
+            vec![(Read, 2, Fault::Slow(Duration::from_secs(60)))],
             // Slower than what is left for the read.
             vec![(Invite, 0, Fault::Slow(Duration::from_millis(1250)))],
         ] {
@@ -2634,14 +2680,41 @@ mod tests {
             assert_eq!(fake.bodies(Invite).len(), 1, "{label}");
         }
         // A refusal says what it says: not asked again.
-        let fake = Fake::new(shape, vec![(Read, 2, Fault::Soap("ErrorAccessDenied"))]);
-        let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
-        assert!(undone);
-        assert_eq!(
-            core.message(),
-            "deletions-not-kept: invited ews-ErrorAccessDenied"
-        );
-        assert_eq!(fake.bodies(Read).len(), 3);
+        for (refusal, why) in [
+            (Fault::Soap("ErrorAccessDenied"), "ews-ErrorAccessDenied"),
+            (Fault::FaultAs500("a:ErrorAccessDenied"), "http-500"),
+        ] {
+            let fake = Fake::new(shape.clone(), vec![(Read, 2, refusal)]);
+            let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
+            assert!(undone);
+            assert_eq!(core.message(), format!("deletions-not-kept: invited {why}"));
+            assert_eq!(fake.bodies(Read).len(), 3);
+        }
+    }
+
+    /// A probe of an occurrence changes nothing either.
+    #[tokio::test]
+    async fn a_lost_probe_is_sent_again() {
+        let shape = mondays();
+        let (second, fourth) = (shape.slots[1], shape.slots[3]);
+        for faults in [
+            vec![(Probe, 1, Fault::LostAfter)],
+            vec![(Probe, 0, Fault::Http(502)), (Probe, 1, Fault::Empty)],
+            // It hangs: cut off, and how long it hung keeps no write back.
+            vec![(Probe, 0, Fault::Slow(Duration::from_secs(60)))],
+            // The one that says what a lost delete did.
+            vec![
+                (DeleteOccurrence, 0, Fault::LostAfter),
+                (Probe, 1, Fault::LostAfter),
+            ],
+        ] {
+            let label = format!("{faults:?}");
+            let fake = Fake::new(shape.clone(), faults);
+            run(&fake, series(vec![second, fourth], false))
+                .await
+                .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            assert_eq!(fake.deleted(), [2, 4], "{label}");
+        }
     }
 
     #[tokio::test]
@@ -2727,16 +2800,30 @@ mod tests {
         );
         let (undone, _) = not_kept(run(&fake, series(vec![second], false)).await);
         assert!(undone);
-        // Refused throughout: it may stand.
+        // Not made, and the read that says so lost once: deleted once more.
         let fake = Fake::new(
-            shape,
+            shape.clone(),
             vec![
                 (Probe, 0, Fault::Soap("ErrorAccessDenied")),
-                (DeleteSeries, 0, Fault::Http(500)),
-                (Read, 1, Fault::Http(500)),
+                (DeleteSeries, 0, Fault::Http(503)),
+                (Read, 1, Fault::LostAfter),
             ],
         );
-        let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
+        let (undone, _) = not_kept(run(&fake, series(vec![second], false)).await);
+        assert!(undone && !fake.exists());
+        // The server fails throughout: it may stand.
+        let mut faults = vec![
+            (Probe, 0, Fault::Soap("ErrorAccessDenied")),
+            (DeleteSeries, 0, Fault::Http(500)),
+        ];
+        faults.extend((1..500).map(|n| (Read, n, Fault::Http(500))));
+        let fake = Fake::new(shape, faults);
+        let budget = SettleBudget {
+            settle: Duration::from_secs(5),
+            undo: Duration::from_millis(300),
+        };
+        let event = series(vec![second], false);
+        let (undone, core) = not_kept(run_on(&fake, event, &Utc, today(), budget).await);
         assert!(!undone);
         assert_eq!(core.message(), "created-may-stand: unreadable");
         assert!(fake.exists());
@@ -2755,9 +2842,12 @@ mod tests {
         let (undone, core) =
             not_kept(run_on(&fake, series(vec![second], false), &Utc, today(), budget).await);
         assert!(undone);
-        // The probe was cut off at the budget, read as unanswered, long before
-        // its answer would have come.
-        assert_eq!(core.message(), "deletions-not-kept: unreadable");
+        // The probe was cut off at the budget, long before its answer would
+        // have come.
+        assert_eq!(
+            core.message(),
+            format!("deletions-not-kept: {}", cal_core::OUT_OF_TIME)
+        );
         assert!(
             started.elapsed() < Duration::from_secs(3),
             "{:?}",

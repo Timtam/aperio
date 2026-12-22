@@ -81,12 +81,24 @@ impl Answer {
 /// A request that brought no answer.
 #[derive(Debug, Clone)]
 pub struct NoAnswer {
-    /// It was sent and its answer lost: it may have been carried out.
-    pub lost: bool,
+    pub cause: Cause,
     /// Why, as the log and the outcome name it.
     pub why: String,
-    /// A wait named on the way: a busy token endpoint, renewing the sign-in.
-    pub named: Option<(Duration, Busy)>,
+}
+
+/// What kept a request from an answer.
+#[derive(Debug, Clone, Copy)]
+pub enum Cause {
+    /// It was sent and its answer lost: it may have been carried out.
+    Lost,
+    /// It never reached the provider; the next one may.
+    Unreached,
+    /// The token endpoint was busy renewing the sign-in on the way, and asked
+    /// for a wait where it said. The request was not carried out.
+    Busy(Busy, Option<Duration>),
+    /// Anything else, a refused sign-in among it: not carried out, and the
+    /// same request would fail the same way.
+    Failed,
 }
 
 /// One page of a listing.
@@ -197,7 +209,8 @@ pub struct Pacing {
     /// it must not throw finished work away.
     pub proof_borrow: Duration,
     /// The least time the first request of a take-back, and the read that
-    /// confirms it, are given, whatever is left (226).
+    /// confirms it, are given, whatever is left (226). No read is cut off
+    /// before it either, while that much is left.
     pub undo_floor: Duration,
 }
 
@@ -336,7 +349,7 @@ impl<'a, P: Provider> Run<'a, P> {
 
     /// A wait the provider named, kept with the busy answer that named it:
     /// never shortened by a shorter one (§9.4.5a).
-    pub fn note_wait(&mut self, asked: Duration, busy: Busy) {
+    fn note_wait(&mut self, asked: Duration, busy: Busy) {
         self.named.note(asked, self.started.elapsed(), busy);
     }
 
@@ -345,20 +358,34 @@ impl<'a, P: Provider> Run<'a, P> {
     /// long (decision 278) — and that wait kept ([`Self::note_wait`]). Says
     /// whether it asked.
     pub fn heard(&mut self, step: &str, method: &Method, answer: &Answer) -> bool {
-        let Some(busy) = self.provider.busy(method, answer) else {
-            return false;
+        let busy = self.provider.busy(method, answer);
+        if let Some(busy) = busy {
+            self.asked_to_wait(step, busy, answer.retry_after);
+        }
+        busy.is_some()
+    }
+
+    /// The wait a busy token endpoint named on the way of a request the
+    /// adapter sent itself, kept as any other the provider names.
+    pub fn named_on_the_way(&mut self, none: &NoAnswer) -> Option<Duration> {
+        let Cause::Busy(busy, Some(asked)) = none.cause else {
+            return None;
         };
+        self.note_wait(asked, busy);
+        Some(asked)
+    }
+
+    fn asked_to_wait(&mut self, step: &str, busy: Busy, asked: Option<Duration>) {
         tracing::info!(
             target: "series_steps::write",
             provider = P::NAME,
             step,
-            retry_after = ?answer.retry_after,
+            retry_after = ?asked,
             "the provider asks to slow down"
         );
-        if let Some(asked) = answer.retry_after {
+        if let Some(asked) = asked {
             self.note_wait(asked, busy);
         }
-        true
     }
 
     /// Wait before a create that was asked to slow down is sent again, a few
@@ -494,11 +521,11 @@ impl<'a, P: Provider> Run<'a, P> {
     /// Send the request that invites. Turned down or never sent, nothing went
     /// out (264); any other failure may come after the mail left.
     async fn invite(&mut self, request: Request, until: Instant) -> Result<(), Failure> {
-        let step = "invitation";
+        let step = cal_core::INVITATION;
         let (sent, may_have_mailed) = match self.send(request, until, step, false).await? {
             Ok(answer) if answer.is_success() => (Ok(()), true),
             Ok(answer) => (Err(self.provider.why(&answer)), answer.status >= 500),
-            Err(none) => (Err(none.why), none.lost),
+            Err(none) => (Err(none.why), matches!(none.cause, Cause::Lost)),
         };
         self.invited |= may_have_mailed;
         sent.map_err(|why| {
@@ -508,7 +535,8 @@ impl<'a, P: Provider> Run<'a, P> {
                 %why,
                 "the invitation of a new series failed"
             );
-            Failure::new(step, step)
+            let busy = why == cal_core::PROVIDER_BUSY;
+            Failure::new(step, if busy { &why } else { step })
         })
     }
 
@@ -528,7 +556,7 @@ impl<'a, P: Provider> Run<'a, P> {
         kept
     }
 
-    /// Wait `wait`, where it fits.
+    /// Wait `wait` before a read, where it fits.
     async fn pause(
         &mut self,
         until: Instant,
@@ -536,7 +564,7 @@ impl<'a, P: Provider> Run<'a, P> {
         wait: Duration,
     ) -> Result<(), Failure> {
         let remaining = until.saturating_duration_since(Instant::now());
-        if !cal_core::may_send(remaining, wait, self.slowest) {
+        if !cal_core::may_send(remaining, wait, Duration::ZERO) {
             return Err(Failure::new(step, self.out_of_time(false)));
         }
         self.waited += wait;
@@ -639,7 +667,7 @@ impl<'a, P: Provider> Run<'a, P> {
                 }
                 Ok(answer) if self.provider.unsure(&answer) => self.provider.why(&answer),
                 Ok(answer) => return Err(Failure::new("cancel", self.provider.why(&answer))),
-                Err(none) if none.lost => none.why,
+                Err(none) if matches!(none.cause, Cause::Lost) => none.why,
                 Err(none) => return Err(Failure::new("cancel", none.why)),
             };
             match self.is_gone(occurrence, until).await? {
@@ -665,25 +693,15 @@ impl<'a, P: Provider> Run<'a, P> {
             .and_then(|answer| self.provider.occurrence_gone(&answer, occurrence)))
     }
 
-    /// The listing after the deletes (208), and once more after the
-    /// invitation. Finished work hangs on it, and past the invitation a mail to
-    /// everyone: it is read while its time lasts, however slow the writes
-    /// before it were. Nothing to check where nothing was listed before.
+    /// The listing after the deletes (208): every occurrence that stood
+    /// `before` and was not deleted here still stands, and each one deleted
+    /// here is deleted or gone — by its slot, which stays what it is where an
+    /// id may change. One still standing is read again. Nothing to check where
+    /// nothing was listed before.
     async fn check(&mut self, before: &[Occurrence], until: Instant) -> Result<(), Failure> {
         if before.is_empty() {
             return Ok(());
         }
-        let slowest = std::mem::take(&mut self.slowest);
-        let proved = self.prove(before, until).await;
-        self.slowest = self.slowest.max(slowest);
-        proved
-    }
-
-    /// Every occurrence that stood `before` and was not deleted here still
-    /// stands, and each one deleted here is deleted or gone — by its slot,
-    /// which stays what it is where an id may change. One still standing is
-    /// read again.
-    async fn prove(&mut self, before: &[Occurrence], until: Instant) -> Result<(), Failure> {
         let reads = if P::MAY_LAG {
             LAGGING_PROOF_READS
         } else {
@@ -719,8 +737,13 @@ impl<'a, P: Provider> Run<'a, P> {
 
     /// Send one request inside the time left until `until`, waiting out
     /// answers that ask to slow down while they fit; a request that cannot be
-    /// sent in time fails with [`cal_core::OUT_OF_TIME`]. A read, which changes
-    /// nothing, is sent again after a server error or a lost answer too.
+    /// sent in time fails with [`cal_core::OUT_OF_TIME`].
+    ///
+    /// A write cut off halfway may have been made, so it goes out only where
+    /// the slowest request so far would fit. A read changes nothing: it goes
+    /// out while any time is left, is sent again after a server error or a lost
+    /// answer too, and one that hangs is cut off at half that time, so that
+    /// another one fits.
     async fn send(
         &mut self,
         request: Request,
@@ -733,47 +756,59 @@ impl<'a, P: Provider> Run<'a, P> {
         // Whether the last answer asked to slow down: a server error retried
         // is no busy provider (decision 276).
         let mut throttled = false;
+        let read = request.method == Method::GET;
         loop {
             let remaining = until.saturating_duration_since(Instant::now());
-            let floor = if must_send && first {
-                self.pacing.undo_floor
-            } else {
-                Duration::ZERO
-            };
-            if !(first && must_send) && !cal_core::may_send(remaining, Duration::ZERO, self.slowest)
-            {
+            let needed = if read { Duration::ZERO } else { self.slowest };
+            let must_go = std::mem::take(&mut first) && must_send;
+            let fits =
+                !remaining.is_zero() && cal_core::may_send(remaining, Duration::ZERO, needed);
+            if !must_go && !fits {
                 return Err(Failure::new(step, self.out_of_time(throttled)));
             }
-            first = false;
-            let window = remaining.max(floor);
+            let mut window = remaining;
+            if read {
+                window = window.min((remaining / 2).max(self.pacing.undo_floor));
+            }
+            if must_go {
+                window = window.max(self.pacing.undo_floor);
+            }
             self.requests += 1;
             let sent = Instant::now();
-            let answer =
-                match tokio::time::timeout(window, self.provider.send(request.clone())).await {
-                    Ok(answer) => answer,
-                    Err(_) => Err(NoAnswer {
-                        lost: true,
-                        why: "network".to_owned(),
-                        named: None,
-                    }),
-                };
-            self.slowest = self.slowest.max(sent.elapsed());
-            let read = request.method == Method::GET;
+            let answer = tokio::time::timeout(window, self.provider.send(request.clone())).await;
+            let cut_off = answer.is_err();
+            let answer = answer.unwrap_or_else(|_| {
+                Err(NoAnswer {
+                    cause: Cause::Lost,
+                    why: "network".to_owned(),
+                })
+            });
+            // How long a read hung says nothing about the next request.
+            if !read || answer.is_ok() {
+                self.slowest = self.slowest.max(sent.elapsed());
+            }
             // How long to wait before it is sent again, and what the step
             // hears where that does not fit.
             let (wait, last) = match answer {
                 Err(none) => {
-                    // A busy token endpoint, renewing the sign-in on the way:
-                    // the step stops, and the wait it named goes with the
-                    // outcome.
-                    if let Some((asked, busy)) = none.named {
-                        self.note_wait(asked, busy);
-                    }
-                    if !read || none.named.is_some() {
-                        return Ok(Err(none));
-                    }
-                    throttled = false;
-                    (self.back_off(attempt), Ok(Err(none)))
+                    let asked = match none.cause {
+                        Cause::Busy(busy, asked) => {
+                            self.asked_to_wait(step, busy, asked);
+                            throttled = true;
+                            asked
+                        }
+                        Cause::Lost | Cause::Unreached if read => {
+                            throttled = false;
+                            None
+                        }
+                        _ => return Ok(Err(none)),
+                    };
+                    let last = if read && cut_off {
+                        Err(Failure::new(step, self.out_of_time(false)))
+                    } else {
+                        Ok(Err(none))
+                    };
+                    (asked.unwrap_or_else(|| self.back_off(attempt)), last)
                 }
                 Ok(answer) => {
                     throttled = self.heard(step, &request.method, &answer);
@@ -786,7 +821,8 @@ impl<'a, P: Provider> Run<'a, P> {
             };
             attempt += 1;
             let remaining = until.saturating_duration_since(Instant::now());
-            if !cal_core::may_send(remaining, wait, self.slowest) {
+            let needed = if read { Duration::ZERO } else { self.slowest };
+            if !cal_core::may_send(remaining, wait, needed) {
                 return last;
             }
             self.retries += 1;

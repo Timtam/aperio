@@ -25,8 +25,8 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use reqwest::Method;
 use serde::Deserialize;
 use series_steps::{
-    Answer, Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request,
-    Run, Slot,
+    Answer, Cause, Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider,
+    Request, Run, Slot,
 };
 
 use crate::api::{answer_error, throttled, urlencoding, ApiState};
@@ -215,11 +215,7 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
                     if !may_stand {
                         return Err(err);
                     }
-                    let named = no_answer(&err).named;
-                    if let Some((asked, busy)) = named {
-                        run.note_wait(asked, busy);
-                    }
-                    let asked = named.map(|(asked, _)| asked);
+                    let asked = run.named_on_the_way(&no_answer(&err));
                     break self.look_for(None, asked, run, pacing).await?;
                 }
                 Told::Unsure(asked) => {
@@ -392,13 +388,8 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
             Ok(answer) if answer.is_success() => Ok(Some(answer.body)),
             Ok(answer) if run.heard("read-back", &Method::GET, &answer) => Err(answer.retry_after),
             Ok(_) => Ok(None),
-            Err(err) => match no_answer(&err).named {
-                // A busy token endpoint, renewing the sign-in on the way: its
-                // wait counts as any other Graph named.
-                Some((asked, busy)) => {
-                    run.note_wait(asked, busy);
-                    Err(Some(asked))
-                }
+            Err(err) => match run.named_on_the_way(&no_answer(&err)) {
+                Some(asked) => Err(Some(asked)),
                 None => Ok(None),
             },
         }
@@ -665,24 +656,22 @@ fn no_answer(err: &GraphError) -> NoAnswer {
         GraphError::Busy { .. } => cal_core::PROVIDER_BUSY.to_string(),
         _ => "other".to_string(),
     };
-    let named = match err {
+    let cause = match err {
+        GraphError::Network(_) => Cause::Lost,
+        GraphError::Unreached(_) => Cause::Unreached,
         GraphError::Busy {
             detail,
-            retry_after: Some(asked),
-        } => Some((
-            *asked,
+            retry_after,
+        } => Cause::Busy(
             cal_core::Busy {
                 detail: *detail,
                 reach: cal_core::BusyReach::Account,
             },
-        )),
-        _ => None,
+            *retry_after,
+        ),
+        _ => Cause::Failed,
     };
-    NoAnswer {
-        lost: matches!(err, GraphError::Network(_)),
-        why,
-        named,
-    }
+    NoAnswer { cause, why }
 }
 
 /// A create turned down, as the error every other write of the adapter makes
@@ -1553,6 +1542,34 @@ mod tests {
         }
     }
 
+    /// A listing that hangs is cut off with time left for another one, and
+    /// how long it hung keeps no write back.
+    #[tokio::test]
+    async fn a_listing_that_hangs_is_sent_again() {
+        let shape = mondays();
+        let hangs = |nth| (List, nth, Fault::Slow(Duration::from_secs(60)));
+        let fake = Fake::new(shape.clone(), vec![hangs(0)]);
+        run(&fake, series(vec![slot_at(&shape, 1)], true))
+            .await
+            .unwrap();
+        assert_eq!(fake.deleted_slots(), [shape[1]]);
+        // Each one hangs: the time ran out.
+        let fake = Fake::new(shape.clone(), (0..30).map(hangs).collect());
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (true, cal_core::OUT_OF_TIME.into(), false));
+    }
+
+    /// A sign-in refused once is refused again: nothing to wait for.
+    #[tokio::test]
+    async fn a_refused_sign_in_ends_the_run_at_once() {
+        let shape = mondays();
+        let refused = (0..30).map(|n| (List, n, Fault::RefreshRefused)).collect();
+        let fake = Fake::new(shape.clone(), refused);
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (true, "http-401".into(), false));
+        assert_eq!(fake.requests(List).len(), 1);
+    }
+
     /// Graph asking to slow down is why the run stops, whatever it answered
     /// before.
     #[tokio::test]
@@ -1653,6 +1670,16 @@ mod tests {
         }
     }
 
+    /// Where the token endpoint is what was busy, that is why.
+    #[tokio::test]
+    async fn a_busy_token_endpoint_at_the_invitation_is_told_as_busy() {
+        let shape = mondays();
+        let minute = Fault::TokenBusy(Duration::from_secs(60));
+        let fake = Fake::new(shape.clone(), vec![(Invite, 0, minute)]);
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (true, cal_core::PROVIDER_BUSY.into(), false));
+    }
+
     #[tokio::test]
     async fn an_invitation_that_may_have_gone_out_is_told() {
         for (fault, why) in [
@@ -1676,6 +1703,10 @@ mod tests {
         for faults in [
             vec![(List, 2, Fault::LostAfter)],
             vec![(List, 2, Fault::Unreached), (List, 3, Fault::Http(502))],
+            // The token endpoint asks for a moment, too.
+            vec![(List, 2, Fault::TokenBusy(Duration::from_millis(30)))],
+            // It hangs: cut off with time left for another one.
+            vec![(List, 2, Fault::Slow(Duration::from_secs(60)))],
             // Slower than what is left for the listing.
             vec![(Invite, 0, Fault::Slow(Duration::from_millis(400)))],
         ] {
@@ -1800,6 +1831,7 @@ mod tests {
     #[tokio::test]
     async fn a_server_error_with_a_wait_is_followed_by_a_look() {
         let short = Duration::from_millis(30);
+        let minute = Duration::from_secs(60);
         for (faults, waited) in [
             (
                 vec![
@@ -1811,7 +1843,7 @@ mod tests {
             (
                 vec![
                     (Create, 0, Fault::DoneBut(503)),
-                    (Create, 1, Fault::HttpAfter(503, Duration::from_secs(60))),
+                    (Create, 1, Fault::HttpAfter(503, minute)),
                 ],
                 Duration::ZERO,
             ),
@@ -1825,6 +1857,16 @@ mod tests {
             let looked = fake.sent_at(Search)[0] - fake.sent_at(Create)[1];
             assert!(looked >= waited, "{faults:?}: {looked:?}");
         }
+        // The first create, too, is not sent again after a minute behind the
+        // wait dialog.
+        let shape = mondays();
+        let long = vec![(Create, 0, Fault::HttpAfter(503, minute))];
+        let fake = Fake::new(shape.clone(), long);
+        let started = Instant::now();
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], false)).await);
+        assert_eq!(told, (false, "create-answer-lost".into(), false));
+        assert_eq!(fake.kinds(), [Create, Search, Search]);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[tokio::test]
@@ -1941,6 +1983,7 @@ mod tests {
             (vec![Fault::DoneBut(400)], true),
             (vec![Fault::Http(403)], false),
             (vec![Fault::Http(502); 3], false),
+            (vec![Fault::TokenBusy(Duration::from_millis(30))], true),
         ] {
             let shape = mondays();
             let label = format!("{faults:?}");
@@ -1976,6 +2019,11 @@ mod tests {
             Fault::EmptyList,
             Fault::Restores,
             Fault::RefreshRefused,
+            Fault::HttpAfter(503, Duration::from_millis(30)),
+            Fault::HttpAfter(503, Duration::from_secs(60)),
+            Fault::TokenBusy(Duration::from_millis(30)),
+            Fault::TokenBusy(Duration::from_secs(60)),
+            Fault::Slow(Duration::from_secs(1)),
         ];
         let kinds = [
             Create,
@@ -2017,15 +2065,16 @@ mod tests {
                 }
             }
         }
-        // Most of a run is waiting: a few dozen at a time.
-        for some in runs.chunks(48) {
-            let mut going = tokio::task::JoinSet::new();
-            for faults in some {
-                going.spawn(ends_in_what_stands(faults.clone()));
+        // Most of a run is waiting: many at a time.
+        let mut going = tokio::task::JoinSet::new();
+        for faults in runs {
+            if going.len() == 256 {
+                going.join_next().await.unwrap().unwrap();
             }
-            while let Some(ended) = going.join_next().await {
-                ended.unwrap();
-            }
+            going.spawn(ends_in_what_stands(faults));
+        }
+        while let Some(ended) = going.join_next().await {
+            ended.unwrap();
         }
     }
 
