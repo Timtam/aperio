@@ -8,7 +8,11 @@
 //! gets the series without them, and one request at the end invites them
 //! (225, [`Provider::invitation`]). Where a step fails the new series is
 //! deleted again (203): nothing stands and the old series is untouched. Where
-//! even that fails, the outcome says the series may stand (210).
+//! even that fails, the outcome says the series may stand (210). Only a last
+//! look that brings no answer, once the deletions are proven and the invitees
+//! have heard, takes nothing back: everyone would get a cancellation for it.
+//! The series stays, and the event says why nobody looked
+//! ([`cal_core::Event::last_look_error`]).
 //!
 //! What the steps may take, which deletions are written again and how the
 //! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
@@ -634,6 +638,19 @@ impl<'a, P: Provider> Run<'a, P> {
         step: &'static str,
     ) -> Result<Vec<Occurrence>, Failure> {
         let mut found: Vec<Occurrence> = Vec::new();
+        self.list_into(&mut found, until, step).await?;
+        found.sort_by_key(|o| o.slot);
+        Ok(found)
+    }
+
+    /// The same, page by page: where one brings no answer, `found` holds what
+    /// the ones before it listed.
+    async fn list_into(
+        &mut self,
+        found: &mut Vec<Occurrence>,
+        until: Instant,
+        step: &'static str,
+    ) -> Result<(), Failure> {
         let mut ids: HashSet<String> = HashSet::new();
         for window in self.deletions.windows(self.event, P::LONGEST_SPAN) {
             let mut next: Option<String> = None;
@@ -651,8 +668,7 @@ impl<'a, P: Provider> Run<'a, P> {
                 }
             }
         }
-        found.sort_by_key(|o| o.slot);
-        Ok(found)
+        Ok(())
     }
 
     /// Whether the series has any occurrence at all, wherever it stands.
@@ -664,7 +680,8 @@ impl<'a, P: Provider> Run<'a, P> {
 
     /// One page of a listing. Never with the series itself, should it be
     /// named: deleting it would delete all of it. A failure says the page was
-    /// not seen, except a 404 or 410: the series is gone.
+    /// not seen, except where a 404 or 410 came: the series is gone, whatever
+    /// the answers after it say.
     async fn read_page(
         &mut self,
         request: Request,
@@ -675,25 +692,29 @@ impl<'a, P: Provider> Run<'a, P> {
         // Why the time ran out, where it did waiting for the series to be found.
         let mut not_found: Option<Failure> = None;
         loop {
+            let missed = |failure: Failure| match &not_found {
+                Some(_) => failure,
+                None => failure.of_a_look(),
+            };
             let answer = match self.send(request.clone(), until, step, false).await {
-                Ok(answer) => answer.map_err(|none| Failure::new(step, none.why).of_a_look())?,
+                Ok(answer) => answer.map_err(|none| missed(Failure::new(step, none.why)))?,
                 Err(failure) if failure.why == cal_core::OUT_OF_TIME => {
                     return Err(not_found.unwrap_or(failure.of_a_look()));
                 }
-                Err(failure) => return Err(failure.of_a_look()),
+                Err(failure) => return Err(missed(failure)),
             };
             if answer.is_success() {
                 self.found = true;
                 let mut page = self
                     .provider
                     .page(&answer.body)
-                    .ok_or_else(|| Failure::new(step, "unreadable").of_a_look())?;
+                    .ok_or_else(|| missed(Failure::new(step, "unreadable")))?;
                 page.occurrences.retain(|o| o.id != self.series);
                 return Ok(page);
             }
             let failure = Failure::new(step, self.provider.why(&answer));
             if !matches!(answer.status, 404 | 410) {
-                return Err(failure.of_a_look());
+                return Err(missed(failure));
             }
             let not_found_yet = P::MAY_LAG && answer.status == 404;
             let wait = self.back_off(attempt);
@@ -768,15 +789,24 @@ impl<'a, P: Provider> Run<'a, P> {
         let ours: HashSet<Slot> = self.deleted.iter().map(|(_, slot)| *slot).collect();
         let mut attempt = 0u32;
         loop {
-            let listed = self.list(until, "after-control").await;
-            let after = match listed {
-                Ok(after) => after,
-                // An earlier look of this check showed a deletion standing.
-                Err(failure) if attempt > 0 => {
-                    return Err(Failure::new(failure.step, failure.why));
-                }
-                Err(failure) => return Err(failure),
-            };
+            let mut after = Vec::new();
+            let listed = self.list_into(&mut after, until, "after-control").await;
+            if let Err(failure) = listed {
+                // What this look listed before it broke off, or an earlier
+                // look of this check, shows something wrong: seen.
+                let wrong = after.iter().any(|o| {
+                    if ours.contains(&o.slot) {
+                        !o.deleted
+                    } else {
+                        o.deleted && before.iter().any(|b| b.slot == o.slot)
+                    }
+                });
+                return Err(if wrong || attempt > 0 {
+                    Failure::new(failure.step, failure.why)
+                } else {
+                    failure
+                });
+            }
             let standing: HashSet<Slot> = after
                 .into_iter()
                 .filter(|o| !o.deleted)

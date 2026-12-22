@@ -10,7 +10,9 @@
 //! Graph mails every invitee of an event the moment it is created with them,
 //! and mails a cancellation for each occurrence deleted after that; no request
 //! can stay silent. So the series is created without its invitees, and one
-//! request at the end invites them, as with Exchange (225).
+//! request at the end invites them, as with Exchange (225). Where the listing
+//! after that brings no answer, the series stays and the event says why
+//! ([`cal_core::Event::last_look_error`]).
 //!
 //! All of this follows Microsoft's documentation and what other clients
 //! report; no Microsoft account has seen it yet. TODO.md lists what is to be
@@ -1738,9 +1740,12 @@ mod tests {
             let label = format!("{faults:?}");
             let shape = mondays();
             let fake = Fake::new(shape.clone(), faults);
-            run(&fake, series(vec![slot_at(&shape, 1)], true))
+            let kept = run(&fake, series(vec![slot_at(&shape, 1)], true))
                 .await
                 .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            // The listing brought its answer in the end: nothing to check by
+            // hand.
+            assert_eq!(kept.last_look_error, None, "{label}");
             assert_eq!(fake.deleted_slots(), [shape[1]], "{label}");
             assert_eq!(fake.mails(), ["invitation"], "{label}");
         }
@@ -1754,8 +1759,6 @@ mod tests {
         let shape = mondays();
         let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
         let from_then_on = |fault: Fault| (2..500).map(|n| (List, n, fault.clone())).collect();
-        // Asked until the time is over, the last answer or the end of the time
-        // is told, whichever the last attempt met.
         for (faults, told) in [
             (
                 vec![(List, 2, Fault::Http(403))],
@@ -1767,11 +1770,10 @@ mod tests {
             ),
             (
                 from_then_on(Fault::Http(502)),
-                vec![
-                    network("graph-ErrorOfSomeKind"),
-                    network(cal_core::OUT_OF_TIME),
-                ],
+                vec![network(cal_core::OUT_OF_TIME)],
             ),
+            // No answer to wait longer for each time: which of the two the
+            // last attempt meets is up to the clock.
             (
                 from_then_on(Fault::Garbled),
                 vec![network("unreadable"), network(cal_core::OUT_OF_TIME)],
@@ -1809,12 +1811,46 @@ mod tests {
                 from_then_on(Fault::Http(404)),
                 vec!["invitation", "cancellation"],
             ),
+            // Not found, and then no answer that says otherwise.
+            (
+                vec![(List, 2, Fault::Http(404)), (List, 3, Fault::Http(403))],
+                vec!["invitation", "cancellation"],
+            ),
+            (
+                lost_after(vec![(List, 2, Fault::Http(404))], 3),
+                vec!["invitation", "cancellation"],
+            ),
         ] {
             let fake = Fake::new(shape.clone(), faults);
             let (undone, _, _) = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
             assert!(undone);
             assert_eq!(fake.mails(), mails);
         }
+    }
+
+    /// A last listing that broke off after a page showed something wrong was
+    /// seen: the series is taken back, and kept where that page was right.
+    #[tokio::test]
+    async fn a_page_that_shows_something_wrong_counts_though_the_next_is_missing() {
+        let shape = mondays();
+        let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 4)];
+        let faulty = |faults| Fake::new(shape.clone(), faults).with(|s| s.page = 1);
+        let clean = faulty(vec![]);
+        run(&clean, series(wanted.clone(), true)).await.unwrap();
+        // Three listings; the last one's second page brings no answer.
+        let lists = clean.requests(List);
+        let last = lists.iter().rposition(|(path, _)| !path.starts_with(LINK));
+        let last = last.expect("a first page");
+        assert!(lists.len() > last + 1, "more than one page: {lists:?}");
+        let refused = (List, last + 1, Fault::Http(403));
+        let fake = faulty(vec![(Invite, 0, Fault::Restores), refused.clone()]);
+        let (undone, why, _) = not_kept(run(&fake, series(wanted.clone(), true)).await);
+        assert_eq!((undone, &*why), (true, "graph-ErrorOfSomeKind"));
+        assert_eq!(fake.mails(), ["invitation", "cancellation"]);
+        let fake = faulty(vec![refused]);
+        let kept = run(&fake, series(wanted, true)).await.unwrap();
+        assert!(kept.last_look_error.is_some());
+        assert_eq!(fake.mails(), ["invitation"]);
     }
 
     /// The proof's read may borrow time past the budget; the invitation, which

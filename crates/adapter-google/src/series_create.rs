@@ -9,6 +9,9 @@
 //! module makes the create, spells the steps' requests and reads Google's
 //! answers. The invitees hear of each step as the notify switch says (204,
 //! 267): the invitation with the series, a cancellation with each occurrence.
+//! So the check after the cancels is the last look at an invited series: where
+//! it brings no answer, the series stays and the event says why
+//! ([`cal_core::Event::last_look_error`]).
 
 use std::future::Future;
 
@@ -2042,14 +2045,13 @@ mod tests {
         for (faults, told) in [
             (
                 lost_from(1).collect::<Vec<_>>(),
-                vec![network("http-500"), network(cal_core::OUT_OF_TIME)],
+                network(cal_core::OUT_OF_TIME),
             ),
-            (vec![(List, 1, Fault::Http(400))], vec![network("http-400")]),
+            (vec![(List, 1, Fault::Http(400))], network("http-400")),
         ] {
             let fake = Fake::new(shape.clone(), faults.clone());
             let kept = run(&fake, event(true)).await.unwrap();
-            let missed = kept.last_look_error.expect("told");
-            assert!(told.contains(&missed), "{missed:?}");
+            assert_eq!(kept.last_look_error, Some(told));
             assert!(fake.standing().is_some());
             // Nobody was invited: nobody hears of a series taken back.
             let fake = Fake::new(shape.clone(), faults);
@@ -2071,6 +2073,32 @@ mod tests {
         }
         let fake = Fake::new(shape.clone(), vec![]);
         assert_eq!(run(&fake, event(true)).await.unwrap().last_look_error, None);
+    }
+
+    /// A check that broke off after a page showed something wrong was seen:
+    /// the series is taken back, and kept where that page was right.
+    #[tokio::test]
+    async fn a_page_that_shows_something_wrong_counts_though_the_next_is_missing() {
+        let shape = mondays();
+        let faulty = |faults| Fake::new(shape.clone(), faults).with(|s| s.page = 2);
+        let event = || series(vec![slot_at(&shape, 1), slot_at(&shape, 4)], true);
+        let clean = faulty(vec![]);
+        run(&clean, event()).await.unwrap();
+        // Two listings; the check's second page brings no answer.
+        let lists = clean.requests(List);
+        let last = lists
+            .iter()
+            .rposition(|(path, _)| !path.contains("pageToken"));
+        let last = last.expect("a first page");
+        assert!(lists.len() > last + 1, "more than one page: {lists:?}");
+        let refused = (List, last + 1, Fault::Http(400));
+        let kept = run(&faulty(vec![refused.clone()]), event()).await.unwrap();
+        assert!(kept.last_look_error.is_some());
+        // Someone else's deletion, on the page that came.
+        let fake = faulty(vec![(List, last, Fault::Foreign(2)), refused]);
+        let (undone, detail) = not_kept(run(&fake, event()).await);
+        assert!(undone && fake.standing().is_none());
+        assert_eq!(detail.text, "invited http-400");
     }
 
     #[tokio::test]
