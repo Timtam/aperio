@@ -7,10 +7,12 @@ import {
   buildRRule,
   dayParts,
   deriveMonthlyOptions,
+  freqSupported,
+  intervalSupported,
   localDateKey,
   parseRRule,
   recurrenceStartDate,
-  resolveAgainstDay,
+  ruleInCalendar,
   UntilNotSpelledError,
   withEndMode,
 } from '@aperio/shared';
@@ -21,7 +23,6 @@ import type {
   MonthlyOption,
   ParsedRule,
   RecurrenceCapabilities,
-  RecurrenceFreq,
 } from '@aperio/shared';
 
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -53,21 +54,6 @@ const WEEKDAYS: { rrule: string; key: string }[] = [
   { rrule: 'SA', key: 'sat' },
   { rrule: 'SU', key: 'sun' },
 ];
-
-/** Lowercase a selector `Freq` to the wire `RecurrenceFreq`; `NONE` → null. */
-function freqKey(freq: Freq): RecurrenceFreq | null {
-  return freq === 'NONE' ? null : (freq.toLowerCase() as RecurrenceFreq);
-}
-
-function freqSupported(freq: Freq, caps: RecurrenceCapabilities): boolean {
-  const k = freqKey(freq);
-  return k === null || caps.frequencies.includes(k);
-}
-
-function intervalSupported(freq: Freq, caps: RecurrenceCapabilities): boolean {
-  const k = freqKey(freq);
-  return k === null || caps.interval_frequencies.includes(k);
-}
 
 /** Parse an integer from a text field, clamped to [min, max]; empty/NaN → min. */
 function clampInt(raw: string, min: number, max: number): number {
@@ -117,20 +103,9 @@ export function RecurrenceSelector({
   );
   const startDate = useMemo(() => recurrenceStartDate(startDay), [startDay]);
   const parsed = useMemo(() => parseRRule(value, endFacts ?? undefined), [value, endFacts]);
-  // Fill start-derived defaults so the monthly/yearly controls always show
-  // concrete values; then clamp the interval to 1 when the source can't store
-  // one for this frequency (e.g. EWS yearly) so the emitted RRULE stays honest.
-  const rule = useMemo(() => {
-    const resolved = resolveAgainstDay(parsed, startDay);
-    if (
-      resolved.freq !== 'NONE' &&
-      !intervalSupported(resolved.freq, caps) &&
-      resolved.interval !== 1
-    ) {
-      return { ...resolved, interval: 1 };
-    }
-    return resolved;
-  }, [parsed, startDay, caps]);
+  // With concrete values for the monthly/yearly controls, and the interval
+  // as this calendar can store it.
+  const rule = useMemo(() => ruleInCalendar(parsed, startDay, caps), [parsed, startDay, caps]);
 
   // A typed end the core gave no spelling for on the series' facts is not
   // written (D6): the field keeps the end it had and says why, aloud too.
@@ -271,6 +246,10 @@ export function RecurrenceSelector({
                 unit: t(`dialogs.event.recurrence.unit.${rule.freq}`),
               })}
             />
+            {!intervalSupported(rule.freq, caps) && (
+              // Why the field takes no input, as the desktop says it.
+              <Text style={styles.hint}>{t('dialogs.event.recurrence.unsupportedHint')}</Text>
+            )}
           </View>
 
           {rule.freq === 'WEEKLY' && caps.weekly_byday && (

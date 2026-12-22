@@ -2155,7 +2155,7 @@
         "uidTaken": "This appointment is already in this calendar. Nothing was created.",
         "seriesZoneNotStorable": "This calendar cannot store the time zone {{city}} for a series. Without it the series would slide when the clocks change, so nothing was saved.",
         "sectionFull": "The section the provider files the task into first is full, and it takes no more tasks there. Nothing was changed.",
-        "seriesNotStorable": "This calendar cannot store repeating appointments. Nothing was changed. Choose another calendar, or save the appointment without a repeat.",
+        "seriesNotStorable": "This calendar cannot store repeating appointments. Nothing was changed. Choose another calendar.",
         "invitationsCancelledToo": "If invitations were sent, the invitees also received its cancellation.",
         "createdMayStand": "A new series was created in the calendar but could not be completed, and Aperio could not remove it again. It may now stand there as well. Please check the calendar.",
         "invitationsMayHaveGone": "The invitees may have received an invitation.",

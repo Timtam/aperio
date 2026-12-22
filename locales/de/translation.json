@@ -2155,7 +2155,7 @@
         "uidTaken": "Dieser Termin steht schon in diesem Kalender. Es wurde nichts angelegt.",
         "seriesZoneNotStorable": "Dieser Kalender kann die Zeitzone {{city}} für eine Serie nicht speichern. Ohne sie würde die Serie bei der Zeitumstellung verrutschen, deshalb wurde nichts gespeichert.",
         "sectionFull": "Der Abschnitt, in den der Anbieter die Aufgabe zuerst legt, ist voll; dort nimmt er keine weitere an. Es wurde nichts geändert.",
-        "seriesNotStorable": "Dieser Kalender kann keine Serientermine speichern. Es wurde nichts geändert. Wähle einen anderen Kalender, oder speichere den Termin ohne Wiederholung.",
+        "seriesNotStorable": "Dieser Kalender kann keine Serientermine speichern. Es wurde nichts geändert. Wähle einen anderen Kalender.",
         "invitationsCancelledToo": "Falls Einladungen verschickt wurden, haben die Eingeladenen auch die Absage bekommen.",
         "createdMayStand": "Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio konnte sie nicht wieder entfernen. Sie steht dort möglicherweise zusätzlich. Bitte prüfe den Kalender.",
         "invitationsMayHaveGone": "Möglicherweise haben die Eingeladenen eine Einladung bekommen.",

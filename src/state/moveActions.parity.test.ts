@@ -374,6 +374,25 @@ describe('writtenByMove', () => {
     phone.getEventById.mockResolvedValue(null);
     await expect(written(changed, 'series', { time_zones: ['Asia/Tokyo'] })).resolves.toEqual({ reminders: [] });
   });
+
+  // Decision 138: said before the questions about a move, not after them. The
+  // phone's own calendars are the only ones that take no series.
+  it('phone: a series into a calendar that takes none is said', async () => {
+    const takesNone = { recurrence_capabilities: { deletions_in_steps: false, frequencies: [] } };
+    const takesWeekly = {
+      recurrence_capabilities: { deletions_in_steps: false, frequencies: ['weekly' as const] },
+    };
+    const refused = async (...args: Parameters<Written>) =>
+      ((await phoneWrittenByMove(...args)) as { seriesRefused?: boolean }).seriesRefused ?? false;
+    expect(await refused(master, 'series', takesNone)).toBe(true);
+    // Its master's rule goes, though a changed occurrence carries none.
+    expect(await refused(changed, 'series', takesNone)).toBe(true);
+    // Only that occurrence: written as a single, without a rule.
+    expect(await refused(changed, 'occurrence', takesNone)).toBe(false);
+    expect(await refused({ ...master, recurrence: null }, 'series', takesNone)).toBe(false);
+    expect(await refused(master, 'series', takesWeekly)).toBe(false);
+    expect(await refused(master, 'series', null)).toBe(false);
+  });
 });
 
 /**
