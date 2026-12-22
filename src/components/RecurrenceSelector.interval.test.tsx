@@ -119,8 +119,21 @@ describe('RecurrenceSelector interval in a calendar that stores less', () => {
     // Locked only once it is left: the focus stays where it is.
     expect(interval().disabled).toBe(false);
     expect(document.activeElement).toBe(interval());
+    // Switching to another window and back: the field is blurred, but gets
+    // the focus back, which it could not take while disabled.
     fireEvent.blur(interval());
+    expect(interval().disabled).toBe(false);
+    act(() => interval().blur());
     expect(interval().disabled).toBe(true);
+  });
+
+  it('drops the interval a newly chosen frequency goes without', () => {
+    const onChange = renderIn('FREQ=WEEKLY;INTERVAL=2;BYDAY=WE', EXCHANGE);
+    const frequency = screen.getAllByRole('combobox')[0]!;
+    fireEvent.change(frequency, { target: { value: 'YEARLY' } });
+    expect(onChange).toHaveBeenLastCalledWith('FREQ=YEARLY');
+    fireEvent.change(frequency, { target: { value: 'MONTHLY' } });
+    expect(onChange).toHaveBeenLastCalledWith('FREQ=MONTHLY;INTERVAL=2');
   });
 
   it('offers the last Sunday, not the fifth, and says so where the rule holds the fifth', () => {
@@ -130,13 +143,17 @@ describe('RecurrenceSelector interval in a calendar that stores less', () => {
         .find((el) => el.querySelector('option[value="nth"]') !== null) as HTMLSelectElement;
     const option = (key: string) =>
       repeatOn().querySelector(`option[value="${key}"]`) as HTMLOptionElement;
-    const renderOn = (value: string, caps: Partial<RecurrenceCapabilities>) =>
+    const renderOn = (
+      value: string,
+      caps: Partial<RecurrenceCapabilities>,
+      // The fifth Sunday of the month.
+      startDay = '2026-11-29',
+    ) =>
       render(
         <RecurrenceSelector
           value={value}
           onChange={vi.fn()}
-          // The fifth Sunday of the month.
-          startDay="2026-11-29"
+          startDay={startDay}
           capabilities={{ ...DEFAULT_RECURRENCE_CAPABILITIES, ...caps }}
         />,
       );
@@ -152,6 +169,16 @@ describe('RecurrenceSelector interval in a calendar that stores less', () => {
     expect(repeatOn().value).toBe('nth');
     expect(hint()).not.toBeNull();
     fifth.unmount();
+
+    // The start moved to the third Sunday; the rule still names the fifth.
+    const moved = renderOn('FREQ=MONTHLY;BYDAY=5SU', EXCHANGE, '2026-11-15');
+    expect(hint()).not.toBeNull();
+    moved.unmount();
+
+    // And the other way round: the third Sunday, from the fifth's date.
+    const third = renderOn('FREQ=MONTHLY;BYDAY=3SU', EXCHANGE);
+    expect(hint()).toBeNull();
+    third.unmount();
 
     renderOn('FREQ=MONTHLY;BYDAY=5SU', {});
     expect(option('nth').disabled).toBe(false);
