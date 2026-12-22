@@ -241,13 +241,14 @@ waits, the proof and the take-back are `series_steps::Run`
   cancelled here still stands, and each one cancelled here is cancelled or
   gone. Someone else's cancel takes everything back.
 - A read changes nothing, so it goes out while any time is left, and is sent
-  again after a 5xx or a lost answer; one that hangs is cut off at half the
-  time left (not before 5 s), so that another one fits. A sign-in that was
-  refused is not asked for again. The listing that checks the result may
-  borrow a few seconds past the 15 s.
+  again after a 5xx, a lost answer or one that is no JSON; one that hangs is
+  cut off at half the time left (not before 5 s), so that another one fits. A
+  sign-in that was refused is not asked for again. The listing that checks
+  the result may borrow a few seconds past the 15 s.
 - A rate limit is waited out by `Retry-After`, or 1 s, 2 s, 4 s, while it
-  fits (`cal_core::may_send` counts the slowest request so far); a quota
-  used up for the day is not. Every request is cut at the deadline. A step
+  fits: for a write the slowest request so far has to fit after it, too
+  (`cal_core::may_send`), for a read only the wait. A quota used up for the
+  day is not waited out. A write is cut at the deadline. A step
   that no longer fits right after Google asked to wait, or once the waits
   took half the time to settle or more, fails as `busy`, not `time`
   (`cal_core::out_of_time_reason`, 276), and a series taken back for it

@@ -76,6 +76,11 @@ impl Answer {
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
     }
+
+    /// Whether the body is JSON at all, as every provider here answers a read.
+    fn is_json(&self) -> bool {
+        serde_json::from_str::<serde_json::Value>(&self.body).is_ok()
+    }
 }
 
 /// A request that brought no answer.
@@ -741,9 +746,9 @@ impl<'a, P: Provider> Run<'a, P> {
     ///
     /// A write cut off halfway may have been made, so it goes out only where
     /// the slowest request so far would fit. A read changes nothing: it goes
-    /// out while any time is left, is sent again after a server error or a lost
-    /// answer too, and one that hangs is cut off at half that time, so that
-    /// another one fits.
+    /// out while any time is left, is sent again after a server error, a lost
+    /// answer or one that is no JSON (a proxy's page) too, and one that hangs
+    /// is cut off at half that time, so that another one fits.
     async fn send(
         &mut self,
         request: Request,
@@ -812,11 +817,17 @@ impl<'a, P: Provider> Run<'a, P> {
                 }
                 Ok(answer) => {
                     throttled = self.heard(step, &request.method, &answer);
-                    if !throttled && !(read && answer.status >= 500) {
+                    let garbled = read && answer.is_success() && !answer.is_json();
+                    if !throttled && !garbled && !(read && answer.status >= 500) {
                         return Ok(Ok(answer));
                     }
                     let wait = answer.retry_after.unwrap_or_else(|| self.back_off(attempt));
-                    (wait, Err(Failure::new(step, self.out_of_time(throttled))))
+                    let last = if garbled {
+                        Ok(Ok(answer))
+                    } else {
+                        Err(Failure::new(step, self.out_of_time(throttled)))
+                    };
+                    (wait, last)
                 }
             };
             attempt += 1;

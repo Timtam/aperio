@@ -667,7 +667,9 @@ fn no_answer(err: &GraphError) -> NoAnswer {
                 detail: *detail,
                 reach: cal_core::BusyReach::Account,
             },
-            *retry_after,
+            // As in `send_raw`: a wait of nothing is none named, and the run
+            // backs off by its own clock.
+            retry_after.filter(|wait| !wait.is_zero()),
         ),
         _ => Cause::Failed,
     };
@@ -1559,6 +1561,20 @@ mod tests {
         assert_eq!(told, (true, cal_core::OUT_OF_TIME.into(), false));
     }
 
+    /// A busy token endpoint that names no wait is asked again by the run's own
+    /// clock, not as fast as the network allows.
+    #[tokio::test]
+    async fn a_token_endpoint_naming_no_wait_is_not_asked_without_a_pause() {
+        let shape = mondays();
+        let busy = (0..500).map(|n| (List, n, Fault::TokenBusy(Duration::ZERO)));
+        let fake = Fake::new(shape.clone(), busy.collect());
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (true, cal_core::PROVIDER_BUSY.into(), false));
+        // 10, 20 and from then on 40 ms fit no more than these into 600 ms.
+        let asked = fake.requests(List).len();
+        assert!(asked <= 18, "{asked}");
+    }
+
     /// A sign-in refused once is refused again: nothing to wait for.
     #[tokio::test]
     async fn a_refused_sign_in_ends_the_run_at_once() {
@@ -1703,6 +1719,8 @@ mod tests {
         for faults in [
             vec![(List, 2, Fault::LostAfter)],
             vec![(List, 2, Fault::Unreached), (List, 3, Fault::Http(502))],
+            // A proxy's page.
+            vec![(List, 2, Fault::Garbled)],
             // The token endpoint asks for a moment, too.
             vec![(List, 2, Fault::TokenBusy(Duration::from_millis(30)))],
             // It hangs: cut off with time left for another one.
