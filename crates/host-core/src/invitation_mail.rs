@@ -24,7 +24,7 @@ pub use ical_mapping::invitation_file::InvitationError;
 
 /// The series an invitation for `event` carries: its head and its changed
 /// and cancelled occurrences, as they stand now
-/// ([`crate::series_read::stored_series`]). The cache answers where it
+/// (`series_read::stored_series`). The cache answers where it
 /// vouches for the whole series, else the provider (Toni, 2026-11-28: load it
 /// before sending). A read that fails is an error, never the cache's rows:
 /// those would send moved occurrences at their old times and changed ones as

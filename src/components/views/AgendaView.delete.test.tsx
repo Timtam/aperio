@@ -68,7 +68,7 @@ let waitSaysFailures = false;
 const DIALOG_STATE = {
   openEventDialog: () => {},
   openMoveCopy: () => {},
-  readWait: <T,>(read: () => Promise<T>) => read(),
+  readWait: () => <T,>(read: () => Promise<T>) => read(),
   invalidateData: () => {
     invalidations += 1;
   },

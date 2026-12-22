@@ -58,7 +58,7 @@ export function useDuplicateEvent(): {
       try {
         const prepared =
           counted ??
-          (await readWait(() =>
+          (await readWait(failure)(() =>
             prepareWrite(event, { mode: 'duplicate', source: calendar, target: calendar }),
           ));
         const ask =

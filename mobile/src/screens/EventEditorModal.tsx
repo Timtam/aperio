@@ -2530,6 +2530,8 @@ export default function EventEditorModal({
             scope: isOccurrence ? editScope : null,
             occurrenceIso: isOccurrence ? occurrence : null,
             rrule: recurrence,
+            ruleSetAt: ruleSetAtHere,
+            zoneAnswered: zoneAnswer !== null,
             byFile: invitesByFile,
             sendInvitations,
             source: readCalendar,

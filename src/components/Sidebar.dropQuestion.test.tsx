@@ -9,7 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES, markShownInNotice } from '@aperio/shared';
 
 import type { Account, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
 
@@ -129,6 +129,8 @@ const hooks = vi.hoisted(() => ({
   showCompleted: { shouldShow: () => false, toggle: () => {} },
   view: { focusedCalendarId: null, enterFocus: () => {}, exitFocus: () => {} },
   errors: { errorsByAccount: new Map() },
+  /** The read fails before its "please wait" is up. */
+  atOnce: false,
 }));
 /** The "please wait" around the read before a question. */
 const waits: string[] = [];
@@ -159,12 +161,15 @@ hooks.dialogs = {
   invalidateData: () => {},
   stepWriteWait: () => undefined,
   // The dialog stack's own wait is tested with it (StepWriteDialog.test).
-  readWait: async (read: () => Promise<unknown>) => {
+  readWait: (failure: (err: unknown) => string) => async (read: () => Promise<unknown>) => {
     waits.push('up');
     try {
-      return await read();
-    } finally {
+      const value = await read();
       waits.push('gone');
+      return value;
+    } catch (err) {
+      waits.push(hooks.atOnce ? 'gone' : failure(err));
+      throw hooks.atOnce ? err : markShownInNotice(err);
     }
   },
 };
@@ -456,8 +461,25 @@ describe('Sidebar → dropping a changed occurrence of a series', () => {
     await waitFor(() => expect(callsTo('get_whole_series')).toHaveLength(1));
     expect(waits).toEqual(['up']);
     await act(async () => fail({ code: 'network', message: 'offline' }));
-    await waitFor(() => expect(announced).toHaveLength(1));
-    expect(waits).toEqual(['up', 'gone']);
+    await waitFor(() => expect(waits).toHaveLength(2));
+    // Said in the dialog that waited, and not a second time.
+    expect(waits[1]).toMatch(/Die Serie „Teamrunde" konnte nicht geladen werden/);
+    expect(announced).toEqual([]);
+    expect(callsTo('update_event')).toHaveLength(0);
+  });
+
+  it('announces a read that failed before the dialog was up', async () => {
+    hooks.atOnce = true;
+    try {
+      await dropOn(
+        changed,
+        'Arbeit',
+        answering(() => Promise.reject({ code: 'network', message: 'offline' })),
+      );
+      await waitFor(() => expect(announced).toHaveLength(1));
+    } finally {
+      hooks.atOnce = false;
+    }
     expect(announced[0]).toMatch(/Die Serie „Teamrunde" konnte nicht geladen werden/);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(callsTo('update_event')).toHaveLength(0);

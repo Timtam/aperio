@@ -50,7 +50,7 @@ function ignore() {}
  * The "please wait" dialog of a surface without a dialog of its own — a drop
  * in the sidebar, Ctrl+D —, from the dialog stack: while a series is read
  * (`readWait`, `reading`), and while a write runs in steps (`stepWriteWait`);
- * when that failed, the same dialog says why, focused, with only Close
+ * when either failed, the same dialog says why, focused, with only Close
  * (decision 210), for sighted users as for the screen reader.
  */
 export function StepWriteDialog({

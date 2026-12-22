@@ -68,7 +68,7 @@ const h = vi.hoisted(() => {
     openCreateChooser: () => {},
     invalidateData: () => {},
     stepWriteWait: () => async <T,>(_inSteps: boolean, write: () => Promise<T>) => write(),
-    readWait: <T,>(read: () => Promise<T>) => read(),
+    readWait: () => <T,>(read: () => Promise<T>) => read(),
     dataVersion: 0,
   };
   const noEvents = { events: [] as unknown[], calendarById: new Map(), loading: false };

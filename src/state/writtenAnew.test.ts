@@ -184,6 +184,8 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     scope: 'series',
     occurrenceIso: '2026-06-22T09:00:00.000Z',
     rrule: 'FREQ=WEEKLY;COUNT=10',
+    ruleSetAt: null,
+    zoneAnswered: false,
     byFile: false,
     sendInvitations: false,
     source: ICLOUD,
@@ -228,6 +230,25 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     expect(single.whole?.rows).toHaveLength(2);
   });
 
+  it('counts by the rule the series stands on where the form holds one for another start', async () => {
+    // Moved to Tuesday, and the rule touched there: the save moves the changed
+    // occurrence's own with it.
+    const tuesdays = { ...into, scope: null, rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=12' };
+    const lossOf = async (form: Partial<SavedMoveForm>) =>
+      (await prepareSavedMove(SERIES, { ...tuesdays, ...form }, reads)).loss;
+    const back = { ...NOTHING_LOST, series: true, changed: 1 };
+    expect(await lossOf({ ruleSetAt: '2026-06-02T09:00:00.000Z' })).toEqual(back);
+    expect(await lossOf({ zoneAnswered: true })).toEqual(back);
+    // Set where the series starts, in another spelling: the rule it gets.
+    expect(await lossOf({ ruleSetAt: '2026-06-01T09:00:00Z' })).toEqual({
+      ...NOTHING_LOST,
+      series: true,
+      outside: 1,
+    });
+    // Switched off, wherever it was set.
+    expect(await lossOf({ rrule: null, zoneAnswered: true })).toEqual(NOTHING_LOST);
+  });
+
   it('names no guests where the save invites them anew', async () => {
     const guests = async (event: AnewEvent, form: Partial<SavedMoveForm>) =>
       (await prepareSavedMove(event, { ...into, ...form }, reads)).loss.guests;
@@ -246,6 +267,8 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
       { scope: 'this_and_future' },
       { occurrenceIso: null },
       { rrule: null },
+      { ruleSetAt: '2026-06-02T09:00:00.000Z' },
+      { zoneAnswered: true },
       { byFile: true },
       { sendInvitations: true },
       { target: { id: 'c3', account_id: 'acc-2' } },
@@ -331,6 +354,30 @@ describe('waitingWhenSlow', () => {
     ] as const) {
       const { log, wait } = waiting(opens);
       const failed = expect(waitingWhenSlow(failing, wait)).rejects.toThrow('x');
+      await vi.advanceTimersByTimeAsync(1010);
+      await failed;
+      expect(log).toEqual(expected);
+    }
+  });
+
+  it('leaves the wait to say why, where the surface says it there', async () => {
+    const fail = (after: number) => () =>
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error('x')), after));
+    for (const [after, opens, expected, thrown] of [
+      [1000, true, ['show', 'said x'], 'said'],
+      [1000, false, ['show'], 'x'],
+      // Over before anything was shown.
+      [100, true, [], 'x'],
+    ] as const) {
+      const { log, wait } = waiting(opens);
+      const saying = {
+        ...wait,
+        failed: (err: unknown) => {
+          log.push(`said ${(err as Error).message}`);
+          return new Error('said');
+        },
+      };
+      const failed = expect(waitingWhenSlow(fail(after), saying)).rejects.toThrow(thrown);
       await vi.advanceTimersByTimeAsync(1010);
       await failed;
       expect(log).toEqual(expected);

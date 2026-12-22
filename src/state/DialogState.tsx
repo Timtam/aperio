@@ -529,9 +529,10 @@ export interface DialogStateValue {
   /**
    * The same dialog while a series is read before a question, where that takes
    * longer than a moment (`waitingWhenSlow`): nothing else is opened meanwhile
-   * that the question, or the wait of the write, would land on.
+   * that the question, or the wait of the write, would land on. A read that
+   * fails behind it is said there, as a write in steps says it.
    */
-  readWait: ReadWait;
+  readWait: (failure: (err: unknown) => string) => ReadWait;
 }
 
 /**
@@ -989,7 +990,14 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
           ),
         );
       };
-      return { id, ours, close };
+      // The wait turns into the reason, and the error is marked as said.
+      const say = (notice: string, err: unknown): unknown => {
+        setStack((s) =>
+          s.map((frame) => (ours(frame) ? { kind: 'stepWrite', id, notice } : frame)),
+        );
+        return markShownInNotice(err);
+      };
+      return { close, say };
     },
     [push],
   );
@@ -997,39 +1005,35 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     (failure: (err: unknown) => string): StepWriteWait =>
       async (inSteps, write) => {
         if (!inSteps) return write();
-        const { id, ours, close: closeWait } = openWait(false);
+        const wait = openWait(false);
         let result;
         try {
           result = await write();
         } catch (err) {
-          const notice = failure(err);
-          setStack((s) =>
-            s.map((frame) =>
-              ours(frame) ? { kind: 'stepWrite', id, notice } : frame,
-            ),
-          );
-          throw markShownInNotice(err);
+          throw wait.say(failure(err), err);
         }
-        await closeWait();
+        await wait.close();
         return result;
       },
     [openWait],
   );
   const readWait = useCallback(
-    <T,>(read: () => Promise<T>): Promise<T> => {
-      const depth = triggerStackRef.current.length;
-      let close = () => Promise.resolve();
-      return waitingWhenSlow(read, {
-        show: () => {
-          // A dialog opened in that first moment is not covered: it would
-          // lose what was typed into it.
-          if (triggerStackRef.current.length !== depth) return false;
-          close = openWait(true).close;
-          return true;
-        },
-        hide: () => close(),
-      });
-    },
+    (failure: (err: unknown) => string): ReadWait =>
+      (read) => {
+        const depth = triggerStackRef.current.length;
+        let wait: ReturnType<typeof openWait> | null = null;
+        return waitingWhenSlow(read, {
+          show: () => {
+            // A dialog opened in that first moment is not covered: it would
+            // lose what was typed into it.
+            if (triggerStackRef.current.length !== depth) return false;
+            wait = openWait(true);
+            return true;
+          },
+          hide: async () => wait?.close(),
+          failed: (err) => wait?.say(failure(err), err) ?? err,
+        });
+      },
     [openWait],
   );
 

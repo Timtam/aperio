@@ -262,11 +262,17 @@ export const SLOW_READ_MS = 300;
  * Run `read`, with the surface's wait around it where it takes longer than
  * `after`: a drop or a key press shows nothing while the provider is asked, and
  * silence reads as "nothing happened". `show` answers whether it opened one;
- * `hide` settles once it is gone.
+ * `hide` settles once it is gone. `failed` is for a surface that has nowhere
+ * else to say it: the wait on screen turns into the reason, and what it
+ * answers is thrown on; without it the wait is hidden as after any read.
  */
 export async function waitingWhenSlow<T>(
   read: () => Promise<T>,
-  wait: { show: () => boolean; hide: () => Promise<void> },
+  wait: {
+    show: () => boolean;
+    hide: () => Promise<void>;
+    failed?: (err: unknown) => unknown;
+  },
   after: number = SLOW_READ_MS,
 ): Promise<T> {
   let shown = false;
@@ -275,6 +281,10 @@ export async function waitingWhenSlow<T>(
   }, after);
   try {
     return await read();
+  } catch (err) {
+    if (!shown || !wait.failed) throw err;
+    shown = false;
+    throw wait.failed(err);
   } finally {
     clearTimeout(timer);
     if (shown) await wait.hide();
@@ -289,8 +299,13 @@ export interface SavedMoveForm {
   scope: 'series' | 'occurrence' | 'this_and_future' | null;
   /** The slot of the open occurrence. */
   occurrenceIso: string | null;
-  /** The rule the save writes; none where the repeat is switched off. */
+  /** The rule the form holds; none where the repeat is switched off. */
   rrule: string | null;
+  /** The start the user set that rule at, `null` where it is the series' own
+   *  (`ruleSetAtIn`). */
+  ruleSetAt: string | null;
+  /** An answer moved the series onto another clock, its rule with it. */
+  zoneAnswered: boolean;
   /** The invitations go as a file, as stored or as the save has it. */
   byFile: boolean;
   /** The save lets the provider invite, where it creates an appointment. */
@@ -301,8 +316,18 @@ export interface SavedMoveForm {
 
 /** What a yes to the question answers: the form's facts it was asked about. */
 export function savedMoveKey(form: SavedMoveForm): string {
-  const { scope, occurrenceIso, rrule, byFile, sendInvitations, target } = form;
-  return JSON.stringify([scope, occurrenceIso, rrule, byFile, sendInvitations, target?.id]);
+  const { scope, occurrenceIso, rrule, ruleSetAt, zoneAnswered } = form;
+  const { byFile, sendInvitations, target } = form;
+  return JSON.stringify([
+    scope,
+    occurrenceIso,
+    rrule,
+    ruleSetAt,
+    zoneAnswered,
+    byFile,
+    sendInvitations,
+    target?.id,
+  ]);
 }
 
 /** What a save in an editor loses that puts the appointment into another
@@ -326,7 +351,10 @@ export interface SavedMove<E> {
  * before the open occurrence; a series cut in two creates its second half as it
  * does in its own calendar, and nothing is asked here. What is lost is read
  * from the rule the save writes: with the repeat switched off no series is
- * missing a changed occurrence.
+ * missing a changed occurrence. A rule set at another start, or on another
+ * clock, does not fit the series as it is stored: the save moves the whole
+ * series there, every occurrence with it, so they are counted by the rule they
+ * stand on now.
  */
 export async function prepareSavedMove<E extends AnewEvent>(
   event: E,
@@ -341,7 +369,11 @@ export async function prepareSavedMove<E extends AnewEvent>(
   const invitesAnew = form.byFile || (single && form.sendInvitations);
   const lossOf = (stored: E, rows: readonly E[]): AnewLoss => {
     const { recurrence } = stored;
-    const rrule = single ? null : form.rrule?.trim();
+    const moved =
+      form.zoneAnswered ||
+      (form.ruleSetAt !== null && Date.parse(form.ruleSetAt) !== Date.parse(stored.start));
+    const set = single ? null : form.rrule?.trim();
+    const rrule = set && moved ? recurrence?.rrule : set;
     const row = { ...stored, recurrence: recurrence && rrule ? { ...recurrence, rrule } : null };
     const loss = anewLoss(row, rows, 'move', source);
     return { ...loss, guests: loss.guests && !invitesAnew };

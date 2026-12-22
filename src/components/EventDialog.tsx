@@ -3197,6 +3197,8 @@ export function EventDialog({
               scope: isOccurrence ? editScope : null,
               occurrenceIso: isOccurrence ? occurrenceIsoOf(event) : null,
               rrule: form.rrule,
+              ruleSetAt: ruleSetAtHere,
+              zoneAnswered: form.zoneAnswer !== null,
               byFile: invitesByFile,
               sendInvitations,
               source: readCalendar,

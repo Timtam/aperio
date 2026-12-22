@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { shownInNotice } from '@aperio/shared';
 
@@ -169,16 +169,19 @@ describe("the dialog stack's wait for a read before a question", () => {
     return { read: () => done, finish: (value: string) => finish(value) };
   };
 
+  const readWait = <T,>(read: () => Promise<T>) =>
+    api!.readWait((err) => `Nicht gelesen: ${(err as Error).message}`)(read);
+
   it('is up while the series is read, and gone when the read settles', async () => {
     mount();
     await act(async () => {
-      await expect(api!.readWait(() => Promise.resolve('quick'))).resolves.toBe('quick');
+      await expect(readWait(() => Promise.resolve('quick'))).resolves.toBe('quick');
     });
     expect(waiting()).toBeNull();
     const { read, finish } = slow();
     let result: Promise<string> = Promise.resolve('');
     act(() => {
-      result = api!.readWait(read);
+      result = readWait(read);
     });
     const dialog = await screen.findByRole('dialog', { name: /Vorgang läuft|please wait/i });
     expect(dialog.textContent).toMatch(/Aperio liest die Serie\. Danach geht es hier weiter\./);
@@ -191,20 +194,37 @@ describe("the dialog stack's wait for a read before a question", () => {
     expect(waiting()).toBeNull();
   });
 
-  it('is gone after a read that failed, with no notice of its own', async () => {
+  /** Seen as heard: a dialog that promised to go on does not just vanish. */
+  it('says a read that failed behind it, with Close, and marks it as said', async () => {
     mount();
     let fail = () => {};
     const read = new Promise<string>((_resolve, reject) => (fail = () => reject(new Error('x'))));
     let result: Promise<string> = Promise.resolve('');
     act(() => {
-      result = api!.readWait(() => read);
+      result = readWait(() => read);
     });
     await screen.findByRole('dialog', { name: /Vorgang läuft|please wait/i });
+    let said: unknown;
     await act(async () => {
-      const failed = expect(result).rejects.toThrow('x');
+      const failed = result.catch((err: unknown) => (said = err));
       fail();
       await failed;
     });
+    expect(shownInNotice(said)).toBe(true);
+    const notice = screen.getByRole('dialog', { name: 'Nicht abgeschlossen' });
+    expect(notice.textContent).toContain('Nicht gelesen: x');
+    expect(document.activeElement?.textContent).toBe('Nicht gelesen: x');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Schließen' }));
+    await waitFor(() => expect(api!.mode.kind).toBe('none'));
+  });
+
+  it('leaves a read that failed at once to the caller', async () => {
+    mount();
+    let said: unknown;
+    await act(async () => {
+      await readWait(() => Promise.reject(new Error('x'))).catch((err: unknown) => (said = err));
+    });
+    expect(shownInNotice(said)).toBe(false);
     expect(api!.mode.kind).toBe('none');
   });
 
@@ -213,7 +233,7 @@ describe("the dialog stack's wait for a read before a question", () => {
     const { read, finish } = slow();
     let result: Promise<string> = Promise.resolve('');
     act(() => {
-      result = api!.readWait(read);
+      result = readWait(read);
     });
     act(() => api!.openSearch());
     await waitFor(() => expect(api!.mode.kind).toBe('search'));

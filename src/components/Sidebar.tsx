@@ -2081,11 +2081,12 @@ function LeafRow({
         // 6).
         dropping.current = true;
         try {
-          prepared = await readWait(() =>
+          prepared = await readWait(failure)(() =>
             prepareWrite(event, { mode: 'move', source: origin, target: destination }),
           );
         } catch (err) {
-          announce(failure(err));
+          // Said in the dialog already where it waited.
+          if (!shownInNotice(err)) announce(failure(err));
           return;
         } finally {
           dropping.current = false;
