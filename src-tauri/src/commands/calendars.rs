@@ -33,7 +33,7 @@ use crate::overrides::{
     apply_color_to_calendars, apply_color_to_events, apply_to_calendars, heal_event_color_anchors,
     OverridesRepo,
 };
-use host_core::series_read::{whole_series, Trust, WholeSeries};
+use host_core::series_read::{whole_series, WholeSeries};
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
 use host_core::wire::CalendarRow;
@@ -541,12 +541,7 @@ pub async fn get_whole_series(
     event: Event,
     live: bool,
 ) -> CommandResult<WholeSeries> {
-    let trust = if live {
-        Trust::Provider
-    } else {
-        Trust::CompleteCache
-    };
-    Ok(whole_series(&registry, &cache, event, trust).await?)
+    Ok(whole_series(&registry, &cache, event, live).await?)
 }
 
 #[derive(Debug, Deserialize)]

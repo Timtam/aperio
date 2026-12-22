@@ -177,13 +177,16 @@ pub trait CalendarFeature: Send + Sync {
     /// names the series; its id may be one a save has since re-minted.
     ///
     /// The host reads the series this way before it sends it to its guests as
-    /// a file whenever its cache cannot vouch for every row: a cache that holds
-    /// only a window (Google), and any cache right after a write, which still
-    /// shows the rows as they were before it (DESIGN-invitation-file.md,
-    /// review rounds 2 and 3). An occurrence missing from the file goes out at
-    /// its old time, and one deleted would come back.
+    /// a file, or copies or duplicates it, whenever its cache cannot vouch for
+    /// every row: a cache that holds only a window (Google), and any cache
+    /// right after a write, which still shows the rows as they were before it
+    /// (DESIGN-invitation-file.md, review rounds 2 and 3). Before a move it
+    /// always does, because the original is deleted afterwards. An occurrence
+    /// that is missed goes out, or into the new series, at its old time, and
+    /// one deleted would come back.
     ///
-    /// Default `Unsupported`: the host then refuses to send rather than guess.
+    /// Default `Unsupported`: the host then refuses to send the file and to
+    /// write the series anew rather than guess.
     async fn get_series_rows(&self, _master: &Event) -> Result<Vec<Event>> {
         Err(Error::Unsupported(
             "get_series_rows is not supported on this adapter".into(),

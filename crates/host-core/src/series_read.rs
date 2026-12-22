@@ -16,7 +16,7 @@ use crate::registry::{AdapterRegistry, LOCAL_ID};
 
 /// How fresh the answer has to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Trust {
+pub(crate) enum Trust {
     /// The cache answers where it vouches for the whole calendar as read since
     /// its last write ([`SeriesReach::Complete`]).
     CompleteCache,
@@ -51,7 +51,7 @@ pub struct WholeSeries {
 ///
 /// A read that fails, and a provider that cannot read a series, is an error,
 /// never the cache's rows.
-pub async fn stored_series(
+pub(crate) async fn stored_series(
     registry: &AdapterRegistry,
     cache: &CacheStore,
     event: Event,
@@ -97,7 +97,8 @@ pub async fn stored_series(
 }
 
 /// The series `event`, to be written anew: moved to another calendar, copied,
-/// duplicated.
+/// duplicated. `live` asks the provider even where the cache vouches for every
+/// row: for a move, whose original is deleted afterwards.
 ///
 /// It comes back under the id it was asked by, its occurrences too. Exchange
 /// folds the version into the id, so a head read just now has another one than
@@ -119,7 +120,7 @@ pub async fn whole_series(
     registry: &AdapterRegistry,
     cache: &CacheStore,
     event: Event,
-    trust: Trust,
+    live: bool,
 ) -> cal_core::Result<WholeSeries> {
     if event.id.contains(OVERRIDE_ID_MARKER) {
         return Err(cal_core::Error::invalid_input(format!(
@@ -132,6 +133,11 @@ pub async fn whole_series(
         event.color_label.clone(),
         event.sound.clone(),
     );
+    let trust = if live {
+        Trust::Provider
+    } else {
+        Trust::CompleteCache
+    };
     let (series, rows) = stored_series(registry, cache, event, trust).await?;
     let rows = rows
         .into_iter()

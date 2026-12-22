@@ -4,13 +4,13 @@
 //! adapter. A busy calendar's `can_list_meetings` answering `false` would
 //! drop a meeting calendar without a word, and an unforwarded write would
 //! say "not supported". Each forward must call the same method of the
-//! adapter, once, and name its trait's family: a delete of a list sent as a
-//! delete of a task, or a contacts wait held for the calendars, would
-//! compile alike. Read from the sources, so a method added to a trait fails
-//! here until its observer forwards it. Whether a success lifts the gate is
-//! a decision about the gate (G3), so the table below names it once more:
-//! a method moved from one answer to the other fails here until the table
-//! says so too.
+//! adapter, once, and name its trait's family where it asks the provider: a
+//! delete of a list sent as a delete of a task, or a contacts wait held for
+//! the calendars, would compile alike. Read from the sources, so a method
+//! added to a trait fails here until its observer forwards it. Whether a
+//! success lifts the gate is a decision about the gate (G3), so the table
+//! below names it once more: a method moved from one answer to the other
+//! fails here until the table says so too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -189,10 +189,12 @@ fn every_adapter_method_is_forwarded_through_the_gate() {
                 std::slice::from_ref(name),
                 "{observer}::{name} must call the adapter's {name} once, and nothing else"
             );
+            // A sync method asks nobody, so nothing waits for a family.
+            let family = family.filter(|_| forward.asks);
             let families: BTreeSet<String> = family.into_iter().map(str::to_owned).collect();
             assert_eq!(
                 forward.families, families,
-                "{observer}::{name} must name its trait's family"
+                "{observer}::{name} must name its trait's family where it asks"
             );
             let answer = if !forward.asks {
                 None

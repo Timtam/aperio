@@ -214,7 +214,6 @@ mod tests {
 
     use super::*;
     use crate::db::DbHandle;
-    use crate::series_read::Trust;
     use cal_core::DateRange;
 
     const ACC: &str = "acc-1";
@@ -811,9 +810,9 @@ mod tests {
             source: cal_core::SoundSource::Silent,
             volume: 50,
         });
-        let whole = |adapter, event: Event, trust| {
+        let whole = |adapter, event: Event, live| {
             let (reg, cache) = (served(adapter), &cache);
-            async move { crate::series_read::whole_series(&reg, cache, event, trust).await }
+            async move { crate::series_read::whole_series(&reg, cache, event, live).await }
         };
 
         let provider = Arc::new(SeriesFromProvider(Some(vec![
@@ -821,9 +820,7 @@ mod tests {
             row(&slot("ev-1-saved-since"), 2026, false),
             row("ev-1-saved-since::rid::2026-06-22T09:00:00Z", 2026, true),
         ])));
-        let read = whole(provider, held.clone(), Trust::Provider)
-            .await
-            .unwrap();
+        let read = whole(provider, held.clone(), true).await.unwrap();
         assert_eq!(read.series.id, "ev-1");
         assert_eq!(read.series.title, "Planning, moved");
         assert_eq!(
@@ -846,18 +843,12 @@ mod tests {
         // Offline nothing is moved, whatever the cache holds; a copy takes
         // what the cache vouches for.
         let offline = || Arc::new(SeriesFromProvider(None));
-        let err = whole(offline(), held.clone(), Trust::Provider)
-            .await
-            .unwrap_err();
+        let err = whole(offline(), held.clone(), true).await.unwrap_err();
         assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
-        let read = whole(offline(), held.clone(), Trust::CompleteCache)
-            .await
-            .unwrap();
+        let read = whole(offline(), held.clone(), false).await.unwrap();
         assert_eq!(read.rows.len(), 1);
         cache.invalidate(ACC, SyncScope::Events, CAL).unwrap();
-        let err = whole(offline(), held, Trust::CompleteCache)
-            .await
-            .unwrap_err();
+        let err = whole(offline(), held, false).await.unwrap_err();
         assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
     }
 
@@ -876,7 +867,7 @@ mod tests {
                 head.clone(),
                 changed,
             ]))));
-            let read = crate::series_read::whole_series(&reg, &setup(), head, Trust::CompleteCache)
+            let read = crate::series_read::whole_series(&reg, &setup(), head, false)
                 .await
                 .unwrap();
             assert_eq!(read.series.cancelled, whole_cancelled);
@@ -889,24 +880,18 @@ mod tests {
     #[tokio::test]
     async fn an_occurrence_is_no_whole_series_and_a_local_one_has_no_rows() {
         let occurrence = row(&format!("ev-1::rid::{SLOT}"), 2026, false);
-        let err = crate::series_read::whole_series(
-            &registry(),
-            &setup(),
-            occurrence,
-            Trust::CompleteCache,
-        )
-        .await
-        .unwrap_err();
+        let err = crate::series_read::whole_series(&registry(), &setup(), occurrence, false)
+            .await
+            .unwrap_err();
         assert!(matches!(err, cal_core::Error::InvalidInput(_)), "{err:?}");
         for routed in [false, true] {
             let reg = registry();
             if routed {
                 reg.note_calendar_route(CAL, LOCAL_ID);
             }
-            let read =
-                crate::series_read::whole_series(&reg, &setup(), weekly("ev-1"), Trust::Provider)
-                    .await
-                    .unwrap();
+            let read = crate::series_read::whole_series(&reg, &setup(), weekly("ev-1"), true)
+                .await
+                .unwrap();
             assert_eq!((read.series.id.as_str(), read.rows.len()), ("ev-1", 0));
         }
     }
