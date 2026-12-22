@@ -481,11 +481,11 @@ series, and nothing else:
   usual time, with the series' title, place and time. After a move its own
   change is gone with the old series; after a copy or a duplicate it stays in
   the old one.
-- Moved or copied into Exchange, Google or Microsoft 365, or duplicated
-  there, the new series keeps the deletions from today on: Exchange and
-  Microsoft 365 take none when a series is created, and Google deletes an
-  occurrence by cancelling it, so Aperio removes them one by one afterwards.
-  The ones before today show again.
+- Moved or copied into Exchange, Google or Microsoft 365, or duplicated in
+  Exchange or Google, the new series keeps the deletions from today on:
+  Exchange and Microsoft 365 take none when a series is created, and Google
+  deletes an occurrence by cancelling it, so Aperio removes them one by one
+  afterwards. The ones before today show again.
 - From a Google calendar, Aperio knows deleted occurrences from about three
   months before today to a year after. One deleted further away is back in the
   new series.
@@ -525,7 +525,8 @@ create yet another series. If invitations may have gone out, the message says
 that too.
 
 What you can do: open the calendar, in Aperio or in the calendar's own app
-(Outlook, Google Calendar), and delete the series that is there twice.
+(Outlook, Google Calendar), and delete the series that is there twice. Delete
+one in Microsoft 365 in Outlook: Aperio shows it only as single appointments.
 
 ## The provider is busy right now
 

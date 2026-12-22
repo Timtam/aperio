@@ -594,7 +594,10 @@ impl<'a, P: Provider> Run<'a, P> {
         loop {
             let answer = match self.send(request.clone(), until, step, false).await {
                 Ok(answer) => answer.map_err(|none| Failure::new(step, none.why))?,
-                Err(failure) => return Err(not_found.unwrap_or(failure)),
+                Err(failure) if failure.why == cal_core::OUT_OF_TIME => {
+                    return Err(not_found.unwrap_or(failure));
+                }
+                Err(failure) => return Err(failure),
             };
             if answer.is_success() {
                 self.found = true;
@@ -662,15 +665,25 @@ impl<'a, P: Provider> Run<'a, P> {
             .and_then(|answer| self.provider.occurrence_gone(&answer, occurrence)))
     }
 
-    /// The listing after the deletes (208): every occurrence that stood
-    /// `before` and was not deleted here still stands, and each one deleted
-    /// here is deleted or gone — by its slot, which stays what it is where an
-    /// id may change. One still standing is read again. Nothing to check where
-    /// nothing was listed before.
+    /// The listing after the deletes (208), and once more after the
+    /// invitation. Finished work hangs on it, and past the invitation a mail to
+    /// everyone: it is read while its time lasts, however slow the writes
+    /// before it were. Nothing to check where nothing was listed before.
     async fn check(&mut self, before: &[Occurrence], until: Instant) -> Result<(), Failure> {
         if before.is_empty() {
             return Ok(());
         }
+        let slowest = std::mem::take(&mut self.slowest);
+        let proved = self.prove(before, until).await;
+        self.slowest = self.slowest.max(slowest);
+        proved
+    }
+
+    /// Every occurrence that stood `before` and was not deleted here still
+    /// stands, and each one deleted here is deleted or gone — by its slot,
+    /// which stays what it is where an id may change. One still standing is
+    /// read again.
+    async fn prove(&mut self, before: &[Occurrence], until: Instant) -> Result<(), Failure> {
         let reads = if P::MAY_LAG {
             LAGGING_PROOF_READS
         } else {
@@ -706,7 +719,8 @@ impl<'a, P: Provider> Run<'a, P> {
 
     /// Send one request inside the time left until `until`, waiting out
     /// answers that ask to slow down while they fit; a request that cannot be
-    /// sent in time fails with [`cal_core::OUT_OF_TIME`].
+    /// sent in time fails with [`cal_core::OUT_OF_TIME`]. A read, which changes
+    /// nothing, is sent again after a server error or a lost answer too.
     async fn send(
         &mut self,
         request: Request,
@@ -744,8 +758,10 @@ impl<'a, P: Provider> Run<'a, P> {
                     }),
                 };
             self.slowest = self.slowest.max(sent.elapsed());
-            let answer = match answer {
-                Ok(answer) => answer,
+            let read = request.method == Method::GET;
+            // How long to wait before it is sent again, and what the step
+            // hears where that does not fit.
+            let (wait, last) = match answer {
                 Err(none) => {
                     // A busy token endpoint, renewing the sign-in on the way:
                     // the step stops, and the wait it named goes with the
@@ -753,18 +769,25 @@ impl<'a, P: Provider> Run<'a, P> {
                     if let Some((asked, busy)) = none.named {
                         self.note_wait(asked, busy);
                     }
-                    return Ok(Err(none));
+                    if !read || none.named.is_some() {
+                        return Ok(Err(none));
+                    }
+                    throttled = false;
+                    (self.back_off(attempt), Ok(Err(none)))
+                }
+                Ok(answer) => {
+                    throttled = self.heard(step, &request.method, &answer);
+                    if !throttled && !(read && answer.status >= 500) {
+                        return Ok(Ok(answer));
+                    }
+                    let wait = answer.retry_after.unwrap_or_else(|| self.back_off(attempt));
+                    (wait, Err(Failure::new(step, self.out_of_time(throttled))))
                 }
             };
-            throttled = self.heard(step, &request.method, &answer);
-            if !throttled && !(request.method == Method::GET && answer.status >= 500) {
-                return Ok(Ok(answer));
-            }
-            let wait = answer.retry_after.unwrap_or_else(|| self.back_off(attempt));
             attempt += 1;
             let remaining = until.saturating_duration_since(Instant::now());
             if !cal_core::may_send(remaining, wait, self.slowest) {
-                return Err(Failure::new(step, self.out_of_time(throttled)));
+                return last;
             }
             self.retries += 1;
             self.waited += wait;

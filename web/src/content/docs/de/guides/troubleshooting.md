@@ -523,11 +523,11 @@ der alten Serie mit, sonst nichts:
   wieder da, mit Titel, Ort und Uhrzeit der Serie. Nach dem Verschieben ist
   seine eigene Änderung mit der alten Serie weg; nach dem Kopieren oder
   Duplizieren bleibt sie in der alten.
-- Nach Exchange, Google oder Microsoft 365 verschoben oder kopiert, oder dort
-  dupliziert, behält die neue Serie die Löschungen ab heute: Exchange und
-  Microsoft 365 nehmen beim Anlegen einer Serie keine an, und Google löscht
-  einen Termin, indem es ihn absagt, deshalb entfernt Aperio sie danach
-  einzeln. Die vor heute erscheinen wieder.
+- Nach Exchange, Google oder Microsoft 365 verschoben oder kopiert, oder in
+  Exchange oder Google dupliziert, behält die neue Serie die Löschungen ab
+  heute: Exchange und Microsoft 365 nehmen beim Anlegen einer Serie keine an,
+  und Google löscht einen Termin, indem es ihn absagt, deshalb entfernt Aperio
+  sie danach einzeln. Die vor heute erscheinen wieder.
 - Aus einem Google-Kalender kennt Aperio gelöschte Termine von etwa drei
   Monaten vor heute bis ein Jahr danach. Ein weiter entfernt gelöschter ist in
   der neuen Serie wieder da.
@@ -569,7 +569,8 @@ Können schon Einladungen rausgegangen sein, sagt die Meldung auch das.
 
 Was du tun kannst: Öffne den Kalender, in Aperio oder in der App des
 Kalenders (Outlook, Google Kalender), und lösche die Serie, die doppelt da
-ist.
+ist. Eine in Microsoft 365 löschst du in Outlook: Aperio zeigt sie nur als
+einzelne Termine.
 
 ## Der Anbieter ist gerade ausgelastet
 

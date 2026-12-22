@@ -82,11 +82,12 @@ impl Pacing {
 /// well under any real gap between two occurrences (daily = 24 h).
 const SLOT_TOLERANCE: chrono::Duration = chrono::Duration::hours(6);
 
-/// The SOAP codes with which a silent `CreateItem` may have saved the series
-/// and lost the answer: the server failed inside the store. Any other code is
-/// Exchange turning the request down before it saved anything — a
-/// `SendToNone` create has no send stage that could fail after the save.
-const UNSURE_CREATE_CODES: &[&str] = &[
+/// The SOAP codes that say the server failed, inside the store. A silent
+/// `CreateItem` answered so may have saved the series, and a read may be
+/// answered the next time. Any other code is Exchange turning the request
+/// down, a create before it saved anything — a `SendToNone` create has no send
+/// stage that could fail after the save.
+const SERVER_FAILED_CODES: &[&str] = &[
     "ErrorInternalServerError",
     "ErrorInternalServerTransientError",
     "ErrorTimeoutExpired",
@@ -375,6 +376,23 @@ fn why_of(err: &EwsError) -> String {
     }
 }
 
+/// Whether a read that failed so may be answered the next time: its answer was
+/// lost, or the server failed at it.
+fn worth_reading_again(err: &EwsError) -> bool {
+    match err {
+        EwsError::Network(_) | EwsError::Unreached(_) => true,
+        EwsError::Soap { code, .. } => SERVER_FAILED_CODES.contains(&bare_code(code)),
+        // A fault sent with HTTP 500 keeps its body as the message.
+        EwsError::Http { status, message } if *status >= 500 => {
+            match crate::soap::check_for_fault(message) {
+                Err(EwsError::Soap { code, .. }) => SERVER_FAILED_CODES.contains(&bare_code(&code)),
+                _ => true,
+            }
+        }
+        _ => false,
+    }
+}
+
 /// The created series: its id and key.
 struct Created {
     id: String,
@@ -570,7 +588,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 message,
             }) => match crate::soap::check_for_fault(&message) {
                 Err(EwsError::Soap { code, .. })
-                    if !UNSURE_CREATE_CODES.contains(&bare_code(&code))
+                    if !SERVER_FAILED_CODES.contains(&bare_code(&code))
                         && bare_code(&code).starts_with("Error") =>
                 {
                     return Err(EwsError::Http {
@@ -594,7 +612,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         };
         if let Err(err) = crate::soap::check_for_fault(&response) {
             return match &err {
-                EwsError::Soap { code, .. } if UNSURE_CREATE_CODES.contains(&bare_code(code)) => {
+                EwsError::Soap { code, .. } if SERVER_FAILED_CODES.contains(&bare_code(code)) => {
                     self.log_lost(&why_of(&err));
                     Err(lost("create-answer-lost"))
                 }
@@ -675,8 +693,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         // The proof (208, 230): the series' deletions are exactly the ones
         // this run made. Silent when invitations follow, so a mismatch is
         // taken back before anyone hears of the series (225).
-        let proof_until = settle_until + self.pacing.proof_borrow;
-        let proved = self.read_master(proof_until, "after-control").await?;
+        let proved = self.read_proof().await?;
         self.prove(&proved, &slot_of)?;
         if !self.invite {
             return Ok(proved.change_key);
@@ -686,7 +703,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         self.send_invitation(attendees_xml, settle_until).await?;
         // The invitation wrote only the invitees; read once more that it
         // kept the deletions, and for the key it left.
-        let final_read = self.read_master(proof_until, "after-control").await?;
+        let final_read = self.read_proof().await?;
         self.prove(&final_read, &slot_of)?;
         Ok(final_read.change_key)
     }
@@ -740,12 +757,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             if let Some(asked) = back_off {
                 self.note_wait(asked, busy);
             }
-            let wait = back_off.unwrap_or_else(|| {
-                self.pacing
-                    .first_wait
-                    .saturating_mul(1 << attempt.min(8))
-                    .min(self.pacing.max_wait)
-            });
+            let wait = back_off.unwrap_or_else(|| self.back_off(attempt));
             attempt += 1;
             let remaining = until.saturating_duration_since(Instant::now());
             if !cal_core::may_send(remaining, wait, self.slowest) {
@@ -758,6 +770,15 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         }
     }
 
+    /// The wait before the `attempt`th repeat: the first wait, doubled, up
+    /// to the longest.
+    fn back_off(&self, attempt: u32) -> Duration {
+        self.pacing
+            .first_wait
+            .saturating_mul(1 << attempt.min(8))
+            .min(self.pacing.max_wait)
+    }
+
     /// Why a step that cannot be sent in time stops: the provider kept asking
     /// to wait — right before it, or for half the time to settle or more —,
     /// or the run was slow (decision 276).
@@ -765,16 +786,45 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         cal_core::out_of_time_reason(after_busy, self.busy_waited, self.budget)
     }
 
-    /// The master as Exchange holds it now.
+    /// The master after the deletes, and once more after the invitation, in
+    /// the time borrowed for it. Finished work hangs on it, and past the
+    /// invitation a mail to everyone: it is read while its time lasts, however
+    /// slow the writes before it were.
+    async fn read_proof(&mut self) -> Result<ParsedItem, Failure> {
+        let until = self.settle_until() + self.pacing.proof_borrow;
+        let slowest = std::mem::take(&mut self.slowest);
+        let read = self.read_master(until, "after-control").await;
+        self.slowest = self.slowest.max(slowest);
+        read
+    }
+
+    /// The master as Exchange holds it now. The read changes nothing, so one
+    /// whose answer was lost, or that the server failed at, is sent again
+    /// while the time lasts.
     async fn read_master(
         &mut self,
         until: Instant,
         step: &'static str,
     ) -> Result<ParsedItem, Failure> {
         let body = crate::soap::get_calendar_items_with_recurrence(&[(self.master.clone(), None)]);
-        let answer = self.send(&body, until, step, false).await?;
-        let xml = answer.map_err(|err| Failure::new(step, why_of(&err)))?;
-        crate::soap::check_for_fault(&xml).map_err(|err| Failure::new(step, why_of(&err)))?;
+        let mut attempt = 0u32;
+        let xml = loop {
+            let answer = self.send(&body, until, step, false).await?;
+            let checked = answer.and_then(|xml| crate::soap::check_for_fault(&xml).map(|()| xml));
+            let err = match checked {
+                Ok(xml) => break xml,
+                Err(err) => err,
+            };
+            let wait = self.back_off(attempt);
+            attempt += 1;
+            let remaining = until.saturating_duration_since(Instant::now());
+            if !worth_reading_again(&err) || !cal_core::may_send(remaining, wait, self.slowest) {
+                return Err(Failure::new(step, why_of(&err)));
+            }
+            self.retries += 1;
+            self.waited += wait;
+            tokio::time::sleep(wait).await;
+        };
         crate::mapping::parse_get_calendar_items_response(&xml)
             .ok()
             .and_then(|items| items.into_iter().find(|it| it.item_id == self.master))
@@ -2549,6 +2599,49 @@ mod tests {
                 "{fault:?}"
             );
         }
+    }
+
+    /// Past the invitation, a series taken back mails everyone a
+    /// cancellation: a read whose answer is lost is no reason for one.
+    #[tokio::test]
+    async fn an_invited_series_is_read_again_before_it_is_given_up() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        for faults in [
+            vec![(Read, 2, Fault::LostAfter)],
+            vec![(Read, 2, Fault::Unreached), (Read, 3, Fault::Http(502))],
+            vec![(Read, 2, Fault::Soap("ErrorInternalServerTransientError"))],
+            // Slower than what is left for the read.
+            vec![(Invite, 0, Fault::Slow(Duration::from_millis(1250)))],
+        ] {
+            let label = format!("{faults:?}");
+            let fake = Fake::new(shape.clone(), faults);
+            let budget = SettleBudget {
+                settle: Duration::from_millis(1500),
+                undo: Duration::from_secs(2),
+            };
+            run_on(
+                &fake,
+                invited(series(vec![second], false)),
+                &Utc,
+                today(),
+                budget,
+            )
+            .await
+            .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            assert!(fake.exists(), "{label}");
+            assert_eq!(fake.deleted(), [2], "{label}");
+            assert_eq!(fake.bodies(Invite).len(), 1, "{label}");
+        }
+        // A refusal says what it says: not asked again.
+        let fake = Fake::new(shape, vec![(Read, 2, Fault::Soap("ErrorAccessDenied"))]);
+        let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
+        assert!(undone);
+        assert_eq!(
+            core.message(),
+            "deletions-not-kept: invited ews-ErrorAccessDenied"
+        );
+        assert_eq!(fake.bodies(Read).len(), 3);
     }
 
     #[tokio::test]

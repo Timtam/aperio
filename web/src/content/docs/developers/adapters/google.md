@@ -240,6 +240,10 @@ waits, the proof and the take-back are `series_steps::Run`
 - The occurrences are listed again: each one that stood before and was not
   cancelled here still stands, and each one cancelled here is cancelled or
   gone. Someone else's cancel takes everything back.
+- A read changes nothing, so one whose answer was lost, or a 5xx, is sent
+  again while the time lasts. The listing that checks the result may borrow a
+  few seconds past the 15 s, and is sent however slow the requests before it
+  were: finished work hangs on it.
 - A rate limit is waited out by `Retry-After`, or 1 s, 2 s, 4 s, while it
   fits (`cal_core::may_send` counts the slowest request so far); a quota
   used up for the day is not. Every request is cut at the deadline. A step

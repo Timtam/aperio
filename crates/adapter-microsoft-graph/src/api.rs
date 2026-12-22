@@ -163,8 +163,9 @@ impl ApiState {
     /// [`GraphError::NotBuilt`] when it could not be built), one whose answer
     /// was lost ([`GraphError::Network`]), and one Graph answered 401 whose
     /// sign-in could not be renewed — refused, a 401 as everywhere
-    /// ([`refresh_refused`]); failed otherwise, `Unreached`, as the request
-    /// itself was not carried out.
+    /// ([`refresh_refused`]); turned away by a busy token endpoint, that
+    /// endpoint's own [`GraphError::Busy`], with the wait it named; failed
+    /// otherwise, `Unreached`, as the request itself was not carried out.
     pub(crate) async fn send_raw(
         &self,
         method: reqwest::Method,

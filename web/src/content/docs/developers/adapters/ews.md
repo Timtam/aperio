@@ -237,7 +237,10 @@ The endpoint is discovered or user-supplied.
     occurrence; a ChangeKey refusal reads the master's key and sends once
     more.
   - The invitation is sent only inside the 15 s; the reads that prove the
-    result may borrow a few seconds past them, no write does.
+    result may borrow a few seconds past them, no write does. They are sent
+    however slow the writes before them were. A read of the series whose
+    answer was lost, or that the server failed at, is sent again while the
+    time lasts.
   - Any failure deletes the series again inside the 15 s kept for that,
     cancelling only where an invitation may have gone out (every failure of
     the invitation but one Exchange turned down whole, one refused for the

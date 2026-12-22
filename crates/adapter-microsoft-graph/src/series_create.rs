@@ -179,9 +179,10 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
     /// The create, never cut short by the clock (226). Turned down whole, it
     /// is that error. One that may have been made is sent once more, word for
     /// word: the transaction it names makes no second series of it. Where that
-    /// tells nothing either, the series is looked for, and where it cannot be
-    /// found it may stand. A create asked to slow down made nothing and is
-    /// sent again after a wait, a few times.
+    /// tells nothing either, or a server error asks for a longer wait than the
+    /// run sits out, the series is looked for, and where it cannot be found it
+    /// may stand. A create asked to slow down made nothing and is sent again
+    /// after a wait, a few times.
     async fn create(
         &self,
         body: serde_json::Value,
@@ -224,7 +225,10 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
                 Told::Unsure(asked) => {
                     let wait = asked.unwrap_or(pacing.first_wait);
                     if may_stand || wait > pacing.max_wait {
-                        break self.look_for(None, None, run, pacing).await?;
+                        // A server error's wait is no throttle's: too long to
+                        // sit out, the series is looked for at once.
+                        let short = asked.filter(|wait| *wait <= pacing.max_wait);
+                        break self.look_for(None, short, run, pacing).await?;
                     }
                     may_stand = true;
                     tokio::time::sleep(wait).await;
@@ -285,8 +289,8 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
     /// already, may have made: under the id Graph named, then among the
     /// calendar's events around its start, known by its transaction. Not found
     /// in two looks, it may still stand. A wait Graph `asked` for is waited
-    /// out before a look while it is short; a longer one is not read through
-    /// (§9.4.5a).
+    /// out before a look while it is short; a longer one of a busy Graph is not
+    /// read through (§9.4.5a).
     async fn look_for(
         &self,
         mut named: Option<String>,
@@ -1549,6 +1553,17 @@ mod tests {
         }
     }
 
+    /// Graph asking to slow down is why the run stops, whatever it answered
+    /// before.
+    #[tokio::test]
+    async fn a_busy_graph_is_told_also_after_a_404() {
+        let shape = mondays();
+        let minute = Fault::Busy(Some(Duration::from_secs(60)));
+        let fake = Fake::new(shape.clone(), vec![(List, 1, minute)]).with(|s| s.lag = 1);
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (true, cal_core::PROVIDER_BUSY.into(), false));
+    }
+
     /// Never found, a 404 while taking the series back says nothing: it may
     /// turn up a minute later.
     #[tokio::test]
@@ -1654,6 +1669,27 @@ mod tests {
         }
     }
 
+    /// Past the invitation, a series taken back mails everyone a cancellation:
+    /// a listing whose answer is lost is no reason for one.
+    #[tokio::test]
+    async fn an_invited_series_is_listed_again_before_it_is_given_up() {
+        for faults in [
+            vec![(List, 2, Fault::LostAfter)],
+            vec![(List, 2, Fault::Unreached), (List, 3, Fault::Http(502))],
+            // Slower than what is left for the listing.
+            vec![(Invite, 0, Fault::Slow(Duration::from_millis(400)))],
+        ] {
+            let label = format!("{faults:?}");
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), faults);
+            run(&fake, series(vec![slot_at(&shape, 1)], true))
+                .await
+                .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            assert_eq!(fake.deleted_slots(), [shape[1]], "{label}");
+            assert_eq!(fake.mails(), ["invitation"], "{label}");
+        }
+    }
+
     /// The proof's read may borrow time past the budget; the invitation, which
     /// mails the invitees, may not.
     #[tokio::test]
@@ -1756,6 +1792,38 @@ mod tests {
             let core = crate::core_error(err);
             assert!(!core.never_landed());
             assert!(core.provider_wait() > Some(Duration::from_secs(50)));
+        }
+    }
+
+    /// A server error's wait is waited out before the series is looked for,
+    /// too, and a longer one is no reason not to look at all.
+    #[tokio::test]
+    async fn a_server_error_with_a_wait_is_followed_by_a_look() {
+        let short = Duration::from_millis(30);
+        for (faults, waited) in [
+            (
+                vec![
+                    (Create, 0, Fault::LostAfter),
+                    (Create, 1, Fault::HttpAfter(503, short)),
+                ],
+                short,
+            ),
+            (
+                vec![
+                    (Create, 0, Fault::DoneBut(503)),
+                    (Create, 1, Fault::HttpAfter(503, Duration::from_secs(60))),
+                ],
+                Duration::ZERO,
+            ),
+        ] {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), faults.clone());
+            run(&fake, series(vec![slot_at(&shape, 1)], false))
+                .await
+                .unwrap_or_else(|err| panic!("{faults:?}: {err:?}"));
+            assert_eq!(fake.deleted_slots(), [shape[1]]);
+            let looked = fake.sent_at(Search)[0] - fake.sent_at(Create)[1];
+            assert!(looked >= waited, "{faults:?}: {looked:?}");
         }
     }
 
@@ -1911,6 +1979,7 @@ mod tests {
         ];
         let kinds = [
             Create,
+            Search,
             List,
             DeleteOne,
             GetOne,
@@ -1920,52 +1989,66 @@ mod tests {
         ];
         let single: Vec<(Kind, usize, Fault)> = kinds
             .into_iter()
-            .flat_map(|kind| (0..2).map(move |nth| (kind, nth)))
+            .flat_map(|kind| (0..4).map(move |nth| (kind, nth)))
             .flat_map(|(kind, nth)| faults.iter().map(move |f| (kind, nth, f.clone())))
             // Done, and answered 404: only a delete can be.
             .filter(|(kind, _, fault)| {
                 !matches!(fault, Fault::DoneBut(404)) || matches!(kind, DeleteOne | DeleteSeries)
             })
             .collect();
-        // Each alone, and each after a create and after a delete whose answer
-        // was lost.
+        // Each alone, and each after a create, a delete and an invitation
+        // whose answer was lost; two creates lost, the series is looked for.
         let openings = [
             vec![],
             vec![(Create, 0, Fault::LostAfter)],
+            vec![
+                (Create, 0, Fault::LostAfter),
+                (Create, 1, Fault::LostBefore),
+            ],
             vec![(DeleteOne, 0, Fault::LostAfter)],
             vec![(Invite, 0, Fault::LostAfter)],
         ];
+        let mut runs = Vec::new();
         for opening in &openings {
             for fault in &single {
-                if opening
-                    .iter()
-                    .any(|(k, n, _)| (*k, *n) == (fault.0, fault.1))
-                {
-                    continue;
-                }
-                let label = format!("{opening:?} {fault:?}");
-                let shape = mondays();
-                let mut all = opening.clone();
-                all.push(fault.clone());
-                let fake = Fake::new(shape.clone(), all);
-                let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
-                let result = run(&fake, series(wanted, true)).await;
-                let standing = fake.standing();
-                assert!(standing.len() <= 1, "{label}: a second series");
-                match result {
-                    Ok(_) => {
-                        assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
-                        assert_eq!(fake.mails(), ["invitation"], "{label}");
-                    }
-                    Err(GraphError::NotKept {
-                        undone, invited, ..
-                    }) => {
-                        assert!(!undone || standing.is_empty(), "{label}");
-                        assert!(invited || fake.mails().is_empty(), "{label}");
-                    }
-                    Err(err) => assert!(standing.is_empty(), "{label}: {err:?}"),
+                let spoken_for = |(k, n, _): &(Kind, usize, Fault)| (*k, *n) == (fault.0, fault.1);
+                if !opening.iter().any(spoken_for) {
+                    runs.push([opening.as_slice(), std::slice::from_ref(fault)].concat());
                 }
             }
+        }
+        // Most of a run is waiting: a few dozen at a time.
+        for some in runs.chunks(48) {
+            let mut going = tokio::task::JoinSet::new();
+            for faults in some {
+                going.spawn(ends_in_what_stands(faults.clone()));
+            }
+            while let Some(ended) = going.join_next().await {
+                ended.unwrap();
+            }
+        }
+    }
+
+    async fn ends_in_what_stands(faults: Vec<(Kind, usize, Fault)>) {
+        let label = format!("{faults:?}");
+        let shape = mondays();
+        let fake = Fake::new(shape.clone(), faults);
+        let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
+        let result = run(&fake, series(wanted, true)).await;
+        let standing = fake.standing();
+        assert!(standing.len() <= 1, "{label}: a second series");
+        match result {
+            Ok(_) => {
+                assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
+                assert_eq!(fake.mails(), ["invitation"], "{label}");
+            }
+            Err(GraphError::NotKept {
+                undone, invited, ..
+            }) => {
+                assert!(!undone || standing.is_empty(), "{label}");
+                assert!(invited || fake.mails().is_empty(), "{label}");
+            }
+            Err(err) => assert!(standing.is_empty(), "{label}: {err:?}"),
         }
     }
 }

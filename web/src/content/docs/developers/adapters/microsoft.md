@@ -17,10 +17,11 @@ flow and token refresh; the adapter sends a `Bearer` token.
 
 - **Events:** the adapter uses **`/calendarView`** (with
   `startDateTime`/`endDateTime`), which expands recurring events
-  **server-side** into individual instances for the range. This is unlike
-  the master+frontend-expansion model the other adapters use. Consequence: no read returns a recurring *master* (only the
-  answer to a POST or PATCH that writes a series is one); each month's
-  instances are fetched (and cached) per range. `iCalUId`
+  **server-side** into individual instances for the range. This is unlike the
+  master+frontend-expansion model the other adapters use. Consequence: no read
+  of a calendar returns a recurring *master* (only the answer to a POST or
+  PATCH that writes a series is one, and the read of a series just created in
+  steps); each month's instances are fetched (and cached) per range. `iCalUId`
   differs per instance, so it is an event's `ical_uid` only for a
   `singleInstance`; `uid`, which a series shares, wins where Graph sends it
   (unmeasured whether the default property set carries it).
@@ -179,10 +180,11 @@ What is Microsoft's own:
   gives the event again, or refuses with `ErrorDuplicateTransactionId`, with
   the event's id in `@event.existingEventId`. Where neither tells, the
   calendar's events around the start are read and their `transactionId`
-  compared, as Graph does not filter by it. Not found in two looks, the
-  series may stand (`created-may-stand: create-answer-lost`). A create Graph
-  turns down whole (400, 403, 404, …) is that error, unless an earlier request
-  may have made the series.
+  compared, as Graph does not filter by it. A 5xx that names a wait above 4 s
+  is not sent again; the series is looked for at once. Not found in two looks,
+  the series may stand (`created-may-stand: create-answer-lost`). A create
+  Graph turns down whole (400, 403, 404, …) is that error, unless an earlier
+  request may have made the series.
 - **The listing** is `events/{id}/instances` with a window in UTC, `$top=500`
   and every `@odata.nextLink`, read to its end before the first delete. The
   reference names no longest window and others report failures above about 500
@@ -219,10 +221,10 @@ What is Microsoft's own:
 ## Testing
 
 `mockito` with canned Graph JSON, including delta envelopes
-(`@odata.deltaLink` / `@odata.nextLink`). Tests cover the
-initial-vs-follow delta paths, the `410 → resync` fallback, and the
-calendarView instance mapping. A new series with deletions runs against a
-scripted mailbox (`series_create`'s tests): every fault at every request, alone
-and after a lost answer, must end in what the outcome says, and never in a
-second series. Live testing needs an Azure app registration with the relevant
-Graph scopes.
+(`@odata.deltaLink` / `@odata.nextLink`). Tests cover the initial-vs-follow
+delta paths, the `410 → resync` fallback, and the calendarView instance
+mapping. A new series with deletions runs against a scripted mailbox
+(`series_create`'s tests): every fault at the first four requests of each
+kind, alone and after a lost answer, must end in what the outcome says, and
+never in a second series. Live testing needs an Azure app registration with
+the relevant Graph scopes.

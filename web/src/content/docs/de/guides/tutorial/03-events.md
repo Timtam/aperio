@@ -356,9 +356,10 @@ Feld mit `Tab` erreichst.
 > die Zeitzone in der Serie; ein Duplikat bleibt in seinem Kalender, dort
 > hilft nur die Zeitzone. Ein Kalender, der keine Zeitzonen speichert, nimmt
 > die Serie ohne. Nach Exchange, Google oder Microsoft 365 verschoben oder
-> kopiert, oder dort dupliziert, behält die neue Serie die Löschungen ab heute
-> (siehe den nächsten Kasten). Aus einem Google-Kalender kennt Aperio
-> gelöschte Termine von etwa drei Monaten vor heute bis ein Jahr danach (siehe
+> kopiert, oder in Exchange oder Google dupliziert, behält die neue Serie die
+> Löschungen ab heute (siehe den nächsten Kasten). Aus einem Google-Kalender
+> kennt Aperio gelöschte Termine von etwa drei Monaten vor heute bis ein Jahr
+> danach (siehe
 > [Fehlersuche & Protokolle](/de/guides/troubleshooting/#nach-dem-verschieben-kopieren-oder-duplizieren-einer-serie-ist-ein-termin-wieder-da)).
 
 > **Eine neue Serie bei Exchange, Google oder Microsoft 365, und das Warten:**

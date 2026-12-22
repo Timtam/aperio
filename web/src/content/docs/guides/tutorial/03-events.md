@@ -326,9 +326,10 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > or change the time zone in the series; a duplicate stays in its calendar,
 > so there only the time zone helps. A calendar that stores no time zones
 > takes the series without one. Moved or copied into Exchange, Google or
-> Microsoft 365, or duplicated there, the new series keeps the deletions from
-> today on (see the next box). From a Google calendar, Aperio knows deleted
-> occurrences from about three months before today to a year after (see
+> Microsoft 365, or duplicated in Exchange or Google, the new series keeps the
+> deletions from today on (see the next box). From a Google calendar, Aperio
+> knows deleted occurrences from about three months before today to a year
+> after (see
 > [Troubleshooting & Logs](/guides/troubleshooting/#an-occurrence-is-back-after-a-series-was-moved-copied-or-duplicated)).
 
 > **A new series on Exchange, Google or Microsoft 365, and the wait:**
