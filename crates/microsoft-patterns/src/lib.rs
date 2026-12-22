@@ -151,28 +151,34 @@ impl<'r> Parts<'r> {
         let rule = rule.trim();
         let rule = rule.strip_prefix("RRULE:").unwrap_or(rule);
         let mut parts = Self::default();
+        let mut named: Vec<String> = Vec::new();
         for part in rule.split(';').map(str::trim).filter(|p| !p.is_empty()) {
             let (key, value) = part.split_once('=').ok_or_else(|| refuse(part))?;
             let value = value.trim();
-            let place = match key.trim().to_ascii_uppercase().as_str() {
-                "FREQ" => &mut parts.freq,
-                "INTERVAL" => &mut parts.interval,
-                "WKST" => &mut parts.week_start,
-                "BYDAY" => &mut parts.by_day,
-                "BYMONTHDAY" => &mut parts.by_month_day,
-                "BYMONTH" => &mut parts.by_month,
-                "BYSETPOS" => &mut parts.by_set_pos,
+            let key = key.trim().to_ascii_uppercase();
+            if named.contains(&key) {
+                return Err(refuse(part));
+            }
+            let place = match key.as_str() {
+                "FREQ" => Some(&mut parts.freq),
+                "INTERVAL" => Some(&mut parts.interval),
+                "WKST" => Some(&mut parts.week_start),
+                "BYDAY" => Some(&mut parts.by_day),
+                "BYMONTHDAY" => Some(&mut parts.by_month_day),
+                "BYMONTH" => Some(&mut parts.by_month),
+                "BYSETPOS" => Some(&mut parts.by_set_pos),
                 // The range is the adapter's.
-                "COUNT" | "UNTIL" => continue,
-                "BYHOUR" if value.parse() == Ok(first.hour()) => continue,
-                "BYMINUTE" if value.parse() == Ok(first.minute()) => continue,
-                "BYSECOND" if value.parse() == Ok(first.second()) => continue,
+                "COUNT" | "UNTIL" => None,
+                "BYHOUR" if value.parse() == Ok(first.hour()) => None,
+                "BYMINUTE" if value.parse() == Ok(first.minute()) => None,
+                "BYSECOND" if value.parse() == Ok(first.second()) => None,
                 // BYYEARDAY, BYWEEKNO, another time of day.
                 _ => return Err(refuse(part)),
             };
-            if place.replace(value).is_some() {
-                return Err(refuse(part));
+            if let Some(place) = place {
+                *place = Some(value);
             }
+            named.push(key);
         }
         Ok(parts)
     }
@@ -511,6 +517,7 @@ mod tests {
             ("FREQ=DAILY;BYHOUR=9;BYMINUTE=0", "BYMINUTE=0"),
             ("FREQ=DAILY;BYSECOND=30", "BYSECOND=30"),
             ("FREQ=MONTHLY;BYDAY=1MO;BYDAY=3MO", "BYDAY=3MO"),
+            ("FREQ=DAILY;COUNT=3;COUNT=30", "COUNT=30"),
             ("FREQ=HOURLY", "FREQ=HOURLY"),
             ("FREQ=DAILY;INTERVAL=0", "INTERVAL=0"),
             ("BYDAY=MO", "no FREQ"),

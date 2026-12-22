@@ -12,9 +12,11 @@ import {
   localDateKey,
   parseRRule,
   recurrenceStartDate,
+  repeatDaySupported,
   resolveAgainstDay,
   UntilNotSpelledError,
   withEndMode,
+  withFreq,
 } from '@aperio/shared';
 import type {
   EndMode,
@@ -226,9 +228,7 @@ export function RecurrenceSelector({
           // store it (picked before the calendar was): without it the button
           // reads out empty while the rule still goes to the save.
         ).filter((o) => o.value === rule.freq || freqSupported(o.value, caps))}
-        onChange={(freq) =>
-          update({ ...rule, freq, byDay: freq === 'WEEKLY' ? rule.byDay : [] })
-        }
+        onChange={(freq) => update(withFreq(rule, freq, caps))}
       />
 
       {rule.freq !== 'NONE' && (
@@ -301,8 +301,8 @@ export function RecurrenceSelector({
               }}
             />
           )}
-          {monthlyOptions.some((o) => o.key === selectedOptionKey && o.disabled) && (
-            // The one the rule holds, kept in the list though this calendar
+          {!repeatDaySupported(rule, caps) && (
+            // The day the rule names, kept in the list though this calendar
             // cannot store it (see above).
             <Text style={styles.hint}>{t('dialogs.event.recurrence.unsupportedHint')}</Text>
           )}

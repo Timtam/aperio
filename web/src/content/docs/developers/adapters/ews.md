@@ -547,7 +547,7 @@ the iCalendar reader):
   the host's proof.
 - **A series starts on its first day** (PR 8a). `rrule_to_ews_recurrence`
   takes the day the series starts on, on the clock Exchange repeats it on
-  (`rule_first_day`): the device's day for an all-day series, the written
+  (`rule_start`): the device's day for an all-day series, the written
   zone's day on a create; on an update the stored start zone's day where the
   clock stays (234, inferred from live round 1, where Exchange applied an
   update's fields in order) and the written zone's where it moves (241,

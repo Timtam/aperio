@@ -10,9 +10,11 @@ import {
   localDateKey,
   parseRRule,
   recurrenceStartDate,
+  repeatDaySupported,
   resolveAgainstDay,
   UntilNotSpelledError,
   withEndMode,
+  withFreq,
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -150,11 +152,7 @@ export function RecurrenceSelector({
     [isMonthlyish, startDay, relativeAllowed, caps.fifth_weekday, caps.monthly_day_of_month],
   );
   const selectedOptionKey = monthlyOptionKey(rule);
-  // The option the rule holds is one this calendar cannot store: chosen for
-  // another calendar, or for another day.
-  const selectedUnsupported = monthlyOptions.some(
-    (o) => o.key === selectedOptionKey && o.disabled,
-  );
+  const daySupported = repeatDaySupported(rule, caps);
   const intervalUse = intervalField(rule, caps);
   // A field that locks once it reads 1 locks when it is left: disabled under
   // the focus, it would drop the keyboard to the page.
@@ -247,15 +245,7 @@ export function RecurrenceSelector({
         </span>
         <select
           value={rule.freq}
-          onChange={(e) => {
-            const freq = e.target.value as Freq;
-            update({
-              ...rule,
-              freq,
-              // Reset BYDAY when switching away from weekly.
-              byDay: freq === 'WEEKLY' ? rule.byDay : [],
-            });
-          }}
+          onChange={(e) => update(withFreq(rule, e.target.value as Freq, caps))}
         >
           <option value="NONE">{t('dialogs.event.recurrence.none')}</option>
           <option value="DAILY" disabled={!freqSupported('DAILY', caps)}>
@@ -289,8 +279,10 @@ export function RecurrenceSelector({
               disabled={intervalUse === 'locked' && !intervalFocused}
               onChange={(e) => commitInterval(e.target.value)}
               onFocus={() => setIntervalFocused(true)}
-              onBlur={() => {
-                setIntervalFocused(false);
+              onBlur={(e) => {
+                // A window switch blurs the field and gives it the focus back
+                // afterwards, which a disabled one cannot take.
+                if (document.activeElement !== e.currentTarget) setIntervalFocused(false);
                 setIntervalText(String(rule.interval));
               }}
             />
@@ -363,7 +355,7 @@ export function RecurrenceSelector({
                   {t('dialogs.event.recurrence.relativeUnsupportedHint')}
                 </span>
               ) : (
-                selectedUnsupported && (
+                !daySupported && (
                   <span className="form__hint recurrence__unsupported">
                     {t('dialogs.event.recurrence.unsupportedHint')}
                   </span>

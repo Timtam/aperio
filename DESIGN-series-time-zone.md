@@ -1373,7 +1373,7 @@ des Rests wählen, er beginnt dann als eigene Serie auf der gewählten Uhr
   Endzeit). Kopieren oder Verschieben nach Exchange wird mit der Zone im
   Grund abgelehnt.
 - **Exchange** liest seit PR 8a den ersten Tag einer Serie auf der Uhr, auf
-  der Exchange sie wiederholt (`rule_first_day`): ganztägig der Tag des
+  der Exchange sie wiederholt (`rule_start`): ganztägig der Tag des
   Geräts, beim Anlegen die geschriebene Zone, beim Ändern die gespeicherte
   Startzone, solange die Uhr bleibt (234), und die geschriebene Zone, wo sie
   wechselt (241), sonst UTC. Eine neue Zone behält die gespeicherte Uhrzeit
@@ -1660,7 +1660,7 @@ Handy im selben PR.
    - Ein ganztägiger Outlook-Termin, von Montag auf Dienstag verschoben, und
      eine Ausnahme einer Outlook-Serie liegen danach einen Tag am neuen Tag
      (47a). Eine reine Regeländerung lässt eine Outlook-Serie auf ihren Tagen:
-     Die Regel beginnt am Tag des Geräts (`rule_first_day`, der Datumsfehler).
+     Die Regel beginnt am Tag des Geräts (`rule_start`, der Datumsfehler).
    - Exchange 2019 schickt die Definition einer eigenen Zone mit, in `GetItem`
      und in `SyncFolderItems`. Gemessen ist das an einem Termin, den das
      Programm selbst mit Definition angelegt hat (ganztägig, eigene Zone

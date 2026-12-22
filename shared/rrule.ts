@@ -64,7 +64,7 @@ export interface ParsedRule {
   monthlyMode: MonthlyMode;
   /** Day-of-month for DAY_OF_MONTH mode. 0 = derive from start. */
   byMonthDay: number;
-  /** Ordinal for WEEKDAY mode: 1..4 or -1 (last). 0 = derive. */
+  /** Ordinal for WEEKDAY mode: 1..5 or -1 (last). 0 = derive. */
   relOrdinal: number;
   /** Weekday for WEEKDAY mode (RRULE code). '' = derive from start. */
   relWeekday: string;
@@ -231,6 +231,36 @@ export function freqSupported(freq: Freq, caps: RecurrenceCapabilities): boolean
 export function intervalSupported(freq: Freq, caps: RecurrenceCapabilities): boolean {
   const key = freqKey(freq);
   return key === null || caps.interval_frequencies.includes(key);
+}
+
+/**
+ * Whether a calendar with `caps` can store the day a monthly or yearly `rule`
+ * repeats on. Asked of the day the rule names: the options the controls offer
+ * come from the start's day, and a rule brought along from another calendar, or
+ * kept while the start moved, can name another one.
+ */
+export function repeatDaySupported(rule: ParsedRule, caps: RecurrenceCapabilities): boolean {
+  if (rule.freq !== 'MONTHLY' && rule.freq !== 'YEARLY') return true;
+  if (rule.monthlyMode === 'DAY_OF_MONTH') return caps.monthly_day_of_month;
+  const relative = rule.freq === 'YEARLY' ? caps.relative_yearly : caps.relative_monthly;
+  return relative && (rule.relOrdinal !== 5 || caps.fifth_weekday);
+}
+
+/**
+ * `rule` repeating by another frequency, chosen for a calendar with `caps`. The
+ * weekdays are a weekly rule's. An interval goes with a frequency the calendar
+ * stores only without one (weekly every two to yearly, in Exchange); a
+ * frequency it does not store at all leaves the rule for the calendar chosen
+ * next.
+ */
+export function withFreq(rule: ParsedRule, freq: Freq, caps: RecurrenceCapabilities): ParsedRule {
+  const single = freqSupported(freq, caps) && !intervalSupported(freq, caps);
+  return {
+    ...rule,
+    freq,
+    byDay: freq === 'WEEKLY' ? rule.byDay : [],
+    interval: single ? 1 : rule.interval,
+  };
 }
 
 /**
