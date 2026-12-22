@@ -59,8 +59,8 @@ fn http_date(value: &str) -> Option<DateTime<Utc>> {
 /// The wait a provider named during a run of steps, kept by the run
 /// (§9.4.5a): a wait named later replaces it only where it ends no sooner, so
 /// a shorter one never shortens it. What is left of it goes with the run's
-/// outcome. The run passes in how long it has been going (`now`); its clock
-/// stays with the adapter. The account gate keeps its waits by the same
+/// outcome. The run passes in how long it has been going (`now`); this crate
+/// reads no clock. The account gate keeps its waits by the same
 /// rule ([`crate::account_gate`]). The busy answer that named the kept wait
 /// goes with it, so the gate holds as far as that answer reached (G7); a
 /// wait and its answer stay together, so the gate never holds a kind of

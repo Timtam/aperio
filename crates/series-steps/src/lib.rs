@@ -121,7 +121,9 @@ pub trait Provider: Sync {
         page: Option<&str>,
     ) -> Request;
 
-    /// One occurrence of `series`, wherever it stands.
+    /// One occurrence of `series`, wherever it stands. One [`Self::page`] cannot
+    /// place says nothing: the run then takes the series back rather than
+    /// reading it as one that ends before its deletions.
     fn list_any(&self, series: &str) -> Request;
 
     /// A listing's answer, `None` where it cannot be read.
