@@ -338,5 +338,8 @@ describe('EventDialog → a single moved into a calendar that cannot store its z
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
     expect((await screen.findByRole('alert')).textContent).toBe(refusal);
     expect(updatesSent()).toHaveLength(0);
+    // The advice taken: "this calendar" no longer means the one picked now.
+    fireEvent.change(picker, { target: { value: 'cal-work' } });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

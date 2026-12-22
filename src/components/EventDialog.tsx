@@ -4917,6 +4917,10 @@ export function EventDialog({
             onChange={(e) => {
               // The user has answered the question the note asked.
               setPrefillCalendarNote(null);
+              // What a save said about the calendar picked before ("Dieser
+              // Kalender …") no longer speaks of this one, as in the move
+              // dialog. Mirrored on the phone.
+              setError(null);
               const calendarId = e.target.value;
               // Another calendar may store other zones: the view is read
               // again, silently, on each arrow (139a), and the switch goes
