@@ -55,8 +55,8 @@ The repository is one Cargo workspace. Key members:
 - **`crates/series-steps`** — a new series that keeps its deleted
   occurrences, written in steps: their order, the waits, the proof and the
   take-back, on top of `cal-core`'s step rules. An adapter brings its
-  requests and the reading of its answers (`series_steps::Provider`);
-  Google's does today.
+  requests and the reading of its answers (`series_steps::Provider`), as
+  Google's and Microsoft 365's do.
 - **`crates/adapter-*-plugin`** — a thin wrapper that exposes an
   adapter over the C ABI as a loadable plugin (see below).
 - **`crates/plugin-core`** — the ABI contract: the `#[repr(C)]` vtable

@@ -22,6 +22,7 @@
     "one_before_start": true
   },
   "recurrence": {
+    "deletions_in_steps": true,
     "fifth_weekday": false,
     "ends_by_date": true
   },

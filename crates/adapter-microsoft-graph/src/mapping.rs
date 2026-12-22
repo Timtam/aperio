@@ -207,6 +207,10 @@ pub struct EventEntry {
     /// it is the UID for every row.
     #[serde(default)]
     pub uid: Option<String>,
+    /// What the client that created the event named its create
+    /// ([`EventWriteBody::transaction_id`]); there only where one did.
+    #[serde(default, rename = "transactionId")]
+    pub transaction_id: Option<String>,
 }
 
 /// An event body as Graph returns it: the content plus which of the two
@@ -1118,6 +1122,10 @@ pub struct EventWriteBody {
     /// host-confirmed removal of every invitee asks for (decision 74a).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attendees: Option<Vec<GraphAttendeeWrite>>,
+    /// What this create is called, so that a repeat of it makes no second
+    /// event. Only on a series written in steps ([`bare_series_body`]).
+    #[serde(skip_serializing_if = "Option::is_none", rename = "transactionId")]
+    pub transaction_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1224,8 +1232,32 @@ fn new_event_to_body_in<D: TimeZone>(new: &NewEvent, device: &D) -> GraphResult<
         },
         attendees: Some(attendees_to_write(&new.attendees, new.send_invitations))
             .filter(|list| !list.is_empty()),
+        transaction_id: None,
     };
     Ok(body)
+}
+
+/// A new series as its steps create it ([`crate::series_create`]): under
+/// `transaction`, and without its invitees, whom Graph would mail at once.
+/// [`invitation_body`] invites them at the end.
+pub(crate) fn bare_series_body<D: TimeZone>(
+    new: &NewEvent,
+    transaction: &str,
+    device: &D,
+) -> GraphResult<EventWriteBody> {
+    Ok(EventWriteBody {
+        attendees: None,
+        transaction_id: Some(transaction.to_owned()),
+        ..new_event_to_body_in(new, device)?
+    })
+}
+
+/// The change that invites the invitees of `new`, `None` where nobody is to be
+/// invited. The invitees alone: Graph mails those a change adds, and a start,
+/// an end or a pattern beside them could bring deleted occurrences back.
+pub(crate) fn invitation_body(new: &NewEvent) -> Option<serde_json::Value> {
+    let attendees = attendees_to_write(&new.attendees, new.send_invitations);
+    (!attendees.is_empty()).then(|| serde_json::json!({ "attendees": attendees }))
 }
 
 pub fn event_to_body(ev: &Event) -> GraphResult<EventWriteBody> {
@@ -1277,6 +1309,7 @@ fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWri
         } else {
             Some(attendees_to_write(&ev.attendees, true)).filter(|list| !list.is_empty())
         },
+        transaction_id: None,
     })
 }
 

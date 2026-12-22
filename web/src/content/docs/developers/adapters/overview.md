@@ -440,9 +440,10 @@ starts with a token or names a wait; text built from pieces it cannot see.
   queue of stage 4 decides what becomes of a change never sent, every host
   and surface reads it as a network error that may have landed (G9). A
   request that could not be built never left either, but would fail the
-  same way again: a plain network error. Exchange and Google tell the two
-  apart (`Unreached`, `NotBuilt`); a step run reads both as nothing sent.
-  Google also says unreached for a write it answered 401: in a series written
+  same way again: a plain network error. Exchange, Google and Microsoft 365
+  tell the two apart (`Unreached`, `NotBuilt`); a step run reads both as
+  nothing sent.
+  The latter two also say unreached for a write they answered 401: in a series written
   in steps, when the sign-in could not be renewed for any reason but a
   refusal or a throttled token endpoint; in any other write, only when the
   token endpoint or the retry could not connect (a token endpoint that

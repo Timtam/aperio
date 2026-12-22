@@ -85,16 +85,32 @@ impl Deletions {
         self.past
     }
 
-    /// The window the deletions lie in, wide enough that an occurrence
-    /// starting or ending at its edge is listed: a provider may filter by an
-    /// occurrence's end at the window's start.
-    pub(crate) fn window(&self, event: &NewEvent) -> (DateTime<Utc>, DateTime<Utc>) {
-        let asked = || self.wanted.iter().map(|w| w.asked);
-        let first = asked().min().unwrap_or(event.start);
-        let last = asked().max().unwrap_or(event.start);
+    /// The windows the deletions lie in, in order, each wide enough that an
+    /// occurrence starting or ending at its edge is listed: a provider may
+    /// filter by an occurrence's end at the window's start. One for all of
+    /// them, or as many as keep the deletions of each at most `longest` apart.
+    pub(crate) fn windows(
+        &self,
+        event: &NewEvent,
+        longest: Option<chrono::Duration>,
+    ) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+        let mut asked: Vec<DateTime<Utc>> = self.wanted.iter().map(|w| w.asked).collect();
+        asked.sort();
+        let mut spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+        for at in asked {
+            match spans.last_mut() {
+                Some((first, last)) if longest.is_none_or(|longest| at - *first <= longest) => {
+                    *last = at
+                }
+                _ => spans.push((at, at)),
+            }
+        }
         let length = (event.end - event.start).max(chrono::Duration::zero());
         let pad = chrono::Duration::days(2);
-        (first - length - pad, last + pad)
+        spans
+            .into_iter()
+            .map(|(first, last)| (first - length - pad, last + pad))
+            .collect()
     }
 }
 
@@ -213,6 +229,45 @@ mod tests {
                 deleted: *deleted,
             })
             .collect()
+    }
+
+    /// Read in one window, or in as many as keep what each asks for within
+    /// the length a provider takes; every window reaches from an occurrence's
+    /// length before its first deletion to two days past its last.
+    #[test]
+    fn the_windows_cover_every_deletion() {
+        let event: NewEvent = serde_json::from_value(serde_json::json!({
+            "title": "Teamrunde",
+            "start": "2026-11-02T09:00:00Z",
+            "end": "2026-11-03T09:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": [],
+        }))
+        .unwrap();
+        let deletions = Deletions {
+            wanted: wanted(&[
+                "2026-11-09T09:00:00Z",
+                "2026-12-07T09:00:00Z",
+                "2026-12-08T09:00:00Z",
+                "2027-06-07T09:00:00Z",
+            ]),
+            past: 0,
+        };
+        let window = |from: &str, to: &str| (at(from), at(to));
+        assert_eq!(
+            deletions.windows(&event, None),
+            [window("2026-11-06T09:00:00Z", "2027-06-09T09:00:00Z")]
+        );
+        // As far apart as may be is still one window, a day more is not.
+        assert_eq!(
+            deletions.windows(&event, Some(chrono::Duration::days(28))),
+            [
+                window("2026-11-06T09:00:00Z", "2026-12-09T09:00:00Z"),
+                window("2026-12-05T09:00:00Z", "2026-12-10T09:00:00Z"),
+                window("2027-06-04T09:00:00Z", "2027-06-09T09:00:00Z"),
+            ]
+        );
     }
 
     #[test]

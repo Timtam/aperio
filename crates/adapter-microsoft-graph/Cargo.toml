@@ -31,6 +31,10 @@ open = "5"
 # cal-core's.
 microsoft-zones.workspace = true
 microsoft-patterns.workspace = true
+# A new series that keeps its deleted occurrences, the steps Google shares.
+series-steps.workspace = true
+# The transaction a new series is created under.
+uuid.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

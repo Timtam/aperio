@@ -158,10 +158,70 @@ flow and token refresh; the adapter sends a `Bearer` token.
   neither source answered. A new contact whose photo upload fails is still
   returned, with `has_photo` false, and the editor says so.
 
+## A new series keeps its deleted occurrences
+
+Graph's recurrence has no field for deleted occurrences. So a series created
+with deletions — a split's new part, a move, a copy, the editor's calendar
+change — goes through `series_create` (decisions 202-213, 225, 263-269). The
+order of the steps, the waits, the proof and the take-back are
+`series_steps::Run` (`crates/series-steps`), shared with Google and described
+on [its page](/developers/adapters/google/#a-new-series-keeps-its-deleted-occurrences).
+What is Microsoft's own:
+
+- **All of this is built from the documentation.** No Microsoft account has
+  seen it. Where Microsoft documents nothing, the adapter follows what other
+  clients report and reads what stands. TODO.md lists what to measure.
+- **The create** carries no attendees, as Graph would mail them at once and
+  mail a cancellation for each occurrence deleted after that. It carries a
+  fresh UUID as `transactionId`. A create that may have been made (no answer,
+  a 5xx, a 2xx no reader takes) is sent once more, word for word: Graph then
+  gives the event again, or refuses with `ErrorDuplicateTransactionId`, with
+  the event's id in `@event.existingEventId`. Where neither tells, the
+  calendar's events around the start are read and their `transactionId`
+  compared, as Graph does not filter by it. Not found in two looks, the
+  series may stand (`created-may-stand: create-answer-lost`). A create Graph
+  turns down whole (400, 403, 404, …) is that error, unless an earlier request
+  may have made the series.
+- **The listing** is `events/{id}/instances` with a window in UTC, `$top=500`
+  and every `@odata.nextLink`, read to its end before the first delete. The
+  reference names no longest window and others report failures above about 500
+  days, so deletions more than 180 days apart are listed in windows of their
+  own. A timed occurrence stands at its `originalStart` (else its `start`), an
+  all-day one on the day its `start` names. A row that cannot be placed makes
+  the page unreadable, and the series' own row is never taken for an
+  occurrence.
+- **A delete** is `DELETE /me/events/{occurrence}`. 204 has no body, so the
+  proof is the listing afterwards: Graph leaves deleted occurrences out, and
+  every other one must still stand. After a 400, 404, 409, 410 or 5xx the
+  occurrence is read, and one still there is deleted once more.
+- **A new series may not be found at once** (`Provider::MAY_LAG`): nothing
+  documents a delay, and nothing rules one out. A listing answered 404 is
+  asked again while the time lasts, and a deleted occurrence still listed is
+  read up to four times.
+- **The invitation** comes last, once the deletions are proven (225, as
+  Exchange): a PATCH with `attendees` and nothing else, since a start, an end
+  or a changed pattern brings deleted occurrences back. The occurrences are
+  then listed once more. An invitation turned down takes the series back
+  silently; one that may have gone out is told (`invited`), and the take-back
+  mails its cancellation.
+- **The take-back** is a plain DELETE of the series. A 404 there, or on the
+  read after it, counts as gone only once a listing has found the series; else
+  the series may stand.
+- The caller gets the series as a last read finds it, with its current etag
+  and its invitees.
+- With every deletion in the past the series is created as any other, in one
+  request, and shows them again (263).
+- The log lines are Google's, on `series_steps::write` with
+  `provider="microsoft-graph"`; a reason Graph names is `graph-<code>`.
+- The manifest declares `recurrence.deletions_in_steps`.
+
 ## Testing
 
 `mockito` with canned Graph JSON, including delta envelopes
 (`@odata.deltaLink` / `@odata.nextLink`). Tests cover the
 initial-vs-follow delta paths, the `410 → resync` fallback, and the
-calendarView instance mapping. Live testing needs an Azure app
-registration with the relevant Graph scopes.
+calendarView instance mapping. A new series with deletions runs against a
+scripted mailbox (`series_create`'s tests): every fault at every request, alone
+and after a lost answer, must end in what the outcome says, and never in a
+second series. Live testing needs an Azure app registration with the relevant
+Graph scopes.

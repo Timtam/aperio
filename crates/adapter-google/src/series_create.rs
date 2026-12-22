@@ -4,11 +4,11 @@
 //! Google takes deletion lines with a new series, but whether it heeds them
 //! was never measured (137); its own deletions are cancelled occurrences. So
 //! the adapter creates the series without a deletion line, under an id of its
-//! own (268), and the shared steps ([`series_steps::Run`]) cancel each deleted occurrence, check the result
-//! and take the series back where one fails. This module makes the create,
-//! spells the steps' requests and reads Google's answers. The invitees hear
-//! of each step as the notify switch says (204, 267): the invitation with the
-//! series, a cancellation with each occurrence.
+//! own (268), and the shared steps ([`series_steps::Run`]) cancel each deleted
+//! occurrence, check the result and take the series back where one fails. This
+//! module makes the create, spells the steps' requests and reads Google's
+//! answers. The invitees hear of each step as the notify switch says (204,
+//! 267): the invitation with the series, a cancellation with each occurrence.
 
 use std::future::Future;
 
@@ -146,7 +146,7 @@ impl<C: Calendar + Sync> Google<'_, C> {
             .cal
             .send(Method::POST, self.create_path(), Some(body))
             .await?;
-        run.heard("create", &answer);
+        run.heard("create", &Method::POST, &answer);
         if !answer.is_success() {
             return Err(answer_error(&answer));
         }
@@ -193,7 +193,9 @@ impl<C: Calendar + Sync> Google<'_, C> {
                     _ => break self.read_back(own.as_deref(), run, pacing).await?,
                 }
             }
-            if run.heard("create", &answer) && run.wait_to_create_again(&answer).await {
+            if run.heard("create", &Method::POST, &answer)
+                && run.wait_to_create_again(&answer).await
+            {
                 continue;
             }
             if answer.status == 400 && own.is_some() {
@@ -268,7 +270,9 @@ impl<C: Calendar + Sync> Google<'_, C> {
                             _ => continue,
                         }
                     }
-                    Ok(answer) if run.heard("read-back", &answer) => answer.retry_after,
+                    Ok(answer) if run.heard("read-back", &Method::GET, &answer) => {
+                        answer.retry_after
+                    }
                     Ok(_) => continue,
                     Err(err) => {
                         // A busy token endpoint, renewing the sign-in on the
@@ -305,7 +309,7 @@ impl<C: Calendar + Sync> Provider for Google<'_, C> {
     /// ([`crate::api::throttled`]): not a quota used up for a while, which
     /// waiting seconds does not help. Calendar's throttle reaches the
     /// calendars only (G7).
-    fn busy(&self, answer: &Answer) -> Option<cal_core::Busy> {
+    fn busy(&self, _: &Method, answer: &Answer) -> Option<cal_core::Busy> {
         match throttled(answer) {
             Some(GoogleError::Busy { detail, reach, .. }) => Some(cal_core::Busy { detail, reach }),
             _ => None,

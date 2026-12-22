@@ -956,7 +956,7 @@ Damit gilt:
 
 Damit das ohne Reibung funktioniert, gelten zwei strikte Regeln:
 
-- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen) und `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c), `series-steps` (eine neue Serie mit gelöschten Vorkommen in Schritten anlegen; Google heute, Microsoft 365 danach), `microsoft-patterns` (welche Wiederholungsregeln Exchange und Microsoft 365 speichern können). Ein ausgekoppelter Adapter braucht dafür eine Pfad-Zeile mehr
+- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen), `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c), `series-steps` (eine neue Serie mit gelöschten Vorkommen in Schritten anlegen; Google und Microsoft 365) und `microsoft-patterns` (welche Wiederholungsregeln Exchange und Microsoft 365 speichern können). Ein ausgekoppelter Adapter braucht dafür eine Pfad-Zeile mehr
 - **Stabile Trait-Schnittstelle:** Die in `cal-core` definierten Traits werden semantisch versioniert; Breaking Changes nur in Major-Releases
 
 #### Plugin-System bleibt als Erweiterungspunkt erhalten
@@ -1513,8 +1513,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Gerätekonto ohne vollen Zugriff (`cal_core::Error::AccessNotGranted`) und
     reist als `forbidden`. Eine Ablehnung heißt auch: Es wurde sicher
     nichts geschrieben (`writeNeverLanded`); beim Ändern eines Termins melden
-    alle Adapter eine Ablehnung des Servers so (147), beim Anlegen Exchange und
-    Google. `deletions-not-kept` heißt: geschrieben und wieder entfernt — es
+    alle Adapter eine Ablehnung des Servers so (147), beim Anlegen Exchange,
+    Google und Microsoft 365. `deletions-not-kept` heißt: geschrieben und wieder entfernt — es
     steht nichts, der Anbieter hat die Serie gelöscht wie jede andere (bei
     Exchange liegt sie in den gelöschten Elementen), und mit `invited` im
     Detail können Eingeladene von ihr gehört und ihre Absage bekommen haben

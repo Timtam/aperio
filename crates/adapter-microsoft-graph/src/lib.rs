@@ -18,6 +18,7 @@ pub mod auth;
 pub mod contacts;
 pub mod error;
 pub mod mapping;
+mod series_create;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -295,13 +296,13 @@ impl CalendarFeature for MicrosoftGraphAdapter {
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
         api::create_event(&self.state, calendar_id, event)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
         api::update_event(&self.state, &event)
             .await
-            .map_err(to_update_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> CoreResult<()> {
@@ -584,12 +585,12 @@ fn is_read_only_graph_list(list_id: &str) -> bool {
     list_id == contacts::GRAPH_SUGGESTED_PEOPLE_LIST_ID
 }
 
-/// [`to_core_error`] for an update. A status with which the server turned the
-/// write down whole ([`cal_core::WriteRefusal::refused_status`]) is a refusal,
+/// [`to_core_error`] for a create or an update. A status with which the server
+/// turned the write down whole ([`cal_core::WriteRefusal::refused_status`]) is a refusal,
 /// not a protocol error: a caller deciding whether the write may have landed —
 /// splitting a series undoes its new part only when the cut certainly did not
 /// (decision 144) — must be told that nothing was written.
-fn to_update_error(err: GraphError) -> CoreError {
+fn to_write_error(err: GraphError) -> CoreError {
     match err {
         // A busy Graph answers as itself (decision 270), never as the server
         // refusing the change: `turned_down_by_status` says which comes first.
@@ -599,7 +600,7 @@ fn to_update_error(err: GraphError) -> CoreError {
                 Some(cal_core::WriteRefusal::ServerRefused)
             ) =>
         {
-            tracing::warn!(status, %message, "Graph refused the update");
+            tracing::warn!(status, %message, "Graph refused the write");
             CoreError::refused(
                 cal_core::ErrorClass::Forbidden,
                 cal_core::WriteRefusal::ServerRefused,
@@ -660,7 +661,22 @@ pub fn core_error(err: GraphError) -> CoreError {
 fn to_core_error(err: GraphError) -> CoreError {
     use GraphError::*;
     match err {
-        Network(m) => CoreError::Network(m),
+        Network(m) | NotBuilt(m) => CoreError::Network(m),
+        Unreached(m) => CoreError::unreached(m),
+        NotKept {
+            undone: true,
+            why,
+            invited,
+            wait,
+            answer,
+        } => CoreError::deletions_not_kept(&why, invited, wait).with_wait_busy(answer),
+        NotKept {
+            undone: false,
+            why,
+            invited,
+            wait,
+            answer,
+        } => CoreError::created_may_stand(&why, invited, wait).with_wait_busy(answer),
         // Throttling: nothing was done, try later (decision 270), and not
         // before the wait Graph named (DESIGN-write-operations.md §9.4.5a).
         Busy {
@@ -714,6 +730,93 @@ mod delta_tests {
         );
         assert!(core.never_landed());
     }
+
+    /// A new series that could not keep its deletions: taken back, a refusal;
+    /// not taken back, something that may stand, never a refusal.
+    #[test]
+    fn a_series_not_kept_is_a_refusal_or_a_leftover() {
+        let mailbox = cal_core::Busy {
+            detail: cal_core::BusyDetail::TooManyRequests,
+            reach: cal_core::BusyReach::Account,
+        };
+        let core = to_core_error(GraphError::NotKept {
+            undone: true,
+            why: "time".into(),
+            invited: false,
+            wait: Some(Duration::from_secs(5)),
+            answer: Some(mailbox),
+        });
+        assert_eq!(core.code(), "forbidden");
+        assert_eq!(
+            core.refusal(),
+            Some(cal_core::WriteRefusal::DeletionsNotKept)
+        );
+        assert_eq!(core.wait_busy(), Some(mailbox));
+        assert_eq!(core.busy(), None, "never a busy refusal");
+        assert!(core.never_landed());
+        let core = to_core_error(GraphError::NotKept {
+            undone: false,
+            why: "create-answer-lost".into(),
+            invited: true,
+            wait: None,
+            answer: None,
+        });
+        assert_eq!(
+            (core.code(), core.message()),
+            ("network", "created-may-stand: invited create-answer-lost")
+        );
+        assert_eq!(core.refusal(), None, "{core:?}");
+        assert_eq!(
+            core.facts().and_then(|facts| facts.leftover),
+            Some(cal_core::WriteLeftover::CreatedMayStand)
+        );
+        assert!(!core.never_landed());
+    }
+
+    /// A connection that could not be made is a request never sent; one
+    /// that could not be built never left either, but is no unreached one.
+    #[tokio::test]
+    async fn a_request_that_never_left_is_unreached_and_one_never_built_is_not() {
+        let client = reqwest::Client::new();
+        let refused = client.get("http://127.0.0.1:1/").send().await.unwrap_err();
+        let err = GraphError::from(refused);
+        assert!(matches!(err, GraphError::Unreached(_)), "{err:?}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Unreached);
+        let unbuilt = client.get("not a url").send().await.unwrap_err();
+        let err = GraphError::from(unbuilt);
+        assert!(matches!(err, GraphError::NotBuilt(_)), "{err:?}");
+        assert!(err.to_string().starts_with("network error: "), "{err}");
+        assert_eq!(to_core_error(err).class(), cal_core::ErrorClass::Network);
+    }
+
+    /// Graph read the create and turned it down whole: a refusal, so whoever
+    /// moves an event or cuts a series knows that nothing stands.
+    #[tokio::test]
+    async fn a_create_graph_turned_down_is_a_refusal() {
+        let mut server = Server::new_async().await;
+        let _post = server
+            .mock("POST", "/me/calendars/cal-1/events")
+            .with_status(400)
+            .with_body(r#"{"error":{"code":"ErrorInvalidRequest"}}"#)
+            .create_async()
+            .await;
+        let new: NewEvent = serde_json::from_value(serde_json::json!({
+            "title": "Teamrunde",
+            "start": "2026-11-02T09:00:00Z",
+            "end": "2026-11-02T10:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": [],
+        }))
+        .unwrap();
+        let err = adapter_for(&server)
+            .create_event("cal-1", new)
+            .await
+            .unwrap_err();
+        assert_eq!(err.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
+        assert!(err.never_landed());
+    }
+
     use chrono::TimeZone;
     use mockito::{Matcher, Server};
 

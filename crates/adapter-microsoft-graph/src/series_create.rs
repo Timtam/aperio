@@ -1,0 +1,1950 @@
+//! A new series that keeps its deleted occurrences (decisions 202-213, 225,
+//! 263-269), in Microsoft Graph's words.
+//!
+//! Graph has no field for the deleted occurrences of a series. So the adapter
+//! creates the series bare, and the shared steps ([`series_steps::Run`])
+//! delete each deleted occurrence, check the result and take the series back
+//! where one fails. This module makes the create, spells the steps' requests
+//! and reads Graph's answers.
+//!
+//! Graph mails every invitee of an event the moment it is created with them,
+//! and mails a cancellation for each occurrence deleted after that; no request
+//! can stay silent. So the series is created without its invitees, and one
+//! request at the end invites them, as with Exchange (225).
+//!
+//! All of this follows Microsoft's documentation and what other clients
+//! report; no Microsoft account has seen it yet. TODO.md lists what is to be
+//! measured. Where the documentation is silent, what stands is read, never
+//! taken from an answer alone.
+
+use std::future::Future;
+use std::time::Duration;
+
+use cal_core::{Event, NewEvent, SettleBudget};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use reqwest::Method;
+use serde::Deserialize;
+use series_steps::{
+    Answer, Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request,
+    Run, Slot,
+};
+
+use crate::api::{answer_error, throttled, urlencoding, ApiState};
+use crate::error::{GraphError, GraphResult};
+use crate::mapping::{bare_series_body, invitation_body, map_event, EventEntry, GraphDateTime};
+
+/// How the adapter sends its requests. [`ApiState`] sends them to Graph; the
+/// tests send them to a mailbox they script. Any status comes back as an
+/// [`Answer`]; only a request that failed on its way is an error.
+pub(crate) trait Mailbox {
+    fn send(
+        &self,
+        method: Method,
+        path: String,
+        body: Option<serde_json::Value>,
+    ) -> impl Future<Output = GraphResult<Answer>> + Send;
+}
+
+impl Mailbox for ApiState {
+    async fn send(
+        &self,
+        method: Method,
+        path: String,
+        body: Option<serde_json::Value>,
+    ) -> GraphResult<Answer> {
+        self.send_raw(method, &path, body.as_ref()).await
+    }
+}
+
+/// Create `event` — a series with `deletions`, one of them at least from today
+/// on — as Graph can: bare, then each deletion made, then the invitation. See
+/// the module documentation. `transaction` names this create to Graph and is
+/// never used again; it, `device`, `budget` and `pacing` are seams for the
+/// tests ([`crate::api::create_event`] passes a fresh UUID, the device's clock,
+/// [`cal_core::SERIES_WITH_DELETIONS`] and [`Pacing::DOUBLING`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn create_keeping_deletions<M, D>(
+    mailbox: &M,
+    calendar_id: &str,
+    event: NewEvent,
+    deletions: &Deletions,
+    device: &D,
+    budget: SettleBudget,
+    pacing: Pacing,
+    transaction: String,
+) -> GraphResult<Event>
+where
+    M: Mailbox + Sync,
+    D: TimeZone + Sync,
+{
+    // Built before anything is sent: a rule Graph cannot store is refused here.
+    let body = serde_json::to_value(bare_series_body(&event, &transaction, device)?)?;
+    let graph = Graph {
+        mailbox,
+        calendar_id,
+        start: event.start,
+        all_day: event.all_day,
+        transaction,
+        invitation: invitation_body(&event),
+    };
+    let mut run = Run::new(&graph, &event, deletions, budget, pacing);
+    let mut created = graph.create(body, &mut run, pacing).await?;
+    if let Err(failure) = run.complete().await {
+        return Err(run.take_back(failure).await.into());
+    }
+    run.log_success();
+    // The steps changed the series after Graph answered the create: what it
+    // holds now, with its etag and its invitees, is what the caller keeps.
+    match run.stored().await.and_then(|answer| graph.stored(&answer)) {
+        Some(stored) => created = stored,
+        None => {
+            tracing::debug!(
+                target: "adapter_microsoft_graph::write",
+                "the finished series was not read back; it is shown as it was created"
+            );
+            created.etag = None;
+            if graph.invitation.is_some() {
+                created.attendees = event.attendees.clone();
+            }
+        }
+    }
+    if let Some(recurrence) = created.recurrence.as_mut() {
+        recurrence.exceptions = run.kept();
+    }
+    Ok(created)
+}
+
+impl From<NotKept> for GraphError {
+    fn from(told: NotKept) -> Self {
+        GraphError::NotKept {
+            undone: told.undone,
+            why: told.why,
+            invited: told.invited,
+            wait: told.wait,
+            answer: told.answer,
+        }
+    }
+}
+
+/// One Graph calendar, as the steps write a series into it.
+struct Graph<'a, M> {
+    mailbox: &'a M,
+    calendar_id: &'a str,
+    start: DateTime<Utc>,
+    all_day: bool,
+    /// What names this create to Graph (`transactionId`): a repeat of it makes
+    /// no second series, and a series whose create was not answered is known
+    /// by it.
+    transaction: String,
+    /// The request body that invites, where someone is to be invited.
+    invitation: Option<serde_json::Value>,
+}
+
+/// How many occurrences a page of a listing may hold. The reference names no
+/// limit for `/instances`; `calendarView`, its sister, takes up to 1000 and is
+/// read with this by the adapter. Left out, a page holds 10.
+const PAGE: u32 = 500;
+
+/// How far around the series' start a series whose create was not answered is
+/// looked for: which zone Graph compares the filter in is not documented.
+const SEARCH_AROUND: chrono::Duration = chrono::Duration::days(2);
+
+/// How far from its start the first occurrence of a series is looked for.
+const FIRST_WITHIN: chrono::Duration = chrono::Duration::days(366);
+
+/// What an answer to the create says.
+enum Told {
+    /// The series was made.
+    Made(Box<EventEntry>),
+    /// Graph knows the transaction already: an earlier request made the
+    /// series, under the id it names, where it names one.
+    Known(Option<String>),
+    /// It asks to slow down, and made nothing.
+    Busy(Answer),
+    /// Nothing was made by this request, for this reason.
+    NotMade(GraphError),
+    /// It may have been made; what it asks to wait, where it said.
+    Unsure(Option<Duration>),
+}
+
+impl<M: Mailbox + Sync> Graph<'_, M> {
+    fn event_path(&self, id: &str) -> String {
+        format!("/me/events/{}", urlencoding(id))
+    }
+
+    fn calendar_path(&self) -> String {
+        format!("/me/calendars/{}/events", urlencoding(self.calendar_id))
+    }
+
+    /// The create, never cut short by the clock (226). Turned down whole, it
+    /// is that error. One that may have been made is sent once more, word for
+    /// word: the transaction it names makes no second series of it. Where that
+    /// tells nothing either, the series is looked for, and where it cannot be
+    /// found it may stand. A create asked to slow down made nothing and is
+    /// sent again after a wait, a few times.
+    async fn create(
+        &self,
+        body: serde_json::Value,
+        run: &mut Run<'_, Self>,
+        pacing: Pacing,
+    ) -> GraphResult<Event> {
+        // Whether an earlier request may have made the series: nothing a later
+        // one is refused for says that none stands.
+        let mut may_stand = false;
+        let entry = loop {
+            run.note_request();
+            let answer = self
+                .mailbox
+                .send(Method::POST, self.calendar_path(), Some(body.clone()))
+                .await;
+            match self.told(answer) {
+                Told::Made(entry) => break entry,
+                Told::Known(id) => break self.look_for(id, None, run, pacing).await?,
+                Told::Busy(answer) => {
+                    run.heard("create", &Method::POST, &answer);
+                    if run.wait_to_create_again(&answer).await {
+                        continue;
+                    }
+                    if !may_stand {
+                        return Err(error_of(&answer));
+                    }
+                    break self.look_for(None, answer.retry_after, run, pacing).await?;
+                }
+                Told::NotMade(err) => {
+                    if !may_stand {
+                        return Err(err);
+                    }
+                    let named = no_answer(&err).named;
+                    if let Some((asked, busy)) = named {
+                        run.note_wait(asked, busy);
+                    }
+                    let asked = named.map(|(asked, _)| asked);
+                    break self.look_for(None, asked, run, pacing).await?;
+                }
+                Told::Unsure(asked) => {
+                    let wait = asked.unwrap_or(pacing.first_wait);
+                    if may_stand || wait > pacing.max_wait {
+                        break self.look_for(None, None, run, pacing).await?;
+                    }
+                    may_stand = true;
+                    tokio::time::sleep(wait).await;
+                }
+            }
+        };
+        run.confirm(&entry.id);
+        let repeats = entry.recurrence.is_some();
+        match map_event(*entry, self.calendar_id) {
+            Ok(Some(created)) if repeats => Ok(created),
+            // Not a series, or not readable: it stands, so it is taken back
+            // like any step that failed.
+            _ => Err(run
+                .take_back(Failure::new("create", "control"))
+                .await
+                .into()),
+        }
+    }
+
+    fn told(&self, answer: GraphResult<Answer>) -> Told {
+        let answer = match answer {
+            Ok(answer) => answer,
+            // Sent, and its answer lost.
+            Err(GraphError::Network(_)) => return Told::Unsure(None),
+            // Never left, or the sign-in was refused.
+            Err(err) => return Told::NotMade(err),
+        };
+        if answer.is_success() {
+            return match serde_json::from_str::<EventEntry>(&answer.body) {
+                Ok(entry) if self.ours(&entry) != Some(false) => Told::Made(Box::new(entry)),
+                _ => Told::Unsure(None),
+            };
+        }
+        if answer.status == 429 {
+            return Told::Busy(answer);
+        }
+        if error_code(&answer.body).as_deref() == Some("ErrorDuplicateTransactionId") {
+            return Told::Known(existing_event(&answer.body));
+        }
+        // What the adapter reads as an error of its own for any create: the
+        // server refusing the event, the sign-in, or the calendar.
+        let turned_down = cal_core::WriteRefusal::refused_status(answer.status)
+            || matches!(answer.status, 401 | 403 | 404);
+        if turned_down {
+            return Told::NotMade(error_of(&answer));
+        }
+        Told::Unsure(answer.retry_after)
+    }
+
+    /// Whether `entry` is the series this create makes, by the transaction it
+    /// names; `None` where Graph names none.
+    fn ours(&self, entry: &EventEntry) -> Option<bool> {
+        let named = entry.transaction_id.as_deref()?;
+        Some(named == self.transaction)
+    }
+
+    /// The series a create that was not answered, or that Graph says it knows
+    /// already, may have made: under the id Graph named, then among the
+    /// calendar's events around its start, known by its transaction. Not found
+    /// in two looks, it may still stand. A wait Graph `asked` for is waited
+    /// out before a look while it is short; a longer one is not read through
+    /// (§9.4.5a).
+    async fn look_for(
+        &self,
+        mut named: Option<String>,
+        asked: Option<Duration>,
+        run: &mut Run<'_, Self>,
+        pacing: Pacing,
+    ) -> GraphResult<Box<EventEntry>> {
+        let mut pause = asked.unwrap_or(Duration::ZERO);
+        for _ in 0..2 {
+            if pause > pacing.max_wait {
+                break;
+            }
+            tokio::time::sleep(pause).await;
+            let id = match named.take() {
+                Some(id) => Ok(Some(id)),
+                None => self.search(run).await,
+            };
+            let found = match id {
+                Ok(Some(id)) => self.read_ours(&id, run).await,
+                Ok(None) => Ok(None),
+                Err(asked) => Err(asked),
+            };
+            pause = match found {
+                Ok(Some(entry)) => return Ok(entry),
+                Ok(None) => pacing.first_wait,
+                Err(asked) => asked.unwrap_or(pacing.first_wait),
+            };
+        }
+        Err(run.create_lost().into())
+    }
+
+    /// The event under `id`, unless it names another transaction.
+    async fn read_ours(
+        &self,
+        id: &str,
+        run: &mut Run<'_, Self>,
+    ) -> Result<Option<Box<EventEntry>>, Option<Duration>> {
+        let Some(body) = self.look(self.event_path(id), run).await? else {
+            return Ok(None);
+        };
+        let entry: Option<EventEntry> = serde_json::from_str(&body).ok();
+        Ok(entry
+            .filter(|entry| self.ours(entry) != Some(false))
+            .map(Box::new))
+    }
+
+    /// The id of the event this create made, among the calendar's events that
+    /// start around the series' start. Graph does not filter by a transaction,
+    /// so each event's own is compared here.
+    async fn search(&self, run: &mut Run<'_, Self>) -> Result<Option<String>, Option<Duration>> {
+        #[derive(Deserialize)]
+        struct Found {
+            id: String,
+            #[serde(default, rename = "transactionId")]
+            transaction_id: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct FoundPage {
+            value: Vec<Found>,
+            #[serde(default, rename = "@odata.nextLink")]
+            next_link: Option<String>,
+        }
+        let day = |at: DateTime<Utc>| at.format("%Y-%m-%dT%H:%M:%S").to_string();
+        let filter = format!(
+            "start/dateTime ge '{}' and start/dateTime lt '{}'",
+            day(self.start - SEARCH_AROUND),
+            day(self.start + SEARCH_AROUND),
+        );
+        let mut next = Some(format!(
+            "{}?$filter={}&$select=id,transactionId&$top=100",
+            self.calendar_path(),
+            urlencoding(&filter),
+        ));
+        while let Some(path) = next {
+            let Some(body) = self.look(path, run).await? else {
+                return Ok(None);
+            };
+            let Ok(page) = serde_json::from_str::<FoundPage>(&body) else {
+                return Ok(None);
+            };
+            let mine = |found: &Found| found.transaction_id.as_deref() == Some(&self.transaction);
+            if let Some(found) = page.value.into_iter().find(mine) {
+                return Ok(Some(found.id));
+            }
+            next = page.next_link;
+        }
+        Ok(None)
+    }
+
+    /// The body of one read that looks for the series, `None` where it brought
+    /// nothing. An error is one that asked to slow down, with its wait.
+    async fn look(
+        &self,
+        path: String,
+        run: &mut Run<'_, Self>,
+    ) -> Result<Option<String>, Option<Duration>> {
+        run.note_request();
+        match self.mailbox.send(Method::GET, path, None).await {
+            Ok(answer) if answer.is_success() => Ok(Some(answer.body)),
+            Ok(answer) if run.heard("read-back", &Method::GET, &answer) => Err(answer.retry_after),
+            Ok(_) => Ok(None),
+            Err(err) => match no_answer(&err).named {
+                // A busy token endpoint, renewing the sign-in on the way: its
+                // wait counts as any other Graph named.
+                Some((asked, busy)) => {
+                    run.note_wait(asked, busy);
+                    Err(Some(asked))
+                }
+                None => Ok(None),
+            },
+        }
+    }
+
+    /// The finished series as Graph holds it, `None` where the answer is no
+    /// readable series.
+    fn stored(&self, answer: &Answer) -> Option<Event> {
+        let entry: EventEntry = serde_json::from_str(&answer.body).ok()?;
+        map_event(entry, self.calendar_id)
+            .ok()
+            .flatten()
+            .filter(|stored| stored.recurrence.is_some())
+    }
+
+    fn list_window(
+        &self,
+        series: &str,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        top: u32,
+    ) -> String {
+        // With an offset, so nobody has to know which zone Graph reads a bare
+        // time in.
+        let instant = |at: DateTime<Utc>| urlencoding(&at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        format!(
+            "{}/instances?startDateTime={}&endDateTime={}&$top={top}\
+             &$select=id,type,originalStart,start,isCancelled",
+            self.event_path(series),
+            instant(from),
+            instant(to),
+        )
+    }
+}
+
+impl<M: Mailbox + Sync> Provider for Graph<'_, M> {
+    const NAME: &'static str = "microsoft-graph";
+
+    /// Nothing says how soon a series just created is found.
+    const MAY_LAG: bool = true;
+
+    /// The reference names no limit; others report windows refused above
+    /// 1825 days and failing with a server error above about 500.
+    const LONGEST_SPAN: Option<chrono::Duration> = Some(chrono::Duration::days(180));
+
+    async fn send(&self, request: Request) -> Result<Answer, NoAnswer> {
+        let Request { method, path, body } = request;
+        let sent = self.mailbox.send(method, path, body).await;
+        sent.map_err(|err| no_answer(&err))
+    }
+
+    /// As every other request of the adapter reads it ([`throttled`]).
+    fn busy(&self, method: &Method, answer: &Answer) -> Option<cal_core::Busy> {
+        let writes = method != Method::GET;
+        let detail = throttled(answer.status, answer.retry_after.is_some(), writes)?;
+        Some(cal_core::Busy {
+            detail,
+            reach: cal_core::BusyReach::Account,
+        })
+    }
+
+    /// A 404 for an occurrence the listing named may say that it is gone, or
+    /// only that its id changed; others met a 400 for an event deleted before.
+    /// Neither is documented, so what stands is read.
+    fn unsure(&self, answer: &Answer) -> bool {
+        answer.status >= 500 || matches!(answer.status, 400 | 404 | 409 | 410)
+    }
+
+    /// Graph's own code where it names one.
+    fn why(&self, answer: &Answer) -> String {
+        match error_code(&answer.body) {
+            Some(code) => format!("graph-{code}"),
+            None => format!("http-{}", answer.status),
+        }
+    }
+
+    /// Graph names the next page by its whole address.
+    fn list(
+        &self,
+        series: &str,
+        (from, to): (DateTime<Utc>, DateTime<Utc>),
+        page: Option<&str>,
+    ) -> Request {
+        let path = match page {
+            Some(link) => link.to_owned(),
+            None => self.list_window(series, from, to, PAGE),
+        };
+        Request::bare(Method::GET, path)
+    }
+
+    /// `/instances` takes no request without a window, so the series' first
+    /// year stands for "wherever".
+    fn list_any(&self, series: &str) -> Request {
+        let from = self.start - chrono::Duration::days(2);
+        Request::bare(
+            Method::GET,
+            self.list_window(series, from, self.start + FIRST_WITHIN, 1),
+        )
+    }
+
+    /// A row that cannot be placed makes the page unreadable: left out, it
+    /// would pass for an occurrence that is gone.
+    fn page(&self, body: &str) -> Option<Page> {
+        let listed: InstancePage = serde_json::from_str(body).ok()?;
+        let occurrences: Option<Vec<Occurrence>> = listed
+            .value
+            .into_iter()
+            .filter(Instance::is_of_a_series)
+            .map(|instance| instance.placed(self.all_day))
+            .collect();
+        Some(Page {
+            occurrences: occurrences?,
+            next: listed.next_link,
+        })
+    }
+
+    fn delete_occurrence(&self, id: &str) -> Request {
+        Request::bare(Method::DELETE, self.event_path(id))
+    }
+
+    /// Graph answers 204 without a body: the listing after the deletes is the
+    /// proof.
+    fn proves_deleted(&self, _: &str, _: &str, _: &Occurrence) -> Option<bool> {
+        Some(true)
+    }
+
+    fn read_occurrence(&self, id: &str) -> Request {
+        Request::bare(
+            Method::GET,
+            format!("{}?$select=id,isCancelled", self.event_path(id)),
+        )
+    }
+
+    fn occurrence_gone(&self, answer: &Answer, _: &Occurrence) -> Option<bool> {
+        #[derive(Deserialize)]
+        struct State {
+            #[serde(default, rename = "isCancelled")]
+            is_cancelled: bool,
+        }
+        match answer.status {
+            404 | 410 => Some(true),
+            _ if answer.is_success() => serde_json::from_str::<State>(&answer.body)
+                .ok()
+                .map(|state| state.is_cancelled),
+            _ => None,
+        }
+    }
+
+    /// The invitees named, and nothing else: a start, an end or a pattern sent
+    /// along could bring the deleted occurrences back.
+    fn invitation(&self, series: &str) -> Option<Request> {
+        self.invitation.clone().map(|body| Request {
+            method: Method::PATCH,
+            path: self.event_path(series),
+            body: Some(body),
+        })
+    }
+
+    /// Graph has no switch: it mails the invitees, if the series has any.
+    fn delete_series(&self, series: &str, _notify: bool) -> Request {
+        Request::bare(Method::DELETE, self.event_path(series))
+    }
+
+    fn series_deleted(&self, answer: &Answer) -> bool {
+        answer.is_success()
+    }
+
+    fn read_series(&self, series: &str) -> Request {
+        Request::bare(Method::GET, self.event_path(series))
+    }
+
+    fn series_gone(&self, answer: &Answer) -> Option<bool> {
+        match answer.status {
+            404 | 410 => Some(true),
+            _ if answer.is_success() => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// One page of `/instances`, with the fields [`Graph::list_window`] selects.
+#[derive(Debug, Deserialize)]
+struct InstancePage {
+    value: Vec<Instance>,
+    #[serde(default, rename = "@odata.nextLink")]
+    next_link: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Instance {
+    id: String,
+    #[serde(default, rename = "type")]
+    event_type: Option<String>,
+    /// The start the occurrence was made at, an instant with its offset.
+    #[serde(default, rename = "originalStart")]
+    original_start: Option<String>,
+    #[serde(default)]
+    start: Option<GraphDateTime>,
+    /// Graph leaves deleted occurrences out; one that is cancelled and still
+    /// listed counts as deleted.
+    #[serde(default, rename = "isCancelled")]
+    is_cancelled: bool,
+}
+
+impl Instance {
+    /// Never the series itself, whose deletion would delete all of it.
+    fn is_of_a_series(&self) -> bool {
+        !matches!(
+            self.event_type.as_deref(),
+            Some("seriesMaster" | "singleInstance")
+        )
+    }
+
+    /// By the slot it was made for: an all-day one by the day its start names,
+    /// which holds in whatever zone Graph gives it, a timed one by its original
+    /// start.
+    fn placed(self, all_day: bool) -> Option<Occurrence> {
+        let start = self.start.as_ref();
+        let slot = if all_day {
+            let day = start?.date_time.get(..10)?;
+            Slot::Day(NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?)
+        } else {
+            let original = self
+                .original_start
+                .as_deref()
+                .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                .map(|at| at.with_timezone(&Utc));
+            Slot::At(original.or_else(|| start?.to_utc().ok())?)
+        };
+        Some(Occurrence {
+            id: self.id,
+            slot,
+            deleted: self.is_cancelled,
+        })
+    }
+}
+
+/// The code Graph's error answer names (`{"error":{"code":"…"}}`), where it is
+/// one word.
+fn error_code(body: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let code = value.get("error")?.get("code")?.as_str()?;
+    let word = !code.is_empty() && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.');
+    word.then(|| code.to_owned())
+}
+
+/// The event Graph says a transaction made before. Not documented: read where
+/// it is there.
+fn existing_event(body: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let id = value.get("error")?.get("@event.existingEventId")?;
+    id.as_str().filter(|id| !id.is_empty()).map(str::to_owned)
+}
+
+/// A request that failed on its way, as the steps read it.
+fn no_answer(err: &GraphError) -> NoAnswer {
+    let why = match err {
+        GraphError::Http { status, .. } => format!("http-{status}"),
+        GraphError::Network(_) | GraphError::Unreached(_) | GraphError::NotBuilt(_) => {
+            "network".to_string()
+        }
+        GraphError::Protocol(_) => "unreadable".to_string(),
+        GraphError::Config(_) => "config".to_string(),
+        GraphError::Busy { .. } => cal_core::PROVIDER_BUSY.to_string(),
+        _ => "other".to_string(),
+    };
+    let named = match err {
+        GraphError::Busy {
+            detail,
+            retry_after: Some(asked),
+        } => Some((
+            *asked,
+            cal_core::Busy {
+                detail: *detail,
+                reach: cal_core::BusyReach::Account,
+            },
+        )),
+        _ => None,
+    };
+    NoAnswer {
+        lost: matches!(err, GraphError::Network(_)),
+        why,
+        named,
+    }
+}
+
+/// A create turned down, as the error every other write of the adapter makes
+/// of it.
+fn error_of(answer: &Answer) -> GraphError {
+    answer_error(answer.status, answer.retry_after, &answer.body, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cal_core::EventRecurrence;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use tokio::time::Instant;
+
+    /// What a request asked Graph to do.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    enum Kind {
+        Create,
+        Search,
+        List,
+        DeleteOne,
+        GetOne,
+        Invite,
+        GetSeries,
+        DeleteSeries,
+    }
+    use Kind::*;
+
+    /// What goes wrong with the `nth` request of a kind.
+    #[derive(Debug, Clone)]
+    enum Fault {
+        /// 429, with what it asks to wait.
+        Busy(Option<Duration>),
+        /// This status, nothing done.
+        Http(u16),
+        /// This status with a wait to retry after, nothing done.
+        HttpAfter(u16, Duration),
+        /// Done, and answered with this status.
+        DoneBut(u16),
+        /// Done, and the answer lost.
+        LostAfter,
+        /// Not done, and the answer lost.
+        LostBefore,
+        /// Never left.
+        Unreached,
+        /// Answered after this long.
+        Slow(Duration),
+        /// An occurrence's delete answered as done, but nothing done.
+        Pretend,
+        /// Done, answered with something no reader takes.
+        Garbled,
+        /// Someone else deletes the occurrence at this index first.
+        Foreign(usize),
+        /// A listing that shows the occurrences as before the last delete.
+        StaleList,
+        /// A listing that answers with no occurrence at all.
+        EmptyList,
+        /// An invitation that brings the deleted occurrences back.
+        Restores,
+        /// The sign-in could not be renewed.
+        RefreshRefused,
+        /// The token endpoint busy while renewing the sign-in.
+        TokenBusy(Duration),
+    }
+
+    /// What Graph answers a create it knows the transaction of.
+    #[derive(Debug, Clone, Copy, Default, PartialEq)]
+    enum Repeat {
+        /// The event again, as one client measured.
+        #[default]
+        Same,
+        /// `ErrorDuplicateTransactionId` with the event's id, as another
+        /// client's logs show.
+        Named,
+        /// The same code without an id.
+        Unnamed,
+        /// A server error every time.
+        Fails,
+    }
+
+    #[derive(Debug, Clone)]
+    struct Occ {
+        id: String,
+        slot: Slot,
+        deleted: bool,
+    }
+
+    #[derive(Debug, Clone)]
+    struct Series {
+        id: String,
+        deleted: bool,
+        /// What the create sent.
+        stored: serde_json::Value,
+        attendees: serde_json::Value,
+        occurrences: Vec<Occ>,
+        version: u32,
+    }
+
+    #[derive(Debug, Default)]
+    struct State {
+        series: Vec<Series>,
+        /// Every request, in order: its kind, its path and query, its body.
+        log: Vec<(Kind, String, Option<serde_json::Value>)>,
+        /// When each request went out, in order.
+        sent: Vec<(Kind, Instant)>,
+        faults: Vec<(Kind, usize, Fault)>,
+        counts: HashMap<Kind, usize>,
+        repeat: Repeat,
+        /// This many requests on the new series do not find it yet.
+        lag: usize,
+        stale: usize,
+        before_last: Option<Vec<Occ>>,
+        /// Occurrences per page of a listing.
+        page: usize,
+        /// Changes a row of a listing.
+        row: Option<fn(&mut serde_json::Value)>,
+        /// The mails Graph sent.
+        mails: Vec<&'static str>,
+    }
+
+    /// One Graph mailbox, holding the series a run creates: the occurrences
+    /// its rule makes are `shape`.
+    struct Fake {
+        shape: Vec<Slot>,
+        state: Mutex<State>,
+    }
+
+    const LINK: &str = "https://graph.example/v1.0";
+
+    impl Fake {
+        fn new(shape: Vec<Slot>, faults: Vec<(Kind, usize, Fault)>) -> Self {
+            Self {
+                shape,
+                state: Mutex::new(State {
+                    faults,
+                    page: 1000,
+                    ..State::default()
+                }),
+            }
+        }
+
+        fn with(self, change: impl FnOnce(&mut State)) -> Self {
+            change(&mut self.state.lock().unwrap());
+            self
+        }
+
+        fn requests(&self, kind: Kind) -> Vec<(String, Option<serde_json::Value>)> {
+            let state = self.state.lock().unwrap();
+            let of_kind = state.log.iter().filter(|(k, _, _)| *k == kind);
+            of_kind.map(|(_, p, b)| (p.clone(), b.clone())).collect()
+        }
+
+        fn kinds(&self) -> Vec<Kind> {
+            let state = self.state.lock().unwrap();
+            state.log.iter().map(|(k, _, _)| *k).collect()
+        }
+
+        fn sent_at(&self, kind: Kind) -> Vec<Instant> {
+            let state = self.state.lock().unwrap();
+            let sent = state.sent.iter().filter(|(k, _)| *k == kind);
+            sent.map(|(_, at)| *at).collect()
+        }
+
+        fn mails(&self) -> Vec<&'static str> {
+            self.state.lock().unwrap().mails.clone()
+        }
+
+        /// The series that stand.
+        fn standing(&self) -> Vec<Series> {
+            let state = self.state.lock().unwrap();
+            state
+                .series
+                .iter()
+                .filter(|s| !s.deleted)
+                .cloned()
+                .collect()
+        }
+
+        /// The deleted slots of the one series that stands.
+        fn deleted_slots(&self) -> Vec<Slot> {
+            let standing = self.standing();
+            assert_eq!(standing.len(), 1);
+            let gone = standing[0].occurrences.iter().filter(|o| o.deleted);
+            gone.map(|o| o.slot).collect()
+        }
+    }
+
+    fn query(path: &str, key: &str) -> Option<String> {
+        let (_, query) = path.split_once('?')?;
+        let prefix = format!("{key}=");
+        let raw = query.split('&').find_map(|p| p.strip_prefix(&*prefix))?;
+        let mut out = Vec::new();
+        let mut bytes = raw.bytes();
+        while let Some(b) = bytes.next() {
+            if b == b'%' {
+                let pair = [bytes.next().unwrap(), bytes.next().unwrap()];
+                let hex = std::str::from_utf8(&pair).unwrap();
+                out.push(u8::from_str_radix(hex, 16).unwrap());
+            } else {
+                out.push(b);
+            }
+        }
+        Some(String::from_utf8(out).unwrap())
+    }
+
+    fn instant(slot: Slot) -> DateTime<Utc> {
+        match slot {
+            Slot::At(at) => at,
+            Slot::Day(day) => day.and_hms_opt(0, 0, 0).unwrap().and_utc(),
+        }
+    }
+
+    fn answer(status: u16, body: serde_json::Value) -> GraphResult<Answer> {
+        Ok(Answer {
+            status,
+            retry_after: None,
+            body: body.to_string(),
+        })
+    }
+
+    fn refused(status: u16, code: &str) -> GraphResult<Answer> {
+        let error = serde_json::json!({ "code": code, "message": "No." });
+        answer(status, serde_json::json!({ "error": error }))
+    }
+
+    fn done() -> GraphResult<Answer> {
+        Ok(Answer {
+            status: 204,
+            retry_after: None,
+            body: String::new(),
+        })
+    }
+
+    impl Series {
+        fn json(&self) -> serde_json::Value {
+            let mut json = self.stored.clone();
+            json["id"] = self.id.clone().into();
+            json["type"] = "seriesMaster".into();
+            json["isOrganizer"] = true.into();
+            json["attendees"] = self.attendees.clone();
+            json["@odata.etag"] = format!("W/\"{}\"", self.version).into();
+            json
+        }
+    }
+
+    impl Fake {
+        fn kind_of(&self, method: &Method, path: &str) -> (Kind, String) {
+            let path = path.strip_prefix(LINK).unwrap_or(path);
+            let bare = path.split('?').next().unwrap();
+            let segments: Vec<&str> = bare.split('/').skip(1).collect();
+            let state = self.state.lock().unwrap();
+            let series = |id: &str| state.series.iter().any(|s| s.id == id);
+            match (method.as_str(), segments.as_slice()) {
+                ("POST", ["me", "calendars", _, "events"]) => (Create, String::new()),
+                ("GET", ["me", "calendars", _, "events"]) => (Search, String::new()),
+                ("GET", ["me", "events", id, "instances"]) => (List, id.to_string()),
+                ("PATCH", ["me", "events", id]) => (Invite, id.to_string()),
+                ("GET", ["me", "events", id]) if series(id) => (GetSeries, id.to_string()),
+                ("GET", ["me", "events", id]) => (GetOne, id.to_string()),
+                ("DELETE", ["me", "events", id]) if series(id) => (DeleteSeries, id.to_string()),
+                ("DELETE", ["me", "events", id]) => (DeleteOne, id.to_string()),
+                other => panic!("unexpected request {other:?}"),
+            }
+        }
+
+        /// Do what the request asks, and answer as Graph does.
+        fn handle(
+            &self,
+            kind: Kind,
+            id: &str,
+            path: &str,
+            body: Option<&serde_json::Value>,
+        ) -> GraphResult<Answer> {
+            let mut state = self.state.lock().unwrap();
+            let state = &mut *state;
+            let missing = || refused(404, "ErrorItemNotFound");
+            if !matches!(kind, Create | Search) && state.lag > 0 {
+                state.lag -= 1;
+                return missing();
+            }
+            match kind {
+                Create => {
+                    let body = body.unwrap().clone();
+                    let same = |s: &&Series| s.stored["transactionId"] == body["transactionId"];
+                    if let Some(made) = state.series.iter().find(same) {
+                        return match state.repeat {
+                            Repeat::Same => answer(201, made.json()),
+                            Repeat::Named => {
+                                let error = serde_json::json!({
+                                    "code": "ErrorDuplicateTransactionId",
+                                    "@event.existingEventId": made.id,
+                                });
+                                answer(400, serde_json::json!({ "error": error }))
+                            }
+                            Repeat::Unnamed => refused(400, "ErrorDuplicateTransactionId"),
+                            Repeat::Fails => refused(502, "BadGateway"),
+                        };
+                    }
+                    let id = format!("series{}", state.series.len());
+                    let occurrence = |(n, slot): (usize, &Slot)| Occ {
+                        id: format!("{id}-{n}"),
+                        slot: *slot,
+                        deleted: false,
+                    };
+                    let attendees = body.get("attendees").cloned();
+                    if attendees.is_some() {
+                        state.mails.push("invitation");
+                    }
+                    state.series.push(Series {
+                        occurrences: self.shape.iter().enumerate().map(occurrence).collect(),
+                        id,
+                        deleted: false,
+                        stored: body,
+                        attendees: attendees.unwrap_or(serde_json::json!([])),
+                        version: 1,
+                    });
+                    answer(201, state.series.last().unwrap().json())
+                }
+                Search => {
+                    let filter = query(path, "$filter").unwrap();
+                    let bounds: Vec<DateTime<Utc>> = filter
+                        .split('\'')
+                        .skip(1)
+                        .step_by(2)
+                        .map(|at| format!("{at}Z").parse().unwrap())
+                        .collect();
+                    let around = |s: &&Series| {
+                        let start: GraphDateTime =
+                            serde_json::from_value(s.stored["start"].clone()).unwrap();
+                        let start = start.to_utc().unwrap();
+                        !s.deleted && start >= bounds[0] && start < bounds[1]
+                    };
+                    let found = state.series.iter().filter(around);
+                    let mut rows = vec![serde_json::json!({ "id": "other" })];
+                    rows.extend(found.map(|s| {
+                        serde_json::json!({
+                            "id": s.id, "transactionId": s.stored["transactionId"],
+                        })
+                    }));
+                    // One row a page, as the smallest page there is.
+                    let skip = query(path, "$skip").map_or(0, |n| n.parse().unwrap());
+                    let mut page = serde_json::json!({ "value": [rows[skip]] });
+                    if skip + 1 < rows.len() {
+                        let first = path.strip_prefix(LINK).unwrap_or(path);
+                        let first = first.split("&$skip").next().unwrap();
+                        page["@odata.nextLink"] =
+                            format!("{LINK}{first}&$skip={}", skip + 1).into();
+                    }
+                    answer(200, page)
+                }
+                List => {
+                    let Some(series) = state.series.iter().find(|s| s.id == id && !s.deleted)
+                    else {
+                        return missing();
+                    };
+                    let mut occurrences = series.occurrences.clone();
+                    if state.stale > 0 {
+                        state.stale -= 1;
+                        occurrences = state.before_last.clone().unwrap_or(occurrences);
+                    }
+                    let at = |key| query(path, key).unwrap().parse::<DateTime<Utc>>().unwrap();
+                    let (from, to) = (at("startDateTime"), at("endDateTime"));
+                    let top: usize = query(path, "$top").unwrap().parse().unwrap();
+                    let skip = query(path, "$skip").map_or(0, |n| n.parse().unwrap());
+                    let size = top.min(state.page);
+                    let listed: Vec<&Occ> = occurrences
+                        .iter()
+                        .filter(|o| !o.deleted && instant(o.slot) >= from && instant(o.slot) < to)
+                        .collect();
+                    let rows: Vec<serde_json::Value> = listed
+                        .iter()
+                        .skip(skip)
+                        .take(size)
+                        .map(|o| {
+                            let start = instant(o.slot).format("%Y-%m-%dT%H:%M:%S.0000000");
+                            let mut row = serde_json::json!({
+                                "id": o.id,
+                                "type": "occurrence",
+                                "originalStart": instant(o.slot).to_rfc3339(),
+                                "start": { "dateTime": start.to_string(), "timeZone": "UTC" },
+                                "isCancelled": false,
+                            });
+                            if let Some(change) = state.row {
+                                change(&mut row);
+                            }
+                            row
+                        })
+                        .collect();
+                    let mut page = serde_json::json!({ "value": rows });
+                    if skip + size < listed.len() {
+                        let first = path.strip_prefix(LINK).unwrap_or(path);
+                        let first = first.split("&$skip").next().unwrap();
+                        let next = format!("{LINK}{first}&$skip={}", skip + size);
+                        page["@odata.nextLink"] = next.into();
+                    }
+                    answer(200, page)
+                }
+                DeleteOne | GetOne => {
+                    let mut all = state.series.iter_mut().filter(|s| !s.deleted);
+                    let Some(series) = all.find(|s| s.occurrences.iter().any(|o| o.id == id))
+                    else {
+                        return missing();
+                    };
+                    let before = series.occurrences.clone();
+                    let mut of_series = series.occurrences.iter_mut();
+                    let occurrence = of_series.find(|o| o.id == id).unwrap();
+                    if occurrence.deleted {
+                        return missing();
+                    }
+                    if kind == GetOne {
+                        return answer(200, serde_json::json!({ "id": id, "isCancelled": false }));
+                    }
+                    occurrence.deleted = true;
+                    series.version += 1;
+                    if series.attendees != serde_json::json!([]) {
+                        state.mails.push("cancellation");
+                    }
+                    state.before_last = Some(before);
+                    done()
+                }
+                Invite => {
+                    let series = state.series.iter_mut().find(|s| s.id == id && !s.deleted);
+                    let Some(series) = series else {
+                        return missing();
+                    };
+                    series.attendees = body.unwrap()["attendees"].clone();
+                    series.version += 1;
+                    state.mails.push("invitation");
+                    answer(200, series.json())
+                }
+                GetSeries => match state.series.iter().find(|s| s.id == id && !s.deleted) {
+                    Some(series) => answer(200, series.json()),
+                    None => missing(),
+                },
+                DeleteSeries => {
+                    let series = state.series.iter_mut().find(|s| s.id == id && !s.deleted);
+                    let Some(series) = series else {
+                        return refused(400, "ErrorInvalidRequest");
+                    };
+                    series.deleted = true;
+                    if series.attendees != serde_json::json!([]) {
+                        state.mails.push("cancellation");
+                    }
+                    done()
+                }
+            }
+        }
+    }
+
+    impl Mailbox for Fake {
+        async fn send(
+            &self,
+            method: Method,
+            path: String,
+            body: Option<serde_json::Value>,
+        ) -> GraphResult<Answer> {
+            let (kind, id) = self.kind_of(&method, &path);
+            let fault = {
+                let mut state = self.state.lock().unwrap();
+                state.log.push((kind, path.clone(), body.clone()));
+                state.sent.push((kind, Instant::now()));
+                let count = state.counts.entry(kind).or_insert(0);
+                let nth = *count;
+                *count += 1;
+                let mut faults = state.faults.iter();
+                let hit = faults.find(|(k, n, _)| *k == kind && *n == nth);
+                hit.map(|(_, _, fault)| fault.clone())
+            };
+            let handle = || self.handle(kind, &id, &path, body.as_ref());
+            let lost = || Err(GraphError::Network("connection reset".into()));
+            match fault {
+                None => handle(),
+                Some(Fault::Busy(after)) => refused(429, "TooManyRequests").map(|mut answer| {
+                    answer.retry_after = after;
+                    answer
+                }),
+                Some(Fault::Http(status)) => refused(status, "ErrorOfSomeKind"),
+                Some(Fault::HttpAfter(status, after)) => {
+                    refused(status, "ErrorOfSomeKind").map(|mut answer| {
+                        answer.retry_after = Some(after);
+                        answer
+                    })
+                }
+                Some(Fault::DoneBut(status)) => {
+                    let _ = handle();
+                    refused(status, "ErrorOfSomeKind")
+                }
+                Some(Fault::LostAfter) => {
+                    let _ = handle();
+                    lost()
+                }
+                Some(Fault::LostBefore) => lost(),
+                Some(Fault::Unreached) => Err(GraphError::Unreached("refused".into())),
+                Some(Fault::Slow(delay)) => {
+                    tokio::time::sleep(delay).await;
+                    handle()
+                }
+                Some(Fault::Pretend) if kind == DeleteOne => done(),
+                Some(Fault::Pretend) => handle(),
+                Some(Fault::Garbled) => handle().map(|mut answer| {
+                    answer.body = "<<garbled".into();
+                    answer
+                }),
+                Some(Fault::Foreign(index)) => {
+                    if let Some(series) = self.state.lock().unwrap().series.last_mut() {
+                        series.occurrences[index].deleted = true;
+                    }
+                    handle()
+                }
+                Some(Fault::StaleList) => {
+                    self.state.lock().unwrap().stale = 1;
+                    handle()
+                }
+                Some(Fault::EmptyList) if kind == List => {
+                    answer(200, serde_json::json!({ "value": [] }))
+                }
+                Some(Fault::EmptyList) => handle(),
+                Some(Fault::Restores) => {
+                    let done = handle();
+                    if kind == Invite {
+                        let mut state = self.state.lock().unwrap();
+                        let series = state.series.last_mut().unwrap();
+                        series
+                            .occurrences
+                            .iter_mut()
+                            .for_each(|o| o.deleted = false);
+                    }
+                    done
+                }
+                Some(Fault::RefreshRefused) => Err(GraphError::Http {
+                    status: 401,
+                    message: "token refresh refused (HTTP 400): invalid_grant".into(),
+                }),
+                Some(Fault::TokenBusy(after)) => Err(GraphError::Busy {
+                    detail: cal_core::BusyDetail::TooManyRequests,
+                    retry_after: Some(after),
+                }),
+            }
+        }
+    }
+
+    fn at(s: &str) -> DateTime<Utc> {
+        s.parse().unwrap()
+    }
+
+    /// Mondays at 09:00 UTC, six of them from 2 November 2026.
+    fn mondays() -> Vec<Slot> {
+        (0..6)
+            .map(|week| Slot::At(at("2026-11-02T09:00:00Z") + chrono::Duration::weeks(week)))
+            .collect()
+    }
+
+    fn slot_at(slots: &[Slot], index: usize) -> DateTime<Utc> {
+        instant(slots[index])
+    }
+
+    /// A weekly series from 2 November 2026, 09:00 UTC, with `deleted`.
+    fn series(deleted: Vec<DateTime<Utc>>, notify: bool) -> NewEvent {
+        NewEvent {
+            title: "Teamrunde".into(),
+            description: None,
+            location: None,
+            start: at("2026-11-02T09:00:00Z"),
+            end: at("2026-11-02T10:00:00Z"),
+            all_day: false,
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY;BYDAY=MO;COUNT=6".into(),
+                exceptions: deleted,
+            }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
+            color_label: None,
+            color_hex: None,
+            reminders: vec![],
+            sound: None,
+            attendees: vec!["Lea <lea@example.com>".into()],
+            send_invitations: notify,
+            organizer: None,
+            organized_elsewhere: false,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: false,
+        }
+    }
+
+    const NOW: &str = "2026-10-18T10:00:00Z";
+    const TRANSACTION: &str = "5a9d0b0e-3c55-4d8e-9d0c-6a4c8f0e2b11";
+
+    fn budget() -> SettleBudget {
+        SettleBudget {
+            settle: Duration::from_millis(600),
+            undo: Duration::from_millis(400),
+        }
+    }
+
+    fn pace() -> Pacing {
+        Pacing {
+            first_wait: Duration::from_millis(10),
+            max_wait: Duration::from_millis(40),
+            proof_borrow: Duration::from_millis(100),
+            undo_floor: Duration::from_millis(200),
+        }
+    }
+
+    async fn run(fake: &Fake, event: NewEvent) -> GraphResult<Event> {
+        run_on(fake, event, &Utc).await
+    }
+
+    async fn run_on<D: TimeZone + Sync>(
+        fake: &Fake,
+        event: NewEvent,
+        device: &D,
+    ) -> GraphResult<Event> {
+        let deletions = Deletions::from_today(&event, at(NOW), device);
+        create_keeping_deletions(
+            fake,
+            "cal@example.com",
+            event,
+            &deletions,
+            device,
+            budget(),
+            pace(),
+            TRANSACTION.to_string(),
+        )
+        .await
+    }
+
+    /// A series not kept: whether it was taken back, why, and whether the
+    /// invitees may have heard of it.
+    fn not_kept(result: GraphResult<Event>) -> (bool, String, bool) {
+        match result.expect_err("expected NotKept") {
+            GraphError::NotKept {
+                undone,
+                why,
+                invited,
+                ..
+            } => (undone, why, invited),
+            err => panic!("expected NotKept, got {err:?}"),
+        }
+    }
+
+    // ── success ─────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn the_series_is_created_bare_then_its_deletions_made_then_invited() {
+        for notify in [false, true] {
+            let shape = mondays();
+            let deleted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
+            let fake = Fake::new(shape.clone(), vec![]);
+            let created = run(&fake, series(deleted.clone(), notify)).await.unwrap();
+            let mut kinds = vec![Create, List, DeleteOne, DeleteOne, List];
+            if notify {
+                kinds.extend([Invite, List]);
+            }
+            kinds.push(GetSeries);
+            assert_eq!(fake.kinds(), kinds, "{notify}");
+            // Created with its rule and a transaction, and without its
+            // invitees, whom Graph would mail at once.
+            let (path, body) = &fake.requests(Create)[0];
+            assert_eq!(path, "/me/calendars/cal%40example.com/events");
+            let body = body.as_ref().unwrap();
+            assert_eq!(body["transactionId"], TRANSACTION);
+            assert_eq!(body["recurrence"]["pattern"]["type"], "weekly");
+            assert!(body.get("attendees").is_none(), "{body}");
+            assert_eq!(fake.deleted_slots(), [shape[1], shape[3]]);
+            assert_eq!(created.recurrence.unwrap().exceptions, deleted);
+            // One mail in all, and the row as Graph holds it at the end.
+            let mails: &[&str] = if notify { &["invitation"] } else { &[] };
+            assert_eq!(fake.mails(), mails);
+            assert_eq!(created.attendees.len(), usize::from(notify));
+            let version = fake.standing()[0].version;
+            assert_eq!(created.etag, Some(format!("W/\"{version}\"")));
+        }
+    }
+
+    /// Graph brings deleted occurrences back when a start, an end or a changed
+    /// pattern comes along.
+    #[tokio::test]
+    async fn the_invitation_names_the_invitees_and_nothing_else() {
+        let shape = mondays();
+        let fake = Fake::new(shape.clone(), vec![]);
+        run(&fake, series(vec![slot_at(&shape, 1)], true))
+            .await
+            .unwrap();
+        let sent = fake.requests(Invite);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0].1,
+            Some(serde_json::json!({ "attendees": [{
+                "emailAddress": { "address": "lea@example.com", "name": "Lea" },
+                "type": "required",
+            }] }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_long_way_between_deletions_is_listed_in_windows_and_every_page_read() {
+        let start = at("2026-11-02T09:00:00Z");
+        let shape: Vec<Slot> = (0..3000)
+            .map(|d| Slot::At(start + chrono::Duration::days(d)))
+            .collect();
+        let deleted = [5, 100, 2900].map(|n| slot_at(&shape, n)).to_vec();
+        let fake = Fake::new(shape.clone(), vec![]).with(|s| s.page = 40);
+        let mut event = series(deleted, false);
+        event.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;COUNT=3000".into();
+        run(&fake, event).await.unwrap();
+        assert_eq!(fake.deleted_slots(), [shape[5], shape[100], shape[2900]]);
+        let first: Vec<String> = fake
+            .requests(List)
+            .into_iter()
+            .map(|(path, _)| path)
+            .filter(|path| !path.starts_with(LINK))
+            .collect();
+        assert_eq!(first.len(), 4, "two windows, listed twice: {first:?}");
+        for path in &first {
+            let at = |key| query(path, key).unwrap().parse::<DateTime<Utc>>().unwrap();
+            let span = at("endDateTime") - at("startDateTime");
+            assert!(span < chrono::Duration::days(190), "{path}");
+        }
+        // A hundred days at forty a page.
+        assert!(fake.requests(List).len() > first.len());
+    }
+
+    #[tokio::test]
+    async fn all_day_deletions_are_made_by_the_day_they_name() {
+        let day = |d: u32| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+        let shape: Vec<Slot> = (2..8).map(|d| Slot::Day(day(d))).collect();
+        for hours in [-8, 13] {
+            let device = chrono::FixedOffset::east_opt(hours * 3600).unwrap();
+            let midnight = |d: u32| {
+                device
+                    .from_local_datetime(&day(d).and_hms_opt(0, 0, 0).unwrap())
+                    .unwrap()
+                    .with_timezone(&Utc)
+            };
+            let mut event = series(vec![midnight(4), midnight(6)], false);
+            event.all_day = true;
+            event.start = midnight(2);
+            event.end = midnight(3);
+            event.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;COUNT=6".into();
+            event.tzid = None;
+            // The day counts, whatever zone it is labelled with and wherever
+            // the original start lies.
+            let fake = Fake::new(shape.clone(), vec![]).with(|s| {
+                s.row = Some(|row| {
+                    row["start"]["timeZone"] = "Tokyo Standard Time".into();
+                    row["originalStart"] = "2026-01-01T15:00:00Z".into();
+                })
+            });
+            run_on(&fake, event, &device).await.unwrap();
+            assert_eq!(fake.deleted_slots(), [shape[2], shape[4]], "{hours}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_timed_occurrence_is_found_by_its_original_start_else_its_start() {
+        let changes: [fn(&mut serde_json::Value); 3] = [
+            // The same instant, spelled with an offset.
+            |row| {
+                let at: DateTime<Utc> = row["originalStart"].as_str().unwrap().parse().unwrap();
+                let berlin = chrono::FixedOffset::east_opt(3600).unwrap();
+                row["originalStart"] = at.with_timezone(&berlin).to_rfc3339().into();
+            },
+            |row| row["originalStart"] = serde_json::Value::Null,
+            |row| {
+                row.as_object_mut().unwrap().remove("originalStart");
+            },
+        ];
+        for change in changes {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![]).with(|s| s.row = Some(change));
+            run(&fake, series(vec![slot_at(&shape, 2)], false))
+                .await
+                .unwrap();
+            assert_eq!(fake.deleted_slots(), [shape[2]]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slot_the_series_makes_nothing_at_is_skipped() {
+        let shape = mondays();
+        let wednesday = at("2026-11-11T09:00:00Z");
+        let fake = Fake::new(shape.clone(), vec![]);
+        let created = run(&fake, series(vec![wednesday, slot_at(&shape, 1)], false))
+            .await
+            .unwrap();
+        assert_eq!(fake.deleted_slots(), [shape[1]]);
+        assert_eq!(created.recurrence.unwrap().exceptions, [slot_at(&shape, 1)]);
+        // All of them past the series' end: nothing to delete, and still
+        // invited.
+        let fake = Fake::new(shape, vec![]);
+        run(&fake, series(vec![at("2027-03-01T09:00:00Z")], true))
+            .await
+            .unwrap();
+        assert_eq!(fake.kinds(), [Create, List, List, List, Invite, GetSeries]);
+        assert_eq!(fake.mails(), ["invitation"]);
+    }
+
+    #[tokio::test]
+    async fn the_finished_series_is_shown_even_where_it_cannot_be_read_back() {
+        for fault in [Fault::Http(500), Fault::LostAfter, Fault::Garbled] {
+            let shape = mondays();
+            let faults = (0..30).map(|n| (GetSeries, n, fault.clone())).collect();
+            let fake = Fake::new(shape.clone(), faults);
+            let deleted = vec![slot_at(&shape, 1)];
+            let created = run(&fake, series(deleted.clone(), true)).await.unwrap();
+            assert_eq!(created.recurrence.unwrap().exceptions, deleted);
+            assert_eq!(created.attendees, ["Lea <lea@example.com>"]);
+            assert_eq!(created.etag, None, "an old one would name a conflict");
+        }
+    }
+
+    // ── what the listing says ───────────────────────────────────────────
+
+    #[tokio::test]
+    async fn a_row_that_cannot_be_placed_takes_everything_back() {
+        let shape = mondays();
+        let fake = Fake::new(shape.clone(), vec![]).with(|s| {
+            s.row = Some(|row| {
+                row["originalStart"] = "someday".into();
+                row["start"] = serde_json::Value::Null;
+            })
+        });
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (true, "unreadable".into(), false));
+        assert!(fake.standing().is_empty());
+        assert!(fake.mails().is_empty());
+    }
+
+    /// Deleting the series' own row would delete the whole series.
+    #[tokio::test]
+    async fn the_series_itself_is_never_taken_for_an_occurrence() {
+        let changes: [fn(&mut serde_json::Value); 2] = [
+            |row| row["type"] = "seriesMaster".into(),
+            |row| row["id"] = "series0".into(),
+        ];
+        for change in changes {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![]).with(|s| s.row = Some(change));
+            let (undone, why, _) =
+                not_kept(run(&fake, series(vec![slot_at(&shape, 1)], false)).await);
+            assert!(undone);
+            assert_eq!(why, "control");
+            assert!(fake.requests(DeleteOne).is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_series_not_found_yet_is_asked_for_again() {
+        for lag in [1, 3] {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![]).with(|s| s.lag = lag);
+            run(&fake, series(vec![slot_at(&shape, 1)], true))
+                .await
+                .unwrap();
+            assert_eq!(fake.deleted_slots(), [shape[1]], "{lag}");
+        }
+    }
+
+    /// Never found, a 404 while taking the series back says nothing: it may
+    /// turn up a minute later.
+    #[tokio::test]
+    async fn a_series_never_found_may_stand() {
+        let shape = mondays();
+        let fake = Fake::new(shape.clone(), vec![]).with(|s| s.lag = usize::MAX);
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (false, "graph-ErrorItemNotFound".into(), false));
+        assert_eq!(fake.standing().len(), 1);
+        assert!(fake.requests(DeleteSeries).len() > 1, "tried again");
+    }
+
+    #[tokio::test]
+    async fn a_listing_that_lags_after_the_delete_is_read_again() {
+        for reads in [1, 2] {
+            let shape = mondays();
+            let faults = (1..=reads).map(|n| (List, n, Fault::StaleList)).collect();
+            let fake = Fake::new(shape.clone(), faults);
+            run(&fake, series(vec![slot_at(&shape, 1)], false))
+                .await
+                .unwrap();
+            assert_eq!(fake.deleted_slots(), [shape[1]]);
+        }
+    }
+
+    // ── a delete ────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn what_a_delete_did_is_read_where_its_answer_does_not_say() {
+        let unsure = [
+            Fault::DoneBut(404),
+            Fault::DoneBut(400),
+            Fault::DoneBut(502),
+            Fault::LostAfter,
+            Fault::Http(404),
+            Fault::Http(409),
+            Fault::LostBefore,
+        ];
+        for fault in unsure {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![(DeleteOne, 0, fault.clone())]);
+            run(&fake, series(vec![slot_at(&shape, 1)], true))
+                .await
+                .unwrap_or_else(|err| panic!("{fault:?}: {err:?}"));
+            assert_eq!(fake.deleted_slots(), [shape[1]], "{fault:?}");
+            assert_eq!(fake.requests(GetOne).len(), 1, "{fault:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delete_not_made_takes_everything_back_before_anyone_hears_of_it() {
+        for (fault, why) in [
+            (Fault::Pretend, "after-control"),
+            (Fault::Http(403), "graph-ErrorOfSomeKind"),
+            (Fault::Unreached, "network"),
+            (Fault::Foreign(2), "foreign-deletion"),
+        ] {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![(DeleteOne, 0, fault.clone())]);
+            let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
+            let told = not_kept(run(&fake, series(wanted, true)).await);
+            assert_eq!(told, (true, why.into(), false), "{fault:?}");
+            assert!(fake.standing().is_empty());
+            assert!(fake.mails().is_empty(), "{fault:?}");
+        }
+    }
+
+    // ── the invitation ──────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn an_invitation_that_did_not_go_out_takes_back_silently() {
+        for fault in [
+            Fault::Http(400),
+            Fault::Http(403),
+            Fault::Unreached,
+            Fault::Busy(Some(Duration::from_secs(60))),
+        ] {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![(Invite, 0, fault.clone())]);
+            let (undone, why, invited) =
+                not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+            assert!(undone && !invited, "{fault:?}");
+            let busy = matches!(fault, Fault::Busy(_));
+            let expected = if busy { "busy" } else { "invitation" };
+            assert_eq!(why, expected, "{fault:?}");
+            assert!(fake.mails().is_empty(), "{fault:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invitation_that_may_have_gone_out_is_told() {
+        for (fault, why) in [
+            (Fault::LostAfter, "invitation"),
+            (Fault::DoneBut(502), "invitation"),
+            // It brought the deleted occurrences back.
+            (Fault::Restores, "after-control"),
+        ] {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![(Invite, 0, fault.clone())]);
+            let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+            assert_eq!(told, (true, why.into(), true), "{fault:?}");
+            assert_eq!(fake.mails(), ["invitation", "cancellation"]);
+        }
+    }
+
+    /// The proof's read may borrow time past the budget; the invitation, which
+    /// mails the invitees, may not.
+    #[tokio::test]
+    async fn no_invitation_goes_out_once_the_steps_time_is_spent() {
+        let shape = mondays();
+        let slow = Fault::Slow(Duration::from_millis(610));
+        let fake = Fake::new(shape.clone(), vec![(List, 1, slow)]);
+        let (undone, _, invited) =
+            not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert!(undone && !invited);
+        assert!(fake.requests(Invite).is_empty());
+    }
+
+    // ── the create ──────────────────────────────────────────────────────
+
+    /// The transaction makes one series of however many requests.
+    #[tokio::test]
+    async fn a_create_that_may_have_been_made_is_sent_again_word_for_word() {
+        for repeat in [Repeat::Same, Repeat::Named, Repeat::Unnamed, Repeat::Fails] {
+            for fault in [
+                Fault::LostAfter,
+                Fault::LostBefore,
+                Fault::DoneBut(502),
+                Fault::Http(503),
+                Fault::Garbled,
+            ] {
+                let shape = mondays();
+                let fake = Fake::new(shape.clone(), vec![(Create, 0, fault.clone())])
+                    .with(|s| s.repeat = repeat);
+                let deleted = vec![slot_at(&shape, 1)];
+                let created = run(&fake, series(deleted.clone(), true))
+                    .await
+                    .unwrap_or_else(|err| panic!("{repeat:?} {fault:?}: {err:?}"));
+                assert_eq!(fake.deleted_slots(), [shape[1]], "{repeat:?} {fault:?}");
+                assert_eq!(created.recurrence.unwrap().exceptions, deleted);
+                let sent = fake.requests(Create);
+                assert_eq!(sent.len(), 2);
+                assert_eq!(sent[0], sent[1]);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_create_lost_and_not_found_may_stand() {
+        let shape = mondays();
+        let faults = vec![
+            (Create, 0, Fault::LostBefore),
+            (Create, 1, Fault::LostBefore),
+        ];
+        let fake = Fake::new(shape.clone(), faults);
+        let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+        assert_eq!(told, (false, "create-answer-lost".into(), false));
+        assert_eq!(fake.kinds(), [Create, Create, Search, Search]);
+    }
+
+    /// Refused after a request that may have made it, a create says nothing
+    /// about what stands.
+    #[tokio::test]
+    async fn a_create_refused_only_the_second_time_is_looked_for() {
+        for second in [Fault::Http(400), Fault::Unreached, Fault::RefreshRefused] {
+            let shape = mondays();
+            let faults = vec![(Create, 0, Fault::LostAfter), (Create, 1, second.clone())];
+            let fake = Fake::new(shape.clone(), faults);
+            run(&fake, series(vec![slot_at(&shape, 1)], false))
+                .await
+                .unwrap_or_else(|err| panic!("{second:?}: {err:?}"));
+            assert_eq!(fake.deleted_slots(), [shape[1]]);
+            let faults = vec![(Create, 0, Fault::LostBefore), (Create, 1, second)];
+            let fake = Fake::new(shape.clone(), faults);
+            let (undone, ..) = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], false)).await);
+            assert!(!undone);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_wait_named_after_a_lost_create_is_not_read_through() {
+        for second in [
+            Fault::Busy(Some(Duration::from_secs(60))),
+            Fault::TokenBusy(Duration::from_secs(60)),
+        ] {
+            let shape = mondays();
+            let faults = vec![(Create, 0, Fault::LostAfter), (Create, 1, second)];
+            let fake = Fake::new(shape.clone(), faults);
+            let err = run(&fake, series(vec![slot_at(&shape, 1)], false))
+                .await
+                .unwrap_err();
+            assert_eq!(fake.kinds(), [Create, Create]);
+            let core = crate::core_error(err);
+            assert!(!core.never_landed());
+            assert!(core.provider_wait() > Some(Duration::from_secs(50)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_create_turned_down_is_that_error_and_nothing_stands() {
+        for (fault, status) in [
+            (Fault::Http(400), 400),
+            (Fault::Http(403), 403),
+            (Fault::Http(404), 404),
+            (Fault::RefreshRefused, 401),
+        ] {
+            let shape = mondays();
+            let fake = Fake::new(shape.clone(), vec![(Create, 0, fault)]);
+            let err = run(&fake, series(vec![slot_at(&shape, 1)], true))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&err, GraphError::Http { status: s, .. } if *s == status),
+                "{err:?}"
+            );
+            assert_eq!(fake.kinds(), [Create]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rule_graph_cannot_store_is_refused_before_anything_is_sent() {
+        let shape = mondays();
+        let fake = Fake::new(shape.clone(), vec![]);
+        let mut event = series(vec![slot_at(&shape, 1)], true);
+        event.recurrence.as_mut().unwrap().rrule = "FREQ=MONTHLY;BYDAY=5MO".into();
+        let err = run(&fake, event).await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                GraphError::Refused {
+                    refusal: cal_core::WriteRefusal::RuleNotStorable,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert!(fake.kinds().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_create_asked_to_slow_down_is_sent_again_a_few_times() {
+        let shape = mondays();
+        let busy = |n| (Create, n, Fault::Busy(None));
+        let fake = Fake::new(shape.clone(), vec![busy(0), busy(1)]);
+        run(&fake, series(vec![slot_at(&shape, 1)], false))
+            .await
+            .unwrap();
+        assert_eq!(fake.requests(Create).len(), 3);
+        let fake = Fake::new(shape.clone(), vec![busy(0), busy(1), busy(2)]);
+        let err = run(&fake, series(vec![slot_at(&shape, 1)], false))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GraphError::Busy { .. }), "{err:?}");
+        assert!(fake.standing().is_empty());
+    }
+
+    // ── busy ────────────────────────────────────────────────────────────
+
+    /// 503 with a wait is a busy Graph for a read, and leaves a write open
+    /// (decision 270).
+    #[tokio::test]
+    async fn a_busy_graph_names_its_wait_for_the_account() {
+        let minute = Duration::from_secs(60);
+        for (kind, fault, names) in [
+            (List, Fault::Busy(Some(minute)), true),
+            (List, Fault::HttpAfter(503, minute), true),
+            (DeleteOne, Fault::Busy(Some(minute)), true),
+            (DeleteOne, Fault::HttpAfter(503, minute), false),
+        ] {
+            let shape = mondays();
+            // Every request of the kind, so the 503 to a delete stands.
+            let faults = (0..9).map(|n| (kind, n, fault.clone())).collect();
+            let fake = Fake::new(shape.clone(), faults);
+            let err = run(&fake, series(vec![slot_at(&shape, 1)], false))
+                .await
+                .unwrap_err();
+            let core = crate::core_error(err);
+            assert_eq!(
+                core.refusal(),
+                Some(cal_core::WriteRefusal::DeletionsNotKept),
+                "{kind:?} {fault:?}"
+            );
+            assert_eq!(core.provider_wait().is_some(), names, "{kind:?} {fault:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_short_wait_is_waited_out() {
+        let shape = mondays();
+        let wait = Duration::from_millis(50);
+        for kind in [List, DeleteOne, Invite] {
+            let fake = Fake::new(shape.clone(), vec![(kind, 0, Fault::Busy(Some(wait)))]);
+            run(&fake, series(vec![slot_at(&shape, 1)], true))
+                .await
+                .unwrap();
+            let sent = fake.sent_at(kind);
+            assert!(sent[1] - sent[0] >= wait, "{kind:?}");
+        }
+    }
+
+    // ── what stands ─────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn the_take_back_decides_what_stands() {
+        for (faults, undone) in [
+            (vec![], true),
+            (vec![Fault::DoneBut(502)], true),
+            (vec![Fault::LostAfter], true),
+            (vec![Fault::LostBefore], true),
+            (vec![Fault::DoneBut(400)], true),
+            (vec![Fault::Http(403)], false),
+            (vec![Fault::Http(502); 3], false),
+        ] {
+            let shape = mondays();
+            let label = format!("{faults:?}");
+            let mut all = vec![(DeleteOne, 0, Fault::Http(403))];
+            let each = faults.into_iter().enumerate();
+            all.extend(each.map(|(n, fault)| (DeleteSeries, n, fault)));
+            let fake = Fake::new(shape.clone(), all);
+            let told = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+            assert_eq!(told.0, undone, "{label}");
+            assert_eq!(fake.standing().is_empty(), undone, "{label}");
+        }
+    }
+
+    /// Whatever goes wrong with one request or two, what the outcome says is
+    /// what Graph holds, and there is never a second series.
+    #[tokio::test]
+    async fn every_fault_ends_in_what_stands() {
+        let faults = [
+            Fault::Busy(None),
+            Fault::Busy(Some(Duration::from_secs(60))),
+            Fault::Http(400),
+            Fault::Http(403),
+            Fault::Http(404),
+            Fault::Http(500),
+            Fault::DoneBut(404),
+            Fault::DoneBut(502),
+            Fault::LostAfter,
+            Fault::LostBefore,
+            Fault::Unreached,
+            Fault::Pretend,
+            Fault::Garbled,
+            Fault::StaleList,
+            Fault::EmptyList,
+            Fault::Restores,
+            Fault::RefreshRefused,
+        ];
+        let kinds = [
+            Create,
+            List,
+            DeleteOne,
+            GetOne,
+            Invite,
+            GetSeries,
+            DeleteSeries,
+        ];
+        let single: Vec<(Kind, usize, Fault)> = kinds
+            .into_iter()
+            .flat_map(|kind| (0..2).map(move |nth| (kind, nth)))
+            .flat_map(|(kind, nth)| faults.iter().map(move |f| (kind, nth, f.clone())))
+            // Done, and answered 404: only a delete can be.
+            .filter(|(kind, _, fault)| {
+                !matches!(fault, Fault::DoneBut(404)) || matches!(kind, DeleteOne | DeleteSeries)
+            })
+            .collect();
+        // Each alone, and each after a create and after a delete whose answer
+        // was lost.
+        let openings = [
+            vec![],
+            vec![(Create, 0, Fault::LostAfter)],
+            vec![(DeleteOne, 0, Fault::LostAfter)],
+            vec![(Invite, 0, Fault::LostAfter)],
+        ];
+        for opening in &openings {
+            for fault in &single {
+                if opening
+                    .iter()
+                    .any(|(k, n, _)| (*k, *n) == (fault.0, fault.1))
+                {
+                    continue;
+                }
+                let label = format!("{opening:?} {fault:?}");
+                let shape = mondays();
+                let mut all = opening.clone();
+                all.push(fault.clone());
+                let fake = Fake::new(shape.clone(), all);
+                let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 3)];
+                let result = run(&fake, series(wanted, true)).await;
+                let standing = fake.standing();
+                assert!(standing.len() <= 1, "{label}: a second series");
+                match result {
+                    Ok(_) => {
+                        assert_eq!(fake.deleted_slots(), [shape[1], shape[3]], "{label}");
+                        assert_eq!(fake.mails(), ["invitation"], "{label}");
+                    }
+                    Err(GraphError::NotKept {
+                        undone, invited, ..
+                    }) => {
+                        assert!(!undone || standing.is_empty(), "{label}");
+                        assert!(invited || fake.mails().is_empty(), "{label}");
+                    }
+                    Err(err) => assert!(standing.is_empty(), "{label}: {err:?}"),
+                }
+            }
+        }
+    }
+}
