@@ -98,8 +98,9 @@ flow and token refresh; the adapter sends a `Bearer` token.
   workday of March as `relativeYearly` with the five days, a weekly rule with
   its `WKST` as `firstDayOfWeek`. A rule without a pattern (the fifth Sunday,
   the 1st and the 15th) is refused with `rule-not-storable` before anything is
-  sent; the detail names the part. Reading gives the rule back in the same
-  words. The manifest declares `recurrence.fifth_weekday: false`, so the
+  sent; the detail names the part. Reading gives the same series back, not
+  always in the same words: the last day of the month (`BYMONTHDAY=-1`) comes
+  back as the last of all seven weekdays. The manifest declares `recurrence.fifth_weekday: false`, so the
   editors offer "the last Sunday" only, for a start on the 29th or later.
   Built from Graph's documentation; not measured against a live account
   (TODO.md).

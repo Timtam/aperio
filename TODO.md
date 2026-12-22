@@ -573,8 +573,7 @@ Siehe DESIGN §4.2.
   abgelehnt. Zu messen, sobald ein Microsoft-Konto zum Testen da ist: ob
   Graph `daysOfWeek` mit mehreren Tagen und `index` so zählt wie
   dokumentiert (der letzte Werktag, der letzte Tag des Monats), und was
-  `absoluteMonthly` am 29. bis 31. in kurzen Monaten tut: Exchange nimmt dort
-  den letzten Tag, eine RRULE lässt den Monat aus.
+  `absoluteMonthly` am 29. bis 31. in kurzen Monaten tut.
   🚩 **Microsoft 365: eine neue Serie mit gelöschten Terminen messen** (PR 9,
   gebaut 2026-12-22 nach der Dokumentation, `series_create.rs` in
   crates/adapter-microsoft-graph). Zu messen, sobald ein Microsoft-Konto zum
@@ -589,6 +588,17 @@ Siehe DESIGN §4.2.
   - Was antwortet ein zweites DELETE desselben Vorkommens, und ein GET der
     gelöschten Serie?
   - Eine Serie mit 60 Löschungen: reichen 15 s?
+  🚩 **Exchange: „monatlich am 31.“ trifft auch die kurzen Monate.** Exchange
+  nimmt dort den letzten Tag, eine RRULE lässt den Monat aus. Aperio schreibt
+  das Muster trotzdem und zeigt danach andere Tage als Outlook; mit einer
+  Anzahl endet die Serie auch früher. Zu entscheiden: solche Serien aus
+  Exchange als „am letzten Tag“ lesen, beim Speichern fragen, oder so lassen.
+  🚩 **Wiederholungsfeld nennt den Wochentag des Datums, nicht den der
+  Regel.** Wer „am fünften Sonntag“ wählt und danach das Datum auf den
+  zweiten Sonntag stellt, liest „am zweiten Sonntag“, gespeichert wird der
+  fünfte. Das gilt für jeden Kalender und beide Editoren (`monthlyOptionKey`
+  kennt nur „n-ter“ und „letzter“). Die gewählte Option sollte ihren Namen
+  aus der Regel bekommen und die zum Datum passende daneben stehen.
   🚩 **Exchange-Aufgaben: „alle zwei Jahre“ wird „jedes Jahr“.** Das
   Jahresmuster von Exchange hat kein Intervall, und der Aufgaben-Editor
   bietet es dort nicht an. Eine Aufgabe, die mit so einer Wiederholung aus

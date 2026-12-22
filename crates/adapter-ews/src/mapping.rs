@@ -2071,14 +2071,14 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     out.push_str(&required_attendees_xml(&event.attendees));
     if let Some(rec) = &event.recurrence {
         let clock = written_clock(event.all_day, event.series_zone(), written);
-        let first_day = rule_first_day(event.start, event.all_day, clock.as_ref(), device);
+        let first = rule_start(event.start, event.all_day, clock.as_ref(), device);
         // Aperio creates a series in UTC where it writes no zone, so its end
         // is counted on UTC's clock there.
         let end_clock =
             clock.or_else(|| (!event.all_day).then_some(DayZone::Tz(cal_core::Zone::UTC)));
         let rec_xml = rrule_to_ews_recurrence_ending(
             &rec.rrule,
-            first_day,
+            first,
             end_date_on(
                 &rec.rrule,
                 event.start,
@@ -3008,7 +3008,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     }
     // The rule Exchange stores is the BUILT one, and that depends on the start
     // as well: the range's StartDate is the start's first day
-    // ([`rule_first_day`]), and a rule without BYDAY, BYMONTHDAY or BYMONTH
+    // ([`rule_start`]), and a rule without BYDAY, BYMONTHDAY or BYMONTH
     // takes those from that day too. The rrule text carries none of it, so a
     // series dragged to another day compares equal on the text alone and would
     // keep its old StartDate on the server. So the rule is compared as what
@@ -3039,8 +3039,8 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     } else {
         old_clock
     };
-    let first_day_before = |ev: &Event| rule_first_day(ev.start, ev.all_day, old_clock, device);
-    let first_day_written = |ev: &Event| rule_first_day(ev.start, ev.all_day, rule_clock, device);
+    let first_before = |ev: &Event| rule_start(ev.start, ev.all_day, old_clock, device);
+    let first_written = |ev: &Event| rule_start(ev.start, ev.all_day, rule_clock, device);
     // The server's rule as it was built, its end on the clock it is stored
     // on, and the edit's as it is written, its end on the clock the rule is
     // written on (decisions 235, 241; `end_date_on`): an end read back as the
@@ -3050,7 +3050,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
             end_date_on(&rec.rrule, ev.start, ev.all_day, old_clock, false)
                 .ok()
                 .and_then(|end| {
-                    rrule_to_ews_recurrence_ending(&rec.rrule, first_day_before(ev), end).ok()
+                    rrule_to_ews_recurrence_ending(&rec.rrule, first_before(ev), end).ok()
                 })
         })
     };
@@ -3065,14 +3065,14 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         None => None,
     };
     let written_rule = rule_of.recurrence.as_ref().map(|rec| {
-        rrule_to_ews_recurrence_ending(&rec.rrule, first_day_written(landed), written_end).ok()
+        rrule_to_ews_recurrence_ending(&rec.rrule, first_written(landed), written_end).ok()
     });
     // A written slot takes a kept rule along when it moves the rule's first
     // day: when the start moves, and also when only the all-day flag flips
     // under the same instant or the clock moves, because the two read the day
-    // on different clocks (`rule_first_day`).
-    let first_day_moves =
-        start_moves || before.is_some_and(|b| first_day_before(b) != first_day_written(landed));
+    // on different clocks (`rule_start`).
+    let first_day_moves = start_moves
+        || before.is_some_and(|b| first_before(b).date() != first_written(landed).date());
     let rule_follows_slot =
         (slot_changed || clock_moves) && first_day_moves && event.recurrence.is_some();
     let rule_written = (before.is_none() && rule_changed)
@@ -3089,7 +3089,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         if let Some(rec) = &rule_of.recurrence {
             recurs = Some(true);
             let rec_xml =
-                rrule_to_ews_recurrence_ending(&rec.rrule, first_day_written(landed), written_end)?;
+                rrule_to_ews_recurrence_ending(&rec.rrule, first_written(landed), written_end)?;
             // Wrap the recurrence element in a SetItemField against
             // calendar:Recurrence. EWS expects the body's inner shape to
             // start with `<t:CalendarItem>` containing the recurrence.
@@ -3183,8 +3183,8 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     let placement = match (rewrite, before, server_rule) {
         (Some(cal_core::SeriesRewrite::Pattern), _, _) => Placement::Same,
         (Some(_), Some(server), Some(server_rule)) => {
-            let old_day = first_day_before(server);
-            let new_day = first_day_written(landed);
+            let old_day = first_before(server).date();
+            let new_day = first_written(landed).date();
             let wall_time = |when: DateTime<Utc>, clock: Option<&DayZone>| {
                 clock
                     .and_then(|zone| zone.wall(when))
@@ -3824,26 +3824,27 @@ pub(crate) fn device_day<D: TimeZone>(when: DateTime<Utc>, device: &D) -> chrono
     when.with_timezone(device).date_naive()
 }
 
-/// The day a series' rule starts on, on the clock Exchange repeats it on: an
-/// all-day series on the device's days (48a); a timed one on `clock`, the
+/// The day and the time a series' rule starts at, on the clock Exchange
+/// repeats it on: an all-day series at midnight of the device's day (48a); a
+/// timed one on `clock`, the
 /// zone Exchange expands it in — the zone a create writes with it; on an
 /// update, the zone the item is stored in where the clock stays (decision
 /// 234, inferred from live round 1, where Exchange applied an update's
 /// fields in order) and the zone the update writes where it moves (241): the
 /// update then writes that zone first and the slot after it (240), so the
 /// rule, written last, is read on it. UTC where there is none.
-pub(crate) fn rule_first_day<D: TimeZone>(
+pub(crate) fn rule_start<D: TimeZone>(
     start: DateTime<Utc>,
     all_day: bool,
     clock: Option<&DayZone>,
     device: &D,
-) -> chrono::NaiveDate {
+) -> chrono::NaiveDateTime {
     if all_day {
-        return device_day(start, device);
+        return device_day(start, device).and_time(chrono::NaiveTime::MIN);
     }
     clock
         .and_then(|zone| zone.wall(start))
-        .map_or_else(|| start.date_naive(), |wall| wall.date())
+        .unwrap_or_else(|| start.naive_utc())
 }
 
 /// The instant an all-day boundary is written as: midnight, in the zone
@@ -4027,24 +4028,27 @@ fn delete_item_field_xml(field_uri: &str) -> String {
 
 /// Translate an RFC-5545 RRULE into an EWS `<t:Recurrence>` block.
 /// `first_day` is the day the series starts on, on the clock Exchange repeats
-/// it on (`rule_first_day`): the range's StartDate (EWS requires one on
+/// it on (`rule_start`): the range's StartDate (EWS requires one on
 /// every range type), and the weekday, day of the month and month a rule
 /// without BYDAY, BYMONTHDAY or BYMONTH takes. Read off a UTC instant, as
 /// before PR 8a, it named the day before for an all-day series east of UTC,
 /// and a series really started there (live round 3, R3-6).
 pub fn rrule_to_ews_recurrence(rrule: &str, first_day: chrono::NaiveDate) -> EwsResult<String> {
-    rrule_to_ews_recurrence_ending(rrule, first_day, None)
+    rrule_to_ews_recurrence_ending(rrule, first_day.and_time(chrono::NaiveTime::MIN), None)
 }
 
 /// [`rrule_to_ews_recurrence`], ending on `end` where the rule has an `UNTIL`:
 /// the day the end is counted through on the series' clock ([`end_date_on`],
 /// decisions 235, 140a). Without one the `EndDate` is the `UNTIL`'s own date.
+/// `first` is the series' start on that clock, its time too: a rule that names
+/// that time again (`BYHOUR`) is the same rule without it.
 fn rrule_to_ews_recurrence_ending(
     rrule: &str,
-    first_day: chrono::NaiveDate,
+    first: chrono::NaiveDateTime,
     end: Option<chrono::NaiveDate>,
 ) -> EwsResult<String> {
-    let pattern_xml = match Pattern::read(rrule, first_day).map_err(no_pattern)? {
+    let first_day = first.date();
+    let pattern_xml = match Pattern::read(rrule, first).map_err(no_pattern)? {
         Pattern::Daily { interval } => {
             format!("<t:DailyRecurrence><t:Interval>{interval}</t:Interval></t:DailyRecurrence>",)
         }
@@ -6954,12 +6958,13 @@ mod tests {
                             let rule_on_servers_slot = edit.recurrence.as_ref().and_then(|r| {
                                 rrule_to_ews_recurrence(
                                     &r.rrule,
-                                    rule_first_day(
+                                    rule_start(
                                         before.start,
                                         before.all_day,
                                         Some(&rule_clock),
                                         &Local,
-                                    ),
+                                    )
+                                    .date(),
                                 )
                                 .ok()
                             });
@@ -7002,12 +7007,13 @@ mod tests {
                                 let rule = before.recurrence.as_ref().map(|r| {
                                     rrule_to_ews_recurrence(
                                         &r.rrule,
-                                        rule_first_day(
+                                        rule_start(
                                             edit.start,
                                             edit.all_day,
                                             Some(&rule_clock),
                                             &Local,
-                                        ),
+                                        )
+                                        .date(),
                                     )
                                     .unwrap()
                                 });
@@ -12622,6 +12628,33 @@ mod tests {
                 Some("America/New_York"),
             ),
             "2026-11-10"
+        );
+    }
+
+    /// A rule that names its own time again, as other programs write one, is
+    /// read on the clock the series is written on; another time is refused.
+    #[test]
+    fn a_rule_naming_its_own_time_is_the_rule_without_it() {
+        let mut ev = new_event_min("Daily");
+        // 09:30 in Berlin.
+        ev.start = "2026-11-03T08:30:00Z".parse().unwrap();
+        ev.end = ev.start + chrono::Duration::hours(1);
+        ev.tzid = Some("Europe/Berlin".into());
+        ev.end_tzid = ev.tzid.clone();
+        let mut write = |rule: &str| {
+            ev.recurrence = Some(EventRecurrence {
+                rrule: rule.into(),
+                exceptions: Vec::new(),
+            });
+            new_event_to_calendar_item_xml_in(&ev, None, &crate::test_zone("Europe/Berlin"))
+        };
+        assert_eq!(
+            write("FREQ=WEEKLY;BYDAY=TU;BYHOUR=9;BYMINUTE=30;BYSECOND=0").unwrap(),
+            write("FREQ=WEEKLY;BYDAY=TU").unwrap()
+        );
+        assert_eq!(
+            refusal_of(&write("FREQ=WEEKLY;BYDAY=TU;BYHOUR=8").unwrap_err()),
+            refused(cal_core::WriteRefusal::RuleNotStorable, "BYHOUR=8")
         );
     }
 

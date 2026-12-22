@@ -10,12 +10,17 @@
 //! names the pattern a rule *is*, or says which part of it has none, and the
 //! adapter refuses the write (`rule-not-storable`).
 //!
+//! One pattern is not quite the rule it is read from: a day of the month from
+//! 29 to 31. In a month without it an RRULE leaves the month out, and Exchange
+//! takes its last day. It is written all the same, as "monthly on the 31st"
+//! always was (TODO.md).
+//!
 //! The range — COUNT, UNTIL — is each adapter's own: both providers keep an
 //! end as a day on a clock the adapter chooses. So is what one of the two
 //! cannot do: Exchange has no interval in a yearly pattern, and counts one
 //! weekday or one of three named sets where Microsoft 365 takes any.
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, Timelike, Weekday};
 
 /// The repeat of a series, without its end.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,7 +143,11 @@ fn refuse(part: impl Into<String>) -> NotStorable {
 }
 
 impl<'r> Parts<'r> {
-    fn of(rule: &'r str) -> Result<Self, NotStorable> {
+    /// The parts of `rule`, for a series starting at `first`. One that only
+    /// says the start's own time again (`BYHOUR=9` from nine o'clock on) says
+    /// nothing; any other time of day has no pattern. Neither has a part named
+    /// twice, which no reader is to choose from (`cal_core::rrule_parts`).
+    fn of(rule: &'r str, first: NaiveDateTime) -> Result<Self, NotStorable> {
         let rule = rule.trim();
         let rule = rule.strip_prefix("RRULE:").unwrap_or(rule);
         let mut parts = Self::default();
@@ -155,10 +164,15 @@ impl<'r> Parts<'r> {
                 "BYSETPOS" => &mut parts.by_set_pos,
                 // The range is the adapter's.
                 "COUNT" | "UNTIL" => continue,
-                // BYYEARDAY, BYWEEKNO, BYHOUR and the like.
+                "BYHOUR" if value.parse() == Ok(first.hour()) => continue,
+                "BYMINUTE" if value.parse() == Ok(first.minute()) => continue,
+                "BYSECOND" if value.parse() == Ok(first.second()) => continue,
+                // BYYEARDAY, BYWEEKNO, another time of day.
                 _ => return Err(refuse(part)),
             };
-            *place = Some(value);
+            if place.replace(value).is_some() {
+                return Err(refuse(part));
+            }
         }
         Ok(parts)
     }
@@ -265,11 +279,13 @@ fn in_month(parts: &Parts<'_>, first_day: NaiveDate) -> Result<InMonth, NotStora
 }
 
 impl Pattern {
-    /// The pattern `rule` is, for a series starting on `first_day` — the day
-    /// on the clock the provider repeats it on, which gives the weekday, the
-    /// day of the month and the month a rule leaves out.
-    pub fn read(rule: &str, first_day: NaiveDate) -> Result<Self, NotStorable> {
-        let parts = Parts::of(rule)?;
+    /// The pattern `rule` is, for a series whose `first` occurrence starts
+    /// then on the clock the provider repeats it on (an all-day one at
+    /// midnight). Its day gives the weekday, the day of the month and the
+    /// month a rule leaves out.
+    pub fn read(rule: &str, first: NaiveDateTime) -> Result<Self, NotStorable> {
+        let parts = Parts::of(rule, first)?;
+        let first_day = first.date();
         let freq = parts.freq.ok_or_else(|| refuse("no FREQ"))?;
         let interval = match parts.interval {
             Some(value) => number("INTERVAL", value, 1, u32::MAX)?,
@@ -355,13 +371,14 @@ mod tests {
     use super::*;
     use Weekday::{Fri, Mon, Sat, Sun, Tue, Wed};
 
-    /// Thursday, 5 November 2026.
-    fn first_day() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 11, 5).unwrap()
+    /// Thursday, 5 November 2026, 09:30.
+    fn first() -> NaiveDateTime {
+        let day = NaiveDate::from_ymd_opt(2026, 11, 5).unwrap();
+        day.and_hms_opt(9, 30, 0).unwrap()
     }
 
     fn read(rule: &str) -> Result<Pattern, String> {
-        Pattern::read(rule, first_day()).map_err(|refused| refused.0)
+        Pattern::read(rule, first()).map_err(|refused| refused.0)
     }
 
     fn nth(index: Index, days: &[Weekday]) -> Nth {
@@ -385,6 +402,11 @@ mod tests {
             (
                 "RRULE:FREQ=DAILY;INTERVAL=3;COUNT=4",
                 Pattern::Daily { interval: 3 },
+            ),
+            // The start's own time said again.
+            (
+                "FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=00",
+                Pattern::Daily { interval: 1 },
             ),
             // The start's own weekday, day and month where the rule names none.
             (
@@ -485,6 +507,10 @@ mod tests {
             ("FREQ=WEEKLY;BYMONTH=6", "WEEKLY BYMONTH=6"),
             ("FREQ=DAILY;INTERVAL=2;BYDAY=MO", "DAILY BYDAY=MO"),
             ("FREQ=DAILY;BYHOUR=9,17", "BYHOUR=9,17"),
+            ("FREQ=DAILY;BYHOUR=10", "BYHOUR=10"),
+            ("FREQ=DAILY;BYHOUR=9;BYMINUTE=0", "BYMINUTE=0"),
+            ("FREQ=DAILY;BYSECOND=30", "BYSECOND=30"),
+            ("FREQ=MONTHLY;BYDAY=1MO;BYDAY=3MO", "BYDAY=3MO"),
             ("FREQ=HOURLY", "FREQ=HOURLY"),
             ("FREQ=DAILY;INTERVAL=0", "INTERVAL=0"),
             ("BYDAY=MO", "no FREQ"),

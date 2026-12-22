@@ -118,11 +118,12 @@ export interface MonthlyOption {
 
 /** Which monthly shapes the target source can store.
  *
- *  Both default to true — the permissive default the manifest itself uses, so
+ *  Each defaults to true — the permissive default the manifest itself uses, so
  *  an adapter only spells out what it RESTRICTS.
  *
- *  Two axes rather than one because two different adapters restrict two
- *  different things, and a single flag made one of them unrepresentable. */
+ *  An axis each, because the adapters restrict different things, and a single
+ *  flag made some of them unrepresentable: Vikunja takes no day of the month,
+ *  Exchange and Microsoft 365 take the nth weekday but count only to four. */
 export interface MonthlyOptionSupport {
   /** Relative weekday options ("third Wednesday") — `BYDAY=Nxx`. */
   relative?: boolean;
@@ -143,7 +144,7 @@ export interface MonthlyOptionSupport {
  *  the user can see the option exists, the mobile picker drops them because an
  *  untappable row is worse on a touch screen than an absent one.
  *
- *  Both axes are decided here, in one place, because they were decided in two
+ *  Every axis is decided here, in one place, because two were decided in two
  *  and each surface got a different half right. The desktop honoured
  *  `disabled` and never looked at `monthly_day_of_month`; mobile filtered on
  *  `monthly_day_of_month` and never looked at `disabled`. So a source that
@@ -233,25 +234,23 @@ export function intervalSupported(freq: Freq, caps: RecurrenceCapabilities): boo
 }
 
 /**
- * The rule the repeat controls show and write back in a calendar with `caps`:
- * the start-derived defaults filled in (`resolveAgainstDay`), and the interval
- * read as 1 where the calendar stores the frequency but no interval with it
- * (Exchange, yearly), so the field shows what comes back from there.
+ * What the interval field does with `rule` in a calendar with `caps`:
  *
- * Where the calendar cannot store the frequency at all, nothing of the rule
- * can go there: it was chosen for another calendar and stays as it is, the
- * interval too. Read as 1, the next edit wrote "every week" over "every two
- * weeks", and the calendar chosen after the refusal stored that.
+ * - `free`: the calendar stores an interval with this frequency.
+ * - `lower`: it stores the frequency, but only an interval of 1, and the rule
+ *   brought another along from a calendar chosen before (every two years, to
+ *   Exchange). The save refuses that rule, so the field shows the interval it
+ *   has and takes a 1: shown as 1, the refusal had no reason on screen.
+ * - `locked`: 1 is all there is, or the calendar stores no such series at all
+ *   and a 1 would not help. The rule stays as it is for the calendar chosen
+ *   next.
  */
-export function ruleInCalendar(
-  parsed: ParsedRule,
-  startDay: string,
+export function intervalField(
+  rule: ParsedRule,
   caps: RecurrenceCapabilities,
-): ParsedRule {
-  const rule = resolveAgainstDay(parsed, startDay);
-  const clamps =
-    rule.interval !== 1 && freqSupported(rule.freq, caps) && !intervalSupported(rule.freq, caps);
-  return clamps ? { ...rule, interval: 1 } : rule;
+): 'free' | 'lower' | 'locked' {
+  if (intervalSupported(rule.freq, caps)) return 'free';
+  return rule.interval !== 1 && freqSupported(rule.freq, caps) ? 'lower' : 'locked';
 }
 
 /**

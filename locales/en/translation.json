@@ -2006,6 +2006,7 @@
           "5": "fifth"
         },
         "unsupportedHint": "Not supported by this calendar's account.",
+        "intervalOnlyOneHint": "This account can only store 1 here.",
         "relativeUnsupportedHint": "This account can only repeat on a fixed day of the month.",
         "editsSeries": "Changes apply to the entire series.",
         "storedLabel": "Stored repeat",
