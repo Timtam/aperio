@@ -541,18 +541,18 @@ Bei Exchange, Google und Microsoft 365 legt Aperio eine neue Serie zuerst an
 und entfernt ihre gelöschten Termine dort danach einzeln, während der Dialog
 **Vorgang läuft, bitte warten …** zu sehen ist: Exchange und Microsoft 365
 nehmen eine neue Serie ohne sie an, und Google löscht einen Termin, indem es
-ihn absagt. Gelingt das nicht ganz — der Kalender findet einen Termin nicht, antwortet zu langsam, oder die
-Serie hat danach nicht genau die Löschungen, die Aperio gemacht hat —,
-entfernt Aperio die neue Serie wieder und sagt das: Es wurde nichts geändert,
-die alte Serie ist, wie sie war. Bei Exchange und Microsoft 365 liegt die
-entfernte Serie in den gelöschten Elementen. Hatte die Serie Leute eingeladen, haben sie auch die
-Absage bekommen, und die Meldung sagt das; bei Google können sie, wenn du sie
-benachrichtigt hast, auch für jeden Termin eine Absage bekommen haben, den
-Aperio vorher abgesagt hatte. Sagt sie, es habe zu lange gedauert, hat der
-Kalender langsam geantwortet, oder die Serie hat ab heute sehr viele
-gelöschte Termine. Sagt sie, der Anbieter sei ausgelastet gewesen, hat der
-Kalender Aperio immer wieder warten lassen: Das tut er, wenn in kurzer Zeit
-viele Anfragen kommen.
+ihn absagt. Gelingt das nicht ganz — der Kalender findet einen Termin nicht,
+antwortet zu langsam, oder die Serie hat danach nicht genau die Löschungen,
+die Aperio gemacht hat —, entfernt Aperio die neue Serie wieder und sagt das:
+Es wurde nichts geändert, die alte Serie ist, wie sie war. Bei Exchange und
+Microsoft 365 liegt die entfernte Serie in den gelöschten Elementen. Hatte die
+Serie Leute eingeladen, haben sie auch die Absage bekommen, und die Meldung
+sagt das; bei Google können sie, wenn du sie benachrichtigt hast, auch für
+jeden Termin eine Absage bekommen haben, den Aperio vorher abgesagt hatte.
+Sagt sie, es habe zu lange gedauert, hat der Kalender langsam geantwortet,
+oder die Serie hat ab heute sehr viele gelöschte Termine. Sagt sie, der
+Anbieter sei ausgelastet gewesen, hat der Kalender Aperio immer wieder warten
+lassen: Das tut er, wenn in kurzer Zeit viele Anfragen kommen.
 
 Was du tun kannst: Versuche es später noch einmal. Scheitert es weiter,
 schick das Protokoll mit der Meldung (siehe unten): Es nennt den Schritt, der
@@ -562,10 +562,10 @@ gescheitert ist, und warum, ohne Kennungen von Terminen oder Kalendern.
 
 Konnte Aperio eine neue Serie bei Exchange, Google oder Microsoft 365 weder
 fertigstellen noch wieder entfernen, sagt es, dass sie jetzt möglicherweise
-zusätzlich im Kalender steht — neben der alten, ab dem Tag, an dem du geteilt hast, oder im anderen
-Kalender nach dem Verschieben oder Kopieren. Diese Meldung lässt sich nur
-schließen: Erneutes Speichern legte noch eine Serie an. Können schon
-Einladungen rausgegangen sein, sagt die Meldung auch das.
+zusätzlich im Kalender steht — neben der alten, ab dem Tag, an dem du geteilt
+hast, oder im anderen Kalender nach dem Verschieben oder Kopieren. Diese
+Meldung lässt sich nur schließen: Erneutes Speichern legte noch eine Serie an.
+Können schon Einladungen rausgegangen sein, sagt die Meldung auch das.
 
 Was du tun kannst: Öffne den Kalender, in Aperio oder in der App des
 Kalenders (Outlook, Google Kalender), und lösche die Serie, die doppelt da

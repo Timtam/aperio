@@ -1294,6 +1294,15 @@ mod tests {
         event: NewEvent,
         device: &D,
     ) -> GraphResult<Event> {
+        run_paced(fake, event, device, pace()).await
+    }
+
+    async fn run_paced<D: TimeZone + Sync>(
+        fake: &Fake,
+        event: NewEvent,
+        device: &D,
+        pacing: Pacing,
+    ) -> GraphResult<Event> {
         let deletions = Deletions::from_today(&event, at(NOW), device);
         create_keeping_deletions(
             fake,
@@ -1302,7 +1311,7 @@ mod tests {
             &deletions,
             device,
             budget(),
-            pace(),
+            pacing,
             TRANSACTION.to_string(),
         )
         .await
@@ -1650,11 +1659,23 @@ mod tests {
     #[tokio::test]
     async fn no_invitation_goes_out_once_the_steps_time_is_spent() {
         let shape = mondays();
-        let slow = Fault::Slow(Duration::from_millis(610));
-        let fake = Fake::new(shape.clone(), vec![(List, 1, slow)]);
-        let (undone, _, invited) =
-            not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
-        assert!(undone && !invited);
+        let slow = |millis| Fault::Slow(Duration::from_millis(millis));
+        // The proof ends in the borrowed time, with enough of it left for one
+        // more request.
+        let faults = vec![
+            (List, 0, slow(200)),
+            (DeleteOne, 0, slow(200)),
+            (List, 1, slow(250)),
+        ];
+        let fake = Fake::new(shape.clone(), faults);
+        let pacing = Pacing {
+            proof_borrow: Duration::from_millis(600),
+            ..pace()
+        };
+        let event = series(vec![slot_at(&shape, 1)], true);
+        let result = run_paced(&fake, event, &Utc, pacing).await;
+        let (undone, why, invited) = not_kept(result);
+        assert_eq!((undone, why.as_str(), invited), (true, "time", false));
         assert!(fake.requests(Invite).is_empty());
     }
 

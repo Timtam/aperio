@@ -499,17 +499,17 @@ On Exchange, Google and Microsoft 365, Aperio creates a new series first and
 then removes its deleted occurrences there one by one, while the dialog
 **Working, please wait …** is shown: Exchange and Microsoft 365 take a new
 series without them, and Google deletes an occurrence by cancelling it. When
-that cannot be done completely —
-the calendar does not find an occurrence, answers too slowly, or the series
-afterwards does not hold exactly the deletions Aperio made —, Aperio removes
-the new series again and says so: nothing was changed, the old series is as
-it was. On Exchange and Microsoft 365 the removed series is in the Deleted Items. If the series
-invited people, they got its cancellation too, and the message says so; on
-Google, when you notified them, they may also have got a cancellation for each
-occurrence Aperio had cancelled before. When it says it took too long, the
-calendar answered slowly, or the series has very many deleted occurrences
-from today on. When it says the provider was busy, the calendar kept asking
-Aperio to wait: it does that when many requests arrive in a short time.
+that cannot be done completely — the calendar does not find an occurrence,
+answers too slowly, or the series afterwards does not hold exactly the
+deletions Aperio made —, Aperio removes the new series again and says so:
+nothing was changed, the old series is as it was. On Exchange and Microsoft
+365 the removed series is in the Deleted Items. If the series invited people,
+they got its cancellation too, and the message says so; on Google, when you
+notified them, they may also have got a cancellation for each occurrence
+Aperio had cancelled before. When it says it took too long, the calendar
+answered slowly, or the series has very many deleted occurrences from today
+on. When it says the provider was busy, the calendar kept asking Aperio to
+wait: it does that when many requests arrive in a short time.
 
 What you can do: try again later. If it keeps failing, send the log with the
 report (see below): it names the step that failed and why, without any
@@ -517,11 +517,12 @@ appointment or calendar id.
 
 ## A new series may stand in the calendar as well
 
-If Aperio could neither complete a new series on Exchange, Google or
-Microsoft 365 nor remove it again, it says the series may now stand in the
-calendar as well — next to the old one, from the day you split it, or in the other calendar after a move or
-a copy. This message only closes: saving again would create yet another
-series. If invitations may have gone out, the message says that too.
+If Aperio could neither complete a new series on Exchange, Google or Microsoft
+365 nor remove it again, it says the series may now stand in the calendar as
+well — next to the old one, from the day you split it, or in the other
+calendar after a move or a copy. This message only closes: saving again would
+create yet another series. If invitations may have gone out, the message says
+that too.
 
 What you can do: open the calendar, in Aperio or in the calendar's own app
 (Outlook, Google Calendar), and delete the series that is there twice.

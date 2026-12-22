@@ -293,8 +293,8 @@ wie beide Fassungen noch übereinstimmen; liegt eine Löschung dahinter, bleiben
 alle auf ihrem Tag, und ein gelöschter Termin kann wieder erscheinen.
 CalDAV-Kalender behalten diese Löschungen, und Exchange, Google und Microsoft
 365 behalten sie ab heute: Aperio legt die neue Serie dort ohne sie an und
-entfernt sie danach einzeln (siehe den Kasten unten); die vor heute erscheinen wieder, auch in
-einer Serie, die du an einem früheren Termin teilst. Die gelöschten Termine
+entfernt sie danach einzeln (siehe den Kasten unten); die vor heute erscheinen
+wieder, auch in einer Serie, die du an einem früheren Termin teilst. Die gelöschten Termine
 eines Google-Kalenders kennt Aperio nur etwa ein Jahr voraus, ein weiter vorn
 gelöschter kommt in der neuen Serie wieder. Und in einer ganztägigen Serie bei Google oder CalDAV bleibt ein in
 einer anderen App geänderter Termin vorerst auch in der alten Serie, dieser Tag
@@ -363,21 +363,21 @@ Feld mit `Tab` erreichst.
 
 > **Eine neue Serie bei Exchange, Google oder Microsoft 365, und das Warten:**
 > Exchange und Microsoft 365 nehmen eine neue Serie ohne ihre gelöschten
-> Termine an, und Google löscht einen Termin, indem es ihn absagt. Deshalb legt
-> Aperio die Serie zuerst an, entfernt die gelöschten Termine dort danach
+> Termine an, und Google löscht einen Termin, indem es ihn absagt. Deshalb
+> legt Aperio die Serie zuerst an, entfernt die gelöschten Termine dort danach
 > einzeln, ab heute, und prüft das Ergebnis. Bei Exchange und Microsoft 365
 > lädt es erst nach dieser Prüfung ein; bei Google bekommen die Eingeladenen
 > ihre Einladung mit der Serie und, wenn du sie benachrichtigst, für jeden
 > gelöschten Termin ab heute eine Absage. Das kann bis zu einer halben Minute
-> dauern. Solange zeigt Aperio den Dialog **Vorgang läuft, bitte warten
-> …**, am Desktop wie in der Handy-App, ohne Knopf; `Escape` und die
-> Zurück-Taste schließen ihn nicht, er schließt sich selbst, wenn die Arbeit
-> getan ist. Lassen sich nicht alle Löschungen machen, entfernt Aperio die
-> neue Serie wieder und sagt, dass nichts geändert wurde. Gelingt auch das
-> nicht, sagt es, dass die neue Serie jetzt möglicherweise zusätzlich im
-> Kalender steht; diese Meldung lässt sich nur schließen, damit du den
-> Kalender prüfst, statt noch einmal zu speichern (siehe
-> [Fehlersuche & Protokolle](/de/guides/troubleshooting/#eine-neue-serie-steht-möglicherweise-zusätzlich-im-kalender)).
+> dauern. Solange zeigt Aperio den Dialog **Vorgang läuft, bitte warten …**,
+> am Desktop wie in der Handy-App, ohne Knopf; `Escape` und die Zurück-Taste
+> schließen ihn nicht, er schließt sich selbst, wenn die Arbeit getan ist.
+> Lassen sich nicht alle Löschungen machen, entfernt Aperio die neue Serie
+> wieder und sagt, dass nichts geändert wurde. Gelingt auch das nicht, sagt
+> es, dass die neue Serie jetzt möglicherweise zusätzlich im Kalender steht;
+> diese Meldung lässt sich nur schließen, damit du den Kalender prüfst, statt
+> noch einmal zu speichern (siehe [Fehlersuche &
+> Protokolle](/de/guides/troubleshooting/#eine-neue-serie-steht-möglicherweise-zusätzlich-im-kalender)).
 
 > **Einen schon geänderten Termin wieder ändern:** Ein Termin einer Serie, der
 > in der App des Kalenders (iCloud, Google, Exchange) für sich geändert wurde,

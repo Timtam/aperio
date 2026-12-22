@@ -442,14 +442,14 @@ starts with a token or names a wait; text built from pieces it cannot see.
   request that could not be built never left either, but would fail the
   same way again: a plain network error. Exchange, Google and Microsoft 365
   tell the two apart (`Unreached`, `NotBuilt`); a step run reads both as
-  nothing sent.
-  The latter two also say unreached for a write they answered 401: in a series written
-  in steps, when the sign-in could not be renewed for any reason but a
-  refusal or a throttled token endpoint; in any other write, only when the
-  token endpoint or the retry could not connect (a token endpoint that
-  answered with an error stays that error). The write was sent, but not
-  carried out, and stage 4 checks that against what "never sent" means. A sign-in phase that never reaches its token endpoint is a
-  refused sign-in like any other, `<phase>: network error: …`.
+  nothing sent. Google and Microsoft 365 also say unreached for a write they
+  answered 401: in a series written in steps, when the sign-in could not be
+  renewed for any reason but a refusal or a throttled token endpoint; in any
+  other write, only when the token endpoint or the retry could not connect (a
+  token endpoint that answered with an error stays that error). The write was
+  sent, but not carried out, and stage 4 checks that against what "never sent"
+  means. A sign-in phase that never reaches its token endpoint is a refused
+  sign-in like any other, `<phase>: network error: …`.
 - **A walk or a fallback** stops at a busy answer: asking the next calendar,
   or falling back to a full read, meets the same throttle, and a read that
   gives up on part of the data must not be cached as the whole.
