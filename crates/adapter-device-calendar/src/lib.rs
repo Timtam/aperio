@@ -535,6 +535,7 @@ fn map_event(d: DeviceEvent) -> Result<Event> {
         accepts_exception_loss: false,
         occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
+        last_look_error: None,
         created_at,
         updated_at,
         etag: None,

@@ -152,7 +152,14 @@ impl CalendarFeature for ObservedCalendar {
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event> {
         let call = self.inner.create_event(calendar_id, event);
-        self.watch.ask(CALENDARS, Answer::Provider, call).await
+        let created = self.watch.ask(CALENDARS, Answer::Provider, call).await?;
+        // The series stands, and lifted the gate; the last look at it may
+        // still have met a busy provider, whose wait holds from now.
+        if let Some(missed) = &created.last_look_error {
+            self.watch
+                .note(CALENDARS, &cal_core::Error::from(missed.clone()));
+        }
+        Ok(created)
     }
 
     async fn update_event(&self, event: Event) -> Result<Event> {
@@ -610,7 +617,11 @@ mod tests {
             self.answer("get_events")
         }
         async fn create_event(&self, _: &str, _: NewEvent) -> Result<Event> {
-            self.unused()
+            self.asked.lock().unwrap().push("create_event");
+            Ok(Event {
+                last_look_error: self.fails.lock().unwrap().clone(),
+                ..master()
+            })
         }
         async fn update_event(&self, _: Event) -> Result<Event> {
             self.unused()
@@ -948,6 +959,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            last_look_error: None,
             created_at: start,
             updated_at: start,
             etag: None,
@@ -1045,6 +1057,37 @@ mod tests {
             .await
             .expect("moved");
         assert!(moved.read_error.is_some());
+        assert!(a.holds(Family::Calendars));
+    }
+
+    #[tokio::test]
+    async fn a_create_lifts_and_its_busy_last_look_holds_after_it() {
+        let a = account();
+        let new = || -> NewEvent {
+            serde_json::from_value(serde_json::json!({
+                "title": "Standup",
+                "description": null,
+                "location": null,
+                "start": range().start,
+                "end": range().start,
+                "all_day": false,
+                "recurrence": null,
+                "color_label": null,
+                "reminders": [],
+                "sound": null,
+                "attendees": [],
+            }))
+            .expect("a new event")
+        };
+        a.provider.fail(busy(BusyReach::Family));
+        assert!(a.calendar.get_events("cal", range()).await.is_err());
+        assert!(a.holds(Family::Calendars));
+        a.provider.succeed();
+        a.calendar.create_event("cal", new()).await.expect("stands");
+        assert!(!a.holds(Family::Calendars));
+        a.provider.fail(busy(BusyReach::Family));
+        let created = a.calendar.create_event("cal", new()).await.expect("stands");
+        assert!(created.last_look_error.is_some());
         assert!(a.holds(Family::Calendars));
     }
 }

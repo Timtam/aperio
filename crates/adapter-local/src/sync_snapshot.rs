@@ -824,6 +824,7 @@ mod tests {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            last_look_error: None,
             created_at: now,
             updated_at: now,
             etag: None,

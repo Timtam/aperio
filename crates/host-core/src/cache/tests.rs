@@ -115,6 +115,7 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         accepts_exception_loss: false,
         occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
+        last_look_error: None,
         created_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
         updated_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
         etag: Some(format!("etag-{id}")),
@@ -1789,9 +1790,10 @@ fn guard_update_marks_a_changed_zone_without_proof() {
 }
 
 /// 2f: always assigned, never merged: a mark an event brings along (a row
-/// sent again after a save) never survives the guard.
+/// sent again after a save) never survives the guard. Nor does the hint of the
+/// create that returned the row.
 #[test]
-fn guard_update_resets_a_zone_changed_flag_sent_in() {
+fn guard_update_resets_what_an_answer_carried() {
     let store = setup();
     let mut read = event("ev-1", 9, 10);
     read.tzid = Some("Europe/Berlin".into());
@@ -1801,7 +1803,9 @@ fn guard_update_resets_a_zone_changed_flag_sent_in() {
     let mut resent = read.clone();
     resent.zone_changed = true;
     resent.end_zone_changed = true;
+    resent.last_look_error = Some(cal_core::Error::Network("time".into()).to_write_error());
     let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut resent);
+    assert_eq!(resent.last_look_error, None);
     assert_eq!(
         (resent.zone_changed, resent.end_zone_changed),
         (false, false),

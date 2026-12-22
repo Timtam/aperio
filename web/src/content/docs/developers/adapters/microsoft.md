@@ -206,12 +206,17 @@ What is Microsoft's own:
   or a changed pattern brings deleted occurrences back. The occurrences are
   then listed once more. An invitation turned down takes the series back
   silently; one that may have gone out is told (`invited`), and the take-back
-  mails its cancellation.
+  mails its cancellation. Where that last listing brings no answer, the
+  deletions are proven and everyone is invited: the series is kept, and the
+  event says why it was not seen (`last_look_error`), for the surfaces to ask
+  the user to check it. A 404 or 410 is the series gone, and a deletion that
+  stands takes it back, as before.
 - **The take-back** is a plain DELETE of the series. A 404 there, or on the
   read after it, counts as gone only once a listing has found the series; else
   the series may stand.
 - The caller gets the series as a last read finds it, with its current etag
-  and its invitees.
+  and its invitees — as it was sent, without an etag, where the last listing
+  brought no answer.
 - With every deletion in the past the series is created as any other, in one
   request, and shows them again (263).
 - The log lines are Google's, on `series_steps::write` with

@@ -606,6 +606,20 @@ where
     Ok(Some(error))
 }
 
+/// [`crate::Event::last_look_error`]: as [`read_error`], but a value that is no
+/// error object is an internal error with its text, never a failed answer —
+/// the event it came with stands, and the hint must not be lost.
+pub(crate) fn any_error<'de, D>(deserializer: D) -> Result<Option<WriteError>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.map(|value| match WriteError::parts_of(&value) {
+        Some((_, error)) => error,
+        None => crate::Error::Internal(value.to_string()).to_write_error(),
+    }))
+}
+
 /// `code: text`, or the code alone where there is no text: how a log line
 /// names the error, its facts written as its log text
 /// ([`WriteError::render`]).

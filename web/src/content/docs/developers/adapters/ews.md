@@ -242,7 +242,13 @@ The endpoint is discovered or user-supplied.
     out while any time is left, and is sent again where its answer was lost,
     says nothing, or the server failed at it; one that hangs is cut off at
     half the time left (not before 5 s), so that another one fits.
-  - Any failure deletes the series again inside the 15 s kept for that,
+  - Where the read after the invitation brings no answer, the series is kept:
+    its deletions were proven before anyone was invited, and taking it back
+    would mail everyone a cancellation for a look that was missed. The event
+    carries the ChangeKey the invitation's answer names and why the series was
+    not seen (`last_look_error`), and the surfaces ask the user to check it.
+    `ErrorItemNotFound` or `ErrorFolderNotFound` there is the series gone.
+  - Any other failure deletes the series again inside the 15 s kept for that,
     cancelling only where an invitation may have gone out (every failure of
     the invitation but one Exchange turned down whole, one refused for the
     sign-in or a gone item, and one that never left). A write counts as done

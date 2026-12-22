@@ -104,6 +104,8 @@ pub fn guard_update(
     // spells zones in its platform's names respells only those (2f).
     (event.zone_changed, event.end_zone_changed) =
         cal_core::event_diff::changed_zones(event, read.as_ref());
+    // The hint of a create that returned the row belongs to that create.
+    event.last_look_error = None;
     // Begun only now, so this write's own ticket never disproves the copy it
     // was just compared with.
     cache.begin_event_write(account, read_calendar);

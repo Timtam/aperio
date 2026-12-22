@@ -210,21 +210,23 @@ where
         .await?;
     run.master = created.id.clone();
     match run.complete(device, &attendees_xml).await {
-        Ok(change_key) => {
+        Ok(finished) => {
             run.log_success();
             let written = run
                 .deleted
                 .values()
                 .map(|done| done.asked)
                 .collect::<Vec<_>>();
-            Ok(created_event(
+            let mut kept = created_event(
                 &event,
                 &zones,
                 calendar_id,
                 &created.id,
-                change_key,
+                finished.change_key,
                 written,
-            ))
+            );
+            kept.last_look_error = finished.last_look_error;
+            Ok(kept)
         }
         Err(failure) => Err(run.take_back(failure).await),
     }
@@ -254,6 +256,9 @@ struct Deleted {
 struct Failure {
     why: String,
     step: &'static str,
+    /// A look at the series brought nothing to judge it by. Says nothing
+    /// against the series; as in `series_steps`.
+    unseen: bool,
 }
 
 impl Failure {
@@ -261,8 +266,24 @@ impl Failure {
         Self {
             why: why.into(),
             step,
+            unseen: false,
         }
     }
+
+    /// The same failure, of a look that showed nothing.
+    fn of_a_look(self) -> Self {
+        Self {
+            unseen: true,
+            ..self
+        }
+    }
+}
+
+/// The finished series: the key it was left with, and why the last look at it
+/// brought no answer ([`cal_core::Event::last_look_error`]).
+struct Finished {
+    change_key: Option<String>,
+    last_look_error: Option<cal_core::WriteError>,
 }
 
 /// What a probe of one occurrence found.
@@ -409,6 +430,23 @@ fn says_server_failed(answer: &EwsResult<String>) -> bool {
     match crate::soap::check_for_fault(body) {
         Err(EwsError::Soap { code, .. }) => server_failed(&code),
         _ => http,
+    }
+}
+
+/// Whether an error says the series or its folder is gone, as a response or a
+/// fault sent with HTTP 500.
+fn says_gone(err: &EwsError) -> bool {
+    let gone = |code: &str| crate::GONE_SOAP_CODES.contains(&bare_code(code));
+    match err {
+        EwsError::Soap { code, .. } => gone(code),
+        EwsError::Http {
+            status: 500,
+            message,
+        } => matches!(
+            crate::soap::check_for_fault(message),
+            Err(EwsError::Soap { code, .. }) if gone(&code)
+        ),
+        _ => false,
     }
 }
 
@@ -678,12 +716,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         self.confirmed.unwrap_or(self.started) + self.budget.settle
     }
 
-    /// Delete, prove, invite, prove: the master's ChangeKey at the end.
+    /// Delete, prove, invite, prove.
     async fn complete<D: TimeZone + Sync>(
         &mut self,
         device: &D,
         attendees_xml: &str,
-    ) -> Result<Option<String>, Failure> {
+    ) -> Result<Finished, Failure> {
         let settle_until = self.settle_until();
         // The control before: the series as Exchange stored it, with nothing
         // deleted yet.
@@ -734,16 +772,47 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let proved = self.read_master(proof_until, "after-control").await?;
         self.prove(&proved, &slot_of)?;
         if !self.invite {
-            return Ok(proved.change_key);
+            return Ok(Finished {
+                change_key: proved.change_key,
+                last_look_error: None,
+            });
         }
         // A write that mails the invitees: only inside the steps' own time,
         // never in the time borrowed for the proof's read.
-        self.send_invitation(attendees_xml, settle_until).await?;
+        let invited_key = self.send_invitation(attendees_xml, settle_until).await?;
         // The invitation wrote only the invitees; read once more that it
         // kept the deletions, and for the key it left.
-        let final_read = self.read_master(proof_until, "after-control").await?;
-        self.prove(&final_read, &slot_of)?;
-        Ok(final_read.change_key)
+        match self.read_master(proof_until, "after-control").await {
+            Ok(last) => {
+                self.prove(&last, &slot_of)?;
+                Ok(Finished {
+                    change_key: last.change_key,
+                    last_look_error: None,
+                })
+            }
+            // The deletions are proven and everyone is invited: taken back for
+            // a look that was missed, the series would mail them all a
+            // cancellation. It is kept, and the user told to check it (Toni,
+            // 2026-12-22).
+            Err(missed) if missed.unseen => {
+                tracing::warn!(
+                    target: "adapter_ews::write",
+                    step = missed.step,
+                    why = %missed.why,
+                    "a new series was kept though the last look at it brought no answer",
+                );
+                let told = cal_core::Error::last_look_missed(
+                    &missed.why,
+                    self.wait_left(),
+                    self.named.answer(),
+                );
+                Ok(Finished {
+                    change_key: invited_key,
+                    last_look_error: Some(told.to_write_error()),
+                })
+            }
+            Err(gone) => Err(gone),
+        }
     }
 
     fn skip(&mut self, wanted: &Wanted, where_: &str) {
@@ -860,20 +929,32 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         cal_core::out_of_time_reason(after_busy, self.busy_waited, self.budget)
     }
 
-    /// The master as Exchange holds it now.
+    /// The master as Exchange holds it now. A failure says it was not seen,
+    /// except where Exchange says the series is gone.
     async fn read_master(
         &mut self,
         until: Instant,
         step: &'static str,
     ) -> Result<ParsedItem, Failure> {
         let body = crate::soap::get_calendar_items_with_recurrence(&[(self.master.clone(), None)]);
-        let answer = self.send(Soap::Read(&body), until, step, false).await?;
-        let xml = answer.map_err(|err| Failure::new(step, why_of(&err)))?;
-        crate::soap::check_for_fault(&xml).map_err(|err| Failure::new(step, why_of(&err)))?;
+        let failed = |err: EwsError| {
+            let failure = Failure::new(step, why_of(&err));
+            if says_gone(&err) {
+                failure
+            } else {
+                failure.of_a_look()
+            }
+        };
+        let answer = self
+            .send(Soap::Read(&body), until, step, false)
+            .await
+            .map_err(Failure::of_a_look)?;
+        let xml = answer.map_err(failed)?;
+        crate::soap::check_for_fault(&xml).map_err(failed)?;
         crate::mapping::parse_get_calendar_items_response(&xml)
             .ok()
             .and_then(|items| items.into_iter().find(|it| it.item_id == self.master))
-            .ok_or_else(|| Failure::new(step, "unreadable"))
+            .ok_or_else(|| Failure::new(step, "unreadable").of_a_look())
     }
 
     /// The answer at `index`, read once per run.
@@ -1075,11 +1156,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     /// The one invitation (225): the invitees written again as they are,
     /// sent to all of them. Nothing else is written — a new start and end,
     /// zone or pattern would make Exchange drop the deletions (246-253).
+    /// The series' new ChangeKey, where the answer names it.
     async fn send_invitation(
         &mut self,
         attendees_xml: &str,
         until: Instant,
-    ) -> Result<(), Failure> {
+    ) -> Result<Option<String>, Failure> {
         let set = format!(
             "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:RequiredAttendees\"/>\n              <t:CalendarItem>\n{attendees_xml}              </t:CalendarItem>\n            </t:SetItemField>\n"
         );
@@ -1088,10 +1170,15 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         // nothing, and no invitation went out.
         let step = cal_core::INVITATION;
         let answer = self.send(Soap::Write(&body), until, step, false).await?;
+        let change_key = answer
+            .as_deref()
+            .ok()
+            .and_then(|xml| crate::mapping::parse_first_item_id(xml).ok())
+            .and_then(|item| item.change_key);
         match write_outcome(answer) {
             Ok(()) => {
                 self.invited = true;
-                Ok(())
+                Ok(change_key)
             }
             Err(err) => {
                 // Turned down whole, never sent, or refused for the sign-in or
@@ -1641,6 +1728,11 @@ mod tests {
 
         fn deleted(&self) -> Vec<u32> {
             self.state.lock().unwrap().deleted.iter().copied().collect()
+        }
+
+        /// The ChangeKey the series has now.
+        fn key(&self) -> String {
+            format!("CK{}", self.state.lock().unwrap().version)
         }
 
         fn exists(&self) -> bool {
@@ -2790,16 +2882,80 @@ mod tests {
             assert_eq!(fake.deleted(), [2], "{label}");
             assert_eq!(fake.bodies(Invite).len(), 1, "{label}");
         }
-        // A refusal says what it says: not asked again.
-        for (refusal, why) in [
-            (Fault::Soap("ErrorAccessDenied"), "ews-ErrorAccessDenied"),
-            (Fault::SoapIn500("a:ErrorAccessDenied"), "http-500"),
+        // Every look brought its answer: nothing to check by hand.
+        let fake = Fake::new(shape, vec![]);
+        let kept = run(&fake, invited(series(vec![second], false)))
+            .await
+            .unwrap();
+        assert_eq!(kept.last_look_error, None);
+    }
+
+    /// The deletions are proven and the invitation is out: a last look that
+    /// brings no answer is told, and no reason to cancel the meeting (Toni,
+    /// 2026-12-22).
+    #[tokio::test]
+    async fn an_invited_series_is_kept_where_the_last_look_brings_no_answer() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let budget = SettleBudget {
+            settle: Duration::from_millis(500),
+            undo: Duration::from_secs(5),
+        };
+        let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
+        let from_then_on = |fault: Fault| (2..500).map(|n| (Read, n, fault.clone())).collect();
+        // Asked until the time is over, the last answer or the end of the time
+        // is told, whichever the last attempt met.
+        for (faults, told) in [
+            // A refusal says what it says: not asked again.
+            (
+                vec![(Read, 2, Fault::Soap("ErrorAccessDenied"))],
+                vec![network("ews-ErrorAccessDenied")],
+            ),
+            (
+                vec![(Read, 2, Fault::SoapIn500("a:ErrorAccessDenied"))],
+                vec![network("http-500")],
+            ),
+            (
+                from_then_on(Fault::Http(503)),
+                vec![network("http-503"), network(cal_core::OUT_OF_TIME)],
+            ),
+            (
+                from_then_on(Fault::Garbled),
+                vec![network("unreadable"), network(cal_core::OUT_OF_TIME)],
+            ),
         ] {
-            let fake = Fake::new(shape.clone(), vec![(Read, 2, refusal)]);
-            let (undone, core) = not_kept(run(&fake, invited(series(vec![second], false))).await);
-            assert!(undone);
-            assert_eq!(core.message(), format!("deletions-not-kept: invited {why}"));
-            assert_eq!(fake.bodies(Read).len(), 3);
+            let label = format!("{:?}", faults[0]);
+            let fake = Fake::new(shape.clone(), faults);
+            let event = invited(series(vec![second], false));
+            let kept = run_on(&fake, event, &Utc, today(), budget)
+                .await
+                .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            let missed = kept.last_look_error.expect("told");
+            assert!(told.contains(&missed), "{label}: {missed:?}");
+            assert!(fake.exists() && fake.bodies(DeleteSeries).is_empty());
+            assert_eq!(fake.bodies(Invite).len(), 1, "{label}");
+            assert_eq!(fake.deleted(), [2], "{label}");
+            // The key the invitation left, not the one read before it.
+            assert_eq!(kept.id, format!("M:NEW|{}", fake.key()), "{label}");
+        }
+        // Exchange named a wait: it is told, for the account's gate.
+        let fake = Fake::new(shape.clone(), from_then_on(Fault::Busy(Some(600_000))));
+        let event = invited(series(vec![second], false));
+        let kept = run_on(&fake, event, &Utc, today(), budget).await.unwrap();
+        let told = kept.last_look_error.expect("told");
+        assert_eq!(told.refusal, Some(cal_core::WriteRefusal::ProviderBusy));
+        assert!(told.wait_ms.is_some(), "{told:?}");
+        // The look before the invitation is the proof, and a series that is
+        // gone is not kept.
+        for faults in [
+            vec![(Read, 1, Fault::Soap("ErrorAccessDenied"))],
+            vec![(Read, 2, Fault::Soap("ErrorItemNotFound"))],
+            vec![(Read, 2, Fault::SoapIn500("a:ErrorItemNotFound"))],
+        ] {
+            let label = format!("{faults:?}");
+            let fake = Fake::new(shape.clone(), faults);
+            let (undone, _) = not_kept(run(&fake, invited(series(vec![second], false))).await);
+            assert!(undone && !fake.exists(), "{label}");
         }
     }
 

@@ -1528,7 +1528,17 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `network`, nie als ablehnender Code, und `writeNeverLanded` ist für ihn
     falsch, welcher Code ihn auch trägt: Ein Teilen nähme sonst seinen neuen
     Teil zurück, der steht. Die Oberflächen sagen ihn mit einem Hinweis, der
-    sich nur schließen lässt (210). Was ein Schreiben in Schritten darf —
+    sich nur schließen lässt (210). Steht die neue Serie dagegen richtig da
+    und sind ihre Eingeladenen benachrichtigt, nur der letzte Blick auf sie
+    blieb ohne Antwort, ist sie kein Rest, sondern ein Erfolg (Toni,
+    2026-12-22): Zurückgenommen bekämen alle eine Absage für einen Blick, der
+    fehlte. Das Ereignis trägt den Grund (`Event::last_look_error`), Teilen
+    und Anlegen gehen weiter, und der Hinweis bittet, kurz nachzusehen; ein
+    Warten, das der Anbieter dabei nannte, gilt für das Konto. Bei Google
+    zählt das nur mit Eingeladenen, weil dort jede Absage schon einzeln
+    bewiesen ist (`PROVES_EACH_DELETION`). Eine Serie, die weg ist oder deren
+    gelöschter Termin noch steht, wird zurückgenommen wie bisher. Was ein
+    Schreiben in Schritten darf —
     15 s + 15 s, `may_send`, „ab heute“ — steht einmal in
     `cal_core::step_write` (213, 263). Ob ein Kalender eine neue Serie so
     schreibt, sagt sein Manifest (`recurrence.deletions_in_steps`); es wird

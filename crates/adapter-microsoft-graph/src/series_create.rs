@@ -89,13 +89,19 @@ where
     };
     let mut run = Run::new(&graph, &event, deletions, budget, pacing);
     let mut created = graph.create(body, &mut run, pacing).await?;
-    if let Err(failure) = run.complete().await {
-        return Err(run.take_back(failure).await.into());
-    }
+    let last_look_error = match run.complete().await {
+        Ok(last_look_error) => last_look_error,
+        Err(failure) => return Err(run.take_back(failure).await.into()),
+    };
     run.log_success();
     // The steps changed the series after Graph answered the create: what it
-    // holds now, with its etag and its invitees, is what the caller keeps.
-    match run.stored().await.and_then(|answer| graph.stored(&answer)) {
+    // holds now, with its etag and its invitees, is what the caller keeps. Not
+    // asked for where the last look at it just brought no answer.
+    let stored = match &last_look_error {
+        None => run.stored().await.and_then(|answer| graph.stored(&answer)),
+        Some(_) => None,
+    };
+    match stored {
         Some(stored) => created = stored,
         None => {
             tracing::debug!(
@@ -111,6 +117,7 @@ where
     if let Some(recurrence) = created.recurrence.as_mut() {
         recurrence.exceptions = run.kept();
     }
+    created.last_look_error = last_look_error;
     Ok(created)
 }
 
@@ -1736,6 +1743,77 @@ mod tests {
                 .unwrap_or_else(|err| panic!("{label}: {err:?}"));
             assert_eq!(fake.deleted_slots(), [shape[1]], "{label}");
             assert_eq!(fake.mails(), ["invitation"], "{label}");
+        }
+    }
+
+    /// The deletions are proven and the invitation is out: a last listing that
+    /// brings no answer is told, and no reason to cancel the meeting (Toni,
+    /// 2026-12-22).
+    #[tokio::test]
+    async fn an_invited_series_is_kept_where_the_last_listing_brings_no_answer() {
+        let shape = mondays();
+        let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
+        let from_then_on = |fault: Fault| (2..500).map(|n| (List, n, fault.clone())).collect();
+        // Asked until the time is over, the last answer or the end of the time
+        // is told, whichever the last attempt met.
+        for (faults, told) in [
+            (
+                vec![(List, 2, Fault::Http(403))],
+                vec![network("graph-ErrorOfSomeKind")],
+            ),
+            (
+                vec![(List, 2, Fault::RefreshRefused)],
+                vec![network("http-401")],
+            ),
+            (
+                from_then_on(Fault::Http(502)),
+                vec![
+                    network("graph-ErrorOfSomeKind"),
+                    network(cal_core::OUT_OF_TIME),
+                ],
+            ),
+            (
+                from_then_on(Fault::Garbled),
+                vec![network("unreadable"), network(cal_core::OUT_OF_TIME)],
+            ),
+        ] {
+            let label = format!("{:?}", faults[0]);
+            let fake = Fake::new(shape.clone(), faults);
+            let kept = run(&fake, series(vec![slot_at(&shape, 1)], true))
+                .await
+                .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            let missed = kept.last_look_error.expect("told");
+            assert!(told.contains(&missed), "{label}: {missed:?}");
+            assert_eq!(fake.mails(), ["invitation"], "{label}");
+            assert_eq!(fake.deleted_slots(), [shape[1]], "{label}");
+            // Not asked once more for what it holds; shown as it was sent.
+            assert!(fake.requests(GetSeries).is_empty(), "{label}");
+            assert_eq!(kept.etag, None, "{label}");
+            assert!(!kept.attendees.is_empty(), "{label}");
+        }
+        // Nobody has heard of it, the listing showed something wrong before
+        // the answers stopped, or Graph no longer knows the series: taken back.
+        let lost_after = |first: Vec<(Kind, usize, Fault)>, from: usize| {
+            first
+                .into_iter()
+                .chain((from..500).map(|n| (List, n, Fault::LostBefore)))
+                .collect::<Vec<_>>()
+        };
+        for (faults, mails) in [
+            (lost_after(vec![], 1), vec![]),
+            (
+                lost_after(vec![(Invite, 0, Fault::Restores)], 3),
+                vec!["invitation", "cancellation"],
+            ),
+            (
+                from_then_on(Fault::Http(404)),
+                vec!["invitation", "cancellation"],
+            ),
+        ] {
+            let fake = Fake::new(shape.clone(), faults);
+            let (undone, _, _) = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+            assert!(undone);
+            assert_eq!(fake.mails(), mails);
         }
     }
 

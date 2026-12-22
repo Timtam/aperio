@@ -126,6 +126,12 @@ pub trait Provider: Sync {
     /// found the series.
     const MAY_LAG: bool = false;
 
+    /// Whether [`Self::proves_deleted`] tells from the answer to a delete, or
+    /// the occurrence read after it, that it was made. The listing after the
+    /// deletes then confirms what is proven, and a series whose invitees have
+    /// heard of it is kept where that listing cannot be read.
+    const PROVES_EACH_DELETION: bool = false;
+
     /// The longest time between two deletions that are listed in one window;
     /// `None` where the provider takes any.
     const LONGEST_SPAN: Option<chrono::Duration> = None;
@@ -248,6 +254,9 @@ const LAGGING_PROOF_READS: u32 = 4;
 pub struct Failure {
     pub why: String,
     pub step: &'static str,
+    /// A look at the series brought nothing to judge it by: no answer in time,
+    /// a refused one, one that cannot be read. Says nothing against the series.
+    unseen: bool,
 }
 
 impl Failure {
@@ -255,6 +264,15 @@ impl Failure {
         Self {
             why: why.into(),
             step,
+            unseen: false,
+        }
+    }
+
+    /// The same failure, of a look that showed nothing.
+    fn of_a_look(self) -> Self {
+        Self {
+            unseen: true,
+            ..self
         }
     }
 }
@@ -445,21 +463,52 @@ impl<'a, P: Provider> Run<'a, P> {
     // ── the steps ───────────────────────────────────────────────────────
 
     /// The steps after the confirmed create: list, judge, delete, check,
-    /// and invite where the create did not.
-    pub async fn complete(&mut self) -> Result<(), Failure> {
+    /// and invite where the create did not. What it returns beside a failure is
+    /// the event's [`cal_core::Event::last_look_error`].
+    pub async fn complete(&mut self) -> Result<Option<cal_core::WriteError>, Failure> {
         let confirmed = self.confirmed.unwrap_or(self.started);
         let until = confirmed + self.budget.settle;
         let proof_until = until + self.pacing.proof_borrow;
         let before = self.make_deletions(until).await?;
-        self.check(&before, proof_until).await?;
+        let look = self.check(&before, proof_until).await;
         let Some(request) = self.provider.invitation(&self.series) else {
-            return Ok(());
+            return self.last_look(look, P::PROVES_EACH_DELETION);
         };
+        look?;
         // A write that mails the invitees: only inside the steps' own time,
         // never in the time borrowed for the proof's read.
         self.invite(request, until).await?;
         // It wrote only the invitees; read once more that the deletions stand.
-        self.check(&before, proof_until).await
+        let look = self.check(&before, proof_until).await;
+        self.last_look(look, true)
+    }
+
+    /// What the last look at the series says. Where it showed nothing, the
+    /// deletions are `proven` without it and the invitees have heard of the
+    /// series, the series is kept and the user told to check it (Toni,
+    /// 2026-12-22): taking it back would mail everyone a cancellation for a
+    /// look that was missed, not for anything wrong.
+    fn last_look(
+        &self,
+        look: Result<(), Failure>,
+        proven: bool,
+    ) -> Result<Option<cal_core::WriteError>, Failure> {
+        match look {
+            Err(missed) if missed.unseen && proven && self.invited => {
+                tracing::warn!(
+                    target: "series_steps::write",
+                    provider = P::NAME,
+                    step = missed.step,
+                    why = %missed.why,
+                    "a new series was kept though the last look at it brought no answer",
+                );
+                let wait = self.named.left(self.started.elapsed());
+                let told =
+                    cal_core::Error::last_look_missed(&missed.why, wait, self.named.answer());
+                Ok(Some(told.to_write_error()))
+            }
+            look => look.map(|()| None),
+        }
     }
 
     /// Delete each deleted occurrence: list, judge, delete. The occurrences
@@ -614,7 +663,8 @@ impl<'a, P: Provider> Run<'a, P> {
     }
 
     /// One page of a listing. Never with the series itself, should it be
-    /// named: deleting it would delete all of it.
+    /// named: deleting it would delete all of it. A failure says the page was
+    /// not seen, except a 404 or 410: the series is gone.
     async fn read_page(
         &mut self,
         request: Request,
@@ -626,22 +676,25 @@ impl<'a, P: Provider> Run<'a, P> {
         let mut not_found: Option<Failure> = None;
         loop {
             let answer = match self.send(request.clone(), until, step, false).await {
-                Ok(answer) => answer.map_err(|none| Failure::new(step, none.why))?,
+                Ok(answer) => answer.map_err(|none| Failure::new(step, none.why).of_a_look())?,
                 Err(failure) if failure.why == cal_core::OUT_OF_TIME => {
-                    return Err(not_found.unwrap_or(failure));
+                    return Err(not_found.unwrap_or(failure.of_a_look()));
                 }
-                Err(failure) => return Err(failure),
+                Err(failure) => return Err(failure.of_a_look()),
             };
             if answer.is_success() {
                 self.found = true;
                 let mut page = self
                     .provider
                     .page(&answer.body)
-                    .ok_or_else(|| Failure::new(step, "unreadable"))?;
+                    .ok_or_else(|| Failure::new(step, "unreadable").of_a_look())?;
                 page.occurrences.retain(|o| o.id != self.series);
                 return Ok(page);
             }
             let failure = Failure::new(step, self.provider.why(&answer));
+            if !matches!(answer.status, 404 | 410) {
+                return Err(failure.of_a_look());
+            }
             let not_found_yet = P::MAY_LAG && answer.status == 404;
             let wait = self.back_off(attempt);
             attempt += 1;
@@ -715,7 +768,15 @@ impl<'a, P: Provider> Run<'a, P> {
         let ours: HashSet<Slot> = self.deleted.iter().map(|(_, slot)| *slot).collect();
         let mut attempt = 0u32;
         loop {
-            let after = self.list(until, "after-control").await?;
+            let listed = self.list(until, "after-control").await;
+            let after = match listed {
+                Ok(after) => after,
+                // An earlier look of this check showed a deletion standing.
+                Err(failure) if attempt > 0 => {
+                    return Err(Failure::new(failure.step, failure.why));
+                }
+                Err(failure) => return Err(failure),
+            };
             let standing: HashSet<Slot> = after
                 .into_iter()
                 .filter(|o| !o.deleted)

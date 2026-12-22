@@ -92,8 +92,9 @@ where
     }
     let mut created = google.create(&event, id, &mut run, pacing).await?;
     match run.complete().await {
-        Ok(()) => {
+        Ok(last_look_error) => {
             run.log_success();
+            created.last_look_error = last_look_error;
             if let Some(recurrence) = created.recurrence.as_mut() {
                 recurrence.exceptions = run.kept();
             }
@@ -291,6 +292,8 @@ impl<C: Calendar + Sync> Google<'_, C> {
 
 impl<C: Calendar + Sync> Provider for Google<'_, C> {
     const NAME: &'static str = "google";
+    /// The answer to a cancel is the cancelled occurrence.
+    const PROVES_EACH_DELETION: bool = true;
 
     async fn send(&self, request: Request) -> Result<Answer, NoAnswer> {
         let Request { method, path, body } = request;
@@ -2025,6 +2028,49 @@ mod tests {
         let (undone, detail) = not_kept(run(&fake, series(vec![slot_at(&shape, 2)], false)).await);
         assert!(undone);
         assert_eq!(detail.text, "after-control");
+    }
+
+    /// Google invites with the create, and each cancel is proven by its own
+    /// answer: a check that brings no answer is told, and no reason to cancel
+    /// the meeting for everyone (Toni, 2026-12-22).
+    #[tokio::test]
+    async fn an_invited_series_is_kept_where_the_check_brings_no_answer() {
+        let shape = mondays();
+        let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
+        let lost_from = |from: usize| (from..500).map(|n| (List, n, Fault::Http(500)));
+        let event = |notify| series(vec![slot_at(&shape, 2)], notify);
+        for (faults, told) in [
+            (
+                lost_from(1).collect::<Vec<_>>(),
+                vec![network("http-500"), network(cal_core::OUT_OF_TIME)],
+            ),
+            (vec![(List, 1, Fault::Http(400))], vec![network("http-400")]),
+        ] {
+            let fake = Fake::new(shape.clone(), faults.clone());
+            let kept = run(&fake, event(true)).await.unwrap();
+            let missed = kept.last_look_error.expect("told");
+            assert!(told.contains(&missed), "{missed:?}");
+            assert!(fake.standing().is_some());
+            // Nobody was invited: nobody hears of a series taken back.
+            let fake = Fake::new(shape.clone(), faults);
+            let (undone, _) = not_kept(run(&fake, event(false)).await);
+            assert!(undone && fake.standing().is_none());
+        }
+        // Seen standing before the answers stopped, never listed at all, or no
+        // longer known to Google.
+        for faults in [
+            vec![(List, 1, Fault::Http(410))],
+            std::iter::once((List, 1, Fault::StaleList))
+                .chain(lost_from(2))
+                .collect::<Vec<_>>(),
+            lost_from(0).collect(),
+        ] {
+            let fake = Fake::new(shape.clone(), faults);
+            let (undone, _) = not_kept(run(&fake, event(true)).await);
+            assert!(undone);
+        }
+        let fake = Fake::new(shape.clone(), vec![]);
+        assert_eq!(run(&fake, event(true)).await.unwrap().last_look_error, None);
     }
 
     #[tokio::test]

@@ -233,6 +233,23 @@ impl Error {
         })
     }
 
+    /// Why the last look at a new series that stands brought no answer
+    /// ([`crate::Event::last_look_error`]): the busy provider where one named a
+    /// wait that is not over (`answer`, `wait`), so that the account's gate
+    /// holds for it, else what the run's log says (`why`).
+    pub fn last_look_missed(
+        why: &str,
+        wait: Option<std::time::Duration>,
+        answer: Option<crate::Busy>,
+    ) -> Self {
+        match (wait, answer) {
+            (Some(wait), Some(busy)) => {
+                Self::provider_busy_waiting(busy.detail, busy.reach, Some(wait))
+            }
+            _ => Self::Network(why.to_owned()),
+        }
+    }
+
     /// This error with the busy answer behind its wait, where it is a
     /// step-wise run's outcome that still names a wait
     /// ([`crate::WriteError::wait_busy`]): the account's gate then holds as
@@ -717,6 +734,15 @@ mod tests {
             Error::read_refused(ErrorClass::Auth, ReadRefusal::TokenRefused, "users"),
             Error::deletions_not_kept("busy", true, wait),
             Error::created_may_stand("time", false, None),
+            Error::last_look_missed("time", None, None),
+            Error::last_look_missed(
+                "busy",
+                wait,
+                Some(crate::Busy {
+                    detail: BusyDetail::ServerBusy,
+                    reach: BusyReach::Account,
+                }),
+            ),
         ] {
             let back = Error::from(err.to_write_error());
             assert_eq!(format!("{back:?}"), format!("{err:?}"));

@@ -4,6 +4,7 @@ import type { ColorLabelId } from "./ColorLabelId";
 import type { EventRecurrence } from "./EventRecurrence";
 import type { Reminder } from "./Reminder";
 import type { SoundConfig } from "./SoundConfig";
+import type { WriteError } from "./WriteError";
 
 export type CalendarEvent = { id: string, calendar_id: string, title: string, description: string | null, location: string | null, start: string, end: string, all_day: boolean, recurrence: EventRecurrence | null, 
 /**
@@ -138,6 +139,17 @@ deletions_not_restored?: Array<string>,
  * `None` everywhere else. NOT persisted.
  */
 original_left_in?: string | null, 
+/**
+ * Transient read-only result of a create: the new series stands, its
+ * deleted occurrences were proven and its invitees invited, but the last
+ * look at it brought no answer, and this is why (Toni, 2026-12-22). Taken
+ * back for that, it would mail everyone a cancellation; the surfaces say
+ * to check it instead. A wait the provider named with it holds the account
+ * like any other. Set only on the event an adapter's create returns;
+ * `None` everywhere else. NOT persisted. Any value but `null` reads as an
+ * error, so the hint is never lost.
+ */
+last_look_error?: WriteError | null, 
 /**
  * Transient write-only signal: the edit did not change who is invited, so
  * the adapter leaves the provider's attendee list exactly as it is

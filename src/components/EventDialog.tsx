@@ -71,6 +71,7 @@ import {
   offerUsable,
   prefillTarget,
   deletionsNotRestoredSentence,
+  lastLookMissedSentence,
   withDeletionsNotRestored,
   eventWriteErrorMessage,
   eventWriteFailureReason,
@@ -3827,12 +3828,27 @@ export function EventDialog({
               // and the editor goes on only once it is closed (146) — an
               // announcement alone was never seen, and the carry dialog
               // opening next spoke over it.
-              if (written.headCut === 'unsure') {
-                const sentence = t('dialogs.event.thisAndFutureUpdatedMaybeTwice', {
-                  title: trimmedTitle,
-                  date: cutoffDay(occIso, i18n.language),
-                  detail: eventWriteFailureReason(written.failure, t),
-                });
+              //
+              // Cutting the old series can make Exchange bring its deleted
+              // occurrences back too (a zone it writes again, 247); any it
+              // could not delete again are said the same way (253). And so is
+              // a new series the last look at missed.
+              const cut =
+                written.headCut === 'unsure'
+                  ? t('dialogs.event.thisAndFutureUpdatedMaybeTwice', {
+                      title: trimmedTitle,
+                      date: cutoffDay(occIso, i18n.language),
+                      detail: eventWriteFailureReason(written.failure, t),
+                    })
+                  : deletionsNotRestoredSentence(
+                      head.saved?.deletions_not_restored,
+                      trimmedTitle,
+                      i18n.language,
+                      t,
+                    );
+              const missed = lastLookMissedSentence(created, trimmedTitle, t);
+              const sentence = [cut, missed].filter(Boolean).join(' ');
+              if (sentence) {
                 // Left while it saved: no dialog to put the notice in, so it
                 // is said, once, and nothing opens after the user has gone.
                 if (!shownRef.current) {
@@ -3841,24 +3857,6 @@ export function EventDialog({
                 }
                 leavingNotice.current = false;
                 setSplitNotice({ sentence, proceed: goOn });
-                return;
-              }
-              // Cutting the old series can make Exchange bring its deleted
-              // occurrences back too (a zone it writes again, 247); any it
-              // could not delete again are said the same way (253).
-              const back = deletionsNotRestoredSentence(
-                head.saved?.deletions_not_restored,
-                trimmedTitle,
-                i18n.language,
-                t,
-              );
-              if (back) {
-                if (!shownRef.current) {
-                  announce(back);
-                  return;
-                }
-                leavingNotice.current = false;
-                setSplitNotice({ sentence: back, proceed: goOn });
                 return;
               }
               announce(
@@ -4348,6 +4346,24 @@ export function EventDialog({
           // the user might have only changed a recurring event in
           // a calendar they don't usually write to.
           writeLastUsedCalendar(form.calendarId);
+          // A series that stands though the last look at it was missed: said
+          // on screen, focused, as after a split. The provider invited its
+          // guests, so there is no file to offer.
+          const missed = lastLookMissedSentence(created, trimmedTitle, t);
+          if (missed) {
+            if (!shownRef.current) {
+              announce(missed);
+              return;
+            }
+            leavingNotice.current = false;
+            setSplitNotice({
+              sentence: missed,
+              proceed: async () => {
+                onClose();
+              },
+            });
+            return;
+          }
           announce(t('dialogs.event.created', { title: trimmedTitle }));
           // The invitation file for its guests (E11).
           carriedToGroup = offerInvitation(null, created);
