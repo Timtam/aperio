@@ -3076,6 +3076,7 @@ END:VCALENDAR</c:calendar-data>
     /// says.
     #[tokio::test]
     async fn a_first_put_answered_busy_names_its_wait_and_a_503_none() {
+        let started = std::time::Instant::now();
         let until = (Utc::now() + chrono::Duration::minutes(10)).to_rfc2822();
         for (status, header) in [(429, "30"), (429, until.as_str()), (503, "30")] {
             let mut server = Server::new_async().await;
@@ -3107,7 +3108,9 @@ END:VCALENDAR</c:calendar-data>
             if header == "30" {
                 assert_eq!(wait, 30);
             } else {
-                assert!((599..=600).contains(&wait), "{wait}");
+                // Less by however long the machine took to get here.
+                let least = 599 - started.elapsed().as_secs();
+                assert!((least..=600).contains(&wait), "{wait}");
             }
         }
     }
