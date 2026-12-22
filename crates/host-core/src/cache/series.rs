@@ -876,10 +876,9 @@ mod tests {
                 head.clone(),
                 changed,
             ]))));
-            let read =
-                crate::series_read::whole_series(&reg, &setup(), head, Trust::CompleteCache)
-                    .await
-                    .unwrap();
+            let read = crate::series_read::whole_series(&reg, &setup(), head, Trust::CompleteCache)
+                .await
+                .unwrap();
             assert_eq!(read.series.cancelled, whole_cancelled);
             assert_eq!(read.rows[0].cancelled, !whole_cancelled);
         }

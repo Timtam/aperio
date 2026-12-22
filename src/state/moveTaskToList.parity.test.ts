@@ -15,7 +15,10 @@ const { invokeMock, phoneUpdateTask } = vi.hoisted(() => ({
   phoneUpdateTask: vi.fn(),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('../../mobile/src/api/calendar', () => ({}));
+vi.mock('../../mobile/src/api/calendar', () => ({
+  getEventById: vi.fn(),
+  getWholeSeries: vi.fn(),
+}));
 vi.mock('../../mobile/src/api/client', () => ({
   createTask: vi.fn(),
   updateTask: phoneUpdateTask,

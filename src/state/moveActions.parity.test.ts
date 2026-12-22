@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  type AnewOptions,
   type AnewWrite,
   IntoCalendarRefusedError,
   missingOf,
@@ -55,7 +56,7 @@ type MoveOrCopy = (
   targetCalendarId: string,
   mode: 'move' | 'copy',
   scope: 'occurrence' | 'series',
-  steps?: StepWriteOptions,
+  steps?: AnewOptions<CalendarEvent>,
 ) => Promise<CalendarEvent | null>;
 async function phoneMoveOrCopy(...args: Parameters<MoveOrCopy>): Promise<CalendarEvent | null> {
   const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
@@ -187,6 +188,31 @@ describe('a whole series moved or copied, on the desktop and the phone alike', (
         });
       }
     }
+  }
+});
+
+describe('a series made ready for the question, on the desktop and the phone alike', () => {
+  const reads = [phone.getEventById, phone.getWholeSeries];
+  for (const mode of ['move', 'copy'] as const) {
+    // Read again after the yes, it could be another series than the one that
+    // was counted.
+    it(`${mode}: is what is written, and nothing is read again`, async () => {
+      const shape = SHAPES.exchange;
+      serve(shape.master, shape.rows);
+      const counted = asEvent({ ...BASE, start: '2026-06-02T09:00:00.000Z', tzid: 'Europe/Berlin' });
+      const steps = { prepared: { row: counted, loss: NOTHING_LOST } };
+      const expected = {
+        start: counted.start,
+        recurrence: BASE.recurrence,
+        tzid: 'Europe/Berlin',
+      };
+      await desktopMoveOrCopy(shape.master, 'c2', mode, 'series', steps);
+      expect(desktopWrote(mode)).toMatchObject(expected);
+      expect(invokeMock.mock.calls.filter(([cmd]) => String(cmd).startsWith('get_'))).toEqual([]);
+      await phoneMoveOrCopy(shape.master, 'c2', mode, 'series', steps);
+      expect(phoneWrote(mode)).toMatchObject(expected);
+      for (const read of reads) expect(read).not.toHaveBeenCalled();
+    });
   }
 });
 

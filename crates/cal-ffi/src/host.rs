@@ -6165,12 +6165,7 @@ impl Host {
         };
         let series = self
             .runtime
-            .block_on(whole_series(
-                &self.registry,
-                &self.cache,
-                req.event,
-                trust,
-            ))
+            .block_on(whole_series(&self.registry, &self.cache, req.event, trust))
             .map_err(map_store_err)?;
         to_json(&series)
     }
