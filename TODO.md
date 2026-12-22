@@ -1401,34 +1401,23 @@ Vorschläge sind nicht aufgenommen.
       nur zum Lesen. Liest der Adapter Serienköpfe, fällt die Markierung,
       und Graphs `mapping::READING_RULE` steigt, damit jeder Kalender
       einmal neu gelesen wird.
-- [ ] **Gerätekalender: eine Wiederholung fällt auf Umwegen noch still
-      weg.** Kein Schreiber des Gerätekalenders schickt eine Regel
-      (crates/adapter-device-calendar/src/lib.rs,
-      `event_write_create`/`event_write_update`). Seit PR 4 (4a, P1,
-      2026-12-06) bietet der Editor dort keine Wiederholung mehr an
-      (Manifest `frequencies: []`; das Handy bietet unter „Wiederholung“
-      nur „Keine“ an, der Desktop sperrt die Frequenzen). Jeder Weg, der
-      eine Regel in einen Gerätekalender trägt, verliert sie weiter ohne
-      Hinweis, denn nichts zwischen Formular und Brücke prüft die Angabe des
-      Kalenders:
-      - eine Serie, die man in einen Gerätekalender verschiebt oder kopiert;
-      - eine Wiederholung, die man erst in einem anderen Kalender wählt,
-        bevor man zu einem Gerätekalender wechselt (das Handy liest das Feld
-        dann leer vor, und die Zonen-Auswahl der Serie erscheint, weil der
-        Kalender Zonen speichert, seit 2b die Liste seiner Plattform);
-      - die Importliste des Handys (mobile/src/screens/FileImportScreen.tsx
-        → `importedCreate`), die eine Serie aus der Datei als Einzeltermin
-        schreibt und als importiert meldet;
-      - die Übernahme einer Datei in den Editor und ein Vorschlag aus dem
-        Schnell-Hinzufügen mit fest gewähltem Gerätekalender.
-      Eine Sperre für alle Wege: Der Adapter des Gerätekalenders lehnt beim
-      Anlegen und Ändern einen Termin mit Wiederholung ab (eine
-      `WriteRefusal`, aus der die Oberflächen eine Frage machen), oder der
-      geteilte Schreibweg prüft vorher `recurrence_capabilities.frequencies`
-      des Ziels. Oder die Wiederholung auf beiden Plattformen schreiben
-      (EventKit `EKRecurrenceRule`, Android `RRULE` mit `DURATION`) und die
-      Frequenzen im Manifest wieder öffnen. Seit 3e kostet so ein Speichern
-      wenigstens nicht mehr die Zone (A1).
+- [ ] **Gerätekalender: Serien wirklich speichern.** Die Kalender von
+      „Dieses Gerät“ nehmen seit 2026-12-22 keinen Termin mit Wiederholung
+      mehr an (`series-not-storable`, Entscheidung 138); vorher ging die
+      Wiederholung auf Umwegen still verloren. Wer dort Serien will, braucht
+      einen Schreiber auf beiden Plattformen (EventKit `EKRecurrenceRule`,
+      Android `RRULE` mit `DURATION`), danach die Frequenzen im Manifest.
+      Erst sinnvoll, wenn das Bearbeiten eines einzelnen Vorkommens dort das
+      richtige Ziel trifft (eigener Punkt weiter unten).
+- [ ] **iPhone-Erinnerungen: die Wiederholung einer Aufgabe geht verloren.**
+      `reminder_write_create`/`reminder_write_update`
+      (crates/adapter-device-calendar/src/lib.rs) schicken keine Regel,
+      obwohl der Adapter sie liest, und das Manifest sagt nichts anderes: Der
+      Aufgaben-Editor bietet für diese Listen eine Wiederholung an, und das
+      Speichern lässt sie ohne Hinweis weg. Klären, ob das Bearbeiten einer
+      Erinnerung mit Wiederholung die Regel in EventKit stehen lässt; dann
+      entweder schreiben (`EKRecurrenceRule`) oder im Manifest
+      `task_recurrence: false` und beim Verschieben fragen.
 - [ ] **Android: ganztägige Gerätetermine vielleicht einen Tag daneben.**
       Aperio schickt Beginn und Ende eines ganztägigen Termins als
       Mitternacht des Geräts (in Berlin 22:00 oder 23:00 UTC am Vortag).

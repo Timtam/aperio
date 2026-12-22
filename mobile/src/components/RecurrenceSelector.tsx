@@ -240,7 +240,10 @@ export function RecurrenceSelector({
             { value: 'MONTHLY', label: t('dialogs.event.recurrence.monthly') },
             { value: 'YEARLY', label: t('dialogs.event.recurrence.yearly') },
           ] as { value: Freq; label: string }[]
-        ).filter((o) => freqSupported(o.value, caps))}
+          // The rule's own frequency stays, also where this calendar cannot
+          // store it (picked before the calendar was): without it the button
+          // reads out empty while the rule still goes to the save.
+        ).filter((o) => o.value === rule.freq || freqSupported(o.value, caps))}
         onChange={(freq) =>
           update({ ...rule, freq, byDay: freq === 'WEEKLY' ? rule.byDay : [] })
         }

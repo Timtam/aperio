@@ -1214,9 +1214,12 @@ Entscheidungen (Toni, 2026-12-06, per Rückfrage):
   des Gerätekalenders schickt eine Regel; bisher meldete das Speichern
   Erfolg, und die Wiederholung fehlte. Mit „alle Zonen“ (P2) erschiene sonst
   die Zonen-Auswahl einer Serie, die nie gespeichert wird. Wege, die eine
-  Regel trotzdem dorthin tragen (Verschieben, Kopieren, der Import des
-  Handys, eine vorher gewählte Wiederholung), verlieren sie weiter still; sie
-  stehen in der TODO.
+  Regel trotzdem dorthin tragen (Verschieben, Kopieren, „diesen und alle
+  folgenden“, der Import des Handys, eine vorher gewählte Wiederholung),
+  verloren sie bis 2026-12-22 still, und das Verschieben löschte danach die
+  Serie am alten Platz. Seitdem lehnt der Adapter jeden Termin mit einer
+  Regel ab, bevor er die Brücke fragt (`series-not-storable`, Entscheidung
+  138); jeder dieser Wege legt zuerst an und lässt das Original dann stehen.
 - **P2 — Die Gerätekalender sagen jetzt „alle Zonen“, wie T8 sagt;** die
   genaue Liste je Handy kommt mit Stufe 2, die sie als erste liest (E4).
   Gebaut mit 2b („Stufe 2 in sieben Schritten“).

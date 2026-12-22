@@ -406,6 +406,36 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
   });
 });
 
+describe('a series in a calendar without repeats (decision 138)', () => {
+  const en = (key: string, values?: Record<string, unknown>): string =>
+    i18n.getFixedT('en')(key, values as never) as unknown as string;
+  // The phone's own calendars: the only ones that refuse a rule today.
+  const refused = Facts.refused('series-not-storable', 'device-calendar-no-rule', 'unsupported');
+
+  it('says so on every road, and that nothing was written', () => {
+    for (const err of [iosError(refused, 'createEventJson'), androidError(refused)]) {
+      expect(eventWriteRefusal(err)?.refusal).toBe('series-not-storable');
+      // A move or a cut series deletes only after a create that landed.
+      expect(writeNeverLanded(err)).toBe(true);
+      const said =
+        'Dieser Kalender kann keine Serientermine speichern. Es wurde nichts geändert. ' +
+        'Wähle einen anderen Kalender, oder speichere den Termin ohne Wiederholung.';
+      expect(eventWriteErrorMessage(err, t)).toBe(said);
+      expect(writeErrorMessage(err, t)).toBe(said);
+      expect(eventWriteErrorMessage(err, en)).toBe(
+        'This calendar cannot store repeating appointments. Nothing was changed. ' +
+          'Choose another calendar, or save the appointment without a repeat.',
+      );
+      expect(eventWriteFailureReason(err, t)).toBe(
+        'dieser Kalender kann keine Serientermine speichern',
+      );
+      expect(eventWriteFailureReason(err, en)).toBe(
+        'this calendar cannot store repeating appointments',
+      );
+    }
+  });
+});
+
 describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
   const en = (key: string, values?: Record<string, unknown>): string =>
     i18n.getFixedT('en')(key, values as never) as unknown as string;

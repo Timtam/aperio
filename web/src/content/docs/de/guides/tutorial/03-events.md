@@ -234,7 +234,11 @@ Im Termin-Dialog unter **Wiederholung** wählst du ein Muster:
 
 Die Kalender unter **Dieses Gerät** auf dem Handy bieten keine Wiederholung
 an: Dort schreibt Aperio noch keine Wiederholungen. Lege eine Serie in einem
-anderen Kalender an.
+anderen Kalender an. Soll trotzdem eine Serie dorthin, weil du sie
+verschiebst, kopierst oder importierst oder weil du die Wiederholung vor dem
+Kalender gewählt hast, sagt Aperio, dass dieser Kalender keine Serientermine
+speichern kann, und ändert nichts: Eine Serie, die du verschieben wolltest,
+bleibt, wo sie ist.
 
 Beim Bearbeiten oder Löschen eines wiederkehrenden Termins fragt Aperio vorab,
 ob sich die Änderung auf **nur diesen Termin**, **diesen und alle folgenden**

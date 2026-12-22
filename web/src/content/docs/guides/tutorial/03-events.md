@@ -212,7 +212,11 @@ Under **Repeat** in the event dialog you choose a pattern:
 - an **end** (never, after X times, until a date).
 
 The calendars under **This device** on the phone offer no repeat: Aperio does
-not write repeat rules there yet. Create a series in another calendar.
+not write repeat rules there yet. Create a series in another calendar. If a
+series is about to go there all the same, because you move, copy or import it
+or because you had chosen the repeat before the calendar, Aperio says that
+this calendar cannot store repeating appointments and changes nothing: a
+series you wanted to move stays where it is.
 
 When editing or deleting a recurring event, Aperio asks up front whether the
 change should apply to **this occurrence only**, **this and all following**, or
