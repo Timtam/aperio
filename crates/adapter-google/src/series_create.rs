@@ -4,8 +4,7 @@
 //! Google takes deletion lines with a new series, but whether it heeds them
 //! was never measured (137); its own deletions are cancelled occurrences. So
 //! the adapter creates the series without a deletion line, under an id of its
-//! own (268), and the steps it shares with Microsoft 365
-//! ([`series_steps::Run`]) cancel each deleted occurrence, check the result
+//! own (268), and the shared steps ([`series_steps::Run`]) cancel each deleted occurrence, check the result
 //! and take the series back where one fails. This module makes the create,
 //! spells the steps' requests and reads Google's answers. The invitees hear
 //! of each step as the notify switch says (204, 267): the invitation with the

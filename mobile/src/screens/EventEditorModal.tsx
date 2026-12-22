@@ -3790,7 +3790,13 @@ export default function EventEditorModal({
     // The calendar chosen again is no switch: the picker reports it too,
     // and the fields would only be spelled anew, which reads as a change
     // (the invitation's "save first").
-    if (next !== calId) setTimes(switchedTimes({ calendarId: next }).times);
+    if (next !== calId) {
+      setTimes(switchedTimes({ calendarId: next }).times);
+      // What a save said about the calendar picked before ("Dieser Kalender
+      // …") no longer speaks of this one, as in the move dialog. Mirrors the
+      // desktop.
+      setError(null);
+    }
     const after = noticeFor(next, attendees);
     if (
       saysASentence(after.notice) &&

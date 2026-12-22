@@ -271,7 +271,10 @@ waits, the proof and the take-back are `series_steps::Run`
   the time and every slot; on failure one WARN with the counts, the time,
   the step that failed and why (`http-<status>`, `google-<reason>`,
   `network`, `unreadable`, `control`, `after-control`, `foreign-deletion`,
-  `busy`, `time`). A lost create answer has that WARN too.
+  `busy`, `time`). A lost create answer has that WARN too. What only
+  Google's create does is on `adapter_google::write`: a refused id of
+  Aperio's, a series made under an id of Google's own, and one whose
+  deletions all lie in the past.
 - The manifest declares it (`recurrence.deletions_in_steps`), and the
   surfaces show a "please wait" dialog while such a series is created.
 - Aperio reads Google's cancelled occurrences only as far as its cache
