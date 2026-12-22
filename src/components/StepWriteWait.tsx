@@ -48,14 +48,17 @@ function ignore() {}
 
 /**
  * The "please wait" dialog of a surface without a dialog of its own — a drop
- * in the sidebar, Ctrl+D —, from the dialog stack (`stepWriteWait`): while the
- * write runs, as above; when it failed, the same dialog says why, focused,
- * with only Close (decision 210), for sighted users as for the screen reader.
+ * in the sidebar, Ctrl+D —, from the dialog stack: while a series is read
+ * (`readWait`, `reading`), and while a write runs in steps (`stepWriteWait`);
+ * when that failed, the same dialog says why, focused, with only Close
+ * (decision 210), for sighted users as for the screen reader.
  */
 export function StepWriteDialog({
+  reading = false,
   notice,
   onClose,
 }: {
+  reading?: boolean;
   notice: string | null;
   onClose: () => void;
 }) {
@@ -79,7 +82,7 @@ export function StepWriteDialog({
       >
         <div className="form">
           <FocusableNote ref={noteRef} className="form__hint">
-            {t('dialogs.stepWrite.body')}
+            {t(reading ? 'dialogs.stepWrite.reading' : 'dialogs.stepWrite.body')}
           </FocusableNote>
         </div>
       </Modal>

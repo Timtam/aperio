@@ -92,6 +92,7 @@ import {
   deviceZoneName,
   ruleFromCut,
   seriesDayKey,
+  seriesHasOccurrence,
   seriesZoneOf,
   slotMatcher,
   splitRRuleForEdit,
@@ -328,17 +329,40 @@ export function deletedSlots(
   return found.sort((a, b) => a.at - b.at).map((slot) => slot.iso);
 }
 
+/** The changed occurrences of a series (`changedOccurrences`), by what a new
+ *  series that cannot take them shows in their place. */
+export interface ChangedOccurrences<E> {
+  /** Their occurrence stands there again, at its usual time. */
+  within: E[];
+  /** Nothing: the rule has no occurrence there. A series ended earlier keeps
+   *  the rows behind its new end at iCloud and Google, and the views show
+   *  them. */
+  outside: E[];
+}
+
 /**
  * The occurrences of this series that were changed on their own and still take
- * place, from its rows (`readSeriesRows`, or a series read whole): what a new
- * series that cannot take them shows at its usual time again. The counterpart
- * of `deletedSlots`: a cancelled row is a deletion and none of these.
+ * place, from its rows (`readSeriesRows`, or a series read whole). The
+ * counterpart of `deletedSlots`: a cancelled row is a deletion and none of
+ * these. `master` carries the rule the new series is written with; without one
+ * there is no series they could be missing from.
  */
 export function changedOccurrences<E extends RecurringEventLike>(
   master: RecurringEventLike,
   rows: readonly E[],
-): E[] {
-  return rows.filter((row) => overrideSeriesId(row) === master.id && !row.cancelled);
+): ChangedOccurrences<E> {
+  const found: ChangedOccurrences<E> = { within: [], outside: [] };
+  if (!master.recurrence?.rrule) return found;
+  // Exchange lists a changed occurrence's slot among the exceptions too.
+  const rule = { ...master, recurrence: { ...master.recurrence, exceptions: [] } };
+  for (const row of rows) {
+    if (overrideSeriesId(row) !== master.id || row.cancelled) continue;
+    const slot = overrideRecurrenceIso(row) ?? '';
+    // A slot that cannot be read is counted as the ordinary case.
+    const stands = !Number.isFinite(Date.parse(slot)) || seriesHasOccurrence(rule, slot);
+    (stands ? found.within : found.outside).push(row);
+  }
+  return found;
 }
 
 /**

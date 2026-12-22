@@ -319,12 +319,14 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > it another calendar in the editor, Aperio writes it there as a new series. It
 > takes along the occurrences deleted from the old one, and nothing else: an
 > occurrence changed on its own, for example in Outlook, is back at its usual
-> time with the series' details. Aperio says how many there are and asks
-> before it writes anything. An occurrence that became an appointment of its
-> own when you changed it in Aperio is not part of the series any more: it
-> stays in the old calendar, and you move it on its own. `Ctrl+D` on any
-> appointment of a series duplicates the whole series from its first
-> appointment, in the same calendar.
+> time with the series' details. Where the series has no occurrence at that
+> time any more, because it ends earlier by now, it is missing in the new one.
+> Aperio says how many there are and asks before it writes anything. An
+> occurrence that became an appointment of its own when you changed it in
+> Aperio is not part of the series any more: it stays in the old calendar,
+> and you move it on its own. `Ctrl+D` on any appointment of a series
+> duplicates the whole series from its first appointment, in the same
+> calendar.
 > A copy or a duplicate keeps the series' time zone. Where the other calendar
 > cannot store it, Aperio says so and writes nothing: choose another calendar
 > or change the time zone in the series; a duplicate stays in its calendar,
@@ -342,10 +344,10 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > then cancels it for the guests, as iCloud does: nobody is invited anew in
 > the other calendar. In the editor the question comes when you save. Aperio
 > reads a series from its calendar before a move; without a connection it
-> says that the series could not be loaded, and changes nothing. Copying and
-> duplicating also work without a connection where Aperio holds the whole
-> series, as from iCloud or Exchange, but not from Google or a subscribed
-> calendar.
+> says that the series could not be loaded, and changes nothing. Copying
+> into a calendar on this device also works without a connection where Aperio
+> holds the whole series, as from iCloud or Exchange, but not from Google or
+> a subscribed calendar.
 
 > **A new series on Exchange, Google or Microsoft 365, and the wait:**
 > Exchange and Microsoft 365 take a new series without its deleted

@@ -23,7 +23,6 @@ import {
   movedThenFailedSentence,
   type PreparedAnew,
   readFailureSentence,
-  sayingWhenSlow,
   selectableEventCalendars,
   selectableTaskLists,
   taskTimeLossQuestion,
@@ -94,7 +93,7 @@ export function MoveCopyDialog({
   const { invalidateData } = useDialogState();
   // The "please wait" dialog while a series is created in steps (decisions
   // 227, 265), and the sentence that a new series may stand (210).
-  const { waitDialog, wait } = useStepWriteWait();
+  const { waitDialog, wait, readWait } = useStepWriteWait();
   // What a move or a copy left that doing it again would write twice: a new
   // series that may stand (210), an item without one of its follow-up steps
   // (273), an original the provider was too busy to delete (277).
@@ -349,9 +348,8 @@ export function MoveCopyDialog({
         setSubmitting(true);
         const { event } = target;
         try {
-          prepared = await sayingWhenSlow(
-            () => prepareWrite(event, { mode, scope, source: from, target: into }),
-            () => announce(t('dialogs.event.readingSeries')),
+          prepared = await readWait(() =>
+            prepareWrite(event, { mode, scope, source: from, target: into }),
           );
         } catch (err) {
           // Nothing was written: the dialog stays open.
@@ -503,6 +501,7 @@ export function MoveCopyDialog({
       targetList,
       submitting,
       wait,
+      readWait,
       calendars,
       taskLists,
       invalidateData,

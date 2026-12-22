@@ -8,8 +8,10 @@ import {
   NOTHING_LOST,
   prepareAnew,
   prepareSavedMove,
-  sayingWhenSlow,
+  savedMoveKey,
+  type SavedMoveForm,
   SeriesNotLoadedError,
+  waitingWhenSlow,
   withReadExceptions,
   writeErrorOf,
 } from '@aperio/shared';
@@ -107,6 +109,15 @@ describe('anewLoss', () => {
       anewLoss(MEETING, [], 'move', { ...ICLOUD, always_notifies_attendees: false }).guests,
     ).toBe(false);
   });
+
+  it('names a guest who is invited to one changed occurrence alone', () => {
+    const invited = { ...CHANGED, attendees: ['ana@example.org'] } as AnewEvent;
+    expect(anewLoss(SERIES, [invited], 'move', ICLOUD).guests).toBe(true);
+    expect(anewLoss(SERIES, [invited], 'copy', ICLOUD).guests).toBe(false);
+    // Deleted there: the guest was told then.
+    const deleted = { ...invited, cancelled: true } as AnewEvent;
+    expect(anewLoss(SERIES, [deleted], 'move', ICLOUD).guests).toBe(false);
+  });
 });
 
 describe('prepareAnew', () => {
@@ -169,13 +180,16 @@ describe('prepareAnew', () => {
 });
 
 describe("prepareSavedMove (an editor's save into another calendar)", () => {
-  const into = {
-    scope: 'series' as const,
+  const into: SavedMoveForm = {
+    scope: 'series',
+    occurrenceIso: '2026-06-22T09:00:00.000Z',
+    rrule: 'FREQ=WEEKLY;COUNT=10',
     byFile: false,
-    invitesAnew: false,
+    sendInvitations: false,
     source: ICLOUD,
-    target: { account_id: 'acc-2' },
+    target: { id: 'c2', account_id: 'acc-2' },
   };
+  const key = savedMoveKey(into);
 
   it('reads the whole series from its provider, for the save to write from', async () => {
     const moved = await prepareSavedMove(OCCURRENCE, into, reads);
@@ -185,35 +199,64 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
   });
 
   it('asks nothing about a series cut in two, and all of it from the first occurrence on', async () => {
-    const cut = await prepareSavedMove(
-      OCCURRENCE,
-      { ...into, cutIso: '2026-06-22T09:00:00.000Z' },
-      reads,
-    );
-    expect(cut).toEqual({ loss: NOTHING_LOST, whole: null });
+    const tail = { ...into, scope: 'this_and_future' as const };
+    const cut = await prepareSavedMove(OCCURRENCE, tail, reads);
+    expect(cut).toMatchObject({ loss: NOTHING_LOST, whole: null });
     const first = await prepareSavedMove(
       OCCURRENCE,
-      { ...into, cutIso: '2026-06-01T09:00:00.000Z' },
+      { ...tail, occurrenceIso: '2026-06-01T09:00:00.000Z' },
       reads,
     );
     expect(first.loss.changed).toBe(1);
     expect(first.whole).not.toBeNull();
   });
 
-  it('names no guests where the save invites them anew', async () => {
-    const told = await prepareSavedMove(MEETING, { ...into, scope: 'occurrence' }, reads);
-    expect(told.loss.guests).toBe(true);
-    const invited = await prepareSavedMove(
-      MEETING,
-      { ...into, scope: 'occurrence', invitesAnew: true },
+  it('counts by the rule the save writes', async () => {
+    // Ended on 8 June: the changed one of the 15 June has no place any more.
+    const later = { ...CHANGED, id: 'e1::rid::2026-06-15T09:00:00Z' } as AnewEvent;
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, later] });
+    const shorter = await prepareSavedMove(
+      SERIES,
+      { ...into, scope: null, rrule: 'FREQ=WEEKLY;COUNT=2' },
       reads,
     );
-    expect(invited.loss.guests).toBe(false);
+    expect(shorter.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1, outside: 1 });
+    // Switched off: a single appointment, and no series that misses one.
+    const single = await prepareSavedMove(SERIES, { ...into, scope: null, rrule: null }, reads);
+    expect(single.loss).toEqual(NOTHING_LOST);
+    // Its deletions are still judged against the series read.
+    expect(single.whole?.rows).toHaveLength(2);
+  });
+
+  it('names no guests where the save invites them anew', async () => {
+    const guests = async (event: AnewEvent, form: Partial<SavedMoveForm>) =>
+      (await prepareSavedMove(event, { ...into, ...form }, reads)).loss.guests;
+    expect(await guests(MEETING, { scope: 'occurrence' })).toBe(true);
+    // Only an occurrence taken out is created with the invitations chosen.
+    expect(await guests(MEETING, { scope: 'occurrence', sendInvitations: true })).toBe(false);
+    expect(await guests(MEETING, { scope: null, sendInvitations: true })).toBe(true);
+    // They go as a file.
+    expect(await guests(MEETING, { scope: null, byFile: true })).toBe(false);
+  });
+
+  it('answers the form it was asked about, and no other', async () => {
+    const moved = await prepareSavedMove(SERIES, into, reads);
+    expect(moved.key).toBe(savedMoveKey({ ...into, source: null }));
+    const others: Partial<SavedMoveForm>[] = [
+      { scope: 'this_and_future' },
+      { occurrenceIso: null },
+      { rrule: null },
+      { byFile: true },
+      { sendInvitations: true },
+      { target: { id: 'c3', account_id: 'acc-2' } },
+    ];
+    for (const other of others) expect(savedMoveKey({ ...into, ...other })).not.toBe(moved.key);
   });
 
   it('loses nothing where the account moves it', async () => {
-    const same = { ...into, target: { account_id: 'acc-1' }, byFile: true };
+    const same = { ...into, target: { id: 'c2', account_id: 'acc-1' }, byFile: true };
     expect(await prepareSavedMove(SERIES, same, reads)).toEqual({
+      key: savedMoveKey(same),
       loss: NOTHING_LOST,
       whole: null,
     });
@@ -226,6 +269,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
       recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2026-06-29T09:00:00Z'] },
     } as unknown as AnewEvent;
     const row = withReadExceptions(SERIES, {
+      key,
       loss: NOTHING_LOST,
       whole: { series: elsewhere, rows: [] },
     });
@@ -237,7 +281,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
   });
 });
 
-describe('sayingWhenSlow', () => {
+describe('waitingWhenSlow', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -245,20 +289,51 @@ describe('sayingWhenSlow', () => {
     vi.useRealTimers();
   });
 
-  it('says that it is still reading after a second, and nothing of a quick read', async () => {
-    const say = vi.fn();
-    expect(await sayingWhenSlow(() => Promise.resolve(1), say)).toBe(1);
+  const waiting = (opens = true) => {
+    const log: string[] = [];
+    const show = () => {
+      log.push('show');
+      return opens;
+    };
+    // Gone a moment after it is told to go, as a dialog is.
+    const hide = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      log.push('gone');
+    };
+    return { log, wait: { show, hide } };
+  };
+
+  it('shows the wait for a slow read only, and is rid of it before it answers', async () => {
+    const { log, wait } = waiting();
+    expect(await waitingWhenSlow(() => Promise.resolve(1), wait)).toBe(1);
     await vi.advanceTimersByTimeAsync(5000);
-    expect(say).not.toHaveBeenCalled();
+    expect(log).toEqual([]);
     let done: (value: number) => void = () => {};
-    const slow = sayingWhenSlow(() => new Promise<number>((resolve) => (done = resolve)), say);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(say).toHaveBeenCalledTimes(1);
+    const read = () => new Promise<number>((resolve) => (done = resolve));
+    const slow = waitingWhenSlow(read, wait).then((value) => log.push(`answer ${value}`));
+    await vi.advanceTimersByTimeAsync(299);
+    expect(log).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log).toEqual(['show']);
     done(2);
-    expect(await slow).toBe(2);
-    // A read that fails says no more either.
-    await expect(sayingWhenSlow(() => Promise.reject(new Error('x')), say)).rejects.toThrow('x');
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(say).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10);
+    await slow;
+    expect(log).toEqual(['show', 'gone', 'answer 2']);
+  });
+
+  it('takes the wait away after a read that failed too, and only its own', async () => {
+    const failing = () =>
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error('x')), 1000));
+    for (const [opens, expected] of [
+      [true, ['show', 'gone']],
+      // It opened none: another dialog is up.
+      [false, ['show']],
+    ] as const) {
+      const { log, wait } = waiting(opens);
+      const failed = expect(waitingWhenSlow(failing, wait)).rejects.toThrow('x');
+      await vi.advanceTimersByTimeAsync(1010);
+      await failed;
+      expect(log).toEqual(expected);
+    }
   });
 });

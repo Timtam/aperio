@@ -248,6 +248,7 @@
       "status": "den Status „erledigt“"
     },
     "quotedTitle": "„{{title}}“",
+    "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Kalenderliste war aber schon verändert.",
     "duplicateDropped": "„{{title}}“ wurde nicht dupliziert: Aperio wollte vorher etwas fragen, die Ansicht war aber schon gewechselt.",
     "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}."
   },
@@ -616,7 +617,8 @@
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",
       "title": "Vorgang läuft, bitte warten …",
-      "body": "Aperio legt die Serie an und entfernt dort ihre gelöschten Termine einzeln. Das kann bis zu einer halben Minute dauern."
+      "body": "Aperio legt die Serie an und entfernt dort ihre gelöschten Termine einzeln. Das kann bis zu einer halben Minute dauern.",
+      "reading": "Aperio liest die Serie. Danach geht es hier weiter."
     },
     "firstLaunchWizard": {
       "title": "Willkommen bei Aperio",
@@ -1843,7 +1845,6 @@
       "thisAndFutureNewMayStand": "„{{title}}\" steht ab {{date}} möglicherweise doppelt: Die neue Serie ließ sich weder fertigstellen noch wieder löschen, und die alte läuft weiter. Bitte prüfe den Kalender.",
       "thisAndFutureUpdatedMaybeTwice": "„{{title}}\" wurde ab diesem Termin geändert. Ob die alte Serie jetzt davor endet, ist aber unklar, denn {{detail}}. Ab {{date}} steht sie möglicherweise doppelt. Bitte prüfen.",
       "seriesLoadFailed": "Die Serie „{{title}}\" konnte nicht geladen werden; es wurde nichts geändert.",
-      "readingSeries": "Aperio liest die Serie noch …",
       "seriesLoadFailedOpen": "Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.",
       "cancelChoice": {
         "title": "Besprechung absagen?",
@@ -2248,6 +2249,10 @@
         "changedMove_other": "{{count}} einzeln geänderte Termine stehen in „{{calendar}}“ wieder zu ihrer üblichen Zeit, mit den Angaben der Serie.",
         "changedCopy_one": "Ein einzeln geänderter Termin steht in der Kopie zu seiner üblichen Zeit, mit den Angaben der Serie.",
         "changedCopy_other": "{{count}} einzeln geänderte Termine stehen in der Kopie zu ihrer üblichen Zeit, mit den Angaben der Serie.",
+        "outsideMove_one": "Ein einzeln geänderter Termin liegt außerhalb der Serie und kommt nicht mit nach „{{calendar}}“.",
+        "outsideMove_other": "{{count}} einzeln geänderte Termine liegen außerhalb der Serie und kommen nicht mit nach „{{calendar}}“.",
+        "outsideCopy_one": "Ein einzeln geänderter Termin liegt außerhalb der Serie und fehlt in der Kopie.",
+        "outsideCopy_other": "{{count}} einzeln geänderte Termine liegen außerhalb der Serie und fehlen in der Kopie.",
         "cancelledMove": "Dieser Termin ist abgesagt. In „{{calendar}}“ steht er als normaler Termin, als fände er statt.",
         "cancelledSeriesMove": "Diese Serie ist abgesagt. In „{{calendar}}“ steht sie als normale Serie, als fände sie statt.",
         "cancelledCopy": "Dieser Termin ist abgesagt. Die Kopie ist ein normaler Termin, als fände er statt.",

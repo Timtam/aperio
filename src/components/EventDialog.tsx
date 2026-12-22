@@ -181,7 +181,8 @@ import {
   type Question,
   saveAnywayQuestion,
   type SavedMove,
-  sayingWhenSlow,
+  type SavedMoveForm,
+  savedMoveKey,
   SeriesNotLoadedError,
   withReadExceptions,
   oneQuestion,
@@ -1314,7 +1315,7 @@ export function EventDialog({
   } | null>(null);
   // The "please wait" dialog over the form while a series is created in
   // steps (decisions 227, 265).
-  const { waitDialog, wait } = useStepWriteWait();
+  const { waitDialog, wait, readWait } = useStepWriteWait();
   const splitNoticeRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (splitNotice) splitNoticeRef.current?.focus();
@@ -2840,6 +2841,8 @@ export function EventDialog({
       if (submitting) return; // re-entry guard while a slow PUT is in flight
       const acceptsLoss = consent.acceptsLoss === true;
       lastConsentRef.current = consent;
+      // Whether the user already said yes to "Trotzdem speichern?" for this save.
+      let answered = consent.savesAnyway === true;
       // What the calendar cannot store, asked once before anything is written
       // (Toni, 2026-11-30: "Erinnerung kommt nicht an", "Serie auf UTC"):
       // `true` where the question is now open and the save waits for it.
@@ -2848,7 +2851,7 @@ export function EventDialog({
         zoneWaits = false,
         moveQuestion: Question | null = null,
       ): boolean => {
-        if (consent.savesAnyway === true) return false;
+        if (answered) return false;
         // An appointment from a file: someone else's invitation set aside,
         // one the calendar holds already, or a calendar that cannot tell —
         // asked in the same question (Toni, 2026-11-30).
@@ -3188,30 +3191,30 @@ export function EventDialog({
       // carry everything the old one has: read first, and asked with the rest
       // (Toni, 2026-12-22). The series is read from its provider, whose
       // original is deleted afterwards.
+      const move: SavedMoveForm | null =
+        event && form.calendarId !== event.calendar_id
+          ? {
+              scope: isOccurrence ? editScope : null,
+              occurrenceIso: isOccurrence ? occurrenceIsoOf(event) : null,
+              rrule: form.rrule,
+              byFile: invitesByFile,
+              sendInvitations,
+              source: readCalendar,
+              target: targetCal,
+            }
+          : null;
+      // The yes answers the save it was asked about: the fields stay editable
+      // for a moment while the series is read.
       let moved = consent.moved ?? null;
-      if (moved === null && event && form.calendarId !== event.calendar_id) {
-        const single = isOccurrence && editScope === 'occurrence';
+      if (moved && (!move || moved.key !== savedMoveKey(move))) {
+        moved = null;
+        answered = false;
+      }
+      if (moved === null && event && move) {
         setSubmitting(true);
         try {
-          moved = await sayingWhenSlow(
-            () =>
-              prepareSavedMove(
-                event,
-                {
-                  scope: single ? 'occurrence' : 'series',
-                  cutIso:
-                    isOccurrence && editScope === 'this_and_future' ? occurrenceIsoOf(event) : null,
-                  byFile: invitesByFile,
-                  // A series, and an appointment that stays one, moves
-                  // silently; only an occurrence carved out is created with
-                  // the invitations the form offers.
-                  invitesAnew: invitesByFile || (single && sendInvitations),
-                  source: readCalendar,
-                  target: targetCal,
-                },
-                { getEventById, getWholeSeries },
-              ),
-            () => announce(t('dialogs.event.readingSeries')),
+          moved = await readWait(() =>
+            prepareSavedMove(event, move, { getEventById, getWholeSeries }),
           );
         } catch (err) {
           // Nothing was written: the form stays.
@@ -4526,6 +4529,7 @@ export function EventDialog({
       privateSeed.startsAt,
       dialogCalendarId,
       calendars,
+      readCalendar,
       notifyAttendees,
       invitesByFile,
       rememberInvitationWay,
@@ -4536,6 +4540,7 @@ export function EventDialog({
       offerToCarry,
       onClose,
       wait,
+      readWait,
       t,
       i18n.language,
     ],

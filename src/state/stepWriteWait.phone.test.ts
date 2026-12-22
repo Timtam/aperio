@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { StepWriteWait } from '@aperio/shared';
 
@@ -17,6 +17,7 @@ interface PhoneBridge {
   registerStepWriteWaitHost: (host: { open: () => void; close: () => Promise<void> }) => () => void;
   stepWriteWait: StepWriteWait;
   holdStepWriteWait: () => () => Promise<void>;
+  waitForRead: <T>(texts: { title: string; body: string }, read: () => Promise<T>) => Promise<T>;
 }
 
 async function bridge(): Promise<PhoneBridge> {
@@ -84,6 +85,33 @@ describe("the phone's step-write wait", () => {
     await expect(waited).rejects.toThrow('refused');
     expect(log).toEqual(['open', 'close asked', 'gone']);
     unregister();
+  });
+
+  it('shows a read before a question once it takes longer than a second', async () => {
+    const { waitForRead, registerStepWriteWaitHost } = await bridge();
+    const { host, log, gone } = recordingHost();
+    const unregister = registerStepWriteWaitHost(host);
+    const texts = { title: 'Bitte warten', body: 'Aperio liest die Serie.' };
+    vi.useFakeTimers();
+    try {
+      await expect(waitForRead(texts, () => Promise.resolve(1))).resolves.toBe(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(log).toEqual([]);
+      let done: (value: number) => void = () => {};
+      const read = waitForRead(texts, () => new Promise<number>((resolve) => (done = resolve)));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(log).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(log).toEqual(['open']);
+      done(2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(log).toEqual(['open', 'close asked']);
+      gone();
+      await expect(read).resolves.toBe(2);
+    } finally {
+      vi.useRealTimers();
+      unregister();
+    }
   });
 
   it('opens once across held writes and closes on the release', async () => {

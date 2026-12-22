@@ -271,6 +271,9 @@ function anewReasons(
   if (loss.changed > 0) {
     sentences.push(t(`dialogs.event.saveAnyway.changed${way}`, { calendar, count: loss.changed }));
   }
+  if (loss.outside > 0) {
+    sentences.push(t(`dialogs.event.saveAnyway.outside${way}`, { calendar, count: loss.outside }));
+  }
   if (loss.guests) {
     const service = source?.notifier_name?.trim();
     sentences.push(
@@ -357,7 +360,7 @@ export function eventMoveQuestion(
     title: t(frame.title),
     message: [...reasons, t(frame.ask)].join(' '),
     confirm: t(frame.yes),
-    destructive: loss.guests || (mode === 'move' && loss.changed > 0),
+    destructive: loss.guests || (mode === 'move' && loss.changed + loss.outside > 0),
   };
 }
 

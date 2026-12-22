@@ -17,7 +17,9 @@ import {
   occurrenceOfSeries,
   onSavedEventIdChange,
   seriesIdOf,
+  type ReadWait,
   type StepWriteWait,
+  waitingWhenSlow,
 } from '@aperio/shared';
 import type {
   CarryableFields,
@@ -264,10 +266,11 @@ export type DialogMode =
    *  shortcut, once per app start (`NotificationShortcutHintChecker`). */
   | { kind: 'notificationShortcutHint' }
   /** The "please wait" dialog of a surface that has none of its own — a drop
-   *  in the sidebar, Ctrl+D (decisions 227, 265) —, and the notice it turns
-   *  into when the write failed (210). `id` tells one wait's frame from any
-   *  other, so the wait only ever closes its own. */
-  | { kind: 'stepWrite'; id: number; notice: string | null }
+   *  in the sidebar, Ctrl+D (decisions 227, 265) —, while a series is read
+   *  (`reading`) or a write runs, and the notice it turns into when the write
+   *  failed (210). `id` tells one wait's frame from any other, so the wait only
+   *  ever closes its own. */
+  | { kind: 'stepWrite'; id: number; reading?: boolean; notice: string | null }
   /** A calendar file that was read for an import: the list of what it holds
    *  when it holds more than one appointment, or what went wrong. */
   | { kind: 'fileImport'; fileName: string; outcome: FileImportOutcome };
@@ -523,6 +526,12 @@ export interface DialogStateValue {
    * dialog is gone on success.
    */
   stepWriteWait: (failure: (err: unknown) => string) => StepWriteWait;
+  /**
+   * The same dialog while a series is read before a question, where that takes
+   * longer than a moment (`waitingWhenSlow`): nothing else is opened meanwhile
+   * that the question, or the wait of the write, would land on.
+   */
+  readWait: ReadWait;
 }
 
 /**
@@ -954,17 +963,41 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   // replaced by its notice when it fails. Another dialog may open above it
   // meanwhile (a sync prompt, the day-start review): the wait then changes and
   // takes away only its own frame, never the one on top.
+  const openWait = useCallback(
+    (reading: boolean) => {
+      const id = ++stepWriteIds.current;
+      const ours = (frame: DialogMode) => frame.kind === 'stepWrite' && frame.id === id;
+      push({ kind: 'stepWrite', id, reading, notice: null });
+      // The trigger stack runs with the dialog stack and changes at once:
+      // this many entries while the wait's frame is on top.
+      const depth = triggerStackRef.current.length;
+      const close = async () => {
+        if (triggerStackRef.current.length > depth) {
+          // A dialog above the wait: take the wait out from under it. The
+          // dialog above was opened from inside the wait, which is gone now,
+          // so the wait's own trigger becomes the one focus returns to.
+          triggerStackRef.current.splice(depth, 1);
+          setStack((s) => s.filter((frame) => !ours(frame)));
+          return;
+        }
+        closeRef.current();
+        // `close` restores focus over two frames; what the caller says next
+        // comes after.
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+        );
+      };
+      return { id, ours, close };
+    },
+    [push],
+  );
   const stepWriteWait = useCallback(
     (failure: (err: unknown) => string): StepWriteWait =>
       async (inSteps, write) => {
         if (!inSteps) return write();
-        const id = ++stepWriteIds.current;
-        const ours = (frame: DialogMode) =>
-          frame.kind === 'stepWrite' && frame.id === id;
-        push({ kind: 'stepWrite', id, notice: null });
-        // The trigger stack runs with the dialog stack and changes at once:
-        // this many entries while the wait's frame is on top.
-        const depth = triggerStackRef.current.length;
+        const { id, ours, close: closeWait } = openWait(false);
         let result;
         try {
           result = await write();
@@ -977,25 +1010,27 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
           );
           throw markShownInNotice(err);
         }
-        if (triggerStackRef.current.length > depth) {
-          // A dialog above the wait: take the wait out from under it. The
-          // dialog above was opened from inside the wait, which is gone now,
-          // so the wait's own trigger becomes the one focus returns to.
-          triggerStackRef.current.splice(depth, 1);
-          setStack((s) => s.filter((frame) => !ours(frame)));
-          return result;
-        }
-        closeRef.current();
-        // `close` restores focus over two frames; what the caller says next
-        // comes after.
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-          ),
-        );
+        await closeWait();
         return result;
       },
-    [push],
+    [openWait],
+  );
+  const readWait = useCallback(
+    <T,>(read: () => Promise<T>): Promise<T> => {
+      const depth = triggerStackRef.current.length;
+      let close = () => Promise.resolve();
+      return waitingWhenSlow(read, {
+        show: () => {
+          // A dialog opened in that first moment is not covered: it would
+          // lose what was typed into it.
+          if (triggerStackRef.current.length !== depth) return false;
+          close = openWait(true).close;
+          return true;
+        },
+        hide: () => close(),
+      });
+    },
+    [openWait],
   );
 
   const close = useCallback(() => {
@@ -1092,6 +1127,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       dataVersion,
       invalidateData,
       stepWriteWait,
+      readWait,
     }),
     [
       mode,
@@ -1128,6 +1164,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       dataVersion,
       invalidateData,
       stepWriteWait,
+      readWait,
     ],
   );
 

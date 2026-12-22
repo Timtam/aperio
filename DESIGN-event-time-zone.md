@@ -3519,8 +3519,10 @@ es `IntoCalendarRefusedError`, bevor etwas geschrieben ist; ein Vorkommen
 verliert auch seine Ausnahme nicht. Das gilt in `moveEventToCalendar`,
 `moveOrCopyEvent` (Desktop und Handy) und `duplicateEvent`. Der Dialog
 „Verschieben/Kopieren“ (beide Geräte) und das Ablegen auf der Seitenleiste
-fragen vorher `writtenByMove`, das `remindersWrittenBy` ersetzt: aus derselben
-gelesenen Zeile die Erinnerungen für die Frage und die Ablehnung. So kommt
+bereiten die Zeile vorher vor (`prepareWrite`, seit PR 10a vom
+Teilen-Bogen auf `prepareAnew` in `shared/writtenAnew.ts`, DESIGN.md 7.5): aus
+derselben gelesenen Zeile die Erinnerungen für die Frage und die Ablehnung,
+und geschrieben wird genau diese Zeile. So kommt
 der Satz vor jeder Frage nach Erinnerungen oder Einladung: im Dialog als
 Fehlerzeile (am Handy mit Ansage), der Dialog bleibt offen und nimmt einen
 anderen Kalender; die Seitenleiste sagt ihn an und verschiebt nichts;
@@ -3529,13 +3531,13 @@ Hilfe zur Fehlerbehebung, das Tutorial „Termine“, T4 und der Kommentar von
 `CalendarZones` sagen es. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Zweimal geurteilt.** Die Oberfläche urteilt vor der Frage, die
     Schreibweise noch einmal vor dem Schreiben, beide mit demselben Satz.
-    Das zweite Urteil sieht, was das Schreiben neu liest: den Kopf einer
-    Serie, der sich seit dem ersten geändert hat. Die Zeile des Zielkalenders
+    Seit PR 10a liest das Schreiben den Kopf einer Serie nicht mehr neu,
+    sondern schreibt, wonach gefragt wurde. Die Zeile des Zielkalenders
     ist in beiden Dialogen die des Drucks (nach „Ja“ schreibt derselbe Druck
     weiter); nur die Seitenleiste liest sie nach einer Frage neu.
-  - **Ein Kopf, der sich nicht laden lässt, wird vorher nicht beurteilt.**
-    Dann sagt das Schreiben, dass die Serie nicht geladen werden konnte, und
-    schreibt nichts, wie bisher.
+  - **Ein Kopf, der sich nicht laden lässt, wird nicht beurteilt.** Aperio
+    sagt dann, dass die Serie nicht geladen werden konnte, und schreibt
+    nichts; seit PR 10a schon vor der Frage.
   - **Die Angaben zum Zielkalender reisen mit dem Warten.** Jede Oberfläche
     reicht der Schreibweise schon die Zeile des Zielkalenders
     (`StepWriteOptions.target`); deren Typ nimmt jetzt auch die vier

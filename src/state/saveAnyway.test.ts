@@ -263,6 +263,21 @@ describe('what a new appointment loses of the old one', () => {
     });
   });
 
+  it('says that a changed occurrence outside the series is missing afterwards', () => {
+    expect(ask({ series: true, outside: 1 }, 'move')).toEqual({
+      title: 'Trotzdem verschieben?',
+      message:
+        'Ein einzeln geänderter Termin liegt außerhalb der Serie und kommt nicht mit nach „Privat“. Trotzdem so verschieben?',
+      confirm: 'Trotzdem verschieben',
+      destructive: true,
+    });
+    const both = ask({ series: true, changed: 1, outside: 2 }, 'copy');
+    expect(both?.message).toMatch(
+      /^Ein einzeln geänderter Termin steht in der Kopie .* 2 einzeln geänderte Termine liegen außerhalb der Serie und fehlen in der Kopie\. Trotzdem so kopieren\?$/,
+    );
+    expect(both?.destructive).toBe(false);
+  });
+
   it('says that a cancelled event or series would stand as if it took place', () => {
     expect(ask({ cancelled: true }, 'move')?.message).toBe(
       'Dieser Termin ist abgesagt. In „Privat“ steht er als normaler Termin, als fände er statt. Trotzdem so verschieben?',

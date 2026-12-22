@@ -31,9 +31,12 @@ const STORE = {
   ] as unknown as Calendar[],
 };
 const invalidateData = vi.hoisted(() => vi.fn());
+/** The "please wait" around the read; the dialog stack's own is tested with it
+ *  (StepWriteDialog.test). */
+const readWait = vi.hoisted(() => vi.fn((read: () => Promise<unknown>) => read()));
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ invalidateData, stepWriteWait: () => undefined }),
+  useDialogState: () => ({ invalidateData, readWait, stepWriteWait: () => undefined }),
 }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => announced.push(message),
@@ -86,6 +89,7 @@ afterEach(() => {
   announced.length = 0;
   invokeMock.mockClear();
   invalidateData.mockClear();
+  readWait.mockClear();
 });
 
 describe('useDuplicateEvent', () => {
@@ -109,7 +113,9 @@ describe('useDuplicateEvent', () => {
     expect(callsTo('create_event')).toHaveLength(0);
     fireEvent.click(within(asked).getByRole('button', { name: 'Trotzdem duplizieren' }));
     await waitFor(() => expect(callsTo('create_event')).toHaveLength(1));
+    // Read once, in the "please wait": the yes writes what it counted.
     expect(callsTo('get_whole_series')).toHaveLength(1);
+    expect(readWait).toHaveBeenCalledTimes(1);
   });
 
   it('writes nothing on No, and asks again the next time', async () => {

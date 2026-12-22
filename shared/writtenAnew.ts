@@ -57,6 +57,9 @@ export interface AnewLoss {
   /** How many occurrences changed on their own are back at their usual time,
    *  with the series' details. */
   changed: number;
+  /** How many of them lie where the new series has no occurrence, and are
+   *  gone. */
+  outside: number;
   /** Its calendar cancels the old one for its guests, and nobody is invited
    *  to the new one. */
   guests: boolean;
@@ -66,6 +69,7 @@ export const NOTHING_LOST: AnewLoss = {
   cancelled: false,
   series: false,
   changed: 0,
+  outside: 0,
   guests: false,
 };
 
@@ -143,24 +147,30 @@ export function movesWithProvider(
 }
 
 /**
- * What writing `row` anew loses. `changed` are the series' occurrences changed
- * on their own (`changedOccurrences`), none for a single appointment. Read from
- * the row that is written: one occurrence taken out of a series is judged by
- * itself.
+ * What writing `row` anew loses. `rows` are the series' other rows, none for a
+ * single appointment. Read from the row that is written: one occurrence taken
+ * out of a series is judged by itself.
  */
 export function anewLoss(
   row: AnewEvent,
-  changed: readonly unknown[],
+  rows: readonly AnewEvent[],
   mode: WriteAnewMode,
   source: NoticeCalendar | null | undefined,
 ): AnewLoss {
   const cancelled = row.cancelled === true;
+  const { within, outside } = changedOccurrences(row, rows);
+  // A guest may be invited to one changed occurrence alone. Of a meeting that
+  // is cancelled already the guests know.
+  const told = [row, ...rows.filter((other) => !other.cancelled)];
   return {
     cancelled,
     series: Boolean(row.recurrence?.rrule),
-    changed: changed.length,
-    // Of a meeting that is cancelled already the guests know.
-    guests: mode === 'move' && !cancelled && cancellationNotice(source, row) === 'always',
+    changed: within.length,
+    outside: outside.length,
+    guests:
+      mode === 'move' &&
+      !cancelled &&
+      told.some((meeting) => cancellationNotice(source, meeting) === 'always'),
   };
 }
 
@@ -200,7 +210,7 @@ export async function prepareAnew<E extends AnewEvent>(
     return {
       row: event,
       // Out of its series: a single appointment, whatever its row carries.
-      loss: { ...anewLoss(event, [], mode, source), series: false },
+      loss: anewLoss({ ...event, recurrence: null }, [], mode, source),
       refusal: intoCalendarRefusalOf(event, target, true),
     };
   }
@@ -215,7 +225,7 @@ export async function prepareAnew<E extends AnewEvent>(
   const { series, rows } = await readWhole(stored, mode === 'move', reads);
   return {
     row: { ...series, recurrence: newSeriesRecurrence(series, rows, endsByDateOf(source)) },
-    loss: anewLoss(series, changedOccurrences(series, rows), mode, source),
+    loss: anewLoss(series, rows, mode, source),
     // As the provider has it now, its zones may be others.
     refusal: intoCalendarRefusalOf(series, target),
   };
@@ -236,26 +246,71 @@ export async function readWhole<E extends { id: string }>(
   }
 }
 
-/** How long a series is read before the surface says it is still reading. */
-const SLOW_READ_MS = 1000;
+/**
+ * How a surface waits while a series is read before its question: its "please
+ * wait" dialog is up while `read` runs, and gone before this settles.
+ */
+export type ReadWait = <T>(read: () => Promise<T>) => Promise<T>;
+
+/** How long a read runs before a surface shows that it waits: short enough
+ *  that nothing else is opened meanwhile, which the question or the wait of
+ *  the write would land on, long enough that a read from the cache shows
+ *  nothing. */
+export const SLOW_READ_MS = 300;
 
 /**
- * Run `read`, and `say` that it is still going where it takes longer than a
- * moment: a drop or a key press shows nothing while the provider is asked, and
- * silence reads as "nothing happened".
+ * Run `read`, with the surface's wait around it where it takes longer than
+ * `after`: a drop or a key press shows nothing while the provider is asked, and
+ * silence reads as "nothing happened". `show` answers whether it opened one;
+ * `hide` settles once it is gone.
  */
-export async function sayingWhenSlow<T>(read: () => Promise<T>, say: () => void): Promise<T> {
-  const timer = setTimeout(say, SLOW_READ_MS);
+export async function waitingWhenSlow<T>(
+  read: () => Promise<T>,
+  wait: { show: () => boolean; hide: () => Promise<void> },
+  after: number = SLOW_READ_MS,
+): Promise<T> {
+  let shown = false;
+  const timer = setTimeout(() => {
+    shown = wait.show();
+  }, after);
   try {
     return await read();
   } finally {
     clearTimeout(timer);
+    if (shown) await wait.hide();
   }
+}
+
+/** A save in an editor that puts the appointment into another calendar, as its
+ *  form has it. */
+export interface SavedMoveForm {
+  /** What the save changes where one occurrence of a series is open, `null`
+   *  where a series or a single appointment is. */
+  scope: 'series' | 'occurrence' | 'this_and_future' | null;
+  /** The slot of the open occurrence. */
+  occurrenceIso: string | null;
+  /** The rule the save writes; none where the repeat is switched off. */
+  rrule: string | null;
+  /** The invitations go as a file, as stored or as the save has it. */
+  byFile: boolean;
+  /** The save lets the provider invite, where it creates an appointment. */
+  sendInvitations: boolean;
+  source: AnewSource | null | undefined;
+  target: (AnewTarget & { id: string }) | null | undefined;
+}
+
+/** What a yes to the question answers: the form's facts it was asked about. */
+export function savedMoveKey(form: SavedMoveForm): string {
+  const { scope, occurrenceIso, rrule, byFile, sendInvitations, target } = form;
+  return JSON.stringify([scope, occurrenceIso, rrule, byFile, sendInvitations, target?.id]);
 }
 
 /** What a save in an editor loses that puts the appointment into another
  *  calendar, and the series it read to know. */
 export interface SavedMove<E> {
+  /** The form it was read for (`savedMoveKey`): the fields can change while a
+   *  series is read, and the yes answers no other save. */
+  key: string;
   loss: AnewLoss;
   /** The whole series as the provider has it, for the save to write from; none
    *  where no whole series goes, or none is read. */
@@ -267,42 +322,42 @@ export interface SavedMove<E> {
  * it is written anew there, as a move writes it, with the edit. `event` is the
  * row the editor opened.
  *
- * `scope` as for `prepareAnew`; `cutIso` is the occurrence "this and all
- * following" starts from. Only where nothing comes before it does the whole
- * series go; a series cut in two creates its second half as it does in its own
- * calendar, and nothing is asked here. `byFile` is whether the invitations go
- * as a file, as stored or as the save has it, and `invitesAnew` whether this
- * save invites the guests to the new appointment.
+ * "This and all following" takes the whole series only where nothing comes
+ * before the open occurrence; a series cut in two creates its second half as it
+ * does in its own calendar, and nothing is asked here. What is lost is read
+ * from the rule the save writes: with the repeat switched off no series is
+ * missing a changed occurrence.
  */
 export async function prepareSavedMove<E extends AnewEvent>(
   event: E,
-  as: {
-    scope: 'occurrence' | 'series';
-    cutIso?: string | null;
-    byFile: boolean;
-    invitesAnew: boolean;
-    source: AnewSource | null | undefined;
-    target: AnewTarget | null | undefined;
-  },
+  form: SavedMoveForm,
   reads: AnewReads<E>,
 ): Promise<SavedMove<E>> {
-  const { source, target } = as;
-  const lossOf = (row: E, rows: readonly E[], single = false): AnewLoss => {
-    const loss = anewLoss(row, changedOccurrences(row, rows), 'move', source);
-    return { ...loss, series: loss.series && !single, guests: loss.guests && !as.invitesAnew };
+  const { source, target } = form;
+  const key = savedMoveKey(form);
+  const single = form.scope === 'occurrence';
+  // A series, and an appointment that stays one, moves silently; only an
+  // occurrence carved out is created with the invitations the form offers.
+  const invitesAnew = form.byFile || (single && form.sendInvitations);
+  const lossOf = (stored: E, rows: readonly E[]): AnewLoss => {
+    const { recurrence } = stored;
+    const rrule = single ? null : form.rrule?.trim();
+    const row = { ...stored, recurrence: recurrence && rrule ? { ...recurrence, rrule } : null };
+    const loss = anewLoss(row, rows, 'move', source);
+    return { ...loss, guests: loss.guests && !invitesAnew };
   };
-  if (as.scope === 'occurrence') return { loss: lossOf(event, [], true), whole: null };
+  if (single) return { key, loss: lossOf(event, []), whole: null };
   const stored = await seriesRowOf(event, reads);
-  if (movesWithProvider(as.byFile || stored.invites_by_file === true, source, target)) {
-    return { loss: NOTHING_LOST, whole: null };
+  if (movesWithProvider(form.byFile || stored.invites_by_file === true, source, target)) {
+    return { key, loss: NOTHING_LOST, whole: null };
   }
-  if (!stored.recurrence?.rrule) return { loss: lossOf(stored, []), whole: null };
+  if (!stored.recurrence?.rrule) return { key, loss: lossOf(stored, []), whole: null };
   const whole = await readWhole(stored, true, reads);
-  if (as.cutIso != null) {
-    const plan = planSeriesSplit(whole.series, as.cutIso, whole.rows);
-    if (plan?.kind !== 'whole') return { loss: NOTHING_LOST, whole: null };
+  if (form.scope === 'this_and_future' && form.occurrenceIso != null) {
+    const plan = planSeriesSplit(whole.series, form.occurrenceIso, whole.rows);
+    if (plan?.kind !== 'whole') return { key, loss: NOTHING_LOST, whole: null };
   }
-  return { loss: lossOf(whole.series, whole.rows), whole };
+  return { key, loss: lossOf(whole.series, whole.rows), whole };
 }
 
 /**

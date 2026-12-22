@@ -399,13 +399,31 @@ describe('changedOccurrences', () => {
     const cancelled = rowOf('2026-09-21T08:00:00Z', undefined, { cancelled: true });
     const foreign = { ...changed, id: 'other::rid::2026-09-07T08:00:00Z' };
     const rows = [changed, compact, cancelled, foreign, weekly];
-    expect(changedOccurrences(weekly, rows)).toEqual([changed, compact]);
+    expect(changedOccurrences(weekly, rows)).toEqual({ within: [changed, compact], outside: [] });
     // Exchange lists the changed slot among the exceptions too.
     const listed = {
       ...weekly,
       recurrence: { ...weekly.recurrence, exceptions: ['2026-09-07T08:00:00.000Z'] },
     };
-    expect(changedOccurrences(listed, [changed])).toEqual([changed]);
+    expect(changedOccurrences(listed, [changed])).toEqual({ within: [changed], outside: [] });
+  });
+
+  it('tells apart the ones the rule has no occurrence for, and misses none without a rule', () => {
+    // The series ends on 5 October: iCloud and Google keep the row behind it.
+    const last = rowOf('2026-10-05T08:00:00Z');
+    const behind = rowOf('2026-10-12T08:00:00Z');
+    expect(changedOccurrences(weekly, [last, behind])).toEqual({
+      within: [last],
+      outside: [behind],
+    });
+    // By its slot, not by where it was moved to.
+    const moved = rowOf('2026-10-05T08:00:00Z', {
+      start: '2026-10-14T08:00:00.000Z',
+      end: '2026-10-14T09:00:00.000Z',
+    });
+    expect(changedOccurrences(weekly, [moved]).within).toEqual([moved]);
+    const single = { ...weekly, recurrence: null };
+    expect(changedOccurrences(single, [last, behind])).toEqual({ within: [], outside: [] });
   });
 
   it('counts the changed occurrences of a series that is cancelled as a whole', () => {
@@ -416,7 +434,7 @@ describe('changedOccurrences', () => {
       rowOf('2026-09-07T08:00:00Z'),
       rowOf('2026-09-14T08:00:00Z', undefined, { cancelled: true }),
     ];
-    expect(changedOccurrences(off, rows)).toEqual([rows[0]]);
+    expect(changedOccurrences(off, rows)).toEqual({ within: [rows[0]], outside: [] });
   });
 });
 

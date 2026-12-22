@@ -11,7 +11,6 @@ import {
   type PreparedAnew,
   readErrorMessage,
   eventWriteErrorMessage,
-  sayingWhenSlow,
   SeriesNotLoadedError,
   taskTimeLossQuestion,
   writeErrorMessage,
@@ -52,7 +51,7 @@ import {
   useShowHiddenTaskListTargets,
 } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
-import { stepWriteWait } from '../state/stepWriteWait';
+import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { canAssignSection, canSetTaskTime } from '../state/taskBehaviour';
 import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
@@ -358,9 +357,9 @@ export default function MoveCopyModal({
       asking.current = true;
       setSubmitting(true);
       try {
-        prepared = await sayingWhenSlow(
+        prepared = await waitForRead(
+          { title: t('dialogs.stepWrite.title'), body: t('dialogs.stepWrite.reading') },
           () => prepareWrite(event, { mode, scope, source: from, target: into }),
-          () => AccessibilityInfo.announceForAccessibility(t('dialogs.event.readingSeries')),
         );
       } catch (err) {
         // Nothing was written: the screen stays.

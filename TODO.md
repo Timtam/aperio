@@ -4575,9 +4575,10 @@ Vorteil.
       (261). Kopieren und Duplizieren behalten die Zone der Quelle (262).
       Exchange löscht sie seit PR 8 ab heute einzeln wieder, Google sagt sie
       seit PR 7 ab heute einzeln ab, Microsoft 365 löscht sie seit PR 9 ab
-      heute einzeln. Aus einem Google-Kalender
-      kennt Aperio gelöschte Termine etwa
-      drei Monate zurück und ein Jahr voraus (150). Das Handy hat keinen
+      heute einzeln. Aus einem Google-Kalender kennt Aperio gelöschte
+      Termine etwa drei Monate zurück und ein Jahr voraus (150); für das
+      Verschieben, Kopieren und Duplizieren liest es die Serie seit PR 10a
+      ganz bei Google. Das Handy hat keinen
       Testläufer; ein Paritätstest am Desktop rechnet sein Modul mit — ↻ im
       Test.
     - ✅ Die neue Serie bekam nur die Ausnahmen des Masters. Bei Google ist ein
@@ -4597,8 +4598,8 @@ Vorteil.
       nachlesen, eigener PR). EWS löscht sie seit PR 8 nach dem Anlegen einzeln
       wieder, ab heute (202, 263); Google sagt sie seit PR 7 nach dem Anlegen
       einzeln ab, ab heute (202, 263, 267). Aperios eigene Absagen weiter als
-      das Fenster voraus sieht es nach einem neuen Einlesen nicht mehr, eine
-      spätere Kopie der Serie zeigt sie wieder (150). CalDAV schreibt sie
+      das Fenster voraus sieht es nach einem neuen Einlesen nicht mehr, ein
+      späteres Teilen der Serie zeigt sie wieder (150). CalDAV schreibt sie
       seit PR 5 als Datum.
     - ✅ **Die Regel wandert mit dem Datum** (PR 3c, 189, 192-197): Verschiebt
       „dieser und alle folgenden“ das Datum, wandert eine Regel, die ihre Tage

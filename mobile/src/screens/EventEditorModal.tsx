@@ -156,8 +156,9 @@ import {
   sendsInvitations as sendsInvitationsFor,
   providerWayLabel,
   type SavedMove,
+  type SavedMoveForm,
+  savedMoveKey,
   savesInvitesByFile,
-  sayingWhenSlow,
   switchConfirmation,
   invitationOffer,
   sendsAfterSave,
@@ -292,7 +293,7 @@ import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { carryOfferOf, carryQuestion } from '../state/carryOffer';
 import { confirmDeleteEvent } from '../state/eventDeleteScope';
-import { stepWriteWait } from '../state/stepWriteWait';
+import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useSoundPref } from '../state/useSoundPref';
@@ -2157,6 +2158,8 @@ export default function EventEditorModal({
   const save = useCallback(async (consent: SaveConsent = {}) => {
     const acceptsLoss = consent.acceptsLoss === true;
     lastConsentRef.current = consent;
+    // Whether the user already said yes to "Trotzdem speichern?" for this save.
+    let answered = consent.savesAnyway === true;
     // The zone the stored series was moved onto here by an answer of the
     // core, if any, and where the last answer put the start the fields hold
     // (read before the whole-series branch names its own times).
@@ -2172,7 +2175,7 @@ export default function EventEditorModal({
       zoneWaits = false,
       moveQuestion: Question | null = null,
     ): Promise<boolean> => {
-      if (consent.savesAnyway === true) return false;
+      if (answered) return false;
       // An appointment from a file: someone else's invitation set aside, one
       // the calendar holds already, or a calendar that cannot tell — asked in
       // the same question (Toni, 2026-11-30). Mirrors the desktop.
@@ -2521,30 +2524,32 @@ export default function EventEditorModal({
     // (Toni, 2026-12-22). The series is read from its provider, whose original
     // is deleted afterwards. Mirrors the desktop.
     const readCalendar = calendars.find((c) => c.id === original?.calendar_id);
+    const move: SavedMoveForm | null =
+      editing && original != null && calId !== original.calendar_id
+        ? {
+            scope: isOccurrence ? editScope : null,
+            occurrenceIso: isOccurrence ? occurrence : null,
+            rrule: recurrence,
+            byFile: invitesByFile,
+            sendInvitations,
+            source: readCalendar,
+            target: cal,
+          }
+        : null;
+    // The yes answers the save it was asked about: the fields stay editable for
+    // a moment while the series is read.
     let moved = consent.moved ?? null;
-    if (moved === null && editing && original != null && calId !== original.calendar_id) {
-      const single = isOccurrence && editScope === 'occurrence';
+    if (moved && (!move || moved.key !== savedMoveKey(move))) {
+      moved = null;
+      answered = false;
+    }
+    if (moved === null && original != null && move) {
       setError(null);
       setSaving(true);
       try {
-        moved = await sayingWhenSlow(
-          () =>
-            prepareSavedMove(
-              original,
-              {
-                scope: single ? 'occurrence' : 'series',
-                cutIso: isOccurrence && editScope === 'this_and_future' ? occurrence : null,
-                byFile: invitesByFile,
-                // A series, and an appointment that stays one, moves silently;
-                // only an occurrence carved out is created with the
-                // invitations the form offers.
-                invitesAnew: invitesByFile || (single && sendInvitations),
-                source: readCalendar,
-                target: cal,
-              },
-              { getEventById, getWholeSeries },
-            ),
-          () => AccessibilityInfo.announceForAccessibility(t('dialogs.event.readingSeries')),
+        moved = await waitForRead(
+          { title: t('dialogs.stepWrite.title'), body: t('dialogs.stepWrite.reading') },
+          () => prepareSavedMove(original, move, { getEventById, getWholeSeries }),
         );
       } catch (err) {
         // Nothing was written: the form stays.

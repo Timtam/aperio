@@ -84,7 +84,6 @@ import {
   taskTimeLossQuestion,
   writeErrorMessage,
   type PreparedAnew,
-  sayingWhenSlow,
   SeriesNotLoadedError,
 } from '@aperio/shared';
 import type { AccountRefreshErrors } from '../api/types';
@@ -1947,7 +1946,7 @@ function LeafRow({
 }: LeafRowProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { invalidateData, stepWriteWait } = useDialogState();
+  const { invalidateData, readWait, stepWriteWait } = useDialogState();
   const { calendars, taskLists } = useCalendarStore();
   const [dropActive, setDropActive] = useState(false);
   // A drop on its way: a second one while it reads or writes would move it
@@ -2031,6 +2030,13 @@ function LeafRow({
     message: string;
     confirm: string;
   } | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const handleEventDrop = useCallback(
     async (
       event: CalendarEvent,
@@ -2075,9 +2081,8 @@ function LeafRow({
         // 6).
         dropping.current = true;
         try {
-          prepared = await sayingWhenSlow(
-            () => prepareWrite(event, { mode: 'move', source: origin, target: destination }),
-            () => announce(t('dialogs.event.readingSeries')),
+          prepared = await readWait(() =>
+            prepareWrite(event, { mode: 'move', source: origin, target: destination }),
           );
         } catch (err) {
           announce(failure(err));
@@ -2104,7 +2109,10 @@ function LeafRow({
           t,
         );
         if (ask) {
-          setDropAsk({ event, calendarId, prepared, ...ask });
+          // The row may be gone by now, its section closed: nothing can ask
+          // there any more, so it is said.
+          if (shown.current) setDropAsk({ event, calendarId, prepared, ...ask });
+          else announce(t('actions.moveDropped', { title: event.title }));
           return;
         }
       }
@@ -2134,7 +2142,7 @@ function LeafRow({
         dropping.current = false;
       }
     },
-    [invalidateData, announce, t, stepWriteWait, calendars],
+    [invalidateData, announce, t, readWait, stepWriteWait, calendars],
   );
   // Only local task-list rows take part in reparent drag-and-drop.
   const dndEnabled = accountIsLocal && leaf.kind === 'tasks';

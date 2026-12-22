@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import {
   eventMoveQuestion,
   type PreparedAnew,
-  sayingWhenSlow,
   shownInNotice,
 } from '@aperio/shared';
 
@@ -30,7 +29,7 @@ export function useDuplicateEvent(): {
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { calendars } = useCalendarStore();
-  const { invalidateData, stepWriteWait } = useDialogState();
+  const { invalidateData, readWait, stepWriteWait } = useDialogState();
   const [asked, setAsked] = useState<{
     event: CalendarEvent;
     /** What was asked about is what is written. */
@@ -59,9 +58,8 @@ export function useDuplicateEvent(): {
       try {
         const prepared =
           counted ??
-          (await sayingWhenSlow(
-            () => prepareWrite(event, { mode: 'duplicate', source: calendar, target: calendar }),
-            () => announce(t('dialogs.event.readingSeries')),
+          (await readWait(() =>
+            prepareWrite(event, { mode: 'duplicate', source: calendar, target: calendar }),
           ));
         const ask =
           counted === null &&
@@ -101,7 +99,7 @@ export function useDuplicateEvent(): {
         running.current = false;
       }
     },
-    [announce, calendars, invalidateData, stepWriteWait, t],
+    [announce, calendars, invalidateData, readWait, stepWriteWait, t],
   );
 
   const duplicate = useCallback(

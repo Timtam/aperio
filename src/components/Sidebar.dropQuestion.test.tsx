@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
@@ -122,6 +130,8 @@ const hooks = vi.hoisted(() => ({
   view: { focusedCalendarId: null, enterFocus: () => {}, exitFocus: () => {} },
   errors: { errorsByAccount: new Map() },
 }));
+/** The "please wait" around the read before a question. */
+const waits: string[] = [];
 const toggles = {
   toggleCalendar: vi.fn(),
   toggleTaskList: vi.fn(),
@@ -148,6 +158,15 @@ hooks.dialogs = {
   openSectionDialog: () => {},
   invalidateData: () => {},
   stepWriteWait: () => undefined,
+  // The dialog stack's own wait is tested with it (StepWriteDialog.test).
+  readWait: async (read: () => Promise<unknown>) => {
+    waits.push('up');
+    try {
+      return await read();
+    } finally {
+      waits.push('gone');
+    }
+  },
 };
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => {
@@ -171,6 +190,7 @@ afterEach(() => {
   announced.length = 0;
   invokeMock.mockReset();
   Object.values(toggles).forEach((fn) => fn.mockClear());
+  waits.length = 0;
 });
 
 async function dropOn(
@@ -426,20 +446,31 @@ describe('Sidebar → dropping a changed occurrence of a series', () => {
     ]);
   });
 
-  it('says that it is still reading, and moves nothing where the read fails', async () => {
+  it('waits in a dialog while it reads, and moves nothing where the read fails', async () => {
     let fail: (err: unknown) => void = () => {};
     await dropOn(
       changed,
       'Arbeit',
       answering(() => new Promise((_resolve, reject) => (fail = reject))),
     );
-    await waitFor(() => expect(announced).toEqual(['Aperio liest die Serie noch …']), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(callsTo('get_whole_series')).toHaveLength(1));
+    expect(waits).toEqual(['up']);
     await act(async () => fail({ code: 'network', message: 'offline' }));
-    await waitFor(() => expect(announced).toHaveLength(2));
-    expect(announced[1]).toMatch(/Die Serie „Teamrunde" konnte nicht geladen werden/);
+    await waitFor(() => expect(announced).toHaveLength(1));
+    expect(waits).toEqual(['up', 'gone']);
+    expect(announced[0]).toMatch(/Die Serie „Teamrunde" konnte nicht geladen werden/);
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(callsTo('update_event')).toHaveLength(0);
+  });
+
+  it('says that nothing was moved where the row is gone before the question', async () => {
+    let done: (whole: unknown) => void = () => {};
+    await dropOn(changed, 'Arbeit', answering(() => new Promise((resolve) => (done = resolve))));
+    await waitFor(() => expect(callsTo('get_whole_series')).toHaveLength(1));
+    cleanup();
+    await act(async () => done({ series, rows: [changed] }));
+    await waitFor(() => expect(announced).toHaveLength(1));
+    expect(announced[0]).toMatch(/^„Teamrunde“ wurde nicht verschoben: Aperio wollte vorher/);
     expect(callsTo('update_event')).toHaveLength(0);
   });
 

@@ -30,7 +30,11 @@ function Probe() {
     api = state;
   });
   return state.mode.kind === 'stepWrite' ? (
-    <StepWriteDialog notice={state.mode.notice} onClose={state.close} />
+    <StepWriteDialog
+      reading={state.mode.reading}
+      notice={state.mode.notice}
+      onClose={state.close}
+    />
   ) : null;
 }
 
@@ -155,5 +159,73 @@ describe('the dialog stack\'s wait for a write in steps', () => {
     await screen.findByRole('dialog', { name: /Nicht abgeschlossen|Not completed/ });
     expect(screen.getByText('Steht möglicherweise doppelt.')).toBeTruthy();
     expect(waiting()).toBeNull();
+  });
+});
+
+describe("the dialog stack's wait for a read before a question", () => {
+  const slow = () => {
+    let finish: (value: string) => void = () => {};
+    const done = new Promise<string>((resolve) => (finish = resolve));
+    return { read: () => done, finish: (value: string) => finish(value) };
+  };
+
+  it('is up while the series is read, and gone when the read settles', async () => {
+    mount();
+    await act(async () => {
+      await expect(api!.readWait(() => Promise.resolve('quick'))).resolves.toBe('quick');
+    });
+    expect(waiting()).toBeNull();
+    const { read, finish } = slow();
+    let result: Promise<string> = Promise.resolve('');
+    act(() => {
+      result = api!.readWait(read);
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Vorgang läuft|please wait/i });
+    expect(dialog.textContent).toMatch(/Aperio liest die Serie\. Danach geht es hier weiter\./);
+    expect(dialog.querySelectorAll('button')).toHaveLength(0);
+    await act(async () => {
+      finish('read');
+      await expect(result).resolves.toBe('read');
+    });
+    expect(api!.mode.kind).toBe('none');
+    expect(waiting()).toBeNull();
+  });
+
+  it('is gone after a read that failed, with no notice of its own', async () => {
+    mount();
+    let fail = () => {};
+    const read = new Promise<string>((_resolve, reject) => (fail = () => reject(new Error('x'))));
+    let result: Promise<string> = Promise.resolve('');
+    act(() => {
+      result = api!.readWait(() => read);
+    });
+    await screen.findByRole('dialog', { name: /Vorgang läuft|please wait/i });
+    await act(async () => {
+      const failed = expect(result).rejects.toThrow('x');
+      fail();
+      await failed;
+    });
+    expect(api!.mode.kind).toBe('none');
+  });
+
+  it('does not cover a dialog opened in the first moment', async () => {
+    mount();
+    const { read, finish } = slow();
+    let result: Promise<string> = Promise.resolve('');
+    act(() => {
+      result = api!.readWait(read);
+    });
+    act(() => api!.openSearch());
+    await waitFor(() => expect(api!.mode.kind).toBe('search'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(api!.mode.kind).toBe('search');
+    await act(async () => {
+      finish('read');
+      await result;
+    });
+    // And takes none away that is not its own.
+    expect(api!.mode.kind).toBe('search');
   });
 });

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 
-import type { StepWriteWait } from '@aperio/shared';
+import type { ReadWait, StepWriteWait } from '@aperio/shared';
 
 import { useStepWriteWait } from './useStepWriteWait';
 
@@ -12,7 +12,11 @@ import { useStepWriteWait } from './useStepWriteWait';
  * so it opens and says itself once.
  */
 
-let api: { wait: StepWriteWait; hold: () => () => Promise<void> } | null = null;
+let api: {
+  wait: StepWriteWait;
+  readWait: ReadWait;
+  hold: () => () => Promise<void>;
+} | null = null;
 
 // What is tested is the browser's own order: the close commits and focus goes
 // back before the wait settles. Inside act() React holds every update until
@@ -29,10 +33,10 @@ afterAll(() => {
 });
 
 function Surface() {
-  const { waitDialog, wait, hold } = useStepWriteWait();
+  const { waitDialog, wait, readWait, hold } = useStepWriteWait();
   useEffect(() => {
-    api = { wait, hold };
-  }, [wait, hold]);
+    api = { wait, readWait, hold };
+  }, [wait, readWait, hold]);
   return <div id="app-root">{waitDialog}</div>;
 }
 
@@ -79,6 +83,29 @@ describe('useStepWriteWait', () => {
     });
     await expect(waited).rejects.toThrow('refused');
     await waitFor(() => expect(dialog()).toBeNull());
+  });
+
+  it('says that it reads the series where a read before a question takes a moment', async () => {
+    render(<Surface />);
+    await expect(api!.readWait(() => Promise.resolve('quick'))).resolves.toBe('quick');
+    expect(dialog()).toBeNull();
+    const g = gate();
+    let goneWhenSettled: boolean | null = null;
+    const read = api!.readWait(() => g.done).then(() => {
+      goneWhenSettled = dialog() === null;
+    });
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()!.textContent).toMatch(/Aperio liest die Serie\. Danach geht es hier weiter\./);
+    g.open();
+    await read;
+    expect(goneWhenSettled).toBe(true);
+    // The write after it says its own.
+    const w = gate();
+    const written = api!.wait(true, () => w.done);
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()!.textContent).toMatch(/Aperio legt die Serie an/);
+    w.open();
+    await written;
   });
 
   it('stays open across held writes and closes on the release', async () => {
