@@ -1168,6 +1168,10 @@ impl CalendarFeature for CaldavAdapter {
             .map_err(to_core_error)
     }
 
+    fn moves_events(&self) -> bool {
+        true
+    }
+
     async fn move_event(
         &self,
         event_id: &str,

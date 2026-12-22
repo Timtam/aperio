@@ -7,6 +7,9 @@ import { differenceInCalendarDays } from 'date-fns';
 
 import {
   afterLanded,
+  type AnewOptions,
+  type AnewReads,
+  type AnewWrite,
   assigneesAfterMove,
   carriedEnd,
   createsInSteps,
@@ -14,31 +17,28 @@ import {
   type EndsByDateCalendar,
   endsByDateOf,
   type ExceptionCalendar,
-  intoCalendarRefusalOf,
   invitationLocked,
   inviteWayOf,
   isSeriesOccurrence,
   movedSeriesUntil,
   moveSeriesInstant,
-  newSeriesRecurrence,
   type NoticeCalendar,
   occurrenceIsoOf,
   occurrenceWrite,
   occurrenceZonesToSave,
   organizerOf,
-  readSeriesRows,
+  prepareAnew,
+  type PreparedAnew,
   removeOriginalAfterCopy,
   seriesDayKey,
   seriesIdOf,
   seriesZoneOf,
   type ShiftRefusal,
+  SeriesNotLoadedError,
   shiftSeriesRule,
-  type StepWriteOptions,
-  type StepWriteTarget,
   withMovedRows,
   WITHOUT_TIMES,
   writeWithoutWaiting,
-  type ZoneSaveRefusal,
   zonesWrittenInto,
 } from '@aperio/shared';
 
@@ -46,7 +46,7 @@ import {
   addEventExdate,
   createEvent as apiCreateEvent,
   getEventById,
-  getSeriesRows,
+  getWholeSeries,
   setEventColor,
   updateEvent as apiUpdateEvent,
 } from '../api/client';
@@ -301,6 +301,20 @@ export async function moveTaskToBacklog(task: Task): Promise<Task> {
   });
 }
 
+const anewReads: AnewReads<CalendarEvent> = { getEventById, getWholeSeries };
+
+/**
+ * Make ready what a move, a copy or a duplicate of `event` writes, with what
+ * it loses, for the question before it; hand the answer on as
+ * `steps.prepared`, so the write sends exactly that row (`prepareAnew`).
+ */
+export function prepareWrite(
+  event: CalendarEvent,
+  as: AnewWrite,
+): Promise<PreparedAnew<CalendarEvent>> {
+  return prepareAnew(event, as, anewReads);
+}
+
 /**
  * Move an event to a different **calendar**. For a recurring series we move
  * the master (never a single occurrence); the previous `calendar_id` is the
@@ -311,7 +325,7 @@ export async function moveTaskToBacklog(task: Task): Promise<Task> {
  * master: its start is that occurrence's, and an override carries no rule.
  * Written as the series it moved the series start to that occurrence, and could
  * drop the rule, so the master is loaded and moved as it is, with its real
- * deletions only (`newSeriesRowOf`).
+ * deletions only (`prepareWrite`).
  *
  * Returns the moved row: where its original could not be deleted, it carries
  * `original_left_in` (decision 277), for the surface to say.
@@ -328,88 +342,16 @@ export async function moveTaskToBacklog(task: Task): Promise<Task> {
 export async function moveEventToCalendar(
   event: CalendarEvent,
   targetCalendarId: string,
-  steps: StepWriteOptions = {},
+  steps: AnewOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> {
-  const series = await newSeriesRowOf(event, endsByDateOf(steps.source));
-  const zones = zonesWrittenInto(series, steps.target);
+  const { row } = steps.prepared ?? (await prepareWrite(event, { ...steps, mode: 'move' }));
+  const zones = zonesWrittenInto(row, steps.target);
   // The other calendar creates the series anew: in steps where it writes its
   // deletions so (decisions 227, 265).
   return (steps.wait ?? writeWithoutWaiting)(
-    createsInSteps(steps.target, series.recurrence),
-    () => apiUpdateEvent({ ...series, ...zones, calendar_id: targetCalendarId }, series.calendar_id),
+    createsInSteps(steps.target, row.recurrence),
+    () => apiUpdateEvent({ ...row, ...zones, calendar_id: targetCalendarId }, row.calendar_id),
   );
-}
-
-/**
- * The whole series `event` belongs to, as the NEW series a move, a copy or a
- * duplicate writes (decisions 224, 259): the master (`seriesRowOf`), its rows
- * read by its id, and as exceptions exactly its real deletions
- * (`newSeriesRecurrence`). An occurrence changed elsewhere is no deletion: the
- * new series shows it at its usual time. A single event is itself. A read that
- * fails is a series that could not be loaded, and nothing is written.
- *
- * `endsByDate` is whether the calendar the series is read from stores its end
- * as a date (`endsByDateOf`): its end is settled on that before it is written
- * anywhere (`carriedEnd`, 140a, D1).
- */
-export async function newSeriesRowOf(event: CalendarEvent, endsByDate: boolean): Promise<CalendarEvent> {
-  const series = await seriesRowOf(event);
-  if (!series.recurrence?.rrule) return series;
-  let rows: CalendarEvent[];
-  try {
-    rows = (await readSeriesRows(series, getSeriesRows)).rows;
-  } catch {
-    throw new SeriesNotLoadedError(series.id);
-  }
-  return { ...series, recurrence: newSeriesRecurrence(series, rows, endsByDate) };
-}
-
-/** The row that stands for the whole series `event` belongs to: `event` itself
- *  when it is that row, else the loaded master. Throws when the master cannot
- *  be loaded, so nothing is written from an occurrence's fields. */
-async function seriesRowOf(event: CalendarEvent): Promise<CalendarEvent> {
-  const seriesId = seriesIdOf(event);
-  if (event.id === seriesId) return event;
-  const master = await getEventById(seriesId, event.calendar_id);
-  if (!master) {
-    throw new SeriesNotLoadedError(seriesId);
-  }
-  return master;
-}
-
-/** What a move or copy writes, as far as a surface says it before it asks. */
-export interface WrittenByMove {
-  /** The reminders it writes, for the question before it (review round 6). */
-  reminders: CalendarEvent['reminders'];
-  /** Why the target calendar cannot take its zones (K2); absent where it can. */
-  refusal?: ZoneSaveRefusal;
-}
-
-/**
- * What a move or copy of `event` into `target` writes, for what the surface
- * says before it asks anything: the reminders (review round 6) and why the
- * target cannot take its zones (K2, `intoCalendarRefusalOf`). Both read the
- * row the write writes: one occurrence where only it goes, as the single it
- * becomes, else the series row — the loaded master, as the write loads it,
- * never a changed occurrence's own. A master that cannot be loaded gives the
- * event's reminders and no refusal: the write itself then refuses, writing
- * nothing.
- */
-export async function writtenByMove(
-  event: CalendarEvent,
-  scope: MoveCopyScope = 'series',
-  target: StepWriteTarget | null | undefined = null,
-): Promise<WrittenByMove> {
-  if (scope === 'occurrence' && isSeriesOccurrence(event)) {
-    return { reminders: event.reminders, refusal: intoCalendarRefusalOf(event, target, true) };
-  }
-  let series: CalendarEvent;
-  try {
-    series = await seriesRowOf(event);
-  } catch {
-    return { reminders: event.reminders };
-  }
-  return { reminders: series.reminders, refusal: intoCalendarRefusalOf(series, target) };
 }
 
 export type MoveCopyMode = 'move' | 'copy';
@@ -445,7 +387,7 @@ export async function moveOrCopyEvent(
   targetCalendarId: string,
   mode: MoveCopyMode,
   scope: MoveCopyScope = 'series',
-  steps: StepWriteOptions = {},
+  steps: AnewOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent | null> {
   const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
 
@@ -456,7 +398,8 @@ export async function moveOrCopyEvent(
     return moveEventToCalendar(event, targetCalendarId, steps);
   }
 
-  const source = asOccurrence ? event : await newSeriesRowOf(event, endsByDateOf(steps.source));
+  const { row: source } =
+    steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
   // Judged before anything is written (K2): one occurrence as the single it
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
   // repeats on (T1).
@@ -775,19 +718,6 @@ export class SeriesShiftRefusedError extends Error {
     super(`the series cannot move by whole days (${reason})`);
     this.name = 'SeriesShiftRefusedError';
     this.reason = reason;
-  }
-}
-
-/** The series a dragged row belongs to could not be loaded, so nothing was
- *  written: an occurrence's own fields cannot stand in for the series. The
- *  surface names the event in the user's language. */
-export class SeriesNotLoadedError extends Error {
-  readonly seriesId: string;
-
-  constructor(seriesId: string) {
-    super(`the series ${seriesId} could not be loaded; nothing was changed`);
-    this.name = 'SeriesNotLoadedError';
-    this.seriesId = seriesId;
   }
 }
 

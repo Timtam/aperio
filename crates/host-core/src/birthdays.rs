@@ -526,6 +526,7 @@ mod tests {
             LOCAL_ID.to_string(),
             Default::default(),
             Default::default(),
+            false,
         );
         let json = serde_json::to_value(&row).expect("a row serializes");
         assert_eq!(json["name"], "Family");
@@ -541,6 +542,7 @@ mod tests {
             LOCAL_ID.to_string(),
             Default::default(),
             Default::default(),
+            false,
         ))
         .expect("a row serializes");
         assert!(json.get("birthdays").is_none());

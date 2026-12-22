@@ -237,6 +237,10 @@ impl CalendarFeature for ObservedCalendar {
         self.watch.ask(CALENDARS, Answer::Maybe, call).await
     }
 
+    fn moves_events(&self) -> bool {
+        self.inner.moves_events()
+    }
+
     async fn move_event(
         &self,
         event_id: &str,

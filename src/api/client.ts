@@ -17,6 +17,7 @@ import {
   type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
+  type WholeSeries,
   type TapData,
 } from '@aperio/shared';
 import i18n from '../i18n';
@@ -129,6 +130,13 @@ export const getSeriesRows = ({ calendar_id, series_id }: SeriesRowsRequest) =>
   invoke<SeriesRows<CalendarEvent>>('get_series_rows', {
     request: { calendar_id, series_id },
   });
+
+/** A series to be written anew — moved to another calendar, copied or
+ *  duplicated — with every changed occurrence, under the id `event` has.
+ *  `live` asks the provider even where the cache is complete: for a move,
+ *  whose original goes. Rejects where the series cannot be read whole. */
+export const getWholeSeries = (event: CalendarEvent, live: boolean) =>
+  invoke<WholeSeries<CalendarEvent>>('get_whole_series', { event, live });
 
 export interface CreateEventRequest extends NewEvent {
   calendar_id: string;

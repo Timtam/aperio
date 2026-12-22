@@ -947,6 +947,14 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(slowScope)
 
+    // A series to be moved or copied, read whole. The provider may be asked:
+    // lookupScope hosts the network-bound reads somebody waits for.
+    AsyncFunction("wholeSeriesJson") { requestJson: String ->
+      hostCoded {
+        host.wholeSeriesJson(requestJson)
+      }
+    }.runOnQueue(lookupScope)
+
     // An invitation sent as a file (DESIGN-invitation-file.md, stage 5): the
     // core writes it under the app's cache folder, which expo-mail-composer's
     // file provider can hand to a mail app. Slow: a Google series may be

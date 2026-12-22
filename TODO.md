@@ -398,9 +398,25 @@ Siehe DESIGN §4.2.
       Zu entscheiden: Dialog bei jeder solchen Änderung, oder der Adapter
       meldet die Schritte.
     - [ ] **Geänderte Vorkommen in die neue Serie mitnehmen** (D8 der
-      PR-8-Planung, eigener PR): Ein einzeln geänderter Termin kommt in der
+      PR-8-Planung, eigene PRs): Ein einzeln geänderter Termin kommt in der
       neuen Serie zu seiner üblichen Zeit zurück; seine Änderung bleibt in
-      der alten (oder geht mit ihr beim Verschieben).
+      der alten (oder geht mit ihr beim Verschieben). Seit PR 10a fragt
+      Aperio vor dem Verschieben, Kopieren und Duplizieren; beim Teilen
+      gehen sie weiter ohne Frage zurück.
+    - [ ] **Was ein verschobener Termin still verliert**: Die Farbe, die
+      Aperio selbst zu einem Termin führt (Kalender ohne eigene Farben), und
+      der gemerkte Videokonferenz-Link gehen beim Verschieben über Dialog
+      oder Ziehen nicht mit; der Editor nimmt beides mit. Gefunden bei der
+      Planung von PR 10a.
+    - [ ] **Ein Vorkommen, das der CalDAV-Leser nicht versteht**, steht nur im
+      Protokoll: Die Rückfrage zählt es nicht, und die neue Serie hat dort
+      den üblichen Termin.
+    - [ ] **„Abgesagt“ ist im Editor und im Verschiebe-Dialog nicht zu
+      sehen**: Nur die Ansichten nennen es.
+    - [ ] **Verlorene Antwort auf die Einladung selbst**: Geht beim Anlegen in
+      Schritten die Antwort auf die Einladungs-Anfrage verloren, nimmt Aperio
+      die Serie zurück, obwohl die Einladung meist draußen ist. Seit PR 10a
+      bleibt eine Serie nur stehen, wenn erst der Blick danach fehlt.
     - [ ] **Abgebrochene App mitten in den Löschungen**: Wird die App beendet
       oder von iOS angehalten, bevor die Löschungen fertig sind, steht die
       halb fertige neue Serie neben der ungekürzten alten, und keine
@@ -1787,9 +1803,10 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   messen.
 - [ ] Verschieben eines Termins, den iCloud selbst einlädt (mit Organisator),
   zwischen zwei iCloud-Kalendern: Aperio legt an und löscht, und das Löschen
-  eines Termins mit Organisator sagt den Gästen ab (Runde 4); danach kommt
-  eine neue Einladung unter neuer UID. Mit WebDAV `MOVE` messen, ob iCloud
-  dabei still bleibt, und dann alle Termine im selben Konto so verschieben.
+  eines Termins mit Organisator sagt den Gästen ab (Runde 4); neu eingeladen
+  wird niemand. Seit PR 10a fragt Aperio vorher. Mit WebDAV `MOVE` messen, ob
+  iCloud dabei still bleibt, und dann alle Termine im selben Konto so
+  verschieben.
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
 - [ ] Mobile Companion App (Szenario A) — strategisch verschoben (§25.1)
@@ -4573,7 +4590,8 @@ Vorteil.
       (`deletedSlots`): eine Ausnahme ohne lebende Zeile, jede abgesagte
       Zeile; ein geändertes Vorkommen ist keine Löschung. Plätze gleichen wie
       in den Ansichten (`sameSlot`: genau bei Uhrzeit, nach Tag bei
-      ganztägig). Offen: Google kennt die Zeilen nur so weit, wie der
+      ganztägig). Offen beim Teilen (Verschieben und Kopieren lesen die
+      Serie seit PR 10a ganz): Google kennt die Zeilen nur so weit, wie der
       Zwischenspeicher reicht (etwa ein Jahr voraus); weiter vorn gelöschte
       Vorkommen kommen zurück (150: benennen, später gezielt bei Google
       nachlesen, eigener PR). EWS löscht sie seit PR 8 nach dem Anlegen einzeln

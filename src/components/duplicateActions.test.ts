@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { IntoCalendarRefusedError, type StepWriteWait } from '@aperio/shared';
+import {
+  IntoCalendarRefusedError,
+  SeriesNotLoadedError,
+  type StepWriteWait,
+} from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
 import i18n from '../i18n';
@@ -14,7 +18,6 @@ import {
   duplicateFailedSentence,
   duplicateTaskAndSay,
 } from './duplicateActions';
-import { SeriesNotLoadedError } from '../state/moveActions';
 import { Facts, coreError } from '../testing/coreErrors';
 
 /**
@@ -64,9 +67,7 @@ const OCCURRENCE = {
 function serving(master: CalendarEvent | null) {
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === 'get_event_by_id') return Promise.resolve(master);
-    if (cmd === 'get_series_rows') {
-      return Promise.resolve({ rows: [CHANGED], reach: { kind: 'complete' } });
-    }
+    if (cmd === 'get_whole_series') return Promise.resolve({ series: master, rows: [CHANGED] });
     return Promise.resolve({});
   });
 }
@@ -102,6 +103,8 @@ describe('duplicateEvent', () => {
     expect(request.recurrence.rrule).toBe('FREQ=DAILY;COUNT=10');
     // The changed occurrence comes back at its time; the deleted one stays away.
     expect(request.recurrence.exceptions).toEqual(['2026-06-03T09:00:00Z']);
+    // A copy may be made from a complete cache: nothing is deleted after it.
+    expect(callsTo('get_whole_series').map((call) => call[1].live)).toEqual([false]);
   });
 
   it("keeps the series without a zone, as the source has it, on a device with one", async () => {

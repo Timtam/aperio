@@ -1,6 +1,6 @@
 import {
+  type AnewOptions,
   createsInSteps,
-  endsByDateOf,
   eventWriteErrorMessage,
   eventWriteLeftover,
   intoCalendarFailureText,
@@ -8,8 +8,8 @@ import {
   inviteWayOf,
   writeFailureSentence,
   writeWithoutWaiting,
+  SeriesNotLoadedError,
   zonesWrittenInto,
-  type StepWriteOptions,
 } from '@aperio/shared';
 
 import {
@@ -17,7 +17,7 @@ import {
   createTask as apiCreateTask,
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
-import { newSeriesRowOf, SeriesNotLoadedError } from '../state/moveActions';
+import { prepareWrite } from '../state/moveActions';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Duplicate helpers — used by Ctrl+D, no dialog needed.
@@ -28,7 +28,7 @@ import { newSeriesRowOf, SeriesNotLoadedError } from '../state/moveActions';
  * expanded occurrence, a provider's row for a changed occurrence, the master —
  * duplicates the WHOLE series from its own start (decision 260), as a copy
  * into the same calendar does: with its real deletions only and its zone as
- * the source has it (`newSeriesRowOf`, decisions 259, 262). Written from the
+ * the source has it (`prepareWrite`, decisions 259, 262). Written from the
  * occurrence, it started there and its COUNT ran on past the series' end.
  * Answers with what it wrote from, so the sentence names that. Its end is
  * settled on its own calendar first (`carriedEnd`, 140a): `steps.source`, or
@@ -41,9 +41,15 @@ import { newSeriesRowOf, SeriesNotLoadedError } from '../state/moveActions';
  */
 export async function duplicateEvent(
   event: CalendarEvent,
-  steps: StepWriteOptions = {},
+  steps: AnewOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> {
-  const source = await newSeriesRowOf(event, endsByDateOf(steps.source ?? steps.target));
+  const { row: source } =
+    steps.prepared ??
+    (await prepareWrite(event, {
+      mode: 'duplicate',
+      source: steps.source ?? steps.target,
+      target: steps.target,
+    }));
   const zones = zonesWrittenInto(source, steps.target);
   // A series whose calendar writes a new series' deletions in steps is
   // waited for (decisions 227, 265).

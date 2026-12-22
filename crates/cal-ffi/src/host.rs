@@ -525,6 +525,15 @@ struct EventRangeRequest {
     series_id: Option<String>,
 }
 
+/// A series to be written anew — the desktop `get_whole_series` payload.
+#[derive(serde::Deserialize)]
+struct WholeSeriesRequest {
+    event: cal_core::Event,
+    /// Ask the provider even where the cache is complete: for a move, whose
+    /// original goes.
+    live: bool,
+}
+
 /// Free/busy lookup request — the desktop `query_free_busy` payload.
 /// `range_start`/`range_end` are RFC-3339 UTC instants.
 #[derive(serde::Deserialize)]
@@ -2741,6 +2750,7 @@ impl Host {
                     account_id,
                     RecurrenceCapabilities::default(),
                     ReminderCapabilities::default(),
+                    false,
                 ));
             }
             Ok::<_, StoreError>((calendars, accounts, birthday_rows))
@@ -2775,7 +2785,8 @@ impl Host {
                     &account,
                     &account_kinds,
                 );
-                CalendarRow::new(c, account, caps, reminders)
+                let moves_events = self.registry.moves_events(&account);
+                CalendarRow::new(c, account, caps, reminders, moves_events)
             })
             .collect();
         rows.extend(birthday_rows);
@@ -2808,6 +2819,7 @@ impl Host {
             LOCAL_ID.to_string(),
             RecurrenceCapabilities::default(),
             host_core::builtin_adapters::local_reminder_capabilities(),
+            false,
         ))
     }
 
@@ -6137,6 +6149,30 @@ impl Host {
             ))
             .map_err(map_store_err)?;
         to_json(&fb)
+    }
+
+    /// A series to be written anew — moved to another calendar or copied —
+    /// with every changed occurrence, from `{event, live}`; a JSON
+    /// `WholeSeries` (`{series, rows}`). A read that cannot vouch for every
+    /// occurrence is an error. Mirrors the desktop `get_whole_series`.
+    pub fn whole_series_json(&self, request_json: String) -> Result<String, StoreError> {
+        use host_core::series_read::{whole_series, Trust};
+        let req: WholeSeriesRequest = from_json("request", &request_json)?;
+        let trust = if req.live {
+            Trust::Provider
+        } else {
+            Trust::CompleteCache
+        };
+        let series = self
+            .runtime
+            .block_on(whole_series(
+                &self.registry,
+                &self.cache,
+                req.event,
+                trust,
+            ))
+            .map_err(map_store_err)?;
+        to_json(&series)
     }
 
     /// Write the invitation (or cancellation) for the request's event, each

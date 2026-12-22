@@ -13,7 +13,11 @@ import { MoveCopyDialog } from './MoveCopyDialog';
 
 const { invokeMock, announced, master } = vi.hoisted(() => {
   const announced: string[] = [];
-  const master: { row: unknown; wait: Promise<unknown> | null } = { row: null, wait: null };
+  const master: { row: unknown; wait: Promise<unknown> | null; rows: unknown[] } = {
+    row: null,
+    wait: null,
+    rows: [],
+  };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'get_event_by_id') return master.wait ?? Promise.resolve(master.row);
     if (command === 'create_event') {
@@ -23,8 +27,9 @@ const { invokeMock, announced, master } = vi.hoisted(() => {
     if (command === 'update_event') {
       return Promise.resolve((payload as { event: Record<string, unknown> }).event);
     }
-    if (command === 'get_series_rows') {
-      return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+    if (command === 'get_whole_series') {
+      const { event } = payload as { event: unknown };
+      return Promise.resolve({ series: event, rows: master.rows });
     }
     return Promise.resolve([]);
   });
@@ -231,6 +236,86 @@ describe('MoveCopyDialog → the whole series from a changed occurrence', () => 
       expect(question.textContent).toMatch(/Eine Erinnerung nach Beginn käme in „Google“ nicht an/);
       expect(writes()).toHaveLength(0);
     } finally {
+      master.row = null;
+    }
+  });
+
+  const wholeReads = () => invokeMock.mock.calls.filter((call) => call[0] === 'get_whole_series');
+
+  it('asks how many changed occurrences come back, and writes what it asked about', async () => {
+    master.row = { ...SERIES, reminders: [] };
+    master.rows = [CHANGED];
+    invokeMock.mockClear();
+    try {
+      open(CHANGED);
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: 'cal-google' } });
+      fireEvent.click(screen.getByRole('radio', { name: 'Gesamte Serie' }));
+      fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+      const question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+      expect(question.textContent).toMatch(
+        /Ein einzeln geänderter Termin steht in „Google“ wieder zu seiner üblichen Zeit/,
+      );
+      expect(writes()).toHaveLength(0);
+      // Nein keeps the dialog, and nothing is written.
+      fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Trotzdem verschieben?' })).toBeNull(),
+      );
+      expect(writes()).toHaveLength(0);
+      // Asked again, from a read of its own; the yes writes that one.
+      fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+      const again = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+      fireEvent.click(within(again).getByRole('button', { name: 'Trotzdem verschieben' }));
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      expect(wholeReads().map((call) => (call[1] as { live: boolean }).live)).toEqual([true, true]);
+    } finally {
+      master.row = null;
+      master.rows = [];
+    }
+  });
+
+  it('speaks of the copy where the series is copied, from what is there', async () => {
+    master.row = { ...SERIES, reminders: [], cancelled: true };
+    master.rows = [CHANGED, { ...CHANGED, id: 'ev-series::rid::2026-12-21T09:00:00Z' }];
+    invokeMock.mockClear();
+    try {
+      open(CHANGED, 'copy');
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: 'cal-google' } });
+      fireEvent.click(screen.getByRole('radio', { name: 'Gesamte Serie' }));
+      fireEvent.click(screen.getByRole('button', { name: /^kopieren$/i }));
+      const question = await screen.findByRole('dialog', { name: 'Trotzdem kopieren?' });
+      expect(question.textContent).toMatch(
+        /Diese Serie ist abgesagt\. Die Kopie ist eine normale Serie.* 2 einzeln geänderte Termine stehen in der Kopie/,
+      );
+      expect(wholeReads().map((call) => (call[1] as { live: boolean }).live)).toEqual([false]);
+    } finally {
+      master.row = null;
+      master.rows = [];
+    }
+  });
+
+  it('writes nothing and says so where the series cannot be read whole', async () => {
+    master.row = SERIES;
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string, payload?: unknown) =>
+      command === 'get_whole_series'
+        ? Promise.reject({ code: 'network', message: 'offline' })
+        : base(command, payload),
+    );
+    try {
+      open(CHANGED);
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: 'cal-google' } });
+      fireEvent.click(screen.getByRole('radio', { name: 'Gesamte Serie' }));
+      fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+      expect((await screen.findByRole('alert')).textContent).toMatch(
+        /Die Serie „Teamrunde" konnte nicht geladen werden; es wurde nichts geändert/,
+      );
+      expect(writes()).toHaveLength(0);
+    } finally {
+      invokeMock.mockImplementation(base);
       master.row = null;
     }
   });

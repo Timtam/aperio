@@ -46,6 +46,7 @@ pub mod registry;
 pub mod reminders;
 pub mod remote_plugins;
 pub mod rsvp;
+pub mod series_read;
 pub mod settings_backfill;
 pub mod sftp_host_keys;
 pub mod sound;

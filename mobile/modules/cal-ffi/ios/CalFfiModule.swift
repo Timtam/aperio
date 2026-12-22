@@ -783,6 +783,14 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(slowQueue)
 
+    // A series to be moved or copied, read whole. The provider may be asked:
+    // lookupQueue hosts the network-bound reads somebody waits for.
+    AsyncFunction("wholeSeriesJson") { (requestJson: String) -> String in
+      try self.hostCoded {
+        try self.host.wholeSeriesJson(requestJson: requestJson)
+      }
+    }.runOnQueue(lookupQueue)
+
     // An invitation sent as a file (DESIGN-invitation-file.md, stage 5): the
     // core writes it under the app's caches folder, which the mail composer
     // attaches from. Slow: a Google series may be loaded first.

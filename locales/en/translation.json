@@ -248,6 +248,7 @@
       "status": "its done status"
     },
     "quotedTitle": "\"{{title}}\"",
+    "duplicateDropped": "“{{title}}” was not duplicated: Aperio had a question first, but the view had already changed.",
     "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}."
   },
   "toast": {
@@ -1842,6 +1843,7 @@
       "thisAndFutureNewMayStand": "\"{{title}}\" may now show twice from {{date}}: the new series could neither be completed nor deleted again, and the old one still runs on. Please check the calendar.",
       "thisAndFutureUpdatedMaybeTwice": "\"{{title}}\" was changed from this occurrence on. But whether the old series now ends before it is unclear, because {{detail}}. From {{date}} it may show twice. Please check it.",
       "seriesLoadFailed": "Could not load the series \"{{title}}\"; no changes were made.",
+      "readingSeries": "Aperio is still reading the series …",
       "seriesLoadFailedOpen": "The series could not be loaded. Try again, or edit only this event.",
       "cancelChoice": {
         "title": "Cancel meeting?",
@@ -2239,6 +2241,19 @@
         "titleCopy": "Copy anyway?",
         "askCopy": "Copy it like this anyway?",
         "yesCopy": "Copy anyway",
+        "titleDuplicate": "Duplicate anyway?",
+        "askDuplicate": "Duplicate it like this anyway?",
+        "yesDuplicate": "Duplicate anyway",
+        "changedMove_one": "One occurrence changed on its own is back at its usual time in “{{calendar}}”, with the series' details.",
+        "changedMove_other": "{{count}} occurrences changed on their own are back at their usual time in “{{calendar}}”, with the series' details.",
+        "changedCopy_one": "One occurrence changed on its own stands at its usual time in the copy, with the series' details.",
+        "changedCopy_other": "{{count}} occurrences changed on their own stand at their usual time in the copy, with the series' details.",
+        "cancelledMove": "This event is cancelled. In “{{calendar}}” it becomes a normal event, as if it took place.",
+        "cancelledSeriesMove": "This series is cancelled. In “{{calendar}}” it becomes a normal series, as if it took place.",
+        "cancelledCopy": "This event is cancelled. The copy is a normal event, as if it took place.",
+        "cancelledSeriesCopy": "This series is cancelled. The copy is a normal series, as if it took place.",
+        "guests": "The calendar server informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
+        "guestsNamed": "{{service}} informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
         "titleImport": "Import anyway?",
         "askImport": "Import like this anyway?",
         "yesImport": "Import anyway",

@@ -520,20 +520,26 @@ sie, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten Termine
 der alten Serie mit, sonst nichts:
 
 - Ein einzeln geänderter Termin, etwa in Outlook, ist zu seiner üblichen Zeit
-  wieder da, mit Titel, Ort und Uhrzeit der Serie. Nach dem Verschieben ist
-  seine eigene Änderung mit der alten Serie weg; nach dem Kopieren oder
-  Duplizieren bleibt sie in der alten.
+  wieder da, mit Titel, Ort und Uhrzeit der Serie. Aperio sagt, wie viele das
+  sind, und fragt, bevor es etwas schreibt. Nach dem Verschieben sind ihre
+  eigenen Änderungen mit der alten Serie weg; nach dem Kopieren oder
+  Duplizieren bleiben sie in der alten.
+- Ein Termin, der beim Ändern in Aperio zu einem eigenen Termin wurde, bleibt
+  im alten Kalender: Er gehört nicht mehr zur Serie. Verschiebe ihn einzeln.
 - Nach Exchange, Google oder Microsoft 365 verschoben oder kopiert, oder in
   Exchange oder Google dupliziert, behält die neue Serie die Löschungen ab
   heute: Exchange und Microsoft 365 nehmen beim Anlegen einer Serie keine an,
   und Google löscht einen Termin, indem es ihn absagt, deshalb entfernt Aperio
   sie danach einzeln. Die vor heute erscheinen wieder.
-- Aus einem Google-Kalender kennt Aperio gelöschte Termine von etwa drei
-  Monaten vor heute bis ein Jahr danach. Ein weiter entfernt gelöschter ist in
-  der neuen Serie wieder da.
 
 Was du tun kannst: Lösche oder ändere den wieder aufgetauchten Termin im neuen
 Kalender.
+
+Sagt Aperio, dass die Serie nicht geladen werden konnte, wurde nichts
+geändert. Vor dem Verschieben liest es die Serie immer aus ihrem Kalender,
+denn die alte wird danach gelöscht. Beim Kopieren und Duplizieren tut es das,
+wo es die Serie nicht ganz kennt, etwa aus Google oder einem abonnierten
+Kalender. Versuche es noch einmal, sobald eine Verbindung besteht.
 
 ## Aperio hat eine neue Serie wieder entfernt
 

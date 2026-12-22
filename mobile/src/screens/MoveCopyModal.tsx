@@ -8,8 +8,11 @@ import {
   type MovedRow,
   movedSentence,
   movedThenFailedSentence,
+  type PreparedAnew,
   readErrorMessage,
   eventWriteErrorMessage,
+  sayingWhenSlow,
+  SeriesNotLoadedError,
   taskTimeLossQuestion,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -26,7 +29,7 @@ import {
 import type { Section, Task } from '@aperio/shared';
 import { isSeriesOccurrence, selectableTaskLists } from '@aperio/shared';
 
-import { Calendar, listCalendars } from '../api/calendar';
+import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
 import {
   createSection,
   getTaskById,
@@ -40,10 +43,9 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import {
   moveOrCopyEvent,
   moveOrCopyTask,
-  writtenByMove,
+  prepareWrite,
   type MoveCopyMode,
   type MoveCopyScope,
-  SeriesNotLoadedError,
 } from '../state/moveActions';
 import {
   useShowHiddenCalendarTargets,
@@ -320,7 +322,10 @@ export default function MoveCopyModal({
 
   // A question open: a second press asks nothing more.
   const asking = useRef(false);
-  const submit = useCallback(async (confirmed = false, withoutTimes = false) => {
+  const submit = useCallback(async (
+    asked: PreparedAnew<CalendarEvent> | null = null,
+    withoutTimes = false,
+  ) => {
     // One write at a time: a second press while a copy is on its way would
     // write it twice.
     if (submitting || asking.current) return;
@@ -335,27 +340,37 @@ export default function MoveCopyModal({
       navigation.goBack(); // same container — a confirmable no-op
       return;
     }
-    // Moving someone else's meeting declines it for the organizer, and
-    // reminders the target calendar does not keep would not arrive there:
-    // one question in a native alert, before anything is written (Toni,
-    // 2026-11-30; review round 5). The move it asks about is this press's.
+    // Moving someone else's meeting declines it for the organizer, a new
+    // appointment does not carry everything the old one has, and reminders the
+    // target calendar does not keep would not arrive there: one question in a
+    // native alert, before anything is written (Toni, 2026-11-30 and
+    // 2026-12-22; review round 5). The move it asks about is this press's.
     // Mirrors the desktop.
-    if (!confirmed && params.kind === 'event') {
-      const invitation = invitationMoveQuestion(
-        calendars.find((c) => c.id === params.event.calendar_id),
-        params.event,
-        mode,
-      );
-      // The reminders the write sends: the whole series' from a changed
-      // occurrence, not its own (review round 6). Held like a write: the
-      // screen is not left under a press still on its way (review round 7;
+    const into = calendars.find((c) => c.id === targetContainerId);
+    const from = calendars.find((c) => c.id === initialContainerId);
+    let prepared = asked;
+    if (prepared === null && params.kind === 'event') {
+      const { event } = params;
+      // The row the write sends, with what it loses: the whole series' from a
+      // changed occurrence, not its own (review round 6). Held like a write:
+      // the screen is not left under a press still on its way (review round 7;
       // decision 210). Mirrors the desktop.
       asking.current = true;
       setSubmitting(true);
-      const into = calendars.find((c) => c.id === targetContainerId);
-      let written: Awaited<ReturnType<typeof writtenByMove>>;
       try {
-        written = await writtenByMove(params.event, scope, into);
+        prepared = await sayingWhenSlow(
+          () => prepareWrite(event, { mode, scope, source: from, target: into }),
+          () => AccessibilityInfo.announceForAccessibility(t('dialogs.event.readingSeries')),
+        );
+      } catch (err) {
+        // Nothing was written: the screen stays.
+        const message =
+          err instanceof SeriesNotLoadedError
+            ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
+            : eventWriteErrorMessage(err, t);
+        setError(message);
+        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+        return;
       } finally {
         asking.current = false;
         setSubmitting(false);
@@ -365,9 +380,9 @@ export default function MoveCopyModal({
       // native question, as it asks for no decision; the screen stays for
       // another calendar (K2). Mirrors the desktop, whose calendars all take a
       // series.
-      const refused = written.seriesRefused
+      const refused = prepared.seriesRefused
         ? t('dialogs.event.writeError.seriesNotStorable')
-        : intoCalendarRefusalText(written.refusal, 'copy', t);
+        : intoCalendarRefusalText(prepared.refusal, 'copy', t);
       if (refused) {
         setError(refused);
         AccessibilityInfo.announceForAccessibility(refused);
@@ -376,18 +391,20 @@ export default function MoveCopyModal({
       const ask = eventMoveQuestion(
         {
           target: into,
-          reminders: written.reminders,
+          source: from,
+          reminders: prepared.row.reminders,
+          loss: prepared.loss,
           mode,
-          invitation,
+          invitation: invitationMoveQuestion(from, event, mode),
         },
         t,
       );
       if (ask) {
         asking.current = true;
-        // Declining someone's meeting is the destructive answer.
-        const yes = await askNative(ask, t('dialogs.confirm.cancel'), invitation !== null);
+        const yes = await askNative(ask, t('dialogs.confirm.cancel'), ask.destructive);
         asking.current = false;
-        if (yes) await submit(true);
+        // What was asked about is what is written.
+        if (yes) await submit(prepared);
         return;
       }
     }
@@ -411,7 +428,7 @@ export default function MoveCopyModal({
         asking.current = true;
         const yes = await askNative(ask, t('dialogs.confirm.cancel'));
         asking.current = false;
-        if (yes) await submit(confirmed, true);
+        if (yes) await submit(null, true);
         return;
       }
     }
@@ -421,8 +438,9 @@ export default function MoveCopyModal({
       if (params.kind === 'event') {
         const row = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
           wait: stepWriteWait,
-          target: calendars.find((c) => c.id === targetContainerId),
-          source: calendars.find((c) => c.id === params.event.calendar_id),
+          target: into,
+          source: from,
+          prepared: prepared ?? undefined,
         });
         if (row != null) moved = [row];
       } else if (task != null) {

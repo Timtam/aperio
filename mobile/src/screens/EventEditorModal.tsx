@@ -137,6 +137,7 @@ import {
   seriesEndClockName,
   settledEnd,
   type FieldEndFacts,
+  newCalendarQuestion,
   newSeriesRecurrence,
   notifierSentence,
   offerOptions,
@@ -146,13 +147,17 @@ import {
   pickerMisreadsRule,
   planSeriesSplit,
   prefillTarget,
+  prepareSavedMove,
+  type Question,
   readErrorMessage,
   readSeriesRows,
   recurrenceSummaryText,
   selectableEventCalendars,
   sendsInvitations as sendsInvitationsFor,
   providerWayLabel,
+  type SavedMove,
   savesInvitesByFile,
+  sayingWhenSlow,
   switchConfirmation,
   invitationOffer,
   sendsAfterSave,
@@ -160,6 +165,7 @@ import {
   seriesDayKey,
   seriesFromCut,
   seriesMaybeShownTwice,
+  SeriesNotLoadedError,
   type ShiftRefusal,
   signatureIn,
   silentSentence,
@@ -167,6 +173,7 @@ import {
   TailShiftRefusedError,
   toIso,
   type WholeSeriesPlan,
+  withReadExceptions,
   writeSeriesSplit,
 } from '@aperio/shared';
 
@@ -229,6 +236,7 @@ import {
   deleteEvent,
   getEventById,
   getSeriesRows,
+  getWholeSeries,
   listCalendars,
   updateEvent,
 } from '../api/calendar';
@@ -405,10 +413,12 @@ const SCOPE_TITLE_KEY = {
 const ZONE_SAY_DELAY_MS = 400;
 
 /** The answers a save carries into the save it starts: the loss question's
- *  yes, and the yes to "Trotzdem speichern?". Mirrors the desktop. */
+ *  yes, and the yes to "Trotzdem speichern?", with the series it was asked
+ *  about — that is what is written. Mirrors the desktop. */
 interface SaveConsent {
   acceptsLoss?: boolean;
   savesAnyway?: boolean;
+  moved?: SavedMove<CalendarEvent>;
 }
 
 /**
@@ -2160,6 +2170,7 @@ export default function EventEditorModal({
     const askSaveAnyway = async (
       utcClock: string | null,
       zoneWaits = false,
+      moveQuestion: Question | null = null,
     ): Promise<boolean> => {
       if (consent.savesAnyway === true) return false;
       // An appointment from a file: someone else's invitation set aside, one
@@ -2188,7 +2199,8 @@ export default function EventEditorModal({
             oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
           });
       const question = oneQuestion(
-        importQuestion,
+        // Only a new appointment comes from a file, only a stored one moves.
+        importQuestion ?? moveQuestion,
         saveAnywayQuestion(
           {
             calendar: target?.name ?? '',
@@ -2206,7 +2218,7 @@ export default function EventEditorModal({
       // desktop clears it at the start of every submit.
       setError(null);
       const yes = await askNative(question, t('dialogs.confirm.cancel'));
-      if (yes) void saveRef.current({ ...consent, savesAnyway: true });
+      if (yes) void saveRef.current({ ...lastConsentRef.current, savesAnyway: true });
       else if (question.zone) afterZoneDialog(startZoneButtonRef, null);
       return true;
     };
@@ -2491,20 +2503,7 @@ export default function EventEditorModal({
         savedZones = step.saved;
         break;
     }
-    // Before anything is written: the remembered invitation way below is
-    // a write too.
-    // The start's picker may wait for the save (138a): then "Abbrechen"
-    // does not land on it, and the question says what helps (R3).
-    if (await askSaveAnyway(view.calendarRefuses, view.start.wait !== null))
-      return;
-    // Colour: the event carries the chosen label on the event itself — for a
-    // LOCAL event it rides its row; for a colour-CAPABLE external calendar the
-    // provider stores it as native COLOR; a non-capable provider ignores it,
-    // and the colour lives as a host-local override (set after the save below).
     const cal = calendars.find((c) => c.id === calId);
-    const isLocalCal = cal?.account_id === 'local';
-    const colorCapable = isLocalCal || (cal?.supports_event_color ?? false);
-    const colorToSend = colorLabel || null;
     // Invitations only go out when the target calendar advertises RFC-6638
     // scheduling (a local calendar, an iCal feed, or a CalDAV/iCloud account
     // whose scheduling probe failed all report supports_scheduling=false) AND
@@ -2517,6 +2516,68 @@ export default function EventEditorModal({
       attendeeNotice({ calendar: cal, attendees, original: noticeOriginal, byFile: invitesByFile }),
       notifyAttendees,
     );
+    // Into another calendar the appointment is written anew, and does not
+    // carry everything the old one has: read first, and asked with the rest
+    // (Toni, 2026-12-22). The series is read from its provider, whose original
+    // is deleted afterwards. Mirrors the desktop.
+    const readCalendar = calendars.find((c) => c.id === original?.calendar_id);
+    let moved = consent.moved ?? null;
+    if (moved === null && editing && original != null && calId !== original.calendar_id) {
+      const single = isOccurrence && editScope === 'occurrence';
+      setError(null);
+      setSaving(true);
+      try {
+        moved = await sayingWhenSlow(
+          () =>
+            prepareSavedMove(
+              original,
+              {
+                scope: single ? 'occurrence' : 'series',
+                cutIso: isOccurrence && editScope === 'this_and_future' ? occurrence : null,
+                byFile: invitesByFile,
+                // A series, and an appointment that stays one, moves silently;
+                // only an occurrence carved out is created with the
+                // invitations the form offers.
+                invitesAnew: invitesByFile || (single && sendInvitations),
+                source: readCalendar,
+                target: cal,
+              },
+              { getEventById, getWholeSeries },
+            ),
+          () => AccessibilityInfo.announceForAccessibility(t('dialogs.event.readingSeries')),
+        );
+      } catch (err) {
+        // Nothing was written: the form stays.
+        const message =
+          err instanceof SeriesNotLoadedError
+            ? t('dialogs.event.seriesLoadFailed', { title: original.title })
+            : eventWriteErrorMessage(err, t);
+        if (shown.current) setError(message);
+        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+        return;
+      } finally {
+        setSaving(false);
+      }
+      // The editor is gone: nothing asks there any more.
+      if (!shown.current) return;
+      lastConsentRef.current = { ...consent, moved };
+    }
+    const moveQuestion =
+      moved &&
+      newCalendarQuestion(moved.loss, { calendar: cal?.name ?? '', source: readCalendar }, t);
+    // Before anything is written: the remembered invitation way below is
+    // a write too.
+    // The start's picker may wait for the save (138a): then "Abbrechen"
+    // does not land on it, and the question says what helps (R3).
+    if (await askSaveAnyway(view.calendarRefuses, view.start.wait !== null, moveQuestion))
+      return;
+    // Colour: the event carries the chosen label on the event itself — for a
+    // LOCAL event it rides its row; for a colour-CAPABLE external calendar the
+    // provider stores it as native COLOR; a non-capable provider ignores it,
+    // and the colour lives as a host-local override (set after the save below).
+    const isLocalCal = cal?.account_id === 'local';
+    const colorCapable = isLocalCal || (cal?.supports_event_color ?? false);
+    const colorToSend = colorLabel || null;
     // The way taken here is the one the calendar's next meeting opens with
     // (E6).
     void rememberInvitationWay();
@@ -2540,7 +2601,9 @@ export default function EventEditorModal({
       storedRule
         ? recurrence
         : settledEnd(recurrence, { start, allDay, tzid: savedZones.tzid }),
-      times.exceptions ?? (original?.recurrence ?? imported?.recurrence)?.exceptions,
+      times.exceptions ??
+        ((original && withReadExceptions(original, moved))?.recurrence ?? imported?.recurrence)
+          ?.exceptions,
       { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid },
     );
     setError(null);
@@ -2882,8 +2945,12 @@ export default function EventEditorModal({
         // With the rows the provider keeps for single occurrences: one changed
         // elsewhere is listed among the master's exceptions, and only its own
         // row says it is still there (decision 125). Mirrors the desktop.
-        const cutRows = (await readSeriesRows(original, getSeriesRows)).rows;
-        const plan = planSeriesSplit(original, occurrence, cutRows);
+        // Going to another calendar whole, the series was read before the
+        // question.
+        const master = withReadExceptions(original, moved);
+        const cutRows =
+          moved?.whole?.rows ?? (await readSeriesRows(original, getSeriesRows)).rows;
+        const plan = planSeriesSplit(master, occurrence, cutRows);
         if (plan == null) {
           throw new Error(t('dialogs.event.thisAndFutureLoadFailed', { title }));
         }
@@ -2897,7 +2964,7 @@ export default function EventEditorModal({
         let answered: { series: CalendarEvent; plan: WholeSeriesPlan } | undefined;
         try {
           answered = answeredTail({
-            master: original,
+            master,
             plan,
             cutoffIso: occurrence,
             rows: cutRows,
@@ -2909,7 +2976,7 @@ export default function EventEditorModal({
           throw new Error(t('dialogs.event.thisAndFutureLoadFailed', { title }));
         }
         if (plan.kind === 'whole') {
-          wholeFromCut = seriesFromCut(original, plan, occurrence);
+          wholeFromCut = seriesFromCut(master, plan, occurrence);
           wholeCut = { plan, occIso: occurrence, answered };
         } else {
           // What the repeat field shows — the series' own pattern from here
@@ -3179,7 +3246,7 @@ export default function EventEditorModal({
         const base =
           wholeCut?.answered?.series ??
           wholeFromCut ??
-          seriesAsAnswered(original, zoneAnswer, ruleClock);
+          seriesAsAnswered(withReadExceptions(original, moved), zoneAnswer, ruleClock);
         const times =
           isOccurrence && occurrence != null && base.recurrence != null
             ? occurrenceEditTimes({
@@ -3222,7 +3289,7 @@ export default function EventEditorModal({
             : null;
         const storedRows =
           !wholeCut && base.recurrence?.rrule && (rewritesFromStart || movesCalendar)
-            ? (await readSeriesRows(base, getSeriesRows)).rows
+            ? (moved?.whole?.rows ?? (await readSeriesRows(base, getSeriesRows)).rows)
             : null;
         // The rows name their slots on the stored clock, the series stands on
         // the answered one ("Zone, dann Datum"): each changed occurrence is

@@ -115,6 +115,26 @@ unsafe extern "C" fn ffi_get_events(h: *mut c_void, a: *const u8, l: usize) -> P
 }
 
 #[derive(Debug, Deserialize)]
+struct GetSeriesRowsArgs {
+    master: plugin_sdk::cal_core::Event,
+}
+
+unsafe extern "C" fn ffi_get_series_rows(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: GetSeriesRowsArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(
+        h,
+        move |p| async move { p.get_series_rows(&args.master).await },
+    )
+}
+
+#[derive(Debug, Deserialize)]
 struct GetFreeBusyArgs {
     emails: Vec<String>,
     range: DateRange,
@@ -144,6 +164,7 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     get_free_busy: Some(ffi_get_free_busy),
     add_event_exdate: None,
     rename_calendar: None,
+    get_series_rows: Some(ffi_get_series_rows),
     ..CalendarVtable::empty()
 };
 
@@ -187,6 +208,13 @@ mod tests {
     fn manifest() -> plugin_sdk::plugin_core::manifest::PluginManifest {
         plugin_sdk::plugin_core::manifest::PluginManifest::from_bytes(crate::MANIFEST)
             .expect("plugin.json parses and its account schema validates")
+    }
+
+    /// Without this slot the host refuses to copy a feed's series: it could
+    /// not say which occurrences were changed.
+    #[test]
+    fn the_calendar_vtable_reads_a_series() {
+        assert!(crate::CALENDAR_VTABLE.get_series_rows.is_some());
     }
 
     /// The format the manifest offers is the one the handler reads, and an

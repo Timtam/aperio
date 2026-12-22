@@ -6,22 +6,19 @@ import type { Task } from '@aperio/shared';
 import {
   WITHOUT_TIMES,
   afterLanded,
+  type AnewOptions,
+  type AnewReads,
+  type AnewWrite,
   assigneesAfterMove,
   createsInSteps,
-  endsByDateOf,
   isSeriesOccurrence,
-  newSeriesRecurrence,
-  intoCalendarRefusalOf,
   occurrenceIsoOf,
   organizerOf,
   inviteWayOf,
-  readSeriesRows,
+  prepareAnew,
+  type PreparedAnew,
   seriesIdOf,
   removeOriginalAfterCopy,
-  type StepWriteOptions,
-  type StepWriteTarget,
-  takesNoSeries,
-  type ZoneSaveRefusal,
   withMovedRows,
   writeWithoutWaiting,
   zonesWrittenInto,
@@ -31,53 +28,24 @@ import {
   addEventExdate,
   createEvent,
   getEventById,
-  getSeriesRows,
+  getWholeSeries,
   updateEvent,
   type CalendarEvent,
 } from '../api/calendar';
 import { createTask, updateTask } from '../api/client';
 
-/** What a move or copy writes, as far as a surface says it before it asks. */
-export interface WrittenByMove {
-  /** The reminders it writes, for the question before it (review round 6). */
-  reminders: CalendarEvent['reminders'];
-  /** Why the target calendar cannot take its zones (K2); absent where it can. */
-  refusal?: ZoneSaveRefusal;
-  /** It writes a series, and the target takes none (decision 138). Only the
-   *  phone asks: its own calendars are the only ones that take none. Absent
-   *  where it can go there. */
-  seriesRefused?: boolean;
-}
+const anewReads: AnewReads<CalendarEvent> = { getEventById, getWholeSeries };
 
 /**
- * What a move or copy of `event` into `target` writes, for what the surface
- * says before it asks anything: the reminders (review round 6) and why the
- * target cannot take its zones (K2, `intoCalendarRefusalOf`). Both read the
- * row the write writes: one occurrence where only it goes, as the single it
- * becomes, else the series row — the loaded master, as the write loads it,
- * never a changed occurrence's own. A master that cannot be loaded gives the
- * event's reminders and no refusal: the write itself then refuses, writing
- * nothing. Mirrors the desktop.
+ * Make ready what a move or a copy of `event` writes, with what it loses, for
+ * the question before it; hand the answer on as `steps.prepared`, so the write
+ * sends exactly that row (`prepareAnew`). Mirrors the desktop.
  */
-export async function writtenByMove(
+export function prepareWrite(
   event: CalendarEvent,
-  scope: MoveCopyScope = 'series',
-  target: StepWriteTarget | null | undefined = null,
-): Promise<WrittenByMove> {
-  if (scope === 'occurrence' && isSeriesOccurrence(event)) {
-    return { reminders: event.reminders, refusal: intoCalendarRefusalOf(event, target, true) };
-  }
-  let series: CalendarEvent;
-  try {
-    series = await seriesRowOf(event);
-  } catch {
-    return { reminders: event.reminders };
-  }
-  return {
-    reminders: series.reminders,
-    refusal: intoCalendarRefusalOf(series, target),
-    seriesRefused: (Boolean(series.recurrence?.rrule) && takesNoSeries(target)) || undefined,
-  };
+  as: AnewWrite,
+): Promise<PreparedAnew<CalendarEvent>> {
+  return prepareAnew(event, as, anewReads);
 }
 
 export type MoveCopyMode = 'move' | 'copy';
@@ -273,24 +241,22 @@ export async function moveOrCopyEvent(
   targetCalendarId: string,
   mode: MoveCopyMode,
   scope: MoveCopyScope = 'series',
-  steps: StepWriteOptions = {},
+  steps: AnewOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent | null> {
   const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
   // The other calendar creates the series anew: in steps where it writes its
   // deletions so (decisions 227, 265). Mirrors the desktop.
   const wait = steps.wait ?? writeWithoutWaiting;
-  // The series' end is settled on the calendar it comes from (140a).
-  const endsByDate = endsByDateOf(steps.source);
+  const { row: source } =
+    steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
 
   if (mode === 'move' && !asOccurrence) {
-    const series = await newSeriesRowOf(event, endsByDate);
-    const zones = zonesWrittenInto(series, steps.target);
-    return wait(createsInSteps(steps.target, series.recurrence), () =>
-      updateEvent({ ...series, ...zones, calendar_id: targetCalendarId }, series.calendar_id),
+    const zones = zonesWrittenInto(source, steps.target);
+    return wait(createsInSteps(steps.target, source.recurrence), () =>
+      updateEvent({ ...source, ...zones, calendar_id: targetCalendarId }, source.calendar_id),
     );
   }
 
-  const source = asOccurrence ? event : await newSeriesRowOf(event, endsByDate);
   // Judged before anything is written (K2): one occurrence as the single it
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
   // repeats on (T1).
@@ -333,52 +299,4 @@ export async function moveOrCopyEvent(
     }
   }
   return null;
-}
-
-/**
- * The whole series `event` belongs to, as the NEW series a move or a copy
- * writes (decisions 224, 259): the master (`seriesRowOf`), its rows read by its
- * id, and as exceptions exactly its real deletions (`newSeriesRecurrence`). An
- * occurrence changed elsewhere is no deletion: the new series shows it at its
- * usual time. A single event is itself. A read that fails is a series that
- * could not be loaded, and nothing is written. Its end is settled on the
- * calendar it comes from (`endsByDate`, `carriedEnd`, 140a). Mirrors the
- * desktop.
- */
-async function newSeriesRowOf(event: CalendarEvent, endsByDate: boolean): Promise<CalendarEvent> {
-  const series = await seriesRowOf(event);
-  if (!series.recurrence?.rrule) return series;
-  let rows: CalendarEvent[];
-  try {
-    rows = (await readSeriesRows(series, getSeriesRows)).rows;
-  } catch {
-    throw new SeriesNotLoadedError(series.id);
-  }
-  return { ...series, recurrence: newSeriesRecurrence(series, rows, endsByDate) };
-}
-
-/** The row that stands for the whole series `event` belongs to: `event` itself
- *  when it is that row, else the loaded master. Throws when the master cannot
- *  be loaded, so nothing is written from an occurrence's fields. */
-async function seriesRowOf(event: CalendarEvent): Promise<CalendarEvent> {
-  const seriesId = seriesIdOf(event);
-  if (event.id === seriesId) return event;
-  const master = await getEventById(seriesId, event.calendar_id);
-  if (!master) {
-    throw new SeriesNotLoadedError(seriesId);
-  }
-  return master;
-}
-
-/** The series a row belongs to could not be loaded, so nothing was written:
- *  an occurrence's own fields cannot stand in for the series. The surface names
- *  the event in the user's language. */
-export class SeriesNotLoadedError extends Error {
-  readonly seriesId: string;
-
-  constructor(seriesId: string) {
-    super(`the series ${seriesId} could not be loaded; nothing was changed`);
-    this.name = 'SeriesNotLoadedError';
-    this.seriesId = seriesId;
-  }
 }

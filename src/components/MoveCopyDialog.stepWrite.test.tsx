@@ -45,8 +45,9 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
       }
       return Promise.resolve(event);
     }
-    if (command === 'get_series_rows') {
-      return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+    if (command === 'get_whole_series') {
+      const { event } = payload as { event: unknown };
+      return Promise.resolve({ series: event, rows: [] });
     }
     return Promise.resolve([]);
   });

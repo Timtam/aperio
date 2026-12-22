@@ -30,7 +30,6 @@ import {
   TASK_DND_TYPE,
   type MoveCopyScope,
   OriginalKeptError,
-  SeriesNotLoadedError,
   SeriesShiftRefusedError,
   type ShiftRefusal,
 } from '../../state/moveActions';
@@ -56,11 +55,7 @@ import {
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
-import {
-  duplicateEvent,
-  duplicatedSentence,
-  duplicateFailedSentence,
-} from '../duplicateActions';
+import { useDuplicateEvent } from '../useDuplicateEvent';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { getDayLog } from '../../api/client';
 import {
@@ -111,7 +106,6 @@ import {
   type PriorityScale,
   prioritySuffix,
   seriesIdOf,
-  shownInNotice,
   spokenDaySummary,
   statusI18nKey,
   statusMarker,
@@ -121,6 +115,7 @@ import {
   type TimedSpan,
   withDeletionsNotRestored,
   writeErrorMessage,
+  SeriesNotLoadedError,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event row gets at `eventBlockFactor === 1`
@@ -249,10 +244,8 @@ export function DayView() {
   const { ask: askLoss, dialog: lossDialog } = useExceptionsLossQuestion();
   const { anchor, setAnchor, pageTurn, weekStartsOn, weekNumbers } =
     useViewState();
-  const { openEventDialog, openTaskDialog, openMoveCopy, invalidateData, stepWriteWait } =
-    useDialogState();
-  // A Ctrl+D on its way (see the handler).
-  const duplicating = useRef(false);
+  const { openEventDialog, openTaskDialog, openMoveCopy, invalidateData } = useDialogState();
+  const { duplicate, duplicateDialog } = useDuplicateEvent();
 
   const range = useMemo(() => visibleRange('day', anchor), [anchor]);
   const { events, calendarById, loading } = useEvents(range);
@@ -1214,40 +1207,7 @@ export function DayView() {
       if (e.ctrlKey || e.metaKey) {
         if (e.key.toLowerCase() === 'd' && !e.shiftKey && !e.altKey) {
           e.preventDefault();
-          if (focusedItem?.kind === 'event') {
-            const ev = focusedItem.event;
-            // A calendar Aperio cannot write to takes no copy of its own
-            // appointment either: said, and nothing written.
-            if (calendars.find((c) => c.id === ev.calendar_id)?.read_only === true) {
-              announce(t('views.readOnlyCalendar.duplicateRefused', { title: ev.title }));
-              return;
-            }
-            // One at a time: a second Ctrl+D while the first still reads or
-            // writes would write the series twice.
-            if (duplicating.current) return;
-            duplicating.current = true;
-            void duplicateEvent(ev, {
-              wait: stepWriteWait((err) => duplicateFailedSentence(err, ev.title, t)),
-              target: calendars.find((c) => c.id === ev.calendar_id),
-              source: calendars.find((c) => c.id === ev.calendar_id),
-            })
-              .then(
-                (source) => {
-                  // Written outside the view's own dialogs: re-read explicitly.
-                  invalidateData();
-                  announce(duplicatedSentence(source, t));
-                },
-                (err: unknown) => {
-                  // A failure may have written: what may stand shows on the next read.
-                  invalidateData();
-                  // Said in the dialog already where it waited (210).
-                  if (!shownInNotice(err)) announce(duplicateFailedSentence(err, ev.title, t));
-                },
-              )
-              .finally(() => {
-                duplicating.current = false;
-              });
-          }
+          if (focusedItem?.kind === 'event') duplicate(focusedItem.event);
         }
         return;
       }
@@ -1350,12 +1310,10 @@ export function DayView() {
       listItems,
       focusIndex,
       moveFocus,
-      invalidateData,
       openEventDialog,
       openTaskDialog,
       openMoveCopy,
-      announce,
-      t,
+      duplicate,
       requestDelete,
       requestTaskDelete,
       toggleTaskStatus,
@@ -1363,8 +1321,6 @@ export function DayView() {
       openEventMenu,
       openAnyTaskMenu,
       itemId,
-      stepWriteWait,
-      calendars,
     ],
   );
 
@@ -1947,6 +1903,7 @@ export function DayView() {
         }}
       />
       {lossDialog}
+      {duplicateDialog}
 
       <DayLogDialog
         isOpen={dayLogOpen}

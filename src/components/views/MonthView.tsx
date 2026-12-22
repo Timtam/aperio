@@ -46,6 +46,7 @@ import {
   thisAndFutureDeletedKey,
   withDeletionsNotRestored,
   writeErrorMessage,
+  SeriesNotLoadedError,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import {
@@ -98,7 +99,6 @@ import {
   TASK_DND_TYPE,
   type MoveCopyScope,
   OriginalKeptError,
-  SeriesNotLoadedError,
   SeriesShiftRefusedError,
   type ShiftRefusal,
 } from '../../state/moveActions';

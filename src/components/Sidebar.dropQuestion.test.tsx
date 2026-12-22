@@ -219,9 +219,9 @@ describe('Sidebar → dropping an event on a calendar that cannot store its zone
     ).toBe(false);
   });
 
-  it('says it where the series changed between the check and the write', async () => {
-    // The series read for the check stands in Berlin; read again for the
-    // write it stands in New York, as after a refresh in between.
+  it('says it of the series as its provider has it now', async () => {
+    // The row Aperio holds stands in Berlin; read whole for the move, the
+    // series stands in New York.
     const head = {
       ...INVITATION,
       id: 'ev-series',
@@ -232,18 +232,14 @@ describe('Sidebar → dropping an event on a calendar that cannot store its zone
       tzid: 'America/New_York',
       end_tzid: 'America/New_York',
     };
-    let reads = 0;
     await dropOn(
       { ...head, id: 'ev-series@2026-12-21T09:00:00.000Z', series_id: 'ev-series' } as unknown as CalendarEvent,
       'Büro Berlin',
       (command) => {
         if (command === 'get_event_by_id') {
-          reads += 1;
-          return Promise.resolve(
-            reads === 1 ? { ...head, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } : head,
-          );
+          return Promise.resolve({ ...head, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
         }
-        if (command === 'get_series_rows') return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+        if (command === 'get_whole_series') return Promise.resolve({ series: head, rows: [] });
         return new Promise(() => {});
       },
     );
@@ -251,7 +247,6 @@ describe('Sidebar → dropping an event on a calendar that cannot store its zone
     expect(announced).toEqual([
       'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
     ]);
-    expect(reads).toBe(2);
     expect(
       invokeMock.mock.calls.some(([command]) => command === 'update_event' || command === 'create_event'),
     ).toBe(false);
@@ -389,37 +384,90 @@ describe('Sidebar → dropping an appointment whose reminder the calendar does n
 });
 
 describe('Sidebar → dropping a changed occurrence of a series', () => {
-  it("asks about the series' reminders, which the drop moves", async () => {
-    // The series keeps "10 minutes after the start"; this occurrence was
-    // changed and has none of its own (review round 6).
-    const series = {
-      ...INVITATION,
-      id: 'ev-series',
-      calendar_id: 'cal-home',
-      title: 'Teamrunde',
-      attendees: [],
-      organized_elsewhere: false,
-      recurrence: { rrule: 'FREQ=WEEKLY' },
-      reminders: [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }],
+  // The series keeps "10 minutes after the start"; this occurrence was
+  // changed and has none of its own (review round 6).
+  const series = {
+    ...INVITATION,
+    id: 'ev-series',
+    calendar_id: 'cal-home',
+    title: 'Teamrunde',
+    attendees: [],
+    organized_elsewhere: false,
+    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    reminders: [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }],
+  } as unknown as CalendarEvent;
+  const changed = {
+    ...series,
+    id: 'ev-series::rid::2026-12-14T09:00:00Z',
+    recurrence: null,
+    reminders: [],
+  } as unknown as CalendarEvent;
+  const answering =
+    (whole: () => Promise<unknown>) =>
+    (command: string): Promise<unknown> => {
+      if (command === 'get_event_by_id') return Promise.resolve(series);
+      if (command === 'get_whole_series') return whole();
+      return new Promise(() => {});
     };
-    const changed = { ...series, id: 'ev-series::rid::20261214T090000Z', recurrence: null, reminders: [] };
-    invokeMock.mockImplementation((command: string) =>
-      command === 'get_event_by_id' ? Promise.resolve(series) : new Promise(() => {}),
-    );
-    const { Sidebar } = await import('./Sidebar');
-    render(<Sidebar collapsed={false} />);
-    const row = (await screen.findAllByRole('treeitem')).find((el) =>
-      (el.textContent ?? '').includes('Arbeit'),
-    );
-    const payload = JSON.stringify(changed);
-    const dataTransfer = {
-      types: ['application/aperio-event'],
-      getData: (type: string) => (type === 'application/aperio-event' ? payload : ''),
-    };
-    await act(async () => {
-      fireEvent.drop(row!, { dataTransfer });
-    });
+  const callsTo = (name: string) => invokeMock.mock.calls.filter(([command]) => command === name);
+
+  it('asks about the series, which the drop moves, and writes what it asked about', async () => {
+    await dropOn(changed, 'Arbeit', answering(() => Promise.resolve({ series, rows: [changed] })));
     const question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
-    expect(question.textContent).toMatch(/Eine Erinnerung nach Beginn käme in „Arbeit“ nicht an/);
+    expect(question.textContent).toMatch(
+      /Ein einzeln geänderter Termin steht in „Arbeit“ wieder zu seiner üblichen Zeit.*Eine Erinnerung nach Beginn käme in „Arbeit“ nicht an/,
+    );
+    expect(callsTo('update_event')).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem verschieben' }));
+    await waitFor(() => expect(callsTo('update_event')).toHaveLength(1));
+    expect(callsTo('update_event')[0][1]).toMatchObject({ event: { id: 'ev-series' } });
+    expect(callsTo('get_whole_series').map(([, args]) => (args as { live: boolean }).live)).toEqual([
+      true,
+    ]);
+  });
+
+  it('says that it is still reading, and moves nothing where the read fails', async () => {
+    let fail: (err: unknown) => void = () => {};
+    await dropOn(
+      changed,
+      'Arbeit',
+      answering(() => new Promise((_resolve, reject) => (fail = reject))),
+    );
+    await waitFor(() => expect(announced).toEqual(['Aperio liest die Serie noch …']), {
+      timeout: 3000,
+    });
+    await act(async () => fail({ code: 'network', message: 'offline' }));
+    await waitFor(() => expect(announced).toHaveLength(2));
+    expect(announced[1]).toMatch(/Die Serie „Teamrunde" konnte nicht geladen werden/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(callsTo('update_event')).toHaveLength(0);
+  });
+
+  it('asks before the calendar cancels a meeting for its guests', async () => {
+    const home = CALENDARS[1] as unknown as Record<string, unknown>;
+    Object.assign(home, {
+      supports_scheduling: true,
+      always_notifies_attendees: true,
+      notifier_name: 'iCloud',
+    });
+    try {
+      const meeting = {
+        ...INVITATION,
+        calendar_id: 'cal-home',
+        organized_elsewhere: false,
+      } as unknown as CalendarEvent;
+      await dropOn(meeting, 'Arbeit');
+      const question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+      expect(question.textContent).toMatch(
+        /iCloud sagt den Teilnehmern ab, und in „Arbeit“ wird niemand neu eingeladen/,
+      );
+      fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(callsTo('update_event')).toHaveLength(0);
+    } finally {
+      for (const key of ['supports_scheduling', 'always_notifies_attendees', 'notifier_name']) {
+        delete home[key];
+      }
+    }
   });
 });

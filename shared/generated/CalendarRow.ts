@@ -26,6 +26,13 @@ export type CalendarRow = { account_id: string, recurrence_capabilities: Recurre
  */
 reminder_capabilities: ReminderCapabilities, 
 /**
+ * Whether the account moves an event to another of its calendars in one
+ * step that keeps everything
+ * ([`cal_core::CalendarFeature::moves_events`]). Elsewhere it is written
+ * anew there, and the frontend asks where that loses something.
+ */
+moves_events: boolean, 
+/**
  * Set on a synthesised birthday calendar (DESIGN §10.3), and only there:
  * which contact list it shows. The row's `name` is then that list's own
  * name, and a frontend builds what it shows — "Geburtstage – Familie" —

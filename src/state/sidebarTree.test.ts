@@ -47,6 +47,7 @@ time_zones: 'all',
 end_zone: true,
 occurrence_zone: false,
 clears_zone: true,
+moves_events: false,
 });
 
 const makeTaskList = (

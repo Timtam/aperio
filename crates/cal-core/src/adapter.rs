@@ -215,6 +215,13 @@ pub trait CalendarFeature: Send + Sync {
         ))
     }
 
+    /// Whether [`Self::move_event`] moves here: where it does not, an event
+    /// that goes to another calendar is written anew, and the surfaces say
+    /// beforehand what that loses.
+    fn moves_events(&self) -> bool {
+        false
+    }
+
     /// Enter `status` as the answer of the guest `address` at `meeting`, a
     /// meeting the account invites to by file, where the provider keeps it:
     /// the answer a guest sent back in a reply file (DESIGN-invitation-file.md,

@@ -373,6 +373,10 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  `SeriesRows` (`{rows, reach}`). Read that through `getSeriesRows`
    *  (src/api/calendar.ts). */
   getEventsJson(requestJson: string): Promise<string>;
+  /** A series to be moved or copied, with every changed occurrence, from
+   *  `{event, live}`; returns a JSON `WholeSeries` (`{series, rows}`).
+   *  Rejects where the series cannot be read whole. */
+  wholeSeriesJson(requestJson: string): Promise<string>;
   /** One event by id as JSON (`Event` or `null`). `calendarId` routes the
    *  lookup: a LOCAL calendar (or null) reads the stored row; an EXTERNAL one
    *  reads from the SWR snapshot cache (the adapter has no by-id fetch). */

@@ -198,6 +198,13 @@ export interface SeriesRowsRequest {
   series_id: string;
 }
 
+/** A series to be written anew, read whole by the host: its own row and
+ *  every changed or cancelled occurrence, all under the id it was asked by. */
+export interface WholeSeries<E> {
+  series: E;
+  rows: E[];
+}
+
 /**
  * The rows of this series the provider keeps besides the master — its changed
  * and its cancelled occurrences — that the plan needs to know what is shown
@@ -319,6 +326,19 @@ export function deletedSlots(
   }
   // Instants, compared as numbers: two spellings of one instant are one.
   return found.sort((a, b) => a.at - b.at).map((slot) => slot.iso);
+}
+
+/**
+ * The occurrences of this series that were changed on their own and still take
+ * place, from its rows (`readSeriesRows`, or a series read whole): what a new
+ * series that cannot take them shows at its usual time again. The counterpart
+ * of `deletedSlots`: a cancelled row is a deletion and none of these.
+ */
+export function changedOccurrences<E extends RecurringEventLike>(
+  master: RecurringEventLike,
+  rows: readonly E[],
+): E[] {
+  return rows.filter((row) => overrideSeriesId(row) === master.id && !row.cancelled);
 }
 
 /**

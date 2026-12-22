@@ -33,6 +33,7 @@ use crate::overrides::{
     apply_color_to_calendars, apply_color_to_events, apply_to_calendars, heal_event_color_anchors,
     OverridesRepo,
 };
+use host_core::series_read::{whole_series, Trust, WholeSeries};
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
 use host_core::wire::CalendarRow;
@@ -142,11 +143,13 @@ pub async fn list_calendars(
                 recurrence_capabilities_for_account(&plugin_manager, &account_id, &account_kinds);
             let reminder_capabilities =
                 reminder_capabilities_for_account(&plugin_manager, &account_id, &account_kinds);
+            let moves_events = registry.moves_events(&account_id);
             CalendarRow::new(
                 cal,
                 account_id,
                 recurrence_capabilities,
                 reminder_capabilities,
+                moves_events,
             )
         })
         .collect();
@@ -163,6 +166,7 @@ pub async fn list_calendars(
             account_id,
             recurrence_capabilities,
             ReminderCapabilities::default(),
+            false,
         ));
     }
     Ok(decorated)
@@ -256,6 +260,7 @@ pub async fn create_calendar(
         LOCAL_ID.to_string(),
         RecurrenceCapabilities::default(),
         local_reminder_capabilities(),
+        false,
     ))
 }
 
@@ -521,6 +526,27 @@ pub async fn get_series_rows(
         &request.calendar_id,
         &request.series_id,
     )?)
+}
+
+/// A series to be written anew — moved to another calendar, copied or
+/// duplicated — with every changed occurrence, or nothing: a read that cannot
+/// vouch for them is an error (`host_core::series_read`). `live` asks the
+/// provider even where the cache is complete: for a move, whose original goes.
+///
+/// The phone's `whole_series_json` answers the same question.
+#[tauri::command]
+pub async fn get_whole_series(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    event: Event,
+    live: bool,
+) -> CommandResult<WholeSeries> {
+    let trust = if live {
+        Trust::Provider
+    } else {
+        Trust::CompleteCache
+    };
+    Ok(whole_series(&registry, &cache, event, trust).await?)
 }
 
 #[derive(Debug, Deserialize)]

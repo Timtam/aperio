@@ -36,6 +36,7 @@ import {
   seriesMaybeShownTwice,
   seriesTailMayStand,
   seriesTailRemoved,
+  changedOccurrences,
   cutoffDay,
   deletedSlots,
   expandAll,
@@ -389,6 +390,35 @@ const endless = {
   recurrence: { ...weekly.recurrence, rrule: 'FREQ=WEEKLY' },
 };
 const CUT = '2026-08-24T08:00:00.000Z';
+
+describe('changedOccurrences', () => {
+  it('counts the changed rows of this series, and neither a deletion nor another series', () => {
+    const changed = rowOf('2026-09-07T08:00:00Z');
+    // As a provider may spell a slot: counted all the same.
+    const compact = { ...changed, id: `${weekly.id}::rid::20260914T080000Z` };
+    const cancelled = rowOf('2026-09-21T08:00:00Z', undefined, { cancelled: true });
+    const foreign = { ...changed, id: 'other::rid::2026-09-07T08:00:00Z' };
+    const rows = [changed, compact, cancelled, foreign, weekly];
+    expect(changedOccurrences(weekly, rows)).toEqual([changed, compact]);
+    // Exchange lists the changed slot among the exceptions too.
+    const listed = {
+      ...weekly,
+      recurrence: { ...weekly.recurrence, exceptions: ['2026-09-07T08:00:00.000Z'] },
+    };
+    expect(changedOccurrences(listed, [changed])).toEqual([changed]);
+  });
+
+  it('counts the changed occurrences of a series that is cancelled as a whole', () => {
+    // The host takes the head's mark off its rows (`series_read`): what is left
+    // cancelled is a deletion of its own.
+    const off = { ...weekly, cancelled: true };
+    const rows = [
+      rowOf('2026-09-07T08:00:00Z'),
+      rowOf('2026-09-14T08:00:00Z', undefined, { cancelled: true }),
+    ];
+    expect(changedOccurrences(off, rows)).toEqual([rows[0]]);
+  });
+});
 
 describe('deletedSlots (decision 134)', () => {
   it('reads a cancelled row as a deleted occurrence, with no exception for it', () => {

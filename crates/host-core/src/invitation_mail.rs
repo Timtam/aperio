@@ -15,62 +15,26 @@ use ical_mapping::invitation_file::{
 };
 use serde::Serialize;
 
-use crate::cache::{series_rows, CacheStore, SeriesReach};
+use crate::cache::CacheStore;
 use crate::registry::AdapterRegistry;
+use crate::series_read::{stored_series, Trust};
 
 /// Why no file could be made; the hosts map it to what they say.
 pub use ical_mapping::invitation_file::InvitationError;
 
 /// The series an invitation for `event` carries: its head and its changed
-/// and cancelled occurrences, as they stand now. Anything but a series, and a
-/// local calendar (whose changed occurrence is an appointment of its own),
-/// comes back as it is, with none.
-///
-/// The cache answers only where it vouches for the whole calendar as read
-/// since its last write ([`SeriesReach::Complete`]); its row then also names
-/// the series by the id it has now (Exchange re-mints it on every save).
-/// Anywhere else — a cache that holds a window (Google), and any cache right
-/// after a write, which still shows the rows as they were before it — the
-/// series is read whole from the provider
-/// ([`cal_core::CalendarFeature::get_series_rows`]; Toni, 2026-11-28: load
-/// it before sending). Its head is then the one stored, not the copy the
-/// cache or the caller held (review round 3, findings 1, 6 and 7).
-///
-/// A read that fails, and a provider that cannot read a series, is an error,
-/// never the cache's rows: those would send moved occurrences at their old
-/// times and changed ones as deletions (review round 2, findings 7 and 9).
+/// and cancelled occurrences, as they stand now
+/// ([`crate::series_read::stored_series`]). The cache answers where it
+/// vouches for the whole series, else the provider (Toni, 2026-11-28: load it
+/// before sending). A read that fails is an error, never the cache's rows:
+/// those would send moved occurrences at their old times and changed ones as
+/// deletions (review round 2, findings 7 and 9).
 pub async fn series_for_invitation(
     registry: &AdapterRegistry,
     cache: &CacheStore,
     event: Event,
 ) -> cal_core::Result<(Event, Vec<Event>)> {
-    if event.recurrence.is_none() {
-        return Ok((event, Vec::new()));
-    }
-    let Some(account) = registry.account_for_calendar(&event.calendar_id) else {
-        return Ok((event, Vec::new()));
-    };
-    let cached = cache
-        .read_event(&account, &event.calendar_id, &event.id)
-        .map_err(|err| cal_core::Error::internal(err.to_string()))?
-        .filter(|cached| cached.recurrence.is_some());
-    // The series under the id the cache knows it by now.
-    let probe = match &cached {
-        Some(row) => Event {
-            id: row.id.clone(),
-            ..event.clone()
-        },
-        None => event.clone(),
-    };
-    let rows = series_rows(registry, cache, &probe.calendar_id, &probe.id)?;
-    if rows.reach == SeriesReach::Complete {
-        return Ok((cached.unwrap_or(event), rows.rows));
-    }
-    let adapter = registry
-        .calendar_adapter(&account)
-        .ok_or_else(|| crate::registry::calendar_not_routable(&probe.calendar_id))?;
-    let read = adapter
-        .get_series_rows(&probe)
+    stored_series(registry, cache, event, Trust::CompleteCache)
         .await
         .map_err(|err| match err {
             cal_core::Error::Unsupported(_) => cal_core::Error::Unsupported(
@@ -78,17 +42,7 @@ pub async fn series_for_invitation(
                     .into(),
             ),
             other => other,
-        })?;
-    let (heads, occurrences): (Vec<Event>, Vec<Event>) = read
-        .into_iter()
-        .partition(|row| !row.id.contains(cal_core::OVERRIDE_ID_MARKER));
-    let head = heads
-        .into_iter()
-        .find(|row| row.recurrence.is_some())
-        .ok_or_else(|| {
-            cal_core::Error::NotFound(format!("the series '{}' is not at the provider", probe.id))
-        })?;
-    Ok((head, occurrences))
+        })
 }
 
 /// The rows a file for `event` carries: [`series_for_invitation`], except
