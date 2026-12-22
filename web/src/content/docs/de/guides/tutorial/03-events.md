@@ -232,6 +232,13 @@ Im Termin-Dialog unter **Wiederholung** wählst du ein Muster:
 - täglich, wöchentlich (mit Wochentagen), monatlich, jährlich,
 - ein **Ende** (nie, nach X Malen, bis zu einem Datum).
 
+Monatlich und jährlich geht auch an einem Wochentag, etwa jeden zweiten
+Sonntag im Monat. Einen fünften Sonntag kennen Exchange und Microsoft 365
+nicht; beginnt der Termin am 29. oder später, bietet Aperio dort nur den
+letzten Sonntag an. Kommt eine Serie aus einem anderen Kalender oder einer
+Datei und hat eine Wiederholung, die der Kalender nicht speichern kann, etwa
+am 1. und am 15., sagt Aperio das beim Speichern und ändert nichts.
+
 Die Kalender unter **Dieses Gerät** auf dem Handy bieten keine Wiederholung
 an: Dort schreibt Aperio noch keine Wiederholungen. Lege eine Serie in einem
 anderen Kalender an. Soll trotzdem eine Serie dorthin, weil du sie

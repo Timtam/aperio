@@ -33,7 +33,8 @@
 //! That keeps the parsers below straightforward — they only need to
 //! handle the happy-path schema.
 
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc, Weekday};
+use microsoft_patterns::{Index, NotStorable, Nth, Pattern};
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::reader::Reader;
 use serde::{Deserialize, Serialize};
@@ -2594,7 +2595,7 @@ fn pattern_of(rule_xml: &str) -> &str {
 /// A rule as Exchange keeps it, to tell whether an edit changes it: its parts
 /// in one order, and each `BY…` list as the set it is — the editor puts a
 /// weekday ticked off and on again last, and Exchange keeps the days as a set
-/// ([`rrule_byday_to_ews_days`]). Text the parts do not hold stays as it is.
+/// ([`rrule_to_ews_recurrence`]). Text the parts do not hold stays as it is.
 fn rule_as_kept(rrule: &str) -> String {
     let body = rrule.trim();
     let body = body.strip_prefix("RRULE:").unwrap_or(body);
@@ -4000,6 +4001,12 @@ fn delete_item_field_xml(field_uri: &str) -> String {
 //   - YEARLY  + BYMONTH=3 BYMONTHDAY=15 → AbsoluteYearlyRecurrence
 //   - YEARLY  + BYMONTH=3 BYDAY=1FR      → RelativeYearlyRecurrence
 //
+// Which of them a rule is, and that it is none, is read by
+// `microsoft_patterns`, shared with the Microsoft 365 adapter. A rule
+// without a pattern is refused (`rule-not-storable`): "the fifth Sunday"
+// was written as the last one, and two days of the month as the day the
+// series starts on.
+//
 // And the three ranges:
 //
 //   - default (no UNTIL/COUNT)    → NoEndRecurrence
@@ -4014,7 +4021,9 @@ fn delete_item_field_xml(field_uri: &str) -> String {
 // DaysOfWeek, and a multi-day BYDAY + BYSETPOS collapses into one
 // of EWS's composite tokens (Day / Weekday / WeekendDay). This is
 // the exact inverse of the read path's `push_relative_byday`, so a
-// series round-trips EWS → RRULE → EWS without drift.
+// series round-trips EWS → RRULE → EWS without drift. Two things
+// Microsoft 365 takes and Exchange has no place for are refused here:
+// an interval in a yearly pattern, and any other set of days.
 
 /// Translate an RFC-5545 RRULE into an EWS `<t:Recurrence>` block.
 /// `first_day` is the day the series starts on, on the clock Exchange repeats
@@ -4035,98 +4044,69 @@ fn rrule_to_ews_recurrence_ending(
     first_day: chrono::NaiveDate,
     end: Option<chrono::NaiveDate>,
 ) -> EwsResult<String> {
-    let parts = parse_rrule(rrule);
-    let freq = parts
-        .get("FREQ")
-        .cloned()
-        .ok_or_else(|| EwsError::Protocol(format!("RRULE missing FREQ: {rrule}")))?;
-    let interval = parts
-        .get("INTERVAL")
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(1)
-        .max(1);
-
-    let pattern_xml = match freq.as_str() {
-        "DAILY" => {
+    let pattern_xml = match Pattern::read(rrule, first_day).map_err(no_pattern)? {
+        Pattern::Daily { interval } => {
             format!("<t:DailyRecurrence><t:Interval>{interval}</t:Interval></t:DailyRecurrence>",)
         }
-        "WEEKLY" => {
-            let days = parts
-                .get("BYDAY")
-                .map(|v| v.as_str())
-                .map(rrule_byday_to_ews_days)
-                .transpose()?
-                .unwrap_or_else(|| weekday_for(first_day));
-            // Pin the week-start explicitly (honouring WKST, default Monday) so
-            // Exchange doesn't expand an INTERVAL>=2 series with the mailbox's
-            // own FirstDayOfWeek — which would drift from the RRULE we stored.
-            // EWS schema order: Interval, DaysOfWeek, FirstDayOfWeek.
-            let first_day = parts
-                .get("WKST")
-                .map(|w| rrule_byday_to_ews_days(w.as_str()))
-                .transpose()?
-                .unwrap_or_else(|| "Monday".to_string());
+        Pattern::Weekly {
+            interval,
+            days,
+            week_start,
+        } => {
+            // The week start goes along (WKST, default Monday), so Exchange
+            // doesn't expand an INTERVAL>=2 series with the mailbox's own
+            // FirstDayOfWeek — which would drift from the RRULE we stored.
+            // The days are in week order and each once: Exchange keeps a set,
+            // and a fixed order lets two spellings of one rule build alike,
+            // so a save that keeps the days is no new pattern (decisions 243,
+            // 249). EWS schema order: Interval, DaysOfWeek, FirstDayOfWeek.
+            let days = days
+                .iter()
+                .map(|day| weekday_name(*day))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let week_start = weekday_name(week_start);
             format!(
-                "<t:WeeklyRecurrence><t:Interval>{interval}</t:Interval><t:DaysOfWeek>{days}</t:DaysOfWeek><t:FirstDayOfWeek>{first_day}</t:FirstDayOfWeek></t:WeeklyRecurrence>",
+                "<t:WeeklyRecurrence><t:Interval>{interval}</t:Interval><t:DaysOfWeek>{days}</t:DaysOfWeek><t:FirstDayOfWeek>{week_start}</t:FirstDayOfWeek></t:WeeklyRecurrence>",
             )
         }
-        "MONTHLY" => {
-            // Two monthly shapes:
-            //   - BYDAY present → relative ("third Wednesday")
-            //   - else          → absolute ("the 15th")
-            if let Some(byday) = parts.get("BYDAY") {
-                let (days_token, index_word) =
-                    rrule_relative_byday_to_ews(byday, parts.get("BYSETPOS").map(|s| s.as_str()))?;
-                // EWS schema order: Interval, DaysOfWeek, DayOfWeekIndex.
-                format!(
-                    "<t:RelativeMonthlyRecurrence><t:Interval>{interval}</t:Interval><t:DaysOfWeek>{days_token}</t:DaysOfWeek><t:DayOfWeekIndex>{index_word}</t:DayOfWeekIndex></t:RelativeMonthlyRecurrence>",
-                )
-            } else {
-                let day = parts
-                    .get("BYMONTHDAY")
-                    .and_then(|v| v.parse::<u8>().ok())
-                    .unwrap_or_else(|| {
-                        use chrono::Datelike;
-                        first_day.day() as u8
-                    });
-                format!(
-                    "<t:AbsoluteMonthlyRecurrence><t:Interval>{interval}</t:Interval><t:DayOfMonth>{day}</t:DayOfMonth></t:AbsoluteMonthlyRecurrence>",
-                )
-            }
+        Pattern::MonthDay { interval, day } => format!(
+            "<t:AbsoluteMonthlyRecurrence><t:Interval>{interval}</t:Interval><t:DayOfMonth>{day}</t:DayOfMonth></t:AbsoluteMonthlyRecurrence>",
+        ),
+        Pattern::MonthNth { interval, nth } => {
+            let (days, index) = counted_days(&nth)?;
+            // EWS schema order: Interval, DaysOfWeek, DayOfWeekIndex.
+            format!(
+                "<t:RelativeMonthlyRecurrence><t:Interval>{interval}</t:Interval><t:DaysOfWeek>{days}</t:DaysOfWeek><t:DayOfWeekIndex>{index}</t:DayOfWeekIndex></t:RelativeMonthlyRecurrence>",
+            )
         }
-        "YEARLY" => {
-            use chrono::Datelike;
-            let month_num = parts
-                .get("BYMONTH")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or_else(|| first_day.month());
-            let month_name = month_number_to_name(month_num).ok_or_else(|| {
-                EwsError::Protocol(format!("RRULE BYMONTH out of range: {month_num}"))
-            })?;
-            if let Some(byday) = parts.get("BYDAY") {
-                let (days_token, index_word) =
-                    rrule_relative_byday_to_ews(byday, parts.get("BYSETPOS").map(|s| s.as_str()))?;
-                // EWS schema order: DaysOfWeek, DayOfWeekIndex, Month.
-                format!(
-                    "<t:RelativeYearlyRecurrence><t:DaysOfWeek>{days_token}</t:DaysOfWeek><t:DayOfWeekIndex>{index_word}</t:DayOfWeekIndex><t:Month>{month_name}</t:Month></t:RelativeYearlyRecurrence>",
-                )
-            } else {
-                let day = parts
-                    .get("BYMONTHDAY")
-                    .and_then(|v| v.parse::<u8>().ok())
-                    .unwrap_or_else(|| first_day.day() as u8);
-                format!(
-                    "<t:AbsoluteYearlyRecurrence><t:DayOfMonth>{day}</t:DayOfMonth><t:Month>{month_name}</t:Month></t:AbsoluteYearlyRecurrence>",
-                )
-            }
+        Pattern::YearDay {
+            interval,
+            month,
+            day,
+        } => {
+            every_year(interval)?;
+            let month = month_name(month)?;
+            format!(
+                "<t:AbsoluteYearlyRecurrence><t:DayOfMonth>{day}</t:DayOfMonth><t:Month>{month}</t:Month></t:AbsoluteYearlyRecurrence>",
+            )
         }
-        other => {
-            return Err(EwsError::Protocol(format!(
-                "RRULE FREQ '{other}' is not supported by Aperio's EWS writer"
-            )));
+        Pattern::YearNth {
+            interval,
+            month,
+            nth,
+        } => {
+            every_year(interval)?;
+            let (days, index) = counted_days(&nth)?;
+            let month = month_name(month)?;
+            // EWS schema order: DaysOfWeek, DayOfWeekIndex, Month.
+            format!(
+                "<t:RelativeYearlyRecurrence><t:DaysOfWeek>{days}</t:DaysOfWeek><t:DayOfWeekIndex>{index}</t:DayOfWeekIndex><t:Month>{month}</t:Month></t:RelativeYearlyRecurrence>",
+            )
         }
     };
 
+    let parts = parse_rrule(rrule);
     let start_date = first_day.format("%Y-%m-%d").to_string();
     let range_xml = if let Some(count_str) = parts.get("COUNT") {
         let count = count_str
@@ -4172,234 +4152,71 @@ fn parse_rrule(rrule: &str) -> std::collections::BTreeMap<String, String> {
     out
 }
 
-/// Translate RRULE's BYDAY (MO,WE,FR) to EWS's space-separated
-/// full day names (Monday Wednesday Friday), in week order from Monday and
-/// each once. Exchange keeps the days as a set, so their order says nothing;
-/// a fixed one lets two spellings of one rule build alike — a weekday
-/// ticked off and on again comes last in the editor's rule — so a save that
-/// keeps the days is no new pattern (decisions 243, 249).
-fn rrule_byday_to_ews_days(byday: &str) -> EwsResult<String> {
-    let mut out = Vec::new();
-    for raw in byday.split(',') {
-        let tok = raw.trim();
-        // BYDAY can carry an ordinal prefix ("1MO", "-1FR"); the
-        // weekly branch above doesn't accept those, but the early
-        // bail lives in the caller — here we just strip the ordinal
-        // off so a stray prefix doesn't crash the day-name lookup.
-        let stripped: &str =
-            tok.trim_start_matches(|c: char| c.is_ascii_digit() || c == '-' || c == '+');
-        let day = match stripped {
-            "MO" => (0, "Monday"),
-            "TU" => (1, "Tuesday"),
-            "WE" => (2, "Wednesday"),
-            "TH" => (3, "Thursday"),
-            "FR" => (4, "Friday"),
-            "SA" => (5, "Saturday"),
-            "SU" => (6, "Sunday"),
-            other => {
-                return Err(EwsError::Protocol(format!(
-                    "RRULE BYDAY token not recognised: {other}"
-                )));
-            }
-        };
-        out.push(day);
+/// A rule Exchange has no pattern for, refused before anything is sent.
+fn no_pattern(refused: NotStorable) -> EwsError {
+    EwsError::Refused {
+        refusal: cal_core::WriteRefusal::RuleNotStorable,
+        detail: refused.0,
     }
-    if out.is_empty() {
-        return Err(EwsError::Protocol("RRULE BYDAY is empty".into()));
-    }
-    out.sort_unstable();
-    out.dedup();
-    Ok(out
-        .into_iter()
-        .map(|(_, name)| name)
-        .collect::<Vec<_>>()
-        .join(" "))
 }
 
-/// Translate the BYDAY (+ optional BYSETPOS) of a *relative*
-/// monthly/yearly RRULE into EWS's `(DaysOfWeek, DayOfWeekIndex)`
-/// pair. Inverse of the read path's `push_relative_byday`.
-///
-/// Two input shapes, matching exactly what the read path emits:
-///   - **Single ordinal token** (`3WE`, `-1FR`): the ordinal
-///     prefix carries the position; DaysOfWeek is the single day.
-///   - **Multi-day list + BYSETPOS** (`MO,TU,WE,TH,FR` +
-///     `BYSETPOS=-1`): the day-set is collapsed back into a
-///     composite token (`Weekday` / `WeekendDay` / `Day`) — EWS's
-///     relative recurrence takes ONE `DaysOfWeekType` value, not a
-///     list, so a multi-day set is only representable when it
-///     matches a known composite. A non-composite multi-day set
-///     (rare; not something Aperio's UI authors) surfaces Protocol.
-///
-/// Position mapping: 1→First … 4→Fourth; anything ≥5 or negative
-/// (RRULE's `-1` "from the end") → Last, since EWS has no "Fifth".
-fn rrule_relative_byday_to_ews(byday: &str, bysetpos: Option<&str>) -> EwsResult<(String, String)> {
-    let tokens: Vec<&str> = byday
-        .split(',')
-        .map(|t| t.trim())
-        .filter(|t| !t.is_empty())
-        .collect();
-    if tokens.is_empty() {
-        return Err(EwsError::Protocol("RRULE BYDAY is empty".into()));
+/// Exchange's yearly patterns have no interval: written without it, "every
+/// two years" repeated every year.
+fn every_year(interval: u32) -> EwsResult<()> {
+    if interval == 1 {
+        return Ok(());
     }
-
-    // Single-token case: ordinal prefix lives on the token itself.
-    if tokens.len() == 1 {
-        let (ordinal, weekday2) = split_byday_ordinal(tokens[0]);
-        let pos = ordinal
-            .or_else(|| bysetpos.and_then(|s| s.parse::<i32>().ok()))
-            .ok_or_else(|| {
-                EwsError::Protocol(format!(
-                    "relative recurrence BYDAY '{}' has no ordinal and no BYSETPOS",
-                    tokens[0]
-                ))
-            })?;
-        let day_name = byday_weekday_to_ews_name(weekday2)?;
-        return Ok((day_name.to_string(), ordinal_to_index_word(pos).to_string()));
-    }
-
-    // Multi-token case: every token is a bare weekday; the position
-    // comes from BYSETPOS. Collapse the day-set into a composite.
-    let pos = bysetpos
-        .and_then(|s| s.parse::<i32>().ok())
-        .ok_or_else(|| {
-            EwsError::Protocol("relative recurrence with a multi-day BYDAY needs BYSETPOS".into())
-        })?;
-    let mut days: Vec<EwsDay> = Vec::with_capacity(tokens.len());
-    for tok in &tokens {
-        let (_, weekday2) = split_byday_ordinal(tok);
-        let name = byday_weekday_to_ews_name(weekday2)?;
-        days.push(EwsDay::from_wire(name).expect("name came from the fixed lookup"));
-    }
-    let composite = ews_days_to_composite(&days).ok_or_else(|| {
-        EwsError::Protocol(
-            "relative recurrence day-set doesn't match an EWS composite (Day/Weekday/WeekendDay)"
-                .into(),
-        )
-    })?;
-    Ok((
-        composite.to_string(),
-        ordinal_to_index_word(pos).to_string(),
-    ))
+    Err(no_pattern(NotStorable(format!(
+        "YEARLY INTERVAL={interval}"
+    ))))
 }
 
-/// Split a BYDAY token into its optional leading ordinal and the
-/// two-letter weekday. `"3WE"` → `(Some(3), "WE")`, `"-1FR"` →
-/// `(Some(-1), "FR")`, `"WE"` → `(None, "WE")`.
-fn split_byday_ordinal(tok: &str) -> (Option<i32>, &str) {
-    let split_at = tok
-        .char_indices()
-        .find(|(_, c)| c.is_ascii_alphabetic())
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-    let (prefix, weekday) = tok.split_at(split_at);
-    let ordinal = if prefix.is_empty() {
-        None
-    } else {
-        prefix.parse::<i32>().ok()
-    };
-    (ordinal, weekday)
-}
-
-fn byday_weekday_to_ews_name(weekday2: &str) -> EwsResult<&'static str> {
-    Ok(match weekday2 {
-        "MO" => "Monday",
-        "TU" => "Tuesday",
-        "WE" => "Wednesday",
-        "TH" => "Thursday",
-        "FR" => "Friday",
-        "SA" => "Saturday",
-        "SU" => "Sunday",
+/// EWS's `(DaysOfWeek, DayOfWeekIndex)` of a relative pattern, the inverse of
+/// the read path's `push_relative_byday`. It takes one value for the days: a
+/// weekday, or a composite for all of them, the workdays or the weekend.
+fn counted_days(nth: &Nth) -> EwsResult<(&'static str, &'static str)> {
+    use chrono::Weekday::*;
+    let days = match nth.days.as_slice() {
+        [day] => weekday_name(*day),
+        [Mon, Tue, Wed, Thu, Fri] => "Weekday",
+        [Sat, Sun] => "WeekendDay",
+        [Mon, Tue, Wed, Thu, Fri, Sat, Sun] => "Day",
         other => {
-            return Err(EwsError::Protocol(format!(
-                "RRULE BYDAY weekday not recognised: {other}"
-            )));
+            let named = other.iter().map(Weekday::to_string).collect::<Vec<_>>();
+            return Err(no_pattern(NotStorable(format!(
+                "counted days {}",
+                named.join(",")
+            ))));
         }
-    })
+    };
+    let index = match nth.index {
+        Index::First => "First",
+        Index::Second => "Second",
+        Index::Third => "Third",
+        Index::Fourth => "Fourth",
+        Index::Last => "Last",
+    };
+    Ok((days, index))
 }
 
-/// EWS DayOfWeekIndex word for an RRULE ordinal. EWS tops out at
-/// "Fourth" + "Last", so a fifth occurrence (`5`) or any negative
-/// (`-1` = "from the end") maps to "Last".
-fn ordinal_to_index_word(pos: i32) -> &'static str {
-    match pos {
-        1 => "First",
-        2 => "Second",
-        3 => "Third",
-        4 => "Fourth",
-        _ => "Last",
-    }
-}
-
-/// Collapse a weekday set into an EWS composite token, or `None`
-/// if it doesn't match one of the three EWS recognises. A single
-/// day returns its own name so the caller can use one code path.
-fn ews_days_to_composite(days: &[EwsDay]) -> Option<&'static str> {
-    use EwsDay::*;
-    // Dedup + sort into a discriminant bitmask so order/repeats in the
-    // input don't matter. EwsDay is a fieldless enum (discriminants
-    // 0..=6), so `1 << (d as u8)` gives a stable per-day bit.
-    let mask: u8 = days.iter().fold(0u8, |acc, d| acc | (1u8 << (*d as u8)));
-    let bit = |d: EwsDay| 1u8 << (d as u8);
-    let weekday = bit(Monday) | bit(Tuesday) | bit(Wednesday) | bit(Thursday) | bit(Friday);
-    let weekend = bit(Saturday) | bit(Sunday);
-    if days.len() == 1 {
-        return Some(ews_day_name(days[0]));
-    }
-    if mask == weekday {
-        return Some("Weekday");
-    }
-    if mask == weekend {
-        return Some("WeekendDay");
-    }
-    if mask == weekday | weekend {
-        return Some("Day");
-    }
-    None
-}
-
-fn ews_day_name(d: EwsDay) -> &'static str {
-    match d {
-        EwsDay::Monday => "Monday",
-        EwsDay::Tuesday => "Tuesday",
-        EwsDay::Wednesday => "Wednesday",
-        EwsDay::Thursday => "Thursday",
-        EwsDay::Friday => "Friday",
-        EwsDay::Saturday => "Saturday",
-        EwsDay::Sunday => "Sunday",
+fn weekday_name(day: Weekday) -> &'static str {
+    match day {
+        Weekday::Mon => "Monday",
+        Weekday::Tue => "Tuesday",
+        Weekday::Wed => "Wednesday",
+        Weekday::Thu => "Thursday",
+        Weekday::Fri => "Friday",
+        Weekday::Sat => "Saturday",
+        Weekday::Sun => "Sunday",
     }
 }
 
-fn weekday_for(day: chrono::NaiveDate) -> String {
-    use chrono::Datelike;
-    match day.weekday() {
-        chrono::Weekday::Mon => "Monday",
-        chrono::Weekday::Tue => "Tuesday",
-        chrono::Weekday::Wed => "Wednesday",
-        chrono::Weekday::Thu => "Thursday",
-        chrono::Weekday::Fri => "Friday",
-        chrono::Weekday::Sat => "Saturday",
-        chrono::Weekday::Sun => "Sunday",
-    }
-    .to_string()
-}
-
-fn month_number_to_name(n: u32) -> Option<&'static str> {
-    Some(match n {
-        1 => "January",
-        2 => "February",
-        3 => "March",
-        4 => "April",
-        5 => "May",
-        6 => "June",
-        7 => "July",
-        8 => "August",
-        9 => "September",
-        10 => "October",
-        11 => "November",
-        12 => "December",
-        _ => return None,
-    })
+fn month_name(month: u32) -> EwsResult<&'static str> {
+    u8::try_from(month)
+        .ok()
+        .and_then(|month| chrono::Month::try_from(month).ok())
+        .map(|month| month.name())
+        .ok_or_else(|| no_pattern(NotStorable(format!("BYMONTH={month}"))))
 }
 
 /// RRULE UNTIL comes in three shapes: `YYYYMMDD`, `YYYYMMDDTHHMMSS`,
@@ -6474,14 +6291,57 @@ mod tests {
         assert_rrule_equivalent(&reparsed.to_rrule(), "FREQ=MONTHLY;BYDAY=3WE");
     }
 
+    /// A rule Exchange has no pattern for is refused, naming the part, before
+    /// anything is sent. All but the last two were written as another rule:
+    /// the last Sunday, the last Friday, the day the series starts on, every
+    /// year.
     #[test]
-    fn rrule_with_unknown_freq_rejected() {
-        let start: DateTime<Utc> = "2026-05-20T08:00:00Z".parse().unwrap();
-        let err = rrule_to_ews_recurrence("FREQ=HOURLY", start.date_naive()).unwrap_err();
-        match err {
-            EwsError::Protocol(m) => assert!(m.contains("HOURLY")),
-            other => panic!("expected Protocol, got {other:?}"),
+    fn a_rule_without_a_pattern_is_refused() {
+        // Sunday, 29 November 2026.
+        let first_day = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+        for (rule, part) in [
+            ("FREQ=MONTHLY;BYDAY=5SU", "BYDAY=5SU"),
+            ("FREQ=MONTHLY;BYDAY=-2FR", "BYDAY=-2FR"),
+            ("FREQ=MONTHLY;BYMONTHDAY=1,15", "BYMONTHDAY=1,15"),
+            (
+                "FREQ=YEARLY;INTERVAL=2;BYMONTH=11;BYMONTHDAY=29",
+                "YEARLY INTERVAL=2",
+            ),
+            (
+                "FREQ=YEARLY;INTERVAL=2;BYMONTH=11;BYDAY=-1SU",
+                "YEARLY INTERVAL=2",
+            ),
+            // One pattern names one weekday or one of the three sets.
+            (
+                "FREQ=MONTHLY;BYDAY=MO,WE;BYSETPOS=1",
+                "counted days Mon,Wed",
+            ),
+            ("FREQ=HOURLY", "FREQ=HOURLY"),
+        ] {
+            let refused = rrule_to_ews_recurrence(rule, first_day).unwrap_err();
+            assert!(
+                matches!(
+                    &refused,
+                    EwsError::Refused {
+                        refusal: cal_core::WriteRefusal::RuleNotStorable,
+                        detail,
+                    } if detail == part
+                ),
+                "{rule}: {refused:?}"
+            );
         }
+    }
+
+    /// The last day of the month is the last of all days, which Exchange
+    /// counts; it was written as the day the series starts on.
+    #[test]
+    fn the_last_day_of_the_month_is_the_last_of_all_days() {
+        let first_day = chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let xml = rrule_to_ews_recurrence("FREQ=MONTHLY;BYMONTHDAY=-1", first_day).unwrap();
+        assert!(
+            xml.contains("<t:RelativeMonthlyRecurrence><t:Interval>1</t:Interval><t:DaysOfWeek>Day</t:DaysOfWeek><t:DayOfWeekIndex>Last</t:DayOfWeekIndex></t:RelativeMonthlyRecurrence>"),
+            "{xml}"
+        );
     }
 
     #[test]

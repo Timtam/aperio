@@ -406,6 +406,24 @@ describe('a series zone the calendar cannot store (decision 98a)', () => {
   });
 });
 
+describe('a repeat rule the calendar has no pattern for', () => {
+  // Exchange and Microsoft 365: "the fifth Sunday" is none of their patterns.
+  it('says so, that nothing was written, and never the part of the rule', () => {
+    const refused = Facts.refused('rule-not-storable', 'BYDAY=5SU');
+    for (const err of [iosError(refused, 'createEventJson'), androidError(refused)]) {
+      expect(eventWriteRefusal(err)?.refusal).toBe('rule-not-storable');
+      expect(writeNeverLanded(err)).toBe(true);
+      expect(eventWriteErrorMessage(err, t)).toBe(
+        'Dieser Kalender kann diese Wiederholung nicht speichern. Es wurde nichts geändert. ' +
+          'Wähle eine andere Wiederholung oder einen anderen Kalender.',
+      );
+      expect(eventWriteFailureReason(err, t)).toBe(
+        'dieser Kalender kann diese Wiederholung nicht speichern',
+      );
+    }
+  });
+});
+
 describe('a series in a calendar without repeats (decision 138)', () => {
   const en = (key: string, values?: Record<string, unknown>): string =>
     i18n.getFixedT('en')(key, values as never) as unknown as string;

@@ -956,7 +956,7 @@ Damit gilt:
 
 Damit das ohne Reibung funktioniert, gelten zwei strikte Regeln:
 
-- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen) und `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c). Ein ausgekoppelter Adapter braucht dafür eine Pfad-Zeile mehr
+- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen) und `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c), `microsoft-patterns` (welche Wiederholungsregeln diese beiden speichern können). Ein ausgekoppelter Adapter braucht dafür eine Pfad-Zeile mehr
 - **Stabile Trait-Schnittstelle:** Die in `cal-core` definierten Traits werden semantisch versioniert; Breaking Changes nur in Major-Releases
 
 #### Plugin-System bleibt als Erweiterungspunkt erhalten
@@ -1505,11 +1505,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `occurrence-not-writable`, `unsafe-to-write`, `access-not-granted`,
     `day-zone-unreadable`, `copy-unreadable`, `exceptions-would-be-lost`,
     `deletions-not-kept`, `provider-busy`, `uid-taken`,
-    `series-zone-not-storable`, `section-full`, `series-not-storable`; bis
-    Stufe 2-3d reiste sie als
-    Marke vor dem Text, seitdem als Feld `refusal` des Fehlerobjekts), und
-    beide Oberflächen sagen daraus einen Satz in
-    der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
+    `series-zone-not-storable`, `section-full`, `series-not-storable`,
+    `rule-not-storable`; bis Stufe 2-3d reiste sie als Marke vor dem Text,
+    seitdem als Feld `refusal` des Fehlerobjekts), und beide Oberflächen
+    sagen daraus einen Satz in der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
     Schreiben über `writeErrorMessage`). `access-not-granted` kommt vom
     Gerätekonto ohne vollen Zugriff (`cal_core::Error::AccessNotGranted`) und
     reist als `forbidden`. Eine Ablehnung heißt auch: Es wurde sicher

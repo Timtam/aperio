@@ -42,6 +42,7 @@ const REFUSAL_KEYS: Record<WriteRefusal, string> = {
   'series-zone-not-storable': 'dialogs.event.writeError.seriesZoneNotStorable',
   'section-full': 'dialogs.event.writeError.sectionFull',
   'series-not-storable': 'dialogs.event.writeError.seriesNotStorable',
+  'rule-not-storable': 'dialogs.event.writeError.ruleNotStorable',
 };
 
 /** The same refusals as a reason alone, for a sentence that goes on to say
@@ -62,6 +63,7 @@ const REFUSAL_REASON_KEYS: Record<WriteRefusal, string> = {
   'series-zone-not-storable': 'dialogs.event.writeError.reason.seriesZoneNotStorable',
   'section-full': 'dialogs.event.writeError.reason.sectionFull',
   'series-not-storable': 'dialogs.event.writeError.reason.seriesNotStorable',
+  'rule-not-storable': 'dialogs.event.writeError.reason.ruleNotStorable',
 };
 
 /** The sentence each leftover reads as (`cal_core::WriteLeftover`): something

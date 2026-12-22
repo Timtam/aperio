@@ -5,20 +5,19 @@
 //! Recurrence is the substantive piece. Graph models recurrence as
 //! a structured object (`pattern: { type, interval, daysOfWeek, … }`
 //! + `range: { type, endDate, … }`) rather than the RFC 5545 RRULE
-//! string the rest of Aperio uses. We translate bidirectionally
-//! for the common shapes (daily, weekly+BYDAY, absoluteMonthly,
-//! absoluteYearly + COUNT/UNTIL). Relative-monthly / relative-
-//! yearly patterns ("last Wednesday of every month") parse on the
-//! read side but raise a `GraphError::Protocol` on write — the
-//! frontend's EventDialog isn't equipped to edit them today, and
-//! losing the rule by silently dropping it would be worse than
-//! refusing the write.
+//! string the rest of Aperio uses. We translate its six patterns
+//! both ways, with COUNT and UNTIL as the range. Which pattern a rule
+//! is, and that it is none, is read by `microsoft_patterns`, shared
+//! with the Exchange adapter: a rule without a pattern is refused
+//! (`rule-not-storable`) before anything is sent, as the nearest
+//! pattern would repeat on other days than asked for.
 
 use cal_core::{
     AttendeeStatus, Calendar, ColorSource, ContainerColor, Event, EventRecurrence, NewEvent,
     Reminder, ReminderKind,
 };
-use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone, Utc};
+use microsoft_patterns::{Index, Nth, Pattern};
 use microsoft_zones::WindowsZoneRead;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -607,7 +606,9 @@ pub struct RecurrenceRange {
 ///
 /// - 1: an occurrence or exception row is marked `zones_read_only` (step 2c,
 ///   H4). Tokens before it named only the table and the shared rule.
-pub(crate) const READING_RULE: u32 = 1;
+/// - 2: a series' relative patterns are read ("the second Sunday"), which
+///   showed no repeat before, and its weeks start on the day Graph names.
+pub(crate) const READING_RULE: u32 = 2;
 
 pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Event>> {
     // A cancelled meeting stays VISIBLE (flagged `cancelled`, reminder-free,
@@ -791,11 +792,14 @@ fn graph_status(s: &str) -> AttendeeStatus {
 
 /// Convert Graph's structured recurrence into an RFC 5545 RRULE
 /// body (no `RRULE:` prefix — rest of Aperio stores it bare).
-/// Returns `None` for relative-monthly / relative-yearly patterns
-/// that we can't represent with the simple BYDAY model — the event
-/// still surfaces, just without an editable recurrence in the UI.
+/// Returns `None` for a pattern that names no days it repeats on, or
+/// that is none of the six — the event still surfaces, just without an
+/// editable recurrence in the UI.
 pub fn recurrence_to_rrule(r: &RecurrenceObject) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
+    // The day weeks start on decides the weeks an interval above one skips.
+    // Monday is what a rule without WKST says.
+    let mut week_start = None;
     match r.pattern.kind.as_str() {
         "daily" => parts.push("FREQ=DAILY".into()),
         "weekly" => {
@@ -812,6 +816,12 @@ pub fn recurrence_to_rrule(r: &RecurrenceObject) -> Option<String> {
                     parts.push(format!("BYDAY={by}"));
                 }
             }
+            week_start = r
+                .pattern
+                .first_day_of_week
+                .as_deref()
+                .and_then(day_name_to_rrule)
+                .filter(|day| *day != "MO");
         }
         "absoluteMonthly" => {
             parts.push("FREQ=MONTHLY".into());
@@ -828,13 +838,22 @@ pub fn recurrence_to_rrule(r: &RecurrenceObject) -> Option<String> {
                 parts.push(format!("BYMONTHDAY={dom}"));
             }
         }
-        // Relative monthly / yearly skip — we'd need BYSETPOS +
-        // BYDAY plus careful index→position translation. Not in
-        // the 6e.1 scope.
+        "relativeMonthly" => {
+            parts.push("FREQ=MONTHLY".into());
+            push_nth(&mut parts, &r.pattern)?;
+        }
+        "relativeYearly" => {
+            parts.push("FREQ=YEARLY".into());
+            parts.push(format!("BYMONTH={}", r.pattern.month?));
+            push_nth(&mut parts, &r.pattern)?;
+        }
         _ => return None,
     }
     if r.pattern.interval > 1 {
         parts.push(format!("INTERVAL={}", r.pattern.interval));
+    }
+    if let Some(day) = week_start {
+        parts.push(format!("WKST={day}"));
     }
     match r.range.kind.as_str() {
         "endDate" => {
@@ -853,6 +872,36 @@ pub fn recurrence_to_rrule(r: &RecurrenceObject) -> Option<String> {
         _ => {}
     }
     Some(parts.join(";"))
+}
+
+/// The nth of a relative pattern's weekdays as BYDAY: with its ordinal where
+/// it is one weekday (`2SU`), else the days with the position beside them.
+/// Graph counts the instances of the allowed days from the first in the
+/// month, and reads a pattern without an index as the first.
+fn push_nth(parts: &mut Vec<String>, pattern: &RecurrencePattern) -> Option<()> {
+    let position = match pattern.index.as_deref().unwrap_or("first") {
+        "first" => Index::First,
+        "second" => Index::Second,
+        "third" => Index::Third,
+        "fourth" => Index::Fourth,
+        "last" => Index::Last,
+        _ => return None,
+    }
+    .position();
+    let days = pattern
+        .days_of_week
+        .iter()
+        .map(|day| day_name_to_rrule(day))
+        .collect::<Option<Vec<_>>>()?;
+    match days.as_slice() {
+        [] => return None,
+        [day] => parts.push(format!("BYDAY={position}{day}")),
+        days => {
+            parts.push(format!("BYDAY={}", days.join(",")));
+            parts.push(format!("BYSETPOS={position}"));
+        }
+    }
+    Some(())
 }
 
 /// A series' rule as Microsoft 365 sends it back, its `endDate` D spelled as
@@ -886,9 +935,8 @@ pub(crate) fn read_back_rrule(
     ))
 }
 
-/// Inverse: parse an RRULE body into Graph's structured form.
-/// Returns `Err(Protocol)` when the rule uses features Graph can't
-/// represent — e.g. BYSETPOS without a known BYDAY pattern.
+/// Inverse: parse an RRULE body into Graph's structured form. A rule that is
+/// none of its patterns is refused (`rule-not-storable`).
 ///
 /// `first_day` is the day the series starts on, on the clock Graph reads the
 /// range in (`series_recurrence`): the range's `startDate`, and the
@@ -908,65 +956,67 @@ pub fn rrule_to_recurrence(
             Some((k.to_ascii_uppercase(), v.to_string()))
         })
         .collect();
-    let freq = parts
-        .get("FREQ")
-        .ok_or_else(|| GraphError::Protocol("RRULE missing FREQ".into()))?
-        .as_str();
-    let interval = parts
-        .get("INTERVAL")
-        .and_then(|s| s.parse::<u32>().ok())
-        .unwrap_or(1);
-
+    let read = Pattern::read(rrule, first_day).map_err(|refused| GraphError::Refused {
+        refusal: cal_core::WriteRefusal::RuleNotStorable,
+        detail: refused.0,
+    })?;
     let mut pattern = RecurrencePattern {
         kind: String::new(),
-        interval,
+        interval: 1,
         days_of_week: Vec::new(),
         day_of_month: None,
         month: None,
         index: None,
         first_day_of_week: Some("monday".into()),
     };
-    match freq {
-        "DAILY" => pattern.kind = "daily".into(),
-        "WEEKLY" => {
+    let on_the_nth = |nth: Nth, pattern: &mut RecurrencePattern| {
+        pattern.days_of_week = nth.days.into_iter().map(weekday_to_name).collect();
+        pattern.index = Some(index_to_name(nth.index).into());
+    };
+    match read {
+        Pattern::Daily { interval } => {
+            pattern.kind = "daily".into();
+            pattern.interval = interval;
+        }
+        Pattern::Weekly {
+            interval,
+            days,
+            week_start,
+        } => {
             pattern.kind = "weekly".into();
-            if let Some(byday) = parts.get("BYDAY") {
-                pattern.days_of_week = byday.split(',').filter_map(rrule_day_to_name).collect();
-            }
-            if pattern.days_of_week.is_empty() {
-                // Default to the weekday the series starts on.
-                pattern
-                    .days_of_week
-                    .push(weekday_to_name(first_day.weekday()));
-            }
+            pattern.interval = interval;
+            pattern.days_of_week = days.into_iter().map(weekday_to_name).collect();
+            pattern.first_day_of_week = Some(weekday_to_name(week_start));
         }
-        "MONTHLY" => {
-            if let Some(dom) = parts.get("BYMONTHDAY").and_then(|s| s.parse().ok()) {
-                pattern.kind = "absoluteMonthly".into();
-                pattern.day_of_month = Some(dom);
-            } else if parts.contains_key("BYDAY") && parts.contains_key("BYSETPOS") {
-                // Relative monthly — beyond 6e.1 scope.
-                return Err(GraphError::Protocol(
-                    "relative monthly recurrence not supported on write yet".into(),
-                ));
-            } else {
-                pattern.kind = "absoluteMonthly".into();
-                pattern.day_of_month = Some(first_day.day());
-            }
+        Pattern::MonthDay { interval, day } => {
+            pattern.kind = "absoluteMonthly".into();
+            pattern.interval = interval;
+            pattern.day_of_month = Some(day);
         }
-        "YEARLY" => {
+        Pattern::MonthNth { interval, nth } => {
+            pattern.kind = "relativeMonthly".into();
+            pattern.interval = interval;
+            on_the_nth(nth, &mut pattern);
+        }
+        Pattern::YearDay {
+            interval,
+            month,
+            day,
+        } => {
             pattern.kind = "absoluteYearly".into();
-            pattern.month = parts
-                .get("BYMONTH")
-                .and_then(|s| s.parse().ok())
-                .or(Some(first_day.month()));
-            pattern.day_of_month = parts
-                .get("BYMONTHDAY")
-                .and_then(|s| s.parse().ok())
-                .or(Some(first_day.day()));
+            pattern.interval = interval;
+            pattern.month = Some(month);
+            pattern.day_of_month = Some(day);
         }
-        other => {
-            return Err(GraphError::Protocol(format!("unsupported FREQ: {other}")));
+        Pattern::YearNth {
+            interval,
+            month,
+            nth,
+        } => {
+            pattern.kind = "relativeYearly".into();
+            pattern.interval = interval;
+            pattern.month = Some(month);
+            on_the_nth(nth, &mut pattern);
         }
     }
 
@@ -1009,17 +1059,14 @@ fn day_name_to_rrule(name: &str) -> Option<&'static str> {
     }
 }
 
-fn rrule_day_to_name(code: &str) -> Option<String> {
-    Some(match code.to_ascii_uppercase().as_str() {
-        "MO" => "monday".into(),
-        "TU" => "tuesday".into(),
-        "WE" => "wednesday".into(),
-        "TH" => "thursday".into(),
-        "FR" => "friday".into(),
-        "SA" => "saturday".into(),
-        "SU" => "sunday".into(),
-        _ => return None,
-    })
+fn index_to_name(index: Index) -> &'static str {
+    match index {
+        Index::First => "first",
+        Index::Second => "second",
+        Index::Third => "third",
+        Index::Fourth => "fourth",
+        Index::Last => "last",
+    }
 }
 
 fn weekday_to_name(w: chrono::Weekday) -> String {
@@ -2054,39 +2101,113 @@ mod tests {
         assert!(rule.contains("UNTIL=20270515T235959Z"));
     }
 
+    /// The rules both ways: written as the pattern they are, and read back as
+    /// the rule the editor writes.
     #[test]
-    fn recurrence_relative_monthly_drops_to_none_on_read() {
-        // Read side: we don't surface a recurrence we can't
-        // represent, so the event still appears (just as a
-        // standalone). Better than failing the whole listing.
-        let raw = r#"{
-            "id": "ev",
-            "subject": "Last Wed",
-            "start": { "dateTime": "2026-05-27T10:00:00", "timeZone": "UTC" },
-            "end":   { "dateTime": "2026-05-27T11:00:00", "timeZone": "UTC" },
-            "isAllDay": false,
-            "recurrence": {
-                "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["wednesday"], "index": "last"},
-                "range": {"type": "noEnd", "startDate": "2026-05-27"}
+    fn a_rule_goes_out_as_its_pattern_and_comes_back() {
+        // Thursday, 5 November 2026.
+        let first_day = NaiveDate::from_ymd_opt(2026, 11, 5).unwrap();
+        for (rule, kind, rest) in [
+            (
+                "FREQ=MONTHLY;BYDAY=2SU",
+                "relativeMonthly",
+                r#"{"interval":1,"daysOfWeek":["sunday"],"index":"second"}"#,
+            ),
+            (
+                "FREQ=MONTHLY;BYDAY=-1FR;INTERVAL=3",
+                "relativeMonthly",
+                r#"{"interval":3,"daysOfWeek":["friday"],"index":"last"}"#,
+            ),
+            // The last workday, as Outlook writes it.
+            (
+                "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+                "relativeMonthly",
+                r#"{"interval":1,"daysOfWeek":["monday","tuesday","wednesday","thursday","friday"],"index":"last"}"#,
+            ),
+            (
+                "FREQ=YEARLY;BYMONTH=3;BYDAY=4TU;INTERVAL=2",
+                "relativeYearly",
+                r#"{"interval":2,"daysOfWeek":["tuesday"],"index":"fourth","month":3}"#,
+            ),
+            (
+                "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28",
+                "absoluteYearly",
+                r#"{"interval":1,"month":2,"dayOfMonth":28}"#,
+            ),
+            // Weeks from Sunday: the other weeks of every second one.
+            (
+                "FREQ=WEEKLY;BYDAY=TU,SU;INTERVAL=2;WKST=SU",
+                "weekly",
+                r#"{"interval":2,"daysOfWeek":["tuesday","sunday"],"firstDayOfWeek":"sunday"}"#,
+            ),
+        ] {
+            let sent = rrule_to_recurrence(rule, first_day, None).unwrap();
+            assert_eq!(sent.pattern.kind, kind, "{rule}");
+            let json = serde_json::to_value(&sent.pattern).unwrap();
+            let expected: serde_json::Value = serde_json::from_str(rest).unwrap();
+            for (key, value) in expected.as_object().unwrap() {
+                assert_eq!(json.get(key), Some(value), "{rule} {key}");
             }
-        }"#;
-        let entry: EventEntry = serde_json::from_str(raw).unwrap();
-        let ev = map_event(entry, "primary").unwrap().unwrap();
-        assert!(ev.recurrence.is_none());
-        assert_eq!(ev.title, "Last Wed");
+            assert_eq!(recurrence_to_rrule(&sent).as_deref(), Some(rule));
+        }
+        // The last day of the month is the last of all days: the same series,
+        // spelled as Graph keeps it.
+        let last_day = rrule_to_recurrence("FREQ=MONTHLY;BYMONTHDAY=-1", first_day, None).unwrap();
+        assert_eq!(
+            recurrence_to_rrule(&last_day).as_deref(),
+            Some("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYSETPOS=-1")
+        );
     }
 
+    /// An event read from Graph names its relative repeat; before, it read as
+    /// a single one.
     #[test]
-    fn rrule_to_recurrence_relative_monthly_errors() {
-        // Write side: explicitly refuse so the user notices instead
-        // of silently dropping the rule.
-        let err = rrule_to_recurrence(
-            "FREQ=MONTHLY;BYDAY=WE;BYSETPOS=-1",
-            NaiveDate::from_ymd_opt(2026, 5, 27).unwrap(),
-            None,
-        )
-        .unwrap_err();
-        assert!(matches!(err, GraphError::Protocol(_)));
+    fn a_relative_pattern_is_read() {
+        let read = |pattern: &str| {
+            let raw = format!(
+                r#"{{
+                "id": "ev",
+                "subject": "Last Wed",
+                "start": {{ "dateTime": "2026-05-27T10:00:00", "timeZone": "UTC" }},
+                "end":   {{ "dateTime": "2026-05-27T11:00:00", "timeZone": "UTC" }},
+                "isAllDay": false,
+                "recurrence": {{
+                    "pattern": {pattern},
+                    "range": {{"type": "numbered", "startDate": "2026-05-27", "numberOfOccurrences": 4}}
+                }}
+            }}"#
+            );
+            let entry: EventEntry = serde_json::from_str(&raw).unwrap();
+            let event = map_event(entry, "primary").unwrap().unwrap();
+            assert_eq!(event.title, "Last Wed");
+            event.recurrence.map(|r| r.rrule)
+        };
+        // As Graph answers: the fields a pattern has no use for are there too.
+        assert_eq!(
+            read(
+                r#"{"type": "relativeMonthly", "interval": 1, "month": 0, "dayOfMonth": 0,
+                    "daysOfWeek": ["wednesday"], "firstDayOfWeek": "sunday", "index": "last"}"#
+            )
+            .as_deref(),
+            Some("FREQ=MONTHLY;BYDAY=-1WE;COUNT=4")
+        );
+        // Without an index Graph counts the first.
+        assert_eq!(
+            read(
+                r#"{"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday", "friday"]}"#
+            )
+            .as_deref(),
+            Some("FREQ=MONTHLY;BYDAY=MO,FR;BYSETPOS=1;COUNT=4")
+        );
+        // One that names no day, or no month, says nothing to repeat on.
+        for unread in [
+            r#"{"type": "relativeMonthly", "interval": 1, "index": "last"}"#,
+            r#"{"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["someday"]}"#,
+            r#"{"type": "relativeYearly", "interval": 1, "daysOfWeek": ["monday"]}"#,
+            r#"{"type": "lunar", "interval": 1}"#,
+        ] {
+            assert_eq!(read(unread), None, "{unread}");
+        }
     }
 
     #[test]
@@ -2296,6 +2417,33 @@ mod series_clock_tests {
         assert_eq!(json["start"]["dateTime"], "2026-11-02T20:00:00");
         assert_eq!(json["recurrence"]["range"]["startDate"], "2026-11-02");
         assert_eq!(json["recurrence"]["pattern"]["daysOfWeek"][0], "monday");
+    }
+
+    /// A rule Graph has no pattern for is refused, naming the part, before
+    /// anything is sent: written as the nearest pattern it repeated on other
+    /// days ("on the fifth Sunday" as every 29th).
+    #[test]
+    fn a_rule_without_a_pattern_is_refused() {
+        for (rule, part) in [
+            ("FREQ=MONTHLY;BYDAY=5SU", "BYDAY=5SU"),
+            ("FREQ=MONTHLY;BYMONTHDAY=1,15", "BYMONTHDAY=1,15"),
+            ("FREQ=YEARLY;BYDAY=20MO", "YEARLY BYDAY=20MO"),
+        ] {
+            let mut event = series("2026-11-29T09:00:00Z", false, rule, Some("Europe/Berlin"));
+            let refused = new_event_to_body(&event).unwrap_err();
+            assert!(
+                matches!(
+                    &refused,
+                    GraphError::Refused {
+                        refusal: cal_core::WriteRefusal::RuleNotStorable,
+                        detail,
+                    } if detail == part
+                ),
+                "{rule}: {refused:?}"
+            );
+            event.recurrence = None;
+            assert!(new_event_to_body(&event).is_ok());
+        }
     }
 
     /// 31 December 2026, 20:00 in New York, is 1 January 2027 in UTC: the day

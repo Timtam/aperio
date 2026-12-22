@@ -126,6 +126,8 @@ export interface MonthlyOption {
 export interface MonthlyOptionSupport {
   /** Relative weekday options ("third Wednesday") — `BYDAY=Nxx`. */
   relative?: boolean;
+  /** The fifth of a weekday, for a series starting on the 29th to the 31st. */
+  fifthWeekday?: boolean;
   /** An explicit day of the month — `BYMONTHDAY`. */
   dayOfMonth?: boolean;
 }
@@ -174,7 +176,7 @@ export function deriveMonthlyOptions(
       day: 0,
       ordinal,
       weekday,
-      disabled: !relativeAllowed,
+      disabled: !relativeAllowed || (ordinal === 5 && support.fifthWeekday === false),
     },
   ];
   // Only offer "last <weekday>" when the start lands in the final

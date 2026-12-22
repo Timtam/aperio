@@ -158,6 +158,7 @@ export function RecurrenceSelector({
       isMonthlyish
         ? deriveMonthlyOptions(startDay, {
             relative: relativeAllowed,
+            fifthWeekday: caps.fifth_weekday,
             dayOfMonth: caps.monthly_day_of_month,
           }).filter((o) => !o.disabled || o.key === selectedOptionKey)
         : [],
@@ -176,6 +177,7 @@ export function RecurrenceSelector({
       isMonthlyish,
       startDay,
       relativeAllowed,
+      caps.fifth_weekday,
       caps.monthly_day_of_month,
       selectedOptionKey,
     ],

@@ -428,6 +428,20 @@ describe('deriveMonthlyOptions', () => {
     expect(last?.disabled).toBe(true);
   });
 
+  it('offers no fifth weekday where the source counts to the fourth', () => {
+    // Exchange and Microsoft 365 know the last one. Friday, 29 May 2026 is
+    // the fifth and the last: picked as the fifth, Exchange stored the last.
+    const options = (day: string, fifthWeekday?: boolean) =>
+      deriveMonthlyOptions(day, { fifthWeekday })
+        .filter((o) => !o.disabled)
+        .map((o) => o.key);
+    expect(options('2026-05-29', false)).toEqual(['dom', 'last']);
+    expect(options('2026-05-29', true)).toEqual(['dom', 'nth', 'last']);
+    expect(options('2026-05-29')).toEqual(['dom', 'nth', 'last']);
+    // The fourth is stored, also where it is the last too.
+    expect(options('2026-05-28', false)).toEqual(['dom', 'nth', 'last']);
+  });
+
   it('marks the day-of-month option disabled when the source cannot store one', () => {
     // The other axis, and it had no answer at all: a source that repeats on
     // the item's own day and cannot take a separate day number (Vikunja says

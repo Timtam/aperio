@@ -139,6 +139,7 @@ export function RecurrenceSelector({
       isMonthlyish
         ? deriveMonthlyOptions(startDay, {
             relative: relativeAllowed,
+            fifthWeekday: caps.fifth_weekday,
             // Its own axis, and it was never asked: a source that repeats on
             // the item's own day and cannot take a separate day number still
             // had "on the 14th" offered here, and the value was accepted and
@@ -146,7 +147,7 @@ export function RecurrenceSelector({
             dayOfMonth: caps.monthly_day_of_month,
           })
         : [],
-    [isMonthlyish, startDay, relativeAllowed, caps.monthly_day_of_month],
+    [isMonthlyish, startDay, relativeAllowed, caps.fifth_weekday, caps.monthly_day_of_month],
   );
   const selectedOptionKey = monthlyOptionKey(rule);
   const intervalEnabled = intervalSupported(rule.freq, caps);

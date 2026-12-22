@@ -1,0 +1,15 @@
+[package]
+name = "microsoft-patterns"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Which repeat rules Microsoft's calendars can store, and as what — the reading of an RRULE that Exchange (EWS) and Microsoft 365 (Graph) share."
+
+[dependencies]
+chrono.workspace = true
+
+[lints]
+workspace = true
