@@ -5971,7 +5971,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
       je Rand; sichtbar ändert sich nichts. 2b gebaut: Die Gerätekalender
       nennen die Zonen ihrer Plattform und sagen, dass ein Speichern dort
-      keine Zone nehmen kann; sichtbar nur auf den Umwegen unten. 2c
+      keine Zone nehmen kann; sichtbar nur auf Umwegen (P1 dort). 2c
       gebaut: Microsoft 365 markiert jede Vorkommen-Zeile
       (`zones_read_only`, H4), mit eigener Lesart in seiner Sync-Marke;
       sichtbar ändert sich nichts. 2d in vier Teilen geplant; 2d-1 gebaut:

@@ -360,11 +360,14 @@ export default function MoveCopyModal({
         asking.current = false;
         setSubmitting(false);
       }
-      // A zone the target cannot store is said before anything is asked: an
-      // error line with an announcement, no native question, as it asks for
-      // no decision; the screen stays for another calendar (K2). Mirrors the
-      // desktop.
-      const refused = intoCalendarRefusalText(written.refusal, 'copy', t);
+      // A zone the target cannot store, or a series where it takes none, is
+      // said before anything is asked: an error line with an announcement, no
+      // native question, as it asks for no decision; the screen stays for
+      // another calendar (K2). Mirrors the desktop, whose calendars all take a
+      // series.
+      const refused = written.seriesRefused
+        ? t('dialogs.event.writeError.seriesNotStorable')
+        : intoCalendarRefusalText(written.refusal, 'copy', t);
       if (refused) {
         setError(refused);
         AccessibilityInfo.announceForAccessibility(refused);

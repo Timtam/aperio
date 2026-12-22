@@ -419,12 +419,12 @@ describe('a series in a calendar without repeats (decision 138)', () => {
       expect(writeNeverLanded(err)).toBe(true);
       const said =
         'Dieser Kalender kann keine Serientermine speichern. Es wurde nichts geändert. ' +
-        'Wähle einen anderen Kalender, oder speichere den Termin ohne Wiederholung.';
+        'Wähle einen anderen Kalender.';
       expect(eventWriteErrorMessage(err, t)).toBe(said);
       expect(writeErrorMessage(err, t)).toBe(said);
       expect(eventWriteErrorMessage(err, en)).toBe(
         'This calendar cannot store repeating appointments. Nothing was changed. ' +
-          'Choose another calendar, or save the appointment without a repeat.',
+          'Choose another calendar.',
       );
       expect(eventWriteFailureReason(err, t)).toBe(
         'dieser Kalender kann keine Serientermine speichern',

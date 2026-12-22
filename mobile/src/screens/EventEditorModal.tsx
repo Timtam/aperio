@@ -94,6 +94,7 @@ import {
   pickEdgeZone,
   repeatClockSentence,
   switchEdgeZones,
+  takesNoSeries,
   zoneChangesOf,
   zonePickAnnouncement,
   zoneSaveRefusalText,
@@ -2354,6 +2355,17 @@ export default function EventEditorModal({
       refuse(seriesGone);
       return;
     }
+    // A repeat in a calendar that takes no series, brought by a change of the
+    // calendar or a file: its adapter refuses it, so nothing about the zone or
+    // the reminders is asked first. Only the phone's own calendars take none.
+    if (
+      !onlyTheOccurrence &&
+      recurrence?.trim() &&
+      takesNoSeries(calendars.find((c) => c.id === calId))
+    ) {
+      refuse(t('dialogs.event.writeError.seriesNotStorable'));
+      return;
+    }
     // A typed time a clock skips: said under its field, and saving refuses it
     // with the same words (H5). Mirrors the desktop.
     const gap = zoneSaveRefusalText({ fields, refusal: undefined, readOnly: null, language: i18n.language, t });
@@ -3655,6 +3667,7 @@ export default function EventEditorModal({
     offerInvitation,
     occurrence,
     offerToCarry,
+    onlyTheOccurrence,
     original,
     recurrence,
     reminders,
