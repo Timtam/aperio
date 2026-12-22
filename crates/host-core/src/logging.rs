@@ -302,8 +302,9 @@ fn newest_log_file(logs_dir: &Path) -> Option<PathBuf> {
 /// Scrub the obvious secret/PII shapes from exportable text. Defense-in-depth
 /// only — the primary guarantee is the no-secrets/no-PII logging convention.
 /// This catches: credentials embedded in URLs (`scheme://user:pass@host`),
-/// e-mail addresses, JWTs, and long token runs. It does NOT catch free-form
-/// names / phone numbers / short provider keys with hyphens.
+/// e-mail addresses, percent-encoded ones among them, JWTs, and long token
+/// runs. It does NOT catch free-form names / phone numbers / short provider
+/// keys with hyphens.
 pub(crate) fn redact_text(input: &str) -> String {
     static URL_CREDS: OnceLock<Regex> = OnceLock::new();
     static EMAIL: OnceLock<Regex> = OnceLock::new();
@@ -315,7 +316,10 @@ pub(crate) fn redact_text(input: &str) -> String {
             .expect("static url-creds regex")
     });
     let email = EMAIL.get_or_init(|| {
-        Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}").expect("static email regex")
+        // `%40`, or `%2540` where it was encoded twice, is the `@` of an
+        // address inside a request's path: a Google calendar's id is one.
+        Regex::new(r"[A-Za-z0-9._%+\-]+(?:@|%(?:25)*40)[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+            .expect("static email regex")
     });
     let jwt = JWT.get_or_init(|| {
         // header.payload.signature — base64url with dots/hyphens, which the
@@ -401,6 +405,24 @@ mod tests {
         write(tmp.path(), "aperio.log.2026-06-01", "a\nb\nc\nd\ne\n");
         let out = recent_lines(tmp.path(), 2);
         assert_eq!(out, "d\ne");
+    }
+
+    #[test]
+    fn redaction_scrubs_an_address_in_a_request_path() {
+        for path in [
+            "/calendars/alice.b%40example.com/events?maxResults=250",
+            "/calendars/alice.b%2540example.com/events?maxResults=250",
+            "/calendars/alice.b@example.com/events?maxResults=250",
+        ] {
+            assert_eq!(
+                redact_text(path),
+                "/calendars/[redacted-email]/events?maxResults=250",
+                "{path}"
+            );
+        }
+        // An encoded text that only holds the same digits stays readable.
+        let harmless = "/search?q=a%20b%2C40&page=2";
+        assert_eq!(redact_text(harmless), harmless);
     }
 
     #[test]
