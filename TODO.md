@@ -1406,7 +1406,10 @@ Vorschläge sind nicht aufgenommen.
       einen Schreiber auf beiden Plattformen (EventKit `EKRecurrenceRule`,
       Android `RRULE` mit `DURATION`), danach die Frequenzen im Manifest.
       Erst sinnvoll, wenn das Bearbeiten eines einzelnen Vorkommens dort das
-      richtige Ziel trifft (eigener Punkt weiter unten).
+      richtige Ziel trifft (eigener Punkt weiter unten). Bis dahin fragt die
+      Import-Liste am Handy noch nach Doppelten und Erinnerungen, bevor sie
+      eine Serie für „Dieses Gerät“ ablehnt; Editor und Verschieben sagen es
+      vor jeder Frage (`takesNoSeries`).
 - [ ] **iPhone-Erinnerungen: die Wiederholung einer Aufgabe geht verloren.**
       `reminder_write_create`/`reminder_write_update`
       (crates/adapter-device-calendar/src/lib.rs) schicken keine Regel,
