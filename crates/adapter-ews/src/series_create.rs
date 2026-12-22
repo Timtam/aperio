@@ -8,7 +8,9 @@
 //! again by its slot, proves the result with a read of the series, and only
 //! then invites (225). Where a step fails it deletes the new series again
 //! (203): nothing stands and the old series is untouched. Where even that
-//! fails, it says the series may stand (210).
+//! fails, it says the series may stand (210). Only a last read that brings no
+//! answer, once the invitation is out, takes nothing back: the series stays,
+//! and the event says why nobody looked ([`cal_core::Event::last_look_error`]).
 //!
 //! What the steps may take, which deletions are written again and how the
 //! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
@@ -2869,25 +2871,16 @@ mod tests {
                 settle: Duration::from_millis(1500),
                 undo: Duration::from_secs(2),
             };
-            run_on(
-                &fake,
-                invited(series(vec![second], false)),
-                &Utc,
-                today(),
-                budget,
-            )
-            .await
-            .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            let event = invited(series(vec![second], false));
+            let kept = run_on(&fake, event, &Utc, today(), budget)
+                .await
+                .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            // The look brought its answer in the end: nothing to check by hand.
+            assert_eq!(kept.last_look_error, None, "{label}");
             assert!(fake.exists(), "{label}");
             assert_eq!(fake.deleted(), [2], "{label}");
             assert_eq!(fake.bodies(Invite).len(), 1, "{label}");
         }
-        // Every look brought its answer: nothing to check by hand.
-        let fake = Fake::new(shape, vec![]);
-        let kept = run(&fake, invited(series(vec![second], false)))
-            .await
-            .unwrap();
-        assert_eq!(kept.last_look_error, None);
     }
 
     /// The deletions are proven and the invitation is out: a last look that
@@ -2903,8 +2896,6 @@ mod tests {
         };
         let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
         let from_then_on = |fault: Fault| (2..500).map(|n| (Read, n, fault.clone())).collect();
-        // Asked until the time is over, the last answer or the end of the time
-        // is told, whichever the last attempt met.
         for (faults, told) in [
             // A refusal says what it says: not asked again.
             (
@@ -2917,8 +2908,10 @@ mod tests {
             ),
             (
                 from_then_on(Fault::Http(503)),
-                vec![network("http-503"), network(cal_core::OUT_OF_TIME)],
+                vec![network(cal_core::OUT_OF_TIME)],
             ),
+            // No answer to wait longer for each time: which of the two the
+            // last attempt meets is up to the clock.
             (
                 from_then_on(Fault::Garbled),
                 vec![network("unreadable"), network(cal_core::OUT_OF_TIME)],

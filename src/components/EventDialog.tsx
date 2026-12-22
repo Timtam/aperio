@@ -3759,13 +3759,17 @@ export function EventDialog({
                 // The old series was not cut, and the new one could not be
                 // deleted again: it may stand twice. That is said first, with
                 // what went wrong — and only closed, as above (210).
+                // The new one was made with its invitation.
                 if (seriesMaybeShownTwice(err)) {
+                  const sentence = t('dialogs.event.thisAndFutureMaybeTwice', {
+                    title: trimmedTitle,
+                    date,
+                    detail: eventWriteFailureReason(err, t),
+                  });
                   throw new CloseOnlyNotice(
-                    t('dialogs.event.thisAndFutureMaybeTwice', {
-                      title: trimmedTitle,
-                      date,
-                      detail: eventWriteFailureReason(err, t),
-                    }),
+                    sendInvitations
+                      ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
+                      : sentence,
                   );
                 }
                 // Cutting the old series was refused and the new one deleted

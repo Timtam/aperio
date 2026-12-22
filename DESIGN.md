@@ -1534,10 +1534,13 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     2026-12-22): Zurückgenommen bekämen alle eine Absage für einen Blick, der
     fehlte. Das Ereignis trägt den Grund (`Event::last_look_error`), Teilen
     und Anlegen gehen weiter, und der Hinweis bittet, kurz nachzusehen; ein
-    Warten, das der Anbieter dabei nannte, gilt für das Konto. Bei Google
-    zählt das nur mit Eingeladenen, weil dort jede Absage schon einzeln
-    bewiesen ist (`PROVES_EACH_DELETION`). Eine Serie, die weg ist oder deren
-    gelöschter Termin noch steht, wird zurückgenommen wie bisher. Was ein
+    Warten, das der Anbieter dabei nannte, gilt für das Konto. Das gilt nur
+    mit Eingeladenen; ohne sie wird zurückgenommen. Google lädt schon mit dem
+    Anlegen ein, dort zählt die eine Prüfung nach den Absagen als letzter
+    Blick, weil jede Absage einzeln bewiesen ist (`PROVES_EACH_DELETION`).
+    Eine Serie, die weg ist oder deren gelöschter Termin noch steht, wird
+    zurückgenommen wie bisher, auch wenn das schon die erste Seite des
+    letzten Blicks zeigt und erst die nächste ohne Antwort bleibt. Was ein
     Schreiben in Schritten darf —
     15 s + 15 s, `may_send`, „ab heute“ — steht einmal in
     `cal_core::step_write` (213, 263). Ob ein Kalender eine neue Serie so

@@ -772,6 +772,19 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     expect(screen.queryByRole('button', { name: /^speichern$|^save$/i })).toBeNull();
     // The notice's own Close (the header's × is named in English).
     expect(screen.getByRole('button', { name: /^schließen$/i })).toBeTruthy();
+    // Nobody was invited.
+    expect(said.textContent).not.toMatch(/Eingeladenen|invitees/);
+  });
+
+  it('says that the guests may have an invitation of the new series that stayed', async () => {
+    deviceInBerlin();
+    onFile.series = { ...SERIES, calendar_id: 'cal-meet', attendees: ['a@example.org'] };
+    onFile.truncateFails = { code: 'conflict', message: 'etag mismatch' };
+    onFile.deleteFails = { code: 'network', message: 'connection reset' };
+    await open({ ...JULY, calendar_id: 'cal-meet', attendees: ['a@example.org'] } as CalendarEvent);
+    save();
+    const said = await screen.findByText(/möglicherweise doppelt|may now show twice/);
+    expect(said.textContent).toMatch(/Eingeladenen eine Einladung|invitees may have received/);
   });
 
   it('says a new series that may stand beside the old one, on screen and only closed (203, 210)', async () => {

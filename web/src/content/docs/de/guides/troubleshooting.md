@@ -556,16 +556,17 @@ lassen: Das tut er, wenn in kurzer Zeit viele Anfragen kommen. Sagt sie, das
 Einladen sei fehlgeschlagen, stand die Serie schon richtig da, und nur die
 Einladung ging nicht durch, etwa weil der Kalender eine Adresse nicht annimmt.
 
-Steht die Serie richtig da und sind die Einladungen schon verschickt, sieht
-Aperio sie zuletzt noch einmal an. Antwortet der Kalender dabei nicht mehr,
-bleibt die Serie stehen, damit niemand eine Absage bekommt, und Aperio sagt,
-dass es sie nicht noch einmal ansehen konnte. Sieh dann kurz nach, ob die
-gelöschten Termine dort wirklich fehlen.
-
 Was du tun kannst: Versuche es später noch einmal; ist das Einladen
 fehlgeschlagen, prüfe vorher die Eingeladenen. Scheitert es weiter, schick das
 Protokoll mit der Meldung (siehe unten): Es nennt den Schritt, der gescheitert
 ist, und warum, ohne Kennungen von Terminen oder Kalendern.
+
+Steht die Serie richtig da und sind die Einladungen schon verschickt, sieht
+Aperio sie zuletzt noch einmal an. Antwortet der Kalender dabei nicht mehr,
+bleibt die Serie stehen, damit niemand eine Absage bekommt, und Aperio sagt,
+dass es sie nicht noch einmal ansehen konnte. Die Serie ist dann gespeichert:
+Leg sie nicht noch einmal an, sondern sieh nur kurz nach, ob die gelöschten
+Termine dort wirklich fehlen.
 
 ## Eine neue Serie steht möglicherweise zusätzlich im Kalender
 
