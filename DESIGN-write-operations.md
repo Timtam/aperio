@@ -18,7 +18,7 @@ In verteilten Systemen heißt das Muster *Saga*: Schritte mit Gegenbewegung, ein
 
 ## 2. Urteil und Grenzen
 
-**Machbar, und es passt zu Aperio.** Das Schwierigste ist schon da: die Schrittläufe neuer Serien (`crates/adapter-google/src/series_create.rs`, `crates/adapter-ews/src/series_create.rs`), die Begriffe „nichts geändert / steht vielleicht / teilweise gespeichert“ (`WriteRefusal`, `WriteLeftover`, `Error::never_landed`, `Error::after_landed`), die eigene Kennung bei Google-Serien mit Löschungen (je Aufruf gezogen, noch nicht gespeichert) und die UID mit `If-None-Match` bei CalDAV, Migrationen, die nur anfügen, und Aktualisierungs-Auslöser auf beiden Geräten. Weil vor dem Release keine Abwärtskompatibilität nötig ist, dürfen Plugin-ABI, Traits und Fehlerweg ersetzt werden; das macht es bezahlbar.
+**Machbar, und es passt zu Aperio.** Das Schwierigste ist schon da: die Schrittläufe neuer Serien (`crates/series-steps` mit `crates/adapter-google/src/series_create.rs`, `crates/adapter-ews/src/series_create.rs`), die Begriffe „nichts geändert / steht vielleicht / teilweise gespeichert“ (`WriteRefusal`, `WriteLeftover`, `Error::never_landed`, `Error::after_landed`), die eigene Kennung bei Google-Serien mit Löschungen (je Aufruf gezogen, noch nicht gespeichert) und die UID mit `If-None-Match` bei CalDAV, Migrationen, die nur anfügen, und Aktualisierungs-Auslöser auf beiden Geräten. Weil vor dem Release keine Abwärtskompatibilität nötig ist, dürfen Plugin-ABI, Traits und Fehlerweg ersetzt werden; das macht es bezahlbar.
 
 **Grenzen, die das Design nennt statt versteckt:**
 
@@ -228,7 +228,7 @@ Jedes Gerät schreibt sofort und direkt zum Anbieter, ohne Journal (Desktop `src
   - ein aufgebrauchtes Kontingent zählt nicht als ausgelastet (275)
   - Toni 2026-12-16 („Wie Auslastung“): Jeder spätere Fehler gilt als „zum Teil gespeichert“ (`DESIGN.md:2284-2400`).
 - **Auslastungs-Pause beim Lesen**, übersteht einen Neustart: `busy_paused` (`crates/host-core/src/cache/mod.rs:2162-2194`), Migration 0046, `busy_families` je Durchlauf (`cache/refresh.rs:112-116`).
-- **Schrittläufe neuer Serien:** `crates/adapter-google/src/series_create.rs` mit `Pacing::GOOGLE` und `crates/adapter-ews/src/series_create.rs`. Das Budget ist 15 s + 15 s (`crates/cal-core/src/step_write.rs:30-37`). Dazu gehört der Warte-Dialog ohne Knöpfe (`src/components/StepWriteWait.tsx`, `mobile/src/state/stepWriteWait.ts`).
+- **Schrittläufe neuer Serien:** `crates/series-steps` (Reihenfolge, Warten, Prüfung und Zurücknehmen, mit `Pacing::DOUBLING`) mit Googles Anlage und Anfragen in `crates/adapter-google/src/series_create.rs`, und Exchanges eigener Lauf in `crates/adapter-ews/src/series_create.rs`, der Vorkommen nach ihrer Nummer löscht. Das Budget ist 15 s + 15 s (`crates/cal-core/src/step_write.rs:30-37`). Dazu gehört der Warte-Dialog ohne Knöpfe (`src/components/StepWriteWait.tsx`, `mobile/src/state/stepWriteWait.ts`).
 - **Vorbilder für den Bau:**
   - `CacheRefresher` (eine Aufgabe je Prozess, Auslöser, `Forcing`)
   - `CacheObserver` mit TS-Typen (`crates/host-core/src/cache/observer.rs:15-27`)

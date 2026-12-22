@@ -270,8 +270,6 @@ Siehe DESIGN §4.2.
       - [ ] **Verschieben innerhalb eines Google-Kontos per `events.move`**:
         nähme die Löschungen ohne Schritte mit; heute legt Aperio am Ziel an
         und löscht am Ursprung.
-      - [ ] **Gemeinsamer getakteter Sender**, sobald Microsoft 365 (140)
-        dasselbe braucht: EWS und Google haben je ihre eigene Sende-Schleife.
       - [ ] **CardDAV: Kontakt löschen trifft nur das erste Adressbuch**
         (gefunden in PR 7): `contacts::delete_contact` liest 404 als Erfolg,
         und der Lauf über alle Adressbücher in `lib.rs::delete_contact` endet

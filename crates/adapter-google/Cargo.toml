@@ -16,6 +16,11 @@ cal-core = { workspace = true, features = ["zones"] }
 # The Drive half is a `SyncAdapter`; `futures` is what its parallel log
 # fetch is built on. One provider, one crate, both roles.
 sync-core.workspace = true
+# A new series that keeps its deleted occurrences, in steps shared with
+# Microsoft 365. A path dependency: an extracted adapter repository needs its
+# own `series-steps = { path = "../crates/series-steps" }` line beside
+# cal-core's.
+series-steps.workspace = true
 futures.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
