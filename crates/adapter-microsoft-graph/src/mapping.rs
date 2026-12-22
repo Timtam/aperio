@@ -938,17 +938,19 @@ pub(crate) fn read_back_rrule(
 /// Inverse: parse an RRULE body into Graph's structured form. A rule that is
 /// none of its patterns is refused (`rule-not-storable`).
 ///
-/// `first_day` is the day the series starts on, on the clock Graph reads the
-/// range in (`series_recurrence`): the range's `startDate`, and the
-/// weekday, day of the month and month a rule without BYDAY, BYMONTHDAY or
-/// BYMONTH takes. `end_day` is the day the end is counted through on the
+/// `first` is the series' start on the clock Graph reads the range in
+/// (`series_recurrence`), an all-day one's at midnight. Its day is the range's
+/// `startDate`, and gives the weekday, day of the month and month a rule
+/// without BYDAY, BYMONTHDAY or BYMONTH takes; a rule that names its time
+/// again (`BYHOUR`) is the same rule without it. `end_day` is the day the end is counted through on the
 /// series' clock, where the rule has an `UNTIL` (`series_recurrence`);
 /// without one (an all-day series) the `endDate` is the `UNTIL`'s own date.
 pub fn rrule_to_recurrence(
     rrule: &str,
-    first_day: NaiveDate,
+    first: chrono::NaiveDateTime,
     end_day: Option<NaiveDate>,
 ) -> GraphResult<RecurrenceObject> {
+    let first_day = first.date();
     let parts: std::collections::HashMap<String, String> = rrule
         .split(';')
         .filter_map(|p| {
@@ -956,7 +958,7 @@ pub fn rrule_to_recurrence(
             Some((k.to_ascii_uppercase(), v.to_string()))
         })
         .collect();
-    let read = Pattern::read(rrule, first_day).map_err(|refused| GraphError::Refused {
+    let read = Pattern::read(rrule, first).map_err(|refused| GraphError::Refused {
         refusal: cal_core::WriteRefusal::RuleNotStorable,
         detail: refused.0,
     })?;
@@ -1412,10 +1414,10 @@ fn series_recurrence<D: TimeZone>(
     device: &D,
 ) -> GraphResult<RecurrenceObject> {
     let zone = graph_zone(all_day, tzid).map(|(_, zone)| zone);
-    let first_day = match zone {
-        _ if all_day => device_day(start, device),
-        Some(zone) => zone.wall(start).date(),
-        None => start.date_naive(),
+    let first = match zone {
+        _ if all_day => device_day(start, device).and_time(chrono::NaiveTime::MIN),
+        Some(zone) => zone.wall(start),
+        None => start.naive_utc(),
     };
     let clock = zone.unwrap_or(cal_core::Zone::UTC);
     let end_day = if all_day {
@@ -1438,7 +1440,7 @@ fn series_recurrence<D: TimeZone>(
             None => None,
         }
     };
-    rrule_to_recurrence(rrule, first_day, end_day)
+    rrule_to_recurrence(rrule, first, end_day)
 }
 
 fn first_reminder_minutes(reminders: &[Reminder]) -> Option<i64> {
@@ -1957,7 +1959,7 @@ mod tests {
         assert!(rule.contains("FREQ=DAILY"));
         assert!(rule.contains("INTERVAL=2"));
         // Round-trip: parse back.
-        let recur = rrule_to_recurrence(&rule, ev.start.date_naive(), None).unwrap();
+        let recur = rrule_to_recurrence(&rule, ev.start.naive_utc(), None).unwrap();
         assert_eq!(recur.pattern.kind, "daily");
         assert_eq!(recur.pattern.interval, 2);
         assert_eq!(recur.range.kind, "noEnd");
@@ -1982,7 +1984,7 @@ mod tests {
         assert!(rule.contains("FREQ=WEEKLY"));
         assert!(rule.contains("BYDAY=MO,WE"));
         assert!(rule.contains("COUNT=10"));
-        let recur = rrule_to_recurrence(&rule, ev.start.date_naive(), None).unwrap();
+        let recur = rrule_to_recurrence(&rule, ev.start.naive_utc(), None).unwrap();
         assert_eq!(recur.pattern.kind, "weekly");
         assert_eq!(recur.pattern.days_of_week, vec!["monday", "wednesday"]);
         assert_eq!(recur.range.number_of_occurrences, Some(10));
@@ -2102,11 +2104,13 @@ mod tests {
     }
 
     /// The rules both ways: written as the pattern they are, and read back as
-    /// the rule the editor writes.
+    /// a rule that is the same series, most of them word for word.
     #[test]
     fn a_rule_goes_out_as_its_pattern_and_comes_back() {
         // Thursday, 5 November 2026.
-        let first_day = NaiveDate::from_ymd_opt(2026, 11, 5).unwrap();
+        let first = NaiveDate::from_ymd_opt(2026, 11, 5)
+            .unwrap()
+            .and_time(chrono::NaiveTime::MIN);
         for (rule, kind, rest) in [
             (
                 "FREQ=MONTHLY;BYDAY=2SU",
@@ -2141,7 +2145,7 @@ mod tests {
                 r#"{"interval":2,"daysOfWeek":["tuesday","sunday"],"firstDayOfWeek":"sunday"}"#,
             ),
         ] {
-            let sent = rrule_to_recurrence(rule, first_day, None).unwrap();
+            let sent = rrule_to_recurrence(rule, first, None).unwrap();
             assert_eq!(sent.pattern.kind, kind, "{rule}");
             let json = serde_json::to_value(&sent.pattern).unwrap();
             let expected: serde_json::Value = serde_json::from_str(rest).unwrap();
@@ -2152,7 +2156,7 @@ mod tests {
         }
         // The last day of the month is the last of all days: the same series,
         // spelled as Graph keeps it.
-        let last_day = rrule_to_recurrence("FREQ=MONTHLY;BYMONTHDAY=-1", first_day, None).unwrap();
+        let last_day = rrule_to_recurrence("FREQ=MONTHLY;BYMONTHDAY=-1", first, None).unwrap();
         assert_eq!(
             recurrence_to_rrule(&last_day).as_deref(),
             Some("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYSETPOS=-1")
@@ -2419,6 +2423,18 @@ mod series_clock_tests {
         assert_eq!(json["recurrence"]["pattern"]["daysOfWeek"][0], "monday");
     }
 
+    /// A rule that names its own time again, as other programs write one, is
+    /// read on the clock the series is written on.
+    #[test]
+    fn a_rule_naming_its_own_time_is_the_rule_without_it() {
+        // 09:30 in Berlin.
+        let new = |rule| series("2026-11-03T08:30:00Z", false, rule, Some("Europe/Berlin"));
+        assert_eq!(
+            written(&new("FREQ=WEEKLY;BYDAY=TU;BYHOUR=9;BYMINUTE=30"), 0),
+            written(&new("FREQ=WEEKLY;BYDAY=TU"), 0)
+        );
+    }
+
     /// A rule Graph has no pattern for is refused, naming the part, before
     /// anything is sent: written as the nearest pattern it repeated on other
     /// days ("on the fifth Sunday" as every 29th).
@@ -2428,6 +2444,7 @@ mod series_clock_tests {
             ("FREQ=MONTHLY;BYDAY=5SU", "BYDAY=5SU"),
             ("FREQ=MONTHLY;BYMONTHDAY=1,15", "BYMONTHDAY=1,15"),
             ("FREQ=YEARLY;BYDAY=20MO", "YEARLY BYDAY=20MO"),
+            ("FREQ=DAILY;BYHOUR=9", "BYHOUR=9"),
         ] {
             let mut event = series("2026-11-29T09:00:00Z", false, rule, Some("Europe/Berlin"));
             let refused = new_event_to_body(&event).unwrap_err();

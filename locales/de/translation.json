@@ -2006,6 +2006,7 @@
           "5": "fünften"
         },
         "unsupportedHint": "Vom Konto dieses Kalenders nicht unterstützt.",
+        "intervalOnlyOneHint": "Dieses Konto kann hier nur 1 speichern.",
         "relativeUnsupportedHint": "Dieses Konto kann nur an einem festen Tag im Monat wiederholen.",
         "editsSeries": "Bearbeitungen wirken sich auf die gesamte Serie aus.",
         "storedLabel": "Gespeicherte Wiederholung",

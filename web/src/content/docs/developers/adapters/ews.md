@@ -569,7 +569,11 @@ the iCalendar reader):
   yearly patterns have no element for, and counted days that are neither one
   weekday nor all days, the workdays or the weekend. The manifest declares
   `recurrence.fifth_weekday: false` and no yearly interval, so the editors
-  offer neither.
+  offer neither; an interval brought along from another calendar stays in the
+  field, which then takes a 1. A rule that only names its start's own time
+  again (`BYHOUR=9` at nine) is read without it. A day of the month from 29 to
+  31 goes out as it is, though Exchange takes the last day of a shorter month
+  where an RRULE leaves the month out (TODO.md).
 - **An all-day day is written on the stored zone's midnights** (47a). An
   update writes an all-day boundary as midnight, in the zone Exchange stores
   that boundary in, of the day the device names (`all_day_boundary`; each

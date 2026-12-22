@@ -364,9 +364,7 @@ pub async fn list_calendars(state: &ApiState) -> GraphResult<Vec<Calendar>> {
 /// (`startDateTime` / `endDateTime` query params) so Graph expands
 /// recurring events server-side. The local + Google + iCal paths
 /// expand client-side via rrule.js; for Graph it's simpler to use
-/// the expanded view since the structured-recurrence ↔ RRULE
-/// translation isn't 1:1 for the relative-monthly / relative-yearly
-/// shapes we deliberately don't write.
+/// the expanded view.
 pub async fn get_events(
     state: &ApiState,
     calendar_id: &str,

@@ -2034,7 +2034,7 @@ async fn resolve_override_target(
 /// day is written as midnight in them (decision 47a), a zone the update writes
 /// moves the slot along where it names another clock (240), and a series'
 /// rule starts on its first day on the clock the update leaves it on (234,
-/// 241; see `rule_first_day`).
+/// 241; see `rule_start`).
 async fn read_before(
     client: &EwsClient,
     target: &WriteTarget,

@@ -8,11 +8,11 @@ import {
   dayParts,
   deriveMonthlyOptions,
   freqSupported,
-  intervalSupported,
+  intervalField,
   localDateKey,
   parseRRule,
   recurrenceStartDate,
-  ruleInCalendar,
+  resolveAgainstDay,
   UntilNotSpelledError,
   withEndMode,
 } from '@aperio/shared';
@@ -103,9 +103,8 @@ export function RecurrenceSelector({
   );
   const startDate = useMemo(() => recurrenceStartDate(startDay), [startDay]);
   const parsed = useMemo(() => parseRRule(value, endFacts ?? undefined), [value, endFacts]);
-  // With concrete values for the monthly/yearly controls, and the interval
-  // as this calendar can store it.
-  const rule = useMemo(() => ruleInCalendar(parsed, startDay, caps), [parsed, startDay, caps]);
+  // With concrete values for the monthly/yearly controls.
+  const rule = useMemo(() => resolveAgainstDay(parsed, startDay), [parsed, startDay]);
 
   // A typed end the core gave no spelling for on the series' facts is not
   // written (D6): the field keeps the end it had and says why, aloud too.
@@ -134,7 +133,7 @@ export function RecurrenceSelector({
   // forcing "type the new digit first, then delete the old" (which silently
   // gave e.g. every-13-weeks). Push a number up only when the draft parses to
   // a valid one; an empty/invalid draft keeps the last value and restores it
-  // on blur. Resync when the model changes (freq switch, caps clamp).
+  // on blur. Resync when the model changes (freq switch).
   const [intervalText, setIntervalText] = useState(String(rule.interval));
   useEffect(() => {
     setIntervalText(String(rule.interval));
@@ -146,6 +145,12 @@ export function RecurrenceSelector({
       update({ ...rule, interval: Math.min(365, n) });
     }
   };
+
+  const intervalUse = intervalField(rule, caps);
+  // A field that locks once it reads 1 locks when it is left: locked while
+  // someone types, it would take the keyboard away under them.
+  const [intervalFocused, setIntervalFocused] = useState(false);
+  const intervalOpen = intervalUse !== 'locked' || intervalFocused;
 
   const isMonthlyish = rule.freq === 'MONTHLY' || rule.freq === 'YEARLY';
   // Relative ("third Wednesday") is gated per-frequency; an explicit
@@ -235,22 +240,28 @@ export function RecurrenceSelector({
               })}
             </Text>
             <TextInput
-              style={[
-                styles.input,
-                !intervalSupported(rule.freq, caps) && styles.inputDisabled,
-              ]}
+              style={[styles.input, !intervalOpen && styles.inputDisabled]}
               value={intervalText}
               onChangeText={commitInterval}
-              onBlur={() => setIntervalText(String(rule.interval))}
-              editable={intervalSupported(rule.freq, caps)}
+              onFocus={() => setIntervalFocused(true)}
+              onBlur={() => {
+                setIntervalFocused(false);
+                setIntervalText(String(rule.interval));
+              }}
+              editable={intervalOpen}
               keyboardType="number-pad"
               accessibilityLabel={t('dialogs.event.recurrence.intervalLabel', {
                 unit: t(`dialogs.event.recurrence.unit.${rule.freq}`),
               })}
             />
-            {!intervalSupported(rule.freq, caps) && (
-              // Why the field takes no input, as the desktop says it.
-              <Text style={styles.hint}>{t('dialogs.event.recurrence.unsupportedHint')}</Text>
+            {intervalUse !== 'free' && (
+              // Why the field takes no input, or only a 1, as the desktop
+              // says it.
+              <Text style={styles.hint}>
+                {intervalUse === 'lower'
+                  ? t('dialogs.event.recurrence.intervalOnlyOneHint')
+                  : t('dialogs.event.recurrence.unsupportedHint')}
+              </Text>
             )}
           </View>
 
@@ -289,6 +300,11 @@ export function RecurrenceSelector({
                 if (opt) update(applyMonthlyOption(rule, opt));
               }}
             />
+          )}
+          {monthlyOptions.some((o) => o.key === selectedOptionKey && o.disabled) && (
+            // The one the rule holds, kept in the list though this calendar
+            // cannot store it (see above).
+            <Text style={styles.hint}>{t('dialogs.event.recurrence.unsupportedHint')}</Text>
           )}
 
           <SelectFieldButton<EndMode>
