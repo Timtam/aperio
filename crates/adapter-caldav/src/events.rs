@@ -31,10 +31,10 @@ use crate::ical_raw::{
 };
 use crate::identity::OwnIdentity;
 use crate::mapping::{
-    decode_event_id, event_to_ical_preserving, format_utc_compact, mint_recurrence_id,
-    new_event_to_ical, override_recurrence_id, override_to_vevent, parse_calendar_data_as,
-    parse_calendar_data_on, same_calendar_user, series_years, strip_mailto_scheme,
-    with_definitions_spanning, PriorAlarms, SlotRefusal,
+    decode_event_id, dtstart_form, event_to_ical_preserving, format_utc_compact,
+    mint_recurrence_id, new_event_to_ical, override_recurrence_id, override_to_vevent,
+    parse_calendar_data_as, parse_calendar_data_on, same_calendar_user, series_years,
+    strip_mailto_scheme, with_definitions_spanning, PriorAlarms, SlotForm, SlotRefusal,
 };
 use crate::scheduling::{
     apply_to_block, attendee_copy, attendee_line, invitees_of, plan_block,
@@ -1523,10 +1523,14 @@ fn recurrence_id_at(
     zones: &ZoneDefinitions,
 ) -> Result<String, SlotRefusal> {
     match mint_recurrence_id(master_block, slot, ending, zones) {
-        Err(SlotRefusal::AmbiguousLocalTime) => Ok(fold(
-            &format!("RECURRENCE-ID:{}", format_utc_compact(slot)),
-            ending,
-        )),
+        Err(SlotRefusal::AmbiguousLocalTime)
+            if matches!(dtstart_form(master_block), Some(SlotForm::Zoned(_))) =>
+        {
+            Ok(fold(
+                &format!("RECURRENCE-ID:{}", format_utc_compact(slot)),
+                ending,
+            ))
+        }
         minted => minted,
     }
 }

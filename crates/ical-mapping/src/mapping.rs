@@ -2089,9 +2089,8 @@ pub fn dtstart_form(master_block: &str) -> Option<SlotForm> {
 /// split path, not an exception.
 ///
 /// The minted value is read back the way the reader reads it and must answer
-/// `slot` again, a date the day `slot` names ([`all_day_date`]); where it
-/// cannot, this refuses rather than writing an exception that names a
-/// different occurrence on the next read.
+/// `slot` again; where it cannot, this refuses rather than writing an
+/// exception that names a different occurrence on the next read.
 pub fn mint_recurrence_id(
     master_block: &str,
     slot: DateTime<Utc>,
@@ -2100,10 +2099,12 @@ pub fn mint_recurrence_id(
 ) -> Result<String, SlotRefusal> {
     let line = match dtstart_form(master_block).ok_or(SlotRefusal::NoStart)? {
         SlotForm::Date => {
-            // The same day `exdate_line` writes: a day names its occurrence
-            // however the slot spells its midnight, also where the device's
-            // clock skips it.
-            let day = all_day_date(slot);
+            // The same day `exdate_line` writes: an all-day instant is local
+            // midnight, so the UTC date is the day before west of the clock.
+            let day = slot.with_timezone(&Local).date_naive();
+            if naive_date_to_utc(day) != slot {
+                return Err(SlotRefusal::AmbiguousLocalTime);
+            }
             format!("RECURRENCE-ID;VALUE=DATE:{}", day.format("%Y%m%d"))
         }
         SlotForm::Zoned(tzid) => {
@@ -5742,24 +5743,6 @@ DTEND;TZID=\"{zone}\":20260720T120000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         assert_eq!(day(5), Utc.with_ymd_and_hms(2026, 9, 5, 4, 0, 0).unwrap());
         assert_eq!(day(6), Utc.with_ymd_and_hms(2026, 9, 6, 4, 0, 0).unwrap());
         assert_eq!(day(7), Utc.with_ymd_and_hms(2026, 9, 7, 3, 0, 0).unwrap());
-    }
-
-    /// An all-day occurrence is named by its day, however its slot spells that
-    /// day's midnight: where the device's clock skips midnight, the views and
-    /// the reader spell it an hour or more apart.
-    #[test]
-    fn an_all_day_slot_names_its_day_in_any_spelling() {
-        let master = "BEGIN:VEVENT\r\nUID:a-1\r\n\
-DTSTART;VALUE=DATE:20260601\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n";
-        let day = NaiveDate::from_ymd_opt(2026, 6, 8).unwrap();
-        for hours in [-4, 0, 1, 4] {
-            let slot = naive_date_to_utc(day) + chrono::Duration::hours(hours);
-            assert_eq!(
-                mint_recurrence_id(master, slot, "\r\n", &ZoneDefinitions::default()),
-                Ok("RECURRENCE-ID;VALUE=DATE:20260608\r\n".to_string()),
-                "{hours} hours off"
-            );
-        }
     }
 
     /// A series whose start names a Windows zone gets a RECURRENCE-ID in that
