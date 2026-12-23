@@ -2848,7 +2848,9 @@ Bei `open→completed` einer Instanz mit Wiederholung wird die nächste Instanz 
   Ersten dieses Monats – einen Tag überfällig und sichtbar. Das kostet höchstens **einen**
   weiteren Haken, nie einen pro verstrichener Periode. `FromCompletion` zählt ohnehin ab
   dem Abschluss und ist davon nicht berührt.
-- **Läuft auch für externe Listen.** Bisher spawnt bei externen Aufgaben der Provider (über die RRULE); Bedarfs-/Backlog-Wiederholungen kennt kein Provider → **Aperio spawnt selbst**, für alle Listen. Kommt das Anlegen beim Provider nicht an, wartet es wie jede andere Änderung (`DESIGN-write-operations.md` §9.5, Stufe 5-1).
+- **Ein Ende nach einer Anzahl** zählt herunter: Die Zahl in der Regel ist, was von ihr bleibt, den Durchgang eingerechnet, auf dem die Aufgabe steht. Jeder nächste Durchgang trägt eins weniger, übersprungene zählen mit, nach dem letzten kommt keiner. Der Kalender zeigt genau diese Durchgänge.
+- **Planung und Frist** behalten ihren Abstand.
+- **Läuft auch für externe Listen.** Wer die Regel hält, rückt die Aufgabe weiter. Eine einfache Regel (`recurrence_needs_extras` sagt nein) hält der Provider: Vikunja und (laut Microsoft, noch nicht gemessen) Exchange rücken beim Abhaken selbst weiter; ein CalDAV-Server speichert nur, dort rückt der Adapter sie weiter (`cal_core::moved_on`, wie Nextcloud Tasks). Bedarfs-/Backlog-Wiederholungen kennt kein Provider → **Aperio spawnt selbst**, für alle Listen. Kommt das Anlegen beim Provider nicht an, wartet es wie jede andere Änderung (`DESIGN-write-operations.md` §9.5, Stufe 5-1).
 
 ##### Idempotenz bei geteilten Listen
 

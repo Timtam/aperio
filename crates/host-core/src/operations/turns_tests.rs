@@ -123,6 +123,29 @@ async fn a_completed_turn_leaves_a_record() {
     }
 }
 
+/// A turn that stands done at the provider is not written down once more: the task
+/// itself after its last turn, or a task of its own the provider made of it.
+#[tokio::test]
+async fn a_turn_that_stands_done_leaves_no_record() {
+    for its_own in [false, true] {
+        for save in [Fixture::kept, Fixture::outside] {
+            let f = Fixture::new().await;
+            f.repeats_from("t1", false).await;
+            let task = f.edited("t1", done);
+            let sent = save(&f, &task);
+            let mut row = f.board.update_task(task).await.unwrap();
+            if its_own {
+                row.id = "the-turn".into();
+            }
+            let next = f.operations.saved(ACC, LIST, "t1", Some(&row), sent);
+            assert!(next.is_none());
+            assert_eq!(f.journal(), []);
+            // Where the task itself goes on, its list says when.
+            assert!(f.is_stale());
+        }
+    }
+}
+
 /// Where the provider cannot hold the rule, the next turn is created, and the
 /// list is read again to show it.
 #[tokio::test]
@@ -200,7 +223,7 @@ async fn a_next_turn_without_an_answer_is_looked_up() {
         let f = Fixture::new().await;
         match on_demand {
             true => f.repeats_on_demand("t1").await,
-            false => f.repeats("t1").await,
+            false => f.repeats_from("t1", true).await,
         }
         let next = f.checks_off("t1").await.unwrap();
         f.board.answers(Answer::Lost(lost()));

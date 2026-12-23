@@ -133,7 +133,7 @@ impl Operations {
     }
 
     /// What `completed` leaves to create, and the task that is to be; `None` where
-    /// the store shows that it stands already. The task itself is none of that: the
+    /// the store shows that it stands already. The task itself is no next turn: the
     /// store may still show it open.
     fn still_missing(
         &self,
@@ -149,7 +149,10 @@ impl Operations {
         };
         let rows = task_rows(c, account, &created.list_id)?;
         let item = native_id(&change.base.id);
-        let others = rows.iter().filter(|row| native_id(&row.id) != item);
+        let is_next = change.kind() == OperationKind::NextTurn;
+        let others = rows
+            .iter()
+            .filter(|row| !is_next || native_id(&row.id) != item);
         Ok((!stands_already(&created, others)).then_some((change, created)))
     }
 

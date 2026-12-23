@@ -92,7 +92,8 @@ fn completion_record_for(completed: &Task) -> NewTask {
 /// - The next turn, where the provider cannot hold the rule
 ///   ([`recurrence_needs_extras`]): the task itself stays done.
 /// - A record of the turn, where the provider moves the task on to its next one
-///   and keeps no history ([`completion_record_for`]).
+///   and keeps no history ([`completion_record_for`]). Where the task stays done
+///   after its last turn, it is that record itself ([`stands_already`]).
 ///
 /// `completion_date` is the day it was completed on where the user is.
 pub fn follows_completion(completed: &Task, completion_date: NaiveDate) -> Option<NewTask> {
@@ -104,6 +105,29 @@ pub fn follows_completion(completed: &Task, completion_date: NaiveDate) -> Optio
     }
 }
 
+/// `completed`, a task that was just checked off, on its next turn: open again, on
+/// its later days, with what is left of its rule. For an adapter whose provider
+/// holds the rule ([`recurrence_needs_extras`]) and leaves it to its clients to
+/// move the task on. `None` where nothing moves on: it does not repeat, Aperio
+/// holds the rule, no day to count from, or that was the last turn.
+///
+/// `completion_date` is the day it was completed on where the user is.
+pub fn moved_on(completed: &Task, completion_date: NaiveDate) -> Option<Task> {
+    let rule = completed.recurrence.as_ref()?;
+    if recurrence_needs_extras(rule) {
+        return None;
+    }
+    let next = next_turn(completed, rule, completion_date)?;
+    Some(Task {
+        status: TaskStatus::Open,
+        completed_at: None,
+        scheduled_date: next.scheduled_date,
+        deadline_date: next.deadline_date,
+        recurrence: Some(next.rule),
+        ..completed.clone()
+    })
+}
+
 /// How far a provider's clock may be behind, and what it cuts off a time.
 const CLOCKS_APART: TimeDelta = TimeDelta::minutes(1);
 
@@ -111,7 +135,8 @@ const CLOCKS_APART: TimeDelta = TimeDelta::minutes(1);
 /// the tasks of its list: another device was first, or the answer to its creation
 /// got lost. A series has one open turn at most, whatever became of that one
 /// since. A record is told by its title and its days with their times, and one
-/// without a day by when it was completed: older ones are of the turns before.
+/// without a day by when it was completed: older ones are of the turns before. The
+/// task itself is one where it stays done.
 pub fn stands_already<'a>(created: &Task, rows: impl IntoIterator<Item = &'a Task>) -> bool {
     // Not every provider keeps a time, and one that is missing tells nothing.
     let fits = |row: Option<NaiveTime>, created: Option<NaiveTime>| {
@@ -132,22 +157,37 @@ pub fn stands_already<'a>(created: &Task, rows: impl IntoIterator<Item = &'a Tas
         dated || both.is_none_or(|(row, turn)| row >= turn - CLOCKS_APART)
     };
     rows.into_iter().any(|row| match &created.series_id {
-        _ if is_record => {
-            row.status == TaskStatus::Completed
-                && row.recurrence.is_none()
-                && is_same(row)
-                && of_this_turn(row)
-        }
+        _ if is_record => row.status == TaskStatus::Completed && is_same(row) && of_this_turn(row),
         Some(_) => is_open(row) && row.series_id == created.series_id,
         None => is_open(row) && is_same(row),
     })
 }
 
-/// True when a date-ended rule (`OnDate`) has run past its boundary.
-/// `After { occurrences }` isn't tracked here (no per-row counter) and
-/// `Never`/absent never end.
+/// True when a date-ended rule (`OnDate`) has run past its boundary. A rule that
+/// ends after a number of turns is counted down ([`turns_left`]).
 pub(crate) fn recurrence_ended(rule: &TaskRecurrence, date: NaiveDate) -> bool {
     matches!(&rule.end, Some(RecurrenceEnd::OnDate { date: end }) if date > *end)
+}
+
+/// How many turns `rule` has, the one the task stands on among them; `None` for one
+/// that does not end by their number.
+pub(crate) fn turns_left(rule: &TaskRecurrence) -> Option<u32> {
+    match rule.end {
+        Some(RecurrenceEnd::After { occurrences }) => Some(occurrences),
+        _ => None,
+    }
+}
+
+/// `rule` once `turns` more of it are over; `None` where that was the last one. No
+/// task carries a counter, so the number in its rule is what is left of it, as
+/// other CalDAV clients keep it too.
+fn after_turns(rule: &TaskRecurrence, turns: u32) -> Option<TaskRecurrence> {
+    let mut rule = rule.clone();
+    if let Some(left) = turns_left(&rule) {
+        let occurrences = left.checked_sub(turns).filter(|left| *left > 0)?;
+        rule.end = Some(RecurrenceEnd::After { occurrences });
+    }
+    Some(rule)
 }
 
 /// Next trigger date for a `Schedule`-placement rule: the next `fixed_dates`
@@ -192,7 +232,8 @@ fn next_fixed_date_after(from: NaiveDate, dates: &[MonthDay]) -> Option<NaiveDat
 const MAX_CATCHUP_STEPS: u32 = 10_000;
 
 /// The LATEST turn that is not after `not_before`, walking the rule forward
-/// from `first` — or `first` itself when every turn is still ahead.
+/// from `first` — or `first` itself when every turn is still ahead. Beside it, how
+/// many turns it went over.
 ///
 /// A daily task forgotten for five days used to hand back a task dated the day
 /// AFTER the one that was forgotten — itself already in the past. Completing
@@ -216,7 +257,7 @@ const MAX_CATCHUP_STEPS: u32 = 10_000;
 /// advancing, or the walk runs out of budget, it returns the furthest point it
 /// DID reach — still short of `not_before`, but never earlier than what the rule
 /// produced on its own, so no input comes out worse than it went in.
-fn catch_up(first: NaiveDate, rule: &TaskRecurrence, not_before: NaiveDate) -> NaiveDate {
+fn catch_up(first: NaiveDate, rule: &TaskRecurrence, not_before: NaiveDate) -> (NaiveDate, u32) {
     let mut date = first;
     let mut steps = 0;
     while date < not_before && steps < MAX_CATCHUP_STEPS {
@@ -235,43 +276,65 @@ fn catch_up(first: NaiveDate, rule: &TaskRecurrence, not_before: NaiveDate) -> N
         date = further;
         steps += 1;
     }
-    date
+    (date, steps)
 }
 
-/// Build the next `Schedule`-placement instance: a dated copy of the
-/// template advanced to the next trigger. `None` when there's no anchor to
-/// advance from or the rule has ended.
-fn next_scheduled_instance(
-    template: &Task,
-    rule: &TaskRecurrence,
-    completion_date: NaiveDate,
-) -> Option<NewTask> {
+/// The turn after the one a task stands on.
+struct NextTurn {
+    scheduled_date: Option<NaiveDate>,
+    deadline_date: Option<NaiveDate>,
+    /// The rule with what is left of it.
+    rule: TaskRecurrence,
+}
+
+/// The next turn of `task`, which repeats by `rule` on its days. The planned day, or
+/// the deadline of a task without one, goes to the next trigger, and a deadline
+/// beside a planned day stays as far from it as it was. `None` when there's no
+/// anchor to advance from or the rule has ended.
+fn next_turn(task: &Task, rule: &TaskRecurrence, completion_date: NaiveDate) -> Option<NextTurn> {
+    let day = task.scheduled_date.or(task.deadline_date);
     let base = match rule.anchor {
-        RecurrenceAnchor::FromDate => template.scheduled_date.or(template.deadline_date)?,
+        RecurrenceAnchor::FromDate => day?,
         RecurrenceAnchor::FromCompletion => completion_date,
     };
     // Skip the turns that were missed while the task sat unchecked. A
     // `FromCompletion` rule already starts counting at the completion day, so
     // its first trigger is never in the past and this is a no-op there.
-    let next_date = catch_up(next_trigger(base, rule)?, rule, completion_date);
-    if recurrence_ended(rule, next_date) {
+    let (next, missed) = catch_up(next_trigger(base, rule)?, rule, completion_date);
+    if recurrence_ended(rule, next) {
         return None;
     }
-    // Preserve which date field(s) the template used.
-    let scheduled_date = template.scheduled_date.map(|_| next_date);
-    let deadline_date = template.deadline_date.map(|_| next_date);
+    let rule = after_turns(rule, missed + 1)?;
     // A `FromCompletion` rule on an otherwise-undated task still needs a
     // date to land on; default it to the scheduled slot.
-    let (scheduled_date, deadline_date) = if scheduled_date.is_none() && deadline_date.is_none() {
-        (Some(next_date), None)
-    } else {
-        (scheduled_date, deadline_date)
+    let Some(day) = day else {
+        return Some(NextTurn {
+            scheduled_date: Some(next),
+            deadline_date: None,
+            rule,
+        });
     };
+    let moved = |date: NaiveDate| next.checked_add_signed(date - day);
+    Some(NextTurn {
+        scheduled_date: task.scheduled_date.and_then(moved),
+        deadline_date: task.deadline_date.and_then(moved),
+        rule,
+    })
+}
+
+/// Build the next `Schedule`-placement instance: a dated copy of the
+/// template on its [`next_turn`].
+fn next_scheduled_instance(
+    template: &Task,
+    rule: &TaskRecurrence,
+    completion_date: NaiveDate,
+) -> Option<NewTask> {
+    let next = next_turn(template, rule, completion_date)?;
     Some(instance_skeleton(
         template,
-        rule,
-        scheduled_date,
-        deadline_date,
+        next.rule,
+        next.scheduled_date,
+        next.deadline_date,
         None,
     ))
 }
@@ -301,17 +364,18 @@ fn next_backlog_instance(
             return None;
         }
     }
+    let rule = after_turns(rule, 1)?;
     Some(instance_skeleton(template, rule, None, None, resurface))
 }
 
 /// Shared constructor for a spawned instance: inherits the template's
 /// content (title, description, priority, effort, deadline-reminder override,
-/// section, color, reminders, sound, recurrence rule and `series_id`), resets
-/// completion state, and takes the caller's date placement. Times survive only
-/// alongside their date.
+/// section, color, reminders, sound and `series_id`), resets
+/// completion state, and takes the caller's rule and date placement. Times survive
+/// only alongside their date.
 fn instance_skeleton(
     template: &Task,
-    rule: &TaskRecurrence,
+    rule: TaskRecurrence,
     scheduled_date: Option<NaiveDate>,
     deadline_date: Option<NaiveDate>,
     resurface_date: Option<NaiveDate>,
@@ -335,7 +399,7 @@ fn instance_skeleton(
         deadline_date,
         deadline_time: deadline_date.and(template.deadline_time),
         deadline_reminder_days: deadline_date.and(template.deadline_reminder_days),
-        recurrence: Some(rule.clone()),
+        recurrence: Some(rule),
         resurface_date,
         // The next instance stays in the same series for idempotent spawning.
         series_id: template.series_id.clone(),
@@ -930,6 +994,126 @@ mod tests {
         );
     }
 
+    fn after(occurrences: u32) -> Option<RecurrenceEnd> {
+        Some(RecurrenceEnd::After { occurrences })
+    }
+
+    /// The number in the rule is what is left of it: every next turn has one less,
+    /// a missed one counts, and there is none after the last.
+    #[test]
+    fn a_rule_that_ends_after_a_number_counts_down() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 8, d).unwrap();
+        for (anchor, placement) in [
+            (RecurrenceAnchor::FromDate, RecurrencePlacement::Schedule),
+            (
+                RecurrenceAnchor::FromCompletion,
+                RecurrencePlacement::Schedule,
+            ),
+            (
+                RecurrenceAnchor::FromCompletion,
+                RecurrencePlacement::Backlog,
+            ),
+        ] {
+            let mut r = rule(RecurrenceFrequency::Daily, 1, anchor, placement, None);
+            r.end = after(2);
+            let mut t = template(r, day(7));
+            t.scheduled_date = Some(day(7));
+            let next = next_recurrence_instance(&t, day(7)).unwrap();
+            let left = next.recurrence.unwrap();
+            assert_eq!(left.end, after(1), "{placement:?}");
+            t.recurrence = Some(left);
+            assert!(
+                next_recurrence_instance(&t, day(8)).is_none(),
+                "{placement:?}"
+            );
+        }
+
+        let mut r = rule(
+            RecurrenceFrequency::Daily,
+            1,
+            RecurrenceAnchor::FromDate,
+            RecurrencePlacement::Schedule,
+            None,
+        );
+        r.end = after(5);
+        let mut t = template(r, day(10));
+        t.scheduled_date = Some(day(7));
+        let next = next_recurrence_instance(&t, day(10)).unwrap();
+        assert_eq!(next.scheduled_date, Some(day(10)));
+        assert_eq!(next.recurrence.unwrap().end, after(2));
+        assert!(next_recurrence_instance(&t, day(12)).is_none());
+    }
+
+    /// A task planned for one day and due on another keeps the time between them.
+    #[test]
+    fn a_deadline_stays_as_far_from_the_planned_day() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 8, d).unwrap();
+        for anchor in [RecurrenceAnchor::FromDate, RecurrenceAnchor::FromCompletion] {
+            let weekly = rule(
+                RecurrenceFrequency::Weekly,
+                1,
+                anchor,
+                RecurrencePlacement::Schedule,
+                None,
+            );
+            let mut t = template(weekly, day(3));
+            t.scheduled_date = Some(day(3));
+            t.deadline_date = Some(day(7));
+            let next = next_recurrence_instance(&t, day(3)).unwrap();
+            assert_eq!(
+                (next.scheduled_date, next.deadline_date),
+                (Some(day(10)), Some(day(14)))
+            );
+        }
+    }
+
+    #[test]
+    fn a_task_moves_on_to_its_next_turn() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 8, d).unwrap();
+        let mut weekly = rule(
+            RecurrenceFrequency::Weekly,
+            1,
+            RecurrenceAnchor::FromDate,
+            RecurrencePlacement::Schedule,
+            None,
+        );
+        weekly.end = after(2);
+        let mut over = template(weekly.clone(), day(5));
+        over.scheduled_date = Some(day(3));
+        over.scheduled_time = NaiveTime::from_hms_opt(9, 0, 0);
+        over.deadline_date = Some(day(4));
+        let next = moved_on(&over, day(5)).unwrap();
+        let mut left = weekly;
+        left.end = after(1);
+        let expected = Task {
+            status: TaskStatus::Open,
+            completed_at: None,
+            scheduled_date: Some(day(10)),
+            deadline_date: Some(day(11)),
+            recurrence: Some(left),
+            ..over.clone()
+        };
+        assert_eq!(next, expected);
+
+        // The last turn, a rule Aperio holds, a day to count from missing, and none.
+        let last = Task {
+            recurrence: next.recurrence.clone(),
+            ..over.clone()
+        };
+        assert_eq!(moved_on(&last, day(5)), None);
+        let mut held = over.clone();
+        held.recurrence.as_mut().unwrap().anchor = RecurrenceAnchor::FromCompletion;
+        assert_eq!(moved_on(&held, day(5)), None);
+        let undated = Task {
+            scheduled_date: None,
+            deadline_date: None,
+            ..over.clone()
+        };
+        assert_eq!(moved_on(&undated, day(5)), None);
+        over.recurrence = None;
+        assert_eq!(moved_on(&over, day(5)), None);
+    }
+
     #[test]
     fn scheduled_from_completion_advances_by_interval() {
         let mut t = template(
@@ -1158,11 +1342,11 @@ mod tests {
         let record = task(completion_record_for(&over));
         assert_eq!(record.completed_at, Some(now));
 
-        // The turn that is over is neither.
-        for missing in [&next, &record] {
-            assert!(!stands_already(missing, [&over]));
-            assert!(stands_already(missing, [&over, missing]));
-        }
+        // The turn that is over is no next one, but a record of itself.
+        assert!(!stands_already(&next, [&over]));
+        assert!(stands_already(&next, [&over, &next]));
+        assert!(stands_already(&record, [&over]));
+        assert!(stands_already(&record, [&record]));
         let mut moved = next.clone();
         moved.title = "Another".into();
         moved.scheduled_date = None;

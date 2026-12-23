@@ -816,8 +816,8 @@
       "expect": []
     },
     {
-      "name": "a-count-end-is-not-an-end-here",
-      "note": "The projector only honours a date bound; an occurrence count is the provider’s (the spawner does the same). Pinned as it is.",
+      "name": "a-count-end-counts-from-the-tasks-own-day",
+      "note": "Two turns: the task’s own day and the one after. The spawner counts the rule down the same way.",
       "input": {
         "tasks": [
           {
@@ -850,21 +850,39 @@
           "task": 0,
           "day": "2026-05-02",
           "projection": true
-        },
+        }
+      ]
+    },
+    {
+      "name": "the-tasks-own-day-stands-whatever-its-count-says",
+      "note": "No editor writes a count of 0; the real task shows all the same.",
+      "input": {
+        "tasks": [
+          {
+            "scheduled_date": "2026-05-01",
+            "recurrence": {
+              "frequency": "daily",
+              "interval": 1,
+              "day_of_week": null,
+              "day_of_month": null,
+              "end": {
+                "type": "after",
+                "occurrences": 0
+              },
+              "anchor": "from_date",
+              "placement": "schedule",
+              "fixed_dates": null
+            }
+          }
+        ],
+        "from": "2026-05-01",
+        "to": "2026-05-05"
+      },
+      "expect": [
         {
           "task": 0,
-          "day": "2026-05-03",
-          "projection": true
-        },
-        {
-          "task": 0,
-          "day": "2026-05-04",
-          "projection": true
-        },
-        {
-          "task": 0,
-          "day": "2026-05-05",
-          "projection": true
+          "day": "2026-05-01",
+          "projection": false
         }
       ]
     },
@@ -4001,8 +4019,8 @@
       "expect": "2026-06-26"
     },
     {
-      "name": "a-count-end-does-not-end",
-      "note": "Only a date bound ends the walk here.",
+      "name": "the-last-turn-of-a-count-has-no-next-one",
+      "note": "",
       "input": {
         "scheduled": "2026-06-25",
         "rule": {
@@ -4013,6 +4031,27 @@
           "end": {
             "type": "after",
             "occurrences": 1
+          },
+          "anchor": "from_date",
+          "placement": "schedule",
+          "fixed_dates": null
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "a-count-with-a-turn-left-goes-on",
+      "note": "",
+      "input": {
+        "scheduled": "2026-06-25",
+        "rule": {
+          "frequency": "daily",
+          "interval": 1,
+          "day_of_week": null,
+          "day_of_month": null,
+          "end": {
+            "type": "after",
+            "occurrences": 2
           },
           "anchor": "from_date",
           "placement": "schedule",

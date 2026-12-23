@@ -151,6 +151,14 @@ Apple's well-known endpoints.
   fails the delta fails too (token not advanced) rather than caching a
   falsified flat parent. Writes strip the composite id back to the UID;
   removing the parent just regenerates the VTODO without the property.
+- **A completed turn moves a repeating VTODO on.** The server only keeps the
+  `RRULE`; whoever completes a turn has to move the task on, and other clients
+  (Nextcloud Tasks among them) do. So `update_task` writes the check-off of a
+  task that repeats natively as the task on its next turn
+  (`cal_core::moved_on`): `NEEDS-ACTION`, `DTSTART` and `DUE` as far apart as
+  before, `COUNT` lowered by the turns that are over. After the last turn it
+  stays `COMPLETED`. The resource is read before that, since an edit of a task
+  that stands completed already must not open it again.
 - **A changed occurrence lives in its series' resource.** The server keeps it
   as a second VEVENT beside the master, with the same UID and a
   `RECURRENCE-ID` naming its slot. A PUT replaces the whole resource, so any

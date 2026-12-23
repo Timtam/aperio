@@ -138,6 +138,12 @@ The endpoint is discovered or user-supplied.
   off switched its reminder off, and a new task with "at the due date"
   arrived without one. Any other relative reminder has no place in the single
   field and is not sent.
+- **Exchange moves a repeating task on by itself.** Marking one completed makes
+  a completed task of its own for that turn, whose id `UpdateItem` answers with,
+  while the task goes on to its next one ([Updating
+  Tasks](https://learn.microsoft.com/en-us/previous-versions/office/developer/exchange-server-2010/aa563020(v=exchg.140)),
+  `Task.Update` of the managed API; not measured live). So Aperio finds the turn
+  recorded already, and reads the list again for the new day.
 - **A series' end date is a whole day on its own clock.** Exchange keeps
   every occurrence on `EndDate`, counted on the clock the series repeats on:
   a daily 00:30 Berlin series ending on 3.11. keeps the 3.11. and not the

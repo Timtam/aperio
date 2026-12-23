@@ -716,6 +716,7 @@ async fn a_moved_turn_is_completed_by_deciding() {
     let day = |day| chrono::NaiveDate::from_ymd_opt(2026, 8, day);
     for keep in [true, false] {
         let f = Fixture::new().await;
+        f.board.moves_on.store(true, Ordering::SeqCst);
         f.board.elsewhere("t1", |t| t.scheduled_date = day(3));
         f.repeats("t1").await;
         f.hold();

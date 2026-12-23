@@ -1395,7 +1395,7 @@ async fn put_resource(
 /// GET a resource: its body and ETag. A 404 comes back as
 /// `CaldavError::Http { status: 404 }`, which the home-set walkers in `lib.rs`
 /// read as "not in this calendar".
-async fn get_resource(
+pub(crate) async fn get_resource(
     client: &Client,
     resource: &Url,
     credentials: &Credentials,

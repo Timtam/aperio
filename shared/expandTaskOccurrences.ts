@@ -144,11 +144,10 @@ function projectionOf<T extends Task>(task: T, dateKey: string): T {
 }
 
 /** The next scheduled occurrence key (`YYYY-MM-DD`) strictly after `scheduledKey`
- *  for a repeating task, or `null` when the rule has no next step or the series
- *  has run past its `UNTIL` end. One step of the walk the projector uses. Used by
+ *  for a repeating task, or `null` when the rule has no next step or that was the
+ *  last turn of the series. One step of the walk the projector uses. Used by
  *  "skip only this occurrence" on a device reminder, where the current due date
- *  is rolled forward one step instead of deleting the series (COUNT-bounded rules
- *  aren't tracked here — the provider still owns the count). */
+ *  is rolled forward one step instead of deleting the series. */
 export function nextTaskOccurrence(
   scheduledKey: string,
   rule: TaskRecurrenceValue,

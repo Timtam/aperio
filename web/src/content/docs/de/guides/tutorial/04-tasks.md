@@ -296,12 +296,17 @@ monatlich, jährlich). Hakst du eine wiederkehrende Aufgabe ab, erzeugt
 Aperio automatisch die nächste Fälligkeit.
 
 > **Wann die Serie endet:** Eine Wiederholung kann **nie** enden, **nach einer
-> Anzahl** von Durchgängen aufhören, oder **bis zu einem Datum** laufen. „Nach
-> Anzahl" gab es bisher nur bei Terminen; im Aufgaben-Editor fehlte es. Eine
-> Serie, die vom Anbieter mit „endet nach zehn Malen" kam, wurde deshalb beim
-> nächsten Speichern still endlos — auch beim Anbieter. Das ist behoben. Wie
-> bei den übrigen Feldern wird ein Endmodus nur dort angeboten, wo die Liste
-> ihn auch speichern kann.
+> Anzahl** von Durchgängen aufhören, oder **bis zu einem Datum** laufen. Bei
+> einer Anzahl zählt Aperio den Durchgang mit, auf dem die Aufgabe gerade
+> steht, und mit jedem Haken wird die Zahl kleiner: Im Editor steht also, wie
+> viele noch bleiben. Durchgänge, die du verpasst hast, zählen auch. Nach dem
+> letzten bleibt die Aufgabe erledigt. Wie bei den übrigen Feldern wird ein
+> Endmodus nur dort angeboten, wo die Liste ihn auch speichern kann.
+
+> **Planung und Frist:** Hat eine Aufgabe einen geplanten Tag und eine Frist,
+> bleibt der Abstand zwischen beiden bei jedem Durchgang gleich. Was du für
+> Montag planst und bis Freitag fertig haben musst, ist auch in der nächsten
+> Woche am Freitag fällig.
 
 > **Wenn du Tage übersprungen hast:** Die nächste Fälligkeit ist der **letzte
 > Durchgang, der fällig war** – nicht der nächste der versäumten Tage, und auch

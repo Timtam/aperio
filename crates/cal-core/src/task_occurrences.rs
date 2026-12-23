@@ -53,14 +53,13 @@
 //! separate step cap of 100 000 bounds the walk itself, so a base far before
 //! the window still arrives (an old, never-completed daily task keeps its
 //! original date — only completion advances it) and a base absurdly far back
-//! still terminates. A count end (`after N`) does not end the walk here — only
-//! a date bound does; the count is the provider's, and the spawner does the
-//! same.
+//! still terminates. A count end (`after N`) counts from the task's own day, as
+//! the spawner does, which leaves the next turn with one less.
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::spawn::{next_trigger, recurrence_ended};
+use crate::spawn::{next_trigger, recurrence_ended, turns_left};
 use crate::types::{RecurrenceAnchor, RecurrencePlacement, TaskRecurrence, TaskStatus};
 
 /// What the projector reads of a task — by the same field names as `Task`,
@@ -181,7 +180,10 @@ pub fn expand_task_occurrences(
         let mut date = base;
         let mut emitted = 0usize;
         let mut steps = 0usize;
-        while date <= to && emitted < cap && steps < MAX_STEPS {
+        // The task's own day is a turn, whatever its rule says.
+        let turns = turns_left(&rule).map_or(MAX_STEPS, |turns| turns.max(1) as usize);
+        let max_steps = turns.min(MAX_STEPS);
+        while date <= to && emitted < cap && steps < max_steps {
             // A date bound is monotonic: once past it nothing later can emit.
             if recurrence_ended(&rule, date) {
                 break;
@@ -219,8 +221,8 @@ pub fn expand_task_occurrences_json(input_json: &str) -> Result<String, serde_js
 }
 
 /// The next occurrence strictly after `scheduled` for a repeating task, or
-/// none when there is no rule, the rule has no next step, or the series has
-/// run past its date bound. One step of the same walk the projector uses.
+/// none when there is no rule, the rule has no next step, or that was the last
+/// turn of the series. One step of the same walk the projector uses.
 pub fn next_task_occurrence(
     scheduled: NaiveDate,
     rule: Option<&TaskRecurrence>,
@@ -230,7 +232,7 @@ pub fn next_task_occurrence(
     if next == scheduled {
         return None; // non-advancing rule guard
     }
-    if recurrence_ended(rule, next) {
+    if recurrence_ended(rule, next) || turns_left(rule).is_some_and(|turns| turns < 2) {
         return None;
     }
     Some(next)

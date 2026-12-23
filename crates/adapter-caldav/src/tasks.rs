@@ -27,9 +27,9 @@
 //! addresses VALARM mapping in general.
 
 use cal_core::{
-    apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,
-    rrule_to_task_recurrence, task_recurrence_to_rrule, NewTask, Task, TaskList, TaskPriority,
-    TaskStatus,
+    apply_task_extras, decode_payload, encode_payload, extras_for_task, moved_on,
+    recurrence_needs_extras, rrule_to_task_recurrence, task_recurrence_to_rrule, NewTask, Task,
+    TaskList, TaskPriority, TaskStatus,
 };
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use icalendar::{Calendar as ICalendar, CalendarDateTime, Component, DatePerhapsTime, Todo};
@@ -44,7 +44,7 @@ use crate::auth::auth_header;
 use crate::calendars;
 use crate::config::Credentials;
 use crate::error::{CaldavError, CaldavResult};
-use crate::events::urlencoding;
+use crate::events::{get_resource, urlencoding};
 use crate::http::SendRetrying;
 // A task id has the same `{href}|{uid}` shape as an event id.
 use crate::mapping::decode_event_id as decode_id;
@@ -419,13 +419,7 @@ pub async fn create_task(
 /// answer as the server's copy, and would take what goes missing at the next read
 /// for somebody else's change.
 fn as_read_back(task: Task, body: &str) -> Task {
-    let parsed = body.parse::<ICalendar>().ok();
-    let mut components = parsed.iter().flat_map(|calendar| &calendar.components);
-    let read = components.find_map(|component| match component {
-        icalendar::CalendarComponent::Todo(todo) => map_todo(todo, &task.list_id, None, None),
-        _ => None,
-    });
-    let Some(read) = read else {
+    let Some(read) = read_todo(body, &task.list_id) else {
         return task;
     };
     Task {
@@ -438,6 +432,47 @@ fn as_read_back(task: Task, body: &str) -> Task {
     }
 }
 
+/// The task itself in the resource `body`, without a turn of it that was written
+/// down for itself.
+fn read_todo(body: &str, list_id: &str) -> Option<Task> {
+    let parsed = body.parse::<ICalendar>().ok()?;
+    parsed
+        .components
+        .iter()
+        .find_map(|component| match component {
+            icalendar::CalendarComponent::Todo(todo)
+                if todo.property_value("RECURRENCE-ID").is_none() =>
+            {
+                map_todo(todo, list_id, None, None)
+            }
+            _ => None,
+        })
+}
+
+/// `task`, which completes a turn of a repeating task, on its next one; `None` for
+/// every other save. The server only keeps the rule: whoever completes a turn moves
+/// the task on, as other clients do. An edit of a task that stands completed there
+/// already completes none, and only the server knows that.
+async fn on_its_next_turn(
+    client: &Client,
+    resource: &Url,
+    task: &Task,
+    credentials: &Credentials,
+) -> CaldavResult<Option<Task>> {
+    if task.status != TaskStatus::Completed {
+        return Ok(None);
+    }
+    let at = task.completed_at.unwrap_or_else(Utc::now);
+    let Some(next) = moved_on(task, at.with_timezone(&Local).date_naive()) else {
+        return Ok(None);
+    };
+    let (body, _) = get_resource(client, resource, credentials).await?;
+    let stands = read_todo(&body, &task.list_id);
+    let is_over = stands.is_some_and(|stands| stands.status == TaskStatus::Completed);
+    Ok((!is_over).then_some(next))
+}
+
+/// Write `task`. One that completes a turn is answered on its next one.
 pub async fn update_task(
     client: &Client,
     task: Task,
@@ -452,6 +487,8 @@ pub async fn update_task(
     // a 404 every time. The legacy uid-only path still applies to
     // freshly-created tasks that haven't been refetched yet.
     let resource = resource_url_for_task(&list_url, &task.id)?;
+    let next = on_its_next_turn(client, &resource, &task, credentials).await?;
+    let task = next.unwrap_or(task);
     let body = build_vtodo_from_task(&task);
     let mut headers = auth_header(credentials)?;
     headers.insert(
@@ -2131,6 +2168,162 @@ END:VCALENDAR</c:calendar-data>
             Some(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()),
         );
         assert_eq!(task.series_id.as_deref(), Some("series-shoes"));
+    }
+
+    /// A weekly task planned for Monday the third and due the day after, `turns`
+    /// before its end, as it is saved once it was completed.
+    fn weekly_done(server_url: &str, turns: u32) -> Task {
+        let mut new = sample_new_task();
+        new.status = TaskStatus::Completed;
+        new.scheduled_date = NaiveDate::from_ymd_opt(2026, 8, 3);
+        new.deadline_date = NaiveDate::from_ymd_opt(2026, 8, 4);
+        new.recurrence = Some(cal_core::TaskRecurrence {
+            frequency: cal_core::RecurrenceFrequency::Weekly,
+            interval: 1,
+            day_of_week: None,
+            day_of_month: None,
+            end: Some(cal_core::RecurrenceEnd::After { occurrences: turns }),
+            anchor: Default::default(),
+            placement: Default::default(),
+            fixed_dates: None,
+        });
+        let at = Utc.with_ymd_and_hms(2026, 8, 3, 12, 0, 0).unwrap();
+        Task {
+            id: "/calendars/alice/tasks/w.ics|weekly@x".into(),
+            etag: Some("\"v1\"".into()),
+            ..new.not_yet_created(&format!("{server_url}/calendars/alice/tasks/"), at)
+        }
+    }
+
+    /// The resource of the weekly task as the server has it: a turn of it that
+    /// another client wrote down beside it, and the task itself, standing on `status`.
+    fn weekly_there(status: &str) -> String {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+             BEGIN:VTODO\r\nUID:weekly@x\r\nSUMMARY:Buy milk\r\nSTATUS:COMPLETED\r\n\
+             RECURRENCE-ID;VALUE=DATE:20260727\r\nEND:VTODO\r\n\
+             BEGIN:VTODO\r\nUID:weekly@x\r\nSUMMARY:Buy milk\r\nSTATUS:{status}\r\n\
+             DTSTART;VALUE=DATE:20260803\r\nRRULE:FREQ=WEEKLY\r\nEND:VTODO\r\n\
+             END:VCALENDAR\r\n"
+        )
+    }
+
+    /// The save of `task`, and what was written: the server has it standing on
+    /// `status` when asked, and is not to be asked where that is `None`.
+    async fn saved_over(
+        server: &mut Server,
+        task: Task,
+        status: Option<&str>,
+    ) -> (CaldavResult<Task>, String) {
+        let path = "/calendars/alice/tasks/w.ics";
+        let read = server
+            .mock("GET", path)
+            .with_status(200)
+            .with_header("etag", "\"v1\"")
+            .with_body(weekly_there(status.unwrap_or_default()))
+            .expect(usize::from(status.is_some()))
+            .create_async()
+            .await;
+        let written = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let body = std::sync::Arc::clone(&written);
+        let put = server
+            .mock("PUT", path)
+            .match_header("if-match", "\"v1\"")
+            .with_status(204)
+            .with_header("etag", "\"v2\"")
+            .with_body_from_request(move |request| {
+                *body.lock().unwrap() = request.utf8_lossy_body().unwrap().into_owned();
+                Vec::new()
+            })
+            .create_async()
+            .await;
+        let saved = update_task(&client(), task, &creds(&server.url())).await;
+        read.assert_async().await;
+        put.assert_async().await;
+        let written = written.lock().unwrap().clone();
+        (saved, written)
+    }
+
+    /// No CalDAV server moves a repeating task on: whoever completes a turn does.
+    /// It is open again a week later, still due the day after, with one turn less.
+    #[tokio::test]
+    async fn a_completed_turn_moves_the_task_on() {
+        let mut server = Server::new_async().await;
+        let task = weekly_done(&server.url(), 3);
+        let (saved, body) = saved_over(&mut server, task.clone(), Some("NEEDS-ACTION")).await;
+        for line in [
+            "STATUS:NEEDS-ACTION",
+            "DTSTART;VALUE=DATE:20260810",
+            "DUE;VALUE=DATE:20260811",
+            "RRULE:FREQ=WEEKLY;COUNT=2",
+        ] {
+            assert!(
+                body.lines().any(|l| l == line),
+                "{line} is missing in\n{body}"
+            );
+        }
+        assert!(!body.contains("COMPLETED"), "{body}");
+        let saved = saved.unwrap();
+        assert_eq!((saved.id, saved.status), (task.id, TaskStatus::Open));
+        assert_eq!(saved.scheduled_date, NaiveDate::from_ymd_opt(2026, 8, 10));
+        assert_eq!(saved.deadline_date, NaiveDate::from_ymd_opt(2026, 8, 11));
+        assert_eq!(saved.completed_at, None);
+        assert_eq!(saved.etag.as_deref(), Some("\"v2\""));
+    }
+
+    /// After the last turn it stays done, and an edit of a task that is done there
+    /// completes nothing.
+    #[tokio::test]
+    async fn a_task_that_is_done_for_good_stays_on_its_day() {
+        for (turns, there) in [(1, None), (3, Some("COMPLETED"))] {
+            let mut server = Server::new_async().await;
+            let task = weekly_done(&server.url(), turns);
+            let (saved, body) = saved_over(&mut server, task, there).await;
+            assert!(body.contains("STATUS:COMPLETED"), "{body}");
+            assert!(body.contains("DTSTART;VALUE=DATE:20260803"), "{body}");
+            assert_eq!(saved.unwrap().status, TaskStatus::Completed);
+        }
+    }
+
+    /// Every other save of a repeating task leaves it on its day, and asks nothing.
+    #[tokio::test]
+    async fn an_edit_moves_no_task_on() {
+        for status in [
+            TaskStatus::Open,
+            TaskStatus::InProgress,
+            TaskStatus::Cancelled,
+        ] {
+            let mut server = Server::new_async().await;
+            let task = Task {
+                status,
+                completed_at: None,
+                ..weekly_done(&server.url(), 3)
+            };
+            let (saved, body) = saved_over(&mut server, task, None).await;
+            assert!(body.contains("DTSTART;VALUE=DATE:20260803"), "{body}");
+            assert!(body.contains("COUNT=3"), "{body}");
+            assert_eq!(saved.unwrap().status, status);
+        }
+    }
+
+    /// Where the server does not say how the task stands there, nothing is written.
+    #[tokio::test]
+    async fn a_completed_turn_is_not_guessed() {
+        let mut server = Server::new_async().await;
+        let _read = server
+            .mock("GET", mockito::Matcher::Any)
+            .with_status(404)
+            .create_async()
+            .await;
+        let put = server
+            .mock("PUT", mockito::Matcher::Any)
+            .expect(0)
+            .create_async()
+            .await;
+        let task = weekly_done(&server.url(), 3);
+        let saved = update_task(&client(), task, &creds(&server.url())).await;
+        assert!(matches!(saved, Err(CaldavError::Http { status: 404, .. })));
+        put.assert_async().await;
     }
 
     #[tokio::test]

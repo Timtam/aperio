@@ -262,11 +262,14 @@ Like events, tasks can recur (daily, weekly, monthly, yearly). When you
 check off a recurring task, Aperio automatically creates the next due date.
 
 > **When the series ends:** a repeat can end **never**, stop **after a number**
-> of turns, or run **until a date**. "After count" existed only for events; the
-> task editor did not have it. A series that arrived from a provider as "ends
-> after ten times" therefore became endless, silently, on the next save — at
-> the provider too. That is fixed. As with the other fields, an end mode is
-> only offered where the list can store it.
+> of turns, or run **until a date**. A number counts the turn the task stands on
+> now, and every tick lowers it, so the editor shows how many are left. Turns
+> you missed count too. After the last one the task stays done. As with the
+> other fields, an end mode is only offered where the list can store it.
+
+> **Plan and deadline:** if a task has both a scheduled day and a deadline, they
+> stay as far apart on every turn. What you plan for Monday and have to finish
+> by Friday is due on Friday next week too.
 
 > **When you have missed days:** the next turn is the **last one that was
 > due** — not the next of the days you missed, and not the first one still
