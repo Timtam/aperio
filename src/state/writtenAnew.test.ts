@@ -367,6 +367,9 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     const longer = { ...SERIES, end };
     reads.getWholeSeries.mockResolvedValueOnce({ series: longer, rows: [CHANGED, BEHIND] });
     expect(await saved({})).toEqual({ changed: [], lost: [1, 1] });
+    // A save that writes the times just read, from an occurrence, fits them.
+    reads.getWholeSeries.mockResolvedValueOnce({ series: longer, rows: [CHANGED, BEHIND] });
+    expect(await saved({ timesFromRead: true })).toEqual({ changed: both, lost: [0, 0] });
     // No series, no changed occurrence of it.
     expect(await saved({ rrule: null })).toEqual({ changed: [], lost: [0, 0] });
     expect(await saved({ target: into.target })).toEqual({ changed: [], lost: [1, 1] });
@@ -449,6 +452,16 @@ describe('timesStand', () => {
     ]) {
       expect(timesStand(opened, { ...saved, ...other })).toBe(false);
     }
+  });
+
+  it('compares the days of an all-day appointment, however they are spelled', () => {
+    const midnight = (day: number, hours = 0) =>
+      new Date(new Date(2026, 9, day).getTime() + hours * 3_600_000).toISOString();
+    const opened = { start: midnight(25), end: midnight(26), all_day: true };
+    // An hour short: a day read as 24 hours where the clock goes back in it.
+    expect(timesStand(opened, { ...opened, end: midnight(26, -1) })).toBe(true);
+    expect(timesStand(opened, { ...opened, end: midnight(27) })).toBe(false);
+    expect(timesStand(opened, { ...opened, start: midnight(24) })).toBe(false);
   });
 });
 

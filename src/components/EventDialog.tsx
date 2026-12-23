@@ -3207,6 +3207,7 @@ export function EventDialog({
                 tzid: savedZones.tzid,
                 end_tzid: savedZones.end_tzid,
               }),
+              timesFromRead: isOccurrence,
               byFile: invitesByFile,
               sendInvitations,
               source: readCalendar,

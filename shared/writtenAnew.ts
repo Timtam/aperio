@@ -15,6 +15,7 @@ import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import { intoCalendarRefusalOf, type RowIntoCalendar, zonesWrittenInto } from './intoCalendar';
 import { cancellationNotice, type NoticeCalendar, type NoticeEvent } from './notifyAttendees';
 import {
+  dayNamedBy,
   type EndsByDateCalendar,
   endsByDateOf,
   isSeriesOccurrence,
@@ -370,6 +371,9 @@ export interface SavedMoveForm {
   /** The save leaves the start, the end and their zones as they were opened
    *  (`timesStand`): the series' occurrences stay where they are. */
   timesStand: boolean;
+  /** The save writes the start and the end from the series as it is read here,
+   *  not from the row that was opened: the desktop's, of an occurrence. */
+  timesFromRead?: boolean;
   /** The invitations go as a file, as stored or as the save has it. */
   byFile: boolean;
   /** The save lets the provider invite, where it creates an appointment. */
@@ -475,7 +479,8 @@ export async function prepareSavedMove<E extends AnewEvent>(
   }
   // The save writes the times the editor holds, which are the provider's only
   // where nobody moved the series since: the rows name places of its own.
-  const stands = form.timesStand && timesStand(stored, whole.series);
+  const { start, end } = form.timesFromRead ? whole.series : stored;
+  const stands = form.timesStand && timesStand({ ...stored, start, end }, whole.series);
   return { key, ...lossOf(whole.series, whole.rows, stands), whole };
 }
 
@@ -488,11 +493,16 @@ export interface StandingTimes {
   end_tzid?: string | null;
 }
 
-/** Whether a save leaves an appointment where it was opened. */
+/** Whether a save leaves an appointment where it was opened. An all-day edge
+ *  is the day it names, whichever instant of the night spells it. */
 export function timesStand(opened: StandingTimes, saved: StandingTimes): boolean {
+  const at = (iso: string) => {
+    const instant = Date.parse(iso);
+    return opened.all_day && saved.all_day ? dayNamedBy(instant) : instant;
+  };
   return (
-    Date.parse(opened.start) === Date.parse(saved.start) &&
-    Date.parse(opened.end) === Date.parse(saved.end) &&
+    at(opened.start) === at(saved.start) &&
+    at(opened.end) === at(saved.end) &&
     opened.all_day === saved.all_day &&
     (opened.tzid ?? null) === (saved.tzid ?? null) &&
     (opened.end_tzid ?? null) === (saved.end_tzid ?? null)
