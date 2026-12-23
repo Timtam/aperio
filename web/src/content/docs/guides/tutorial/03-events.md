@@ -359,12 +359,12 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > Exchange and Microsoft 365 take a new series without its deleted
 > occurrences, and Google deletes an occurrence by cancelling it, so Aperio
 > creates the series first and then removes them there one by one, from today
-> on, and checks the result. On Exchange and Google it also writes the
-> occurrences changed on their own there one by one. On Exchange and Microsoft
-> 365 it invites only after that check; on Google the invitees get their
-> invitation with the series and, when you notify them, a cancellation for
-> each deleted occurrence from today on and a message for each changed one.
-> That can take up to half a minute, and up to a minute with many changed
+> on, and checks the result. When you move, copy or duplicate a series, it
+> also writes the occurrences changed on their own one by one on Exchange and
+> Google. On Exchange and Microsoft 365 it invites only after that check; on
+> Google the invitees get their invitation with the series and, when you
+> notify them, a cancellation for each deleted occurrence from today on. That
+> can take up to half a minute, and up to a minute with many changed
 > occurrences. Meanwhile Aperio shows the dialog **Working, please wait …**,
 > on the desktop and in the mobile app, with no button; `Escape` and the back
 > button do not close it, and it closes by itself when the work is done. If

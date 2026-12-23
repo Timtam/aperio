@@ -44,8 +44,8 @@ pub const SERIES_WITH_DELETIONS: SettleBudget = SettleBudget {
 /// The time each changed occurrence adds to [`SERIES_WITH_DELETIONS`]…
 const PER_CHANGED_OCCURRENCE: Duration = Duration::from_secs(1);
 
-/// …for this many of them at most, so that a save never takes longer than a
-/// minute.
+/// …for this many of them at most, so that the steps after the create, with
+/// the take-back, end within a minute.
 const MOST_COUNTED: u32 = 30;
 
 impl NewEvent {

@@ -21,6 +21,7 @@ import {
   invitationLocked,
   inviteWayOf,
   isSeriesOccurrence,
+  movesInSteps,
   movedSeriesUntil,
   moveSeriesInstant,
   type NoticeCalendar,
@@ -349,9 +350,10 @@ export async function moveEventToCalendar(
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode: 'move' }));
   const zones = zonesWrittenInto(row, steps.target);
   // The other calendar creates the series anew: in steps where it writes its
-  // deleted and changed occurrences so (decisions 227, 265).
+  // deleted and changed occurrences so (decisions 227, 265) and the account
+  // does not move it itself.
   return (steps.wait ?? writeWithoutWaiting)(
-    createsInSteps(steps.target, row.recurrence, changed),
+    movesInSteps(row, steps.source, steps.target, changed),
     () =>
       apiUpdateEvent(
         { ...row, ...zones, calendar_id: targetCalendarId },

@@ -32,7 +32,12 @@ import {
   type SplittableEvent,
   type WholeSeries,
 } from './seriesSplit';
-import type { StepWriteOptions, StepWriteTarget } from './stepWrite';
+import {
+  createsInSteps,
+  type StepWriteOptions,
+  type StepWriteRecurrence,
+  type StepWriteTarget,
+} from './stepWrite';
 
 export type WriteAnewMode = 'move' | 'copy' | 'duplicate';
 
@@ -153,6 +158,22 @@ export function movesWithProvider(
   );
 }
 
+/**
+ * Whether moving `row` into `to` creates its series there in steps
+ * (`createsInSteps`): never where the account moves it itself.
+ */
+export function movesInSteps(
+  row: { invites_by_file?: boolean; recurrence?: StepWriteRecurrence | null },
+  from: AnewSource | null | undefined,
+  to: AnewTarget | null | undefined,
+  changed?: readonly unknown[],
+): boolean {
+  return (
+    !movesWithProvider(row.invites_by_file === true, from, to) &&
+    createsInSteps(to, row.recurrence, changed)
+  );
+}
+
 /** The changed occurrences of a series, by whether they go along with it. */
 interface CarriedOccurrences<E> {
   /** As the new series brings them. */
@@ -167,8 +188,10 @@ interface CarriedOccurrences<E> {
  * occurrence it stands in for, on the zones it stood on. `series` carries the
  * rule it is written with; one behind the end of that rule goes along too, as
  * the calendars that keep such rows show them. One whose occurrence cannot be
- * read, or whose zones the target cannot store, stays behind and is counted
- * with what is lost (`anewLoss`).
+ * read stays behind and is counted with what is lost (`anewLoss`), and so is
+ * one whose zones the target cannot store, where it stores an occurrence's own
+ * (`occurrence_zone`). Where it does not (Exchange), every occurrence stands
+ * in its series' zones there, at the same moment.
  *
  * A target that writes them one by one (`deletions_in_steps`) changes the
  * occurrences its own rule makes: one it makes none for stays behind, and one
@@ -185,20 +208,24 @@ function carriedOccurrences<E extends AnewEvent>(
     target?.recurrence_capabilities ?? {};
   const today = new Date().setHours(0, 0, 0, 0);
   const { within, outside } = changedOccurrences(series, rows);
+  const zonesOf = (row: E) =>
+    !intoCalendarRefusalOf(row, target, true)
+      ? zonesWrittenInto(row, target, true)
+      : target?.occurrence_zone !== true && { tzid: series.tzid, end_tzid: series.end_tzid };
   const goes = (row: E, at: number) =>
     takes === true &&
     Number.isFinite(at) &&
-    !(inSteps && (outside.includes(row) || (at < today && Date.parse(row.end) <= today))) &&
-    !intoCalendarRefusalOf(row, target, true);
+    !(inSteps && (outside.includes(row) || (at < today && Date.parse(row.end) <= today)));
   for (const row of [...within, ...outside]) {
     const at = slotWrittenAnew(series, Date.parse(overrideRecurrenceIso(row) ?? ''));
-    if (!goes(row, at)) {
+    const zones = zonesOf(row);
+    if (!zones || !goes(row, at)) {
       carried.left.push(row);
       continue;
     }
     carried.changed.push({
       ...row,
-      ...zonesWrittenInto(row, target, true),
+      ...zones,
       id: overrideIdFor(series.id, new Date(at).toISOString()),
       recurrence: null,
     });

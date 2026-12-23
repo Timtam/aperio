@@ -389,21 +389,21 @@ Feld mit `Tab` erreichst.
 > Exchange und Microsoft 365 nehmen eine neue Serie ohne ihre gelöschten
 > Termine an, und Google löscht einen Termin, indem es ihn absagt. Deshalb
 > legt Aperio die Serie zuerst an, entfernt die gelöschten Termine dort danach
-> einzeln, ab heute, und prüft das Ergebnis. Bei Exchange und Google schreibt
-> es auch die einzeln geänderten Termine dort einzeln. Bei Exchange und
-> Microsoft 365 lädt es erst nach dieser Prüfung ein; bei Google bekommen die
-> Eingeladenen ihre Einladung mit der Serie und, wenn du sie benachrichtigst,
-> für jeden gelöschten Termin ab heute eine Absage und für jeden geänderten
-> eine Nachricht. Das kann bis zu einer halben Minute dauern, mit vielen
-> geänderten Terminen bis zu einer Minute. Solange zeigt Aperio den Dialog
-> **Vorgang läuft, bitte warten …**, am Desktop wie in der Handy-App, ohne
-> Knopf; `Escape` und die Zurück-Taste schließen ihn nicht, er schließt sich
-> selbst, wenn die Arbeit getan ist. Lässt sich einer dieser Termine nicht
-> schreiben, entfernt Aperio die neue Serie wieder und sagt, dass nichts
-> geändert wurde. Gelingt auch das nicht, sagt es, dass die neue Serie jetzt
-> möglicherweise zusätzlich im Kalender steht; diese Meldung lässt sich nur
-> schließen, damit du den Kalender prüfst, statt noch einmal zu speichern
-> (siehe [Fehlersuche &
+> einzeln, ab heute, und prüft das Ergebnis. Verschiebst, kopierst oder
+> duplizierst du eine Serie, schreibt es bei Exchange und Google auch die
+> einzeln geänderten Termine dort einzeln. Bei Exchange und Microsoft 365 lädt
+> es erst nach dieser Prüfung ein; bei Google bekommen die Eingeladenen ihre
+> Einladung mit der Serie und, wenn du sie benachrichtigst, für jeden
+> gelöschten Termin ab heute eine Absage. Das kann bis zu einer halben Minute
+> dauern, mit vielen geänderten Terminen bis zu einer Minute. Solange zeigt
+> Aperio den Dialog **Vorgang läuft, bitte warten …**, am Desktop wie in der
+> Handy-App, ohne Knopf; `Escape` und die Zurück-Taste schließen ihn nicht, er
+> schließt sich selbst, wenn die Arbeit getan ist. Lässt sich einer dieser
+> Termine nicht schreiben, entfernt Aperio die neue Serie wieder und sagt,
+> dass nichts geändert wurde. Gelingt auch das nicht, sagt es, dass die neue
+> Serie jetzt möglicherweise zusätzlich im Kalender steht; diese Meldung lässt
+> sich nur schließen, damit du den Kalender prüfst, statt noch einmal zu
+> speichern (siehe [Fehlersuche &
 > Protokolle](/de/guides/troubleshooting/#eine-neue-serie-steht-möglicherweise-zusätzlich-im-kalender)).
 
 > **Einen schon geänderten Termin wieder ändern:** Ein Termin einer Serie, der

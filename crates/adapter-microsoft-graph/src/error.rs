@@ -92,7 +92,7 @@ pub enum GraphError {
     /// last, if any, and `answer` the busy answer that named it. Mapped to a
     /// refusal or a leftover, never to an error a caller reads as "never
     /// landed" when something may stand.
-    #[error("the new series kept not its deleted occurrences ({why})")]
+    #[error("the new series did not take its deleted or changed occurrences ({why})")]
     NotKept {
         undone: bool,
         why: String,

@@ -13,6 +13,7 @@ import {
   changedOccurrencesOf,
   createsInSteps,
   isSeriesOccurrence,
+  movesInSteps,
   occurrenceIsoOf,
   organizerOf,
   inviteWayOf,
@@ -246,15 +247,15 @@ export async function moveOrCopyEvent(
 ): Promise<CalendarEvent | null> {
   const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
   // The other calendar creates the series anew: in steps where it writes its
-  // deleted and changed occurrences so (decisions 227, 265). Mirrors the
-  // desktop.
+  // deleted and changed occurrences so (decisions 227, 265) and the account
+  // does not move it itself. Mirrors the desktop.
   const wait = steps.wait ?? writeWithoutWaiting;
   const { row: source, changed } =
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
 
   if (mode === 'move' && !asOccurrence) {
     const zones = zonesWrittenInto(source, steps.target);
-    return wait(createsInSteps(steps.target, source.recurrence, changed), () =>
+    return wait(movesInSteps(source, steps.source, steps.target, changed), () =>
       updateEvent(
         { ...source, ...zones, calendar_id: targetCalendarId },
         source.calendar_id,

@@ -1288,13 +1288,16 @@ Vorschläge sind nicht aufgenommen.
       sie. Offen bleibt der Abgleich: `SyncError` kennt keine Auslastung, und
       `sync_error` liest `forbidden` weiter als Anmeldefehler.
 - [ ] **Ein langsames Schreiben hält am Handy jedes andere auf.**
-      `createEventJson` und `updateEventJson` laufen inzwischen auf der
-      eigenen Schreib-Warteschlange (`writeQueue` in `CalFfiModule.swift`,
-      `writeScope` in `CalFfiModule.kt`), Lesen wartet nicht mehr dahinter.
-      Ein Anlegen bei Exchange (seit PR 8) oder Google (seit PR 7) kann sie
-      aber bis zu etwa einer halben Minute belegen, und jedes andere
-      Schreiben wartet so lange. Geht im Bogen „Ausstehende Änderungen“ auf:
-      Der Planer läuft in Rust, nicht auf dieser Warteschlange
+      `createEventJson` und `updateEventJson` laufen inzwischen auf der eigenen
+      Schreib-Warteschlange (`writeQueue` in `CalFfiModule.swift`, `writeScope`
+      in `CalFfiModule.kt`), Lesen wartet nicht mehr dahinter. Ein Anlegen bei
+      Exchange (seit PR 8) oder Google (seit PR 7) kann sie aber bis zu etwa
+      einer halben Minute belegen, mit vielen geänderten Terminen seit PR 10 bis
+      zu einer Minute, und jedes andere Schreiben wartet so lange. Auf dem
+      iPhone kann ein so langes Anlegen auch die halbe Minute überdauern, die
+      iOS im Hintergrund gewährt; wird die App dann beendet, steht die Serie
+      vielleicht halb fertig da. Beides geht im Bogen „Ausstehende Änderungen“
+      auf: Der Planer läuft in Rust, nicht auf dieser Warteschlange
       (`DESIGN-write-operations.md` §9.7). Aus der Planung von PR 8
       (2026-10-18), berichtigt 2026-12-19.
 - [ ] **Das Ablegen in der Seitenleiste hat keinen eigenen Test.** Es teilt

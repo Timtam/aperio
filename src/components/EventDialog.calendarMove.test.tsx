@@ -454,6 +454,21 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     });
   });
 
+  it('asks about a reminder only the changed occurrence it brings would lose', async () => {
+    privateTakesChanged();
+    const afterStart = [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }];
+    rowsOnFile.current = [{ ...CHANGED, reminders: afterStart }];
+    const picker = await open();
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    save();
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(question.textContent).toMatch(/Erinnerung/);
+    expect(updatesSent()).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
+    await waitFor(() => expect(updatesSent()).toHaveLength(1));
+    expect(updatesSent()[0].changedOccurrences).toHaveLength(1);
+  });
+
   it('asks there too where the save moves the series, and brings none', async () => {
     privateTakesChanged();
     const picker = await open();

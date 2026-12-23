@@ -4,6 +4,7 @@ import {
   type AnewEvent,
   anewLoss,
   type AnewReads,
+  movesInSteps,
   movesWithProvider,
   NOTHING_LOST,
   prepareAnew,
@@ -91,6 +92,17 @@ describe('movesWithProvider', () => {
     expect(movesWithProvider(true, { account_id: 'acc-1' }, { account_id: 'acc-1' })).toBe(false);
     expect(movesWithProvider(true, { moves_events: true }, {})).toBe(false);
     expect(movesWithProvider(true, null, null)).toBe(false);
+  });
+
+  it('creates nothing in steps, whatever the series brings', () => {
+    const steps = { recurrence_capabilities: { deletions_in_steps: true } };
+    const byFile = { ...SERIES, invites_by_file: true };
+    expect(movesInSteps(byFile, from, { ...steps, account_id: 'acc-1' })).toBe(false);
+    expect(movesInSteps(byFile, from, { ...steps, account_id: 'acc-2' })).toBe(true);
+    expect(movesInSteps(SERIES, from, { ...steps, account_id: 'acc-1' })).toBe(true);
+    const bare = { ...SERIES, recurrence: { rrule: 'FREQ=WEEKLY' } };
+    expect(movesInSteps(bare, from, steps)).toBe(false);
+    expect(movesInSteps(bare, from, steps, [CHANGED])).toBe(true);
   });
 });
 
@@ -269,9 +281,16 @@ describe('the changed occurrences a calendar takes with a new series', () => {
     // It stands on a zone the calendar does not store; the series does not.
     const abroad = { ...CHANGED, tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } as AnewEvent;
     reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [abroad] });
-    const berlin = { ...TAKES, time_zones: ['Europe/Berlin'] };
+    const berlin = { ...TAKES, time_zones: ['Europe/Berlin'], occurrence_zone: true };
     const foreign = await prepareAnew(SERIES, { mode: 'copy', target: berlin }, reads);
     expect(foreign).toMatchObject({ changed: [], loss: lost, refusal: undefined });
+    // One that keeps no zone of an occurrence's own has it in the series'.
+    const exchange = { ...berlin, occurrence_zone: false };
+    const held = await prepareAnew(SERIES, { mode: 'copy', target: exchange }, reads);
+    expect(held.changed).toMatchObject([
+      { start: CHANGED.start, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
+    ]);
+    expect(held.loss).toEqual({ ...NOTHING_LOST, series: true });
   });
 
   it('keep their own zones, each edge its own, as the calendar stores them', async () => {

@@ -479,12 +479,15 @@ series:
 
 - An occurrence changed on its own, for example in Outlook, comes along as it
   is into iCloud, other CalDAV calendars, Exchange and Google, unless you
-  change the times or the time zone of the series in the same step. On
-  Exchange and Google only those that are not over before today do. Otherwise
-  it is back at its usual time, with the series' title, place and time. Aperio
-  says how many these are and asks before it writes anything. After a move
-  their own changes are gone with the old series; after a copy or a duplicate
-  they stay in the old one.
+  change the times or the time zone of the series in the same step. Exchange
+  keeps no time zone of its own for it: it stands at the same moment there, in
+  the series' time zone. On Exchange and Google one that is over before today
+  does not come along, and neither does one the series no longer reaches,
+  which is then missing from the new series. Any other one that does not come
+  along is back at its usual time, with the series' title, place and time.
+  Aperio says how many these are and asks before it writes anything. After a
+  move their own changes are gone with the old series; after a copy or a
+  duplicate they stay in the old one.
 - An occurrence that became an appointment of its own when you changed it in
   Aperio stays in the old calendar: it is not part of the series any more.
   Move it on its own.
@@ -515,18 +518,18 @@ series without them, and Google deletes an occurrence by cancelling it. On
 Exchange and Google it writes the occurrences changed on their own there the
 same way. When that cannot be done completely — the calendar does not find an
 occurrence, answers too slowly, or the series afterwards does not hold exactly
-the deletions Aperio made —, Aperio removes the new series again and says so:
-nothing was changed, the old series is as it was. On Exchange and Microsoft
-365 the removed series is in the Deleted Items. If the series invited people,
-they got its cancellation too, and the message says so; on Google, when you
-notified them, they may also have got a cancellation for each occurrence
-Aperio had cancelled before. When it says it took too long, the calendar
-answered slowly, or the series has very many deleted or changed occurrences
-from today on. When it says the provider was busy, the calendar kept asking
-Aperio to wait: it does that when many requests arrive in a short time. When
-it says inviting failed, the series was already there as it should be, and
-only the invitation did not go through, for example because the calendar does
-not accept an address.
+the deletions and changes Aperio made —, Aperio removes the new series again
+and says so: nothing was changed, the old series is as it was. On Exchange and
+Microsoft 365 the removed series is in the Deleted Items. If the series
+invited people, they got its cancellation too, and the message says so; on
+Google, when you notified them, they may also have got a cancellation for each
+occurrence Aperio had cancelled before. When it says it took too long, the
+calendar answered slowly, or the series has very many deleted or changed
+occurrences from today on. When it says the provider was busy, the calendar
+kept asking Aperio to wait: it does that when many requests arrive in a short
+time. When it says inviting failed, the series was already there as it should
+be, and only the invitation did not go through, for example because the
+calendar does not accept an address.
 
 What you can do: try again later; if inviting failed, check the invitees
 first. If it keeps failing, send the log with the report (see below): it names
@@ -549,8 +552,10 @@ create yet another series. If invitations may have gone out, the message says
 that too.
 
 What you can do: open the calendar, in Aperio or in the calendar's own app
-(Outlook, Google Calendar), and delete the series that is there twice. Delete
-one in Microsoft 365 in Outlook: Aperio shows it only as single appointments.
+(Outlook, Google Calendar), and delete the series that is there twice. On
+Exchange a single appointment of the series can be left instead, one the
+calendar cannot keep in the series; delete that one then. Delete one in
+Microsoft 365 in Outlook: Aperio shows it only as single appointments.
 
 ## The provider is busy right now
 

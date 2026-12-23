@@ -81,16 +81,17 @@ pub enum WriteRefusal {
     /// [`crate::Error::exceptions_would_be_lost`]); the surfaces ask with it
     /// and send the write again with the consent.
     ExceptionsWouldBeLost,
-    /// A new series was written, its deleted occurrences could not all be
-    /// removed from it again one by one, and it was deleted itself, so nothing
+    /// A new series was written, its deleted and changed occurrences could not
+    /// all be written into it one by one, and it was deleted itself, so nothing
     /// stands and the old series is as it was (decisions 202, 203). Unlike the
     /// other refusals something was written for a moment: the provider deleted
     /// the series like any other, and where the error says so
     /// ([`crate::WriteError`]'s `invited`, shown as
     /// [`crate::step_write::INVITED`]) its invitees may have heard of it and
     /// got its cancellation too (212). Its reason (`why`) is a machine token
-    /// — `no-occurrence` (no occurrence found
-    /// where the provider's rule makes one), `foreign-deletion`, `unreadable`,
+    /// — `no-occurrence` (no occurrence found where the provider's rule makes
+    /// one, or none made where a changed one is to stand), `foreign-deletion`,
+    /// `unreadable`,
     /// `control` and `after-control` (the series read before and after),
     /// [`crate::step_write::OUT_OF_TIME`], [`crate::step_write::PROVIDER_BUSY`]
     /// (the provider kept asking it to wait, decision 276),

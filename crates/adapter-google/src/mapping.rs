@@ -1023,7 +1023,8 @@ pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
 /// log line (decision F3), where Google would refuse the whole create; a
 /// series keeps it at its start as before, its zone refused in the editor
 /// (E4), and its end goes out on the start's zone ([`new_event_to_body`]).
-/// Only a create: an update writes the names Google gave, as read.
+/// Only a create, with the changed occurrences it brings: an update writes the
+/// names Google gave, as read.
 fn created_zone<'a>(
     stored: Option<&'a str>,
     all_day: bool,
@@ -1073,12 +1074,19 @@ pub(crate) fn changed_occurrence_body(
     series: &NewEvent,
 ) -> serde_json::Result<serde_json::Value> {
     use serde_json::Value;
+    let zone = |stored: &Option<String>, edge| {
+        created_zone(stored.as_deref(), row.all_day, false, edge).map(str::to_owned)
+    };
     let whole = Event {
         // The whole row is written, not an edit of it.
         keep_fields: Vec::new(),
         keep_attendees: false,
         clear_attendees: attendees_to_write(&row.attendees).is_empty() && written_attendees(series),
         recurrence: None,
+        // As a create names them: Google may refuse a name it does not know,
+        // and the series would go again with it.
+        tzid: zone(&row.tzid, "start"),
+        end_tzid: zone(&row.end_tzid, "end"),
         ..row.clone()
     };
     let mut body = serde_json::to_value(event_to_body(&whole))?;
@@ -2279,6 +2287,12 @@ mod tests {
         assert_eq!(own["description"], "Zahlen");
         assert_eq!(own["location"], "Raum 2");
         assert_eq!(own["attendees"][0]["email"], "lea@example.com");
+
+        // Its zones are named as a create names them.
+        let odd = serde_json::json!({ "tzid": "europe/berlin", "end_tzid": "Kundenzone" });
+        let odd = body(&series, odd);
+        assert_eq!(odd["start"]["timeZone"], "Europe/Berlin");
+        assert_eq!(odd["end"]["timeZone"], "Etc/UTC");
 
         // Nothing is deleted that the series has not.
         let plain = NewEvent {

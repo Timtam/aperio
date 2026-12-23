@@ -52,9 +52,9 @@ The repository is one Cargo workspace. Key members:
 - **`crates/microsoft-patterns`** — which repeat rules those two can store:
   the reading of an RRULE as one of their six patterns, or which part of it
   has none.
-- **`crates/series-steps`** — a new series that keeps its deleted
-  occurrences, written in steps: their order, the waits, the proof and the
-  take-back, on top of `cal-core`'s step rules. An adapter brings its
+- **`crates/series-steps`** — a new series that keeps its deleted and
+  changed occurrences, written in steps: their order, the waits, the proof and
+  the take-back, on top of `cal-core`'s step rules. An adapter brings its
   requests and the reading of its answers (`series_steps::Provider`), as
   Google's and Microsoft 365's do.
 - **`crates/adapter-*-plugin`** — a thin wrapper that exposes an

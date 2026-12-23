@@ -205,8 +205,8 @@ take-back are `series_steps::Run` (`crates/series-steps`), which an adapter
 reaches through `series_steps::Provider`:
 
 - Deletions before the device's day are not written again
-  (`cal_core::deletions_from_today`); with none left it is one create of
-  the series, without a deletion line.
+  (`cal_core::deletions_from_today`); with none left and no changed
+  occurrence it is one create of the series, without a deletion line.
 - The series is created without a deletion line, under an id Aperio gives
   it (32 lowercase hex digits, within Google's base32hex), and the create
   follows the notify switch (`sendUpdates`): the invitees get their
@@ -241,12 +241,13 @@ reaches through `series_steps::Provider`:
   where the answer names them. A lost answer is decided by reading the
   occurrence, and one not cancelled is cancelled once more.
 - Each changed occurrence is a PATCH on the id Google listed with everything
-  its row says (`mapping::changed_occurrence_body`). What the series has and
-  the row lacks goes out as JSON `null` (an empty list for the invitees), as
-  the occurrence would keep the series' own; so does the unused `date` or
-  `dateTime` where one is all-day and the other timed. The answer is the
-  proof, as for a cancel, and one that was lost is sent once more: it says the
-  same each time. Not measured live yet (TODO).
+  its row says (`mapping::changed_occurrence_body`), its zones named as a
+  create names them. What the series has and the row lacks goes out as JSON
+  `null` (an empty list for the invitees), as the occurrence would keep the
+  series' own; so does the unused `date` or `dateTime` where one is all-day
+  and the other timed. The answer is the proof, as for a cancel, and one that
+  was lost is sent once more: it says the same each time. Not measured live
+  yet (TODO).
 - The occurrences are listed again: each one that stood before and was not
   cancelled here still stands — one changed here may have left the window, and
   only must not be cancelled —, and each one cancelled here is cancelled or
@@ -254,8 +255,8 @@ reaches through `series_steps::Provider`:
 - A read changes nothing, so it goes out while any time is left, and is sent
   again after a 5xx, a lost answer or one that is no JSON; one that hangs is
   cut off at half the time left (not before 5 s), so that another one fits. A
-  sign-in that was refused is not asked for again. The listing that checks
-  the result may borrow a few seconds past the 15 s.
+  sign-in that was refused is not asked for again. The listing that checks the
+  result may borrow a few seconds past the steps' time.
 - A rate limit is waited out by `Retry-After`, or 1 s, 2 s, 4 s, while it
   fits: for a write the slowest request so far has to fit after it, too
   (`cal_core::may_send`), for a read only the wait. A quota used up for the

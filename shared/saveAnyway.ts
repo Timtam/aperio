@@ -41,7 +41,7 @@ const FRAME: Record<LossAction, { title: string; ask: string; yes: string }> = {
 
 /** What a calendar keeps of reminders, as its row says
  *  (`reminder_capabilities`), in the shape `remindersNotArriving` reads. */
-export function reminderKeeps(
+function reminderKeeps(
   calendar: { reminder_capabilities?: { after_start?: boolean; before_end?: boolean; one_before_start?: boolean } | null } | null | undefined,
 ): { afterStart: boolean; beforeEnd: boolean; oneBeforeStart: boolean } {
   const caps = calendar?.reminder_capabilities;
@@ -53,7 +53,7 @@ export function reminderKeeps(
 }
 
 /** The sum of what several appointments lose (an import list's rows). */
-export function addLost(
+function addLost(
   a: { afterStart: number; fromEnd: number; beyondFirst: number },
   b: { afterStart: number; fromEnd: number; beyondFirst: number },
 ): { afterStart: number; fromEnd: number; beyondFirst: number } {
@@ -89,6 +89,19 @@ export function remindersNotArriving(
   }
   const beyondFirst = kept.oneBeforeStart === true ? Math.max(0, beforeStart - 1) : 0;
   return { afterStart, fromEnd, beyondFirst };
+}
+
+/** What `appointments` written to `calendar` lose of their reminders, summed
+ *  over all of them: a series counts with the changed occurrences it brings. */
+export function remindersLostIn(
+  calendar: Parameters<typeof reminderKeeps>[0],
+  appointments: readonly { reminders?: readonly { kind: ReminderKind }[] | null }[],
+): { afterStart: number; fromEnd: number; beyondFirst: number } {
+  const kept = reminderKeeps(calendar);
+  return appointments.reduce(
+    (sum, appointment) => addLost(sum, remindersNotArriving(appointment.reminders ?? [], kept)),
+    { afterStart: 0, fromEnd: 0, beyondFirst: 0 },
+  );
 }
 
 /**
@@ -232,11 +245,7 @@ export function remindersQuestion(
   },
   t: Translate,
 ): (Question & { zone: boolean }) | null {
-  const kept = reminderKeeps(input.calendar);
-  const lost = input.appointments.reduce(
-    (sum, appointment) => addLost(sum, remindersNotArriving(appointment.reminders ?? [], kept)),
-    { afterStart: 0, fromEnd: 0, beyondFirst: 0 },
-  );
+  const lost = remindersLostIn(input.calendar, input.appointments);
   return saveAnywayQuestion(
     {
       calendar: input.calendar?.name ?? '',

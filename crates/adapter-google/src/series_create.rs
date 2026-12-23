@@ -602,6 +602,8 @@ mod tests {
         OtherSlot,
         /// A cancel answered with the id and the status only.
         Bare,
+        /// A change done, and answered with the occurrence cancelled.
+        Cancelled,
         /// A create under Aperio's id refused for its id.
         RefuseId,
         /// The sign-in could not be renewed.
@@ -1068,11 +1070,13 @@ mod tests {
                 }
                 // The faults of a cancel or a change; any other request goes
                 // as asked.
-                Some(Fault::Pretend | Fault::OtherSeries | Fault::OtherSlot | Fault::Bare)
-                    if !matches!(kind, Cancel | Change) =>
-                {
-                    self.handle(kind, &path, body.as_ref())
-                }
+                Some(
+                    Fault::Pretend
+                    | Fault::OtherSeries
+                    | Fault::OtherSlot
+                    | Fault::Bare
+                    | Fault::Cancelled,
+                ) if !matches!(kind, Cancel | Change) => self.handle(kind, &path, body.as_ref()),
                 Some(Fault::Pretend) => {
                     let id = decoded(path.split('?').next().unwrap().rsplit('/').next().unwrap());
                     answer(200, serde_json::json!({ "id": id, "status": "cancelled" }))
@@ -1106,7 +1110,7 @@ mod tests {
                         self.handle(kind, &path, body.as_ref())
                     }
                 }
-                Some(Fault::OtherSeries) | Some(Fault::OtherSlot) | Some(Fault::Bare) => {
+                Some(Fault::OtherSeries | Fault::OtherSlot | Fault::Bare | Fault::Cancelled) => {
                     let done = self.handle(kind, &path, body.as_ref())?;
                     let mut value: serde_json::Value = serde_json::from_str(&done.body).unwrap();
                     match fault {
@@ -1117,6 +1121,7 @@ mod tests {
                             value["originalStartTime"] =
                                 serde_json::json!({ "dateTime": "2030-01-01T00:00:00Z" })
                         }
+                        Some(Fault::Cancelled) => value["status"] = "cancelled".into(),
                         _ => {
                             let id = value["id"].clone();
                             value = serde_json::json!({ "id": id, "status": "cancelled" });
@@ -1387,12 +1392,32 @@ mod tests {
             (Fault::Busy403("forbidden"), "forbidden"),
             (Fault::OtherSlot, "control"),
             (Fault::OtherSeries, "control"),
+            (Fault::Cancelled, "control"),
         ] {
             let fake = Fake::new(shape.clone(), vec![(Change, 0, fault.clone())]);
             let (undone, told) = not_kept(run(&fake, with_changed(vec![], rows())).await);
             assert!(undone && fake.standing().is_none(), "{fault:?}");
             assert!(told.why.contains(why), "{fault:?}: {}", told.why);
             assert_eq!(fake.requests(Change).len(), 1, "{fault:?}");
+        }
+    }
+
+    /// The guests hear of a changed occurrence only where the create tells
+    /// them of the series.
+    #[tokio::test]
+    async fn a_change_tells_the_guests_as_the_create_does() {
+        for (notify, su) in [(true, "?sendUpdates=all"), (false, "?sendUpdates=none")] {
+            let shape = mondays();
+            let slot = slot_at(&shape, 1);
+            let fake = Fake::new(shape, vec![]);
+            let event = NewEvent {
+                changed_occurrences: vec![changed(slot, "Rueckblick", slot)],
+                ..series(vec![], notify)
+            };
+            run(&fake, event).await.unwrap();
+            let sent = fake.requests(Change);
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0].0.ends_with(su), "{}", sent[0].0);
         }
     }
 

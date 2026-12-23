@@ -58,7 +58,7 @@ import {
   savedSeries,
   sameFieldClock,
   seriesZoneOf,
-  remindersNotArriving,
+  remindersLostIn,
   saveAnywayQuestion,
   oneQuestion,
   importConfirmation,
@@ -281,6 +281,7 @@ import {
   type ZoneMove,
   createRunsInSteps,
   createsInSteps,
+  movesInSteps,
   eventWriteLeftover,
   writeNeverLanded,
   seriesTailMayStand,
@@ -2175,6 +2176,7 @@ export default function EventEditorModal({
       utcClock: string | null,
       zoneWaits = false,
       moveQuestion: Question | null = null,
+      changed: readonly CalendarEvent[] = [],
     ): Promise<boolean> => {
       if (answered) return false;
       // An appointment from a file: someone else's invitation set aside, one
@@ -2195,13 +2197,9 @@ export default function EventEditorModal({
         : null;
       const target = calendars.find((c) => c.id === calId);
       const rows = keepRemindersAsDefault ? [] : attachedRows(reminders);
-      const lost = viewOnly
-        ? { afterStart: 0, fromEnd: 0, beyondFirst: 0 }
-        : remindersNotArriving(rows, {
-            afterStart: target?.reminder_capabilities?.after_start ?? false,
-            beforeEnd: target?.reminder_capabilities?.before_end ?? false,
-            oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
-          });
+      // The changed occurrences a move brings lose theirs as well.
+      const written = viewOnly ? [] : [{ reminders: rows }, ...changed];
+      const lost = remindersLostIn(target, written);
       const question = oneQuestion(
         // Only a new appointment comes from a file, only a stored one moves.
         importQuestion ?? moveQuestion,
@@ -2594,8 +2592,8 @@ export default function EventEditorModal({
     // a write too.
     // The start's picker may wait for the save (138a): then "Abbrechen"
     // does not land on it, and the question says what helps (R3).
-    if (await askSaveAnyway(view.calendarRefuses, view.start.wait !== null, moveQuestion))
-      return;
+    const waits = view.start.wait !== null;
+    if (await askSaveAnyway(view.calendarRefuses, waits, moveQuestion, moved?.changed)) return;
     // Colour: the event carries the chosen label on the event itself — for a
     // LOCAL event it rides its row; for a colour-CAPABLE external calendar the
     // provider stores it as native COLOR; a non-capable provider ignores it,
@@ -3511,9 +3509,10 @@ export default function EventEditorModal({
             : {};
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
-            createsInSteps(
+            movesInSteps(
+              sent,
+              calendars.find((c) => c.id === original.calendar_id),
               calendars.find((c) => c.id === calId),
-              sent.recurrence,
               moved?.changed,
             ),
           () =>
