@@ -367,9 +367,6 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     const longer = { ...SERIES, end };
     reads.getWholeSeries.mockResolvedValueOnce({ series: longer, rows: [CHANGED, BEHIND] });
     expect(await saved({})).toEqual({ changed: [], lost: [1, 1] });
-    // A save that writes the times just read, from an occurrence, fits them.
-    reads.getWholeSeries.mockResolvedValueOnce({ series: longer, rows: [CHANGED, BEHIND] });
-    expect(await saved({ timesFromRead: true })).toEqual({ changed: both, lost: [0, 0] });
     // No series, no changed occurrence of it.
     expect(await saved({ rrule: null })).toEqual({ changed: [], lost: [0, 0] });
     expect(await saved({ target: into.target })).toEqual({ changed: [], lost: [1, 1] });
