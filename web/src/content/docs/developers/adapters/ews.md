@@ -547,7 +547,7 @@ the iCalendar reader):
   the host's proof.
 - **A series starts on its first day** (PR 8a). `rrule_to_ews_recurrence`
   takes the day the series starts on, on the clock Exchange repeats it on
-  (`rule_first_day`): the device's day for an all-day series, the written
+  (`rule_start`): the device's day for an all-day series, the written
   zone's day on a create; on an update the stored start zone's day where the
   clock stays (234, inferred from live round 1, where Exchange applied an
   update's fields in order) and the written zone's where it moves (241,
@@ -559,6 +559,21 @@ the iCalendar reader):
   daily all-day series created in Berlin for Monday 19 October started on
   Sunday 18 (R3-6). A series already stored that way stays so (231); moving
   it and choosing its weekday or day again in the repeat picker mends it.
+- **A repeat rule is one of Exchange's patterns, or refused.** Which one an
+  RRULE is says `microsoft_patterns::Pattern::read`
+  (`crates/microsoft-patterns`, shared with Microsoft 365). A rule without a
+  pattern is refused with `rule-not-storable` before anything is sent, the
+  detail naming the part: the fifth Sunday, which went out as the last one;
+  the 1st and the 15th, which went out as the day the series starts on. Two
+  refusals are Exchange's own: a yearly rule with an interval, which its
+  yearly patterns have no element for, and counted days that are neither one
+  weekday nor all days, the workdays or the weekend. The manifest declares
+  `recurrence.fifth_weekday: false` and no yearly interval, so the editors
+  offer neither; an interval brought along from another calendar stays in the
+  field, which then takes a 1. A rule that only names its start's own time
+  again (`BYHOUR=9` at nine) is read without it. A day of the month from 29 to
+  31 goes out as it is, though Exchange takes the last day of a shorter month
+  where an RRULE leaves the month out (TODO.md).
 - **An all-day day is written on the stored zone's midnights** (47a). An
   update writes an all-day boundary as midnight, in the zone Exchange stores
   that boundary in, of the day the device names (`all_day_boundary`; each

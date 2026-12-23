@@ -781,6 +781,19 @@ mod tests {
     }
 
     #[test]
+    fn the_manifest_says_which_repeats_exchange_has_no_pattern_for() {
+        // Its patterns count to the fourth of a weekday and know the last, and
+        // the yearly ones have no interval. What the editors still let
+        // through, the adapter refuses (`rule-not-storable`).
+        use plugin_sdk::plugin_core::manifest::RecurrenceFreq;
+        let recurrence = manifest().recurrence;
+        assert!(!recurrence.fifth_weekday);
+        assert!(!recurrence
+            .interval_frequencies
+            .contains(&RecurrenceFreq::Yearly));
+    }
+
+    #[test]
     fn a_new_series_deletes_its_occurrences_in_steps_and_tasks_do_not() {
         // Exchange creates a series without its deleted occurrences, and the
         // adapter deletes them again one by one (decisions 202, 227): the

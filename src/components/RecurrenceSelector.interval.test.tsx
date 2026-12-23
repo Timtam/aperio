@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 
@@ -77,12 +78,111 @@ describe('RecurrenceSelector interval in a calendar that stores less', () => {
   const interval = () => screen.getByRole('spinbutton') as HTMLInputElement;
   const friday = () => screen.getAllByRole('checkbox')[4]!;
 
-  it('reads 1 where the frequency goes without an interval (Exchange, yearly)', () => {
-    renderIn('FREQ=YEARLY;INTERVAL=2;BYMONTH=1;BYMONTHDAY=7', {
-      interval_frequencies: ['daily', 'weekly', 'monthly'],
-    });
+  const EXCHANGE: Partial<RecurrenceCapabilities> = {
+    interval_frequencies: ['daily', 'weekly', 'monthly'],
+    fifth_weekday: false,
+  };
+
+  it('is locked at 1 where the frequency goes without an interval (Exchange, yearly)', () => {
+    renderIn('FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=7', EXCHANGE);
     expect(interval().value).toBe('1');
     expect(interval().disabled).toBe(true);
+  });
+
+  // Brought along from a calendar that takes it. Shown as a locked 1, the save
+  // refused "every two years" under a field that read "every year".
+  it('shows an interval the calendar cannot store, and lets it be set to 1', () => {
+    const onChange = vi.fn();
+    const Held = () => {
+      const [value, setValue] = useState<string | null>(
+        'FREQ=YEARLY;INTERVAL=2;BYMONTH=1;BYMONTHDAY=7',
+      );
+      return (
+        <RecurrenceSelector
+          value={value}
+          onChange={(next) => {
+            onChange(next);
+            setValue(next);
+          }}
+          startDay="2026-01-07"
+          capabilities={{ ...DEFAULT_RECURRENCE_CAPABILITIES, ...EXCHANGE }}
+        />
+      );
+    };
+    render(<Held />);
+    expect(interval().value).toBe('2');
+    expect(interval().disabled).toBe(false);
+    expect(screen.getByText('Dieses Konto kann hier nur 1 speichern.')).toBeTruthy();
+    act(() => interval().focus());
+    fireEvent.change(interval(), { target: { value: '1' } });
+    expect(onChange).toHaveBeenLastCalledWith('FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=7');
+    // Locked only once it is left: the focus stays where it is.
+    expect(interval().disabled).toBe(false);
+    expect(document.activeElement).toBe(interval());
+    // Switching to another window and back: the field is blurred, but gets
+    // the focus back, which it could not take while disabled.
+    fireEvent.blur(interval());
+    expect(interval().disabled).toBe(false);
+    act(() => interval().blur());
+    expect(interval().disabled).toBe(true);
+  });
+
+  it('drops the interval a newly chosen frequency goes without', () => {
+    const onChange = renderIn('FREQ=WEEKLY;INTERVAL=2;BYDAY=WE', EXCHANGE);
+    const frequency = screen.getAllByRole('combobox')[0]!;
+    fireEvent.change(frequency, { target: { value: 'YEARLY' } });
+    expect(onChange).toHaveBeenLastCalledWith('FREQ=YEARLY');
+    fireEvent.change(frequency, { target: { value: 'MONTHLY' } });
+    expect(onChange).toHaveBeenLastCalledWith('FREQ=MONTHLY;INTERVAL=2');
+  });
+
+  it('offers the last Sunday, not the fifth, and says so where the rule holds the fifth', () => {
+    const repeatOn = () =>
+      screen
+        .getAllByRole('combobox')
+        .find((el) => el.querySelector('option[value="nth"]') !== null) as HTMLSelectElement;
+    const option = (key: string) =>
+      repeatOn().querySelector(`option[value="${key}"]`) as HTMLOptionElement;
+    const renderOn = (
+      value: string,
+      caps: Partial<RecurrenceCapabilities>,
+      // The fifth Sunday of the month.
+      startDay = '2026-11-29',
+    ) =>
+      render(
+        <RecurrenceSelector
+          value={value}
+          onChange={vi.fn()}
+          startDay={startDay}
+          capabilities={{ ...DEFAULT_RECURRENCE_CAPABILITIES, ...caps }}
+        />,
+      );
+    const hint = () => screen.queryByText('Vom Konto dieses Kalenders nicht unterstützt.');
+
+    const last = renderOn('FREQ=MONTHLY;BYDAY=-1SU', EXCHANGE);
+    expect(option('nth').disabled).toBe(true);
+    expect(option('last').disabled).toBe(false);
+    expect(hint()).toBeNull();
+    last.unmount();
+
+    const fifth = renderOn('FREQ=MONTHLY;BYDAY=5SU', EXCHANGE);
+    expect(repeatOn().value).toBe('nth');
+    expect(hint()).not.toBeNull();
+    fifth.unmount();
+
+    // The start moved to the third Sunday; the rule still names the fifth.
+    const moved = renderOn('FREQ=MONTHLY;BYDAY=5SU', EXCHANGE, '2026-11-15');
+    expect(hint()).not.toBeNull();
+    moved.unmount();
+
+    // And the other way round: the third Sunday, from the fifth's date.
+    const third = renderOn('FREQ=MONTHLY;BYDAY=3SU', EXCHANGE);
+    expect(hint()).toBeNull();
+    third.unmount();
+
+    renderOn('FREQ=MONTHLY;BYDAY=5SU', {});
+    expect(option('nth').disabled).toBe(false);
+    expect(hint()).toBeNull();
   });
 
   it('keeps the interval of a rule that cannot go there at all, on screen and in the next edit', () => {

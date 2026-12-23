@@ -42,6 +42,13 @@ relative_monthly: boolean,
  */
 relative_yearly: boolean, 
 /**
+ * The fifth of a weekday in a month ("the fifth Sunday"), where the
+ * relative shapes above are stored. Exchange and Microsoft 365 count to
+ * the fourth and know the last, so they set this `false`: a series that
+ * starts on the 29th to the 31st is then offered "the last Sunday" only.
+ */
+fifth_weekday: boolean, 
+/**
  * Weekly weekday picker (BYDAY on WEEKLY).
  */
 weekly_byday: boolean, 

@@ -574,6 +574,17 @@
       "landed": "never"
     },
     {
+      "log": "rule-not-storable: BYDAY=5SU",
+      "error": {
+        "class": "protocol",
+        "refusal": "rule-not-storable",
+        "detail": "BYDAY=5SU"
+      },
+      "wire": "{\"class\":\"protocol\",\"detail\":\"BYDAY=5SU\",\"refusal\":\"rule-not-storable\"}",
+      "code": "protocol",
+      "landed": "never"
+    },
+    {
       "log": "identity-unknown: you",
       "error": {
         "class": "network",

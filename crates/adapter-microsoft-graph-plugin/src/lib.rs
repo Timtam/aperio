@@ -677,17 +677,18 @@ mod tests {
     }
 
     #[test]
-    fn the_manifest_says_microsoft_365_stores_a_series_end_as_a_date() {
+    fn the_manifest_says_how_microsoft_365_stores_a_series() {
         // Microsoft 365 keeps a series' end as a range's endDate, as Exchange
         // does (its own counting is still to be measured, TODO.md): the core
         // then counts an unflagged end of a UTC day through its own date
-        // (140a). Every other recurrence axis stays at its default.
+        // (140a). Its patterns count to the fourth of a weekday and know the
+        // last. Every other recurrence axis stays at its default.
         let manifest = manifest();
-        assert!(manifest.recurrence.ends_by_date);
         assert_eq!(
             manifest.recurrence,
             plugin_sdk::plugin_core::manifest::RecurrenceCapabilities {
                 ends_by_date: true,
+                fifth_weekday: false,
                 ..Default::default()
             }
         );

@@ -38,6 +38,7 @@ ical-mapping.workspace = true
 # `microsoft-zones = { path = "../crates/microsoft-zones" }` line beside
 # cal-core's.
 microsoft-zones.workspace = true
+microsoft-patterns.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

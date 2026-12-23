@@ -140,6 +140,12 @@ pub enum WriteRefusal {
     /// the occurrences it stands for. The phone's own calendars, whose bridge
     /// has no rule. The detail is a word for the log, `<store>-no-rule`.
     SeriesNotStorable,
+    /// The calendar has no pattern for this repeat rule, so nothing was
+    /// written: Exchange and Microsoft 365 keep one of six patterns, and a
+    /// rule written as the nearest one repeats on other days than asked for
+    /// ("the fifth Sunday" as the last one). The detail is the part of the
+    /// rule that has none, for the log (`BYDAY=5SU`).
+    RuleNotStorable,
 }
 
 /// What a provider answered when it turned a request away for throttling, as
@@ -267,7 +273,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,
@@ -283,6 +289,7 @@ impl WriteRefusal {
         Self::SeriesZoneNotStorable,
         Self::SectionFull,
         Self::SeriesNotStorable,
+        Self::RuleNotStorable,
     ];
 
     /// The token that starts the message.
@@ -303,6 +310,7 @@ impl WriteRefusal {
             Self::SeriesZoneNotStorable => "series-zone-not-storable",
             Self::SectionFull => "section-full",
             Self::SeriesNotStorable => "series-not-storable",
+            Self::RuleNotStorable => "rule-not-storable",
         }
     }
 

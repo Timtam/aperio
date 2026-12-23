@@ -63,7 +63,7 @@
 //! across timezones DOES lose the original local interpretation,
 //! but the round-trip with the SAME user stays stable.
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::reader::Reader;
 
@@ -987,8 +987,26 @@ pub fn new_task_to_task_item_xml(task: &NewTask) -> String {
 /// `start` (EWS needs a start inside the range). `None` when the rule
 /// can't be expressed in EWS — the recurrence capability greys those out,
 /// so this only guards against a stray rule arriving from elsewhere.
+///
+/// A yearly task names its day and never its month, which is the one it
+/// starts in; and Exchange has no interval in a yearly pattern, so a task
+/// moved here with "every two years" repeats every year (TODO.md).
 fn ews_recurrence_xml(rec: &cal_core::TaskRecurrence, start: DateTime<Utc>) -> Option<String> {
-    rrule_to_ews_recurrence(&task_recurrence_to_rrule(rec), start.date_naive()).ok()
+    let first_day = start.date_naive();
+    let rule = if rec.frequency == cal_core::RecurrenceFrequency::Yearly {
+        let yearly = cal_core::TaskRecurrence {
+            interval: 1,
+            ..rec.clone()
+        };
+        format!(
+            "{};BYMONTH={}",
+            task_recurrence_to_rrule(&yearly),
+            first_day.month()
+        )
+    } else {
+        task_recurrence_to_rrule(rec)
+    };
+    rrule_to_ews_recurrence(&rule, first_day).ok()
 }
 
 /// Build the `<t:ExtendedProperty>` element carrying the Aperio-Extras blob
@@ -1542,6 +1560,32 @@ mod tests {
         assert_eq!(parsed.len(), 1, "one task row");
         let task = to_task(parsed.into_iter().next().unwrap(), "list").expect("maps");
         assert_eq!(task.recurrence, Some(rec));
+    }
+
+    /// A yearly task names its day, never its month: the one it starts in.
+    /// The rule alone says "the 15th of every month", which is no pattern.
+    #[test]
+    fn a_yearly_task_repeats_in_the_month_it_starts_in() {
+        use cal_core::{RecurrenceFrequency, TaskRecurrence};
+        let start: DateTime<Utc> = "2026-05-15T00:00:00Z".parse().unwrap();
+        let yearly = |interval, day_of_month| TaskRecurrence {
+            frequency: RecurrenceFrequency::Yearly,
+            interval,
+            day_of_week: None,
+            day_of_month,
+            end: None,
+            anchor: Default::default(),
+            placement: Default::default(),
+            fixed_dates: None,
+        };
+        // Exchange has no interval in a yearly pattern.
+        for rec in [yearly(1, Some(15)), yearly(1, None), yearly(2, Some(15))] {
+            let xml = ews_recurrence_xml(&rec, start).expect("a pattern");
+            assert!(
+                xml.contains("<t:DayOfMonth>15</t:DayOfMonth><t:Month>May</t:Month>"),
+                "{rec:?}: {xml}"
+            );
+        }
     }
 
     #[test]

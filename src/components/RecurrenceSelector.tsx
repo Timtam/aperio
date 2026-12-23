@@ -6,13 +6,15 @@ import {
   DEFAULT_RECURRENCE_CAPABILITIES,
   deriveMonthlyOptions,
   freqSupported,
-  intervalSupported,
+  intervalField,
   localDateKey,
   parseRRule,
   recurrenceStartDate,
-  ruleInCalendar,
+  repeatDaySupported,
+  resolveAgainstDay,
   UntilNotSpelledError,
   withEndMode,
+  withFreq,
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -50,9 +52,10 @@ export interface RecurrenceSelectorProps {
    *  defaults, never for an explicit rule). */
   startDay?: string;
   /** Recurrence shapes the target calendar's adapter can store.
-   *  Unsupported options are rendered disabled with a hint rather
-   *  than hidden, so the user can see the option exists but isn't
-   *  available for this source (e.g. EWS has no yearly interval).
+   *  Unsupported options are rendered disabled rather than hidden, so
+   *  the user can see the option exists but isn't available for this
+   *  source; a control that is off, or that holds what the source
+   *  cannot store, says so in a hint (e.g. EWS has no yearly interval).
    *  Absent → full RFC-5545 support (the local store + most
    *  adapters). */
   capabilities?: RecurrenceCapabilities;
@@ -104,9 +107,8 @@ export function RecurrenceSelector({
   );
   const startDate = useMemo(() => recurrenceStartDate(startDay), [startDay]);
   const parsed = useMemo(() => parseRRule(value, endFacts ?? undefined), [value, endFacts]);
-  // With concrete values for the monthly/yearly controls, and the interval
-  // as this calendar can store it.
-  const rule = useMemo(() => ruleInCalendar(parsed, startDay, caps), [parsed, startDay, caps]);
+  // With concrete values for the monthly/yearly controls.
+  const rule = useMemo(() => resolveAgainstDay(parsed, startDay), [parsed, startDay]);
 
   // A typed end the core gave no spelling for on the series' facts is not
   // written (D6): the field shows the end it had and says why, aloud too —
@@ -139,6 +141,7 @@ export function RecurrenceSelector({
       isMonthlyish
         ? deriveMonthlyOptions(startDay, {
             relative: relativeAllowed,
+            fifthWeekday: caps.fifth_weekday,
             // Its own axis, and it was never asked: a source that repeats on
             // the item's own day and cannot take a separate day number still
             // had "on the 14th" offered here, and the value was accepted and
@@ -146,10 +149,14 @@ export function RecurrenceSelector({
             dayOfMonth: caps.monthly_day_of_month,
           })
         : [],
-    [isMonthlyish, startDay, relativeAllowed, caps.monthly_day_of_month],
+    [isMonthlyish, startDay, relativeAllowed, caps.fifth_weekday, caps.monthly_day_of_month],
   );
   const selectedOptionKey = monthlyOptionKey(rule);
-  const intervalEnabled = intervalSupported(rule.freq, caps);
+  const daySupported = repeatDaySupported(rule, caps);
+  const intervalUse = intervalField(rule, caps);
+  // A field that locks once it reads 1 locks when it is left: disabled under
+  // the focus, it would drop the keyboard to the page.
+  const [intervalFocused, setIntervalFocused] = useState(false);
 
   // The interval field keeps its OWN draft text so the user can clear it
   // mid-edit — binding straight to `rule.interval` (a number) snapped an
@@ -157,8 +164,8 @@ export function RecurrenceSelector({
   // the old" (which silently produced e.g. "every 13 weeks"). We only push a
   // number up to the rule when the draft parses to a valid one; an empty /
   // invalid draft leaves the last valid value in place and restores it on
-  // blur. Resync from the rule whenever IT changes (freq switch, caps clamp,
-  // external edit).
+  // blur. Resync from the rule whenever IT changes (freq switch, external
+  // edit).
   const [intervalText, setIntervalText] = useState(String(rule.interval));
   useEffect(() => {
     setIntervalText(String(rule.interval));
@@ -238,15 +245,7 @@ export function RecurrenceSelector({
         </span>
         <select
           value={rule.freq}
-          onChange={(e) => {
-            const freq = e.target.value as Freq;
-            update({
-              ...rule,
-              freq,
-              // Reset BYDAY when switching away from weekly.
-              byDay: freq === 'WEEKLY' ? rule.byDay : [],
-            });
-          }}
+          onChange={(e) => update(withFreq(rule, e.target.value as Freq, caps))}
         >
           <option value="NONE">{t('dialogs.event.recurrence.none')}</option>
           <option value="DAILY" disabled={!freqSupported('DAILY', caps)}>
@@ -277,13 +276,21 @@ export function RecurrenceSelector({
               min={1}
               max={365}
               value={intervalText}
-              disabled={!intervalEnabled}
+              disabled={intervalUse === 'locked' && !intervalFocused}
               onChange={(e) => commitInterval(e.target.value)}
-              onBlur={() => setIntervalText(String(rule.interval))}
+              onFocus={() => setIntervalFocused(true)}
+              onBlur={(e) => {
+                // A window switch blurs the field and gives it the focus back
+                // afterwards, which a disabled one cannot take.
+                if (document.activeElement !== e.currentTarget) setIntervalFocused(false);
+                setIntervalText(String(rule.interval));
+              }}
             />
-            {!intervalEnabled && (
+            {intervalUse !== 'free' && (
               <span className="form__hint recurrence__unsupported">
-                {t('dialogs.event.recurrence.unsupportedHint')}
+                {intervalUse === 'lower'
+                  ? t('dialogs.event.recurrence.intervalOnlyOneHint')
+                  : t('dialogs.event.recurrence.unsupportedHint')}
               </span>
             )}
           </label>
@@ -343,10 +350,16 @@ export function RecurrenceSelector({
                   </option>
                 ))}
               </select>
-              {!relativeAllowed && (
+              {!relativeAllowed ? (
                 <span className="form__hint recurrence__unsupported">
                   {t('dialogs.event.recurrence.relativeUnsupportedHint')}
                 </span>
+              ) : (
+                !daySupported && (
+                  <span className="form__hint recurrence__unsupported">
+                    {t('dialogs.event.recurrence.unsupportedHint')}
+                  </span>
+                )
               )}
             </label>
           )}

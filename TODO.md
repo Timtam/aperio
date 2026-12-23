@@ -567,17 +567,32 @@ Siehe DESIGN §4.2.
   `map_event` einen Windows-Namen als seine Zone, auch in `start.timeZone`,
   und das Ende auf ihrer Uhr. Wichtig wird es erst ganz, wenn der Adapter
   Serienköpfe liest; bis dahin schneidet Aperio keine Microsoft-365-Serie.
-  🚩 **Microsoft 365: „jeden 2. Sonntag“ wird „jeden 14.“** (gefunden bei
-  Stufe 5, älter): `rrule_to_recurrence` kennt beim Schreiben keine relative
-  Monats- oder Jahresregel. Abgelehnt wird nur eine Monatsregel mit `BYDAY`
-  und `BYSETPOS` ohne `BYMONTHDAY`. `BYDAY=2SU` geht still als
-  `absoluteMonthly` auf den Tag des Beginns, eine Jahresregel mit `BYDAY`
-  (`BYMONTH=3;BYDAY=1FR`, auch mit `BYSETPOS`, etwa „letzter Werktag im
-  März“) als `absoluteYearly`; ein `BYSETPOS` neben `BYMONTHDAY` fällt weg.
-  Das Manifest erlaubt beides (`relative_monthly` und
-  `relative_yearly` stehen auf dem Standard), also bietet der Editor es an.
-  Entweder `relativeMonthly`/`relativeYearly` mit `index` schreiben und lesen
-  oder beides im Manifest abschalten.
+  🚩 **Microsoft 365: Wiederholungen am Wochentag messen** (gebaut
+  2026-12-22 nach der Dokumentation, `crates/microsoft-patterns`): „jeden 2.
+  Sonntag“ geht als `relativeMonthly` hinaus, eine Regel ohne Muster wird
+  abgelehnt. Zu messen, sobald ein Microsoft-Konto zum Testen da ist: ob
+  Graph `daysOfWeek` mit mehreren Tagen und `index` so zählt wie
+  dokumentiert (der letzte Werktag, der letzte Tag des Monats), und was
+  `absoluteMonthly` am 29. bis 31. in kurzen Monaten tut.
+  🚩 **Exchange: „monatlich am 31.“ trifft auch die kurzen Monate.** Exchange
+  nimmt dort den letzten Tag, eine RRULE lässt den Monat aus. Aperio schreibt
+  das Muster trotzdem und zeigt danach andere Tage als Outlook; mit einer
+  Anzahl endet die Serie auch früher. Zu entscheiden: solche Serien aus
+  Exchange als „am letzten Tag“ lesen, beim Speichern fragen, oder so lassen.
+  🚩 **Wiederholungsfeld nennt den Wochentag des Datums, nicht den der
+  Regel.** Wer „am fünften Sonntag“ wählt und danach das Datum auf den
+  zweiten Sonntag stellt, liest „am zweiten Sonntag“, gespeichert wird der
+  fünfte. Das gilt für jeden Kalender und beide Editoren (`monthlyOptionKey`
+  kennt nur „n-ter“ und „letzter“). Die gewählte Option sollte ihren Namen
+  aus der Regel bekommen und die zum Datum passende daneben stehen.
+  🚩 **Exchange-Aufgaben: „alle zwei Jahre“ wird „jedes Jahr“.** Das
+  Jahresmuster von Exchange hat kein Intervall, und der Aufgaben-Editor
+  bietet es dort nicht an. Eine Aufgabe, die mit so einer Wiederholung aus
+  einer anderen Liste kommt, wiederholt sich danach still jedes Jahr
+  (`ews_recurrence_xml` in crates/adapter-ews/src/tasks.rs). Entweder
+  ablehnen wie bei Terminen (`rule-not-storable`, eigener Satz für
+  Aufgaben) oder die Regel in den Aperio-Extras mitnehmen; dann muss auch
+  Aperio die nächste Aufgabe anlegen.
   🚩 **Zonen-Picker und dieselbe Uhrzeit** (Stufen 11 und 12): Paris statt
   Berlin heißt bei Exchange „Romance Standard Time“ statt „W. Europe Standard
   Time“ und zählt deshalb als andere Uhr: Aperio schreibt Beginn und Ende

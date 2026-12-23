@@ -2006,6 +2006,7 @@
           "5": "fifth"
         },
         "unsupportedHint": "Not supported by this calendar's account.",
+        "intervalOnlyOneHint": "This account can only store 1 here.",
         "relativeUnsupportedHint": "This account can only repeat on a fixed day of the month.",
         "editsSeries": "Changes apply to the entire series.",
         "storedLabel": "Stored repeat",
@@ -2156,6 +2157,7 @@
         "seriesZoneNotStorable": "This calendar cannot store the time zone {{city}} for a series. Without it the series would slide when the clocks change, so nothing was saved.",
         "sectionFull": "The section the provider files the task into first is full, and it takes no more tasks there. Nothing was changed.",
         "seriesNotStorable": "This calendar cannot store repeating appointments. Nothing was changed. Choose another calendar.",
+        "ruleNotStorable": "This calendar cannot store this repeat. Nothing was changed. Choose another repeat or another calendar.",
         "invitationsCancelledToo": "If invitations were sent, the invitees also received its cancellation.",
         "createdMayStand": "A new series was created in the calendar but could not be completed, and Aperio could not remove it again. It may now stand there as well. Please check the calendar.",
         "invitationsMayHaveGone": "The invitees may have received an invitation.",
@@ -2196,6 +2198,7 @@
           "seriesZoneNotStorable": "this calendar cannot store the time zone {{city}} for a series",
           "sectionFull": "the section is full, and the provider takes no more tasks there",
           "seriesNotStorable": "this calendar cannot store repeating appointments",
+          "ruleNotStorable": "this calendar cannot store this repeat",
           "createdMayStand": "a new series was created but could neither be completed nor removed again",
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",

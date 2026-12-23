@@ -211,6 +211,13 @@ Under **Repeat** in the event dialog you choose a pattern:
 - daily, weekly (with weekdays), monthly, yearly,
 - an **end** (never, after X times, until a date).
 
+Monthly and yearly also work on a weekday, such as every second Sunday of the
+month. Exchange and Microsoft 365 know no fifth Sunday; for an appointment
+that starts on the 29th or later, Aperio offers only the last Sunday there. If
+a series comes from another calendar or a file with a repeat the calendar
+cannot store, such as on the 1st and the 15th, Aperio says so on saving and
+changes nothing.
+
 The calendars under **This device** on the phone offer no repeat: Aperio does
 not write repeat rules there yet. Create a series in another calendar. If a
 series is about to go there all the same, because you move, copy or import it

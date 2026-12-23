@@ -30,6 +30,7 @@ open = "5"
 # `microsoft-zones = { path = "../crates/microsoft-zones" }` line beside
 # cal-core's.
 microsoft-zones.workspace = true
+microsoft-patterns.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

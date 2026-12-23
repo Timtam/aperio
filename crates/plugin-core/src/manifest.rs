@@ -146,6 +146,12 @@ pub struct RecurrenceCapabilities {
     /// Relative yearly ("first Friday of March").
     #[serde(default = "yes")]
     pub relative_yearly: bool,
+    /// The fifth of a weekday in a month ("the fifth Sunday"), where the
+    /// relative shapes above are stored. Exchange and Microsoft 365 count to
+    /// the fourth and know the last, so they set this `false`: a series that
+    /// starts on the 29th to the 31st is then offered "the last Sunday" only.
+    #[serde(default = "yes")]
+    pub fifth_weekday: bool,
     /// Weekly weekday picker (BYDAY on WEEKLY).
     #[serde(default = "yes")]
     pub weekly_byday: bool,
@@ -193,6 +199,7 @@ impl Default for RecurrenceCapabilities {
             interval_frequencies: all_frequencies(),
             relative_monthly: true,
             relative_yearly: true,
+            fifth_weekday: true,
             weekly_byday: true,
             monthly_day_of_month: true,
             count: true,
@@ -1412,6 +1419,7 @@ mod tests {
         assert_eq!(r.interval_frequencies.len(), 4);
         assert!(r.relative_monthly);
         assert!(r.relative_yearly);
+        assert!(r.fifth_weekday);
         assert!(r.weekly_byday);
         assert!(r.count);
         assert!(r.until);

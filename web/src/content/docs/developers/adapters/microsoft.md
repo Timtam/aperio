@@ -18,9 +18,7 @@ flow and token refresh; the adapter sends a `Bearer` token.
 - **Events:** the adapter uses **`/calendarView`** (with
   `startDateTime`/`endDateTime`), which expands recurring events
   **server-side** into individual instances for the range. This is unlike
-  the master+frontend-expansion model the other adapters use — it's simpler
-  here because Graph's structured recurrence doesn't map 1:1 to RRULE for
-  every shape. Consequence: no read returns a recurring *master* (only the
+  the master+frontend-expansion model the other adapters use. Consequence: no read returns a recurring *master* (only the
   answer to a POST or PATCH that writes a series is one); each month's
   instances are fetched (and cached) per range. `iCalUId`
   differs per instance, so it is an event's `ical_uid` only for a
@@ -93,13 +91,19 @@ flow and token refresh; the adapter sends a `Bearer` token.
   series' clock, as Exchange does, and which zone name it sends back with a
   master, are not measured (TODO.md). The cut is dormant today, like
   `clear_recurrence`, because the adapter reads no series masters.
-- **Relative patterns are not written.** `rrule_to_recurrence` has no
-  `relativeMonthly` or `relativeYearly`. Only a monthly rule with BYDAY and
-  BYSETPOS and no BYMONTHDAY is refused. Any other relative rule goes out as
-  an absolute pattern on the start's day: an ordinal BYDAY (`BYDAY=2SU`) as
-  `absoluteMonthly`, a yearly rule with BYDAY, with or without BYSETPOS, as
-  `absoluteYearly`, and a BYSETPOS beside BYMONTHDAY is dropped (TODO.md).
-  Reading drops both relative patterns to no recurrence.
+- **A repeat rule is one of six patterns, or refused.**
+  `microsoft_patterns::Pattern::read` (`crates/microsoft-patterns`, shared
+  with Exchange) says which pattern an RRULE is, and `rrule_to_recurrence`
+  writes it: `BYDAY=2SU` as `relativeMonthly` with `index: "second"`, the last
+  workday of March as `relativeYearly` with the five days, a weekly rule with
+  its `WKST` as `firstDayOfWeek`. A rule without a pattern (the fifth Sunday,
+  the 1st and the 15th) is refused with `rule-not-storable` before anything is
+  sent; the detail names the part. Reading gives the same series back, not
+  always in the same words: the last day of the month (`BYMONTHDAY=-1`) comes
+  back as the last of all seven weekdays. The manifest declares `recurrence.fifth_weekday: false`, so the
+  editors offer "the last Sunday" only, for a start on the 29th or later.
+  Built from Graph's documentation; not measured against a live account
+  (TODO.md).
 
 - **Every event's zones** (DESIGN-event-time-zone.md, step 3c-2). Rows give
   `start` and `end` in UTC: the adapter never sends `Prefer:

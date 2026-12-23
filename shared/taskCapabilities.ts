@@ -21,6 +21,7 @@ export const DEFAULT_RECURRENCE_CAPABILITIES: RecurrenceCapabilities = {
   interval_frequencies: ['daily', 'weekly', 'monthly', 'yearly'],
   relative_monthly: true,
   relative_yearly: true,
+  fifth_weekday: true,
   weekly_byday: true,
   monthly_day_of_month: true,
   count: true,
