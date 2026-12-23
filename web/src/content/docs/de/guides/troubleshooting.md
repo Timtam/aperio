@@ -450,8 +450,9 @@ Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
 - **Exchange**: Ein einzeln geänderter Termin einer Serie hat dort immer die
   Zeitzone der Serie; eine eigene kann Exchange für ihn nicht speichern. Ein
   Termin der Serie, den Aperio zu einem eigenen Termin macht, bekommt ebenfalls
-  die Zeitzone der Serie: wenn du ihn zum ersten Mal änderst oder einen schon
-  geänderten über einen anderen Termin der Serie hinaus verschiebst.
+  die Zeitzone der Serie: wenn du ihn zum ersten Mal änderst, einen schon
+  geänderten auf oder über einen anderen Termin der Serie verschiebst oder ihn
+  in den nächsten hineinragen lässt.
 - **Microsoft 365**: Dort liest Aperio Serien nur als einzelne Termine. Jeder
   Termin einer Serie geht weiter in UTC hinaus, zur richtigen Uhrzeit, bis
   Aperio Serien von Microsoft 365 liest. Ein Termin, der keine Serie ist und

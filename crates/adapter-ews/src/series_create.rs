@@ -1242,9 +1242,12 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let holds = crate::mapping::to_event(item, folder.calendar_id).map_err(failed)?;
         // The one reminder Exchange keeps: only another one is a change.
         let reminder = crate::mapping::kept_reminder;
-        let reminders = match reminder(&placed.row.reminders) == reminder(&holds.reminders) {
-            true => holds.reminders.clone(),
-            false => placed.row.reminders.clone(),
+        let reminders = if reminder(&placed.row.reminders) == reminder(&holds.reminders) {
+            // The update below never sees the others, so they are named here.
+            crate::mapping::name_reminders_left_out(&placed.row.reminders);
+            holds.reminders.clone()
+        } else {
+            placed.row.reminders.clone()
         };
         let row = Event {
             // The whole row is written, not an edit of it; the guests only

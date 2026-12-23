@@ -381,10 +381,10 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > its series when you change or move only this occurrence again: in the event
 > dialog on the desktop and in the mobile app, and by dragging it on the
 > desktop. An occurrence you changed on its own in Aperio already is an
-> appointment of its own. Exchange is the exception: there such an occurrence may not move onto or
-> past another occurrence of the same series. Aperio then makes it an
-> appointment of its own at the new time, as it does with any other occurrence
-> you move on its own.
+> appointment of its own. Exchange is the exception: there such an occurrence
+> may not move onto or past another occurrence of the same series, or reach
+> into the next one. Aperio then makes it an appointment of its own at the new
+> time, as it does with any other occurrence you move on its own.
 
 > **Tip:** Recurring events from external calendars (e.g. iCloud) expand
 > correctly in every view – even when the first occurrence lies in the past.

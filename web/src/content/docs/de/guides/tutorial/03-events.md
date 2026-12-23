@@ -413,9 +413,10 @@ Feld mit `Tab` erreichst.
 > verschiebst: im Termin-Dialog am Desktop wie in der Handy-App und per Ziehen am
 > Desktop. Einen Termin, den du in Aperio für sich geändert hast, hat Aperio
 > schon zu einem eigenen Termin gemacht. Eine Ausnahme macht Exchange: Dort darf
-> so ein Termin nicht auf oder über einen anderen Termin derselben Serie rücken.
-> Aperio macht ihn dann zu einem eigenen Termin zur neuen Zeit, so wie jeden
-> anderen Termin, den du einzeln verschiebst.
+> so ein Termin nicht auf oder über einen anderen Termin derselben Serie rücken
+> und nicht in den nächsten hineinragen. Aperio macht ihn dann zu einem eigenen
+> Termin zur neuen Zeit, so wie jeden anderen Termin, den du einzeln
+> verschiebst.
 
 > **Tipp:** Wiederkehrende Termine aus externen Kalendern (z. B. iCloud)
 > werden in allen Ansichten korrekt aufgeklappt – auch dann, wenn die erste

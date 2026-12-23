@@ -3314,6 +3314,12 @@ fn rrule_has_until(rrule: &str) -> bool {
 /// named in the log, as decided 2026-11-07 (TODO B7 222). The next relative
 /// reminder takes the slot.
 fn first_relative_reminder_minutes(reminders: &[Reminder]) -> Option<i64> {
+    name_reminders_left_out(reminders);
+    kept_reminder(reminders)
+}
+
+/// Name in the log the reminders Exchange cannot keep.
+pub(crate) fn name_reminders_left_out(reminders: &[Reminder]) {
     let kept = |reminder: &&Reminder| kept_reminder(std::slice::from_ref(*reminder)).is_some();
     for left_out in reminders.iter().take_while(|reminder| !kept(reminder)) {
         match &left_out.kind {
@@ -3328,7 +3334,6 @@ fn first_relative_reminder_minutes(reminders: &[Reminder]) -> Option<i64> {
             _ => {}
         }
     }
-    kept_reminder(reminders)
 }
 
 /// The one of these reminders Exchange keeps: the first that is not after the

@@ -1490,13 +1490,15 @@ pub(crate) fn single_of(event: &Event) -> NewEvent {
     with_uid_for_files(single)
 }
 
-/// Move an exception Exchange will not move: create `event` as a single
-/// appointment of its own, then delete the exception from its series.
+/// Take an exception out of its series where Exchange will not have it at its
+/// new time: create `event` as a single appointment of its own, then delete the
+/// exception.
 ///
 /// This is how Aperio moves any unchanged occurrence "only this one": out of
 /// its series and on its own. It is reached only after Exchange refused the
-/// in-place move with `ErrorOccurrenceCrossingBoundary`, and that refusal
-/// wrote nothing, so the exception is still as it was.
+/// write in place because of a neighbour
+/// ([`crate::series_create::crosses_a_neighbour`]), and that refusal wrote
+/// nothing, so the exception is still as it was.
 ///
 /// Created first, so a failure halfway leaves a duplicate rather than a gap.
 /// The delete sends no cancellation: the appointment still exists, it only
