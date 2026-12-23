@@ -141,6 +141,10 @@ pub struct TaskSave {
     pub previous_list_id: Option<String>,
     /// Whether the surface can show a save that waits.
     pub may_wait: bool,
+    /// Nobody stands next to it, as with what the morning carries over or the
+    /// widget checked off: one that may wait and is turned away stays in the list
+    /// as failed. Any other says it to whoever made it.
+    pub unattended: bool,
 }
 
 /// Save an edited task.
@@ -162,6 +166,7 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
         before,
         previous_list_id,
         may_wait,
+        unattended,
     } = save;
     // What the host said about the row, not a part of the task.
     task.pending = None;
@@ -186,7 +191,7 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
         let _turn = host.operations.turn(LOCAL_ID, &task.id).await;
         update_local(host, task)
     } else {
-        update_external(host, task, &before, &target, may_wait).await
+        update_external(host, task, &before, &target, (may_wait, unattended)).await
     }
 }
 
@@ -417,7 +422,7 @@ async fn update_external(
     task: Task,
     before: &Task,
     account: &str,
-    may_wait: bool,
+    (may_wait, unattended): (bool, bool),
 ) -> cal_core::Result<Task> {
     let ext = host.external(account, &task.list_id)?;
     let next = Next::Edit(Box::new(task.clone()));
@@ -428,6 +433,7 @@ async fn update_external(
             host.waits(&task.list_id);
             return Ok(*shown);
         }
+        Begun::Goes(sent) if unattended => sent.unattended(),
         Begun::Goes(sent) => sent,
     };
     let _turn = host.operations.turn(account, &task.id).await;

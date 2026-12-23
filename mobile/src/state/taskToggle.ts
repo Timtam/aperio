@@ -82,6 +82,7 @@ async function tryStatusWrites(
   pressed: string | null,
   since: Map<string, Task> = new Map(),
   myPerson: CurrentUserRead = oncePerPress(currentUserForPress),
+  unattended = false,
 ): Promise<{ failures: { taskId: string; err: unknown }[]; saved: Task[] }> {
   const failures: { taskId: string; err: unknown }[] = [];
   const saved: Task[] = [];
@@ -123,7 +124,7 @@ async function tryStatusWrites(
           scheduled_date:
             w.scheduledDate !== undefined ? w.scheduledDate : target.scheduled_date,
         },
-        { before: target, mayWait: waits.mayWait(w.taskId) },
+        { before: target, mayWait: waits.mayWait(w.taskId), unattended },
       );
       saved.push(row);
     } catch (err) {
@@ -168,12 +169,16 @@ async function applyCheckOff(
   writes: StatusWrite[],
   snapshot: Task[],
   autoSelfAssign: boolean,
+  unattended = false,
 ): Promise<Task[]> {
   const { failures, saved } = await tryStatusWrites(
     writes,
     snapshot,
     autoSelfAssign,
     task.id,
+    undefined,
+    undefined,
+    unattended,
   );
   if (failures.length === 0) return saved;
   const own = failures.find((failure) => failure.taskId === task.id);
@@ -382,16 +387,19 @@ const underWay = new Set<string>();
  *
  * `list` is the task's owning list (for the `supports_in_progress` capability);
  * `allTasks` is the full snapshot the planner walks for parents/children.
+ * `unattended` where the tap was elsewhere, on the home screen's widget: what
+ * the provider turns away stays in the list of the pending changes then.
  */
 export async function applyTaskToggle(
   task: Task,
   list: TaskList | undefined,
   allTasks: Task[],
+  { unattended = false }: { unattended?: boolean } = {},
 ): Promise<CheckedOff | null> {
   if (underWay.has(task.id)) return null;
   underWay.add(task.id);
   try {
-    return await checkOff(task, list, allTasks);
+    return await checkOff(task, list, allTasks, unattended);
   } finally {
     underWay.delete(task.id);
   }
@@ -401,6 +409,7 @@ async function checkOff(
   task: Task,
   list: TaskList | undefined,
   allTasks: Task[],
+  unattended: boolean,
 ): Promise<CheckedOff | null> {
   // The moment of the tap, for measuring how long the write takes to leave:
   // the host logs the provider request, this line the start (TODO B13, 218).
@@ -421,7 +430,13 @@ async function checkOff(
     ...(eff.autoDate && canInProgress ? { todayKey: todayIsoKey() } : {}),
   });
   if (writes.length === 0) return null;
-  const saved = await applyCheckOff(task, writes, allTasks, behaviour.autoSelfAssign);
+  const saved = await applyCheckOff(
+    task,
+    writes,
+    allTasks,
+    behaviour.autoSelfAssign,
+    unattended,
+  );
   return { status: nextStatus, saved };
 }
 

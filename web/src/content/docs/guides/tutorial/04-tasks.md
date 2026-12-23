@@ -503,9 +503,10 @@ what it changes, why it is waiting and when Aperio tries next. There you can:
   sends no waiting change there by itself; it is still shown and refreshed.
 
 When a waiting change arrives, fails or needs your decision, Aperio says so
-once. On the phone, the **Settings** tab also shows how many changes failed or
-are waiting for you, and the button for refreshing and syncing says how many
-are pending.
+once. That includes what Aperio changes by itself, such as carrying tasks over
+to today in the morning. On the phone, the **Settings** tab also shows how many
+changes failed or are waiting for you, and the button for refreshing and
+syncing says how many are pending.
 
 > **On this device only:** your other devices see a waiting change once it has
 > reached the provider. On the computer, Aperio only sends it while it is

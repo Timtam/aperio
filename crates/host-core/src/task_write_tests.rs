@@ -270,16 +270,32 @@ async fn update_task(
     previous_list_id: Option<String>,
     may_wait: bool,
 ) -> cal_core::Result<Task> {
+    super::update_task(host, save_of(host, task, previous_list_id, may_wait)).await
+}
+
+/// The save of `task` with nobody next to it.
+async fn update_unattended(host: &TaskWriteHost<'_>, task: Task) -> cal_core::Result<Task> {
+    let save = save_of(host, task, None, true);
+    let unattended = true;
+    super::update_task(host, TaskSave { unattended, ..save }).await
+}
+
+fn save_of(
+    host: &TaskWriteHost<'_>,
+    task: Task,
+    previous_list_id: Option<String>,
+    may_wait: bool,
+) -> TaskSave {
     let list = previous_list_id.as_ref().unwrap_or(&task.list_id);
     let rows = host.cache.shown_tasks(&host.account_of(list), list);
     let shown = rows.unwrap().into_iter().find(|row| row.id == task.id);
-    let save = TaskSave {
+    TaskSave {
         before: shown.unwrap_or_else(|| task.clone()),
         task,
         previous_list_id,
         may_wait,
-    };
-    super::update_task(host, save).await
+        unattended: false,
+    }
 }
 
 fn completed(mut task: Task) -> Task {
@@ -544,6 +560,107 @@ async fn a_save_and_a_deletion_wait_where_that_shows() {
     }
 }
 
+fn read_only() -> cal_core::Result<()> {
+    Err(Error::turned_down(403, "read only").unwrap())
+}
+
+/// The states of the changes the list shows.
+fn listed(f: &Fixture) -> Vec<cal_core::operation::OperationState> {
+    let changes = f.operations.list().unwrap().changes;
+    changes.iter().map(|change| change.state).collect()
+}
+
+/// What nobody stands next to and is turned away stays in the list, which says
+/// it once, also where the next morning brings the same. What you press is said
+/// where you pressed it, and nothing of it is kept.
+#[tokio::test]
+async fn a_refusal_nobody_was_there_for_stays_in_the_list() {
+    use cal_core::operation::OperationState;
+    let f = Fixture::new();
+    f.account(ACC, "caldav", Provider::answering(read_only, busy), &["L1"]);
+    let rows = [task("t-1", "L1")];
+    f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
+    let host = f.host();
+    let on = |day| {
+        let mut edit = task("t-1", "L1");
+        edit.scheduled_date = chrono::NaiveDate::from_ymd_opt(2026, 12, day);
+        edit
+    };
+    update_task(&host, on(20), None, true).await.unwrap_err();
+    assert_eq!(f.kept(), 0);
+    for (day, said) in [(20, 1), (21, 0)] {
+        update_unattended(&host, on(day)).await.unwrap_err();
+        assert_eq!(listed(&f), [OperationState::Refused]);
+        let news = f.operations.news().unwrap();
+        assert_eq!(news.len(), said, "{day}");
+    }
+    // Another change of the same task is news.
+    let mut other = task("t-1", "L1");
+    other.title = "Bins out, both".into();
+    update_unattended(&host, other).await.unwrap_err();
+    assert_eq!(listed(&f), [OperationState::Refused; 2]);
+    assert_eq!(f.operations.news().unwrap().len(), 1);
+    // The task itself reads as the provider has it.
+    let shown = f.cache.shown_tasks(ACC, "L1").unwrap();
+    assert_eq!(shown[0].title, "Bins out");
+}
+
+/// Somebody else changed the task meanwhile: with nobody next to it the save is
+/// laid over that by the queue, not lost.
+#[tokio::test]
+async fn an_outdated_save_nobody_was_there_for_waits() {
+    use cal_core::operation::{OperationState, PendingMark};
+    fn outdated() -> cal_core::Result<()> {
+        Err(Error::Conflict("412".into()))
+    }
+    let f = Fixture::new();
+    f.account(ACC, "caldav", Provider::answering(outdated, busy), &["L1"]);
+    let rows = [task("t-1", "L1")];
+    f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
+    let mut edit = task("t-1", "L1");
+    edit.title = "Bins out, both".into();
+    let shown = update_unattended(&f.host(), edit).await.unwrap();
+    assert_eq!(shown.pending, Some(PendingMark::NotSent));
+    assert_eq!(listed(&f), [OperationState::Waiting]);
+}
+
+/// A check-off nobody stood next to whose status arrived, while another part of
+/// it was turned away: its next turn is created once.
+#[tokio::test]
+async fn a_turn_completed_in_part_with_nobody_there_goes_on_once() {
+    use cal_core::operation::{OperationKind, OperationState};
+    fn status_stands() -> cal_core::Result<()> {
+        Err(Error::turned_down(403, "no right")
+            .unwrap()
+            .after_landed("assignees"))
+    }
+    let f = Fixture::new();
+    let provider = Provider::answering(status_stands, busy);
+    f.account(ACC, "caldav", Arc::clone(&provider), &["L1"]);
+    let mut open = task("t-1", "L1");
+    open.recurrence = Some(on_demand());
+    open.series_id = Some("s-1".into());
+    f.cache
+        .replace_list_tasks(ACC, "L1", &[open.clone()])
+        .unwrap();
+    update_unattended(&f.host(), completed(open))
+        .await
+        .unwrap_err();
+    let kinds: Vec<_> = f.operations.list().unwrap().changes;
+    let kinds: Vec<_> = kinds
+        .iter()
+        .map(|change| (change.kind, change.state))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (OperationKind::EditTask, OperationState::Refused),
+            (OperationKind::NextTurn, OperationState::Waiting),
+        ]
+    );
+    assert_eq!(provider.created.lock().unwrap().len(), 0);
+}
+
 /// A save that waited behind one whose answer was lost waits on, until the list
 /// says what became of that. The scheduling hears of it.
 #[tokio::test]
@@ -710,6 +827,7 @@ async fn a_turn_is_completed_once() {
             before: open.clone(),
             previous_list_id: None,
             may_wait: false,
+            unattended: false,
         };
         super::update_task(&host, save)
     };

@@ -314,6 +314,18 @@ describe('the silent carry-over batch', () => {
     expect(sent).toEqual(['t1', 't2']);
   });
 
+  it('leaves what is refused to the list of the pending changes', async () => {
+    planned.todayTargets = [{ id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' }];
+    const saves: unknown[] = [];
+    invokeMock.fn = (cmd, args) => {
+      if (cmd === 'update_task') saves.push(args);
+      return Promise.resolve({});
+    };
+    render(<DayStartReviewChecker />);
+    await started();
+    expect(saves).toEqual([expect.objectContaining({ mayWait: true, unattended: true })]);
+  });
+
   it('lets the other tasks go after one is refused', async () => {
     planned.todayTargets = [
       { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },

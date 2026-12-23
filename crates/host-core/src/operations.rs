@@ -163,7 +163,20 @@ pub(crate) struct Flight {
     made: Option<MadeFrom>,
     /// What saves had done to the task by then.
     then: Turns,
+    /// Nobody stands next to it ([`OnItsWay::unattended`]).
+    unattended: bool,
     _note: Note,
+}
+
+impl OnItsWay {
+    /// The same save, made without anybody next to it: turned away it stays in the
+    /// list, which says so, as no surface does.
+    pub(crate) fn unattended(mut self) -> Self {
+        if let Self::Kept(flight) = &mut self {
+            flight.unattended = true;
+        }
+        self
+    }
 }
 
 /// A save sent outside the queue, and what becomes of the changes its task has.
@@ -449,6 +462,7 @@ impl Operations {
             id: id.to_owned(),
             made: None,
             then: Turns::default(),
+            unattended: false,
             _note: Note::take(&self.flying, vec![id.to_owned()]),
         }
     }
@@ -968,7 +982,8 @@ impl Operations {
     }
 
     /// The save `sent` failed with `err`. `Some`, the task as it is shown from
-    /// here on, where it waits now; `None` where it failed as ever.
+    /// here on, where it waits now; `None` where it failed as ever. One turned away
+    /// with nobody next to it is in the list then.
     pub(crate) fn failed(&self, sent: OnItsWay, err: &Error) -> Option<Task> {
         let unsure = err.landed() != Landed::Never;
         let flight = match sent {
@@ -996,12 +1011,15 @@ impl Operations {
             }
             // Another running Aperio may have taken it for lost: it still waits.
             if op.is_sent_by(&self.holder) {
-                if !can_wait(op.kind, err) {
+                if !can_wait(op.kind, err) && !flight.unattended {
                     go_on_without(tx, &op)?;
                     journal::remove(tx, &op.id)?;
                     return Ok(None);
                 }
-                self.settle(tx, op, err, now)?;
+                if self.settle(tx, op, err, now)? == StepOutcome::Refused {
+                    turned_away_again(tx, &flight.id)?;
+                    return Ok(None);
+                }
             }
             let Some(row) = task_row(tx, &account, &list, &item)? else {
                 return Ok(None);
@@ -1314,6 +1332,33 @@ fn refuse(tx: &Connection, op: &mut Operation, now: i64) -> DbResult<()> {
     go_on_without(tx, op)?;
     op.turned_away(now);
     Ok(())
+}
+
+/// The change `id` was turned away with nobody next to it. What was turned away
+/// before and wanted no more than this one is over: made every morning, the same
+/// change would fill the list, and be said each time.
+fn turned_away_again(tx: &Connection, id: &str) -> DbResult<()> {
+    let op = journal::get(tx, id)?;
+    let Some(mut op) = op.filter(|op| op.state == OperationState::Refused) else {
+        return Ok(());
+    };
+    let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
+    let covers = |old: &Operation| {
+        let both = op.change.as_ref().zip(old.change.as_ref());
+        both.is_some_and(|(new, old)| new.covers(old))
+    };
+    let refused = |old: &&Operation| old.id != op.id && old.state == OperationState::Refused;
+    let before: Vec<&Operation> = ops
+        .iter()
+        .filter(refused)
+        .filter(|old| covers(old))
+        .collect();
+    let said = before.iter().any(|old| old.announced);
+    for old in before {
+        journal::remove(tx, &old.id)?;
+    }
+    op.announced |= said;
+    journal::put(tx, &op)
 }
 
 /// `given_up` will not arrive any more: the change after it need not wait for

@@ -548,7 +548,8 @@ fn write_host(app: &AppHandle) -> TaskWriteHost<'_> {
 /// Save an edited task, a move to another list included: the one write path
 /// both hosts share (`host_core::task_write::update_task`). `before` is the task
 /// as it was shown when the edit began. With `may_wait` a task comes back that says
-/// so (`pending`) where the provider cannot take it now.
+/// so (`pending`) where the provider cannot take it now; an `unattended` one that
+/// is turned away stays in the list of the pending changes.
 #[tauri::command]
 pub async fn update_task(
     app: AppHandle,
@@ -556,6 +557,7 @@ pub async fn update_task(
     before: Task,
     previous_list_id: Option<String>,
     may_wait: bool,
+    unattended: bool,
 ) -> CommandResult<Task> {
     let host = write_host(&app);
     let save = TaskSave {
@@ -563,6 +565,7 @@ pub async fn update_task(
         before,
         previous_list_id,
         may_wait,
+        unattended,
     };
     Ok(host_core::task_write::update_task(&host, save).await?)
 }

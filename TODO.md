@@ -276,15 +276,13 @@ Siehe DESIGN §4.2.
         beim ersten `Ok`. Liegt der Kontakt im zweiten Adressbuch, sagt
         Aperio „gelöscht“ und löscht nichts. Wie bei Terminen und Aufgaben
         sollte das Löschen ein `DeleteOutcome` liefern und der Lauf weitergehen.
-      - [ ] **Automatische Schreibvorgänge sagen ihr Scheitern nicht**
-        (gefunden in PR 7, Entscheidung 273): Was eine Person auslöst, sagt
-        jetzt jeden Fehlschlag (Tagesstart-Knöpfe, Strg+D, Ziehen, Rückgängig
-        im Hinweis). Still bleiben die Vorgänge ohne Knopfdruck: der
-        automatische Übertrag des Tagesstarts (`DayStartReviewChecker`), das
-        Anheften einer fälligen Frist (`pinToToday`, im selben Durchgang) und die
-        Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
-        ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
-        nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
+      - [x] **Automatische Schreibvorgänge sagen ihr Scheitern**
+        (gefunden in PR 7, Entscheidung 273; Stufe 5-3 der ausstehenden
+        Änderungen, 2026-12-23): Der Übertrag am Morgen, das Anheften einer
+        Frist und der Haken im Widget stehen nach einer Ablehnung als
+        fehlgeschlagen in der Liste der ausstehenden Änderungen. Eine Anfrage
+        an Siri wartet, oder Aperio sagt, warum sie scheiterte
+        (DESIGN-write-operations.md §9.5).
     - [~] **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
       2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
       Schreiben hängen bleibt (Drosselung, Internetausfall, halb
@@ -1359,9 +1357,7 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **Teilzählung beim Abhaken auch am Handy.** Seit PR 7 sagen alle
       Aufgaben-Änderungen am Desktop, die eine Person auslöst, ihr Scheitern
       (Tagesstart, Ziehen, Abschnitte, Abschnitts- und Behälterfarbe, Liste
-      umhängen und löschen) und lesen nach einem Teilerfolg neu; das
-      automatische Anheften einer Frist (`pinToToday`) steht unter
-      „Automatische Schreibvorgänge sagen ihr Scheitern nicht“. Offen ist
+      umhängen und löschen) und lesen nach einem Teilerfolg neu. Offen ist
       nur, die Teilzählung des Desktops beim Abhaken
       (`views.tasks.cascadePartial`: „2 von 3 weiteren Aufgaben mit
       aktualisiert“) auch mobil nachzuziehen. Vorschlag vom 2026-09-09.

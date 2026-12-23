@@ -87,7 +87,8 @@ export function silentBatchReads(
  * again, so a dialog opened on one of them meanwhile starts from what the
  * batch wrote. What was written comes back (the planned copies), with the
  * task as the write left it, in the same order — under the id the provider
- * gave it, which Exchange changes on every save —, and the failure, if any.
+ * gave it, which Exchange changes on every save —, and the failure, if any:
+ * nobody waits for it, so the list of the pending changes says it.
  */
 export async function writeSilentBatch(
   targets: readonly Task[],
@@ -110,7 +111,7 @@ export async function writeSilentBatch(
       }
       const copy = change(now);
       if (sameTaskDay(copy.scheduled_date, now.scheduled_date)) return LEFT_ALONE;
-      const saved = await updateTask(copy, { before: now, mayWait: true });
+      const saved = await updateTask(copy, { before: now, mayWait: true, unattended: true });
       landed?.();
       return saved;
     },

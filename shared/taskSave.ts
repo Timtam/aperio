@@ -17,6 +17,10 @@ export interface TaskSave {
    *  now, it is kept on this device and the task comes back with `pending`.
    *  Without it such a save fails, as it must where a later step needs it. */
   mayWait?: boolean;
+  /** Nobody stands next to it, as with what the morning carries over or the
+   *  widget checked off: turned away it stays in the list of the pending
+   *  changes, which says so. The save fails all the same. */
+  unattended?: boolean;
 }
 
 /** What the sentences about waiting changes need to know of them. */

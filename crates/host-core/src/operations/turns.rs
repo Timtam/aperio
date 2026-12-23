@@ -156,10 +156,13 @@ impl Operations {
     /// The save `sent` failed with `err`, but its status arrived with what stands of
     /// it: the turn it completes is over all the same. Asked before
     /// [`Self::failed`], which ends the save. One that waits now says it once its
-    /// list was read.
+    /// list was read, and one that stays in the list as it gets there.
     pub(crate) fn completed_all_the_same(&self, sent: &OnItsWay, err: &Error) -> Option<NextTurn> {
-        let waits = matches!(sent, OnItsWay::Kept(_)) && can_wait(OperationKind::EditTask, err);
-        if waits || !err.status_landed() {
+        let stays = match sent {
+            OnItsWay::Kept(flight) => flight.unattended || can_wait(OperationKind::EditTask, err),
+            OnItsWay::Outside(_) => false,
+        };
+        if stays || !err.status_landed() {
             return None;
         }
         let (account, made_for, completed) = match sent {

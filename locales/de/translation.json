@@ -147,6 +147,21 @@
       "openSettings": "Systemeinstellungen öffnen",
       "allowedDone": "Benachrichtigungen erlaubt.",
       "stillNotAllowed": "Benachrichtigungen sind weiterhin nicht erlaubt."
+    },
+    "spoken": {
+      "title": "Anfrage an Siri",
+      "event": {
+        "failed": "Der Termin „{{title}}“ wurde nicht angelegt: {{reason}}.",
+        "unsure": "Ob der Termin „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh im Kalender nach, bevor du ihn noch einmal anlegst.",
+        "later": "Der Termin „{{title}}“ ist noch nicht angelegt: {{reason}}. Aperio versucht es von selbst noch einmal.",
+        "nowhere": "Der Termin „{{title}}“ wurde nicht angelegt: Aperio kann in keinen deiner Kalender schreiben."
+      },
+      "task": {
+        "failed": "Die Aufgabe „{{title}}“ wurde nicht angelegt: {{reason}}.",
+        "unsure": "Ob die Aufgabe „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh in der Liste nach, bevor du sie noch einmal anlegst.",
+        "later": "Die Aufgabe „{{title}}“ ist noch nicht angelegt: {{reason}}. Aperio versucht es von selbst noch einmal.",
+        "nowhere": "Die Aufgabe „{{title}}“ wurde nicht angelegt: Du hast noch keine Aufgabenliste."
+      }
     }
   },
   "common": {

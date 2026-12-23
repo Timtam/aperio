@@ -147,6 +147,21 @@
       "openSettings": "Open system settings",
       "allowedDone": "Notifications allowed.",
       "stillNotAllowed": "Notifications are still not allowed."
+    },
+    "spoken": {
+      "title": "Request to Siri",
+      "event": {
+        "failed": "The event \"{{title}}\" was not created: {{reason}}.",
+        "unsure": "It is unclear whether the event \"{{title}}\" was created, because {{reason}}. Check the calendar before you create it again.",
+        "later": "The event \"{{title}}\" has not been created yet: {{reason}}. Aperio will try again by itself.",
+        "nowhere": "The event \"{{title}}\" was not created: Aperio cannot write to any of your calendars."
+      },
+      "task": {
+        "failed": "The task \"{{title}}\" was not created: {{reason}}.",
+        "unsure": "It is unclear whether the task \"{{title}}\" was created, because {{reason}}. Check the list before you create it again.",
+        "later": "The task \"{{title}}\" has not been created yet: {{reason}}. Aperio will try again by itself.",
+        "nowhere": "The task \"{{title}}\" was not created: you have no task list yet."
+      }
     }
   },
   "common": {

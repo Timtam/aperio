@@ -71,7 +71,7 @@ async function silentBatchDeps(): Promise<SilentBatchDeps> {
     laneOf: await taskLanes(),
     current: (task) => getTaskById(task.id, task.list_id),
     isOpen: taskOpenNow,
-    write: (task, before) => updateTask(task, { before, mayWait: true }),
+    write: (task, before) => updateTask(task, { before, mayWait: true, unattended: true }),
     log: (level, line) => void logLine(level, line),
   };
 }
@@ -191,9 +191,10 @@ async function runDeadlinePin(
   if (written.length > 0) invalidateData();
   // Said only when no write failed, as on the desktop, and with the review's
   // announcement (`runDayStartReview`): a second one would cut this one off.
-  // A failure is in the log; a task the pin could not write is still slipped
-  // when the review plans, which carries it to today where its list carries
-  // silently (never to the backlog), and asks about it where its list asks.
+  // A failure is in the log and in the list of the pending changes, which says
+  // it; a task the pin could not write is still slipped when the review plans,
+  // which carries it to today where its list carries silently (never to the
+  // backlog), and asks about it where its list asks.
   if (failure !== null || written.length === 0) return none;
   void logLine('info', `day-start: pinned ${written.length} by-deadline task(s) to today`);
   const said = i18n.t('dialogs.deadlinePin.announce', { count: written.length });
@@ -227,8 +228,9 @@ async function runAutoCarryOverBatch(
     (task) => ({ ...task, scheduled_date: newDate }),
     await silentBatchDeps(),
   );
-  // Said only when no write failed, as on the desktop; a failure is in the
-  // log, and the review that follows reads the tasks again.
+  // Said only when no write failed, as on the desktop. The list of the pending
+  // changes says a failure, which is also in the log, and the review that
+  // follows reads the tasks again.
   if (failure !== null || written.length === 0) return none;
   const sentence = i18n.t(
     action === 'today'

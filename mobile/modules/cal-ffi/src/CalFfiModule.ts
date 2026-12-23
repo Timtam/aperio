@@ -279,12 +279,14 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  best-effort-delete-from-source) so an external target isn't PATCHed at
    *  the wrong resource (412/404). A cross-adapter move returns the
    *  freshly-created task at the target (new id). With `mayWait` a save the
-   *  provider cannot take now is kept, and the task comes back with `pending`. */
+   *  provider cannot take now is kept, and the task comes back with `pending`;
+   *  an `unattended` one that is turned away stays in the list of those. */
   updateTaskJson(
     taskJson: string,
     beforeJson: string,
     previousListId: string | null,
     mayWait: boolean,
+    unattended: boolean,
   ): Promise<string>;
   /** Delete a task of `listId`. Rejects on unknown id. With `mayWait` a
    *  deletion the provider cannot take now is kept: the task as it is shown

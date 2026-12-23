@@ -562,9 +562,11 @@ wartet und wann Aperio es das nächste Mal versucht. Dort kannst du:
   aktualisiert wird es weiter.
 
 Kommt eine wartende Änderung an, scheitert sie oder braucht sie deine
-Entscheidung, sagt Aperio das einmal. Am Handy steht außerdem am Tab
-**Einstellungen**, wie viele Änderungen gescheitert sind oder auf dich warten,
-und der Knopf für Aktualisieren und Abgleich nennt, wie viele ausstehen.
+Entscheidung, sagt Aperio das einmal. Das gilt auch für das, was Aperio von
+selbst ändert, etwa wenn es am Morgen Aufgaben auf heute überträgt. Am Handy
+steht außerdem am Tab **Einstellungen**, wie viele Änderungen gescheitert sind
+oder auf dich warten, und der Knopf für Aktualisieren und Abgleich nennt, wie
+viele ausstehen.
 
 > **Nur auf diesem Gerät:** Deine anderen Geräte sehen eine wartende Änderung
 > erst, wenn sie beim Anbieter angekommen ist. Am Computer schickt Aperio sie

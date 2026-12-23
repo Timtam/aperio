@@ -293,6 +293,7 @@ describe('a phone check-off that waits', () => {
       task: Task,
       list: undefined,
       all: Task[],
+      how?: { unattended: boolean },
     ) => Promise<{ status: string; saved: Task[] } | null>;
     checkOffAnnounce: (
       t: (key: string, values?: Record<string, unknown>) => string,
@@ -311,11 +312,24 @@ describe('a phone check-off that waits', () => {
     updateTask.mockImplementation(async (row: Task) => waiting(row));
     const phoneModule = await phone();
     const done = await phoneModule.applyTaskToggle(root, undefined, [root]);
-    expect(updateTask.mock.calls[0][1]).toEqual({ before: root, mayWait: true });
+    expect(updateTask.mock.calls[0][1]).toEqual({
+      before: root,
+      mayWait: true,
+      unattended: false,
+    });
     expect(done?.status).toBe('completed');
     expect(await phoneModule.checkOffAnnounce(key, done!, 'root')).toBe(
       'mobile.completed pendingChanges.saved.one',
     );
+  });
+
+  it('says of each save that nobody stands next to it, where that is so', async () => {
+    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
+    updateTask.mockImplementation(async (row: Task) => row);
+    const all = [task('root'), kid];
+    await (await phone()).applyTaskToggle(all[0], undefined, all, { unattended: true });
+    const saves = updateTask.mock.calls.map(([, save]) => (save as TaskSave).unattended);
+    expect(saves).toEqual([true, true]);
   });
 
   it('says what of the family waits after the failure of another', async () => {
