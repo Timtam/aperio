@@ -155,7 +155,8 @@ export function TaskRecurrenceSelector({
             { value: 'MONTHLY', label: t('dialogs.task.recurrence.monthly') },
             { value: 'YEARLY', label: t('dialogs.task.recurrence.yearly') },
           ] as { value: TaskFreq; label: string }[]
-        ).filter((o) => freqSupported(o.value, caps))}
+          // The task's own frequency stays, as in the event's picker.
+        ).filter((o) => o.value === value.freq || freqSupported(o.value, caps))}
         onChange={(freq) =>
           update({
             freq,

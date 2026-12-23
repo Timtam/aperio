@@ -12,6 +12,8 @@
  * (Fast Refresh) and so the parse/build round-trip can be unit-tested alone.
  */
 import { dayParts } from './dayParts';
+import type { RecurrenceCapabilities } from './generated/RecurrenceCapabilities';
+import type { RecurrenceFreq } from './generated/RecurrenceFreq';
 import { nthOccurrence, seriesEndOf, untilThroughText, type SeriesEndFacts } from './recurrence';
 
 export type Freq = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
@@ -207,6 +209,47 @@ export function resolveAgainstDay(parsed: ParsedRule, startDay: string): ParsedR
     relWeekday: parsed.relWeekday || parts.weekday,
     byMonth: parsed.byMonth || parts.month,
   };
+}
+
+/** The wire's name of a frequency; `null` for "does not repeat", which every
+ *  calendar can store. */
+function freqKey(freq: Freq): RecurrenceFreq | null {
+  return freq === 'NONE' ? null : (freq.toLowerCase() as RecurrenceFreq);
+}
+
+/** Whether a calendar with `caps` can store a series of this frequency. */
+export function freqSupported(freq: Freq, caps: RecurrenceCapabilities): boolean {
+  const key = freqKey(freq);
+  return key === null || caps.frequencies.includes(key);
+}
+
+/** Whether a calendar with `caps` can store an interval above 1 with this
+ *  frequency. */
+export function intervalSupported(freq: Freq, caps: RecurrenceCapabilities): boolean {
+  const key = freqKey(freq);
+  return key === null || caps.interval_frequencies.includes(key);
+}
+
+/**
+ * The rule the repeat controls show and write back in a calendar with `caps`:
+ * the start-derived defaults filled in (`resolveAgainstDay`), and the interval
+ * read as 1 where the calendar stores the frequency but no interval with it
+ * (Exchange, yearly), so the field shows what comes back from there.
+ *
+ * Where the calendar cannot store the frequency at all, nothing of the rule
+ * can go there: it was chosen for another calendar and stays as it is, the
+ * interval too. Read as 1, the next edit wrote "every week" over "every two
+ * weeks", and the calendar chosen after the refusal stored that.
+ */
+export function ruleInCalendar(
+  parsed: ParsedRule,
+  startDay: string,
+  caps: RecurrenceCapabilities,
+): ParsedRule {
+  const rule = resolveAgainstDay(parsed, startDay);
+  const clamps =
+    rule.interval !== 1 && freqSupported(rule.freq, caps) && !intervalSupported(rule.freq, caps);
+  return clamps ? { ...rule, interval: 1 } : rule;
 }
 
 /**

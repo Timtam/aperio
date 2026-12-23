@@ -563,6 +563,17 @@
       "landed": "never"
     },
     {
+      "log": "series-not-storable: device-calendar-no-rule",
+      "error": {
+        "class": "unsupported",
+        "refusal": "series-not-storable",
+        "detail": "device-calendar-no-rule"
+      },
+      "wire": "{\"class\":\"unsupported\",\"detail\":\"device-calendar-no-rule\",\"refusal\":\"series-not-storable\"}",
+      "code": "unsupported",
+      "landed": "never"
+    },
+    {
       "log": "identity-unknown: you",
       "error": {
         "class": "network",

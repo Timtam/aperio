@@ -1467,6 +1467,7 @@ mod tests {
             (WriteRefusal::CopyUnreadable, "copy-unreadable"),
             (WriteRefusal::UidTaken, "uid-taken"),
             (WriteRefusal::SectionFull, "section-full"),
+            (WriteRefusal::SeriesNotStorable, "series-not-storable"),
         ];
         assert_eq!(tokens.len() + 4, WriteRefusal::ALL.len());
         // A loss and a zone, which the adapters wrote into the detail until

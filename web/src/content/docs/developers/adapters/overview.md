@@ -476,7 +476,10 @@ And on the phones, the device calendar adapter (`adapter-device-calendar`)
 reads and writes the calendars of the iPhone's EventKit and Android's
 `CalendarProvider`. It writes no repeat rule, so its manifest names no
 frequency and the editors offer no repeat there (decision P1 in
-DESIGN-event-time-zone.md). Its calendars list the zones the platform
+DESIGN-event-time-zone.md). A create or an update that brings a rule all the
+same, by a move, a copy, an import or a cut series, is refused before the
+bridge is asked (`series-not-storable`): every such road creates before it
+deletes, so the original stays. Its calendars list the zones the platform
 names (P2): each bridge puts the platform's zone names on every calendar
 row as `zone_names` (Foundation's `TimeZone.knownTimeZoneIdentifiers`,
 Java's `TimeZone.getAvailableIDs()`), Rust keeps each zone named under any

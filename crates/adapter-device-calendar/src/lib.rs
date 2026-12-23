@@ -33,8 +33,8 @@ use async_trait::async_trait;
 use cal_core::os_access::{settled_by_grant, OsAccess};
 use cal_core::{
     rrule_to_task_recurrence, Calendar, CalendarFeature, CalendarZones, ContainerColor, DateRange,
-    Error, Event, FreeBusy, NewEvent, NewTask, Result, Task, TaskList, TaskPriority, TaskStatus,
-    TasksFeature,
+    Error, ErrorClass, Event, EventRecurrence, FreeBusy, NewEvent, NewTask, Result, Task, TaskList,
+    TaskPriority, TaskStatus, TasksFeature, WriteRefusal,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -938,6 +938,23 @@ fn reminder_write_update(task: &Task) -> DeviceReminderWrite {
     }
 }
 
+/// Refuses a write that carries a repeat rule (decision 138). The bridge has
+/// no field for one, so the write would leave one appointment where a series
+/// was meant, and report it as saved; the roads that move a series here
+/// delete the series at its source next. Every road ends in a write here, so
+/// this one stop covers them. A row read from the device names no rule, so an
+/// edit of one goes through.
+fn refuse_a_rule(recurrence: Option<&EventRecurrence>) -> Result<()> {
+    match recurrence {
+        Some(rule) if !rule.rrule.trim().is_empty() => Err(Error::refused(
+            ErrorClass::Unsupported,
+            WriteRefusal::SeriesNotStorable,
+            "device-calendar-no-rule",
+        )),
+        _ => Ok(()),
+    }
+}
+
 #[async_trait]
 impl CalendarFeature for DeviceAdapter {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
@@ -960,6 +977,7 @@ impl CalendarFeature for DeviceAdapter {
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event> {
         self.require(Store::Calendars)?;
+        refuse_a_rule(event.recurrence.as_ref())?;
         let zones = self.platform_zones();
         let write = event_write_create(calendar_id, &event, zones.as_deref());
         let json = self.provider.create_event(calendar_id, &to_json(&write)?)?;
@@ -970,6 +988,7 @@ impl CalendarFeature for DeviceAdapter {
 
     async fn update_event(&self, event: Event) -> Result<Event> {
         self.require(Store::Calendars)?;
+        refuse_a_rule(event.recurrence.as_ref())?;
         // Asked only where an edge is respelled: an update that sends its
         // zones as read needs no listing (3a).
         let zones = if event.zone_changed || event.end_zone_changed {
@@ -1881,6 +1900,10 @@ mod tests {
             Ok(self.answer.clone())
         }
 
+        fn writes(&self) -> usize {
+            self.written.lock().unwrap().len()
+        }
+
         fn last_written(&self) -> serde_json::Value {
             serde_json::from_str(self.written.lock().unwrap().last().expect("a write")).unwrap()
         }
@@ -1953,6 +1976,53 @@ mod tests {
         assert!(written["tzid"].is_null(), "{written}");
         assert!(written["end_tzid"].is_null(), "{written}");
         assert_eq!(zones_of(&updated), (BERLIN, BERLIN));
+    }
+
+    /// Decision 138: a series never becomes one appointment in silence. A
+    /// create and an update that carry a rule are refused as "never landed"
+    /// before the bridge is asked anything; a blank rule is no rule.
+    #[test]
+    fn refuses_a_series_before_the_bridge_is_asked() {
+        let provider = std::sync::Arc::new(Recording::answering(r#""tzid":"Europe/Berlin""#));
+        let adapter = DeviceAdapter::new(provider.clone());
+        let ruled = |rrule: &str| {
+            Some(EventRecurrence {
+                rrule: rrule.into(),
+                exceptions: Vec::new(),
+            })
+        };
+        let series = NewEvent {
+            recurrence: ruled("FREQ=WEEKLY;BYDAY=MO"),
+            ..new_event()
+        };
+        let row = native_event(r#""tzid":"Europe/Berlin""#, false);
+        let made_a_series = Event {
+            recurrence: ruled("FREQ=DAILY;COUNT=3"),
+            ..row.clone()
+        };
+        for refused in [
+            ready(adapter.create_event("cal-1", series)),
+            ready(adapter.update_event(made_a_series)),
+        ] {
+            let err = refused.expect_err("a rule must be refused");
+            assert_eq!(
+                err.refusal(),
+                Some(WriteRefusal::SeriesNotStorable),
+                "{err}"
+            );
+            assert_eq!(err.landed(), cal_core::Landed::Never);
+        }
+        assert_eq!(provider.writes(), 0);
+        assert_eq!(provider.listings(), 0);
+
+        let single = NewEvent {
+            recurrence: ruled("  "),
+            ..new_event()
+        };
+        ready(adapter.create_event("cal-1", single)).unwrap();
+        ready(adapter.create_event("cal-1", new_event())).unwrap();
+        ready(adapter.update_event(row)).unwrap();
+        assert_eq!(provider.writes(), 3);
     }
 
     /// P2 end to end: a create before any listing in this run asks the bridge

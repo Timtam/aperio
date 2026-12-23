@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
+import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
+
+import type { RecurrenceCapabilities } from '../api/types';
 import { RecurrenceSelector } from './RecurrenceSelector';
 // Side-effect import initialises the shared i18next instance so the labels
 // resolve the dialogs.event.recurrence.* keys.
@@ -55,6 +58,44 @@ describe('RecurrenceSelector interval field', () => {
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.blur(input);
     expect(input.value).toBe('1');
+  });
+});
+
+describe('RecurrenceSelector interval in a calendar that stores less', () => {
+  const renderIn = (value: string, caps: Partial<RecurrenceCapabilities>) => {
+    const onChange = vi.fn();
+    render(
+      <RecurrenceSelector
+        value={value}
+        onChange={onChange}
+        startDay="2026-01-07"
+        capabilities={{ ...DEFAULT_RECURRENCE_CAPABILITIES, ...caps }}
+      />,
+    );
+    return onChange;
+  };
+  const interval = () => screen.getByRole('spinbutton') as HTMLInputElement;
+  const friday = () => screen.getAllByRole('checkbox')[4]!;
+
+  it('reads 1 where the frequency goes without an interval (Exchange, yearly)', () => {
+    renderIn('FREQ=YEARLY;INTERVAL=2;BYMONTH=1;BYMONTHDAY=7', {
+      interval_frequencies: ['daily', 'weekly', 'monthly'],
+    });
+    expect(interval().value).toBe('1');
+    expect(interval().disabled).toBe(true);
+  });
+
+  it('keeps the interval of a rule that cannot go there at all, on screen and in the next edit', () => {
+    // Chosen for another calendar, then switched to one that takes no series
+    // (the phone's own): the interval read "1", and the next edit wrote it.
+    const onChange = renderIn('FREQ=WEEKLY;INTERVAL=2;BYDAY=WE', {
+      frequencies: [],
+      interval_frequencies: [],
+    });
+    expect(interval().value).toBe('2');
+    expect(interval().disabled).toBe(true);
+    fireEvent.click(friday());
+    expect(onChange).toHaveBeenLastCalledWith('FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,FR');
   });
 });
 

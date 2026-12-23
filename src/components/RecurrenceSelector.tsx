@@ -5,16 +5,18 @@ import {
   dayParts,
   DEFAULT_RECURRENCE_CAPABILITIES,
   deriveMonthlyOptions,
+  freqSupported,
+  intervalSupported,
   localDateKey,
   parseRRule,
   recurrenceStartDate,
-  resolveAgainstDay,
+  ruleInCalendar,
   UntilNotSpelledError,
   withEndMode,
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
-import type { RecurrenceCapabilities, RecurrenceFreq } from '../api/types';
+import type { RecurrenceCapabilities } from '../api/types';
 import type { EndMode, FieldEndFacts, Freq, MonthlyOption, ParsedRule } from '@aperio/shared';
 
 /**
@@ -69,22 +71,6 @@ export interface RecurrenceSelectorProps {
   announce?: (message: string) => void;
 }
 
-/** Lowercase the selector's `Freq` to the wire `RecurrenceFreq`.
- *  `NONE` has no capability axis and returns null. */
-function freqKey(freq: Freq): RecurrenceFreq | null {
-  return freq === 'NONE' ? null : (freq.toLowerCase() as RecurrenceFreq);
-}
-
-function freqSupported(freq: Freq, caps: RecurrenceCapabilities): boolean {
-  const k = freqKey(freq);
-  return k === null || caps.frequencies.includes(k);
-}
-
-function intervalSupported(freq: Freq, caps: RecurrenceCapabilities): boolean {
-  const k = freqKey(freq);
-  return k === null || caps.interval_frequencies.includes(k);
-}
-
 const WEEKDAYS: { iso: number; rrule: string; key: string }[] = [
   { iso: 1, rrule: 'MO', key: 'mon' },
   { iso: 2, rrule: 'TU', key: 'tue' },
@@ -118,24 +104,9 @@ export function RecurrenceSelector({
   );
   const startDate = useMemo(() => recurrenceStartDate(startDay), [startDay]);
   const parsed = useMemo(() => parseRRule(value, endFacts ?? undefined), [value, endFacts]);
-  // Resolve start-derived defaults so the monthly/yearly controls
-  // always have concrete values to show even for a legacy
-  // `FREQ=MONTHLY` rule that carried no day specifier. Then clamp
-  // the interval to 1 when the target source can't store one for
-  // this frequency (EWS yearly) — keeps the emitted RRULE honest
-  // and the disabled input showing the value that'll actually
-  // round-trip.
-  const rule = useMemo(() => {
-    const resolved = resolveAgainstDay(parsed, startDay);
-    if (
-      resolved.freq !== 'NONE' &&
-      !intervalSupported(resolved.freq, caps) &&
-      resolved.interval !== 1
-    ) {
-      return { ...resolved, interval: 1 };
-    }
-    return resolved;
-  }, [parsed, startDay, caps]);
+  // With concrete values for the monthly/yearly controls, and the interval
+  // as this calendar can store it.
+  const rule = useMemo(() => ruleInCalendar(parsed, startDay, caps), [parsed, startDay, caps]);
 
   // A typed end the core gave no spelling for on the series' facts is not
   // written (D6): the field shows the end it had and says why, aloud too —

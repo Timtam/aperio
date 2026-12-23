@@ -587,6 +587,21 @@ export function endsByDateOf(calendar: EndsByDateCalendar | null | undefined): b
   return calendar?.recurrence_capabilities?.ends_by_date === true;
 }
 
+/**
+ * Whether `calendar` takes no series at all: its adapter names no frequency it
+ * can store, as the phone's own calendars do (decision 138). A calendar not
+ * known reads `false`: the adapter then refuses the rule itself
+ * (`series-not-storable`), which it does in any case.
+ */
+export function takesNoSeries(
+  calendar:
+    | { recurrence_capabilities?: { frequencies?: readonly unknown[] } | null }
+    | null
+    | undefined,
+): boolean {
+  return calendar?.recurrence_capabilities?.frequencies?.length === 0;
+}
+
 /** A rule's UNTIL as written, or `null`. */
 export function untilTextOf(rrule: string): string | null {
   return /(?:^|[;:])\s*UNTIL=([^;]*)/i.exec(rrule)?.[1]?.trim() ?? null;

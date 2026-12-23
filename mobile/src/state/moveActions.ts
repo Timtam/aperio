@@ -20,6 +20,7 @@ import {
   removeOriginalAfterCopy,
   type StepWriteOptions,
   type StepWriteTarget,
+  takesNoSeries,
   type ZoneSaveRefusal,
   withMovedRows,
   writeWithoutWaiting,
@@ -42,6 +43,10 @@ export interface WrittenByMove {
   reminders: CalendarEvent['reminders'];
   /** Why the target calendar cannot take its zones (K2); absent where it can. */
   refusal?: ZoneSaveRefusal;
+  /** It writes a series, and the target takes none (decision 138). Only the
+   *  phone asks: its own calendars are the only ones that take none. Absent
+   *  where it can go there. */
+  seriesRefused?: boolean;
 }
 
 /**
@@ -68,7 +73,11 @@ export async function writtenByMove(
   } catch {
     return { reminders: event.reminders };
   }
-  return { reminders: series.reminders, refusal: intoCalendarRefusalOf(series, target) };
+  return {
+    reminders: series.reminders,
+    refusal: intoCalendarRefusalOf(series, target),
+    seriesRefused: (Boolean(series.recurrence?.rrule) && takesNoSeries(target)) || undefined,
+  };
 }
 
 export type MoveCopyMode = 'move' | 'copy';

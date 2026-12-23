@@ -134,6 +134,12 @@ pub enum WriteRefusal {
     /// wrote nothing. The detail is a word for the log, `<provider>-<code>`
     /// (Vikunja's bucket limit, `vikunja-10004`).
     SectionFull,
+    /// The calendar keeps no repeating appointments, and the write asked for
+    /// one, so nothing was written (decision 138): saved without its rule it
+    /// would be one appointment, and a move or a cut series would then delete
+    /// the occurrences it stands for. The phone's own calendars, whose bridge
+    /// has no rule. The detail is a word for the log, `<store>-no-rule`.
+    SeriesNotStorable,
 }
 
 /// What a provider answered when it turned a request away for throttling, as
@@ -261,7 +267,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,
@@ -276,6 +282,7 @@ impl WriteRefusal {
         Self::UidTaken,
         Self::SeriesZoneNotStorable,
         Self::SectionFull,
+        Self::SeriesNotStorable,
     ];
 
     /// The token that starts the message.
@@ -295,6 +302,7 @@ impl WriteRefusal {
             Self::UidTaken => "uid-taken",
             Self::SeriesZoneNotStorable => "series-zone-not-storable",
             Self::SectionFull => "section-full",
+            Self::SeriesNotStorable => "series-not-storable",
         }
     }
 

@@ -1505,7 +1505,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `occurrence-not-writable`, `unsafe-to-write`, `access-not-granted`,
     `day-zone-unreadable`, `copy-unreadable`, `exceptions-would-be-lost`,
     `deletions-not-kept`, `provider-busy`, `uid-taken`,
-    `series-zone-not-storable`, `section-full`; bis Stufe 2-3d reiste sie als
+    `series-zone-not-storable`, `section-full`, `series-not-storable`; bis
+    Stufe 2-3d reiste sie als
     Marke vor dem Text, seitdem als Feld `refusal` des Fehlerobjekts), und
     beide Oberflächen sagen daraus einen Satz in
     der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
