@@ -473,11 +473,12 @@ starts with a token or names a wait; text built from pieces it cannot see.
   read any other step as a status that went out with the fields (a completed
   recurring task still gets its next turn).
 - **A request that never left** (no connection could be made) is
-  `Error::unreached(detail)`, of the kind `ErrorClass::Unreached`. Until the
-  queue of stage 4 decides what becomes of a change never sent, every host and
-  surface reads it as a network error that may have landed (G9). A request
-  that could not be built never left either, but would fail the same way
-  again: a plain network error. Exchange, Google and Microsoft 365 tell the
+  `Error::unreached(detail)`, of the kind `ErrorClass::Unreached`. It reads as
+  "nothing was changed", so an editor stays open and a change to a task waits
+  and is sent again: say it only where the provider carried nothing out, and
+  after an earlier request of the same save through `Error::after_landed` like
+  any other failure. A request that could not be built never left either, but
+  would fail the same way again: a plain network error. Exchange, Google and Microsoft 365 tell the
   two apart (`Unreached`, `NotBuilt`); a step run reads both as nothing sent.
   Google and Microsoft 365 also say unreached for a write they answered 401,
   when the sign-in could not be renewed for any reason but a refusal or a

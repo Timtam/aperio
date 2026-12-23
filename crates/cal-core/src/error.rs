@@ -306,8 +306,7 @@ impl Error {
     /// Whether this error says anything beyond its kind and text: carried
     /// facts, or an OS refusal. True for a request never sent too, which is
     /// always carried; a reader that means "facts beyond a network error"
-    /// until stage 4 (G9) sets it apart by its class, as
-    /// `plugin_sdk::auth_error` does.
+    /// sets it apart by its class, as `plugin_sdk::auth_error` does.
     pub fn has_facts(&self) -> bool {
         matches!(self, Self::Write(_) | Self::AccessNotGranted(_))
     }
@@ -360,10 +359,10 @@ impl Error {
     }
 
     /// A request that never reached the provider: no connection was made
-    /// (DESIGN-write-operations.md §4.3). Data only until stage 4 (G9): its
-    /// code is `network`, its `Display` a network error's, and it may have
-    /// landed like one ([`crate::Landed::Maybe`]); only its kind,
-    /// [`crate::ErrorClass::Unreached`], says it was never sent.
+    /// (DESIGN-write-operations.md §4.3), so nothing was changed
+    /// ([`crate::Landed::Never`]). Its code is `network` and its `Display` a
+    /// network error's; its kind, [`crate::ErrorClass::Unreached`], says it
+    /// was never sent.
     pub fn unreached(detail: impl Into<String>) -> Self {
         Self::from(crate::WriteError::new(crate::ErrorClass::Unreached, detail))
     }
@@ -453,13 +452,13 @@ impl Error {
     }
 
     /// Whether this error says a write certainly changed nothing at the
-    /// provider ([`Self::landed`]): a refusal among its facts, or a refusing
-    /// kind — and never a leftover, which says something stands. A read
-    /// refusal is decided by its kind, as the shells decide it. Anything else
-    /// (a lost answer, an unreadable one, an internal failure, a request never
-    /// sent until stage 4) may have reached the provider. The
-    /// rule `writeNeverLanded` (shared/eventWriteError.ts) reads on the
-    /// shells; both read the `landed` rows of `writeOutcome.json`.
+    /// provider ([`Self::landed`]): a refusal among its facts, a refusing
+    /// kind, or a request never sent — and never a leftover, which says
+    /// something stands. A read refusal is decided by its kind, as the shells
+    /// decide it. Anything else (a lost answer, an unreadable one, an internal
+    /// failure) may have reached the provider. The rule `writeNeverLanded`
+    /// (shared/eventWriteError.ts) reads on the shells; both read the `landed`
+    /// rows of `writeOutcome.json`.
     pub fn never_landed(&self) -> bool {
         self.landed() == crate::Landed::Never
     }
@@ -1427,11 +1426,10 @@ mod tests {
         assert!(!Error::created_may_stand("x", false, None).is_partly_saved());
     }
 
-    /// A request never sent is data only until stage 4 (G9): a network
-    /// error everywhere a host and a shell read it, one that may have
-    /// landed, carried with its kind so the queue can tell it apart later.
+    /// A request never sent has a network error's code and words, and its
+    /// own kind, which says that nothing was changed.
     #[test]
-    fn a_request_never_sent_reads_as_a_network_error() {
+    fn a_request_never_sent_is_a_network_error_that_changed_nothing() {
         let err = Error::unreached("connection refused");
         assert!(matches!(&err, Error::Write(_)), "{err:?}");
         assert_eq!(err.class(), ErrorClass::Unreached);
@@ -1442,16 +1440,17 @@ mod tests {
             r#"{"class":"unreached","detail":"connection refused"}"#
         );
         assert_eq!(err.to_string(), "network error: connection refused");
-        assert_eq!(err.landed(), crate::Landed::Maybe);
-        assert!(!err.never_landed());
+        assert_eq!(err.landed(), crate::Landed::Never);
+        assert!(err.never_landed());
         assert!(err.has_facts());
         assert_eq!(err.refusal(), None);
         // Its object comes back as itself, never folded into a plain network
         // error.
         let back = Error::from(err.to_write_error());
         assert_eq!(back.class(), ErrorClass::Unreached);
-        // Met after a landed step, it is the cause, said as a network error.
+        // Met after a landed step, it is the cause of a save made in part.
         let after = err.after_landed("parent");
+        assert_eq!(after.landed(), crate::Landed::Partly);
         assert_eq!(
             after.message(),
             "partly-saved: parent network: connection refused"

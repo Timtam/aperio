@@ -7,6 +7,7 @@ import {
   eventWriteRefusal,
   exceptionsLossOf,
   isProviderBusy,
+  neverSent,
   refusalVars,
   refusedBesideMayStand,
   saysBusy,
@@ -103,8 +104,8 @@ export function readFailureSentence(
  * Before, only the event editor and deletes looked it up; every other write
  * said it raw, in English, with Expo's wrapper in front — "Calling the
  * 'updateTaskJson' function has failed → Caused by: access-not-granted:
- * reminders: Denied". Anything that is neither a refusal nor a leftover reads
- * as {@link errorMessage} says it.
+ * reminders: Denied". A request never sent says that nothing was changed.
+ * Anything else reads as {@link errorMessage} says it.
  */
 export function writeErrorMessage(err: unknown, t: Translate): string {
   // A save that would drop occurrences of a series says what and how many, as
@@ -115,7 +116,7 @@ export function writeErrorMessage(err: unknown, t: Translate): string {
   if (refusedBesideMayStand(err)) return eventWriteErrorMessage(err, t);
   // A new series that could be neither completed nor removed again, and one
   // that was removed again, say so as the editors do (decisions 203, 210).
-  if (eventWriteLeftover(err)) return eventWriteErrorMessage(err, t);
+  if (eventWriteLeftover(err) || neverSent(err)) return eventWriteErrorMessage(err, t);
   const refusal = eventWriteRefusal(err);
   if (refusal?.refusal === 'deletions-not-kept') return eventWriteErrorMessage(err, t);
   // `refusalVars`: a zone a calendar cannot store is read out as its city (98a).

@@ -394,7 +394,7 @@ mod tests {
                 "network",
                 json!({"class": "network", "detail": "e"}),
             ),
-            // A request never sent is a network error until stage 4 (G9).
+            // A request never sent has a network error's code and its own kind.
             (
                 Error::unreached("e"),
                 "network",

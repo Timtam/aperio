@@ -72,7 +72,7 @@
 
 import { localDateKey } from './dateKey';
 import { droppedOnDay } from './dayDrag';
-import { eventWriteLeftover, writeNeverLanded } from './eventWriteError';
+import { eventWriteLeftover, neverSent, writeNeverLanded } from './eventWriteError';
 import { formatLongDay } from './intlNames';
 import type { SeriesReach } from './generated/SeriesReach';
 import type { RecurringEventLike } from './recurrence';
@@ -1606,7 +1606,9 @@ function marked(err: unknown, mark: symbol): unknown {
  * waiting for, and a second message about a failed repair would bury it. When
  * the tail could not be deleted either, that is marked on it, so the caller
  * can say the series may show twice (`seriesMaybeShownTwice`); when it was,
- * that is marked too (`seriesTailRemoved`).
+ * that is marked too (`seriesTailRemoved`). Where neither the truncate nor the
+ * deletion got a connection, the split is returned as written, so that what the
+ * caller keeps with the new series is kept.
  *
  * A tail the provider created and could neither complete nor delete again (a
  * series created in steps, decisions 203, 210) is marked the same way and
@@ -1638,7 +1640,10 @@ export async function writeSeriesSplit<Created>(
     if (!writeNeverLanded(err)) return { tail, headCut: 'unsure', failure: err };
     try {
       await io.removeTail(tail);
-    } catch {
+    } catch (undo) {
+      // Without a connection neither got through, and the new series stands:
+      // it is written whole, as where the cut may have landed.
+      if (neverSent(err) && neverSent(undo)) return { tail, headCut: 'unsure', failure: err };
       throw markedShownTwice(err);
     }
     throw marked(err, TAIL_REMOVED);

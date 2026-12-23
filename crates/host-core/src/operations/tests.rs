@@ -1018,15 +1018,15 @@ async fn a_second_deletion_answers_whether_to_delete() {
         assert_eq!(again.waits().unwrap().pending, Some(PendingMark::Deleting));
         assert_eq!(f.states(), [OperationState::Waiting; 2]);
         assert_eq!(f.operations.failed(turn, &read_only()), None);
-        let mut asked = vec!["read list-1"];
+        // One entry is left, for the deletion that counts.
+        assert_eq!(f.states(), [OperationState::Waiting]);
         if discarded {
-            let last = f.journal()[1].id.clone();
-            assert!(f.operations.discard(&last).unwrap());
-        } else {
-            asked.push("delete t1");
+            assert!(f.operations.discard(&f.journal()[0].id).unwrap());
         }
         f.run().await;
-        assert_eq!(f.board.asked(), asked);
+        // Discarded, nothing is left to send.
+        let sent = ["read list-1", "delete t1"];
+        assert_eq!(f.board.asked(), &sent[..if discarded { 0 } else { 2 }]);
         if discarded {
             assert_eq!(f.shown("t1").pending, None);
         }

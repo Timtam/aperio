@@ -20,10 +20,9 @@ use crate::{BusyDetail, ReadRefusal, WriteLeftover, WriteRefusal};
 /// [`Self::code`] gives, which is also its name on the plugin wire and in
 /// the object the shells read (but for [`Self::Unreached`], which crosses
 /// the plugin wire and the shells' object as `unreached` and is handed to a
-/// shell under the code `network` until stage 4, G9). The
-/// core's [`crate::Error`] says its own with [`crate::Error::class`], so a
-/// host reads the kind without naming a variant, and a new variant costs no
-/// host an edit.
+/// shell under the code `network`). The core's [`crate::Error`] says its own
+/// with [`crate::Error::class`], so a host reads the kind without naming a
+/// variant, and a new variant costs no host an edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -39,11 +38,11 @@ pub enum ErrorClass {
     /// The answer was lost on the way, or the request may still stand.
     Network,
     /// The request never reached the provider: no connection was made, so
-    /// it changed nothing (DESIGN-write-operations.md §4.3). Until the queue
-    /// decides what becomes of a change never sent (stage 4, G9), it reads
-    /// as a network error everywhere: its code, its words and that it may
-    /// have landed ([`Landed::Maybe`]). It has no plain variant in the core:
-    /// only [`crate::Error::Write`] holds it ([`crate::Error::unreached`]).
+    /// it changed nothing ([`Landed::Never`], DESIGN-write-operations.md
+    /// §4.3). Its code and its log text are a network error's; the queue and
+    /// the shells tell it apart by its kind. It has no plain variant in the
+    /// core: only [`crate::Error::Write`] holds it
+    /// ([`crate::Error::unreached`]).
     Unreached,
     /// The provider answered with something unreadable.
     Protocol,
@@ -96,15 +95,14 @@ impl ErrorClass {
     }
 
     /// Whether an error of this kind that says nothing more may have
-    /// changed something at the provider: a lost or unreadable answer, an
-    /// internal failure, and a request never sent until stage 4 (G9) may
-    /// have; every other kind turned the request away.
+    /// changed something at the provider: a lost or unreadable answer and an
+    /// internal failure may have; every other kind turned the request away or
+    /// was never sent.
     pub const fn landed(self) -> Landed {
         match self {
-            Self::Network | Self::Unreached | Self::Protocol | Self::Internal | Self::Io => {
-                Landed::Maybe
-            }
-            Self::Auth
+            Self::Network | Self::Protocol | Self::Internal | Self::Io => Landed::Maybe,
+            Self::Unreached
+            | Self::Auth
             | Self::Forbidden
             | Self::NotFound
             | Self::Conflict
@@ -121,11 +119,12 @@ impl ErrorClass {
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum Landed {
-    /// It certainly changed nothing: a refusal, or a kind that turned the
-    /// request away. The surfaces keep the editor open to save again.
+    /// It certainly changed nothing: a refusal, a kind that turned the
+    /// request away, or a request never sent. The surfaces keep the editor
+    /// open to save again.
     Never,
     /// It may have: a lost or unreadable answer, an internal failure, a
-    /// request never sent (until stage 4, G9), a series that may stand.
+    /// series that may stand.
     Maybe,
     /// An earlier request of the save landed and a later one did not: the
     /// change stands in part ([`WriteLeftover::PartlySaved`]), never sent
@@ -654,7 +653,7 @@ mod tests {
 
     /// Every kind is named on the wire by the code a shell reads it under,
     /// but a request never sent: it crosses as itself and reaches the shells
-    /// as a network error until stage 4 (G9).
+    /// under a network error's code.
     #[test]
     fn a_class_is_named_on_the_wire_by_its_code() {
         for class in CLASSES {

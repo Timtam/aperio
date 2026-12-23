@@ -1162,6 +1162,29 @@ describe('writeSeriesSplit', () => {
     expect(seriesMaybeShownTwice(caught)).toBe(true);
   });
 
+  it('counts the tail written where the truncate got no connection, nor its deletion', async () => {
+    // It stands, so what is kept with it here is kept: its private reminders,
+    // its colour, its group.
+    const unreached = coreError(Facts.unreached('no route'));
+    const { caught, written, removeTail } = await truncateFailsWith(unreached, async () => {
+      throw coreError(Facts.unreached('no route'));
+    });
+    expect(removeTail).toHaveBeenCalledOnce();
+    expect(caught).toBeNull();
+    expect(written).toEqual({ tail: { id: 'tail' }, headCut: 'unsure', failure: unreached });
+    // Back in time for the deletion: nothing stands twice.
+    const back = await truncateFailsWith(unreached);
+    expect(back.caught).toBe(unreached);
+    expect(seriesTailRemoved(back.caught)).toBe(true);
+    // Back, but the answer to the deletion was lost: the new series may be gone,
+    // so nothing is kept with it.
+    const lost = await truncateFailsWith(unreached, async () => {
+      throw coded('network', 'timed out');
+    });
+    expect(lost.written).toBeNull();
+    expect(lost.caught).toBe(unreached);
+  });
+
   it('marks a new series the provider could neither complete nor delete again, and cuts nothing (203, 210)', async () => {
     const truncate = vi.fn(async () => undefined);
     const removeTail = vi.fn(async () => undefined);

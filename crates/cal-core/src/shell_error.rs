@@ -203,14 +203,14 @@ mod tests {
         }
     }
 
-    /// A request never sent reads as a network error until stage 4 (G9):
-    /// its code is `network`, its kind kept in its object.
+    /// A request never sent is handed over under a network error's code; its
+    /// kind in the object says that nothing was changed.
     #[test]
-    fn an_unreached_error_reads_as_network() {
+    fn an_unreached_error_reads_as_nothing_changed() {
         let read = read_shell_error(&handed(&Error::unreached("refused")));
         assert_eq!(read.code.as_deref(), Some("network"));
         assert_eq!(read.error.unwrap().class, ErrorClass::Unreached);
-        assert_eq!(read.landed, Landed::Maybe);
+        assert_eq!(read.landed, Landed::Never);
     }
 
     /// A host's own error says its code and words only: whether it landed

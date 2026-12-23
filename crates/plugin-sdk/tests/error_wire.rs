@@ -460,8 +460,8 @@ async fn a_meeting_error_crosses_as_the_host_has_always_read_it() {
         got.to_string(),
         "forbidden: provider-busy: http-429 wait=30"
     );
-    // A request never sent crosses as the core error it carries, which
-    // every host reads as a network error until stage 4 (G9).
+    // A request never sent crosses as the core error it carries, under a
+    // network error's code.
     let never_sent = || VcError::from_core(cal_core::Error::unreached("reset"));
     *VC_NEXT.lock().unwrap() = Some(never_sent());
     let got = vc.get_meeting(&"m-1".to_string()).await.unwrap_err();

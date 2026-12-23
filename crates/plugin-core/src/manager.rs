@@ -1616,8 +1616,8 @@ fn plugin_auth_failure(status: i32, bytes: &[u8]) -> InteractiveAuthError {
 /// is (`provider`), so the shells read its facts as every other core
 /// error's: a busy token endpoint says the provider is busy, not "sign in
 /// again" (decision 270). Anything else is its text behind the status it
-/// names (`plugin`), a request never sent too: until stage 4 that reads as
-/// a network error (G9).
+/// names (`plugin`), a request never sent too: a sign-in says that as a
+/// network error.
 fn facts_or_status<E>(
     status: c_int,
     payload: &[u8],
@@ -2165,7 +2165,7 @@ mod tests {
     /// A busy token endpoint's failure reaches the shells as the core error
     /// it is, by its facts (decision 270); any other failure names the
     /// plugin's status, a token in a bare text too, and a request never
-    /// sent as the network error it reads as until stage 4 (G9).
+    /// sent as a network error.
     #[test]
     fn a_sign_in_failure_keeps_what_its_error_says() {
         let busy = cal_core::Error::provider_busy(

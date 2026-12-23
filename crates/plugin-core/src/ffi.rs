@@ -90,8 +90,8 @@ pub const fn status_of(class: ErrorClass) -> c_int {
         ErrorClass::Unsupported => PLUGIN_CALL_ERR_UNSUPPORTED,
         ErrorClass::InvalidInput => PLUGIN_CALL_ERR_INVALID,
         ErrorClass::Auth => PLUGIN_CALL_ERR_AUTH,
-        // A request never sent reads as a network error until stage 4 (G9);
-        // its object names it, the status what an older host reads.
+        // A request never sent shares a network error's status; its object
+        // names it.
         ErrorClass::Network | ErrorClass::Unreached => PLUGIN_CALL_ERR_NETWORK,
         ErrorClass::NotFound => PLUGIN_CALL_ERR_NOT_FOUND,
         ErrorClass::Protocol => PLUGIN_CALL_ERR_PROTOCOL,
@@ -334,7 +334,7 @@ mod tests {
 
     /// Every kind has its own status, the one it always had, and reads back
     /// from it; a request never sent shares a network error's, which reads
-    /// back as one (G9); a success and an unknown status name no kind.
+    /// back as one; a success and an unknown status name no kind.
     #[test]
     fn every_kind_has_its_status_and_back() {
         let expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];

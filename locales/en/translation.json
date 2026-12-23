@@ -2382,6 +2382,7 @@
         "invitationsCancelledToo": "If invitations were sent, the invitees also received its cancellation.",
         "createdMayStand": "A new series was created in the calendar but could not be completed, and Aperio could not remove all of it again. It or single events from it may now stand there as well. Please check the calendar.",
         "invitationsMayHaveGone": "The invitees may have received an invitation.",
+        "unreached": "Aperio could not reach the provider ({{detail}}). Nothing was changed.",
         "providerBusy": "The provider is busy right now. Nothing was changed. Try again later.",
         "deletionsNotKeptBusy": "The provider was busy, so Aperio could not finish the new series in time and removed it again. Nothing was changed. Try again later.",
         "partlySaved": "The change was only partly saved because the provider is busy right now. Check it and try the rest again later.",
@@ -2431,6 +2432,7 @@
             "auth": "the provider refused access",
             "notFound": "the provider could not find it",
             "network": "the connection to the provider failed",
+            "unreached": "Aperio could not reach the provider",
             "protocol": "the provider gave an unexpected answer",
             "invalidInput": "the provider did not accept a value",
             "internal": "Aperio ran into an error"

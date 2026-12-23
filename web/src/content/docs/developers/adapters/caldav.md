@@ -279,10 +279,9 @@ Apple's well-known endpoints.
   write that needs the addresses is refused then, with nothing sent
   (`identity-unknown`, as a request that was never reached): one that names
   guests for the server to invite, as the meeting would lose them without a
-  word, and any change to a meeting that has an ORGANIZER. An answer to an
-  invitation says that the server was not reached, and while the server is
-  busy every write says so. Everything else goes ahead, guests invited by file
-  included.
+  word, any change to a meeting that has an ORGANIZER, and an answer to an
+  invitation. While the server is busy every write says so. Everything else
+  goes ahead, guests invited by file included.
 - **A write carries a meeting's lines; it never rebuilds them.** On an RFC
   6638 server the organizer's copy is the invitation: the server mails the
   attendees whenever it changes, and a PUT without ORGANIZER is a "remove"

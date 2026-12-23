@@ -5,9 +5,8 @@
  * [`Self::code`] gives, which is also its name on the plugin wire and in
  * the object the shells read (but for [`Self::Unreached`], which crosses
  * the plugin wire and the shells' object as `unreached` and is handed to a
- * shell under the code `network` until stage 4, G9). The
- * core's [`crate::Error`] says its own with [`crate::Error::class`], so a
- * host reads the kind without naming a variant, and a new variant costs no
- * host an edit.
+ * shell under the code `network`). The core's [`crate::Error`] says its own
+ * with [`crate::Error::class`], so a host reads the kind without naming a
+ * variant, and a new variant costs no host an edit.
  */
 export type ErrorClass = "auth" | "forbidden" | "not_found" | "conflict" | "network" | "unreached" | "protocol" | "invalid_input" | "unsupported" | "internal" | "io";
