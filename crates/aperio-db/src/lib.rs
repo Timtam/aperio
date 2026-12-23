@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 55;
+pub const CURRENT_SCHEMA_VERSION: u32 = 56;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -251,6 +251,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 55,
         sql: include_str!("sql/0055_account_own_identity.sql"),
+    },
+    Migration {
+        target: 56,
+        sql: include_str!("sql/0056_write_operations.sql"),
     },
 ];
 
@@ -542,6 +546,54 @@ mod tests {
         assert_eq!(
             count("SELECT COUNT(*) FROM account_own_identity WHERE account_id = 'other'"),
             1
+        );
+    }
+
+    /// Migration 0056 adds the tables of the changes that wait and touches
+    /// nothing else. They stay when their account goes: what was still to be
+    /// sent is told, not lost.
+    #[test]
+    fn migration_0056_adds_the_waiting_changes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 56) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, adapter_kind, display_name, created_at, updated_at)
+               VALUES ('acc', 'vikunja', 'Work', '2026-12-23', '2026-12-23');
+             INSERT INTO account_gates
+               (account_id, scope, not_before_ms, noted_at_ms, anchored_at_ms, detail)
+               VALUES ('acc', 'tasks', 1766000600000, 1766000000000, 1766000000000, NULL);",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0056_write_operations.sql"))
+            .unwrap();
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM accounts WHERE id = 'acc'"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM account_gates"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM write_operations"), 0);
+        conn.execute_batch(
+            "INSERT INTO write_operations
+               (id, account_id, kind, state, list_id, item_id, title, version, base_json,
+                target_json, fields_json, queued, created_at_ms, changed_at_ms)
+               VALUES ('op', 'acc', 'task.edit', 'waiting', 'list', 'item', 'Bins out', 1,
+                       '{}', '{}', '[]', 1, 1766000000000, 1766000000000);
+             INSERT INTO write_lanes (account_id) VALUES ('acc');
+             INSERT INTO write_lease (one, holder, expires_at_ms) VALUES (1, 'me', 1766000000000);
+             DELETE FROM accounts WHERE id = 'acc';",
+        )
+        .unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM write_operations"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM write_lanes"), 1);
+        assert!(
+            conn.execute_batch(
+                "INSERT INTO write_lease (one, holder, expires_at_ms) VALUES (2, 'you', 0);"
+            )
+            .is_err(),
+            "one holder for the whole journal"
         );
     }
 

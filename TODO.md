@@ -387,10 +387,10 @@ Siehe DESIGN §4.2.
         Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
         (DESIGN-write-operations.md §9.4.5a, 1b-1b).
       - [ ] Je Schreibart eine Funktion in `host-core` (Voraussetzung des
-        Planers, §9.4.1): Aufgaben anlegen und löschen, Termine, Kontakte.
-        Heute hat jede davon einen Desktop-Befehl und eine eigene Kopie in
-        `cal-ffi` (etwa `delete_task`). Jede Art kommt mit der Stufe, die
-        sie zuerst braucht, spätestens mit Stufe 4.
+        Planers, §9.4.1): Aufgaben anlegen, Termine, Kontakte. Heute hat
+        jede davon einen Desktop-Befehl und eine eigene Kopie in `cal-ffi`
+        (etwa `create_task`). Jede Art kommt mit der Stufe, die sie zuerst
+        braucht. Aufgaben ändern (2-1) und löschen (4-2) sind erledigt.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -799,12 +799,13 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
 - [ ] **220 · Nur Geändertes senden.** `TasksFeature::update_task`
   (`cal-core`) bekommt die vorige Zeile als optionalen, allgemeinen Parameter;
   beide Hosts lesen sie vor jedem Schreiben aus dem Cache und geben sie mit.
-  Heute liest der Host-Kern die Liste erst nach dem Schreiben beim Anbieter aus
-  dem Cache, jedes Mal als ganze Liste: bei jeder Änderung einer externen
-  Aufgabe (`write_through_task`, nur um zu prüfen, ob die Liste Zeilen hat)
-  und beim Erledigen einer wiederkehrenden Aufgabe
-  (`record_external_recurrence_completion`). Vor dem Schreiben liest er die
-  Zeile nie. Jeder Adapter darf damit nur senden, was sich geändert hat.
+  Der Host-Kern liest die Zeile vor jeder Änderung einer externen Aufgabe schon
+  einzeln aus dem Cache (`Operations::brought_up`) und übernimmt von dort alles,
+  was das Speichern nicht geändert hat, samt Id und Fassung. Den Weg für die
+  mitgegebene Zeile gibt es dort schon (`TaskSave::before`), noch gibt sie keine
+  Oberfläche mit. Beim Erledigen einer wiederkehrenden Aufgabe liest er die ganze
+  Liste (`record_external_recurrence_completion`).
+  Jeder Adapter darf damit nur senden, was sich geändert hat.
   Vikunja spart so `PUT assignees/bulk` und den `GET /tasks/{id}` für
   `reconcile_parent`, wenn Zuweisungen und Eltern gleich bleiben: zwei
   Anfragen weniger je Änderung, auf Desktop und Handy, am iPhone gemessen
@@ -1095,7 +1096,10 @@ Vorschläge sind nicht aufgenommen.
       Enkeln um und löschen das Original eines Kindes, bevor dessen Enkel
       umgezogen sind; bricht es dazwischen ab, sagt der Satz seit #311 nur
       „zum Teil gespeichert“ (`stoppedFamily`), und ob der Enkel mit dem
-      Original seiner Mutter ging, ist offen. Stehen fehlende Enkel unter
+      Original seiner Mutter ging, ist bei Anbietern offen. Aus einer lokalen
+      Liste geht er seit Stufe 4-2 des Warteschlangen-Bogens nicht mehr
+      verloren (`delete_moved_task_sync`): Was nicht mitkam, bleibt dort als
+      eigene Aufgabe stehen. Stehen fehlende Enkel unter
       einem ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt
       unter „Unteraufgaben“ der Aufgabe neu anzulegen. Aus dem Bau von
       `moveStoppedSentence` (2026-12-17) und Prüfrunde 1 von #311.
@@ -1769,6 +1773,13 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       als JSON. Gecachte Aufgaben tragen die alten Kennungen; ob sie beim
       ersten Lesen neu angelegt oder umgeschrieben werden, ist beim Bau zu
       klären. Messbar erst mit einem Todoist-Testkonto.
+- [ ] **Danach: eine abgehakte Aufgabe gilt in der Warteschlange als weg.**
+      Todoists Liste nennt nur offene Aufgaben. Geht die Antwort auf ein
+      Abhaken verloren, liest der Planer die Liste, findet die Aufgabe nicht
+      und legt die Änderung als abgelehnt ab, obwohl sie ankam. Wo eine Liste
+      Erledigtes weglässt, muss er vorher die einzelne Aufgabe erfragen
+      (`Remaining::Gone` in `cal_core::operation`). Heute ohne Wirkung, weil
+      kein Todoist-Aufruf durchkommt.
 
 ### B18 · Ein Kalender, den zwei Konten führen `[ ]`
 
@@ -1781,6 +1792,38 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       des Vorgangs-Bogens (vorher nannte jede Zeile ihr eigenes Konto).
       Vorschlag: den Kalender einmal zeigen, mit fester Wahl des Kontos (eines
       mit Schreibrecht zuerst). Gefunden in der Prüfrunde von 3-1.
+
+### B19 · Google: eine Besprechung, die in zwei deiner Kalender steht `[ ]`
+
+- [ ] **Löschen kann die Zeile im falschen Kalender treffen.** Google gibt
+      einer Besprechung in den Kalendern aller Eingeladenen dieselbe Kennung.
+      Hast du neben deinem Kalender auch Schreibrecht in dem einer
+      eingeladenen Person, steht sie zweimal da. Beim Löschen eines Termins
+      oder eines einzelnen Vorkommens und beim Zusagen kennt der Adapter nur
+      die Kennung und nimmt den ersten Kalender der Liste, der sie hat
+      (`delete_event`, `add_event_exdate`, `respond_to_event`,
+      `respond_to_occurrence` in `crates/adapter-google/src`). Beide Geräte
+      wissen, aus welchem Kalender die Zeile stammt. Vorschlag: den Kalender
+      durch die Schnittstelle mitgeben (auch über die Plugin-Grenze) und die
+      Suche über alle Kalender entfernen; passt in Stufe 6 des
+      Vorgangs-Bogens, die Termine ändern und löschen einreiht. Seit Stufe
+      4-1 hält die Suche bei Vorkommen und Zusagen wenigstens an, wenn ein
+      Kalender nicht antwortet; das Löschen eines ganzen Termins geht weiter
+      zum nächsten. Gefunden in der Prüfrunde von 4-1.
+
+### B20 · Zwei Aperios auf einer Datenbank: eine Aktualisierung schreibt Altes zurück `[ ]`
+
+- [ ] **Der Schutz gilt nur im eigenen Programm.** Begann eine Aktualisierung
+      zu lesen, bevor eine Änderung ankam, wird sie verworfen. Woran Aperio
+      das merkt (`refresh_generation` in `crates/host-core/src/cache/mod.rs`),
+      steht nur im Arbeitsspeicher. Laufen zwei Aperios auf derselben
+      Datenbank, schreibt das eine die alte Zeile über die neue des anderen
+      und hält die Liste für frisch. Beide zeigen dann bis zur nächsten
+      Aktualisierung das Alte. Vorschlag: den Zähler in `cache_sync_state`
+      führen, in derselben Transaktion erhöhen und vergleichen; dabei auch
+      `busy_generations` und den Nachweis für Termine (Entscheidung 106)
+      umstellen, die sich beide auf ihn beziehen. Gefunden in der Prüfrunde
+      von 4-2.
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 

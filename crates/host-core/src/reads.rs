@@ -2,8 +2,8 @@
 //! `DESIGN-write-operations.md` §9.5): what a view shows of calendars, task
 //! lists, address books, events, tasks and contacts, and what a search finds,
 //! is read here, by the desktop's commands and by the phone's `Host` alike. A
-//! change that waits will be laid over these rows, so there must be one place
-//! they come from.
+//! change that waits is laid over these rows ([`crate::operations`]), so there
+//! must be one place they come from.
 //!
 //! The local store is read directly. An external account is served from the
 //! snapshot cache and never waits for its provider: a slow one would hold up
@@ -304,7 +304,8 @@ impl ReadHost<'_> {
         Ok(self.cache.pick_event(&account, calendar, id, events))
     }
 
-    /// The tasks of one list.
+    /// The tasks of one list, those of an external one with the changes that
+    /// wait for the provider.
     pub async fn tasks(&self, list: &str) -> cal_core::Result<Vec<Task>> {
         let account = owner(self.registry.account_for_task_list(list));
         if account == LOCAL_ID {
@@ -313,7 +314,7 @@ impl ReadHost<'_> {
         let Some(adapter) = self.registry.task_adapter(&account) else {
             return Err(crate::registry::task_list_not_routable(list));
         };
-        let rows = self.cache.read_tasks(&account, list);
+        let rows = self.cache.shown_tasks(&account, list);
         let (cache, acc, id) = (Arc::clone(self.cache), account.clone(), list.to_owned());
         self.refresh_if_old(SyncScope::Tasks, account, list, move || async move {
             refresh_tasks(&cache, adapter.as_ref(), &acc, &id).await

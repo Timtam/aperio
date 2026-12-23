@@ -5,9 +5,11 @@ use cal_core::{MemberRight, NewTask, Section, Task, TaskListShare, TaskUser, Tas
 use serde::Deserialize;
 use std::sync::Arc;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use host_core::builtin_adapters::task_capabilities_for_account;
+use host_core::operations::Operations;
+use host_core::task_write::{TaskSave, TaskWriteHost};
 use plugin_core::PluginManager;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
@@ -530,75 +532,43 @@ pub async fn create_task(
     Ok(task)
 }
 
-/// Save an edited task, a move to another list included: the one write path
-/// both hosts share (`host_core::task_write::update_task`). The reminder
+/// What the shared task writes need, from the app's own state. The reminder
 /// scheduler hears of every written external list and scans again.
+fn write_host(app: &AppHandle) -> TaskWriteHost<'_> {
+    TaskWriteHost {
+        local: app.state::<LocalAdapter>().inner(),
+        registry: app.state::<Arc<AdapterRegistry>>().inner(),
+        cache: app.state::<Arc<CacheStore>>().inner(),
+        event_log: app.state::<Arc<EventLogWriter>>().inner(),
+        db: app.state::<DbHandle>().inner(),
+        operations: app.state::<Arc<Operations>>().inner(),
+        notice: &**app.state::<SchedulerHandle>().inner(),
+    }
+}
+
+/// Save an edited task, a move to another list included: the one write path
+/// both hosts share (`host_core::task_write::update_task`). Nothing waits yet:
+/// no view could show it.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn update_task(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    db: State<'_, DbHandle>,
+    app: AppHandle,
     task: Task,
     previous_list_id: Option<String>,
 ) -> CommandResult<Task> {
-    let host = host_core::task_write::TaskWriteHost {
-        local: &adapter,
-        registry: &registry,
-        cache: &cache,
-        event_log: &event_log,
-        db: &db,
-        notice: &**scheduler,
+    let host = write_host(&app);
+    let save = TaskSave {
+        task,
+        before: None,
+        previous_list_id,
+        may_wait: false,
     };
-    Ok(host_core::task_write::update_task(&host, task, previous_list_id).await?)
+    Ok(host_core::task_write::update_task(&host, save).await?)
 }
 
+/// Delete a task (`host_core::task_write::delete_task`).
 #[tauri::command]
-pub async fn delete_task(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    id: String,
-    list_id: Option<String>,
-) -> CommandResult<()> {
-    let account = list_id
-        .as_deref()
-        .and_then(|lid| registry.account_for_task_list(lid))
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    let is_local = account == LOCAL_ID;
-    if is_local {
-        adapter.delete_task(&id).await?;
-    } else {
-        let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::task_list_not_routable(list_id.as_deref().unwrap_or_default()),
-            ));
-        };
-        if let Err(err) = ext.delete_task(&id).await {
-            // A delete whose answer was lost may have landed (decision 277):
-            // the next read asks the provider what it holds.
-            if let Some(lid) = &list_id {
-                let _ = cache.invalidate(&account, SyncScope::Tasks, lid);
-                scheduler.external_task_list_written(lid);
-            }
-            scheduler.invalidate();
-            return Err(err.into());
-        }
-    }
-    if is_local {
-        event_log.append(SyncEvent::TaskDeleted(IdPayload { id: id.clone() }));
-    } else if let Some(lid) = &list_id {
-        // Write-through removal: the retained snapshot would otherwise
-        // resurrect the deleted row on the next read.
-        let _ = cache.write_through_task_removal(&account, lid, &id);
-        scheduler.external_task_list_written(lid);
-    }
-    scheduler.invalidate();
+pub async fn delete_task(app: AppHandle, id: String, list_id: Option<String>) -> CommandResult<()> {
+    host_core::task_write::delete_task(&write_host(&app), id, list_id, false).await?;
     Ok(())
 }
 

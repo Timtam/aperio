@@ -2105,9 +2105,11 @@ struct SeriesShape {
 /// Whether a failed read of the copy a write needs is said as itself, not as
 /// `copy-unreadable`: a failed sign-in or a vanished item, which "try again"
 /// would not mend, and a busy server, which it would (decision 270). All three
-/// already count as nothing written.
+/// already count as nothing written. A 404 of the address itself does not (G9),
+/// so there the refusal says that nothing was.
 fn keeps_its_own_error(err: &EwsError) -> bool {
-    crate::names_sign_in_or_gone(err) || crate::busy_detail(err).is_some()
+    let address = matches!(err, EwsError::Http { status: 404, .. });
+    (crate::names_sign_in_or_gone(err) && !address) || crate::busy_detail(err).is_some()
 }
 
 /// Helper: the resolved (id, change_key) pair plus the kind we
@@ -4914,6 +4916,18 @@ mod tests {
             !requests.iter().any(|body| body.contains("UpdateItem")),
             "nothing was written",
         );
+    }
+
+    /// Nothing at the address speaks Exchange as the copy is read: said as a copy
+    /// that could not be read, which wrote nothing.
+    #[test]
+    fn a_404_of_the_address_is_a_copy_that_cannot_be_read() {
+        let http = |status| EwsError::Http {
+            status,
+            message: "no".into(),
+        };
+        assert!(!keeps_its_own_error(&http(404)));
+        assert!(keeps_its_own_error(&http(401)));
     }
 
     /// The fields a time-only edit leaves alone, as the host marks them.

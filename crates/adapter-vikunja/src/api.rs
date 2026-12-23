@@ -414,10 +414,16 @@ fn answer_error(status: u16, wait: Option<std::time::Duration>, text: &str) -> V
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16() {
         return VikunjaError::Busy { retry_after: wait };
     }
-    VikunjaError::Http {
-        status,
-        message: trim_message(text),
+    let message = trim_message(text);
+    if status == reqwest::StatusCode::NOT_FOUND.as_u16() && !is_json_object(text) {
+        return VikunjaError::NoRoute(message);
     }
+    VikunjaError::Http { status, message }
+}
+
+/// Whether an error body is an object, as each of Vikunja's own is.
+fn is_json_object(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(text).is_ok()
 }
 
 /// The top-level `code` of an error body, where it has one.
@@ -692,6 +698,26 @@ mod tests {
                 matches!(answer_error(status, None, "{}"), VikunjaError::Http { status: s, .. } if s == status),
                 "{status}"
             );
+        }
+    }
+
+    /// A proxy in front of a server that restarts answers 404 for every task:
+    /// none of them is gone.
+    #[test]
+    fn a_404_from_no_vikunja_says_nothing_about_a_task() {
+        let gone = r#"{"code":4002,"message":"The task does not exist."}"#;
+        for (body, is_gone) in [
+            (gone, true),
+            ("404 page not found", false),
+            ("<html></html>", false),
+            ("", false),
+            (r#""no""#, false),
+        ] {
+            let err = crate::to_core_error(answer_error(404, None, body));
+            let says = matches!(err, cal_core::Error::NotFound(_));
+            assert_eq!(says, is_gone, "{body} -> {err:?}");
+            let unreached = err.class() == cal_core::ErrorClass::Unreached;
+            assert_eq!(unreached, !is_gone, "{body} -> {err:?}");
         }
     }
 

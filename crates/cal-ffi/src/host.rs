@@ -60,6 +60,7 @@ use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
 };
+use host_core::operations::Operations;
 use host_core::overrides::{ContainerKind, OverridesError, OverridesRepo};
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
@@ -677,6 +678,8 @@ pub struct Host {
     /// Drives manual + on-foreground warm passes (the mobile stand-in for the
     /// desktop periodic loop — constructed without `start_periodic`).
     cache_refresher: Arc<host_core::cache::CacheRefresher>,
+    /// The changes that wait for their provider on this device.
+    operations: Arc<Operations>,
     /// The contacts' status ("last synced", in flight), installed into the
     /// cache refresher, whose passes read the contact lists (as on the
     /// desktop). "Sync now" is a contacts-only pass of that refresher.
@@ -1052,6 +1055,20 @@ impl Host {
         }
     }
 
+    /// What the shared task writes need. The phone's JavaScript schedules its
+    /// reminders after every write itself, so it hears of nothing here.
+    fn task_writes(&self) -> host_core::task_write::TaskWriteHost<'_> {
+        host_core::task_write::TaskWriteHost {
+            local: &self.adapter,
+            registry: &self.registry,
+            cache: &self.cache,
+            event_log: &self.writer,
+            db: &self.db,
+            operations: &self.operations,
+            notice: &host_core::task_write::NoNotice,
+        }
+    }
+
     /// The cache observer as the `dyn CacheObserver` the SWR spawns + the
     /// refresher take (return-position unsizing coercion from the concrete
     /// `Arc<BridgeCacheObserver>`).
@@ -1084,18 +1101,6 @@ impl Host {
             .account_for_task_list(list_id)
             .unwrap_or_else(|| LOCAL_ID.to_string());
         let _ = self.cache.invalidate(&account, SyncScope::Tasks, list_id);
-    }
-
-    /// Drop a deleted task's row from the retained snapshot so the next read
-    /// doesn't resurrect it (`CacheStore::write_through_task_removal`).
-    fn write_through_task_removal(&self, list_id: &str, task_id: &str) {
-        let account = self
-            .registry
-            .account_for_task_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self
-            .cache
-            .write_through_task_removal(&account, list_id, task_id);
     }
 
     /// Your own address at `calendar_id`'s account; `None` for a local or
@@ -1750,11 +1755,16 @@ impl Host {
             });
         }
         // …and tell the UI to re-read its catalogs NOW instead of waiting out
-        // the pass. The listing scopes are the channel the app already uses
-        // for "the container lists changed" (cacheObserver.ts maps them to
-        // the calendar / tasks / contacts reload categories). The JS side
-        // keys off `scope` alone; the ids stay empty because this signal is
-        // account-wide, not per-container.
+        // the pass.
+        self.tell_listings_changed();
+    }
+
+    /// The listing scopes are the channel the app already uses for "the
+    /// container lists changed" (cacheObserver.ts maps them to the calendar /
+    /// tasks / contacts reload categories). The JS side keys off `scope`
+    /// alone; the ids stay empty because this signal is account-wide, not
+    /// per-container.
+    fn tell_listings_changed(&self) {
         for scope in [
             SyncScope::Calendars,
             SyncScope::TaskLists,
@@ -2032,6 +2042,13 @@ impl Host {
             Arc::clone(&cache_observer) as Arc<dyn CacheObserver>,
         );
 
+        let operations = Arc::new(Operations::new(
+            Arc::clone(&registry),
+            Arc::clone(&cache),
+            db.clone(),
+            Arc::clone(&cache_observer) as Arc<dyn CacheObserver>,
+        ));
+
         // The contacts' status, installed into the refresher: every pass reads
         // the contact lists and reports here. The observer is a no-op until
         // the JS layer registers its bridge.
@@ -2057,6 +2074,7 @@ impl Host {
             coord,
             cache_observer,
             cache_refresher,
+            operations,
             contact_sync,
             contact_sync_observer,
             device_provider: std::sync::RwLock::new(None),
@@ -3232,69 +3250,38 @@ impl Host {
     /// Update a task from a JSON `cal_core::Task`; returns the saved `Task` as
     /// JSON. `previous_list_id` is the list the editor loaded the task from:
     /// where it differs from the task's `list_id`, the save is a move. The one
-    /// write path both hosts share (`host_core::task_write::update_task`); the
-    /// phone's JavaScript schedules its reminders after every write itself, so
-    /// it hears of nothing here.
+    /// write path both hosts share (`host_core::task_write::update_task`).
+    /// Nothing waits yet: no view could show it.
     pub fn update_task_json(
         &self,
         task_json: String,
         previous_list_id: Option<String>,
     ) -> Result<String, StoreError> {
-        let task: cal_core::Task = from_json("task", &task_json)?;
-        let host = host_core::task_write::TaskWriteHost {
-            local: &self.adapter,
-            registry: &self.registry,
-            cache: &self.cache,
-            event_log: &self.writer,
-            db: &self.db,
-            notice: &host_core::task_write::NoNotice,
+        let save = host_core::task_write::TaskSave {
+            task: from_json("task", &task_json)?,
+            before: None,
+            previous_list_id,
+            may_wait: false,
         };
+        let host = self.task_writes();
         let saved = self
             .runtime
-            .block_on(host_core::task_write::update_task(
-                &host,
-                task,
-                previous_list_id,
-            ))
+            .block_on(host_core::task_write::update_task(&host, save))
             .map_err(map_store_err)?;
         to_json(&saved)
     }
 
-    /// Delete a task, routed by the optional `list_id` (the desktop `delete_task`
-    /// shape). LOCAL (or `list_id` omitted → local fallback): delete + append
-    /// `TaskDeleted`. EXTERNAL: routed to the provider (no event log). Omitting
-    /// `list_id` for an external task can't route — it falls to local and
-    /// `NotFound`s; callers that listed the task pass its `list_id`.
+    /// Delete a task (`host_core::task_write::delete_task`). Omitting `list_id`
+    /// for an external task can't route: it is looked for in the local store
+    /// and `NotFound`s; callers that listed the task pass its `list_id`.
     pub fn delete_task(&self, id: String, list_id: Option<String>) -> Result<(), StoreError> {
-        let route = match list_id.as_deref() {
-            Some(lid) => self.route_task_list(lid)?,
-            None => None,
-        };
-        match route {
-            None => {
-                self.adapter.delete_task_sync(&id).map_err(map_store_err)?;
-                self.writer.append(SyncEvent::TaskDeleted(IdPayload { id }));
-                Ok(())
-            }
-            Some(ext) => {
-                self.runtime
-                    .block_on(async { ext.delete_task(&id).await })
-                    .map_err(map_store_err)
-                    .inspect_err(|_| {
-                        // A delete whose answer was lost may have landed
-                        // (decision 277): the next read asks the provider.
-                        if let Some(lid) = list_id.as_deref() {
-                            self.invalidate_tasks_cache(lid);
-                        }
-                    })?;
-                if let Some(lid) = list_id.as_deref() {
-                    // Write-through removal: the retained snapshot would
-                    // otherwise resurrect the deleted row on the next read.
-                    self.write_through_task_removal(lid, &id);
-                }
-                Ok(())
-            }
-        }
+        let host = self.task_writes();
+        self.runtime
+            .block_on(host_core::task_write::delete_task(
+                &host, id, list_id, false,
+            ))
+            .map_err(map_store_err)?;
+        Ok(())
     }
 
     /// Sections of a list as a JSON array (`cal_core::Section[]`), routed to the
@@ -7444,7 +7431,11 @@ impl Host {
             config.remove(&oauth.client_id_field);
         }
         let account = AccountsRepo::new(&shared)
-            .set_config(&account.id, &serde_json::Value::Object(config).to_string())
+            .set_config(
+                &account.id,
+                &serde_json::Value::Object(config).to_string(),
+                Some(&schema),
+            )
             .map_err(acc_err)?;
 
         // The re-sign-in changed the stored config (the recorded OAuth client
@@ -7500,9 +7491,14 @@ impl Host {
                 Some(name),
                 &req.values,
             )
-            .map_err(|e| StoreError::InvalidField {
-                field: "account".to_string(),
-                detail: e.to_string(),
+            .map_err(|e| {
+                // New settings that do not open leave it without an adapter:
+                // what it served goes from the views, its reminders with it.
+                self.tell_listings_changed();
+                StoreError::InvalidField {
+                    field: "account".to_string(),
+                    detail: e.to_string(),
+                }
             })?;
             // No warm kick here: like the create path, the JS layer follows a
             // successful connect/edit with its own refreshAccountCache(id),
@@ -9962,6 +9958,7 @@ mod tests {
             let now = chrono::Utc::now();
             Ok(cal_core::Task {
                 left_out: Vec::new(),
+                pending: None,
                 original_left_in: None,
                 assignees: Vec::new(),
                 id: "t-new".into(),
@@ -10108,6 +10105,7 @@ mod tests {
             let now = chrono::Utc::now();
             Ok(cal_core::Task {
                 left_out,
+                pending: None,
                 original_left_in: None,
                 assignees,
                 id: "t-new".into(),

@@ -343,6 +343,12 @@ fn write_back(
     )
 }
 
+/// Forget the waits kept for `account`: another server named them.
+pub(crate) fn forget_gates(c: &Connection, account: &str) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM account_gates WHERE account_id = ?1", [account])?;
+    Ok(())
+}
+
 /// The wall clock, in milliseconds since the Unix epoch: the only place the
 /// gate reads it.
 pub fn now_ms() -> i64 {

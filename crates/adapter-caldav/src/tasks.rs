@@ -383,6 +383,7 @@ pub async fn create_task(
     let now = Utc::now();
     Ok(Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: Vec::new(),
         id: uid,
@@ -413,6 +414,30 @@ pub async fn create_task(
     })
 }
 
+/// `task`, just written as `body`, as the next read gives it: without what a
+/// VTODO does not carry (reminders, a colour, a section). The host keeps the
+/// answer as the server's copy, and would take what goes missing at the next read
+/// for somebody else's change.
+fn as_read_back(task: Task, body: &str) -> Task {
+    let parsed = body.parse::<ICalendar>().ok();
+    let mut components = parsed.iter().flat_map(|calendar| &calendar.components);
+    let read = components.find_map(|component| match component {
+        icalendar::CalendarComponent::Todo(todo) => map_todo(todo, &task.list_id, None, None),
+        _ => None,
+    });
+    let Some(read) = read else {
+        return task;
+    };
+    Task {
+        id: task.id,
+        parent_id: task.parent_id,
+        created_at: task.created_at,
+        updated_at: task.updated_at,
+        etag: task.etag,
+        ..read
+    }
+}
+
 pub async fn update_task(
     client: &Client,
     task: Task,
@@ -440,16 +465,17 @@ pub async fn update_task(
     let response = client
         .put(resource.clone())
         .headers(headers)
-        .body(body)
+        .body(body.clone())
         .send_write()
         .await?
         .settled(resource.as_str())
         .await?;
     let new_etag = expect_write(&response)?;
+    let written = as_read_back(task, &body);
     Ok(Task {
-        etag: new_etag.or(task.etag.clone()),
+        etag: new_etag.or(written.etag.clone()),
         updated_at: Utc::now(),
-        ..task
+        ..written
     })
 }
 
@@ -751,6 +777,7 @@ fn map_todo(todo: &Todo, list_id: &str, href: Option<&str>, raw: Option<&str>) -
 
     Some(Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: Vec::new(),
         id: uid,
@@ -2291,6 +2318,42 @@ END:VCALENDAR</c:calendar-data>
             .await
             .unwrap_err();
         assert!(matches!(err, CaldavError::Http { status: 403, .. }));
+    }
+
+    /// The answer to a save is the task as the next read gives it: what a VTODO
+    /// does not carry is not in it.
+    #[test]
+    fn a_saved_task_reads_as_it_is_kept() {
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": "/tasks/t1.ics|t1@aperio", "list_id": "https://dav.example/tasks/",
+            "title": "Buy milk", "description": "Two, or three", "status": "completed",
+            "priority": "high", "scheduled_date": "2026-05-20", "scheduled_time": "09:00:00",
+            "scheduled_end_time": "10:30:00", "deadline_date": "2026-05-21",
+            "deadline_time": "18:00:00",
+            "recurrence": { "frequency": "weekly", "interval": 2, "placement": "backlog" },
+            "resurface_date": "2026-05-25", "series_id": "series", "parent_id": "/tasks/p.ics|p",
+            "section_id": "5", "color_label": "red", "sound": null, "deadline_reminder_days": 2,
+            "reminders": [{ "kind": { "type": "relative", "minutes_before": 10 }, "sound": null }],
+            "created_at": "2026-05-01T00:00:00Z", "updated_at": "2026-05-01T00:00:00Z",
+            "completed_at": "2026-05-20T10:00:00Z", "etag": "\"etag-1\""
+        }))
+        .unwrap();
+        let read = as_read_back(task.clone(), &build_vtodo_from_task(&task));
+        let kept = Task {
+            section_id: None,
+            color_label: None,
+            reminders: Vec::new(),
+            ..task
+        };
+        assert_eq!(read, kept);
+        // A time without its day is not kept either.
+        let off = Task {
+            scheduled_date: None,
+            ..kept.clone()
+        };
+        let read = as_read_back(off.clone(), &build_vtodo_from_task(&off));
+        assert_eq!((read.scheduled_time, read.scheduled_end_time), (None, None));
+        assert_eq!(as_read_back(kept.clone(), "no calendar"), kept);
     }
 
     /// A replayed task PUT whose first attempt may have landed, answered

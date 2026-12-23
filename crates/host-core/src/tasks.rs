@@ -30,22 +30,28 @@ use crate::cache::CacheStore;
 ///   its date and leaves nothing under "Done".
 ///
 /// Best-effort: a failure is logged, never surfaced — the user's task is
-/// already done and the next sync reflects it. Idempotent against the cached
-/// pre-write snapshot, so a re-run / a peer that already acted doesn't double up.
+/// already done and the next sync reflects it. `was_done` says whether the
+/// provider's copy was done before the save: then nothing is left to act on.
+/// Idempotent against the cached snapshot, so a re-run / a peer that already acted
+/// doesn't double up.
 pub async fn record_external_recurrence_completion(
     ext: &dyn TasksFeature,
     cache: &CacheStore,
     account: &str,
     completed: &Task,
+    was_done: bool,
 ) {
-    if completed.status != TaskStatus::Completed {
+    // Re-saving an already-completed task must not act again.
+    if completed.status != TaskStatus::Completed || was_done {
         return;
     }
     let Some(rec) = completed.recurrence.as_ref() else {
         return;
     };
 
-    // The cached snapshot reflects the PRE-write state — our idempotency anchor.
+    // The cached snapshot is our idempotency anchor. It is from before the save,
+    // or from a refresh that ran beside it, which may show the task as done:
+    // whether it was done before is the caller's to say.
     // Every guard below is a lookup in it, so an empty list from a FAILED read
     // would silently disarm all three and both branches would create a task on
     // the user's real provider account without ever checking whether this turn
@@ -65,14 +71,6 @@ pub async fn record_external_recurrence_completion(
             return;
         }
     };
-
-    // Re-saving an already-completed task must not act again.
-    if cached
-        .iter()
-        .any(|t| t.id == completed.id && t.status == TaskStatus::Completed)
-    {
-        return;
-    }
 
     if recurrence_needs_extras(rec) {
         spawn_next_instance(ext, &cached, account, completed).await;
@@ -157,10 +155,11 @@ pub async fn after_failed_external_update(
     cache: &CacheStore,
     account: &str,
     completed: &Task,
+    was_done: bool,
     err: &cal_core::Error,
 ) {
     if err.status_landed() {
-        record_external_recurrence_completion(ext, cache, account, completed).await;
+        record_external_recurrence_completion(ext, cache, account, completed, was_done).await;
     }
 }
 
@@ -219,6 +218,7 @@ mod tests {
     fn base_task(id: &str) -> Task {
         Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             id: id.into(),
             list_id: LIST.into(),
@@ -295,7 +295,7 @@ mod tests {
         completed.status = TaskStatus::Completed;
 
         let ext = RecordingAdapter::default();
-        record_external_recurrence_completion(&ext, &cache, ACC, &completed).await;
+        record_external_recurrence_completion(&ext, &cache, ACC, &completed, false).await;
 
         let created = ext.created.lock().unwrap();
         assert_eq!(created.len(), 1, "expected exactly one completion record");
@@ -317,7 +317,7 @@ mod tests {
         let cache = cache_with(std::slice::from_ref(&live));
 
         let ext = RecordingAdapter::default();
-        record_external_recurrence_completion(&ext, &cache, ACC, &live).await;
+        record_external_recurrence_completion(&ext, &cache, ACC, &live, true).await;
 
         assert!(ext.created.lock().unwrap().is_empty());
     }
@@ -336,7 +336,7 @@ mod tests {
         completed.status = TaskStatus::Completed;
 
         let ext = RecordingAdapter::default();
-        record_external_recurrence_completion(&ext, &cache, ACC, &completed).await;
+        record_external_recurrence_completion(&ext, &cache, ACC, &completed, false).await;
 
         assert!(ext.created.lock().unwrap().is_empty());
     }
@@ -351,7 +351,7 @@ mod tests {
         completed.status = TaskStatus::Completed;
 
         let ext = RecordingAdapter::default();
-        record_external_recurrence_completion(&ext, &cache, ACC, &completed).await;
+        record_external_recurrence_completion(&ext, &cache, ACC, &completed, false).await;
 
         assert!(ext.created.lock().unwrap().is_empty());
     }
@@ -389,7 +389,7 @@ mod tests {
         ] {
             let cache = cache_with(std::slice::from_ref(&live));
             let ext = RecordingAdapter::default();
-            after_failed_external_update(&ext, &cache, ACC, &completed, &err).await;
+            after_failed_external_update(&ext, &cache, ACC, &completed, false, &err).await;
             assert_eq!(ext.created.lock().unwrap().len(), records, "{err:?}");
         }
     }

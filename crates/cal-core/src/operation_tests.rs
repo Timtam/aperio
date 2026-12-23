@@ -1,0 +1,816 @@
+use super::*;
+use crate::task_diff::tests::{at, day, person, task, weekly};
+use crate::{BusyDetail, BusyReach, TaskPriority, TaskStatus, WriteRefusal, ASSIGNEES_STEP};
+
+fn busy() -> Error {
+    Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account)
+}
+
+fn edited(base: &Task, change: impl FnOnce(&mut Task)) -> TaskChange {
+    let mut target = base.clone();
+    change(&mut target);
+    TaskChange::edit(base.clone(), target).expect("the edit changes something")
+}
+
+#[test]
+fn each_word_names_its_kind_and_its_state() {
+    for kind in OperationKind::ALL {
+        assert_eq!(OperationKind::from_word(kind.word()), Some(kind));
+    }
+    for state in OperationState::ALL {
+        assert_eq!(OperationState::from_word(state.word()), Some(state));
+    }
+    assert_eq!(OperationKind::from_word("task.create"), None);
+    assert_eq!(OperationState::from_word("paused"), None);
+}
+
+#[test]
+fn a_task_says_what_its_change_waits_for() {
+    use OperationKind::{DeleteTask, EditTask};
+    use OperationState::*;
+    let said = [
+        (EditTask, Waiting, Some(PendingMark::NotSent)),
+        (EditTask, Sending, Some(PendingMark::NotSent)),
+        (DeleteTask, Waiting, Some(PendingMark::Deleting)),
+        (DeleteTask, Sending, Some(PendingMark::Deleting)),
+        (EditTask, Question, Some(PendingMark::Question)),
+        (DeleteTask, Question, Some(PendingMark::Question)),
+        (EditTask, Refused, Some(PendingMark::NotSaved)),
+        (DeleteTask, Refused, Some(PendingMark::NotSaved)),
+        (EditTask, GivenUp, None),
+        (EditTask, Landed, None),
+    ];
+    for (kind, state, mark) in said {
+        assert_eq!(pending_mark(kind, state), mark, "{kind:?} {state:?}");
+    }
+}
+
+#[test]
+fn an_answer_says_what_becomes_of_the_change() {
+    use OperationKind::{DeleteTask, EditTask};
+    let partly = |cause: Error| cause.after_landed(ASSIGNEES_STEP);
+    let answers = [
+        (busy(), StepOutcome::Held(Hold::Busy)),
+        (
+            Error::unreached("no route"),
+            StepOutcome::Held(Hold::Offline),
+        ),
+        (
+            Error::Authentication("401".into()),
+            StepOutcome::Held(Hold::SignIn),
+        ),
+        (Error::Network("timed out".into()), StepOutcome::Unsure),
+        (Error::Protocol("HTTP 502".into()), StepOutcome::Unsure),
+        (Error::Conflict("412".into()), StepOutcome::Outdated),
+        (
+            Error::server_refused(403, "read only"),
+            StepOutcome::Refused,
+        ),
+        (
+            Error::refused(ErrorClass::Conflict, WriteRefusal::UidTaken, "no"),
+            StepOutcome::Refused,
+        ),
+        // Part of it stands: what stopped the rest decides, but the task is
+        // looked up before anything goes out again.
+        (partly(busy()), StepOutcome::Unsure),
+        (partly(Error::Network("lost".into())), StepOutcome::Unsure),
+        (
+            partly(Error::Authentication("401".into())),
+            StepOutcome::Unsure,
+        ),
+        (
+            partly(Error::server_refused(403, "no")),
+            StepOutcome::Refused,
+        ),
+    ];
+    for (err, outcome) in answers {
+        for kind in [EditTask, DeleteTask] {
+            assert_eq!(step_outcome(kind, Err(&err)), outcome, "{err}");
+        }
+        let waits = matches!(outcome, StepOutcome::Held(_) | StepOutcome::Unsure);
+        assert_eq!(can_wait(EditTask, &err), waits, "{err}");
+    }
+    let gone = Error::NotFound("gone".into());
+    assert_eq!(step_outcome(DeleteTask, Err(&gone)), StepOutcome::Landed);
+    assert_eq!(step_outcome(EditTask, Err(&gone)), StepOutcome::Refused);
+    assert_eq!(step_outcome(EditTask, Ok(())), StepOutcome::Landed);
+}
+
+#[test]
+fn a_pause_doubles_up_to_an_hour() {
+    let secs = |failures| pause_after(failures).as_secs();
+    assert_eq!([secs(0), secs(1), secs(2), secs(3)], [30, 30, 60, 120]);
+    assert_eq!([secs(7), secs(8), secs(9)], [1920, 3600, 3600]);
+    assert_eq!([secs(33), secs(u32::MAX)], [3600, 3600]);
+}
+
+/// Nothing of an address or an answer is kept, however deep it sits.
+#[test]
+fn a_kept_error_has_its_facts_and_no_text() {
+    let cause = Error::Network("https://example.org/?token=secret".into());
+    let kept = kept_error(&cause.after_landed(ASSIGNEES_STEP));
+    let json = serde_json::to_string(&kept).unwrap();
+    assert!(!json.contains("example.org"), "{json}");
+    assert_eq!(kept.step.as_deref(), Some(ASSIGNEES_STEP));
+    assert_eq!(kept.cause.unwrap().class, ErrorClass::Network);
+    let kept = kept_error(&Error::Protocol("body".into()));
+    assert_eq!(
+        (kept.class, kept.detail.as_str()),
+        (ErrorClass::Protocol, "")
+    );
+}
+
+#[test]
+fn an_edit_that_changes_nothing_is_no_change() {
+    let mut base = task("t");
+    base.title = "Bins out ".into();
+    assert_eq!(TaskChange::edit(base, task("t")), None);
+}
+
+/// The change goes over the provider's copy as it is now: its id, its version
+/// tag and what somebody else changed stay.
+#[test]
+fn a_change_is_laid_over_what_somebody_else_changed() {
+    let change = edited(&task("t|1"), |t| {
+        t.title = "Bins in".into();
+        t.status = TaskStatus::InProgress;
+    });
+    let mut row = task("t|2");
+    row.etag = Some("2".into());
+    row.priority = TaskPriority::High;
+    let mut sent = row.clone();
+    sent.title = "Bins in".into();
+    sent.status = TaskStatus::InProgress;
+    assert_eq!(change.over(&row), sent);
+    assert_eq!(
+        change.remaining(Some(&row)),
+        Remaining::Send(Box::new(sent))
+    );
+}
+
+#[test]
+fn a_change_ends_once_the_provider_holds_it() {
+    let change = edited(&task("t"), |t| {
+        t.title = "Bins in".into();
+        t.priority = TaskPriority::High;
+    });
+    let mut row = task("t");
+    row.title = "Bins in".into();
+    // One of two fields: a provider that cannot keep the other, or a write that
+    // arrived in part. It is sent once more.
+    assert!(matches!(change.remaining(Some(&row)), Remaining::Send(_)));
+    row.priority = TaskPriority::High;
+    row.description = Some("theirs".into());
+    assert_eq!(change.remaining(Some(&row)), Remaining::Nothing);
+}
+
+#[test]
+fn the_same_field_on_both_sides_asks() {
+    let change = edited(&task("t"), |t| {
+        t.title = "Mine".into();
+        t.scheduled_date = day(3);
+    });
+    let mut row = task("t");
+    row.title = "Theirs".into();
+    row.priority = TaskPriority::High;
+    assert_eq!(
+        change.remaining(Some(&row)),
+        Remaining::Ask(vec![TaskField::Title])
+    );
+}
+
+#[test]
+fn two_halves_that_do_not_fit_ask() {
+    let mut planned = task("t");
+    planned.scheduled_date = day(3);
+    let change = edited(&planned, |t| t.scheduled_time = at(9));
+    let row = task("t");
+    assert_eq!(
+        change.remaining(Some(&row)),
+        Remaining::Ask(vec![TaskField::ScheduledTime]),
+        "the day went at the provider"
+    );
+    let done = edited(&task("t"), |t| t.status = TaskStatus::Completed);
+    let mut repeats = task("t");
+    repeats.recurrence = Some(weekly());
+    assert_eq!(
+        done.remaining(Some(&repeats)),
+        Remaining::Ask(vec![TaskField::Status]),
+        "it repeats meanwhile"
+    );
+}
+
+/// A task taken off its day keeps its time, which the provider drops, and a
+/// provider's own copy may hold times that do not fit. Neither is a clash.
+#[test]
+fn times_that_fit_on_no_side_are_not_asked_about() {
+    let mut planned = task("t");
+    planned.scheduled_date = day(3);
+    planned.scheduled_time = at(9);
+    let off = edited(&planned, |t| t.scheduled_date = None);
+    assert!(matches!(off.remaining(Some(&planned)), Remaining::Send(_)));
+    let mut odd = task("t");
+    odd.scheduled_time = at(9);
+    let renamed = edited(&task("t"), |t| t.title = "Mine".into());
+    assert!(matches!(renamed.remaining(Some(&odd)), Remaining::Send(_)));
+}
+
+#[test]
+fn a_task_that_is_gone() {
+    let edit = edited(&task("t"), |t| t.title = "Mine".into());
+    assert_eq!(edit.remaining(None), Remaining::Gone);
+    assert_eq!(
+        TaskChange::deletion(task("t")).remaining(None),
+        Remaining::Nothing
+    );
+}
+
+#[test]
+fn a_deletion_asks_where_somebody_else_changed_the_task() {
+    let delete = TaskChange::deletion(task("t|1"));
+    let mut row = task("t|2");
+    row.etag = Some("2".into());
+    assert_eq!(
+        delete.remaining(Some(&row)),
+        Remaining::Send(Box::new(row.clone())),
+        "another version of the same content"
+    );
+    assert_eq!(delete.over(&row), row);
+    row.assignees = vec![person("a")];
+    assert_eq!(
+        delete.remaining(Some(&row)),
+        Remaining::Ask(vec![TaskField::Assignees])
+    );
+}
+
+#[test]
+fn a_later_edit_joins_the_waiting_one() {
+    let first = edited(&task("t|1"), |t| t.title = "Mine".into());
+    // Meanwhile somebody else changed the priority, which you were shown.
+    let mut row = task("t|2");
+    row.priority = TaskPriority::High;
+    let mut again = first.over(&row);
+    again.scheduled_date = day(3);
+    let joined = first
+        .joined(&row, Next::Edit(Box::new(again.clone())))
+        .unwrap();
+    assert_eq!(joined.fields, [TaskField::Title, TaskField::ScheduledDate]);
+    assert_eq!(joined.base.title, "Bins out");
+    assert_eq!(joined.base.priority, TaskPriority::High);
+    assert_eq!(joined.over(&row), again);
+    // The title is still compared with the copy the first edit was made from.
+    row.title = "Theirs".into();
+    let asks = Remaining::Ask(vec![TaskField::Title]);
+    assert_eq!(joined.remaining(Some(&row)), asks);
+    // So it is where it had changed before the second edit already.
+    again.scheduled_date = day(4);
+    let joined = joined.joined(&row, Next::Edit(Box::new(again))).unwrap();
+    assert_eq!(joined.remaining(Some(&row)), asks);
+}
+
+#[test]
+fn an_edit_taken_back_leaves_nothing_to_send() {
+    let first = edited(&task("t"), |t| t.title = "Mine".into());
+    let row = task("t");
+    assert_eq!(first.joined(&row, Next::Edit(Box::new(task("t")))), None);
+}
+
+#[test]
+fn a_deletion_replaces_the_edit_and_an_edit_the_deletion() {
+    let first = edited(&task("t"), |t| t.title = "Mine".into());
+    let row = task("t");
+    let delete = first.joined(&row, Next::Delete).unwrap();
+    assert_eq!(delete, TaskChange::deletion(task("t")));
+    assert_eq!(delete.kind(), OperationKind::DeleteTask);
+    let mut kept = task("t");
+    kept.title = "Kept".into();
+    let edit = delete.joined(&row, Next::Edit(Box::new(kept))).unwrap();
+    assert_eq!(edit.kind(), OperationKind::EditTask);
+    assert_eq!(edit.fields, [TaskField::Title]);
+    // Saved as it is: the deletion is taken back.
+    assert_eq!(delete.joined(&row, Next::Edit(Box::new(task("t")))), None);
+}
+
+/// The next change starts from what the one before it left at the provider.
+#[test]
+fn a_later_change_starts_from_the_landed_row() {
+    let first = edited(&task("t|1"), |t| t.title = "First".into());
+    let mut landed = first.target.clone().unwrap();
+    let second = edited(&landed, |t| t.title = "Second".into());
+    landed.id = "t|2".into();
+    landed.title = "First, as kept there".into();
+    landed.priority = TaskPriority::High;
+    let second = second.once_landed(&first, &landed);
+    let Remaining::Send(row) = second.remaining(Some(&landed)) else {
+        panic!("the second change is still to be sent");
+    };
+    assert_eq!((row.id.as_str(), row.title.as_str()), ("t|2", "Second"));
+    assert_eq!(row.priority, TaskPriority::High);
+}
+
+/// The one before it never arrived: what only that one wanted goes with it, and
+/// what both touched is compared with what the provider held before either.
+#[test]
+fn a_later_change_goes_on_without_one_that_was_given_up() {
+    let first = edited(&task("t"), |t| {
+        t.title = "First".into();
+        t.priority = TaskPriority::High;
+    });
+    let second = edited(first.target.as_ref().unwrap(), |t| {
+        t.title = "Second".into()
+    });
+    let second = second.without(&first);
+    let Remaining::Send(row) = second.remaining(Some(&task("t"))) else {
+        panic!("the title is as it was before both");
+    };
+    assert_eq!(row.title, "Second");
+    assert_eq!(row.priority, task("t").priority);
+}
+
+/// What somebody else changed before the first one arrived is not the second
+/// one's to overwrite.
+#[test]
+fn a_later_change_still_sees_what_somebody_else_changed() {
+    let first = edited(&task("t|1"), |t| t.title = "First".into());
+    let shown = first.target.clone().unwrap();
+    let second = edited(&shown, |t| t.description = Some("mine".into()));
+    let deletion = TaskChange::deletion(shown);
+    let mut row = task("t|2");
+    row.title = "First".into();
+    assert!(matches!(
+        deletion
+            .clone()
+            .once_landed(&first, &row)
+            .remaining(Some(&row)),
+        Remaining::Send(_)
+    ));
+    row.description = Some("theirs".into());
+    let second = second.once_landed(&first, &row);
+    assert_eq!(second.base.id, "t|2");
+    assert_eq!(second.base.title, "First");
+    let asks = Remaining::Ask(vec![TaskField::Description]);
+    assert_eq!(second.remaining(Some(&row)), asks);
+    let deletion = deletion.once_landed(&first, &row);
+    assert_eq!(deletion.remaining(Some(&row)), asks);
+}
+
+#[test]
+fn a_later_change_covers_an_earlier_one() {
+    let title = edited(&task("t"), |t| t.title = "Mine".into());
+    let both = edited(&task("t"), |t| {
+        t.title = "Better".into();
+        t.priority = TaskPriority::High;
+    });
+    let deletion = TaskChange::deletion(task("t"));
+    assert!(both.covers(&title));
+    assert!(!title.covers(&both));
+    assert!(!both.covers(&deletion));
+    assert!(deletion.covers(&both) && deletion.covers(&deletion));
+}
+
+/// Sent over a newer copy, a change is compared with that one from then on.
+#[test]
+fn a_change_is_made_from_the_copy_it_is_sent_over() {
+    let change = edited(&task("t|1"), |t| t.title = "Mine".into());
+    let mut row = task("t|2");
+    row.etag = Some("2".into());
+    row.priority = TaskPriority::High;
+    let sent = change.made_from(row.clone());
+    assert!(matches!(sent.remaining(Some(&row)), Remaining::Send(_)));
+    let delete = TaskChange::deletion(task("t|1"));
+    assert!(matches!(delete.remaining(Some(&row)), Remaining::Ask(_)));
+    let delete = delete.made_from(row.clone());
+    assert!(matches!(delete.remaining(Some(&row)), Remaining::Send(_)));
+    row.title = "Theirs".into();
+    assert!(matches!(sent.remaining(Some(&row)), Remaining::Ask(_)));
+    assert!(matches!(delete.remaining(Some(&row)), Remaining::Ask(_)));
+}
+
+#[test]
+fn a_change_that_completes_a_turn_is_told_apart() {
+    let done = |task: &Task| edited(task, |t| t.status = TaskStatus::Completed);
+    let mut repeats = task("t");
+    repeats.recurrence = Some(weekly());
+    assert!(done(&repeats).completes_a_turn());
+    assert!(!done(&task("t")).completes_a_turn());
+    assert!(!edited(&repeats, |t| t.title = "Mine".into()).completes_a_turn());
+    assert!(!TaskChange::deletion(repeats).completes_a_turn());
+}
+
+/// A task does not show a change that still waits for its first answer, nor one
+/// that began to wait after the editor opened: a save made from it wants nothing
+/// in what that one changed.
+#[test]
+fn a_save_wants_only_what_differs_from_what_was_shown() {
+    let row = task("t");
+    let waits = edited(&row, |t| {
+        t.priority = TaskPriority::High;
+        t.title = "Mine".into();
+    });
+    let current = waits.over(&row);
+    let made = MadeFrom::new(row.clone(), &row, [&waits]);
+    let mut done = row.clone();
+    done.status = TaskStatus::Completed;
+    let kept = made.over(&done, &row, &current).unwrap();
+    assert_eq!(changed_task_fields(&kept, &current), [TaskField::Status]);
+    // Both joined, nothing of the first one is lost.
+    let both = waits
+        .joined(&row, Next::Edit(Box::new(kept)))
+        .map(|both| both.fields);
+    let fields = [TaskField::Title, TaskField::Status, TaskField::Priority];
+    assert_eq!(both, Some(fields.to_vec()));
+    // Shown with the first one, the old title is a wish.
+    let made = MadeFrom::new(current.clone(), &row, [&waits]);
+    assert_eq!(made.over(&row, &row, &current), Some(row.clone()));
+    // Two words about the same: the later one counts.
+    let made = MadeFrom::new(row.clone(), &row, [&waits]);
+    let mut other = row.clone();
+    other.title = "Another".into();
+    let kept = made.over(&other, &row, &current).unwrap();
+    assert_eq!(
+        (kept.title.as_str(), kept.priority),
+        ("Another", TaskPriority::High)
+    );
+}
+
+/// The editor opened before somebody else changed the task.
+#[test]
+fn a_save_from_an_older_copy_keeps_what_somebody_else_changed() {
+    let shown = task("t");
+    let mut row = task("t");
+    row.title = "Theirs".into();
+    let made = MadeFrom::new(shown.clone(), &row, []);
+    let mut save = shown.clone();
+    save.priority = TaskPriority::High;
+    let kept = made.over(&save, &row, &row).unwrap();
+    assert_eq!(
+        (kept.title.as_str(), kept.priority),
+        ("Theirs", TaskPriority::High)
+    );
+    let BroughtUp::Goes(sent) = made.brought_up(&save, &row, &row, false, Turn::Same) else {
+        panic!("it goes out over the title");
+    };
+    assert_eq!(*sent, kept);
+    // The same field: the provider says what became of that.
+    save.title = "Mine".into();
+    assert_eq!(made.over(&save, &row, &row), None);
+    save.title = "Theirs".into();
+    assert!(made.over(&save, &row, &row).is_some(), "both want the same");
+}
+
+/// A time whose day went meanwhile is no time.
+#[test]
+fn two_halves_of_a_day_are_not_put_together() {
+    let mut shown = task("t");
+    shown.scheduled_date = day(3);
+    let row = task("t");
+    let made = MadeFrom::new(shown.clone(), &row, []);
+    let mut save = shown;
+    save.scheduled_time = at(9);
+    assert_eq!(made.over(&save, &row, &row), None);
+    let up = made.brought_up(&save, &row, &row, false, Turn::Same);
+    assert_eq!(up, BroughtUp::AsMade);
+}
+
+/// A task moved to another day while somebody else took it off its day goes to
+/// that day at the time it was shown with.
+#[test]
+fn a_day_set_where_there_is_none_by_now_brings_its_times() {
+    let mut shown = task("t");
+    (shown.scheduled_date, shown.scheduled_time) = (day(3), at(9));
+    shown.scheduled_end_time = at(10);
+    (shown.deadline_date, shown.deadline_time) = (day(3), at(11));
+    let made = MadeFrom::new(shown.clone(), &shown, []);
+    let mut save = shown;
+    (save.scheduled_date, save.deadline_date) = (day(5), day(6));
+    let row = task("t");
+    assert_eq!(sent(&made, &save, &row, &row), save);
+}
+
+/// A task taken off its day and planned anew behind that keeps the time it is
+/// saved with, although the provider dropped it in between.
+#[test]
+fn a_time_saved_with_a_new_day_is_sent() {
+    let mut planned = task("t");
+    (planned.scheduled_date, planned.scheduled_time) = (day(3), at(9));
+    let off = edited(&planned, |t| t.scheduled_date = None);
+    let shown = off.over(&planned);
+    assert_eq!(shown.scheduled_time, at(9));
+    let again = edited(&shown, |t| t.scheduled_date = day(5));
+    let row = task("t");
+    let again = again.once_landed(&off, &row);
+    let Remaining::Send(sent) = again.remaining(Some(&row)) else {
+        panic!("nobody else changed it");
+    };
+    assert_eq!((sent.scheduled_date, sent.scheduled_time), (day(5), at(9)));
+}
+
+/// The provider may take a done task out of its section by itself.
+#[test]
+fn a_done_task_that_left_its_section_is_deleted_without_a_question() {
+    let mut base = task("t");
+    base.section_id = Some("5".into());
+    let deletion = |base: &Task| TaskChange::deletion(base.clone());
+    let mut row = task("t");
+    let asks = Remaining::Ask(vec![TaskField::Section]);
+    assert_eq!(deletion(&base).remaining(Some(&row)), asks, "still open");
+    base.status = TaskStatus::Completed;
+    row.status = TaskStatus::Completed;
+    assert!(matches!(
+        deletion(&base).remaining(Some(&row)),
+        Remaining::Send(_)
+    ));
+    row.section_id = Some("6".into());
+    assert_eq!(
+        deletion(&base).remaining(Some(&row)),
+        asks,
+        "somebody moved it"
+    );
+}
+
+#[test]
+fn a_later_save_decides_about_its_fields() {
+    let both = edited(&task("t"), |t| {
+        t.title = "Mine".into();
+        t.priority = TaskPriority::High;
+    });
+    let left = both.clone().less(&[TaskField::Title]).unwrap();
+    assert_eq!(left.fields, [TaskField::Priority]);
+    assert_eq!(both.clone().less(&[TaskField::Color]), Some(both.clone()));
+    assert_eq!(both.less(&[TaskField::Priority, TaskField::Title]), None);
+    let deletion = TaskChange::deletion(task("t"));
+    assert_eq!(deletion.clone().less(&TaskField::ALL), Some(deletion));
+}
+
+/// What `save`, made from `made`, sends over `row`, as it stands by now with
+/// `current`.
+fn sent(made: &MadeFrom, save: &Task, row: &Task, current: &Task) -> Task {
+    match made.brought_up(save, row, current, false, Turn::Same) {
+        BroughtUp::Goes(task) => *task,
+        up => panic!("it goes out: {up:?}"),
+    }
+}
+
+/// A save that waited for its turn goes over what arrived meanwhile.
+#[test]
+fn a_save_by_hand_is_brought_up() {
+    let made = MadeFrom::new(task("t|1"), &task("t|1"), []);
+    let mut save = task("t|1");
+    save.status = TaskStatus::InProgress;
+    save.list_id = "another".into();
+    assert_eq!(made.own_fields(&save), [TaskField::Status]);
+    // Nothing happened: it goes out as it is, whatever way it is written.
+    save.title = " Bins out".into();
+    assert_eq!(sent(&made, &save, &task("t|1"), &task("t|1")), save);
+    let mut row = task("t|2");
+    row.etag = Some("2".into());
+    row.priority = TaskPriority::High;
+    let up = sent(&made, &save, &row, &row);
+    assert_eq!((up.id.as_str(), up.etag.as_deref()), ("t|2", Some("2")));
+    assert_eq!(up.priority, TaskPriority::High);
+    assert_eq!(up.status, TaskStatus::InProgress);
+    assert_eq!(up.list_id, "another");
+    // The same field on both sides: the provider sees that it is an old one.
+    row.status = TaskStatus::Cancelled;
+    let up = sent(&made, &save, &row, &row);
+    assert_eq!((up.id.as_str(), up.etag.as_deref()), ("t|1", Some("1")));
+    assert_eq!(up.status, TaskStatus::InProgress);
+    row.status = TaskStatus::InProgress;
+    let up = sent(&made, &save, &row, &row);
+    assert_eq!(up.etag.as_deref(), Some("2"), "both want the same");
+}
+
+/// What still waits is laid over the provider's copy, and was shown.
+#[test]
+fn a_save_by_hand_takes_what_waits_with_it() {
+    let waits = edited(&task("t"), |t| t.title = "Mine".into());
+    let shown = waits.over(&task("t"));
+    let made = MadeFrom::new(shown.clone(), &task("t"), [&waits]);
+    let mut save = shown;
+    save.priority = TaskPriority::High;
+    let mut row = task("t");
+    row.description = Some("theirs".into());
+    let current = waits.over(&row);
+    let up = sent(&made, &save, &row, &current);
+    assert_eq!(up.title, "Mine");
+    assert_eq!(up.description.as_deref(), Some("theirs"));
+    // One that is a question by now does not go with it.
+    row.title = "Theirs".into();
+    let up = sent(&made, &save, &row, &row);
+    assert_eq!(
+        (up.title.as_str(), up.priority),
+        ("Theirs", TaskPriority::High)
+    );
+}
+
+/// The section and the people a move names are those of the list it goes to.
+#[test]
+fn a_move_says_itself_what_belongs_to_the_list() {
+    let made = MadeFrom::new(task("t"), &task("t"), []);
+    let save = task("t");
+    let mut row = task("t");
+    row.etag = Some("2".into());
+    row.section_id = Some("5".into());
+    row.parent_id = Some("another".into());
+    row.assignees = vec![person("a")];
+    row.title = "Theirs".into();
+    let BroughtUp::Goes(up) = made.brought_up(&save, &row, &row, true, Turn::Same) else {
+        panic!("it goes");
+    };
+    assert_eq!((up.section_id, up.parent_id), (None, None));
+    assert_eq!(up.assignees, []);
+    assert_eq!(
+        (up.title.as_str(), up.etag.as_deref()),
+        ("Theirs", Some("2"))
+    );
+    // Within the list they are nobody's wish.
+    assert_eq!(
+        sent(&made, &save, &row, &row).section_id,
+        Some("5".to_owned())
+    );
+}
+
+/// Two presses on the same box complete one turn, not two.
+#[test]
+fn a_turn_that_moved_meanwhile_is_not_completed_again() {
+    let mut turn = task("t");
+    turn.recurrence = Some(weekly());
+    turn.scheduled_date = day(3);
+    let made = MadeFrom::new(turn.clone(), &turn, []);
+    let mut done = turn.clone();
+    done.status = TaskStatus::Completed;
+    let mut row = turn.clone();
+    row.priority = TaskPriority::High;
+    assert_eq!(sent(&made, &done, &row, &row).priority, TaskPriority::High);
+    row.scheduled_date = day(10);
+    for (turn, up) in [
+        (Turn::Over, BroughtUp::TurnOver),
+        (Turn::Unknown, BroughtUp::TurnUnknown),
+    ] {
+        assert_eq!(made.brought_up(&done, &row, &row, false, turn), up);
+    }
+    // It is the same turn, on another day: that one is completed.
+    let up = sent(&made, &done, &row, &row);
+    assert_eq!((up.status, up.scheduled_date), (done.status, day(10)));
+    // Done already, it is not completed once more, whoever did it.
+    row.status = TaskStatus::Completed;
+    let up = made.brought_up(&done, &row, &row, false, Turn::Same);
+    assert_eq!(up, BroughtUp::TurnOver);
+    row.status = TaskStatus::Open;
+    // Without a repeat there is no next turn to complete by mistake.
+    row.recurrence = None;
+    let up = made.brought_up(&done, &row, &row, false, Turn::Unknown);
+    let BroughtUp::Goes(up) = up else {
+        panic!("it goes: {up:?}");
+    };
+    assert_eq!((up.status, up.recurrence), (done.status, None));
+    row.recurrence = turn.recurrence.clone();
+    // A repeat that came meanwhile has turns too.
+    let plain = Task {
+        recurrence: None,
+        ..turn.clone()
+    };
+    let once = MadeFrom::new(plain.clone(), &plain, []);
+    let mut checked = plain;
+    checked.status = TaskStatus::Completed;
+    let up = once.brought_up(&checked, &row, &row, false, Turn::Unknown);
+    assert_eq!(up, BroughtUp::TurnUnknown);
+    // A day that waited and arrived is the turn the save was made from.
+    let waits = edited(&turn, |t| t.scheduled_date = day(10));
+    let moved = MadeFrom::new(waits.over(&turn), &turn, [&waits]);
+    done.scheduled_date = day(10);
+    assert_eq!(sent(&moved, &done, &row, &row).scheduled_date, day(10));
+    assert_eq!(sent(&moved, &done, &turn, &row).scheduled_date, day(10));
+}
+
+/// Aperio knows of its own saves whether a task is on its next turn, or on the
+/// same one on another day.
+#[test]
+fn the_saves_say_what_became_of_a_turn() {
+    let on = |d| {
+        let mut turn = task("t");
+        turn.recurrence = Some(weekly());
+        turn.scheduled_date = day(d);
+        turn
+    };
+    let made = |shown: Task| MadeFrom::new(shown.clone(), &shown, []);
+    let moves = |from: u32, to: u32| edited(&on(from), |t| t.scheduled_date = day(to));
+    let done = |d| edited(&on(d), |t| t.status = TaskStatus::Completed);
+    // The save has the days it was shown with.
+    let became = |made: &MadeFrom, row: &Task, then: &Turns, now: &Turns| {
+        made.turn(&made.shown, row, then, now)
+    };
+    let before = Turns::default();
+    let third = made(on(3));
+    assert_eq!(became(&third, &on(3), &before, &before), Turn::Same);
+    // Another device may have moved it, or completed it.
+    assert_eq!(became(&third, &on(5), &before, &before), Turn::Unknown);
+    // Shown on the day it waits to go to, it is on its own in the store.
+    let waits = MadeFrom::new(on(4), &on(3), [&moves(3, 4)]);
+    assert_eq!(became(&waits, &on(3), &before, &before), Turn::Same);
+    // A title says nothing about it.
+    let mut titled = before.clone();
+    titled.arrived(&edited(&on(3), |t| t.title = "Mine".into()), &on(3));
+    assert_eq!(titled, before);
+
+    let mut moved = before.clone();
+    moved.arrived(&moves(3, 5), &on(5));
+    moved.arrived(&moves(5, 6), &on(6));
+    for shown in [3, 5, 6] {
+        let turn = became(&made(on(shown)), &on(6), &before, &moved);
+        assert_eq!(turn, Turn::Same, "{shown}");
+    }
+    assert_eq!(became(&made(on(4)), &on(6), &before, &moved), Turn::Unknown);
+    // Somebody else moved it on since.
+    assert_eq!(became(&third, &on(13), &before, &moved), Turn::Unknown);
+    // Moved from a day it was not known to be on, it is another story.
+    let mut anew = moved.clone();
+    anew.arrived(&moves(13, 14), &on(14));
+    assert_eq!(became(&third, &on(14), &before, &anew), Turn::Unknown);
+
+    let mut over = moved.clone();
+    over.arrived(&done(6), &on(13));
+    // Whoever saved before that meant the turn that is over, whatever its days.
+    assert_eq!(became(&third, &on(3), &moved, &over), Turn::Over);
+    // The next turn was read before the save that completed this one was through.
+    assert_eq!(became(&made(on(13)), &on(13), &moved, &over), Turn::Same);
+    // Unless the save itself comes from a view that still shows this one.
+    let old = made(on(13)).turn(&on(6), &on(13), &moved, &over);
+    assert_eq!(old, Turn::Over);
+    let press = |d| Task {
+        status: TaskStatus::Completed,
+        ..on(d)
+    };
+    let shown = |save: &Task| over.as_shown(save, on(13)).scheduled_date;
+    assert_eq!(shown(&press(6)), day(6));
+    assert_eq!(shown(&press(4)), day(13), "no turn that was completed here");
+    assert_eq!(shown(&on(6)), day(13), "you put the next one there");
+    // Whoever did after it, from a view that was not read again, too.
+    assert_eq!(became(&third, &on(13), &over, &over), Turn::Over);
+    assert_eq!(became(&made(on(6)), &on(13), &over, &over), Turn::Over);
+    assert_eq!(became(&made(on(13)), &on(13), &over, &over), Turn::Same);
+    // Put back on a day it had, it is the turn it is on.
+    over.arrived(&moves(13, 3), &on(3));
+    assert_eq!(became(&third, &on(3), &over, &over), Turn::Same);
+
+    let mut lost = over.clone();
+    assert!(!lost.lost_since(&over));
+    lost.lost();
+    assert!(lost.lost_since(&over));
+}
+
+/// A time that stayed as the day went is not the time of the next day.
+#[test]
+fn a_time_without_its_day_does_not_come_back() {
+    let nine = at(9);
+    let mut off = task("t");
+    off.scheduled_time = nine;
+    let mut planned = task("t");
+    planned.scheduled_date = day(5);
+    let mut row = task("t");
+    row.scheduled_date = day(3);
+    row.scheduled_time = nine;
+    // Taken off its day, which waits, and planned anew without a time.
+    let waits = TaskChange::edit(row.clone(), off.clone()).unwrap();
+    let made = MadeFrom::new(waits.over(&row), &row, [&waits]);
+    let next = made.over(&planned, &row, &waits.over(&row)).unwrap();
+    assert_eq!((next.scheduled_date, next.scheduled_time), (day(5), None));
+    let joined = waits.joined(&row, Next::Edit(Box::new(next))).unwrap();
+    let Remaining::Send(sent) = joined.remaining(Some(&row)) else {
+        panic!("it goes");
+    };
+    assert_eq!((sent.scheduled_date, sent.scheduled_time), (day(5), None));
+    // The day somebody else gave it meanwhile comes without a time as well.
+    let made = MadeFrom::new(off.clone(), &off, []);
+    let mut titled = off.clone();
+    titled.title = "Mine".into();
+    let up = self::sent(&made, &titled, &planned, &planned);
+    assert_eq!((up.scheduled_date, up.scheduled_time), (day(5), None));
+}
+
+/// Checked off and deleted at once: the next turn is no change of somebody
+/// else's.
+#[test]
+fn a_deletion_starts_from_the_turn_the_change_before_it_brought() {
+    let mut turn = task("t");
+    turn.recurrence = Some(weekly());
+    turn.scheduled_date = day(3);
+    let deletion = TaskChange::deletion(turn.clone());
+    let done = edited(&turn, |t| t.status = TaskStatus::Completed);
+    let mut row = turn.clone();
+    row.scheduled_date = day(10);
+    let after = |landed: &TaskChange, row: &Task| {
+        deletion
+            .clone()
+            .once_landed(landed, row)
+            .remaining(Some(row))
+    };
+    assert!(matches!(after(&done, &row), Remaining::Send(_)));
+    let title = edited(&turn, |t| t.title = "Mine".into());
+    let asks = Remaining::Ask(vec![TaskField::ScheduledDate]);
+    assert_eq!(after(&title, &row), asks, "somebody else moved it");
+    // What you moved in it meanwhile is a question all the same.
+    let moves = edited(&turn, |t| t.scheduled_date = day(4));
+    let moves = moves.once_landed(&done, &row);
+    assert_eq!(moves.remaining(Some(&row)), asks);
+}

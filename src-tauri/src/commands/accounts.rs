@@ -1261,10 +1261,12 @@ pub async fn set_account_secret(
 /// (Webex) could be connected but never repaired.
 #[tauri::command]
 pub async fn reconnect_account(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
     registry: State<'_, Arc<AdapterRegistry>>,
     event_log: State<'_, Arc<EventLogWriter>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
+    scheduler: State<'_, SchedulerHandle>,
     account_id: String,
     // The bring-your-own OAuth client secret, when this device does not hold
     // it. A SECOND device is exactly that device: the secret exists where the
@@ -1427,7 +1429,11 @@ pub async fn reconnect_account(
         config.remove(field);
     }
     let account = repo
-        .set_config(&account.id, &Value::Object(config).to_string())
+        .set_config(
+            &account.id,
+            &Value::Object(config).to_string(),
+            Some(&schema),
+        )
         .map_err(|err| CommandError {
             code: "internal",
             message: format!("failed to record the OAuth client: {err}"),
@@ -1445,6 +1451,7 @@ pub async fn reconnect_account(
         SyncEvent::AccountUpdated(account_payload(&account)),
     );
     if let Err(err) = registry.register(&account) {
+        adapter_went(&app, &scheduler);
         return Err(CommandError {
             code: "internal",
             message: format!("adapter registration failed: {err}"),
@@ -1467,13 +1474,23 @@ pub struct UpdateAccountRequest {
     pub values: serde_json::Map<String, Value>,
 }
 
+/// What an account's adapter served went with it, as its new settings did not
+/// open: the views read their listings again, and its reminders ring no more.
+fn adapter_went(app: &tauri::AppHandle, scheduler: &SchedulerHandle) {
+    scheduler.accounts_changed();
+    crate::event_log::scheduler::broadcast_account_listings(app);
+}
+
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn update_account(
+    app: tauri::AppHandle,
     db: State<'_, DbHandle>,
     registry: State<'_, Arc<AdapterRegistry>>,
     event_log: State<'_, Arc<EventLogWriter>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
     refresher: State<'_, Arc<CacheRefresher>>,
+    scheduler: State<'_, SchedulerHandle>,
     request: UpdateAccountRequest,
 ) -> CommandResult<()> {
     let shared = db.shared();
@@ -1488,10 +1505,15 @@ pub async fn update_account(
         request.display_name.as_deref(),
         &request.values,
     )
-    .map_err(|err| CommandError {
-        code: "invalid_input",
-        message: err.to_string(),
+    .map_err(|err| {
+        adapter_went(&app, &scheduler);
+        CommandError {
+            code: "invalid_input",
+            message: err.to_string(),
+        }
     })?;
+    // The reminders of the server before go now, not when they are read next.
+    scheduler.accounts_changed();
     // New endpoint, new data: refresh so the views reflect the edited account
     // without waiting for the periodic loop. Forced for this account only.
     refresher.trigger_account(&request.account_id);

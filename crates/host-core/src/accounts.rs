@@ -15,12 +15,15 @@
 //! "more than one adapter" scenario to route over.
 
 use chrono::Utc;
-use rusqlite::params;
+use plugin_core::account_schema::AccountSchema;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::account_setup::settings_digest;
 use crate::db::SharedConn;
+use crate::operations::give_up_account;
 
 /// The hard-coded account id of the implicit local adapter. Matches
 /// `adapter-local::SOURCE_ID` so existing rows that carry
@@ -411,17 +414,29 @@ impl<'a> AccountsRepo<'a> {
     /// event log unencrypted when end-to-end encryption is off. Callers build
     /// the value with `account_setup::plan_new_account`, which is what keeps
     /// the two halves apart.
-    pub fn set_config(&self, id: &str, config_json: &str) -> Result<Account, AccountsError> {
+    ///
+    /// `schema` is what the account's adapter asks for: where another server or
+    /// user comes with the new settings, what is cached goes
+    /// ([`forget_another`]).
+    pub fn set_config(
+        &self,
+        id: &str,
+        config_json: &str,
+        schema: Option<&AccountSchema>,
+    ) -> Result<Account, AccountsError> {
         let now = Utc::now().to_rfc3339();
         {
             let conn = self.db.lock().expect("db mutex poisoned");
-            let changed = conn.execute(
+            let tx = conn.unchecked_transaction()?;
+            forget_another(&tx, id, config_json, schema)?;
+            let changed = tx.execute(
                 "UPDATE accounts SET config_json = ?, updated_at = ? WHERE id = ?",
                 params![config_json, now, id],
             )?;
             if changed == 0 {
                 return Err(AccountsError::NotFound(id.to_string()));
             }
+            tx.commit()?;
         }
         self.get(id)?
             .ok_or_else(|| AccountsError::NotFound(id.to_string()))
@@ -432,12 +447,43 @@ impl<'a> AccountsRepo<'a> {
             return Err(AccountsError::DeleteLocalForbidden);
         }
         let conn = self.db.lock().expect("db mutex poisoned");
-        let changed = conn.execute("DELETE FROM accounts WHERE id = ?", params![id])?;
+        let tx = conn.unchecked_transaction()?;
+        give_up_account(&tx, id)?;
+        let changed = tx.execute("DELETE FROM accounts WHERE id = ?", params![id])?;
         if changed == 0 {
             return Err(AccountsError::NotFound(id.to_string()));
         }
+        tx.commit()?;
         Ok(())
     }
+}
+
+/// The account `id` is about to get the settings `config_json`. Where they name
+/// another server or user, what is cached belongs to the one before: shown on as
+/// this account's, a change of it would go to whatever has the same id there. The
+/// waits and failures of that server do not hold the new one either.
+pub(crate) fn forget_another(
+    c: &Connection,
+    id: &str,
+    config_json: &str,
+    schema: Option<&AccountSchema>,
+) -> rusqlite::Result<()> {
+    let before: Option<String> = c
+        .query_row(
+            "SELECT config_json FROM accounts WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let another = before.is_some_and(|before| {
+        settings_digest(schema, &before) != settings_digest(schema, config_json)
+    });
+    if another {
+        crate::cache::drop_account(c, id)?;
+        crate::account_gate::forget_gates(c, id)?;
+        crate::operations::clear_lane(c, id)?;
+    }
+    Ok(())
 }
 
 /// Every row reads back, whatever kind it names.

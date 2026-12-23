@@ -371,7 +371,7 @@ fn same_recurrence(a: Option<&EventRecurrence>, b: Option<&EventRecurrence>) -> 
 
 /// The same stored reminders, in any order, each as often: compared by
 /// kind, without the app-start ones.
-fn same_reminders(a: &[Reminder], b: &[Reminder]) -> bool {
+pub(crate) fn same_reminders(a: &[Reminder], b: &[Reminder]) -> bool {
     let stored = |list: &[Reminder]| -> Vec<ReminderKind> {
         list.iter()
             .map(|r| r.kind.clone())

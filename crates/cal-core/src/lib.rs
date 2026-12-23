@@ -42,6 +42,9 @@ pub mod invitation;
 pub mod live_activity;
 pub mod meeting_events;
 pub mod meeting_link_grouping;
+// What becomes of a change that waits for its provider (stage 4 of the pending
+// changes).
+pub mod operation;
 pub mod os_access;
 pub mod recurrence;
 pub mod recurrence_summary;
@@ -58,6 +61,7 @@ pub mod task_assignment;
 // types are not, so `cargo xtask ts-types` can generate them.
 pub mod task_cascade;
 pub mod task_day;
+pub mod task_diff;
 pub mod task_grouping;
 // Anti-silence: `cargo test -p cal-core` without the feature compiles the
 // grouping out and would report green having run none of its pinned cases.

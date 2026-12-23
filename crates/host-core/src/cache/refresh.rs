@@ -307,6 +307,25 @@ impl RefreshTarget {
         }
     }
 
+    /// Whether its adapter is still the account's: another one may have come with
+    /// other settings since the pass began, and is read in the pass after it.
+    fn is_current(&self, registry: &AdapterRegistry) -> bool {
+        match self {
+            Self::Events {
+                account, adapter, ..
+            } => is_same(registry.calendar_adapter(account), adapter),
+            Self::Tasks {
+                account, adapter, ..
+            }
+            | Self::Sections {
+                account, adapter, ..
+            } => is_same(registry.task_adapter(account), adapter),
+            Self::Contacts {
+                account, adapter, ..
+            } => is_same(registry.contact_adapter(account), adapter),
+        }
+    }
+
     /// The scope and container a target reads.
     fn scope_container(&self) -> (SyncScope, &str) {
         match self {
@@ -316,6 +335,11 @@ impl RefreshTarget {
             Self::Contacts { list_id, .. } => (SyncScope::Contacts, list_id),
         }
     }
+}
+
+/// Whether `now`, the adapter the registry has, is `adapter` still.
+fn is_same<A: ?Sized>(now: Option<Arc<A>>, adapter: &Arc<A>) -> bool {
+    now.is_some_and(|now| Arc::ptr_eq(&now, adapter))
 }
 
 /// A host's contacts-sync status holder and its done-signal sink.
@@ -372,6 +396,7 @@ impl CacheRefresher {
                 .map(|d| d.with_timezone(&Utc))
         };
 
+        registry.set_cache(Arc::clone(&cache));
         Arc::new(Self {
             registry,
             cache,
@@ -854,6 +879,13 @@ impl CacheRefresher {
         (total, contact_sync)
     }
 
+    /// Whether a listing asked for at `generation` still says how it is. Where this
+    /// app added, renamed or removed a container meanwhile, the read that follows
+    /// brings the listing, and this one would take it back.
+    fn is_newest(&self, account: &str, scope: SyncScope, generation: u64) -> bool {
+        self.cache.refresh_generation(account, scope, "") == generation
+    }
+
     async fn enumerate_calendars(&self, out: &mut Vec<RefreshTarget>) {
         for (account, adapter) in self.registry.snapshot_calendar_adapters() {
             if self.turned_away(&account, Family::Calendars)
@@ -867,7 +899,11 @@ impl CacheRefresher {
             let generation = self
                 .cache
                 .refresh_generation(&account, SyncScope::Calendars, "");
-            match adapter.list_calendars().await {
+            let listed = adapter.list_calendars().await;
+            if !is_same(self.registry.calendar_adapter(&account), &adapter) {
+                continue;
+            }
+            match listed {
                 Ok(cals) => {
                     self.pass_succeeded.store(true, Ordering::Relaxed);
                     for c in &cals {
@@ -875,10 +911,11 @@ impl CacheRefresher {
                     }
                     // Only notify when the listing actually changed — a
                     // no-op warm pass must not trigger frontend reloads.
-                    if self
-                        .cache
-                        .replace_calendars(&account, &cals)
-                        .unwrap_or(true)
+                    if self.is_newest(&account, SyncScope::Calendars, generation)
+                        && self
+                            .cache
+                            .replace_calendars(&account, &cals)
+                            .unwrap_or(true)
                     {
                         self.emit_updated(SyncScope::Calendars, &account, "");
                     }
@@ -909,16 +946,21 @@ impl CacheRefresher {
             let generation = self
                 .cache
                 .refresh_generation(&account, SyncScope::TaskLists, "");
-            match adapter.list_task_lists().await {
+            let listed = adapter.list_task_lists().await;
+            if !is_same(self.registry.task_adapter(&account), &adapter) {
+                continue;
+            }
+            match listed {
                 Ok(lists) => {
                     self.pass_succeeded.store(true, Ordering::Relaxed);
                     for l in &lists {
                         self.registry.note_task_list_route(&l.id, &account);
                     }
-                    if self
-                        .cache
-                        .replace_task_lists(&account, &lists)
-                        .unwrap_or(true)
+                    if self.is_newest(&account, SyncScope::TaskLists, generation)
+                        && self
+                            .cache
+                            .replace_task_lists(&account, &lists)
+                            .unwrap_or(true)
                     {
                         self.emit_updated(SyncScope::TaskLists, &account, "");
                     }
@@ -973,16 +1015,21 @@ impl CacheRefresher {
             let generation = self
                 .cache
                 .refresh_generation(&account, SyncScope::ContactLists, "");
-            match adapter.list_contact_lists().await {
+            let listed = adapter.list_contact_lists().await;
+            if !is_same(self.registry.contact_adapter(&account), &adapter) {
+                continue;
+            }
+            match listed {
                 Ok(lists) => {
                     self.pass_succeeded.store(true, Ordering::Relaxed);
                     for l in &lists {
                         self.registry.note_contact_list_route(&l.id, &account);
                     }
-                    if self
-                        .cache
-                        .replace_contact_lists(&account, &lists)
-                        .unwrap_or(true)
+                    if self.is_newest(&account, SyncScope::ContactLists, generation)
+                        && self
+                            .cache
+                            .replace_contact_lists(&account, &lists)
+                            .unwrap_or(true)
                     {
                         self.emit_updated(SyncScope::ContactLists, &account, "");
                     }
@@ -1012,6 +1059,9 @@ impl CacheRefresher {
     /// the shared coordinator. A claim miss means a per-read refresh is already
     /// handling it — skip without releasing (we never claimed).
     async fn refresh_one(&self, target: RefreshTarget, window: DateRange) {
+        if !target.is_current(&self.registry) {
+            return;
+        }
         // A busy provider turned this family of the account away earlier in
         // the pass: asking its other containers now would only be turned away
         // too (decision 271).
@@ -1448,6 +1498,51 @@ mod tests {
             .expect("the wait ends at once, not after 240 minutes")
             .unwrap();
         assert_eq!(wake, Wake::Retime);
+    }
+
+    /// An adapter that goes while the pass asks it writes nothing more: what it
+    /// lists is of the server before.
+    #[tokio::test]
+    async fn an_adapter_that_went_meanwhile_writes_nothing() {
+        for replaced in [false, true] {
+            let (refresher, gated, _) = refresher();
+            let known = vec![crate::cache::tests::calendar("known")];
+            refresher.cache.replace_calendars("acc-1", &known).unwrap();
+            let pass = {
+                let refresher = Arc::clone(&refresher);
+                tokio::spawn(async move { refresher.warm_all(true).await })
+            };
+            gated.entered.notified().await;
+            if replaced {
+                refresher.registry.unregister("acc-1");
+            }
+            gated.release.notify_one();
+            pass.await.unwrap();
+            let left = refresher.cache.read_calendars("acc-1").unwrap();
+            assert_eq!(left.len(), usize::from(replaced));
+        }
+    }
+
+    /// This app added a calendar while the pass asked for the listing: that one
+    /// does not know it, and does not take it away again.
+    #[tokio::test]
+    async fn a_listing_from_before_a_change_here_is_not_written() {
+        let (refresher, gated, _) = refresher();
+        let pass = {
+            let refresher = Arc::clone(&refresher);
+            tokio::spawn(async move { refresher.warm_all(true).await })
+        };
+        gated.entered.notified().await;
+        let added = vec![crate::cache::tests::calendar("added")];
+        refresher
+            .cache
+            .invalidate("acc-1", SyncScope::Calendars, "")
+            .unwrap();
+        refresher.cache.replace_calendars("acc-1", &added).unwrap();
+        gated.release.notify_one();
+        pass.await.unwrap();
+        let left = refresher.cache.read_calendars("acc-1").unwrap();
+        assert_eq!(left.len(), 1);
     }
 
     /// In the running loop, the re-timed wait runs no pass of its own: only

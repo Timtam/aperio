@@ -37,6 +37,7 @@ use tracing::{debug, info};
 
 use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
+use crate::operations::WaitingChanges;
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 
 mod observer;
@@ -234,6 +235,7 @@ pub(crate) use own_identity::own_person_asked;
 pub use own_identity::{own_address, own_person, Lookup};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};
+pub(crate) use swr::reread_tasks;
 pub use swr::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
     refresh_tasks, sections_unless_held, spawn_item_refresh, spawn_read_refresh, spawn_refresh,
@@ -285,6 +287,10 @@ pub struct CacheStore {
     /// with: after a restart nothing is proven until the first refresh.
     event_proofs:
         std::sync::Arc<std::sync::Mutex<std::collections::HashMap<(String, String), EventProof>>>,
+    /// How many adapters each account has had that are gone by now
+    /// ([`Self::adapter_replaced`]); counted into every refresh generation of
+    /// the account.
+    adapters_gone: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, u64>>>,
     /// Decision 271: per container, the refresh generation a refresh that
     /// failed for a busy provider was CLAIMED at. While the container's row
     /// still says busy and its generation has not moved, the per-read
@@ -355,6 +361,9 @@ impl Attempt {
         }
     }
 }
+
+/// The bit of a refresh generation from which on it counts the account's adapters.
+const ADAPTERS_FROM: u32 = 32;
 
 /// Who decides when a container that failed busy is read again (stage
 /// 1b-1b-4): decision 271's pause or the account gate.
@@ -657,6 +666,7 @@ impl CacheStore {
             refresh_generations: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
             )),
+            adapters_gone: std::sync::Arc::default(),
             event_proofs: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
             )),
@@ -677,15 +687,43 @@ impl CacheStore {
 
     /// Current refresh generation for a container (0 when never invalidated). A
     /// background refresh captures this before its fetch; if it differs at
-    /// write-time a local mutation invalidated the container mid-fetch, so the
-    /// fetched snapshot is stale and the write must be dropped.
+    /// write-time a local mutation invalidated the container mid-fetch, or the
+    /// account got another adapter ([`Self::adapter_replaced`]), so the fetched
+    /// snapshot is stale and the write must be dropped.
+    ///
+    /// Its upper half counts the adapters the account had before this one.
     pub fn refresh_generation(&self, account: &str, scope: SyncScope, container: &str) -> u64 {
-        *self
+        let adapters = self.adapters_gone(account) << ADAPTERS_FROM;
+        let container = *self
             .refresh_generations
             .lock()
             .expect("cache refresh-generation poisoned")
             .get(&(account.to_string(), scope.as_str(), container.to_string()))
-            .unwrap_or(&0)
+            .unwrap_or(&0);
+        adapters | container
+    }
+
+    /// How many adapters the account had before the one it has now.
+    fn adapters_gone(&self, account: &str) -> u64 {
+        let gone = self.adapters_gone.lock().expect("cache adapters poisoned");
+        gone.get(account).copied().unwrap_or_default()
+    }
+
+    /// The adapter of `account` is gone from the registry, or another one took its
+    /// place: what it is still reading is not kept any more. Where that is for
+    /// `another` server or user, nothing it brought stays either.
+    pub(crate) fn adapter_replaced(&self, account: &str, another: bool) {
+        *self
+            .adapters_gone
+            .lock()
+            .expect("cache adapters poisoned")
+            .entry(account.to_owned())
+            .or_default() += 1;
+        if another {
+            if let Err(err) = self.prune_account(account) {
+                tracing::warn!(account, %err, "what is cached of the account before could not be dropped");
+            }
+        }
     }
 
     /// Bump a container's refresh generation. Called from [`Self::invalidate`] so
@@ -1368,8 +1406,36 @@ impl CacheStore {
 
     // ── Tasks ────────────────────────────────────────────────────────
 
+    /// The rows as the provider had them: what a write is compared with. What
+    /// is shown is [`Self::shown_tasks`].
     pub(crate) fn read_tasks(&self, account: &str, list: &str) -> DbResult<Vec<Task>> {
         self.read_by_list("cache_tasks", account, list)
+    }
+
+    /// The tasks of a list as they are shown: the provider's rows with the
+    /// changes that wait laid over them ([`crate::operations`]). Both are read
+    /// at one moment, so a change that arrives meanwhile shows either way.
+    pub(crate) fn shown_tasks(&self, account: &str, list: &str) -> DbResult<Vec<Task>> {
+        self.db.with_read_conn(|c| {
+            let tx = c.unchecked_transaction()?;
+            let rows = rows_by_list(&tx, "cache_tasks", account, list)?;
+            Ok(WaitingChanges::of(&tx, account, list)?.laid_over(rows))
+        })
+    }
+
+    /// `rows`, read from the provider a moment ago, as they are shown. As they
+    /// came where the changes that wait cannot be read.
+    pub(crate) fn shown_over(&self, account: &str, list: &str, rows: Vec<Task>) -> Vec<Task> {
+        match self
+            .db
+            .with_read_conn(|c| WaitingChanges::of(c, account, list))
+        {
+            Ok(waiting) => waiting.laid_over(rows),
+            Err(err) => {
+                tracing::warn!(account, %err, "the changes that wait could not be read");
+                rows
+            }
+        }
     }
 
     pub fn replace_list_tasks(&self, account: &str, list: &str, tasks: &[Task]) -> DbResult<bool> {
@@ -1378,14 +1444,63 @@ impl CacheStore {
         })
     }
 
-    pub fn apply_tasks_delta(
+    /// [`Self::replace_list_tasks`] for a read that began at refresh generation
+    /// `generation`, asked inside the transaction as
+    /// [`Self::replace_sections_if_current`] asks: a read from before a change
+    /// landed must not bring the old task back. `Ok(None)` when it was not
+    /// written.
+    pub fn replace_list_tasks_if_current(
+        &self,
+        account: &str,
+        list: &str,
+        tasks: &[Task],
+        generation: u64,
+    ) -> DbResult<Option<bool>> {
+        self.replace_by_list_checked(
+            "cache_tasks",
+            SyncScope::Tasks,
+            account,
+            list,
+            tasks,
+            |t| t.id.as_str(),
+            Some(generation),
+        )
+    }
+
+    /// A delta that began at refresh generation `generation`, on the same terms
+    /// as [`Self::replace_list_tasks_if_current`].
+    pub fn apply_tasks_delta_if_current(
         &self,
         account: &str,
         list: &str,
         delta: &Delta<Task>,
-    ) -> DbResult<bool> {
-        self.apply_by_list_delta("cache_tasks", SyncScope::Tasks, account, list, delta, |t| {
-            t.id.as_str()
+        generation: u64,
+    ) -> DbResult<Option<bool>> {
+        self.apply_by_list_delta(
+            "cache_tasks",
+            SyncScope::Tasks,
+            account,
+            list,
+            delta,
+            |t| t.id.as_str(),
+            Some(generation),
+        )
+    }
+
+    /// Change what the store holds of a list's tasks, in one transaction, and
+    /// mark the list stale with it. A refresh whose read began before that finds
+    /// the generation moved, whichever of the two gets the writer first.
+    pub(crate) fn changing_tasks<R>(
+        &self,
+        account: &str,
+        list: &str,
+        change: impl FnOnce(&Connection) -> DbResult<R>,
+    ) -> DbResult<R> {
+        self.db.with_immediate_tx(|tx| {
+            let out = change(tx)?;
+            self.bump_refresh_generation(account, SyncScope::Tasks, list);
+            mark_stale(tx, account, SyncScope::Tasks, list)?;
+            Ok(out)
         })
     }
 
@@ -1501,14 +1616,16 @@ impl CacheStore {
         list: &str,
         delta: &Delta<Contact>,
     ) -> DbResult<bool> {
-        self.apply_by_list_delta(
+        let changed = self.apply_by_list_delta(
             "cache_contacts",
             SyncScope::Contacts,
             account,
             list,
             delta,
             |c| c.id.as_str(),
-        )
+            None,
+        )?;
+        Ok(changed.unwrap_or(false))
     }
 
     // ── Container listings ───────────────────────────────────────────
@@ -1524,7 +1641,7 @@ impl CacheStore {
             account,
             calendars,
             |c| c.id.as_str(),
-            &[("cache_events", "calendar_id")],
+            &[("cache_events", "calendar_id", SyncScope::Events)],
         )
     }
 
@@ -1539,7 +1656,10 @@ impl CacheStore {
             account,
             lists,
             |l| l.id.as_str(),
-            &[("cache_tasks", "list_id"), ("cache_sections", "list_id")],
+            &[
+                ("cache_tasks", "list_id", SyncScope::Tasks),
+                ("cache_sections", "list_id", SyncScope::Sections),
+            ],
         )
     }
 
@@ -1554,7 +1674,7 @@ impl CacheStore {
             account,
             lists,
             |l| l.id.as_str(),
-            &[("cache_contacts", "list_id")],
+            &[("cache_contacts", "list_id", SyncScope::Contacts)],
         )
     }
 
@@ -1733,75 +1853,6 @@ impl CacheStore {
         })
     }
 
-    pub fn upsert_task(&self, account: &str, list: &str, task: &Task) -> DbResult<()> {
-        self.upsert_by_list("cache_tasks", account, list, task, task.id.as_str())
-    }
-
-    pub fn remove_task(&self, account: &str, list: &str, id: &str) -> DbResult<()> {
-        self.remove_by_list("cache_tasks", account, list, id)
-    }
-
-    /// Write-through for a successful EXTERNAL task UPDATE: replace the
-    /// provider's returned row in the snapshot, then mark the list stale.
-    ///
-    /// Invalidate-only left the RETAINED pre-write rows as what the SWR
-    /// cold fallback served, so a check-off stayed visibly open until a
-    /// background refresh landed — which on the device-reminders adapter
-    /// lags long enough to read as "nothing happened".
-    ///
-    /// USE ONLY FOR UPDATES, not creates. The row must already exist in the
-    /// snapshot under its READ id, because we key the replace on
-    /// `native_id` (the stable underlying identity — the CalDAV `href`,
-    /// the EWS `ItemId`), NOT the full composite id. That matters for
-    /// adapters that ROTATE the composite id on write: EWS rotates the
-    /// ChangeKey suffix on every edit, so a plain upsert would leave the
-    /// pre-edit `item|ckA` row alongside the fresh `item|ckB` and show the
-    /// task twice. Purging the native group first collapses them. For
-    /// stable-id adapters (device reminders, Vikunja, Google, Todoist)
-    /// native_id == id, so this is exactly the row a plain upsert would have
-    /// replaced.
-    ///
-    /// Creates deliberately do NOT go through here: a created row's id may
-    /// not match the id the READ path later assigns the same task (CalDAV's
-    /// create returns the bare uid, reads return `{href}|{uid}` — different
-    /// native ids), so upserting it would plant a row the next delta can't
-    /// reconcile, producing a persistent duplicate. Creates stay
-    /// invalidate-only (the new task surfaces on the next refresh, as before
-    /// this whole write-through change).
-    ///
-    /// Skipped entirely when the list holds NO cached rows: a never-warmed
-    /// list live-reads on the cold fallback anyway, and a lone row would
-    /// masquerade as the whole list. (For a real update the list is always
-    /// warm — the task being edited was read from it.)
-    pub fn write_through_task(&self, account: &str, list: &str, task: &Task) -> DbResult<()> {
-        let has_rows = self
-            .read_tasks(account, list)
-            .map(|rows| !rows.is_empty())
-            .unwrap_or(false);
-        if has_rows {
-            let native = native_id(&task.id);
-            self.db.with_conn(|c| {
-                c.execute(
-                    "DELETE FROM cache_tasks
-                      WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3",
-                    params![account, list, native],
-                )?;
-                Ok::<_, DbError>(())
-            })?;
-            self.upsert_task(account, list, task)?;
-        }
-        self.invalidate(account, SyncScope::Tasks, list)
-    }
-
-    /// Delete-side twin of [`Self::write_through_task`]: drop the row so the
-    /// retained snapshot can't resurrect it, then mark the list stale.
-    /// Callers pass the task's READ id (the composite the UI holds), which is
-    /// exactly the snapshot row's id, so the keyed-on-`id` delete matches.
-    pub fn write_through_task_removal(&self, account: &str, list: &str, id: &str) -> DbResult<()> {
-        self.remove_task(account, list, id)?;
-        self.invalidate(account, SyncScope::Tasks, list)
-    }
-
     fn upsert_by_list<T: Serialize>(
         &self,
         table: &str,
@@ -1920,17 +1971,8 @@ impl CacheStore {
         // flight sees the change and drops its now-stale write (rather than
         // re-freshening the cache over the invalidation we're about to make).
         self.bump_refresh_generation(account, scope, container);
-        self.db.with_conn(|c| {
-            c.execute(
-                "UPDATE cache_sync_state
-                    SET window_start = NULL, window_end = NULL,
-                        last_success_at = COALESCE(last_refreshed_at, last_success_at),
-                        last_refreshed_at = NULL
-                  WHERE account_id = ?1 AND scope = ?2 AND container_id = ?3",
-                params![account, scope.as_str(), container],
-            )?;
-            Ok(())
-        })
+        self.db
+            .with_conn(|c| mark_stale(c, account, scope, container))
     }
 
     /// [`Self::invalidate`] after an event was CREATED in `calendar`, keeping
@@ -2070,6 +2112,11 @@ impl CacheStore {
         attempt: Attempt,
         governs: Governs,
     ) -> DbResult<bool> {
+        // What the adapter before met says nothing about the one the account has
+        // now, which may ask another server.
+        if attempt.generation() >> ADAPTERS_FROM != self.adapters_gone(account) {
+            return Ok(false);
+        }
         // The log text without the wait the provider named (stage 2-3g): a
         // busy provider naming another wait each time is the same failure.
         let message = err.text_without_wait();
@@ -2418,15 +2465,7 @@ impl CacheStore {
     /// reset, manual "clear cache", or belt-and-braces on account
     /// removal — the FK cascade already handles the delete path).
     pub fn prune_account(&self, account: &str) -> DbResult<()> {
-        self.db.with_tx(|tx| {
-            for table in CACHE_TABLES {
-                tx.execute(
-                    &format!("DELETE FROM {table} WHERE account_id = ?1"),
-                    params![account],
-                )?;
-            }
-            Ok(())
-        })
+        self.db.with_tx(|tx| Ok(drop_account(tx, account)?))
     }
 
     /// Drop every cached row and sync-state row of the families `served`
@@ -2498,11 +2537,13 @@ impl CacheStore {
     }
 
     /// `children` = the per-container item tables hanging off this listing
-    /// (`(table, container-fk-column)`). A container DROPPED from a
-    /// successfully fetched listing is an authoritative removal, so its
-    /// item rows (and sync-state rows) are pruned in the same transaction —
-    /// otherwise a deleted calendar's cached events would keep being served
-    /// to any code still holding the id (e.g. a persisted selection).
+    /// (`(table, container-fk-column, scope)`). A container that a
+    /// successfully fetched listing does not name is gone, so its item rows
+    /// (and sync-state rows) are pruned in the same transaction — otherwise a
+    /// deleted calendar's cached events would keep being served to any code
+    /// still holding the id (e.g. a persisted selection), and found by the
+    /// search. Not only those the listing before named, nor only where the
+    /// listing changed: a read that was under way may have written its rows since.
     fn replace_listing<T: Serialize>(
         &self,
         table: &str,
@@ -2510,7 +2551,7 @@ impl CacheStore {
         account: &str,
         items: &[T],
         id_of: impl Fn(&T) -> &str,
-        children: &[(&str, &str)],
+        children: &[(&str, &str, SyncScope)],
     ) -> DbResult<bool> {
         let now = now_ts();
         let sel = format!("SELECT id, payload FROM {table} WHERE account_id = ?1");
@@ -2572,25 +2613,25 @@ impl CacheStore {
                     added_ids = ?delta.added,
                     "container listing changed"
                 );
-                let dropped = delta.dropped;
                 tx.execute(&del, params![account])?;
                 for item in items {
                     let json = to_json(item, table)?;
                     tx.execute(&ins, params![account, id_of(item), json, now])?;
                 }
-                for id in &dropped {
-                    for (child, fk) in children {
-                        tx.execute(
-                            &format!("DELETE FROM {child} WHERE account_id = ?1 AND {fk} = ?2"),
-                            params![account, id],
-                        )?;
-                    }
-                    tx.execute(
+            }
+            let listed = format!("(SELECT id FROM {table} WHERE account_id = ?1)");
+            for (child, fk, scope) in children {
+                tx.execute(
+                    &format!("DELETE FROM {child} WHERE account_id = ?1 AND {fk} NOT IN {listed}"),
+                    params![account],
+                )?;
+                tx.execute(
+                    &format!(
                         "DELETE FROM cache_sync_state
-                         WHERE account_id = ?1 AND container_id = ?2",
-                        params![account, id],
-                    )?;
-                }
+                          WHERE account_id = ?1 AND scope = ?2 AND container_id NOT IN {listed}"
+                    ),
+                    params![account, scope.as_str()],
+                )?;
             }
             mark_refreshed(tx, account, scope, "", &now)?;
             Ok(!unchanged)
@@ -2603,14 +2644,8 @@ impl CacheStore {
         account: &str,
         list: &str,
     ) -> DbResult<Vec<T>> {
-        let sql = format!(
-            "SELECT payload FROM {table} WHERE account_id = ?1 AND list_id = ?2 ORDER BY id"
-        );
-        self.db.with_read_conn(|c| {
-            let mut stmt = c.prepare(&sql)?;
-            let rows = stmt.query_map(params![account, list], |r| r.get::<_, String>(0))?;
-            rows_to_structs(rows, table)
-        })
+        self.db
+            .with_read_conn(|c| rows_by_list(c, table, account, list))
     }
 
     fn replace_by_list<T: Serialize>(
@@ -2672,6 +2707,9 @@ impl CacheStore {
         })
     }
 
+    /// Written only where `generation`, if given, is the container's refresh
+    /// generation still, as [`Self::replace_by_list_checked`] asks.
+    #[allow(clippy::too_many_arguments)]
     fn apply_by_list_delta<T: Serialize>(
         &self,
         table: &str,
@@ -2680,7 +2718,8 @@ impl CacheStore {
         list: &str,
         delta: &Delta<T>,
         id_of: impl Fn(&T) -> &str,
-    ) -> DbResult<bool> {
+        generation: Option<u64>,
+    ) -> DbResult<Option<bool>> {
         let now = now_ts();
         let upsert = format!(
             "INSERT INTO {table} (account_id, list_id, id, native_id, payload, cached_at)
@@ -2698,6 +2737,11 @@ impl CacheStore {
              WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3"
         );
         self.db.with_tx(|tx| {
+            if generation.is_some_and(|generation| {
+                self.refresh_generation(account, scope, list) != generation
+            }) {
+                return Ok(None);
+            }
             let mut changed = !delta.changes.is_empty();
             for item in &delta.changes {
                 let id = id_of(item);
@@ -2722,12 +2766,23 @@ impl CacheStore {
                    consecutive_failures = 0",
                 params![account, scope.as_str(), list, delta.new_token, now],
             )?;
-            Ok(changed)
+            Ok(Some(changed))
         })
     }
 }
 
-/// Tables wiped by [`CacheStore::prune_account`].
+/// Drop all that is cached for one account; see [`CacheStore::prune_account`].
+pub(crate) fn drop_account(c: &Connection, account: &str) -> rusqlite::Result<()> {
+    for table in CACHE_TABLES {
+        c.execute(
+            &format!("DELETE FROM {table} WHERE account_id = ?1"),
+            params![account],
+        )?;
+    }
+    Ok(())
+}
+
+/// Tables wiped by [`drop_account`].
 const CACHE_TABLES: &[&str] = &[
     "cache_events",
     "cache_tasks",
@@ -2740,6 +2795,93 @@ const CACHE_TABLES: &[&str] = &[
 ];
 
 // ── Free helpers ─────────────────────────────────────────────────────
+
+fn rows_by_list<T: DeserializeOwned>(
+    c: &Connection,
+    table: &str,
+    account: &str,
+    list: &str,
+) -> DbResult<Vec<T>> {
+    let sql =
+        format!("SELECT payload FROM {table} WHERE account_id = ?1 AND list_id = ?2 ORDER BY id");
+    let mut stmt = c.prepare(&sql)?;
+    let rows = stmt.query_map(params![account, list], |r| r.get::<_, String>(0))?;
+    rows_to_structs(rows, table)
+}
+
+/// The provider's row of the task `id` names, by its native id; `None` where the
+/// store has none, or cannot read it.
+pub(crate) fn task_row(
+    c: &Connection,
+    account: &str,
+    list: &str,
+    id: &str,
+) -> DbResult<Option<Task>> {
+    let mut stmt = c.prepare(
+        "SELECT payload FROM cache_tasks
+          WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3
+          ORDER BY cached_at DESC LIMIT 1",
+    )?;
+    let rows = stmt.query_map(params![account, list, native_id(id)], |r| r.get(0))?;
+    Ok(rows_to_structs(rows, "cache_tasks")?.into_iter().next())
+}
+
+/// Put `task`, as the provider answered a save of it, in the place of the rows
+/// with its native id. An adapter may give it another id with every version (the
+/// ChangeKey of an Exchange id): replaced by the whole id, the old row would
+/// stay beside the new one.
+///
+/// Never for a task that was just created: the id its creation answers may not
+/// be the one a read gives it (CalDAV's bare uid against `{href}|{uid}`), and
+/// the row would stay as a second one.
+///
+/// Nothing for a list without rows: a lone row would pass for the whole list.
+pub(crate) fn put_task(c: &Connection, account: &str, list: &str, task: &Task) -> DbResult<()> {
+    let has_rows: bool = c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM cache_tasks WHERE account_id = ?1 AND list_id = ?2)",
+        params![account, list],
+        |r| r.get(0),
+    )?;
+    if !has_rows {
+        return Ok(());
+    }
+    drop_task(c, account, list, &task.id)?;
+    c.execute(
+        "INSERT INTO cache_tasks (account_id, list_id, id, native_id, payload, cached_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            account,
+            list,
+            task.id,
+            native_id(&task.id),
+            to_json(task, "cache_tasks")?,
+            now_ts()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Take the rows with the native id of `id` out of the store.
+pub(crate) fn drop_task(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
+    c.execute(
+        "DELETE FROM cache_tasks WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3",
+        params![account, list, native_id(id)],
+    )?;
+    Ok(())
+}
+
+/// Clear what makes a container count as fresh; see [`CacheStore::invalidate`].
+fn mark_stale(c: &Connection, account: &str, scope: SyncScope, container: &str) -> DbResult<()> {
+    c.execute(
+        "UPDATE cache_sync_state
+            SET window_start = NULL, window_end = NULL,
+                last_success_at = COALESCE(last_refreshed_at, last_success_at),
+                last_refreshed_at = NULL
+          WHERE account_id = ?1 AND scope = ?2 AND container_id = ?3",
+        params![account, scope.as_str(), container],
+    )?;
+    Ok(())
+}
 
 fn insert_event(
     tx: &Connection,
@@ -2894,7 +3036,7 @@ fn is_exchange_id(id: &str) -> bool {
         && id[2..].contains('|')
 }
 
-fn native_id(id: &str) -> &str {
+pub(crate) fn native_id(id: &str) -> &str {
     let bytes = id.as_bytes();
     let stripped = if bytes.len() >= 2 && bytes[1] == b':' {
         &id[2..]

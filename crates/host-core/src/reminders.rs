@@ -18,6 +18,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use cal_core::live_activity::LiveOccurrence;
+use cal_core::operation::PendingMark;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
     NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind, SoundConfig, Task,
@@ -486,6 +487,7 @@ pub async fn enumerate_external_scan(
             else {
                 continue;
             };
+            let tasks = tasks_that_ring(cache, &account_id, &list.id, tasks);
             acc.extend(pass.task_list_triggers(tasks, me.as_ref()));
         }
     }
@@ -690,9 +692,21 @@ pub async fn external_task_list_triggers(
         )
         .await;
     match tasks {
-        Some(tasks) => ContainerTriggers::Read(pass.task_list_triggers(tasks, me.as_ref())),
+        Some(tasks) => {
+            let tasks = tasks_that_ring(cache, &account_id, list_id, tasks);
+            ContainerTriggers::Read(pass.task_list_triggers(tasks, me.as_ref()))
+        }
         None => ContainerTriggers::Unread,
     }
+}
+
+/// `tasks`, as the provider or the cache answered them, as they are shown: one
+/// with a change that waits rings by what you saved, and one that will be
+/// deleted no more.
+fn tasks_that_ring(cache: &CacheStore, account: &str, list: &str, tasks: Vec<Task>) -> Vec<Task> {
+    let mut tasks = cache.shown_over(account, list, tasks);
+    tasks.retain(|task| task.pending != Some(PendingMark::Deleting));
+    tasks
 }
 
 #[derive(Clone, Copy)]
@@ -5150,6 +5164,7 @@ mod tests {
     ) -> Task {
         Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "task-1".into(),
@@ -6808,6 +6823,49 @@ mod tests {
             let full = enumerate_external_triggers(&registry, &cache, &shared).await;
             assert_eq!(ids(&full), ["mine", "nobodys", "theirs"]);
             assert_eq!(*account.reads.lock().unwrap(), ["events cal-1"]);
+        }
+
+        /// A task with a change that waits rings by what you saved, whether the
+        /// provider answers or the cache does; one that will be deleted rings
+        /// no more.
+        #[tokio::test]
+        async fn a_task_rings_by_the_change_that_waits() {
+            use cal_core::operation::TaskChange;
+            for fail in [false, true] {
+                let db = DbHandle::open_in_memory().expect("in-memory db");
+                let shared = db.shared();
+                let cache = CacheStore::new(db.clone());
+                add_account(&shared);
+                let tasks = ["as-it-was", "deleted", "done", "sooner"]
+                    .map(|id| due_tomorrow(id, Vec::new()));
+                keep(&cache, &shared, &[], &[], &tasks);
+                let [_, deleted, done, sooner] = tasks.clone();
+                let mut finished = done.clone();
+                finished.status = TaskStatus::Completed;
+                let mut early = sooner.clone();
+                early.deadline_time = NaiveTime::from_hms_opt(9, 0, 0);
+                for change in [
+                    TaskChange::deletion(deleted),
+                    TaskChange::edit(done, finished).unwrap(),
+                    TaskChange::edit(sooner, early).unwrap(),
+                ] {
+                    crate::operations::tests::keep(&db, "acc-1", "list-1", change);
+                }
+                let mut account = Account::new(Vec::new(), tasks.to_vec(), None);
+                account.fail = fail;
+                let registry = registry_with(Arc::new(account));
+
+                let full = enumerate_external_triggers(&registry, &cache, &shared).await;
+                assert_eq!(ids(&full), ["as-it-was", "sooner"], "{fail}");
+                let rung = moments(&full);
+                assert_eq!(rung[0].1 - rung[1].1, ChronoDuration::hours(1), "{fail}");
+                let ContainerTriggers::Read(alone) =
+                    external_task_list_triggers(&registry, &cache, &shared, "list-1").await
+                else {
+                    panic!("read");
+                };
+                assert_eq!(moments(&alone), rung, "{fail}");
+            }
         }
 
         /// The reminder read counts no round and records no failure, held or

@@ -379,7 +379,7 @@ pub fn connect(
             // what the sync panel reads back, so leaving it would have shown one
             // host while uploading to another.
             Some(existing) if same_target => accounts
-                .set_config(&existing.id, &plan.config_json)
+                .set_config(&existing.id, &plan.config_json, Some(&schema))
                 .map_err(accounts_err)?,
             Some(existing) => {
                 // The row is reused — its id is what the device-local half and the
@@ -395,7 +395,7 @@ pub fn connect(
                     }
                 }
                 let renamed = accounts
-                    .set_config(&existing.id, &plan.config_json)
+                    .set_config(&existing.id, &plan.config_json, Some(&schema))
                     .map_err(accounts_err)?;
                 accounts
                     .rename(

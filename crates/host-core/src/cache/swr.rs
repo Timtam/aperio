@@ -14,6 +14,7 @@ use super::{
     unbounded_window, Attempt, CacheObserver, CacheStore, CacheUpdatedPayload, Delta,
     RefreshCoordinator, SyncScope, SyncState,
 };
+use crate::db::DbResult;
 
 /// Freshness window before a cached snapshot triggers a background
 /// refresh. Short enough to keep an open session current, long enough to
@@ -134,7 +135,7 @@ pub fn spawn_refresh<T, Fut, Fetch, Write>(
     T: Send + 'static,
     Fut: Future<Output = cal_core::Result<Vec<T>>> + Send + 'static,
     Fetch: FnOnce() -> Fut + Send + 'static,
-    Write: FnOnce(&CacheStore, &[T]) -> crate::db::DbResult<bool> + Send + 'static,
+    Write: FnOnce(&CacheStore, &[T]) -> DbResult<bool> + Send + 'static,
 {
     // Not while the OS withholds this family: the attempt would fail the same
     // way at once, on every read (bursts of dozens a second after a phone
@@ -166,6 +167,9 @@ pub fn spawn_refresh<T, Fut, Fetch, Write>(
     }
     rt.spawn(async move {
         match fetch().await {
+            // Changed here meanwhile, or read from an adapter that is gone: the
+            // next read asks again.
+            Ok(_) if cache.refresh_generation(&account, scope, &container) != generation => {}
             Ok(items) => match write(&cache, &items) {
                 Ok(true) => observer.cache_updated(&CacheUpdatedPayload {
                     scope: scope.as_str().to_string(),
@@ -609,10 +613,24 @@ pub async fn refresh_tasks(
     account: &str,
     list: &str,
 ) -> cal_core::Result<bool> {
+    let kept = reread_tasks(cache, ext, account, list).await?;
+    Ok(kept.map_or(true, |changed| changed.unwrap_or(false)))
+}
+
+/// [`refresh_tasks`] for a caller that decides by the rows it brings: whether
+/// they were kept, `Ok(Some(changed))`; `Ok(None)` where this app wrote the list
+/// meanwhile and they were dropped, `Err` where they could not be stored.
+pub(crate) async fn reread_tasks(
+    cache: &CacheStore,
+    ext: &dyn TasksFeature,
+    account: &str,
+    list: &str,
+) -> cal_core::Result<DbResult<Option<bool>>> {
     // Snapshot the generation BEFORE the (slow) fetch. If a local mutation
     // invalidates this list while we fetch (e.g. a task completed in the
     // day-start review), the generation changes and we drop our now-stale write
-    // so it can't clobber the invalidation with the pre-mutation snapshot.
+    // so it can't clobber the invalidation with the pre-mutation snapshot. The
+    // store compares it inside its transaction.
     let gen = cache.refresh_generation(account, SyncScope::Tasks, list);
     let token = cache
         .get_sync_state(account, SyncScope::Tasks, list)
@@ -620,38 +638,28 @@ pub async fn refresh_tasks(
         .flatten()
         .and_then(|s| s.sync_token);
     match ext.get_tasks_delta(list, token.as_deref()).await {
-        Ok(cs) => {
-            if cache.refresh_generation(account, SyncScope::Tasks, list) != gen {
-                return Ok(false);
-            }
-            if cs.full_resync || token.is_none() {
-                let changed = cache
-                    .replace_list_tasks(account, list, &cs.changes)
-                    .unwrap_or(true);
+        Ok(cs) if cs.full_resync || token.is_none() => {
+            let kept = cache.replace_list_tasks_if_current(account, list, &cs.changes, gen);
+            // Only with its rows: a token ahead of them would let the next delta
+            // skip what this one failed to store.
+            if matches!(kept, Ok(Some(_))) {
                 let _ = cache.set_token(account, SyncScope::Tasks, list, cs.new_token.as_deref());
-                Ok(changed)
-            } else {
-                Ok(cache
-                    .apply_tasks_delta(
-                        account,
-                        list,
-                        &Delta {
-                            changes: cs.changes,
-                            deletions: cs.deletions,
-                            new_token: cs.new_token,
-                        },
-                    )
-                    .unwrap_or(true))
             }
+            Ok(kept)
         }
+        Ok(cs) => Ok(cache.apply_tasks_delta_if_current(
+            account,
+            list,
+            &Delta {
+                changes: cs.changes,
+                deletions: cs.deletions,
+                new_token: cs.new_token,
+            },
+            gen,
+        )),
         Err(cal_core::Error::Unsupported(_)) => {
             let tasks = ext.get_tasks(list).await?;
-            if cache.refresh_generation(account, SyncScope::Tasks, list) != gen {
-                return Ok(false);
-            }
-            Ok(cache
-                .replace_list_tasks(account, list, &tasks)
-                .unwrap_or(true))
+            Ok(cache.replace_list_tasks_if_current(account, list, &tasks, gen))
         }
         Err(err) => Err(err),
     }
@@ -772,12 +780,13 @@ pub async fn refresh_contacts(
                 return Ok(false);
             }
             if cs.full_resync || token.is_none() {
-                let changed = cache
-                    .replace_list_contacts(account, list, &cs.changes)
-                    .unwrap_or(true);
-                let _ =
-                    cache.set_token(account, SyncScope::Contacts, list, cs.new_token.as_deref());
-                Ok(changed)
+                let kept = cache.replace_list_contacts(account, list, &cs.changes);
+                // Only with its rows, as for tasks.
+                if kept.is_ok() {
+                    let token = cs.new_token.as_deref();
+                    let _ = cache.set_token(account, SyncScope::Contacts, list, token);
+                }
+                Ok(kept.unwrap_or(true))
             } else {
                 Ok(cache
                     .apply_contacts_delta(

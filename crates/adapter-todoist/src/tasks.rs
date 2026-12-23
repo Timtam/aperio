@@ -860,6 +860,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
 
     Task {
         left_out: Vec::new(),
+        pending: None,
         original_left_in: None,
         assignees: extract_assignees(entry.assignee_id),
         id: entry.id,
@@ -1624,6 +1625,7 @@ mod tests {
         let client = fixture_client(&server.url());
         let task = Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -1689,6 +1691,7 @@ mod tests {
         let client = fixture_client(&server.url());
         let task = Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -1756,6 +1759,7 @@ mod tests {
         let client = fixture_client(&server.url());
         let task = Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -1810,6 +1814,7 @@ mod tests {
         let client = fixture_client(&server.url());
         let task = Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
@@ -2083,6 +2088,7 @@ mod tests {
         // unassigns rather than leaving a stale assignee.
         let task = Task {
             left_out: Vec::new(),
+            pending: None,
             original_left_in: None,
             scheduled_end_time: None,
             assignees: Vec::new(),
