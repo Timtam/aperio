@@ -521,7 +521,6 @@ fn clear_old_folders(root: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cal_core::{Calendar, NewEvent};
 
     /// Each send gets a folder of its own; a recent one stays.
     #[test]
@@ -1094,82 +1093,5 @@ mod tests {
             ),
             Err(InvitationError::NoUid)
         );
-    }
-
-    fn calendar(id: &str, by_file: bool, keeps_uid: bool) -> Calendar {
-        let raw = serde_json::json!({
-            "id": id,
-            "name": id,
-            "color": null,
-            "read_only": false,
-            "invites_by_file": by_file,
-            "keeps_uid": keeps_uid
-        });
-        serde_json::from_value(raw).expect("a calendar")
-    }
-
-    fn new_meeting() -> NewEvent {
-        let raw = serde_json::json!({
-            "title": "Planning",
-            "description": null,
-            "location": null,
-            "start": "2026-12-14T09:00:00Z",
-            "end": "2026-12-14T10:00:00Z",
-            "all_day": false,
-            "recurrence": null,
-            "color_label": null,
-            "reminders": [],
-            "sound": null,
-            "attendees": ["ana@example.org"],
-            "invites_by_file": true
-        });
-        serde_json::from_value(raw).expect("a new event")
-    }
-
-    /// A create invited by file keeps the choice where the calendar offers
-    /// it and loses it elsewhere; its UID is the adapter's to give.
-    #[test]
-    fn a_create_invited_by_file_keeps_the_choice_only_where_offered() {
-        let calendars = [
-            calendar("keeps", true, true),
-            calendar("google", true, false),
-            calendar("graph", false, false),
-        ];
-        let guard = |calendar_id: &str, mut event: NewEvent| {
-            crate::event_write::guard_invites_by_file(&mut event, &calendars, calendar_id);
-            event
-        };
-
-        let kept = guard("keeps", new_meeting());
-        assert!(kept.invites_by_file);
-        assert_eq!(kept.uid_to_keep, None, "the adapter mints it");
-        // One the request brings stays.
-        let given = guard(
-            "keeps",
-            NewEvent {
-                uid_to_keep: Some("file-1@example.net".into()),
-                ..new_meeting()
-            },
-        );
-        assert_eq!(given.uid_to_keep.as_deref(), Some("file-1@example.net"));
-
-        let google = guard("google", new_meeting());
-        assert!(google.invites_by_file);
-        assert_eq!(google.uid_to_keep, None);
-
-        for elsewhere in ["graph", "unknown"] {
-            let dropped = guard(elsewhere, new_meeting());
-            assert!(!dropped.invites_by_file, "{elsewhere}");
-            assert_eq!(dropped.uid_to_keep, None, "{elsewhere}");
-        }
-        // Not asked for: nothing happens.
-        let provider = guard(
-            "keeps",
-            NewEvent {
-                invites_by_file: false,
-                ..new_meeting()
-            },
-        );
-        assert_eq!(provider.uid_to_keep, None);
     }
 }

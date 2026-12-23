@@ -147,6 +147,7 @@ const COPY = {
   recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] },
   tzid: null,
   color_label: 'blue',
+  color_hex: '#0000ff',
   reminders: [],
   attendees: [],
 };
@@ -626,6 +627,7 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
       end_tzid: LONDON,
       recurrence: { rrule: 'FREQ=WEEKLY;COUNT=8' },
       color_label: 'blue',
+      color_hex: '#0000ff',
       send_invitations: false,
     });
     // Never the copy's own id: the new part is a row of its own.

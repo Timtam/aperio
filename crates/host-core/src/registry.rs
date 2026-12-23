@@ -854,24 +854,6 @@ impl AdapterRegistry {
             .collect()
     }
 
-    pub async fn search_external_contacts(&self, query: &str) -> Vec<cal_core::Contact> {
-        let snapshot = self.snapshot_contact_adapters();
-        let mut out = Vec::new();
-        for (account_id, adapter) in snapshot {
-            match adapter.search_contacts(query).await {
-                Ok(hits) => out.extend(hits),
-                Err(err) => {
-                    warn!(
-                        account_id = %account_id,
-                        ?err,
-                        "search_contacts failed for external adapter"
-                    );
-                }
-            }
-        }
-        out
-    }
-
     /// Whether this account moves an event between its calendars itself.
     pub fn moves_events(&self, account_id: &str) -> bool {
         self.calendar_adapter(account_id)

@@ -9,7 +9,7 @@
 //! and the mobile `Host`, call it before any adapter or the local store sees an
 //! event, so neither can forget a path the other covers.
 
-use cal_core::{Calendar, Event, EventRecurrence, NewEvent};
+use cal_core::{Event, EventRecurrence, NewEvent};
 
 use crate::cache::CacheStore;
 
@@ -25,6 +25,7 @@ pub struct EventWriteTicket {
     account: String,
     calendar: String,
     held_id: Option<String>,
+    stored_by_file: bool,
 }
 
 impl EventWriteTicket {
@@ -36,6 +37,12 @@ impl EventWriteTicket {
     /// event to a new id follows this one too.
     pub fn held_id(&self) -> Option<&str> {
         self.held_id.as_deref()
+    }
+
+    /// Whether that row is a meeting invited by file, which
+    /// [`move_by_provider`] asks.
+    pub fn stored_by_file(&self) -> bool {
+        self.stored_by_file
     }
 }
 
@@ -113,6 +120,7 @@ pub fn guard_update(
         cache: cache.clone(),
         account: account.to_string(),
         calendar: read_calendar.to_string(),
+        stored_by_file: read.as_ref().is_some_and(|read| read.invites_by_file),
         held_id: read.map(|read| read.id),
     }
 }
@@ -203,36 +211,6 @@ pub fn event_at_target(event: &Event, changed: Vec<Event>, other_account: bool) 
     }
 }
 
-/// Before the create of a meeting whose invitations the user sends as a
-/// file (DESIGN-invitation-file.md): only where the calendar offers it. A
-/// calendar that is not in `calendars`, or does not offer it, keeps the
-/// provider's way, so a provider that cannot keep quiet is never told it
-/// should. The meeting's iCalendar UID, which the file carries, is the
-/// adapter's to give: each hands back the one it stored (Exchange and a local
-/// calendar mint one for such a meeting, CalDAV and Google always have one).
-pub fn guard_invites_by_file(event: &mut NewEvent, calendars: &[Calendar], calendar_id: &str) {
-    if event.invites_by_file
-        && !calendars
-            .iter()
-            .any(|c| c.id == calendar_id && c.invites_by_file)
-    {
-        event.invites_by_file = false;
-    }
-}
-
-/// Before the create of an imported invitation: see
-/// `cal_core::attendee::guard_invitation_import`. `calendars` is the listing
-/// the target calendar is in; one that is not there keeps nothing, the way in
-/// which nobody is told anything.
-pub fn guard_invitation_import(event: &mut NewEvent, calendars: &[Calendar], calendar_id: &str) {
-    let import = calendars
-        .iter()
-        .find(|c| c.id == calendar_id)
-        .map(|c| c.invitation_import)
-        .unwrap_or_default();
-    cal_core::attendee::guard_invitation_import(event, import);
-}
-
 /// Move `event` — as the save carries it, its `calendar_id` already the
 /// target — out of `from_calendar_id` into another calendar of the same
 /// account the way the provider moves it
@@ -302,6 +280,7 @@ pub async fn write_edit_after_move(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cal_core::Calendar;
     use std::sync::Mutex;
 
     fn meeting(id: &str, calendar: &str, title: &str) -> Event {

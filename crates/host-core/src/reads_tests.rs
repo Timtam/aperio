@@ -3,6 +3,7 @@
 
 use std::sync::Mutex;
 
+use adapter_local::SearchKind;
 use async_trait::async_trait;
 use cal_core::{FreeBusy, NewContact, NewEvent, NewTask};
 use chrono::{NaiveDate, TimeZone, Utc};
@@ -11,7 +12,7 @@ use rusqlite::params;
 use super::*;
 use crate::birthdays::birthday_calendar_id;
 use crate::cache::tests::{
-    calendar, contact, contact_list, event, logged, task, task_list, ACC, CAL, LIST,
+    calendar, contact, contact_list, event, logged, section, task, task_list, ACC, CAL, LIST,
 };
 use crate::cache::{CacheRefreshStatus, CacheUpdatedPayload};
 use crate::event_groups::NewMember;
@@ -27,6 +28,8 @@ struct Provider {
     events: Vec<Event>,
     tasks: Vec<Task>,
     contacts: Vec<Contact>,
+    sections: Vec<Section>,
+    offline: bool,
     asked: Mutex<Vec<String>>,
 }
 
@@ -37,6 +40,13 @@ impl Provider {
 
     fn asked(&self) -> Vec<String> {
         self.asked.lock().unwrap().clone()
+    }
+
+    fn reached(&self) -> cal_core::Result<()> {
+        if self.offline {
+            return Err(cal_core::Error::Network("offline".into()));
+        }
+        Ok(())
     }
 }
 
@@ -62,6 +72,11 @@ impl CalendarFeature for Provider {
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         unreachable!("no view asks for it here")
     }
+    async fn get_series_rows(&self, series: &Event) -> cal_core::Result<Vec<Event>> {
+        self.note(format!("series {}", series.id));
+        self.reached()?;
+        Ok(self.events.clone())
+    }
     fn moves_events(&self) -> bool {
         true
     }
@@ -76,6 +91,10 @@ impl TasksFeature for Provider {
     async fn get_tasks(&self, id: &str) -> cal_core::Result<Vec<Task>> {
         self.note(format!("tasks {id}"));
         Ok(self.tasks.clone())
+    }
+    async fn list_sections(&self, id: &str) -> cal_core::Result<Vec<Section>> {
+        self.note(format!("sections {id}"));
+        Ok(self.sections.clone())
     }
     async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
         unreachable!("reads write nothing")
@@ -98,8 +117,10 @@ impl ContactsFeature for Provider {
         self.note(format!("contacts {id}"));
         Ok(self.contacts.clone())
     }
-    async fn search_contacts(&self, _: &str) -> cal_core::Result<Vec<Contact>> {
-        unreachable!("no view asks for it here")
+    async fn search_contacts(&self, query: &str) -> cal_core::Result<Vec<Contact>> {
+        self.note(format!("search {query}"));
+        self.reached()?;
+        Ok(self.contacts.clone())
     }
     async fn create_contact(&self, _: &str, _: NewContact) -> cal_core::Result<Contact> {
         unreachable!("reads write nothing")
@@ -435,6 +456,128 @@ async fn an_events_colour_is_the_providers_before_the_one_given_here() {
     assert_eq!(alone.color_label.as_ref(), Some(&travel));
 }
 
+/// A hit opens in the editor, and what the editor shows is saved: one without
+/// its colour would lose it at the provider.
+#[tokio::test]
+async fn a_search_finds_every_account_and_a_hit_wears_its_colour() {
+    let f = Fixture::new("caldav", Provider::default());
+    let home = f.local.create_calendar("Home", None, None, None).unwrap();
+    let own = event_at_target(&event("sauna", 8, 9), Vec::new(), true);
+    f.local.create_event(&home.id, own).await.unwrap();
+    let label = f.local.create_color_label("Travel", "#fb8c00").unwrap().id;
+    let mut away = event("sauna-away", 10, 11);
+    away.color_hex = Some("#FB8C00".into());
+    f.cache
+        .replace_calendar_events(ACC, CAL, day(30), &[away])
+        .unwrap();
+    let mut book_it = task("t1");
+    book_it.title = "Book the sauna".into();
+    f.cache.replace_list_tasks(ACC, LIST, &[book_it]).unwrap();
+    let search = |query: &str, kind| {
+        let filters = SearchFilters {
+            kind,
+            ..SearchFilters::default()
+        };
+        f.reads().search(query, &filters).unwrap()
+    };
+
+    let found = search("saun", SearchKind::Both);
+    let titles = ids(&found.events, |e| &e.title);
+    assert_eq!(titles, ["Event sauna", "Event sauna-away"]);
+    assert_eq!(found.events[1].color_label.as_ref(), Some(&label));
+    assert_eq!(ids(&found.tasks, |t| &t.title), ["Book the sauna"]);
+    assert!(search("saun", SearchKind::Tasks).events.is_empty());
+    assert!(search("saun", SearchKind::Events).tasks.is_empty());
+    assert!(search(" ", SearchKind::Both).events.is_empty());
+
+    // A cache that cannot be searched takes only its own hits away.
+    f.break_table("cache_events_fts");
+    let found = search("saun", SearchKind::Both);
+    assert_eq!(ids(&found.events, |e| &e.title), ["Event sauna"]);
+    assert_eq!(ids(&found.tasks, |t| &t.title), ["Book the sauna"]);
+}
+
+/// The one search that asks the providers: an account that cannot answer takes
+/// only its own contacts away.
+#[tokio::test]
+async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
+    for offline in [false, true] {
+        let f = Fixture::new(
+            "caldav",
+            Provider {
+                contacts: vec![contact("away")],
+                offline,
+                ..Provider::default()
+            },
+        );
+        let book = f.local.create_contact_list("Home", None, None).unwrap();
+        let own: NewContact = serde_json::from_value(serde_json::json!({
+            "display_name": "Person at home",
+            "emails": [],
+            "phone_numbers": [],
+        }))
+        .unwrap();
+        f.local.create_contact(&book.id, own).await.unwrap();
+
+        let mut found = Vec::new();
+        let search = f.reads().search_contacts("person").await;
+        found.extend(ids(&search.unwrap(), |c| &c.display_name));
+
+        let expected: &[&str] = if offline {
+            &["Person at home"]
+        } else {
+            &["Person at home", "Person away"]
+        };
+        assert_eq!(found, expected);
+        assert_eq!(f.provider.asked(), ["search person"]);
+    }
+}
+
+/// A move, a copy and a duplicate write the series anew with the label this
+/// names: that of the colour the series has now, not of the one it had when
+/// the view read it.
+#[tokio::test]
+async fn a_series_to_write_anew_wears_the_colour_it_has_now() {
+    let blue = "#4285f4";
+    let orange = "#fb8c00";
+    // What the caller read, what is stored now, and the label it then has.
+    for (read, stored, label) in [
+        (Some(blue), Some(orange), Some("Travel")),
+        (Some(blue), Some(blue), Some("Home")),
+        (Some(blue), Some("#123456"), None),
+        (Some(blue), None, None),
+        (None, Some(orange), Some("Travel")),
+    ] {
+        let weekly = |hex: Option<&str>| Event {
+            recurrence: Some(cal_core::EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+            }),
+            color_hex: hex.map(str::to_owned),
+            ..event("series", 8, 9)
+        };
+        let f = Fixture::new(
+            "caldav",
+            Provider {
+                events: vec![weekly(stored)],
+                ..Provider::default()
+            },
+        );
+        f.registry.note_calendar_route(CAL, ACC);
+        let travel = f.local.create_color_label("Travel", orange).unwrap().id;
+        let home = f.local.create_color_label("Home", blue).unwrap().id;
+        let mut held = weekly(read);
+        held.color_label = read.map(|_| home.clone());
+
+        let whole = f.reads().whole_series(held, true).await.unwrap().series;
+
+        let expected = label.map(|name| if name == "Home" { &home } else { &travel });
+        assert_eq!(whole.color_label.as_ref(), expected, "{read:?} {stored:?}");
+        assert_eq!(whole.color_hex.as_deref(), stored);
+        assert_eq!(f.provider.asked(), ["series series"]);
+    }
+}
+
 #[tokio::test]
 async fn what_hangs_on_an_event_follows_it_to_its_new_id() {
     let f = Fixture::new("exchange", Provider::default());
@@ -563,6 +706,42 @@ async fn tasks_and_contacts_are_served_at_once_and_asked_for_when_old() {
         assert_eq!(ids(&tasks, |t| &t.id), [now]);
         let contacts = reads.contacts(LIST).await.unwrap();
         assert_eq!(ids(&contacts, |c| &c.id), [now]);
+    }
+}
+
+#[tokio::test]
+async fn sections_come_from_the_store_and_the_cache_in_the_colour_given_here() {
+    for (age, asks) in [(0, false), (90, true)] {
+        let f = Fixture::new(
+            "caldav",
+            Provider {
+                sections: vec![section("new", 0)],
+                ..Provider::default()
+            },
+        );
+        f.registry.note_task_list_route(LIST, ACC);
+        let old = section("old", 0);
+        f.cache.replace_sections(ACC, LIST, &[old]).unwrap();
+        f.age(age);
+        let label = f.local.create_color_label("Home", "#4285f4").unwrap().id;
+        let shared = f.db.shared();
+        OverridesRepo::new(&shared)
+            .set_section_color_label("old", label.as_str())
+            .unwrap();
+        let reads = f.reads();
+        let sections = reads.sections(LIST).unwrap();
+        assert_eq!(ids(&sections, |s| &s.id), ["old"]);
+        assert_eq!(sections[0].color_label.as_ref(), Some(&label));
+        settled().await;
+        let expected: &[&str] = if asks { &["sections list-1"] } else { &[] };
+        assert_eq!(f.provider.asked(), expected, "{age} s old");
+        let now = if asks { "new" } else { "old" };
+        assert_eq!(ids(&reads.sections(LIST).unwrap(), |s| &s.id), [now]);
+        // The local store's, and a list whose adapter does not run.
+        assert!(reads.sections("unheard").unwrap().is_empty());
+        f.registry.unregister(ACC);
+        f.registry.note_task_list_route(LIST, ACC);
+        assert!(reads.sections(LIST).is_err());
     }
 }
 

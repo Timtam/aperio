@@ -197,6 +197,20 @@ describe('the colour menu on one occurrence', () => {
     ]);
   });
 
+  it('takes away a colour no label here matches', async () => {
+    // The host keeps such a colour when a save only carries it along; "none"
+    // was chosen, so it goes out as none.
+    menuPick.current = 'color:none';
+    const event = { ...EVENT, calendar_id: 'home', color_hex: '#123456' } as CalendarEvent;
+    const { result } = renderHook(() => useChipContextMenu());
+    await act(async () => {
+      await result.current.openForEvent(event);
+    });
+    const write = invokeMock.mock.calls.find((call) => call[0] === 'update_event');
+    const sent = (write as unknown as [string, { event: CalendarEvent }])[1].event;
+    expect([sent.color_label, sent.color_hex]).toEqual([null, null]);
+  });
+
   it('offers no Move and no Delete on a calendar Aperio cannot write to', async () => {
     menuPick.current = null;
     const { result } = renderHook(() => useChipContextMenu());

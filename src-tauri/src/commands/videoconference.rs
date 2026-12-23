@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
 use cal_core::Event;
+use host_core::calendar_facts::can_invite;
 use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     EventMeeting, MeetingsRepo,
@@ -32,7 +33,7 @@ use super::{CommandError, CommandResult};
 use crate::cache::CacheStore;
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
-use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::registry::AdapterRegistry;
 use crate::reminders::SchedulerHandle;
 
 /// An event and the meeting now attached to it.
@@ -120,7 +121,7 @@ pub async fn attach_meeting(
     // Who is coming, and whether the provider is the one who has to tell them.
     // Addresses, not the display strings the event carries: a provider
     // validates this field as an email and refuses the meeting otherwise.
-    let can_invite = calendar_can_invite(&registry, &cache, &request.calendar_id);
+    let can_invite = can_invite(&registry, &cache, &request.calendar_id);
     // Never the organizer, and nobody for someone else's meeting
     // (decisions 67a, 70a).
     let guests = meeting_guests(&event);
@@ -410,7 +411,7 @@ pub async fn detach_meeting(
     // never knew, and by now the event may be gone or unreadable — where
     // "nobody" and "could not read" look identical. The provider mails only the
     // invitees it holds, so asking costs nothing when it holds none.
-    let can_invite = calendar_can_invite(&registry, &cache, &request.calendar_id);
+    let can_invite = can_invite(&registry, &cache, &request.calendar_id);
     let notify = should_provider_announce_removal(can_invite);
 
     // A permanent room cannot be deleted — it belongs to the account, not to
@@ -510,30 +511,6 @@ fn adapter_catalogue(
     let plugin = plugin_manager.plugin_for_adapter_kind(account.adapter_kind.as_str())?;
     let catalogue = plugin.manifest.strings.clone();
     (!catalogue.is_empty()).then_some(catalogue)
-}
-
-/// Whether the calendar holding an event can invite its attendees itself —
-/// send them an invitation server-side and collect their replies as RSVPs.
-///
-/// Read from the cached calendar listing, which the sidebar has populated long
-/// before anyone opens an event editor. An unknown or uncached id degrades to
-/// `false`: the worst that follows is one invitation too many, whereas the
-/// other direction is a meeting nobody was told about.
-fn calendar_can_invite(registry: &AdapterRegistry, cache: &CacheStore, calendar_id: &str) -> bool {
-    let Some(account) = registry.account_for_calendar(calendar_id) else {
-        // No route means a local calendar, which invites nobody.
-        return false;
-    };
-    if account == LOCAL_ID {
-        return false;
-    }
-    cache
-        .read_calendars(&account)
-        .ok()
-        .into_iter()
-        .flatten()
-        .find(|c| c.id == calendar_id)
-        .is_some_and(|c| c.supports_scheduling)
 }
 
 /// Resolve the VcAdapter for `account_id` or surface a clear

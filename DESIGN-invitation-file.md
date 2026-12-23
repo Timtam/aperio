@@ -229,10 +229,10 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - `host_core::invitation_mail` baut Empfänger (nur Einträge mit „@“),
      Dateiname (`invite.ics`/`cancel.ics`), Typ und Datei; beide Hosts
      nutzen ihn.
-   - Beim Anlegen eines Termins „selbst verschicken“ vergibt der Host die
-     UID gleich mit (`event_write::guard_invites_by_file`), wo der Kalender
-     sie behält (Exchange, CalDAV, lokal); Google nennt seine eigene. Ein
-     Kalender ohne den Weg verliert die Wahl.
+   - Beim Anlegen eines Termins „selbst verschicken“ kommt die UID vom
+     Adapter (Exchange, CalDAV, lokal vergeben sie, Google nennt seine
+     eigene). In einem Kalender ohne den Weg streicht der Host die Wahl
+     (`calendar_facts::guard_invitations`).
    - Desktop: Befehl `send_invitation_mail`, `MAPISendMailW` zur Laufzeit
      aus `MAPI32.DLL` (eigener Thread, STA). Ohne Mailprogramm: Datei in
      „Downloads“, benannt nach dem Titel, nie über eine vorhandene; die

@@ -28,19 +28,14 @@
 //! `*_values_json` onboarding methods, `sync_now_json`, `sync_status_json` and
 //! `push_now` make the Host a full sync peer.
 //!
-//! Deferred (documented per method): the pre-persist credential smoke-test; the
-//! SWR read cache + cache-updated callback; colour resolution, overrides,
-//! birthday calendars, cross-calendar event moves, free/busy + RSVP; the
-//! SyncProgressBridge live-progress push callback + the E2E `wrap_if_encrypted`
-//! branch; task/list/section sync. External
-//! event paths are wired like local but hit the provider live (no cache),
-//! exercised on-device, not in unit tests.
+//! What views show is read through [`host_core::reads::ReadHost`], as on the
+//! desktop: an external account from its snapshot cache.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use adapter_device_calendar::{read_device_access, DeviceAdapter, DeviceCalendarProvider};
-use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters};
+use adapter_local::{LocalAdapter, SearchFilters};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use cal_core::os_access::{ask_on_start, repair_for, AccessRepair, OsAccess, OsAccessReport};
@@ -49,9 +44,9 @@ use cal_core::{
 };
 use host_core::accounts::{AccountsRepo, AdapterKind};
 use host_core::cache::{
-    has_snapshot, is_stale, refresh_sections, spawn_item_refresh, CacheObserver, CacheRefresher,
-    CacheStore, CacheUpdatedPayload, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    CacheObserver, CacheRefresher, CacheStore, CacheUpdatedPayload, RefreshCoordinator, SyncScope,
 };
+use host_core::calendar_facts;
 use host_core::conflicts::{
     ConflictKind, ConflictRecord, ConflictsError, ConflictsRepo, ResolutionChoice,
 };
@@ -65,7 +60,7 @@ use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
 };
-use host_core::overrides::{apply_color_to_sections, ContainerKind, OverridesError, OverridesRepo};
+use host_core::overrides::{ContainerKind, OverridesError, OverridesRepo};
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync::build_orchestrator;
@@ -2757,64 +2752,33 @@ impl Host {
         to_json(&event)
     }
 
-    /// Local full-text search (FTS5) over events + tasks, as a JSON
-    /// `SearchResults { events, tasks }`. Mirrors the desktop `search` command's
-    /// LOCAL half — the engine already lives in `adapter-local`. The external
-    /// snapshot-cache half needs the SWR cache the mobile host lacks, so it's
-    /// omitted (a known parity gap). `filters_json` is a JSON `SearchFilters`, or
-    /// `""` for no filters (default = both kinds, no restrictions).
-    //
-    // External snapshot-cache half (§13.1 — search covers every locally cached
-    // item): the cache now exists, so the FTS mirrors are merged in below, best
-    // effort. (Doc comment left verbatim so the UniFFI per-method checksum stays
-    // identical — no binding regen; see reference_uniffi_docstring_checksum.)
+    /// Events and tasks of every account that match `query`, as a JSON
+    /// `SearchResults { events, tasks }`. `filters_json` is a JSON
+    /// `SearchFilters`, or `""` for none (both kinds, no restriction).
     pub fn search_json(&self, query: String, filters_json: String) -> Result<String, StoreError> {
         let filters: SearchFilters = if filters_json.trim().is_empty() {
             SearchFilters::default()
         } else {
             from_json("filters", &filters_json)?
         };
-        let mut results = self
-            .adapter
-            .search(&query, &filters)
-            .map_err(map_store_err)?;
-
-        // EXTERNAL snapshot-cache half. Best-effort: an error is swallowed so a
-        // stale cache can't sink the whole search — the local results are always
-        // returned. Empty MATCH string → no cache hits (the FTS helpers no-op).
-        let fts = prepare_fts_query(&query);
-        if !fts.is_empty() {
-            if let Ok(events) = self.cache.search_events_fts(&fts, &filters) {
-                results.events.extend(events);
-            }
-            if let Ok(tasks) = self.cache.search_tasks_fts(&fts, &filters) {
-                results.tasks.extend(tasks);
-            }
-        }
-        to_json(&results)
+        to_json(
+            &self
+                .reads()
+                .search(&query, &filters)
+                .map_err(map_store_err)?,
+        )
     }
 
-    /// Cross-account contact search: local hits first, then external (each
-    /// adapter caps its own result; external errors are swallowed per-adapter).
-    /// Returns a JSON `Contact[]`. Mirrors the desktop `search_contacts` — for
-    /// the ContactsScreen filter + the attendee typeahead.
+    /// Contacts of every account that match `query`, the local ones first, as a
+    /// JSON `Contact[]`, for the contacts screen and the attendee typeahead.
     pub fn search_contacts_json(&self, query: String) -> Result<String, StoreError> {
-        let contacts = self
-            .runtime
-            .block_on(async {
-                let local = self.adapter.search_contacts(&query).await?;
-                let mut external = self.registry.search_external_contacts(&query).await;
-                let mut out = local;
-                out.append(&mut external);
-                Ok::<_, cal_core::Error>(out)
-            })
-            .map_err(map_store_err)?;
-        to_json(&contacts)
+        let found = self.runtime.block_on(self.reads().search_contacts(&query));
+        to_json(&found.map_err(map_store_err)?)
     }
 
     /// Create an event in `calendar_id` from a flattened `NewEvent`; returns
     /// the created `Event` as JSON. Routes local/external. Mirrors the desktop
-    /// `create_event` minus colour resolution + reminder reschedule (deferred).
+    /// `create_event`; the reminders are rescheduled by the caller.
     /// A LOCAL create is logged to the event log so the next sync round carries
     /// it; an external create self-syncs via the provider.
     pub fn create_event_json(&self, request_json: String) -> Result<String, StoreError> {
@@ -2829,31 +2793,23 @@ impl Host {
         // The organizer is never an invitee, and only an event the account
         // organizes may notify (decisions 67a, 72a). Mirrors the desktop.
         host_core::event_write::guard_create(&mut event);
-        // An imported invitation keeps its organizer and invitees only where
-        // the calendar keeps invitations quietly (I6); a meeting invited by
-        // file only where the calendar offers it, with its UID from the start.
-        // Mirrors the desktop.
-        if event.keeps_invitation || event.invites_by_file {
-            let calendars = if self.is_local_calendar(&req.calendar_id) {
-                self.runtime
-                    .block_on(self.adapter.list_calendars())
-                    .map_err(map_store_err)?
-            } else {
-                let account = self
-                    .registry
-                    .account_for_calendar(&req.calendar_id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                self.cache.read_calendars(&account).unwrap_or_default()
-            };
-            if event.keeps_invitation {
-                host_core::event_write::guard_invitation_import(
-                    &mut event,
-                    &calendars,
-                    &req.calendar_id,
-                );
-            }
-            host_core::event_write::guard_invites_by_file(&mut event, &calendars, &req.calendar_id);
-        }
+        calendar_facts::guard_invitations(
+            &mut event,
+            &self.adapter,
+            &self.registry,
+            &self.cache,
+            &req.calendar_id,
+        )
+        .map_err(map_store_err)?;
+        calendar_facts::send_colour(
+            &self.adapter,
+            &self.registry,
+            &self.cache,
+            &req.calendar_id,
+            event.color_label.as_ref(),
+            &mut event.color_hex,
+        )
+        .map_err(map_store_err)?;
         // Same rule as the desktop command: a calendar set to "attach" writes
         // its default reminders into a new appointment left without any.
         host_core::reminders::apply_default_reminder_policy(
@@ -2926,9 +2882,7 @@ impl Host {
     /// reduces to create-on-target + best-effort-delete-from-source, creating
     /// FIRST so a half-failed move leaves a recoverable duplicate rather than an
     /// empty hole. A local↔local move stays a single SQL `UPDATE` on the
-    /// `calendar_id` column. (No cache-driven colour-hex resolution here — cal-ffi
-    /// has no read cache, same as `create_event_json`; colour rides `color_label`/
-    /// `color_hex` straight through and the client applies any override after.)
+    /// `calendar_id` column.
     pub fn update_event_json(
         &self,
         event_json: String,
@@ -3344,64 +3298,9 @@ impl Host {
     }
 
     /// Sections of a list as a JSON array (`cal_core::Section[]`), routed to the
-    /// list's owning account.
+    /// list's owning account (`host_core::reads::ReadHost::sections`).
     pub fn sections_json(&self, list_id: String) -> Result<String, StoreError> {
-        match self.route_task_list(&list_id)? {
-            // LOCAL: a direct read (the local store isn't cached).
-            None => {
-                let sections = self
-                    .adapter
-                    .list_sections_sync(&list_id)
-                    .map_err(map_store_err)?;
-                to_json(&sections)
-            }
-            // EXTERNAL: what the cache keeps, at once, as `host_core::reads`
-            // serves tasks. One refresh is queued where that is old or missing,
-            // and a list never read shows its sections when it lands.
-            Some(ext) => {
-                let account = self
-                    .registry
-                    .account_for_task_list(&list_id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                let state = self
-                    .cache
-                    .get_sync_state(&account, SyncScope::Sections, &list_id)
-                    .ok()
-                    .flatten();
-                let warm = has_snapshot(&state);
-                let stale = is_stale(&state, SWR_TTL_SECS);
-                let mut sections = self
-                    .cache
-                    .read_sections(&account, &list_id)
-                    .unwrap_or_default();
-                if !warm || stale {
-                    let cache_bg = Arc::clone(&self.cache);
-                    let ext_bg = Arc::clone(&ext);
-                    let acc = account.clone();
-                    let list = list_id.clone();
-                    spawn_item_refresh(
-                        self.runtime.handle(),
-                        self.observer(),
-                        Arc::clone(&self.cache),
-                        Arc::clone(&self.coord),
-                        SyncScope::Sections,
-                        account,
-                        list_id.clone(),
-                        move || async move {
-                            refresh_sections(&cache_bg, ext_bg.as_ref(), &acc, &list).await
-                        },
-                    );
-                }
-                // External sections have no provider colour field — stamp any
-                // host-local colour overrides: the cache stores the provider's
-                // section without them. (Local sections carry their own synced
-                // binding, handled by the None arm.)
-                let shared = self.db.shared();
-                let repo = OverridesRepo::new(&shared);
-                apply_color_to_sections(&repo, &mut sections);
-                to_json(&sections)
-            }
-        }
+        to_json(&self.reads().sections(&list_id).map_err(map_store_err)?)
     }
 
     /// Create a section in a list; returns the created `Section` as JSON, routed
@@ -5727,12 +5626,7 @@ impl Host {
         let req: WholeSeriesRequest = from_json("request", &request_json)?;
         let series = self
             .runtime
-            .block_on(host_core::series_read::whole_series(
-                &self.registry,
-                &self.cache,
-                req.event,
-                req.live,
-            ))
+            .block_on(self.reads().whole_series(req.event, req.live))
             .map_err(map_store_err)?;
         to_json(&series)
     }
@@ -6702,34 +6596,24 @@ impl Host {
         Ok(())
     }
 
-    /// Set or clear an EVENT's colour override (DESIGN §8.2). A LOCAL event — and
-    /// a colour-capable external calendar — carry the colour natively through
-    /// `update_event` (the frontend routes those there), so this is a no-op for
-    /// local; a non-colour-capable EXTERNAL event stores a host-local
-    /// `OverridesRepo` override. `event_id` is the series master id. (Mobile has
-    /// no read cache to check `supports_event_color`, so it gates on locality
-    /// only — `apply_color_to_events` skips events carrying a native colour, so a
-    /// stray override can never shadow a provider colour.)
+    /// Give an external event a colour on this device, or take it away again
+    /// (DESIGN §8.2): `host_core::calendar_facts::give_colour`, as the
+    /// desktop's `set_event_color`.
     pub fn set_event_color(
         &self,
         event_id: String,
         calendar_id: String,
         color_label_id: Option<String>,
     ) -> Result<(), StoreError> {
-        if self.is_local_calendar(&calendar_id) {
-            return Ok(());
-        }
-        let shared = self.db.shared();
-        let repo = OverridesRepo::new(&shared);
-        match color_label_id {
-            Some(id) => repo
-                .set_event_color_label(&event_id, &id)
-                .map_err(map_overrides_err)?,
-            None => repo
-                .clear_event_color_label(&event_id)
-                .map_err(map_overrides_err)?,
-        }
-        Ok(())
+        calendar_facts::give_colour(
+            &self.registry,
+            &self.cache,
+            &self.db.shared(),
+            &event_id,
+            &calendar_id,
+            color_label_id.as_deref(),
+        )
+        .map_err(map_overrides_err)
     }
 
     // ── Contacts (JSON bridge, routed) ────────────────────────────────────────
@@ -7046,7 +6930,7 @@ impl Host {
         // them. Addresses, not the display strings the event carries: a
         // provider validates this field as an email and refuses the meeting
         // otherwise. Mirrors the desktop `attach_meeting`.
-        let can_invite = self.calendar_can_invite(&req.calendar_id);
+        let can_invite = calendar_facts::can_invite(&self.registry, &self.cache, &req.calendar_id);
         // Never the organizer, and nobody for someone else's meeting
         // (decisions 67a, 70a).
         let guests = meeting_guests(&event);
@@ -7167,7 +7051,7 @@ impl Host {
         // — where "nobody" and "could not read" look identical. The provider
         // mails only the invitees it holds, so asking costs nothing when it
         // holds none. Mirrors the desktop `detach_meeting`.
-        let can_invite = self.calendar_can_invite(&req.calendar_id);
+        let can_invite = calendar_facts::can_invite(&self.registry, &self.cache, &req.calendar_id);
         let notify = should_provider_announce_removal(can_invite);
 
         // Provider first: forgetting the id before the delete succeeds would
@@ -8041,6 +7925,14 @@ impl Host {
                 &mut event,
             )
         };
+        let stores_colour = calendar_facts::send_colour(
+            &self.adapter,
+            &self.registry,
+            &self.cache,
+            &event.calendar_id,
+            event.color_label.as_ref(),
+            &mut event.color_hex,
+        )?;
 
         let target_local = self.is_local_calendar(&event.calendar_id);
         let is_move = previous_calendar_id
@@ -8084,23 +7976,13 @@ impl Host {
             // Mirrors the desktop.
             if !source_local && !self.other_account(&previous, &event.calendar_id) {
                 if let Some(ext) = self.calendar_route(&previous)? {
-                    let stored_by_file = self
-                        .registry
-                        .account_for_calendar(&previous)
-                        .and_then(|account| {
-                            self.cache
-                                .read_event(&account, &previous, &event.id)
-                                .ok()
-                                .flatten()
-                        })
-                        .is_some_and(|stored| stored.invites_by_file);
                     let landed = self
                         .runtime
                         .block_on(host_core::event_write::move_by_provider(
                             ext.as_ref(),
                             &event,
                             &previous,
-                            stored_by_file,
+                            write.stored_by_file(),
                         ));
                     let landed = match landed {
                         Ok(landed) => landed,
@@ -8184,6 +8066,9 @@ impl Host {
                                 &saved.id,
                             );
                         }
+                        if stores_colour {
+                            calendar_facts::forget_colour(&self.db.shared(), &saved.id);
+                        }
                         return Ok(saved);
                     }
                 }
@@ -8198,23 +8083,13 @@ impl Host {
                 self.other_account(&previous, &event.calendar_id),
             );
             host_core::event_write::guard_create(&mut new_payload);
-            // Only where the target offers that way. Mirrors the desktop.
-            if new_payload.invites_by_file {
-                let target_calendars = if target_local {
-                    self.runtime.block_on(self.adapter.list_calendars())?
-                } else {
-                    let account = self
-                        .registry
-                        .account_for_calendar(&event.calendar_id)
-                        .unwrap_or_else(|| LOCAL_ID.to_string());
-                    self.cache.read_calendars(&account).unwrap_or_default()
-                };
-                host_core::event_write::guard_invites_by_file(
-                    &mut new_payload,
-                    &target_calendars,
-                    &event.calendar_id,
-                );
-            }
+            calendar_facts::guard_invitations(
+                &mut new_payload,
+                &self.adapter,
+                &self.registry,
+                &self.cache,
+                &event.calendar_id,
+            )?;
             // A copy in another calendar of somebody else's meeting invites
             // nobody (81b).
             cal_core::attendee::invitees_of_moved_copy(&mut new_payload);
@@ -8348,6 +8223,9 @@ impl Host {
                 return Err(err);
             }
         };
+        if stores_colour {
+            calendar_facts::forget_colour(&self.db.shared(), &updated.id);
+        }
         self.follow_saved_event_grouping(&updated.calendar_id, &sent_id, write.held_id(), &updated);
         if self.is_local_calendar(&updated.calendar_id) {
             if let Ok(fields) = serde_json::to_value(&updated) {
@@ -8391,30 +8269,6 @@ impl Host {
             .plugin_for_adapter_kind(account.adapter_kind.as_str())?;
         let catalogue = plugin.manifest.strings.clone();
         (!catalogue.is_empty()).then_some(catalogue)
-    }
-
-    /// Whether the calendar holding an event can invite its attendees itself —
-    /// send them an invitation server-side and collect their replies as RSVPs.
-    ///
-    /// Read from the cached calendar listing, which the calendar screens have
-    /// populated long before anyone opens an event editor. An unknown or
-    /// uncached id degrades to `false`: the worst that follows is one
-    /// invitation too many, whereas the other direction is a meeting nobody was
-    /// told about. Mirrors the desktop `calendar_can_invite`.
-    fn calendar_can_invite(&self, calendar_id: &str) -> bool {
-        let Some(account) = self.registry.account_for_calendar(calendar_id) else {
-            return false;
-        };
-        if account == LOCAL_ID {
-            return false;
-        }
-        self.cache
-            .read_calendars(&account)
-            .ok()
-            .into_iter()
-            .flatten()
-            .find(|c| c.id == calendar_id)
-            .is_some_and(|c| c.supports_scheduling)
     }
 
     /// Run a plugin's sign-in phase with `args`: the one way every sign-in
@@ -10212,11 +10066,10 @@ mod tests {
             "the source list is read again"
         );
         // The original still stands at the provider: its row is not removed.
-        let left = host.cache.read_tasks("acc-x", "L1").unwrap();
-        assert_eq!(
-            left.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-            ["t-old"]
-        );
+        let left: serde_json::Value =
+            serde_json::from_str(&host.tasks_json("L1".into()).unwrap()).unwrap();
+        assert_eq!(left[0]["id"], "t-old");
+        assert_eq!(left.as_array().unwrap().len(), 1);
     }
 
     /// A task account that takes a create and keeps whom it names; with
@@ -10734,10 +10587,11 @@ mod tests {
 
     /// A calendar account a move goes through: the copy at the target is
     /// created under a new id, the original deleted. Holds what it was asked
-    /// to create.
+    /// to create and to update.
     #[derive(Default)]
     struct MovesThrough {
         created: std::sync::Mutex<Vec<NewEvent>>,
+        updated: std::sync::Mutex<Vec<Event>>,
     }
 
     #[async_trait::async_trait]
@@ -10768,8 +10622,9 @@ mod tests {
             }))
             .expect("an event"))
         }
-        async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
-            unreachable!("a move creates and deletes")
+        async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
+            self.updated.lock().unwrap().push(event.clone());
+            Ok(event)
         }
         async fn delete_event(&self, _event_id: &str, _send: bool) -> cal_core::Result<()> {
             Ok(())
@@ -10927,6 +10782,64 @@ mod tests {
             assert_eq!(row.id, format!("ev-1::rid::{slot}"));
             assert_eq!(row.title, "Moved");
         }
+    }
+
+    /// A colour chosen on the phone for an event in a calendar that stores
+    /// colours itself reaches the provider, with a create and with a save, and
+    /// one given on this device before gives way. Only the label's id went
+    /// out, so the provider never heard of the colour.
+    #[test]
+    fn a_colour_reaches_a_calendar_that_stores_it() {
+        let (_dir, host, _) = open_host();
+        let adapter = Arc::new(MovesThrough::default());
+        host.registry
+            .register_host_adapter("acc-x", Some(adapter.clone()), None);
+        host.registry.note_calendar_route("cal-x", "acc-x");
+        host.db
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                     VALUES ('acc-x', 'caldav', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                    [],
+                )
+            })
+            .unwrap();
+        let row: cal_core::Calendar = serde_json::from_value(serde_json::json!({
+            "id": "cal-x", "name": "Work", "color": null, "read_only": false,
+            "default_sound": null, "supports_event_color": true
+        }))
+        .unwrap();
+        host.cache.replace_calendars("acc-x", &[row]).unwrap();
+        let label = |name: &str, hex: &str| {
+            let made = host.create_color_label_json(name.into(), hex.into());
+            serde_json::from_str::<cal_core::ColorLabel>(&made.unwrap())
+                .unwrap()
+                .id
+        };
+        let (red, blue) = (label("Red", "#ff0000"), label("Blue", "#0000ff"));
+
+        let mut event = serde_json::json!({
+            "id": "ev-1", "calendar_id": "cal-x", "title": "Standup",
+            "description": null, "location": null,
+            "start": "2026-08-03T08:00:00Z", "end": "2026-08-03T09:00:00Z", "all_day": false,
+            "recurrence": null, "color_label": red, "reminders": [], "sound": null,
+            "attendees": [], "created_at": "2026-08-01T00:00:00Z",
+            "updated_at": "2026-08-01T00:00:00Z", "etag": null
+        });
+        host.create_event_json(event.to_string()).unwrap();
+        let created = adapter.created.lock().unwrap().clone();
+        assert_eq!(created[0].color_hex.as_deref(), Some("#ff0000"));
+
+        // Given on this device before the calendar stored colours.
+        let shared = host.db.shared();
+        let given = OverridesRepo::new(&shared);
+        given.set_event_color_label("ev-1", red.as_str()).unwrap();
+        event["color_label"] = serde_json::json!(blue);
+        event["color_hex"] = serde_json::json!("#ff0000");
+        host.update_event_json(event.to_string(), None).unwrap();
+        let updated = adapter.updated.lock().unwrap().clone();
+        assert_eq!(updated[0].color_hex.as_deref(), Some("#0000ff"));
+        assert!(given.list_event_color_overrides().unwrap().is_empty());
     }
 
     /// A contacts account whose deletes and photo writes lose their answer:

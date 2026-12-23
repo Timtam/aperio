@@ -120,6 +120,7 @@ import {
 import {
   createRunsInSteps,
   createsInSteps,
+  colourSent,
   movesInSteps,
   eventWriteLeftover,
   originalKeptSentence,
@@ -3358,7 +3359,7 @@ export function EventDialog({
               // exception (T9), else the ones picked.
               recurrence: null,
               ...occurrenceZones,
-              color_label: form.colorLabel,
+              ...colourSent(event, form.colorLabel),
               reminders: remindersForWire,
               attendees: form.attendees,
               send_invitations: sendInvitations,
@@ -3437,7 +3438,7 @@ export function EventDialog({
                 // The standalone event keeps the zones the occurrence stood
                 // on, or the ones picked: the core's (E6, T9).
                 ...occurrenceZones,
-                color_label: form.colorLabel,
+                ...colourSent(event, form.colorLabel),
                 reminders: remindersForWire,
                 sound: null,
                 attendees: form.attendees,
@@ -3772,7 +3773,7 @@ export function EventDialog({
                           end,
                           all_day: form.allDay,
                           ...tailSeries,
-                          color_label: form.colorLabel,
+                          ...colourSent(event, form.colorLabel),
                           reminders: remindersForWire,
                           sound: null,
                           attendees: form.attendees,
@@ -4195,7 +4196,7 @@ export function EventDialog({
                     tzid: seriesWrite.tzid,
                     end_tzid: seriesWrite.end_tzid,
                   }),
-            color_label: form.colorLabel,
+            ...colourSent(series, form.colorLabel),
             reminders: remindersForWire,
             attendees: form.attendees,
             send_invitations: sendInvitations,

@@ -144,13 +144,10 @@ pub async fn set_section_color(
     Ok(())
 }
 
-/// Set / clear the host-local color override for an EXTERNAL event whose
-/// calendar can't store a per-event color (iCloud, Graph, EWS, and any
-/// CalDAV account without RFC 7986 COLOR support). The frontend routes
-/// *color-capable* targets — local events and color-capable calendars —
-/// through `update_event` instead (the color rides the event there), so
-/// this command never touches the provider and never errors on the wire.
-/// `event_id` is the series master id (the color applies to the series).
+/// Give an external event a colour on this device, or take it away again
+/// (`host_core::calendar_facts::give_colour`, the phone's `set_event_color`).
+/// Where the calendar stores colours itself the colour goes with the event,
+/// through `update_event`, and nothing happens here.
 #[tauri::command]
 pub async fn set_event_color(
     registry: State<'_, Arc<AdapterRegistry>>,
@@ -160,33 +157,14 @@ pub async fn set_event_color(
     calendar_id: String,
     color_label_id: Option<String>,
 ) -> CommandResult<()> {
-    let account = registry
-        .account_for_calendar(&calendar_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    // A color-capable external calendar (RFC 7986 COLOR) stores the color
-    // natively through update_event, exactly like a local event keeps it on
-    // its row. The frontend routes both through update_event, so this command
-    // is a no-op for them — and short-circuiting here means even a stray call
-    // can't create a host-local override that would compete with the native
-    // value on read.
-    let color_capable_external = account != LOCAL_ID
-        && cache
-            .read_calendars(&account)
-            .ok()
-            .into_iter()
-            .flatten()
-            .find(|c| c.id == calendar_id)
-            .map(|c| c.supports_event_color)
-            .unwrap_or(false);
-    if account == LOCAL_ID || color_capable_external {
-        return Ok(());
-    }
-    let shared = db.shared();
-    let repo = OverridesRepo::new(&shared);
-    match color_label_id {
-        Some(id) => repo.set_event_color_label(&event_id, &id)?,
-        None => repo.clear_event_color_label(&event_id)?,
-    }
+    host_core::calendar_facts::give_colour(
+        &registry,
+        &cache,
+        &db.shared(),
+        &event_id,
+        &calendar_id,
+        color_label_id.as_deref(),
+    )?;
     Ok(())
 }
 

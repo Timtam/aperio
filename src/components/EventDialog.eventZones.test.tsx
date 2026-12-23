@@ -130,7 +130,7 @@ const UTC_SERIES: CalendarEvent = {
 
 const STORE = {
   calendars: CALENDARS,
-  colorLabels: [],
+  colorLabels: [] as object[],
   selectedCalendarIds: new Set(['cal-work', 'cal-ny']),
 };
 const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
@@ -156,6 +156,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   onFile.series = null;
+  STORE.colorLabels = [];
   announced.length = 0;
   for (const key of [
     'time_zones',
@@ -653,6 +654,29 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(created().start).toBe('2026-11-25T14:00:00.000Z');
     expect(created().tzid).toBe('Europe/London');
     expect(created().end_tzid).toBe('Europe/London');
+  });
+
+  it.each([true, false])('keeps a colour no label here has, in place: %s', async (inPlace) => {
+    const colour = { color_label: null, color_hex: '#123456' };
+    calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: inPlace });
+    await openOccurrence({ ...OCCURRENCE, ...colour } as CalendarEvent);
+    save();
+    const command = inPlace ? 'update_event' : 'create_event';
+    await waitFor(() => expect(calls(command)).toHaveLength(1));
+    expect(inPlace ? updated() : created()).toMatchObject(colour);
+  });
+
+  it("takes an occurrence's colour away in place once \"none\" is chosen", async () => {
+    STORE.colorLabels = [{ id: 'blue', name: 'Blau', hex: '#0000ff' }];
+    calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: true });
+    const colour = { color_label: 'blue', color_hex: '#0000ff' };
+    await openOccurrence({ ...OCCURRENCE, ...colour } as CalendarEvent);
+    fireEvent.change(screen.getByLabelText(/^(farbe|farb-label|colou?r)/i, { selector: 'select' }), {
+      target: { value: '' },
+    });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated()).toMatchObject({ color_label: null, color_hex: null });
   });
 
   it("opens a changed occurrence on its own zone, not the series', and writes a pick through its own id", async () => {

@@ -48,6 +48,7 @@ export * from './formatAttendee';
 export * from './derivedCreate';
 export * from './notifyAttendees';
 export * from './invitationWay';
+export * from './eventColour';
 export * from './containerDelete';
 export * from './meetingRemoval';
 export * from './taskTimeLoss';

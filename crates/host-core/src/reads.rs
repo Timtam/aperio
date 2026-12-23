@@ -1,32 +1,37 @@
 //! One read path for both hosts (stage 3-1 of the pending changes,
 //! `DESIGN-write-operations.md` §9.5): what a view shows of calendars, task
-//! lists, address books, events, tasks and contacts is read here, by the
-//! desktop's commands and by the phone's `Host` alike. A change that waits
-//! will be laid over these rows, so there must be one place they come from.
+//! lists, address books, events, tasks and contacts, and what a search finds,
+//! is read here, by the desktop's commands and by the phone's `Host` alike. A
+//! change that waits will be laid over these rows, so there must be one place
+//! they come from.
 //!
 //! The local store is read directly. An external account is served from the
 //! snapshot cache and never waits for its provider: a slow one would hold up
 //! the first paint, and on the phone every other read behind it. Where the
 //! snapshot is old, missing or does not reach far enough, one deduplicated
 //! refresh is queued, and the host's [`CacheObserver`] says when it brought
-//! something new.
+//! something new. Two reads do ask the provider and wait for it: a contact
+//! search ([`ReadHost::search_contacts`]), as an address book may be too large
+//! to keep whole, and a series that is written anew
+//! ([`ReadHost::whole_series`]).
 //!
 //! What stays with the hosts: how a command or a JSON call hands the request
 //! in and the rows out, and the phone's switch that hides cancelled events,
 //! which the desktop applies in its views.
 //!
-//! A task list's sections are not here. The desktop asks the provider for them
+//! The desktop reads a task list's sections elsewhere: it asks the provider
 //! ([`crate::cache::sections_unless_held`]), as the read after a section was
-//! written has to show it; the phone serves them from the cache.
+//! written has to show it. The phone's come from the cache
+//! ([`ReadHost::sections`]).
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use adapter_local::LocalAdapter;
+use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
 use cal_core::{
     Calendar, CalendarFeature, ColorLabelId, Contact, ContactList, ContactsFeature, DateRange,
-    Event, Task, TaskList, TasksFeature,
+    Event, Section, Task, TaskList, TasksFeature,
 };
 use plugin_core::{PluginManager, RecurrenceCapabilities, ReminderCapabilities};
 
@@ -39,19 +44,20 @@ use crate::builtin_adapters::{
     task_capabilities_for_account,
 };
 use crate::cache::{
-    event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_tasks, spawn_item_refresh,
-    spawn_read_refresh, spawn_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
-    SWR_TTL_SECS,
+    event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_sections, refresh_tasks,
+    spawn_item_refresh, spawn_read_refresh, spawn_refresh, CacheObserver, CacheStore,
+    RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use crate::db::{DbHandle, DbResult};
 use crate::event_groups::{heal_event_group_anchors, EventGroupsRepo};
 use crate::meetings::{heal_event_meeting_anchors, MeetingsRepo};
 use crate::overrides::{
     apply_color_to_calendars, apply_color_to_contact_lists, apply_color_to_events,
-    apply_color_to_task_lists, apply_to_calendars, apply_to_task_lists, heal_event_color_anchors,
-    OverridesRepo,
+    apply_color_to_sections, apply_color_to_task_lists, apply_to_calendars, apply_to_task_lists,
+    heal_event_color_anchors, OverridesRepo,
 };
 use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::series_read::{whole_series, WholeSeries};
 use crate::wire::{CalendarRow, ContactListRow, TaskListRow};
 
 /// What a read needs from its host.
@@ -315,6 +321,27 @@ impl ReadHost<'_> {
         Ok(rows_or_logged_empty(rows, "tasks", list))
     }
 
+    /// The sections of one task list, with the colours given to them on this
+    /// device: a provider has none for them. The phone's read; the desktop's is
+    /// [`crate::cache::sections_unless_held`].
+    pub fn sections(&self, list: &str) -> cal_core::Result<Vec<Section>> {
+        let account = owner(self.registry.account_for_task_list(list));
+        if account == LOCAL_ID {
+            return self.local.list_sections_sync(list);
+        }
+        let Some(adapter) = self.registry.task_adapter(&account) else {
+            return Err(crate::registry::task_list_not_routable(list));
+        };
+        let rows = self.cache.read_sections(&account, list);
+        let (cache, acc, id) = (Arc::clone(self.cache), account.clone(), list.to_owned());
+        self.refresh_if_old(SyncScope::Sections, account, list, move || async move {
+            refresh_sections(&cache, adapter.as_ref(), &acc, &id).await
+        });
+        let mut sections = rows_or_logged_empty(rows, "sections", list);
+        apply_color_to_sections(&OverridesRepo::new(&self.db.shared()), &mut sections);
+        Ok(sections)
+    }
+
     /// The contacts of one address book.
     pub async fn contacts(&self, list: &str) -> cal_core::Result<Vec<Contact>> {
         let account = owner(self.registry.account_for_contact_list(list));
@@ -330,6 +357,54 @@ impl ReadHost<'_> {
             refresh_contacts(&cache, adapter.as_ref(), &acc, &id).await
         });
         Ok(rows_or_logged_empty(rows, "contacts", list))
+    }
+
+    /// The events and tasks that hold every word of `query` (DESIGN.md §13.1):
+    /// the local store's first, then what the cache keeps of the external
+    /// accounts. Both read the query and the filters alike. A cache that cannot
+    /// be searched leaves out only its own hits.
+    pub fn search(&self, query: &str, filters: &SearchFilters) -> cal_core::Result<SearchResults> {
+        let mut found = self.local.search(query, filters)?;
+        let words = prepare_fts_query(query);
+        let hits = self.cache.search_events_fts(&words, filters);
+        let mut events = rows_or_logged_empty(hits, "events", "search");
+        self.colour(&OverridesRepo::new(&self.db.shared()), &mut events);
+        found.events.extend(events);
+        let hits = self.cache.search_tasks_fts(&words, filters);
+        found
+            .tasks
+            .extend(rows_or_logged_empty(hits, "tasks", "search"));
+        Ok(found)
+    }
+
+    /// The contacts of every account that match `query`: the local store's
+    /// first, then what each provider finds. An account that cannot answer adds
+    /// none.
+    pub async fn search_contacts(&self, query: &str) -> cal_core::Result<Vec<Contact>> {
+        let mut found = self.local.search_contacts(query).await?;
+        for (account, adapter) in self.registry.snapshot_contact_adapters() {
+            match adapter.search_contacts(query).await {
+                Ok(hits) => found.extend(hits),
+                Err(err) => {
+                    tracing::warn!(account_id = %account, ?err, "a contact search failed");
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// A series to be written anew — moved to another calendar, copied or
+    /// duplicated — with every changed occurrence, or an error where nobody can
+    /// vouch for them ([`crate::series_read`]). `live` asks the provider even
+    /// where the cache is complete: for a move, whose original goes.
+    ///
+    /// Its colour label is that of the colour it has now, which another device
+    /// may have changed since the caller read it.
+    pub async fn whole_series(&self, event: Event, live: bool) -> cal_core::Result<WholeSeries> {
+        let mut read = whole_series(self.registry, self.cache, event, live).await?;
+        let series = std::slice::from_mut(&mut read.series);
+        self.colour(&OverridesRepo::new(&self.db.shared()), series);
+        Ok(read)
     }
 
     /// Give external events their colour label: the one of the provider's own
@@ -439,7 +514,7 @@ fn owner(account: Option<String>) -> String {
 
 /// The rows of a cache read, none where it failed, with a line in the log: a
 /// whole container is empty for that answer, and nothing else would say why.
-fn rows_or_logged_empty<T>(
+pub(crate) fn rows_or_logged_empty<T>(
     result: DbResult<Vec<T>>,
     what: &'static str,
     container: &str,

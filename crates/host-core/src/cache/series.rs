@@ -146,7 +146,7 @@ impl CacheStore {
     /// and cancelled ones included, with the reach of the calendar's cache.
     /// Both are read in one transaction: a refresh that lands between them
     /// would pair its rows with the window before it, or the other way round.
-    pub fn read_series_rows(
+    pub(crate) fn read_series_rows(
         &self,
         account: &str,
         calendar: &str,

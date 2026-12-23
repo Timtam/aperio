@@ -21,6 +21,7 @@ pub mod accounts;
 pub mod birthdays;
 pub mod builtin_adapters;
 pub mod cache;
+pub mod calendar_facts;
 pub mod conflicts;
 pub mod contact_sync;
 pub mod credential_sync;

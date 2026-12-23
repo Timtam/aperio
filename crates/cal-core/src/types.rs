@@ -269,9 +269,10 @@ pub struct Event {
     /// providers that store a color on the event itself (RFC 7986 `COLOR`,
     /// i.e. color-capable CalDAV). On a *write* the host resolves
     /// [`color_label`](Self::color_label) → this hex before handing the
-    /// event to a color-capable adapter, which emits `COLOR`; on a *read*
-    /// the adapter fills it from the provider's `COLOR` and the host maps
-    /// it back to a `color_label`. `None` for local events and for
+    /// event to a color-capable adapter, which emits `COLOR`; without a label
+    /// the hex goes as the event was read, and neither of the two means no
+    /// color. On a *read* the adapter fills it from the provider's `COLOR` and
+    /// the host maps it back to a `color_label`. `None` for local events and for
     /// non-capable providers (their color lives on `color_label`, kept
     /// either on the synced row or in a host-local override).
     /// `#[serde(default, skip…)]` keeps it `None` and off the wire / out of
@@ -568,7 +569,8 @@ pub struct NewEvent {
     pub color_label: Option<ColorLabelId>,
     /// Native per-event color as `#RRGGBB` for this create — see
     /// [`Event::color_hex`]. The host fills it from `color_label` for a
-    /// color-capable target; `None` otherwise.
+    /// color-capable target, keeps the source's where no label is named, and
+    /// drops it for any other target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_hex: Option<String>,
     pub reminders: Vec<Reminder>,
