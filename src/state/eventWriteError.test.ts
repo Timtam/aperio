@@ -856,8 +856,8 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
 
   it('says a series taken back in words, with the cancellation where invitees were invited', () => {
     expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('no-occurrence')), t)).toBe(
-      'Der Kalender hat die neue Serie nicht mit ihren gelöschten und geänderten Terminen übernommen, deshalb hat ' +
-        'Aperio sie wieder entfernt. Es wurde nichts geändert.',
+      'Der Kalender hat die gelöschten oder geänderten Termine der neuen Serie nicht übernommen, deshalb hat ' +
+        'Aperio die Serie wieder entfernt. Es wurde nichts geändert.',
     );
     expect(
       eventWriteErrorMessage(
@@ -865,12 +865,12 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
         t,
       ),
     ).toBe(
-      'Der Kalender hat die neue Serie nicht mit ihren gelöschten und geänderten Terminen übernommen, deshalb hat ' +
-        'Aperio sie wieder entfernt. Es wurde nichts geändert. Falls Einladungen verschickt wurden, ' +
+      'Der Kalender hat die gelöschten oder geänderten Termine der neuen Serie nicht übernommen, deshalb hat ' +
+        'Aperio die Serie wieder entfernt. Es wurde nichts geändert. Falls Einladungen verschickt wurden, ' +
         'haben die Eingeladenen auch die Absage bekommen.',
     );
     expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('time')), t)).toMatch(
-      /^Die gelöschten und geänderten Termine der neuen Serie einzeln nachzutragen, hat zu lange gedauert/,
+      /^Die einzelnen Termine der neuen Serie anzupassen, hat zu lange gedauert/,
     );
     // A machine word never reaches the reader.
     const invitedTime = coreError(Facts.deletionsNotKept('time', { invited: true }));
@@ -878,11 +878,11 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     const other = coreError(Facts.deletionsNotKept('x'));
     expect(writeNeverLanded(other)).toBe(true);
     expect(eventWriteFailureReason(other, t)).toBe(
-      'der Kalender hat die gelöschten und geänderten Termine der neuen Serie nicht übernommen',
+      'der Kalender hat die gelöschten oder geänderten Termine der neuen Serie nicht übernommen',
     );
     // Out of time, the reason alone says so too (Ctrl+D's sentence uses it).
     expect(eventWriteFailureReason(invitedTime, t)).toBe(
-      'die gelöschten und geänderten Termine der neuen Serie einzeln nachzutragen, hat zu lange gedauert',
+      'die einzelnen Termine der neuen Serie anzupassen, hat zu lange gedauert',
     );
   });
 
@@ -914,13 +914,13 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     });
     expect(eventWriteErrorMessage(phone, t)).toBe(
       'Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio ' +
-        'konnte sie nicht wieder entfernen. Sie steht dort möglicherweise zusätzlich. Bitte prüfe den ' +
-        'Kalender. Möglicherweise haben die Eingeladenen eine Einladung bekommen.',
+        'konnte nicht alles davon wieder entfernen. Sie oder ein einzelner Termin daraus steht dort ' +
+        'möglicherweise zusätzlich. Bitte prüfe den Kalender. Möglicherweise haben die Eingeladenen eine Einladung bekommen.',
     );
     expect(eventWriteErrorMessage(desktop, t)).not.toMatch(/Eingeladenen/);
     expect(writeErrorMessage(phone, t)).toBe(eventWriteErrorMessage(phone, t));
     expect(eventWriteFailureReason(desktop, t)).toBe(
-      'eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch wieder entfernen',
+      'eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch ganz wieder entfernen',
     );
     // Whatever kind carried it: what may stand was written.
     for (const kind of ['network', 'forbidden', 'conflict', 'not_found'] as const) {
