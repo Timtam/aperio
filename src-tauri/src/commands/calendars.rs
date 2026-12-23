@@ -18,7 +18,7 @@ use crate::cache::{
 
 use host_core::builtin_adapters::{
     local_reminder_capabilities, recurrence_capabilities_for_account,
-    reminder_capabilities_for_account,
+    reminder_capabilities_for_account, takes_changed_occurrences,
 };
 use plugin_core::{PluginManager, RecurrenceCapabilities, ReminderCapabilities};
 
@@ -565,6 +565,7 @@ pub async fn create_event(
     scheduler: State<'_, SchedulerHandle>,
     event_log: State<'_, Arc<EventLogWriter>>,
     db: State<'_, DbHandle>,
+    plugin_manager: State<'_, Arc<PluginManager>>,
     request: CreateEventRequest,
 ) -> CommandResult<Event> {
     let account = registry
@@ -572,6 +573,11 @@ pub async fn create_event(
         .unwrap_or_else(|| LOCAL_ID.to_string());
     let is_local = account == LOCAL_ID;
     let mut new_event = request.event;
+    host_core::event_write::guard_changed_occurrences(
+        new_event.recurrence.as_ref(),
+        &new_event.changed_occurrences,
+        || takes_changed_occurrences(&plugin_manager, &db.shared(), &account),
+    )?;
     // The organizer is never an invitee, and only an event the account
     // organizes may notify (decisions 67a, 72a).
     host_core::event_write::guard_create(&mut new_event);
@@ -668,9 +674,19 @@ pub async fn update_event(
     scheduler: State<'_, SchedulerHandle>,
     event_log: State<'_, Arc<EventLogWriter>>,
     db: State<'_, DbHandle>,
+    plugin_manager: State<'_, Arc<PluginManager>>,
     event: Event,
     previous_calendar_id: Option<String>,
+    // The changed occurrences of a series this save moves into a calendar
+    // that takes them with it; absent for every other save.
+    changed_occurrences: Option<Vec<Event>>,
 ) -> CommandResult<Event> {
+    let changed = changed_occurrences.unwrap_or_default();
+    host_core::event_write::guard_changed_occurrences(event.recurrence.as_ref(), &changed, || {
+        let target = registry.account_for_calendar(&event.calendar_id);
+        let target = target.unwrap_or_else(|| LOCAL_ID.to_string());
+        takes_changed_occurrences(&plugin_manager, &db.shared(), &target)
+    })?;
     Ok(save_event(
         adapter,
         registry,
@@ -680,6 +696,7 @@ pub async fn update_event(
         db,
         event,
         previous_calendar_id,
+        changed,
     )
     .await?)
 }
@@ -689,6 +706,10 @@ pub async fn update_event(
 /// and never read back from a code. Every error here is the core's, a
 /// calendar that cannot be routed included; the shell gets it through
 /// `CommandError::from`.
+///
+/// `changed` are the changed occurrences of a series that this save moves into
+/// another calendar, for its create there; where the provider moves the series
+/// itself they go along with it.
 pub(crate) async fn save_event(
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
@@ -698,6 +719,7 @@ pub(crate) async fn save_event(
     db: State<'_, DbHandle>,
     event: Event,
     previous_calendar_id: Option<String>,
+    changed: Vec<Event>,
 ) -> cal_core::Result<Event> {
     let target_account = registry
         .account_for_calendar(&event.calendar_id)
@@ -934,45 +956,11 @@ pub(crate) async fn save_event(
         // — if the create succeeds and the delete fails, the user
         // sees a duplicate they can resolve manually rather than
         // an empty calendar where their event used to live.
-        let mut new_payload = NewEvent {
-            // The moved event's organizer, so the create guard keeps it out of
-            // the invitees at the target too (decision 72a).
-            organized_elsewhere: event.organized_elsewhere,
-            organizer: event.organizer.clone(),
-            // A cross-calendar move re-creates the event at the target; the
-            // organizer-notify intent isn't carried through this path (a
-            // dedicated "notify on move" decision is future work, DESIGN §7.5).
-            send_invitations: false,
-            title: event.title.clone(),
-            description: event.description.clone(),
-            location: event.location.clone(),
-            start: event.start,
-            end: event.end,
-            all_day: event.all_day,
-            recurrence: event.recurrence.clone(),
-            tzid: event.tzid.clone(),
-            end_tzid: event.end_tzid.clone(),
-            color_label: event.color_label.clone(),
-            // Carry the native color hex across the move; the target adapter
-            // emits/strips it per its own capability (iCloud clears it).
-            color_hex: event.color_hex.clone(),
-            reminders: event.reminders.clone(),
-            sound: event.sound.clone(),
-            attendees: event.attendees.clone(),
-            // A new UID at the target: created before the source is gone, the
-            // same one would stand twice at the provider for a moment, which
-            // nobody measured a server to accept (DESIGN-file-import.md). A
-            // meeting whose invitations went out as a file keeps its UID into
-            // another account, where it cannot stand twice: the guests'
-            // calendars know it by that UID (DESIGN-invitation-file.md); within
-            // one account it moved above, where the provider can move.
-            uid_to_keep: (event.invites_by_file && source_account != target_account)
-                .then(|| event.ical_uid.clone())
-                .flatten(),
-            keeps_invitation: false,
-            // Who invites stays the user's choice at the target.
-            invites_by_file: event.invites_by_file,
-        };
+        let mut new_payload = host_core::event_write::event_at_target(
+            &event,
+            changed.clone(),
+            source_account != target_account,
+        );
         host_core::event_write::guard_create(&mut new_payload);
         // Only where the target offers that way.
         if new_payload.invites_by_file {
@@ -1070,6 +1058,21 @@ pub(crate) async fn save_event(
                     &created.id,
                 );
             }
+        }
+
+        // Those of a carried occurrence are kept under its own id.
+        let old_series: Vec<&str> = std::iter::once(event.id.as_str()).chain(held).collect();
+        for (old, new) in
+            host_core::event_write::carried_occurrence_ids(&changed, &old_series, &created.id)
+        {
+            super::relocate_event_local_reminders(
+                &db,
+                &event_log,
+                &previous,
+                &old,
+                &event.calendar_id,
+                &new,
+            );
         }
 
         // Delete from source. We log on failure rather than
@@ -1639,6 +1642,7 @@ mod tests {
                     uid_to_keep: None,
                     keeps_invitation: false,
                     invites_by_file: false,
+                    changed_occurrences: Vec::new(),
                 },
             )
             .await

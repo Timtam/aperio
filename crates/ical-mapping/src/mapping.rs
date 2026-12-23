@@ -1656,6 +1656,7 @@ pub fn event_to_ical_preserving(event: &Event, mut prior: PriorAlarms) -> String
         uid_to_keep: None,
         keeps_invitation: false,
         invites_by_file: false,
+        changed_occurrences: Vec::new(),
     };
     // The iCalendar `UID` must be the bare provider UID — NOT our composite
     // `{href}|{uid}` row id. Writing the composite changes the event's UID
@@ -2843,6 +2844,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let text = invitation_request(
             "jf-1@example.net",
@@ -3790,6 +3792,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let uid = "abcdef-12345@aperio";
         let body = new_event_to_ical(uid, &event);
@@ -3979,6 +3982,7 @@ DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("bday-uid", &event);
         assert!(
@@ -4018,6 +4022,7 @@ DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("conf-uid", &event);
         assert!(body.contains("DTSTART;VALUE=DATE:20260610"), "{body}");
@@ -4051,6 +4056,7 @@ DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
@@ -4209,6 +4215,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("uid-1", &event);
         assert!(!body.contains("ORGANIZER"), "{body}");
@@ -4385,6 +4392,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("round-trip-uid", &event);
         let parsed = parse_calendar_data(&body, "cal-1").unwrap();
@@ -5203,6 +5211,7 @@ END:VCALENDAR\r
                 uid_to_keep: None,
                 keeps_invitation: false,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             }
         }
 
@@ -5285,6 +5294,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 

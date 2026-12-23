@@ -91,4 +91,15 @@ deletions_in_steps: boolean,
  * Defaults to `false`, as `deletions_in_steps`: it says how the store
  * counts, not a shape the source restricts.
  */
-ends_by_date: boolean, };
+ends_by_date: boolean, 
+/**
+ * The adapter creates a series together with the occurrences that were
+ * changed on their own (`cal_core::NewEvent::changed_occurrences`), in
+ * one write: CalDAV, where they lie in the series' own resource. A move,
+ * a copy and a duplicate then keep them. Elsewhere they are back at their
+ * usual time in the new series, and the surfaces ask before that.
+ *
+ * Defaults to `false`: an adapter that does not know the rows would drop
+ * them, and nobody would be asked.
+ */
+takes_changed_occurrences: boolean, };

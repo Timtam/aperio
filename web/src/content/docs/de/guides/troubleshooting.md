@@ -517,11 +517,13 @@ Zeitzone in der anderen App ein, behält Aperio sie.
 Verschiebst du eine ganze Serie in einen anderen Kalender, kopierst sie,
 duplizierst sie mit `Strg+D` oder wählst im Editor einen anderen Kalender für
 sie, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten Termine
-der alten Serie mit, sonst nichts:
+der alten Serie mit:
 
-- Ein einzeln geänderter Termin, etwa in Outlook, ist zu seiner üblichen Zeit
-  wieder da, mit Titel, Ort und Uhrzeit der Serie. Aperio sagt, wie viele das
-  sind, und fragt, bevor es etwas schreibt. Nach dem Verschieben sind ihre
+- Ein einzeln geänderter Termin, etwa in Outlook, kommt nach iCloud und in
+  andere CalDAV-Kalender unverändert mit, außer du änderst im selben Schritt
+  die Zeiten oder die Zeitzone der Serie. Überall sonst ist er zu seiner
+  üblichen Zeit wieder da, mit Titel, Ort und Uhrzeit der Serie. Aperio sagt,
+  wie viele das sind, und fragt, bevor es etwas schreibt. Nach dem Verschieben sind ihre
   eigenen Änderungen mit der alten Serie weg; nach dem Kopieren oder
   Duplizieren bleiben sie in der alten.
 - Ein Termin, der beim Ändern in Aperio zu einem eigenen Termin wurde, bleibt

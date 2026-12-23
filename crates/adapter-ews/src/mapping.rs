@@ -5649,6 +5649,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
@@ -6119,6 +6120,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         })
         .unwrap();
         assert!(
@@ -10609,6 +10611,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let xml = new_event_to_calendar_item_xml(&new).unwrap();
         assert!(!xml.contains("<t:RequiredAttendees>"), "{xml}");

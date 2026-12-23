@@ -1153,15 +1153,9 @@ impl CalendarFeature for CaldavAdapter {
         Ok(changes)
     }
 
-    async fn create_event(&self, calendar_id: &str, mut event: NewEvent) -> CoreResult<Event> {
+    async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
         let cal_url =
             Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        // Defense-in-depth iCloud gate: the host already withholds `color_hex`
-        // from non-capable calendars, but a stray value (e.g. a cross-calendar
-        // move into iCloud) must never reach a COLOR-bearing PUT here.
-        if !self.supports_event_color() {
-            event.color_hex = None;
-        }
         let ctx = self.write_ctx().await?;
         events::create_event(&self.http, &cal_url, event, &self.credentials, &ctx)
             .await

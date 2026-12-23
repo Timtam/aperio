@@ -80,6 +80,18 @@ when caching:
 > `add_event_exdate` on a slot that holds an override removes the override
 > too, however far it was moved.
 
+> **A new series can bring its changed occurrences.** A series that is moved,
+> copied or duplicated is created anew, and `NewEvent::changed_occurrences`
+> holds the occurrences changed on their own as rows with the ids
+> `{series}::rid::{slot}`; the slot counts, the series in front of it is the
+> old one. Only an adapter whose manifest says
+> `recurrence.takes_changed_occurrences` gets any, and it writes all of them
+> with the series or fails the create: the user was told that none is lost. The
+> host refuses rows an adapter does not take, rows without a series, and a row
+> for a deleted occurrence (`host_core::event_write::guard_changed_occurrences`).
+> Their people follow the series: invitations go out for them only where they
+> do for the series, under its organizer.
+
 > **Attendee scheduling is server-side, never client SMTP.** When the user
 > opts to notify, the adapter asks the *provider* to email attendees:
 > EWS flips `SendMeetingInvitations*` to `SendToAllAndSaveCopy`, Google

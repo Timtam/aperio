@@ -81,6 +81,18 @@ A calendar-capability block exists analogously for things like recurrence
 support. Set only the flags that apply; everything else falls back to the
 cal-core-native default.
 
+### `recurrence`
+
+What a series can be in your calendars. Every shape is supported unless the
+block says otherwise; these three say how your adapter writes a series, and
+default to `false`:
+
+| Field | Meaning |
+|---|---|
+| `deletions_in_steps` | A new series is created first and its deleted occurrences are removed one by one afterwards (Exchange, Google, Microsoft 365). The surfaces then show a wait. |
+| `ends_by_date` | The source stores the end of a series as a date in the series' own zone (Exchange, Microsoft 365). |
+| `takes_changed_occurrences` | `create_event` writes the occurrences changed on their own (`NewEvent::changed_occurrences`) together with their series, all of them or nothing (CalDAV). Without it the host hands the adapter none, and the surfaces ask before a move, a copy or a duplicate loses them. |
+
 ### `reminders`
 
 What your calendars keep of an event's reminders beyond one before or at the

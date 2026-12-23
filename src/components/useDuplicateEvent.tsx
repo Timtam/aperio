@@ -67,8 +67,7 @@ export function useDuplicateEvent(): {
             {
               target: calendar,
               source: calendar,
-              reminders: null,
-              loss: prepared.loss,
+              prepared,
               mode: 'duplicate',
               invitation: null,
             },

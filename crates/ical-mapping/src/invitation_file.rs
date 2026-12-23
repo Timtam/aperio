@@ -184,6 +184,7 @@ pub fn invitation_file(
         uid_to_keep: None,
         keeps_invitation: false,
         invites_by_file: false,
+        changed_occurrences: Vec::new(),
     };
     let ical = crate::mapping::new_event_to_ical(uid, &shared);
     let ending = line_ending(&ical);
@@ -289,6 +290,7 @@ pub fn invitation_file(
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let written = crate::mapping::new_event_to_ical(uid, &single);
         let written = without_lines(&written, &["DTSTAMP", "SEQUENCE"], ending);

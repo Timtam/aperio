@@ -191,6 +191,53 @@ describe('a whole series moved or copied, on the desktop and the phone alike', (
   }
 });
 
+describe('the changed occurrences of a series, on the desktop and the phone alike', () => {
+  const target = {
+    recurrence_capabilities: { deletions_in_steps: false, takes_changed_occurrences: true },
+  };
+  const { master, rows } = SHAPES.exchange;
+
+  it('go to the host beside a move, and only where the calendar takes them', async () => {
+    serve(master, rows);
+    const updates = () => invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_event');
+    await desktopMoveOrCopy(master, 'c2', 'move', 'series', { target });
+    await phoneMoveOrCopy(master, 'c2', 'move', 'series', { target });
+    const sent = updates()[0][1].changedOccurrences as CalendarEvent[];
+    expect(sent).toMatchObject([
+      { id: 'e1::rid::2026-06-05T09:00:00Z', start: '2026-06-05T11:00:00.000Z' },
+    ]);
+    expect(phone.updateEvent.mock.calls[0][2]).toEqual(sent);
+    await desktopMoveOrCopy(master, 'c2', 'move', 'series');
+    await phoneMoveOrCopy(master, 'c2', 'move', 'series');
+    expect(updates()[1][1]).not.toHaveProperty('changedOccurrences');
+    expect(phone.updateEvent.mock.calls[1][2]).toEqual([]);
+  });
+
+  it('go into the create of a copy', async () => {
+    serve(master, rows);
+    const creates = () => invokeMock.mock.calls.filter(([cmd]) => cmd === 'create_event');
+    await desktopMoveOrCopy(master, 'c2', 'copy', 'series', { target });
+    await phoneMoveOrCopy(master, 'c2', 'copy', 'series', { target });
+    const sent = creates()[0][1].request.changed_occurrences as CalendarEvent[];
+    expect(sent.map((row) => row.id)).toEqual(['e1::rid::2026-06-05T09:00:00Z']);
+    expect(phone.createEvent.mock.calls[0][0].changed_occurrences).toEqual(sent);
+    await desktopMoveOrCopy(master, 'c2', 'copy', 'series');
+    await phoneMoveOrCopy(master, 'c2', 'copy', 'series');
+    expect(creates()[1][1].request).not.toHaveProperty('changed_occurrences');
+    expect(phone.createEvent.mock.calls[1][0]).not.toHaveProperty('changed_occurrences');
+  });
+
+  it('stay with their series where one occurrence is taken out of it', async () => {
+    serve(master, rows);
+    const one = FROM.occurrence(SHAPES.exchange);
+    await desktopMoveOrCopy(one, 'c2', 'copy', 'occurrence', { target });
+    await phoneMoveOrCopy(one, 'c2', 'copy', 'occurrence', { target });
+    const sent = invokeMock.mock.calls.find(([cmd]) => cmd === 'create_event');
+    expect(sent?.[1].request).not.toHaveProperty('changed_occurrences');
+    expect(phone.createEvent.mock.calls[0][0]).not.toHaveProperty('changed_occurrences');
+  });
+});
+
 describe('a series made ready for the question, on the desktop and the phone alike', () => {
   const reads = [phone.getEventById, phone.getWholeSeries];
   for (const mode of ['move', 'copy'] as const) {
@@ -200,7 +247,7 @@ describe('a series made ready for the question, on the desktop and the phone ali
       const shape = SHAPES.exchange;
       serve(shape.master, shape.rows);
       const counted = asEvent({ ...BASE, start: '2026-06-02T09:00:00.000Z', tzid: 'Europe/Berlin' });
-      const steps = { prepared: { row: counted, loss: NOTHING_LOST } };
+      const steps = { prepared: { row: counted, changed: [], loss: NOTHING_LOST } };
       const expected = {
         start: counted.start,
         recurrence: BASE.recurrence,
@@ -401,7 +448,7 @@ describe('prepareWrite', () => {
 
   it.each(surfaces)('%s: only that occurrence writes its own, and reads nothing', async (_n, prepare) => {
     const ready = await prepare(changed, move('occurrence', berlinOnly));
-    expect(ready).toEqual({ row: changed, loss: NOTHING_LOST, refusal: undefined });
+    expect(ready).toEqual({ row: changed, changed: [], loss: NOTHING_LOST, refusal: undefined });
     const refused = await prepare(changed, move('occurrence', { time_zones: ['Asia/Tokyo'] }));
     expect(refused.refusal).toEqual({
       reason: 'not_storable',

@@ -401,8 +401,10 @@ Siehe DESIGN §4.2.
       PR-8-Planung, eigene PRs): Ein einzeln geänderter Termin kommt in der
       neuen Serie zu seiner üblichen Zeit zurück; seine Änderung bleibt in
       der alten (oder geht mit ihr beim Verschieben). Seit PR 10a fragt
-      Aperio vor dem Verschieben, Kopieren und Duplizieren; beim Teilen
-      gehen sie weiter ohne Frage zurück.
+      Aperio vor dem Verschieben, Kopieren und Duplizieren; seit PR 10b
+      nehmen iCloud und andere CalDAV-Kalender sie dabei mit. Offen:
+      Exchange, Google und Microsoft 365 (PR 10c, einzeln nach dem Anlegen,
+      ab heute), und das Teilen, wo sie weiter ohne Frage zurückgehen.
     - [ ] **Was ein verschobener Termin still verliert**: Die Farbe, die
       Aperio selbst zu einem Termin führt (Kalender ohne eigene Farben), und
       der gemerkte Videokonferenz-Link gehen beim Verschieben über Dialog

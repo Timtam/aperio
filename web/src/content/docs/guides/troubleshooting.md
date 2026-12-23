@@ -475,11 +475,13 @@ once you set its time zone in the other app, Aperio keeps it.
 When you move a whole series to another calendar, copy it, duplicate it with
 `Ctrl+D` or choose another calendar for it in the editor, Aperio writes it
 there as a new series. It takes along the occurrences deleted from the old
-series, and nothing else:
+series:
 
-- An occurrence changed on its own, for example in Outlook, is back at its
-  usual time, with the series' title, place and time. Aperio says how many
-  there are and asks before it writes anything. After a move their own changes
+- An occurrence changed on its own, for example in Outlook, comes along as it
+  is into iCloud and other CalDAV calendars, unless you change the times or
+  the time zone of the series in the same step. Everywhere else it is back at
+  its usual time, with the series' title, place and time. Aperio says how many
+  these are and asks before it writes anything. After a move their own changes
   are gone with the old series; after a copy or a duplicate they stay in the
   old one.
 - An occurrence that became an appointment of its own when you changed it in

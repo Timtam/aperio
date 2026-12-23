@@ -9,7 +9,7 @@
 //! and the mobile `Host`, call it before any adapter or the local store sees an
 //! event, so neither can forget a path the other covers.
 
-use cal_core::{Calendar, Event, NewEvent};
+use cal_core::{Calendar, Event, EventRecurrence, NewEvent};
 
 use crate::cache::CacheStore;
 
@@ -120,6 +120,117 @@ pub fn guard_update(
 /// Before a create: see `cal_core::attendee::guard_create`.
 pub fn guard_create(event: &mut NewEvent) {
     cal_core::attendee::guard_create(event);
+}
+
+/// Before a create that brings the changed occurrences of its series
+/// ([`NewEvent::changed_occurrences`]): only into a calendar that takes them
+/// (`takes`, the manifest's `recurrence.takes_changed_occurrences`), only with
+/// a series, and each a standing occurrence with a slot of its own. Anything
+/// else is refused: the surface counted them as kept and asked about none, so
+/// none may be dropped.
+pub fn guard_changed_occurrences(
+    recurrence: Option<&EventRecurrence>,
+    rows: &[Event],
+    takes: impl FnOnce() -> bool,
+) -> cal_core::Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let refuse = |why: &str| Err(cal_core::Error::invalid_input(why));
+    if !takes() {
+        return refuse("this calendar takes no changed occurrences with a new series");
+    }
+    let Some(recurrence) = recurrence else {
+        return refuse("changed occurrences belong to a series, and this event is none");
+    };
+    let mut slots = std::collections::HashSet::new();
+    for row in rows {
+        let Some((_, slot)) = cal_core::split_override_id(&row.id)? else {
+            return refuse("a changed occurrence names no occurrence of the series");
+        };
+        if row.cancelled || recurrence.exceptions.contains(&slot) {
+            return refuse("a deleted occurrence is no changed one");
+        }
+        if !slots.insert(slot) {
+            return refuse("two changed occurrences name the same one");
+        }
+    }
+    Ok(())
+}
+
+/// The event a move into another calendar creates there, where the provider
+/// does not move it itself ([`move_by_provider`]): `event` as the save carries
+/// it, with the `changed` occurrences of its series that the target takes.
+/// `other_account`: the target belongs to another account than the source.
+///
+/// Silent: a move is no new invitation. The organizer goes along, so the
+/// create guard keeps it out of the invitees at the target too (decision 72a).
+///
+/// It gets a new UID there: created before the source is gone, the same one
+/// would stand twice at the provider for a moment, which nobody measured a
+/// server to accept (DESIGN-file-import.md). A meeting whose invitations went
+/// out as a file keeps its UID into another account, where it cannot stand
+/// twice: the guests' calendars know it by that UID
+/// (DESIGN-invitation-file.md).
+pub fn event_at_target(event: &Event, changed: Vec<Event>, other_account: bool) -> NewEvent {
+    NewEvent {
+        title: event.title.clone(),
+        description: event.description.clone(),
+        location: event.location.clone(),
+        start: event.start,
+        end: event.end,
+        all_day: event.all_day,
+        recurrence: event.recurrence.clone(),
+        tzid: event.tzid.clone(),
+        end_tzid: event.end_tzid.clone(),
+        color_label: event.color_label.clone(),
+        // The target adapter writes or drops it as its service allows (iCloud
+        // drops it).
+        color_hex: event.color_hex.clone(),
+        reminders: event.reminders.clone(),
+        sound: event.sound.clone(),
+        attendees: event.attendees.clone(),
+        send_invitations: false,
+        organizer: event.organizer.clone(),
+        organized_elsewhere: event.organized_elsewhere,
+        uid_to_keep: (event.invites_by_file && other_account)
+            .then(|| event.ical_uid.clone())
+            .flatten(),
+        keeps_invitation: false,
+        // Who invites stays the user's choice at the target.
+        invites_by_file: event.invites_by_file,
+        changed_occurrences: changed,
+    }
+}
+
+/// The ids a carried occurrence had and has: what Aperio keeps itself under
+/// an occurrence's id (its private reminders) follows it to the new series.
+/// `rows` are the occurrences as they were sent, `old_series` the ids their
+/// series is known by at the source, `created` the new one's. The new id names
+/// its slot to the second in UTC; where an adapter reads it back in another
+/// spelling, the reminder scan's repair finds the row by its title and start.
+pub fn carried_occurrence_ids(
+    rows: &[Event],
+    old_series: &[&str],
+    created: &str,
+) -> Vec<(String, String)> {
+    let marker = cal_core::OVERRIDE_ID_MARKER;
+    rows.iter()
+        .filter_map(|row| row.id.split_once(marker))
+        .filter_map(|(_, slot)| {
+            let at = chrono::DateTime::parse_from_rfc3339(slot).ok()?;
+            let at = at
+                .to_utc()
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let new = format!("{created}{marker}{at}");
+            Some(
+                old_series
+                    .iter()
+                    .map(move |series| (format!("{series}{marker}{slot}"), new.clone())),
+            )
+        })
+        .flatten()
+        .collect()
 }
 
 /// Before the create of a meeting whose invitations the user sends as a
@@ -239,6 +350,116 @@ mod tests {
         .unwrap();
         event.invites_by_file = true;
         event
+    }
+
+    /// The occurrence of 21 December of the series `ev-1`, changed.
+    fn row(slot: &str) -> Event {
+        meeting(
+            &format!("ev-1{}{slot}", cal_core::OVERRIDE_ID_MARKER),
+            "cal-a",
+            "Moved",
+        )
+    }
+
+    fn series() -> EventRecurrence {
+        EventRecurrence {
+            rrule: "FREQ=WEEKLY".into(),
+            exceptions: vec!["2026-12-28T09:00:00Z".parse().unwrap()],
+        }
+    }
+
+    /// Changed occurrences reach only a calendar that takes them, with their
+    /// series, each naming a standing occurrence of its own. Without any, the
+    /// calendar is not even asked.
+    #[test]
+    fn changed_occurrences_go_only_where_all_of_them_can_be_kept() {
+        let weekly = series();
+        let ok = |rows: &[Event]| guard_changed_occurrences(Some(&weekly), rows, || true);
+        let refused = |answer: cal_core::Result<()>| {
+            assert!(
+                matches!(answer, Err(cal_core::Error::InvalidInput(_))),
+                "{answer:?}"
+            );
+        };
+        let first = row("2026-12-21T09:00:00Z");
+
+        guard_changed_occurrences(None, &[], || unreachable!("nothing to ask for")).unwrap();
+        ok(&[first.clone(), row("2027-01-04T09:00:00Z")]).unwrap();
+
+        let one = std::slice::from_ref(&first);
+        refused(guard_changed_occurrences(Some(&weekly), one, || false));
+        refused(guard_changed_occurrences(None, one, || true));
+        // No occurrence, or none that can be read.
+        refused(ok(&[meeting("ev-1", "cal-a", "Series")]));
+        refused(ok(&[row("some day")]));
+        // Deleted in the series, or a deletion itself.
+        refused(ok(&[row("2026-12-28T09:00:00Z")]));
+        refused(ok(&[Event {
+            cancelled: true,
+            ..first.clone()
+        }]));
+        // The same occurrence twice, in two spellings.
+        refused(ok(&[first, row("2026-12-21T10:00:00+01:00")]));
+    }
+
+    /// The copy a move creates tells nobody, names the organizer, takes the
+    /// changed occurrences along, and keeps its UID only where that cannot
+    /// stand twice: for a meeting invited by file, in another account.
+    #[test]
+    fn the_copy_at_the_target_brings_what_the_move_carries() {
+        let mut event = meeting("ev-1", "cal-b", "Planning");
+        event.recurrence = Some(series());
+        event.organizer = Some("toni@example.org".into());
+        event.ical_uid = Some("uid-1".into());
+        event.send_invitations = true;
+        let rows = vec![row("2026-12-21T09:00:00Z")];
+
+        let made = event_at_target(&event, rows.clone(), true);
+        assert_eq!(made.changed_occurrences, rows);
+        assert_eq!(made.recurrence, event.recurrence);
+        assert_eq!(made.attendees, event.attendees);
+        assert_eq!(made.organizer.as_deref(), Some("toni@example.org"));
+        assert!(!made.send_invitations);
+        assert!(made.invites_by_file);
+        assert_eq!(made.uid_to_keep.as_deref(), Some("uid-1"));
+
+        let within = event_at_target(&event, Vec::new(), false);
+        assert_eq!(within.uid_to_keep, None);
+        event.invites_by_file = false;
+        assert_eq!(event_at_target(&event, Vec::new(), true).uid_to_keep, None);
+    }
+
+    /// What is kept under a changed occurrence's id finds it under the new
+    /// series, from every id the old one was known by.
+    #[test]
+    fn a_carried_occurrence_is_found_under_its_new_series() {
+        let rows = [
+            row("2026-12-21T09:00:00Z"),
+            // As Exchange spells its slots.
+            row("2027-01-04T09:00:00+00:00"),
+        ];
+        let pair = |old: &str, new: &str| (old.to_string(), new.to_string());
+        assert_eq!(
+            carried_occurrence_ids(&rows, &["ev-1|ck2", "ev-1|ck1"], "new-1"),
+            [
+                pair(
+                    "ev-1|ck2::rid::2026-12-21T09:00:00Z",
+                    "new-1::rid::2026-12-21T09:00:00Z"
+                ),
+                pair(
+                    "ev-1|ck1::rid::2026-12-21T09:00:00Z",
+                    "new-1::rid::2026-12-21T09:00:00Z"
+                ),
+                pair(
+                    "ev-1|ck2::rid::2027-01-04T09:00:00+00:00",
+                    "new-1::rid::2027-01-04T09:00:00Z"
+                ),
+                pair(
+                    "ev-1|ck1::rid::2027-01-04T09:00:00+00:00",
+                    "new-1::rid::2027-01-04T09:00:00Z"
+                ),
+            ]
+        );
     }
 
     /// A provider that moves or cannot, and says what it was asked.

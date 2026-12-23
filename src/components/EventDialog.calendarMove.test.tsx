@@ -137,10 +137,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function updatesSent(): { event: CalendarEvent; previousCalendarId: string | null }[] {
+interface UpdateSent {
+  event: CalendarEvent;
+  previousCalendarId: string | null;
+  changedOccurrences?: CalendarEvent[];
+}
+function updatesSent(): UpdateSent[] {
   return invokeMock.mock.calls
     .filter((call) => call[0] === 'update_event')
-    .map((call) => call[1] as { event: CalendarEvent; previousCalendarId: string | null });
+    .map((call) => call[1] as UpdateSent);
+}
+/** „Privat“ takes the changed occurrences of a series with it, as iCloud. */
+function privateTakesChanged(): void {
+  const home = CALENDARS[1] as unknown as Record<string, unknown>;
+  home.recurrence_capabilities = {
+    ...DEFAULT_RECURRENCE_CAPABILITIES,
+    takes_changed_occurrences: true,
+  };
 }
 
 async function open(event: CalendarEvent = SERIES) {
@@ -416,6 +429,39 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     expect(instants(event.recurrence?.exceptions)).toEqual([
       Date.parse('2026-11-09T09:00:00Z') + moved,
     ]);
+  });
+
+  it('takes the changed occurrence along where the calendar keeps it, and asks nothing', async () => {
+    privateTakesChanged();
+    const picker = await open();
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /titel|title/i }), {
+      target: { value: 'Teamrunde neu' },
+    });
+    save();
+    await waitFor(() => expect(updatesSent()).toHaveLength(1));
+    expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
+    const [{ event, changedOccurrences }] = updatesSent();
+    // Sent as a changed one, so it is no deletion of the new series.
+    expect(event.recurrence?.exceptions).toEqual(['2026-11-09T09:00:00.000Z']);
+    expect(changedOccurrences).toHaveLength(1);
+    expect(changedOccurrences?.[0]).toMatchObject({
+      id: 'M:series|CK::rid::2026-11-16T09:00:00Z',
+      title: 'Teamrunde',
+      start: CHANGED.start,
+      end: CHANGED.end,
+      recurrence: null,
+    });
+  });
+
+  it('asks there too where the save moves the series, and brings none', async () => {
+    privateTakesChanged();
+    const picker = await open();
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    anHourOff();
+    await saveAnyway();
+    await waitFor(() => expect(updatesSent()).toHaveLength(1));
+    expect(updatesSent()[0].changedOccurrences).toBeUndefined();
   });
 
   it('writes nothing and says so when the series cannot be read whole', async () => {

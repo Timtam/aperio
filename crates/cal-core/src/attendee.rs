@@ -261,9 +261,15 @@ pub fn guard_update(event: &mut Event, read: Option<&Event>) {
 /// A create derived from an existing event (a single occurrence carved out, a
 /// copy, a carried or detached one) names that event's organizer in
 /// [`NewEvent::organizer`], so the organizer leaves the list here too; and it
-/// may notify only if that event was the account's own (decision 72a).
+/// may notify only if that event was the account's own (decision 72a). The
+/// changed occurrences a series brings are the same meeting: its organizer
+/// leaves their lists too.
 pub fn guard_create(event: &mut NewEvent) {
     event.attendees = without_organizer(&event.attendees, event.organizer.as_deref());
+    for row in &mut event.changed_occurrences {
+        let organizer = row.organizer.as_deref().or(event.organizer.as_deref());
+        row.attendees = without_organizer(&row.attendees, organizer);
+    }
     event.send_invitations &=
         !event.organized_elsewhere && !event.attendees.is_empty() && !event.invites_by_file;
 }
@@ -288,8 +294,16 @@ pub fn guard_invitation_import(event: &mut NewEvent, import: InvitationImport) {
             event.keeps_invitation = false;
             event.organizer = None;
             event.organized_elsewhere = false;
-            event.attendees.clear();
+            clear_invitees(event);
         }
+    }
+}
+
+/// Nobody is invited to `event`, nor to one of its changed occurrences.
+fn clear_invitees(event: &mut NewEvent) {
+    event.attendees.clear();
+    for row in &mut event.changed_occurrences {
+        row.attendees.clear();
     }
 }
 
@@ -355,7 +369,7 @@ pub fn invitation_attendees(
 /// dropping its people would lose what the user can see.
 pub fn invitees_of_moved_copy(event: &mut NewEvent) {
     if event.organized_elsewhere {
-        event.attendees.clear();
+        clear_invitees(event);
         event.send_invitations = false;
     }
 }
@@ -760,6 +774,7 @@ mod tests {
                 uid_to_keep: None,
                 keeps_invitation: false,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             };
             guard_create(&mut new);
             assert!(new.attendees.is_empty());
@@ -795,6 +810,37 @@ mod tests {
             assert!(new.send_invitations);
         }
 
+        /// The changed occurrences a series brings are the same meeting: its
+        /// organizer is no guest of one, and where the series loses its
+        /// people, they lose theirs.
+        #[test]
+        fn the_occurrences_of_a_new_series_follow_it_with_their_people() {
+            let series = |organizer: &str| NewEvent {
+                attendees: vec!["bob@x".into()],
+                changed_occurrences: vec![
+                    event(None, &["Boss <boss@x>", "bob@x"]),
+                    event(Some("mailto:eve@x"), &["eve@x", "bob@x"]),
+                ],
+                ..kept_invitation(organizer)
+            };
+            let people = |new: &NewEvent| -> Vec<Vec<String>> {
+                let rows = new.changed_occurrences.iter();
+                rows.map(|row| row.attendees.clone()).collect()
+            };
+            let mut new = series("mailto:boss@x");
+            guard_create(&mut new);
+            assert_eq!(people(&new), [["bob@x"], ["bob@x"]]);
+
+            let mut moved = new.clone();
+            invitees_of_moved_copy(&mut moved);
+            assert!(moved.attendees.is_empty());
+            assert_eq!(people(&moved), [Vec::<String>::new(), Vec::new()]);
+
+            guard_invitation_import(&mut new, InvitationImport::NotKept);
+            assert!(new.attendees.is_empty());
+            assert_eq!(people(&new), [Vec::<String>::new(), Vec::new()]);
+        }
+
         /// An imported invitation (I6) is someone else's and tells nobody
         /// where the calendar keeps invitations; elsewhere it becomes the
         /// account's own appointment, without the people it could not keep
@@ -823,6 +869,7 @@ mod tests {
                 uid_to_keep: Some("jf-1@x".into()),
                 keeps_invitation: true,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             };
             for import in [InvitationImport::Kept, InvitationImport::KeptTentative] {
                 let mut kept = invitation.clone();
@@ -884,6 +931,7 @@ mod tests {
                 uid_to_keep: Some("jf-1@example.net".into()),
                 keeps_invitation: true,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             }
         }
 

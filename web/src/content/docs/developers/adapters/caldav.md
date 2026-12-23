@@ -324,6 +324,15 @@ Apple's well-known endpoints.
   `SCHEDULE-AGENT` on ANOTHER attendee's row is not read — the server still
   mails the rest.
 
+- **A new series brings its changed occurrences in its one PUT.** Moved,
+  copied or duplicated, a series is created with one `RECURRENCE-ID` block for
+  each (`with_changed_occurrences`), named in the form of the new `DTSTART` as
+  for a first change (below). Each keeps its own zones, defined once for the
+  years of every block; the people of every block stand under the same
+  `ORGANIZER`, or none (`People`), and on iCloud every block has the silent
+  alarm and no `COLOR`. A slot that form cannot name refuses the create
+  before anything is sent.
+
 - **One occurrence can be kept inside its series.** A save or a drag of a
   single occurrence writes a `RECURRENCE-ID` exception into the series' own
   resource (decision 79b) instead of skipping the slot and creating a

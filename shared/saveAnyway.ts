@@ -1,7 +1,7 @@
 import { isAfterStart, isFromEnd } from './reminderKinds';
 import type { NoticeCalendar } from './notifyAttendees';
 import type { ReminderKind } from './types';
-import type { AnewLoss, WriteAnewMode } from './writtenAnew';
+import type { AnewLoss, PreparedAnew, WriteAnewMode } from './writtenAnew';
 import { zoneCityName } from './zoneFormText';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -324,22 +324,26 @@ export function eventMoveQuestion(
     target: ReminderCalendar;
     /** The calendar it comes from, by its row. */
     source: NoticeCalendar | null | undefined;
-    /** The appointment's reminders, as they are written. A duplicate stays in
-     *  its calendar, which keeps them as it did. */
-    reminders: readonly { kind: ReminderKind }[] | null | undefined;
-    loss: AnewLoss;
+    /** What is written: the appointment, and the changed occurrences its
+     *  series brings, each with its reminders. A duplicate stays in its
+     *  calendar, which keeps them as it did. */
+    prepared: Pick<
+      PreparedAnew<{ reminders?: readonly { kind: ReminderKind }[] | null }>,
+      'row' | 'changed' | 'loss'
+    >;
     mode: WriteAnewMode;
     /** The invitation question for a move of someone else's meeting. */
     invitation: { key: string; values: Record<string, string> } | null;
   },
   t: Translate,
 ): { title: string; message: string; confirm: string; destructive: boolean } | null {
-  const { target, source, loss, mode, invitation } = input;
+  const { target, source, mode, invitation } = input;
+  const { row, changed, loss } = input.prepared;
   const reminders =
     mode === 'duplicate'
       ? null
       : remindersQuestion(
-          { calendar: target, appointments: [{ reminders: input.reminders }], action: mode },
+          { calendar: target, appointments: [row, ...changed], action: mode },
           t,
         );
   const reasons = [

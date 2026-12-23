@@ -164,14 +164,20 @@ export const createEvent = async (
  * without it a move to an external target would PUT to a non-existent resource
  * and fail with 412. Returns the resulting event (a cross-adapter move returns
  * the freshly-created event at the target, with a new id).
+ *
+ * `changed` are the changed occurrences a series brings into a calendar that
+ * takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). Mirrors the
+ * desktop.
  */
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId: string | null = null,
+  changed: readonly CalendarEvent[] = [],
 ): Promise<CalendarEvent> => {
+  const request = changed.length > 0 ? { ...event, changed_occurrences: changed } : event;
   let json: string;
   try {
-    json = await CalFfi.updateEventJson(JSON.stringify(event), previousCalendarId);
+    json = await CalFfi.updateEventJson(JSON.stringify(request), previousCalendarId);
   } catch (err) {
     // A move is a create at the target first, and one that failed may still
     // have written there (decisions 203, 210), as in `createEvent`.

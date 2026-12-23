@@ -21,7 +21,12 @@ export interface StepWriteTarget
   extends Partial<Pick<EventZoneCalendar, 'time_zones' | 'end_zone' | 'occurrence_zone' | 'clears_zone'>> {
   recurrence_capabilities?:
     | (Pick<RecurrenceCapabilities, 'deletions_in_steps'> &
-        Partial<Pick<RecurrenceCapabilities, 'ends_by_date' | 'frequencies'>>)
+        Partial<
+          Pick<
+            RecurrenceCapabilities,
+            'ends_by_date' | 'frequencies' | 'takes_changed_occurrences'
+          >
+        >)
     | null;
 }
 

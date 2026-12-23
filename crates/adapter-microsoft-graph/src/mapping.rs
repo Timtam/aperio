@@ -2073,6 +2073,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let json = serde_json::to_value(new_event_to_body(&new).unwrap()).unwrap();
         assert_eq!(json["start"]["timeZone"], "America/New_York");
@@ -2108,6 +2109,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let json = serde_json::to_value(new_event_to_body(&new).unwrap()).unwrap();
         for side in ["start", "end"] {
@@ -2277,6 +2279,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_body(&new).unwrap();
         let json = serde_json::to_value(&body).unwrap();
@@ -2313,6 +2316,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let json = serde_json::to_value(new_event_to_body(&new).unwrap()).unwrap();
         assert_eq!(
@@ -2376,6 +2380,7 @@ mod series_clock_tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 

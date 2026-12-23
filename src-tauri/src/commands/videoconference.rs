@@ -190,6 +190,7 @@ pub async fn attach_meeting(
         db.clone(),
         updated,
         None,
+        Vec::new(),
     )
     .await;
     let saved = match saved {
@@ -481,7 +482,15 @@ pub async fn detach_meeting(
     // keep a join URL that now leads nowhere and nobody has said so.
     updated.send_invitations = can_invite && !attendee_addresses(&updated.attendees).is_empty();
     let saved = super::calendars::save_event(
-        adapter, registry, cache, scheduler, event_log, db, updated, None,
+        adapter,
+        registry,
+        cache,
+        scheduler,
+        event_log,
+        db,
+        updated,
+        None,
+        Vec::new(),
     )
     .await
     .map_err(after_meeting_landed)?;

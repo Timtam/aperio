@@ -10,6 +10,7 @@ import {
   type AnewReads,
   type AnewWrite,
   assigneesAfterMove,
+  changedOccurrencesOf,
   createsInSteps,
   isSeriesOccurrence,
   occurrenceIsoOf,
@@ -247,13 +248,17 @@ export async function moveOrCopyEvent(
   // The other calendar creates the series anew: in steps where it writes its
   // deletions so (decisions 227, 265). Mirrors the desktop.
   const wait = steps.wait ?? writeWithoutWaiting;
-  const { row: source } =
+  const { row: source, changed } =
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
 
   if (mode === 'move' && !asOccurrence) {
     const zones = zonesWrittenInto(source, steps.target);
     return wait(createsInSteps(steps.target, source.recurrence), () =>
-      updateEvent({ ...source, ...zones, calendar_id: targetCalendarId }, source.calendar_id),
+      updateEvent(
+        { ...source, ...zones, calendar_id: targetCalendarId },
+        source.calendar_id,
+        changed,
+      ),
     );
   }
 
@@ -274,6 +279,7 @@ export async function moveOrCopyEvent(
         // Occurrence scope detaches into a single event; series keeps the
         // rule. Mirrors the desktop.
         recurrence: asOccurrence ? null : source.recurrence,
+        ...changedOccurrencesOf(changed),
         ...zones,
         color_label: source.color_label,
         reminders: source.reminders,

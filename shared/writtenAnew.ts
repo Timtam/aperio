@@ -12,13 +12,16 @@
 
 import { isProviderBusy } from './eventWriteError';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
-import { intoCalendarRefusalOf, type RowIntoCalendar } from './intoCalendar';
+import { intoCalendarRefusalOf, type RowIntoCalendar, zonesWrittenInto } from './intoCalendar';
 import { cancellationNotice, type NoticeCalendar, type NoticeEvent } from './notifyAttendees';
 import {
   type EndsByDateCalendar,
   endsByDateOf,
   isSeriesOccurrence,
+  overrideIdFor,
+  overrideRecurrenceIso,
   seriesIdOf,
+  slotWrittenAnew,
   takesNoSeries,
 } from './recurrence';
 import {
@@ -78,6 +81,9 @@ export interface PreparedAnew<E> {
   /** The series as the new one it becomes, one occurrence as it stands, or
    *  the single appointment. */
   row: E;
+  /** The occurrences of that series changed on their own, as the target takes
+   *  them with it (`carriedOccurrences`). */
+  changed: E[];
   loss: AnewLoss;
   /** Why the target cannot take its zones (K2). Nothing is written then. */
   refusal?: ZoneSaveRefusal;
@@ -146,19 +152,69 @@ export function movesWithProvider(
   );
 }
 
+/** The changed occurrences of a series, by whether they go along with it. */
+interface CarriedOccurrences<E> {
+  /** As the new series brings them. */
+  changed: E[];
+  /** The rows that stay behind, as they were read. */
+  left: E[];
+}
+
+/**
+ * The changed occurrences that `series` brings into `target`, a calendar that
+ * takes them with a new series (`takes_changed_occurrences`): each under the
+ * occurrence it stands in for, on the zones it stood on. `series` carries the
+ * rule it is written with; one behind the end of that rule goes along too, as
+ * the calendars that keep such rows show them. One whose occurrence cannot be
+ * read, or whose zones the target cannot store, stays behind and is counted
+ * with what is lost (`anewLoss`).
+ */
+function carriedOccurrences<E extends AnewEvent>(
+  series: E,
+  rows: readonly E[],
+  target: AnewTarget | null | undefined,
+): CarriedOccurrences<E> {
+  const carried: CarriedOccurrences<E> = { changed: [], left: [] };
+  const takes = target?.recurrence_capabilities?.takes_changed_occurrences === true;
+  const { within, outside } = changedOccurrences(series, rows);
+  for (const row of [...within, ...outside]) {
+    const slot = Date.parse(overrideRecurrenceIso(row) ?? '');
+    if (!takes || !Number.isFinite(slot) || intoCalendarRefusalOf(row, target, true)) {
+      carried.left.push(row);
+      continue;
+    }
+    const at = new Date(slotWrittenAnew(series, slot)).toISOString();
+    carried.changed.push({
+      ...row,
+      ...zonesWrittenInto(row, target, true),
+      id: overrideIdFor(series.id, at),
+      recurrence: null,
+    });
+  }
+  return carried;
+}
+
+/** The changed occurrences a create sends with its series: absent where there
+ *  are none, as the host reads a create without them. */
+export function changedOccurrencesOf<E>(changed: readonly E[]): { changed_occurrences?: E[] } {
+  return changed.length > 0 ? { changed_occurrences: [...changed] } : {};
+}
+
 /**
  * What writing `row` anew loses. `rows` are the series' other rows, none for a
- * single appointment. Read from the row that is written: one occurrence taken
- * out of a series is judged by itself.
+ * single appointment, and `left` those of them that do not go along
+ * (`carriedOccurrences`). Read from the row that is written: one occurrence
+ * taken out of a series is judged by itself.
  */
 export function anewLoss(
   row: AnewEvent,
   rows: readonly AnewEvent[],
   mode: WriteAnewMode,
   source: NoticeCalendar | null | undefined,
+  left: readonly AnewEvent[] = rows,
 ): AnewLoss {
   const cancelled = row.cancelled === true;
-  const { within, outside } = changedOccurrences(row, rows);
+  const { within, outside } = changedOccurrences(row, left);
   // A guest may be invited to one changed occurrence alone. Of a meeting that
   // is cancelled already the guests know.
   const told = [row, ...rows.filter((other) => !other.cancelled)];
@@ -191,7 +247,8 @@ async function seriesRowOf<E extends AnewEvent>(event: E, reads: AnewReads<E>): 
  * appointment it becomes; it reads nothing. Otherwise the whole series goes,
  * from whichever of its rows the surface holds: its master with exactly its
  * real deletions as exceptions (`newSeriesRecurrence`, decisions 224, 259) and
- * its end settled on the calendar it comes from (140a).
+ * its end settled on the calendar it comes from (140a), and with its changed
+ * occurrences where the target takes them (`carriedOccurrences`).
  *
  * The series is read whole, a move's from the provider: its original is deleted
  * afterwards. A read that fails throws `SeriesNotLoadedError`, or the
@@ -209,6 +266,7 @@ export async function prepareAnew<E extends AnewEvent>(
   if (as.scope === 'occurrence' && isSeriesOccurrence(event)) {
     return {
       row: event,
+      changed: [],
       // Out of its series: a single appointment, whatever its row carries.
       loss: anewLoss({ ...event, recurrence: null }, [], mode, source),
       refusal: intoCalendarRefusalOf(event, target, true),
@@ -217,15 +275,18 @@ export async function prepareAnew<E extends AnewEvent>(
   const stored = await seriesRowOf(event, reads);
   const refusal = intoCalendarRefusalOf(stored, target);
   const seriesRefused = Boolean(stored.recurrence?.rrule) && takesNoSeries(target);
-  if (refusal || seriesRefused) return { row: stored, loss: NOTHING_LOST, refusal, seriesRefused };
+  const asStored = { row: stored, changed: [] };
+  if (refusal || seriesRefused) return { ...asStored, loss: NOTHING_LOST, refusal, seriesRefused };
   if (mode === 'move' && movesWithProvider(stored.invites_by_file === true, source, target)) {
-    return { row: stored, loss: NOTHING_LOST };
+    return { ...asStored, loss: NOTHING_LOST };
   }
-  if (!stored.recurrence?.rrule) return { row: stored, loss: anewLoss(stored, [], mode, source) };
+  if (!stored.recurrence?.rrule) return { ...asStored, loss: anewLoss(stored, [], mode, source) };
   const { series, rows } = await readWhole(stored, mode === 'move', reads);
+  const { changed, left } = carriedOccurrences(series, rows, target);
   return {
     row: { ...series, recurrence: newSeriesRecurrence(series, rows, endsByDateOf(source)) },
-    loss: anewLoss(series, rows, mode, source),
+    changed,
+    loss: anewLoss(series, rows, mode, source, left),
     // As the provider has it now, its zones may be others.
     refusal: intoCalendarRefusalOf(series, target),
   };
@@ -306,6 +367,9 @@ export interface SavedMoveForm {
   ruleSetAt: string | null;
   /** An answer moved the series onto another clock, its rule with it. */
   zoneAnswered: boolean;
+  /** The save leaves the start, the end and their zones as they were opened
+   *  (`timesStand`): the series' occurrences stay where they are. */
+  timesStand: boolean;
   /** The invitations go as a file, as stored or as the save has it. */
   byFile: boolean;
   /** The save lets the provider invite, where it creates an appointment. */
@@ -316,7 +380,7 @@ export interface SavedMoveForm {
 
 /** What a yes to the question answers: the form's facts it was asked about. */
 export function savedMoveKey(form: SavedMoveForm): string {
-  const { scope, occurrenceIso, rrule, ruleSetAt, zoneAnswered } = form;
+  const { scope, occurrenceIso, rrule, ruleSetAt, zoneAnswered, timesStand: stand } = form;
   const { byFile, sendInvitations, target } = form;
   return JSON.stringify([
     scope,
@@ -324,6 +388,7 @@ export function savedMoveKey(form: SavedMoveForm): string {
     rrule,
     ruleSetAt,
     zoneAnswered,
+    stand,
     byFile,
     sendInvitations,
     target?.id,
@@ -337,6 +402,10 @@ export interface SavedMove<E> {
    *  series is read, and the yes answers no other save. */
   key: string;
   loss: AnewLoss;
+  /** The changed occurrences the new series brings, for the save to send with
+   *  it. None where the save moves its occurrences: a changed one stands in
+   *  for an occurrence at its old place. */
+  changed: E[];
   /** The whole series as the provider has it, for the save to write from; none
    *  where no whole series goes, or none is read. */
   whole: WholeSeries<E> | null;
@@ -355,6 +424,10 @@ export interface SavedMove<E> {
  * clock, does not fit the series as it is stored: the save moves the whole
  * series there, every occurrence with it, so they are counted by the rule they
  * stand on now.
+ *
+ * Where the save leaves the series' times alone and the target takes them, the
+ * changed occurrences go along as they are. One behind an end the save sets is
+ * cut off with it, as it is in the series' own calendar.
  */
 export async function prepareSavedMove<E extends AnewEvent>(
   event: E,
@@ -367,7 +440,7 @@ export async function prepareSavedMove<E extends AnewEvent>(
   // A series, and an appointment that stays one, moves silently; only an
   // occurrence carved out is created with the invitations the form offers.
   const invitesAnew = form.byFile || (single && form.sendInvitations);
-  const lossOf = (stored: E, rows: readonly E[]): AnewLoss => {
+  const lossOf = (stored: E, rows: readonly E[]): Pick<SavedMove<E>, 'loss' | 'changed'> => {
     const { recurrence } = stored;
     const moved =
       form.zoneAnswered ||
@@ -375,21 +448,48 @@ export async function prepareSavedMove<E extends AnewEvent>(
     const set = single ? null : form.rrule?.trim();
     const rrule = set && moved ? recurrence?.rrule : set;
     const row = { ...stored, recurrence: recurrence && rrule ? { ...recurrence, rrule } : null };
-    const loss = anewLoss(row, rows, 'move', source);
-    return { ...loss, guests: loss.guests && !invitesAnew };
+    const ended = rrule !== recurrence?.rrule ? changedOccurrences(row, rows).outside : [];
+    const standing = rows.filter((other) => !ended.includes(other));
+    const { changed, left } =
+      form.timesStand && !moved
+        ? carriedOccurrences(row, standing, target)
+        : { changed: [], left: standing };
+    const loss = anewLoss(row, rows, 'move', source, [...left, ...ended]);
+    return { changed, loss: { ...loss, guests: loss.guests && !invitesAnew } };
   };
-  if (single) return { key, loss: lossOf(event, []), whole: null };
+  const nothing = { key, loss: NOTHING_LOST, changed: [], whole: null };
+  if (single) return { key, ...lossOf(event, []), whole: null };
   const stored = await seriesRowOf(event, reads);
   if (movesWithProvider(form.byFile || stored.invites_by_file === true, source, target)) {
-    return { key, loss: NOTHING_LOST, whole: null };
+    return nothing;
   }
-  if (!stored.recurrence?.rrule) return { key, loss: lossOf(stored, []), whole: null };
+  if (!stored.recurrence?.rrule) return { key, ...lossOf(stored, []), whole: null };
   const whole = await readWhole(stored, true, reads);
   if (form.scope === 'this_and_future' && form.occurrenceIso != null) {
     const plan = planSeriesSplit(whole.series, form.occurrenceIso, whole.rows);
-    if (plan?.kind !== 'whole') return { key, loss: NOTHING_LOST, whole: null };
+    if (plan?.kind !== 'whole') return nothing;
   }
-  return { key, loss: lossOf(whole.series, whole.rows), whole };
+  return { key, ...lossOf(whole.series, whole.rows), whole };
+}
+
+/** Where an appointment stands: its two edges and the zones they name. */
+export interface StandingTimes {
+  start: string;
+  end: string;
+  all_day: boolean;
+  tzid?: string | null;
+  end_tzid?: string | null;
+}
+
+/** Whether a save leaves an appointment where it was opened. */
+export function timesStand(opened: StandingTimes, saved: StandingTimes): boolean {
+  return (
+    Date.parse(opened.start) === Date.parse(saved.start) &&
+    Date.parse(opened.end) === Date.parse(saved.end) &&
+    opened.all_day === saved.all_day &&
+    (opened.tzid ?? null) === (saved.tzid ?? null) &&
+    (opened.end_tzid ?? null) === (saved.end_tzid ?? null)
+  );
 }
 
 /**

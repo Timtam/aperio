@@ -630,6 +630,17 @@ struct CreateEventRequest {
     use_calendar_defaults: bool,
 }
 
+/// Update-event request: the event as saved and, where the save moves a series
+/// into a calendar that takes them with it, its changed occurrences beside it
+/// (the desktop `update_event` takes them as an argument of their own).
+#[derive(serde::Deserialize)]
+struct UpdateEventRequest {
+    #[serde(flatten)]
+    event: Event,
+    #[serde(default)]
+    changed_occurrences: Vec<Event>,
+}
+
 /// The mobile app's handle to the full on-device engine.
 #[derive(uniffi::Object)]
 pub struct Host {
@@ -1021,6 +1032,16 @@ impl Host {
                 .unwrap_or_else(|| LOCAL_ID.to_string())
         };
         account(a) != account(b)
+    }
+
+    /// Whether a new series in this calendar brings its changed occurrences.
+    fn takes_changed_occurrences(&self, calendar_id: &str) -> bool {
+        let account = self.registry.account_for_calendar(calendar_id);
+        host_core::builtin_adapters::takes_changed_occurrences(
+            &self.plugin_manager,
+            &self.db.shared(),
+            account.as_deref().unwrap_or(LOCAL_ID),
+        )
     }
 
     fn is_local_calendar(&self, calendar_id: &str) -> bool {
@@ -3096,6 +3117,12 @@ impl Host {
     pub fn create_event_json(&self, request_json: String) -> Result<String, StoreError> {
         let req: CreateEventRequest = from_json("request", &request_json)?;
         let mut event = req.event;
+        host_core::event_write::guard_changed_occurrences(
+            event.recurrence.as_ref(),
+            &event.changed_occurrences,
+            || self.takes_changed_occurrences(&req.calendar_id),
+        )
+        .map_err(map_store_err)?;
         // The organizer is never an invitee, and only an event the account
         // organizes may notify (decisions 67a, 72a). Mirrors the desktop.
         host_core::event_write::guard_create(&mut event);
@@ -3204,9 +3231,18 @@ impl Host {
         event_json: String,
         previous_calendar_id: Option<String>,
     ) -> Result<String, StoreError> {
-        let event: Event = from_json("event", &event_json)?;
+        let UpdateEventRequest {
+            event,
+            changed_occurrences: changed,
+        } = from_json("event", &event_json)?;
+        host_core::event_write::guard_changed_occurrences(
+            event.recurrence.as_ref(),
+            &changed,
+            || self.takes_changed_occurrences(&event.calendar_id),
+        )
+        .map_err(map_store_err)?;
         let saved = self
-            .save_event(event, previous_calendar_id)
+            .save_event(event, previous_calendar_id, changed)
             .map_err(map_store_err)?;
         to_json(&saved)
     }
@@ -7667,7 +7703,7 @@ impl Host {
         updated.send_invitations = can_invite && !guests.is_empty();
 
         // Through the same write path every other edit takes.
-        let saved = match self.save_event(updated, None) {
+        let saved = match self.save_event(updated, None, Vec::new()) {
             Ok(saved) => saved,
             Err(err) => {
                 // Nowhere for the meeting to live — take it back down rather
@@ -7781,7 +7817,7 @@ impl Host {
         // the attendees keep a join URL that now leads nowhere.
         updated.send_invitations = can_invite && !attendee_addresses(&updated.attendees).is_empty();
         let saved = self
-            .save_event(updated, None)
+            .save_event(updated, None, Vec::new())
             .map_err(after_meeting_landed)?;
         to_json(&saved)
     }
@@ -8582,6 +8618,7 @@ impl Host {
         &self,
         mut event: Event,
         previous_calendar_id: Option<String>,
+        changed: Vec<Event>,
     ) -> cal_core::Result<Event> {
         // Before anything reaches a store: the organizer is never an invitee,
         // only an event the account organizes may notify, and a list the edit
@@ -8756,43 +8793,11 @@ impl Host {
             // Cross-adapter move (at least one external side). Create on the
             // target FIRST; the source delete is best-effort (logged, not bubbled)
             // so a failed cleanup leaves a resolvable duplicate, not data loss.
-            let mut new_payload = NewEvent {
-                // The moved event's organizer, so the create guard keeps it out
-                // of the invitees at the target too (decision 72a).
-                organized_elsewhere: event.organized_elsewhere,
-                organizer: event.organizer.clone(),
-                // A move re-creates at the target; the organizer-notify intent
-                // isn't carried through this path (matches the desktop).
-                send_invitations: false,
-                title: event.title.clone(),
-                description: event.description.clone(),
-                location: event.location.clone(),
-                start: event.start,
-                end: event.end,
-                all_day: event.all_day,
-                recurrence: event.recurrence.clone(),
-                tzid: event.tzid.clone(),
-                end_tzid: event.end_tzid.clone(),
-                color_label: event.color_label.clone(),
-                color_hex: event.color_hex.clone(),
-                reminders: event.reminders.clone(),
-                sound: event.sound.clone(),
-                attendees: event.attendees.clone(),
-                // A new UID at the target: created before the source is gone,
-                // the same one would stand twice at the provider for a moment,
-                // which nobody measured a server to accept (matches the
-                // desktop). A meeting invited by file keeps its UID into
-                // another account, as on the desktop; within one account it
-                // moved above, where the provider can move.
-                uid_to_keep: (event.invites_by_file
-                    && self.other_account(&previous, &event.calendar_id))
-                .then(|| event.ical_uid.clone())
-                .flatten(),
-                keeps_invitation: false,
-                // Who invites stays the user's choice at the target. Mirrors
-                // the desktop.
-                invites_by_file: event.invites_by_file,
-            };
+            let mut new_payload = host_core::event_write::event_at_target(
+                &event,
+                changed.clone(),
+                self.other_account(&previous, &event.calendar_id),
+            );
             host_core::event_write::guard_create(&mut new_payload);
             // Only where the target offers that way. Mirrors the desktop.
             if new_payload.invites_by_file {
@@ -8893,6 +8898,15 @@ impl Host {
                         &created.id,
                     );
                 }
+            }
+            // Those of a carried occurrence are kept under its own id.
+            let old_series: Vec<&str> = std::iter::once(source_event_id.as_str())
+                .chain(held)
+                .collect();
+            for (old, new) in
+                host_core::event_write::carried_occurrence_ids(&changed, &old_series, &created.id)
+            {
+                self.relocate_event_local_reminders(&previous, &old, &target_calendar_id, &new);
             }
 
             // Each LOCAL side emits its own event-log entry; external sides stay
@@ -11409,8 +11423,12 @@ mod tests {
     }
 
     /// A calendar account a move goes through: the copy at the target is
-    /// created under a new id, the original deleted.
-    struct MovesThrough;
+    /// created under a new id, the original deleted. Holds what it was asked
+    /// to create.
+    #[derive(Default)]
+    struct MovesThrough {
+        created: std::sync::Mutex<Vec<NewEvent>>,
+    }
 
     #[async_trait::async_trait]
     impl CalendarFeature for MovesThrough {
@@ -11429,6 +11447,7 @@ mod tests {
             calendar_id: &str,
             event: NewEvent,
         ) -> cal_core::Result<Event> {
+            self.created.lock().unwrap().push(event.clone());
             Ok(serde_json::from_value(serde_json::json!({
                 "id": "M:T|ck1", "calendar_id": calendar_id, "title": event.title,
                 "description": null, "location": null,
@@ -11462,7 +11481,7 @@ mod tests {
     fn a_move_from_an_editor_holding_an_older_id_takes_the_group_along() {
         let (_dir, host, _) = open_host();
         host.registry
-            .register_host_adapter("acc-x", Some(Arc::new(MovesThrough)), None);
+            .register_host_adapter("acc-x", Some(Arc::new(MovesThrough::default())), None);
         host.registry.note_calendar_route("cal-x", "acc-x");
         host.registry.note_calendar_route("cal-y", "acc-x");
         host.db
@@ -11520,6 +11539,108 @@ mod tests {
             .for_events(&[("cal-x".to_string(), "M:A|ck1b".to_string())])
             .unwrap()
             .is_empty());
+    }
+
+    /// The changed occurrences of a series reach a calendar whose adapter
+    /// takes them, with a create and with a move, and the private reminders of
+    /// each follow it to the new series. Into any other calendar the write is
+    /// refused before anything is sent: nobody was asked about losing them.
+    #[test]
+    fn changed_occurrences_go_with_a_series_only_where_they_are_kept() {
+        let (_dir, host, _) = open_host();
+        let accounts = [("ews", "cal-ews"), ("caldav", "cal-dav")].map(|(kind, calendar)| {
+            let account = format!("acc-{kind}");
+            let adapter = Arc::new(MovesThrough::default());
+            host.registry
+                .register_host_adapter(&account, Some(adapter.clone()), None);
+            host.registry.note_calendar_route(calendar, &account);
+            host.db
+                .with_conn(|c| {
+                    c.execute(
+                        "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                         VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                        [&account, kind],
+                    )
+                })
+                .unwrap();
+            adapter
+        });
+        let [ews, caldav] = accounts;
+        let made = |adapter: &MovesThrough| adapter.created.lock().unwrap().clone();
+        let slot = "2026-08-10T08:00:00Z";
+        let event = |id: &str, calendar: &str, title: &str, at: &str| {
+            serde_json::json!({
+                "id": id, "calendar_id": calendar, "title": title,
+                "description": null, "location": null,
+                "start": at, "end": at, "all_day": false,
+                "recurrence": null, "color_label": null, "reminders": [], "sound": null,
+                "attendees": [], "created_at": "2026-08-01T00:00:00Z",
+                "updated_at": "2026-08-01T00:00:00Z", "etag": null
+            })
+        };
+        // The series and its changed occurrence, moved from `from` to `to`.
+        let moved = |from: &str, to: &str| {
+            let mut series = event("ev-1", to, "Standup", "2026-08-03T08:00:00Z");
+            series["recurrence"] = serde_json::json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] });
+            let id = format!("ev-1::rid::{slot}");
+            let row = event(&id, from, "Moved", "2026-08-12T08:00:00Z");
+            series["changed_occurrences"] = serde_json::json!([row]);
+            series
+        };
+        host.set_event_local_reminders_json(
+            "cal-ews".into(),
+            format!("ev-1::rid::{slot}"),
+            r#"[{"kind":{"type":"relative","minutes_before":15},"sound":null}]"#.into(),
+            "Moved".into(),
+            "2026-08-12T08:00:00Z".into(),
+        )
+        .unwrap();
+
+        // Into Exchange and into a local calendar: refused, nothing sent.
+        let local = make_calendar(&host);
+        for to in ["cal-ews", local.as_str()] {
+            let sent = moved("cal-dav", to);
+            let err = host
+                .update_event_json(sent.to_string(), Some("cal-dav".into()))
+                .unwrap_err();
+            assert_eq!(core_object(&err).0, "invalid_input", "{to}");
+            let err = host.create_event_json(sent.to_string()).unwrap_err();
+            assert_eq!(core_object(&err).0, "invalid_input", "{to}");
+        }
+        assert!(made(&ews).is_empty());
+
+        // Into iCloud: one create carries the series and the occurrence.
+        let sent = moved("cal-ews", "cal-dav");
+        host.update_event_json(sent.to_string(), Some("cal-ews".into()))
+            .expect("the move stands");
+        host.create_event_json(sent.to_string())
+            .expect("the copy stands");
+        let created = made(&caldav);
+        assert_eq!(created.len(), 2);
+        for new in &created {
+            let [row] = new.changed_occurrences.as_slice() else {
+                panic!("one changed occurrence: {new:?}");
+            };
+            assert_eq!(row.id, format!("ev-1::rid::{slot}"));
+            assert_eq!(row.title, "Moved");
+        }
+
+        let rows: serde_json::Value =
+            serde_json::from_str(&host.event_local_reminders_json().unwrap()).unwrap();
+        let ringing: Vec<_> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["reminders"].as_array().is_some_and(|r| !r.is_empty()))
+            .map(|row| (row["calendar_id"].clone(), row["event_id"].clone()))
+            .collect();
+        assert_eq!(
+            ringing,
+            [(
+                serde_json::json!("cal-dav"),
+                serde_json::json!(format!("M:T|ck1::rid::{slot}"))
+            )]
+        );
     }
 
     /// A contacts account whose deletes and photo writes lose their answer:
@@ -12038,8 +12159,11 @@ mod tests {
     #[test]
     fn a_whole_series_comes_from_the_cache_only_where_nothing_is_moved() {
         let (_dir, host, _kc) = open_host();
-        host.registry
-            .register_host_adapter("acc-ext", Some(Arc::new(MovesThrough)), None);
+        host.registry.register_host_adapter(
+            "acc-ext",
+            Some(Arc::new(MovesThrough::default())),
+            None,
+        );
         host.registry.note_calendar_route("cal-ext", "acc-ext");
         host.db
             .with_conn(|c| {
@@ -15571,6 +15695,7 @@ mod tests {
                         uid_to_keep: None,
                         keeps_invitation: false,
                         invites_by_file: false,
+                        changed_occurrences: Vec::new(),
                     },
                 ))
                 .unwrap();

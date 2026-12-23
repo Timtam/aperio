@@ -1,5 +1,6 @@
 import {
   type AnewOptions,
+  changedOccurrencesOf,
   createsInSteps,
   eventWriteErrorMessage,
   eventWriteLeftover,
@@ -43,7 +44,7 @@ export async function duplicateEvent(
   event: CalendarEvent,
   steps: AnewOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> {
-  const { row: source } =
+  const { row: source, changed } =
     steps.prepared ??
     (await prepareWrite(event, {
       mode: 'duplicate',
@@ -66,6 +67,7 @@ export async function duplicateEvent(
           end: source.end,
           all_day: source.all_day,
           recurrence: source.recurrence,
+          ...changedOccurrencesOf(changed),
           ...zones,
           color_label: source.color_label,
           reminders: source.reminders,

@@ -1502,6 +1502,7 @@ async fn detach_exception(
         keeps_invitation: false,
         // Who invites stays the user's choice for the detached single.
         invites_by_file: event.invites_by_file,
+        changed_occurrences: Vec::new(),
     };
     cal_core::attendee::guard_create(&mut single);
     let created = create_event(client, &event.calendar_id, single, server_zones).await?;
@@ -2918,6 +2919,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
