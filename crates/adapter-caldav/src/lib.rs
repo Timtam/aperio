@@ -2226,6 +2226,7 @@ mod tests {
     async fn a_busy_delta_starts_no_bootstrap() {
         let mut server = Server::new_async().await;
         // The wait named as a date, measured against the device clock.
+        let started = std::time::Instant::now();
         let until = (chrono::Utc::now() + chrono::Duration::minutes(2)).to_rfc2822();
         server
             .mock("REPORT", "/calendars/alice/work/")
@@ -2250,7 +2251,9 @@ mod tests {
             .unwrap_err();
         assert!(err.is_provider_busy(), "{err:?}");
         let wait = wait_of(&err).expect("a wait");
-        assert!((119..=120).contains(&wait), "{wait}");
+        // Less by however long the machine took to get here.
+        let least = 119 - started.elapsed().as_secs();
+        assert!((least..=120).contains(&wait), "{wait}");
         bootstrap.assert_async().await;
     }
 

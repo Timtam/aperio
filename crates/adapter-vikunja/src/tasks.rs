@@ -4405,6 +4405,7 @@ mod tests {
     /// the same, with none.
     #[tokio::test]
     async fn a_429_to_a_create_is_a_busy_provider() {
+        let started = std::time::Instant::now();
         let reset = (chrono::Utc::now() + chrono::Duration::seconds(90)).timestamp();
         for header in [Some(reset.to_string()), None] {
             let mut server = Server::new_async().await;
@@ -4423,7 +4424,9 @@ mod tests {
             match header {
                 Some(_) => {
                     let wait = core.provider_wait().expect("a wait").as_secs();
-                    assert!((88..=91).contains(&wait), "{wait}");
+                    // Less by however long the machine took to get here.
+                    let least = 88 - started.elapsed().as_secs();
+                    assert!((least..=91).contains(&wait), "{wait}");
                 }
                 None => assert_eq!(core.message(), "provider-busy: http-429"),
             }
@@ -4455,6 +4458,7 @@ mod tests {
     #[tokio::test]
     async fn a_busy_v2_update_names_its_wait() {
         let mut server = Server::new_async().await;
+        let started = std::time::Instant::now();
         let reset = (chrono::Utc::now() + chrono::Duration::seconds(30)).timestamp();
         server
             .mock("PATCH", "/api/v2/tasks/7")
@@ -4473,7 +4477,9 @@ mod tests {
         let core = crate::to_core_error_for_tests(err);
         assert!(core.is_provider_busy(), "{core:?}");
         let wait = core.provider_wait().expect("a wait").as_secs();
-        assert!((28..=31).contains(&wait), "{wait}");
+        // Less by however long the machine took to get here.
+        let least = 28 - started.elapsed().as_secs();
+        assert!((least..=31).contains(&wait), "{wait}");
         // Vikunja serves one family: its busy answer is the account's.
         assert_eq!(
             core.busy().map(|busy| busy.reach),
