@@ -18,7 +18,7 @@
 //!     10a-3.
 
 use adapter_local::LocalAdapter;
-use cal_core::{Contact, ContactList, ContactPhoto, ContactsFeature, NewContact};
+use cal_core::{Contact, ContactPhoto, ContactsFeature, NewContact};
 use serde::Deserialize;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
@@ -26,6 +26,7 @@ use tracing::warn;
 
 use super::cache_swr;
 use super::cache_swr::TauriCacheObserver;
+use super::reads::read_host;
 use super::{CommandError, CommandResult};
 use crate::cache::{CacheObserver, CacheStore, RefreshCoordinator, SyncScope};
 use crate::contact_sync::{
@@ -40,178 +41,19 @@ use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::reminders::SchedulerHandle;
 use crate::user_prefs::UserPrefsRepo;
 
+/// Every address book with its account
+/// (`host_core::reads::ReadHost::contact_lists`, the phone's
+/// `contact_lists_json`).
 #[tauri::command]
-pub async fn list_contact_lists(
-    app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
-    db: State<'_, DbHandle>,
-) -> CommandResult<Vec<ContactListRow>> {
-    let registry = Arc::clone(&registry);
-    let cache = Arc::clone(&cache);
-    let coord = Arc::clone(&coord);
-    let local = adapter.list_contact_lists().await?;
-    for l in &local {
-        registry.note_contact_list_route(&l.id, LOCAL_ID);
-    }
-    let mut external = external_contact_lists_swr(&app, &registry, &cache, &coord).await;
-    let mut out = local;
-    out.append(&mut external);
-    // External address books get their user-chosen color-label binding
-    // from the override layer; local ones carry it on the row.
-    let shared = db.shared();
-    let repo = crate::overrides::OverridesRepo::new(&shared);
-    crate::overrides::apply_color_to_contact_lists(&repo, &mut out);
-    Ok(out
-        .into_iter()
-        .map(|list| {
-            let account_id = registry
-                .account_for_contact_list(&list.id)
-                .unwrap_or_else(|| LOCAL_ID.to_string());
-            ContactListRow {
-                inner: list,
-                account_id,
-            }
-        })
-        .collect())
+pub async fn list_contact_lists(app: AppHandle) -> CommandResult<Vec<ContactListRow>> {
+    Ok(read_host(&app).contact_lists().await?)
 }
 
-/// Cache-first aggregation of every external account's contact lists.
-/// Same stale-while-revalidate shape as `external_task_lists_swr`.
-async fn external_contact_lists_swr(
-    app: &AppHandle,
-    registry: &Arc<AdapterRegistry>,
-    cache: &Arc<CacheStore>,
-    coord: &Arc<RefreshCoordinator>,
-) -> Vec<ContactList> {
-    let mut out = Vec::new();
-    for (account, adapter) in registry.snapshot_contact_adapters() {
-        let state = cache
-            .get_sync_state(&account, SyncScope::ContactLists, "")
-            .ok()
-            .flatten();
-        // Cache-first, never blocking — see `external_calendars_swr` for
-        // the rationale. Serve the snapshot (empty on first run) and spawn a
-        // deduplicated background refresh when missing or stale; the
-        // resulting `cache-updated` re-runs this listing and re-fetches
-        // contacts once it lands.
-        let cached = cache_swr::rows_or_logged_empty(
-            cache.read_contact_lists(&account),
-            "contact-lists listing",
-            &account,
-        );
-        for l in &cached {
-            registry.note_contact_list_route(&l.id, &account);
-        }
-        if cache_swr::is_stale(&state, cache_swr::SWR_TTL_SECS) {
-            let adapter_bg = Arc::clone(&adapter);
-            let reg = Arc::clone(registry);
-            let acc = account.clone();
-            let rt = tauri::async_runtime::handle();
-            cache_swr::spawn_refresh(
-                rt.inner(),
-                Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-                Arc::clone(cache),
-                Arc::clone(coord),
-                SyncScope::ContactLists,
-                account.clone(),
-                String::new(),
-                move || async move { adapter_bg.list_contact_lists().await },
-                move |c, lists: &[ContactList]| {
-                    for l in lists {
-                        reg.note_contact_list_route(&l.id, &acc);
-                    }
-                    c.replace_contact_lists(&acc, lists)
-                },
-            );
-        }
-        out.extend(cached);
-    }
-    out
-}
-
+/// The contacts of one address book (`host_core::reads::ReadHost::contacts`,
+/// the phone's `contacts_json`).
 #[tauri::command]
-pub async fn get_contacts(
-    app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
-    list_id: String,
-) -> CommandResult<Vec<Contact>> {
-    let account = registry
-        .account_for_contact_list(&list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        return Ok(adapter.get_contacts(&list_id).await?);
-    }
-    let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::contact_list_not_routable(&list_id),
-        ));
-    };
-
-    // Stale-while-revalidate (see get_tasks for the shape).
-    let state = cache
-        .get_sync_state(&account, SyncScope::Contacts, &list_id)
-        .ok()
-        .flatten();
-    if cache_swr::has_snapshot(&state) {
-        let cached = cache_swr::rows_or_logged_empty(
-            cache.read_contacts(&account, &list_id),
-            "contacts",
-            &list_id,
-        );
-        if cache_swr::is_stale(&state, cache_swr::SWR_TTL_SECS) {
-            let ext_bg = Arc::clone(&ext);
-            let cache_bg = Arc::clone(&cache);
-            let acc = account.clone();
-            let list = list_id.clone();
-            let rt = tauri::async_runtime::handle();
-            cache_swr::spawn_item_refresh(
-                rt.inner(),
-                Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-                Arc::clone(&cache),
-                Arc::clone(&coord),
-                SyncScope::Contacts,
-                account.clone(),
-                list_id.clone(),
-                move || async move {
-                    cache_swr::refresh_contacts(&cache_bg, ext_bg.as_ref(), &acc, &list).await
-                },
-            );
-        }
-        return Ok(cached);
-    }
-
-    // Cold path: no snapshot yet. Don't block the first paint on the
-    // network — serve whatever rows exist now and refresh in the
-    // background; `cache-updated` fills the list in when the fetch lands.
-    let snapshot = cache_swr::rows_or_logged_empty(
-        cache.read_contacts(&account, &list_id),
-        "contacts",
-        &list_id,
-    );
-    let ext_bg = Arc::clone(&ext);
-    let cache_bg = Arc::clone(&cache);
-    let acc = account.clone();
-    let list = list_id.clone();
-    let rt = tauri::async_runtime::handle();
-    cache_swr::spawn_item_refresh(
-        rt.inner(),
-        Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-        Arc::clone(&cache),
-        Arc::clone(&coord),
-        SyncScope::Contacts,
-        account.clone(),
-        list_id.clone(),
-        move || async move {
-            cache_swr::refresh_contacts(&cache_bg, ext_bg.as_ref(), &acc, &list).await
-        },
-    );
-    Ok(snapshot)
+pub async fn get_contacts(app: AppHandle, list_id: String) -> CommandResult<Vec<Contact>> {
+    Ok(read_host(&app).contacts(&list_id).await?)
 }
 
 /// Cross-account contacts search. Local hits land first, external

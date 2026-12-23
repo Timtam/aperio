@@ -2,7 +2,7 @@
 
 use adapter_local::LocalAdapter;
 use cal_core::{
-    AttendeeStatus, Calendar, CalendarFeature, ColorLabelId, DateRange, Event, FreeBusy, NewEvent,
+    AttendeeStatus, CalendarFeature, ColorLabelId, DateRange, Event, FreeBusy, NewEvent,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -10,29 +10,16 @@ use std::sync::Arc;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tauri::{AppHandle, State};
 
-use super::cache_swr;
-use super::cache_swr::TauriCacheObserver;
-use crate::cache::{
-    own_address, CacheObserver, CacheStore, Lookup, RefreshCoordinator, SeriesRows, SyncScope,
-};
+use crate::cache::{own_address, CacheStore, Lookup, SeriesRows, SyncScope};
 
-use host_core::builtin_adapters::{
-    local_reminder_capabilities, recurrence_capabilities_for_account,
-    reminder_capabilities_for_account, takes_changed_occurrences,
-};
-use plugin_core::{PluginManager, RecurrenceCapabilities, ReminderCapabilities};
+use host_core::builtin_adapters::{local_reminder_capabilities, takes_changed_occurrences};
+use plugin_core::{PluginManager, RecurrenceCapabilities};
 
-use super::birthdays::{
-    is_birthday_calendar_id, list_birthday_calendars, synthesise_birthday_events,
-};
+use super::reads::read_host;
 use super::{CommandError, CommandResult};
-use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
-use crate::overrides::{
-    apply_color_to_calendars, apply_color_to_events, apply_to_calendars, heal_event_color_anchors,
-    OverridesRepo,
-};
+use crate::overrides::OverridesRepo;
 use host_core::series_read::{whole_series, WholeSeries};
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
@@ -51,189 +38,14 @@ pub struct CreateCalendarRequest {
     pub color_label: Option<String>,
 }
 
+/// Every calendar with its account and what it keeps
+/// (`host_core::reads::ReadHost::calendars`, the phone's `list_calendars_json`).
 #[tauri::command]
 pub async fn list_calendars(
     app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
-    db: State<'_, DbHandle>,
 ) -> CommandResult<Vec<CalendarRow>> {
-    tracing::info!(
-        target: "aperio::commands",
-        "list_calendars command invoked",
-    );
-    let registry = Arc::clone(&registry);
-    let cache = Arc::clone(&cache);
-    let coord = Arc::clone(&coord);
-    // Local first so the implicit "local" account stays at the top
-    // of the user's calendar list. Each local calendar id is
-    // pre-registered in the route map so the write-path commands
-    // can recognise it without falling back to the legacy "assume
-    // local" branch.
-    let local = adapter.list_calendars().await?;
-    for c in &local {
-        registry.note_calendar_route(&c.id, LOCAL_ID);
-    }
-    // External calendars: cache-first, background-refreshed (SWR) so the
-    // sidebar isn't gated on the slowest provider at startup.
-    let mut external = external_calendars_swr(&app, &registry, &cache, &coord).await;
-    tracing::info!(
-        target: "aperio::commands",
-        local_count = local.len(),
-        external_count = external.len(),
-        "list_calendars aggregation",
-    );
-    let mut out = local;
-    out.append(&mut external);
-    // Stamp local rename overrides on top of whatever each adapter
-    // returned. The adapter never sees the override so its
-    // edit-path (where it exists) keeps writing into the source
-    // server with the source name — the override is purely a
-    // frontend-facing read-time projection.
-    let shared = db.shared();
-    let repo = OverridesRepo::new(&shared);
-    apply_to_calendars(&repo, &mut out);
-    // External calendars get their user-chosen color-label binding from
-    // the override layer; local calendars already carry it on the row.
-    apply_color_to_calendars(&repo, &mut out);
-    // Synthesised birthday calendars (DESIGN.md §10.3) — one per
-    // contact list that has at least one contact with a `birthday`
-    // set. Each carries `read_only = true` so the UI hides edit /
-    // delete affordances; rendered events flow through `get_events`
-    // with the prefix-routed shim below. We stamp the route map
-    // here too so subsequent `get_events` calls reach the right
-    // contacts adapter via the same registry mechanism real
-    // calendars use.
-    let birthday_rows = list_birthday_calendars(&*adapter, &registry, &cache).await;
-    for (cal, account_id) in &birthday_rows {
-        registry.note_calendar_route(&cal.id, account_id);
-    }
-
-    // Snapshot account_id → adapter_kind once so the per-row caps
-    // lookup is a cheap map hit rather than a SQL round-trip each.
-    // A read failure degrades to "every account looks local" → full
-    // RFC-5545 support, which is the safe permissive default.
-    let account_kinds: std::collections::HashMap<String, AdapterKind> = AccountsRepo::new(&shared)
-        .list()
-        .map(|accounts| {
-            accounts
-                .into_iter()
-                .map(|a| (a.id, a.adapter_kind))
-                .collect()
-        })
-        .unwrap_or_default();
-
-    // Decorate each row with its owning account id (from the
-    // registry's route map) + the source's recurrence capabilities.
-    // Local rows fall back to LOCAL_ID; external rows look themselves
-    // up in the routes. The frontend uses account_id for the
-    // account-grouped sidebar and recurrence_capabilities to grey out
-    // unsupported options in the EventDialog — both stamped here so
-    // neither needs a second round-trip.
-    let mut decorated: Vec<CalendarRow> = out
-        .into_iter()
-        .map(|cal| {
-            let account_id = registry
-                .account_for_calendar(&cal.id)
-                .unwrap_or_else(|| LOCAL_ID.to_string());
-            let recurrence_capabilities =
-                recurrence_capabilities_for_account(&plugin_manager, &account_id, &account_kinds);
-            let reminder_capabilities =
-                reminder_capabilities_for_account(&plugin_manager, &account_id, &account_kinds);
-            let moves_events = registry.moves_events(&account_id);
-            CalendarRow::new(
-                cal,
-                account_id,
-                recurrence_capabilities,
-                reminder_capabilities,
-                moves_events,
-            )
-        })
-        .collect();
-    for (cal, account_id) in birthday_rows {
-        // Birthday calendars are read-only synthetics — recurrence
-        // editing never targets them, so the default (full) is moot
-        // but kept consistent.
-        let recurrence_capabilities =
-            recurrence_capabilities_for_account(&plugin_manager, &account_id, &account_kinds);
-        // `new` stamps the birthday layer from the id, and with it the
-        // reminders a birthday calendar keeps (all: they stay in Aperio).
-        decorated.push(CalendarRow::new(
-            cal,
-            account_id,
-            recurrence_capabilities,
-            ReminderCapabilities::default(),
-            false,
-        ));
-    }
-    Ok(decorated)
-}
-
-/// Cache-first aggregation of every external account's calendars. Serves
-/// the snapshot instantly (registering routes so `get_events` can resolve
-/// them), refreshing past the freshness window. Same stale-while-
-/// revalidate shape as `external_task_lists_swr`.
-async fn external_calendars_swr(
-    app: &AppHandle,
-    registry: &Arc<AdapterRegistry>,
-    cache: &Arc<CacheStore>,
-    coord: &Arc<RefreshCoordinator>,
-) -> Vec<Calendar> {
-    let mut out = Vec::new();
-    for (account, adapter) in registry.snapshot_calendar_adapters() {
-        let state = cache
-            .get_sync_state(&account, SyncScope::Calendars, "")
-            .ok()
-            .flatten();
-        // Cache-first and NEVER blocking — the catalog read must not await
-        // the network at startup, or a single slow provider (a CalDAV
-        // calendar-home PROPFIND, an EWS folder walk) gates the whole UI:
-        // `list_calendars` feeds the frontend's `storeLoading`, which in
-        // turn holds `useEvents`/`useTasks` from fetching anything. We serve
-        // whatever the snapshot holds (empty on a true first run) and, when
-        // it's missing or stale, spawn ONE deduplicated background refresh.
-        // The refresh's write closure registers the routes and emits
-        // `cache-updated`, which re-runs this listing (now warm) and
-        // re-fetches items — so external calendars fill in a beat later
-        // instead of blocking first paint. `is_stale` is true for a cold
-        // snapshot (`last_refreshed_at` is None), so the first run refreshes
-        // exactly once.
-        let cached = cache_swr::rows_or_logged_empty(
-            cache.read_calendars(&account),
-            "calendars listing",
-            &account,
-        );
-        for c in &cached {
-            registry.note_calendar_route(&c.id, &account);
-        }
-        if cache_swr::is_stale(&state, cache_swr::SWR_TTL_SECS) {
-            let adapter_bg = Arc::clone(&adapter);
-            let reg = Arc::clone(registry);
-            let acc = account.clone();
-            let rt = tauri::async_runtime::handle();
-            cache_swr::spawn_refresh(
-                rt.inner(),
-                Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-                Arc::clone(cache),
-                Arc::clone(coord),
-                SyncScope::Calendars,
-                account.clone(),
-                String::new(),
-                move || async move { adapter_bg.list_calendars().await },
-                move |c, cals: &[Calendar]| {
-                    for cal in cals {
-                        reg.note_calendar_route(&cal.id, &acc);
-                    }
-                    c.replace_calendars(&acc, cals)
-                },
-            );
-        }
-        out.extend(cached);
-    }
-    out
+    Ok(read_host(&app).calendars(&plugin_manager).await?)
 }
 
 #[tauri::command]
@@ -331,172 +143,12 @@ fn resolve_color_hex(
     adapter.resolve_label_to_hex(label.as_str())
 }
 
-/// Map each event's native `color_hex` (set by a color-capable adapter from
-/// the provider's `COLOR`) back to a `color_label`, in place. Runs *before*
-/// the host-local override stamp so a user override still wins for a
-/// non-capable provider (whose events never carry `color_hex`).
-fn map_color_hex_to_labels(adapter: &LocalAdapter, events: &mut [Event]) {
-    for ev in events.iter_mut() {
-        let Some(hex) = ev.color_hex.as_deref() else {
-            continue;
-        };
-        if let Ok(Some(label)) = adapter.match_hex_to_label(hex) {
-            ev.color_label = Some(ColorLabelId::new(label));
-        }
-    }
-}
-
+/// The events of one calendar in a range
+/// (`host_core::reads::ReadHost::events`, the phone's `get_events_json`).
 #[tauri::command]
-pub async fn get_events(
-    app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
-    db: State<'_, DbHandle>,
-    request: EventRangeRequest,
-) -> CommandResult<Vec<Event>> {
+pub async fn get_events(app: AppHandle, request: EventRangeRequest) -> CommandResult<Vec<Event>> {
     let range = DateRange::new(request.start, request.end);
-    // Synthesised birthday calendars short-circuit the adapter
-    // routing — they aren't backed by any provider and have no
-    // events of their own. The `synthesise_birthday_events`
-    // helper computes them on the fly from the underlying
-    // contact list. Returns `None` when the id doesn't carry the
-    // birthday prefix; in that case we fall through to the
-    // regular adapter path.
-    if is_birthday_calendar_id(&request.calendar_id) {
-        if let Some(events) =
-            synthesise_birthday_events(&*adapter, &registry, &cache, &request.calendar_id, range)
-                .await
-        {
-            return Ok(events);
-        }
-        // Unknown synthesised id (e.g. the underlying contact
-        // list has been removed since the listing). Surface an
-        // empty list rather than 404 — the sidebar still has
-        // the layer ticked, the next refresh will drop it.
-        return Ok(Vec::new());
-    }
-    let account = registry
-        .account_for_calendar(&request.calendar_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    tracing::info!(
-        target: "aperio::commands",
-        calendar_id = %request.calendar_id,
-        account_id = %account,
-        is_local = (account == LOCAL_ID),
-        range_start = %range.start.to_rfc3339(),
-        range_end = %range.end.to_rfc3339(),
-        "get_events command invoked",
-    );
-    if account == LOCAL_ID {
-        return Ok(adapter.get_events(&request.calendar_id, range).await?);
-    }
-    let Some(ext) = registry.calendar_adapter(&account) else {
-        tracing::warn!(
-            target: "aperio::commands",
-            calendar_id = %request.calendar_id,
-            account_id = %account,
-            "get_events: calendar mapped to account but no CalendarFeature adapter registered",
-        );
-        return Err(CommandError::from(
-            host_core::registry::calendar_not_routable(&request.calendar_id),
-        ));
-    };
-
-    // Stale-while-revalidate. Read the sync state once, serve whatever the
-    // snapshot holds for `range` immediately (covered or only partially —
-    // `read_events` filters to the range either way, so the first paint never
-    // blocks on the network), and queue a background refresh when the snapshot
-    // is STALE *or* doesn't COVER the requested range.
-    //
-    // Refreshing on a coverage miss — not just staleness — stops events "going
-    // missing" when the view moves to a date the cached window never reached
-    // (issue #1). The whole decision, INCLUDING the cold-cache feedback-loop
-    // cooldown, lives in the shared `cache_swr::event_self_warm` so the
-    // desktop command and the mobile cal-ffi host self-warm identically; see its
-    // doc for the loop rationale. `covers`/`stale` here only feed the diagnostic
-    // log below.
-    let state = cache
-        .get_sync_state(&account, SyncScope::Events, &request.calendar_id)
-        .ok()
-        .flatten();
-    let covers = matches!(
-        state.as_ref().map(|s| (s.window_start, s.window_end)),
-        Some((Some(ws), Some(we))) if ws <= range.start && we >= range.end
-    );
-    let stale = cache_swr::is_stale(&state, cache_swr::SWR_TTL_SECS);
-    let mut cached = cache_swr::rows_or_logged_empty(
-        cache.read_events(&account, &request.calendar_id, range),
-        "events",
-        &request.calendar_id,
-    );
-    // Native per-event colors first: a color-capable provider (RFC 7986
-    // COLOR) carries `color_hex` on the event — map it back to a color label.
-    map_color_hex_to_labels(&adapter, &mut cached);
-    // Then stamp host-local color overrides for external events whose provider
-    // can't store a per-event color (iCloud etc.). `apply_color_to_events`
-    // skips any event already carrying a native `color_hex`, so a leftover
-    // Stage-1 override can never shadow a provider's native color here.
-    let shared = db.shared();
-    let overrides = OverridesRepo::new(&shared);
-    // The events of this calendar are in hand and the window is the one they
-    // were fetched for — the moment to keep the colour bindings anchored (see
-    // `heal_event_color_anchors`).
-    heal_event_color_anchors(
-        &overrides,
-        &request.calendar_id,
-        &cached,
-        (range.start, range.end),
-    );
-    // The meeting bindings hang on the same ids and are anchored the same way
-    // (migration 0045) — losing one strands a meeting on the provider.
-    host_core::meetings::heal_event_meeting_anchors(
-        &host_core::meetings::MeetingsRepo::new(&shared),
-        &request.calendar_id,
-        &cached,
-        (range.start, range.end),
-    );
-    // And the group memberships, the fourth table anchored on those ids
-    // (migration 0035). This used to be recomputed in the frontend on every
-    // render and applied one round trip per finding; the decision lives in
-    // `cal_core::event_anchor` now and is applied here, where the evidence is.
-    host_core::event_groups::heal_event_group_anchors(
-        &host_core::event_groups::EventGroupsRepo::new(&shared),
-        &request.calendar_id,
-        &cached,
-        (range.start, range.end),
-    );
-    apply_color_to_events(&overrides, &mut cached);
-    tracing::info!(
-        target: "aperio::cache",
-        calendar_id = %request.calendar_id,
-        count = cached.len(),
-        covers,
-        stale,
-        "get_events served from cache",
-    );
-    if let Some(why) = cache_swr::event_self_warm(&state, range) {
-        let ext_bg = Arc::clone(&ext);
-        let cache_bg = Arc::clone(&cache);
-        let acc = account.clone();
-        let cal = request.calendar_id.clone();
-        let rt = tauri::async_runtime::handle();
-        cache_swr::spawn_read_refresh(
-            rt.inner(),
-            Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-            Arc::clone(&cache),
-            Arc::clone(&coord),
-            SyncScope::Events,
-            account.clone(),
-            request.calendar_id.clone(),
-            why,
-            move || async move {
-                cache_swr::refresh_events(&cache_bg, ext_bg.as_ref(), &acc, &cal, range).await
-            },
-        );
-    }
-    Ok(cached)
+    Ok(read_host(&app).events(&request.calendar_id, range).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1422,98 +1074,15 @@ pub async fn respond_to_event(
     Ok(())
 }
 
-/// The by-id event read, callable from another command module.
-///
-/// `get_event_by_id` is a Tauri command and takes `State` wrappers, which
-/// another command cannot hand it. The meeting commands need the same lookup,
-/// so the body lives here and both call it — rather than a second, subtly
-/// different read that would drift from the recurring-master handling this one
-/// was fixed for.
-pub(crate) async fn read_event_for_meeting(
-    adapter: &LocalAdapter,
-    registry: &Arc<AdapterRegistry>,
-    cache: &Arc<CacheStore>,
-    db: &DbHandle,
-    id: &str,
-    calendar_id: &str,
-) -> cal_core::Result<Option<Event>> {
-    let account = registry
-        .account_for_calendar(calendar_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        return adapter.get_event_by_id(id);
-    }
-    let whole = DateRange::new(
-        "0001-01-01T00:00:00Z"
-            .parse()
-            .expect("valid lower wide-range bound"),
-        "9999-12-31T23:59:59Z"
-            .parse()
-            .expect("valid upper wide-range bound"),
-    );
-    let _ = db;
-    let events = cache_swr::rows_or_logged_empty(
-        cache.read_events(&account, calendar_id, whole),
-        "events",
-        calendar_id,
-    );
-    // An id from before a save re-minted it still finds its event, or a
-    // meeting removed right after it was created leaves its link behind.
-    Ok(cache.pick_event(&account, calendar_id, id, events))
-}
-
+/// One event by its id, or by one it had before a save
+/// (`host_core::reads::ReadHost::event`, the phone's `get_event_by_id_json`).
 #[tauri::command]
 pub async fn get_event_by_id(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    db: State<'_, DbHandle>,
+    app: AppHandle,
     id: String,
     calendar_id: Option<String>,
 ) -> CommandResult<Option<Event>> {
-    // Route by the owning calendar when the caller knows it. A LOCAL calendar (or
-    // an absent/unknown calendar_id) reads the stored row directly. An EXTERNAL
-    // calendar has no by-id adapter fetch (CalendarFeature exposes none), so look
-    // the master up in the SWR snapshot cache — warm after the list read that
-    // necessarily preceded this edit/split. Mirrors the mobile cal-ffi
-    // `get_event_by_id_json`; without it the desktop lookup was local-only, so an
-    // external recurring master resolved to `null` and "delete this and following"
-    // fell through to a destructive WHOLE-series delete (+ attendee cancellations).
-    // `id` is the series master id (callers pass seriesIdOf), which is what the
-    // cache stores un-expanded.
-    let account = calendar_id
-        .as_deref()
-        .and_then(|cid| registry.account_for_calendar(cid))
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        return Ok(adapter.get_event_by_id(&id)?);
-    }
-    // No range on a by-id lookup → scan the whole cached window. The 4-digit-year
-    // bounds keep the cache's lexicographic RFC-3339 comparison valid.
-    let whole = DateRange::new(
-        "0001-01-01T00:00:00Z"
-            .parse()
-            .expect("valid lower wide-range bound"),
-        "9999-12-31T23:59:59Z"
-            .parse()
-            .expect("valid upper wide-range bound"),
-    );
-    let cid = calendar_id.as_deref().unwrap_or_default();
-    let mut events =
-        cache_swr::rows_or_logged_empty(cache.read_events(&account, cid, whole), "events", cid);
-    // Resolve colour the same way the list read does (native color_hex → label,
-    // then host-local overrides) so the editor's colour picker seeds correctly.
-    for ev in events.iter_mut() {
-        if let Some(hex) = ev.color_hex.clone() {
-            if let Ok(Some(label)) = adapter.match_hex_to_label(&hex) {
-                ev.color_label = Some(ColorLabelId(label));
-            }
-        }
-    }
-    apply_color_to_events(&OverridesRepo::new(&db.shared()), &mut events);
-    // An id from before a save or a refresh re-minted it still opens its
-    // event (Exchange folds a ChangeKey into the id).
-    Ok(cache.pick_event(&account, cid, &id, events))
+    Ok(read_host(&app).event(&id, calendar_id.as_deref())?)
 }
 
 #[tauri::command]

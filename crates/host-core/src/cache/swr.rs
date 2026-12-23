@@ -39,9 +39,8 @@ pub fn is_stale(state: &Option<SyncState>, ttl_secs: i64) -> bool {
 /// calendar refreshed this recently — see [`event_self_warm`].
 const COVERAGE_REFRESH_COOLDOWN_SECS: i64 = 5;
 
-/// Whether a cached event read should kick a background self-warm. Shared by
-/// the desktop `get_events` command and the mobile cal-ffi host so both
-/// self-warm IDENTICALLY (one source of truth for the loop-prevention below).
+/// Whether a cached event read ([`crate::reads::ReadHost::events`], the one
+/// both hosts use) should kick a background self-warm.
 ///
 /// Refresh when the snapshot is STALE, or when its window doesn't COVER the
 /// requested `range` — EXCEPT skip the coverage-miss case for a calendar

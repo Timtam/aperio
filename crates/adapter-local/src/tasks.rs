@@ -312,9 +312,9 @@ impl LocalAdapter {
     }
 
     /// Synchronous task listing — the implementation behind the async
-    /// [`TasksFeature::get_tasks`] and the FFI store. See
-    /// [`LocalAdapter::create_task_sync`] for why the work is sync.
-    pub fn get_tasks_sync(&self, list_id: &str) -> cal_core::Result<Vec<Task>> {
+    /// [`TasksFeature::get_tasks`]. See [`LocalAdapter::create_task_sync`] for
+    /// why the work is sync.
+    fn get_tasks_sync(&self, list_id: &str) -> cal_core::Result<Vec<Task>> {
         self.read(|conn| {
             let mut stmt = conn.prepare(TASK_SELECT).map_err(map_sql_err)?;
             let rows = stmt
@@ -452,7 +452,8 @@ impl LocalAdapter {
     }
 
     /// Synchronous task-list listing — the implementation behind the async
-    /// [`TasksFeature::list_task_lists`] and the FFI store.
+    /// [`TasksFeature::list_task_lists`], and what tells the desktop whether
+    /// this device already has task lists of its own.
     pub fn list_task_lists_sync(&self) -> cal_core::Result<Vec<TaskList>> {
         self.read(|conn| {
             let mut stmt = conn

@@ -7,7 +7,6 @@
 //! "conflict" from "auth failure" to render appropriate UI.
 
 mod accounts;
-mod birthdays;
 mod cache;
 pub(crate) mod cache_swr;
 mod calendars;
@@ -25,6 +24,7 @@ mod invitations;
 mod logs;
 mod overrides;
 mod plugins;
+mod reads;
 mod reminders;
 mod search;
 mod sounds;

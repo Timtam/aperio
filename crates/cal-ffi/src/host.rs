@@ -45,14 +45,12 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use cal_core::os_access::{ask_on_start, repair_for, AccessRepair, OsAccess, OsAccessReport};
 use cal_core::{
-    Calendar, CalendarFeature, ColorLabelId, ContactList, ContactsFeature, DateRange, Event,
-    NewEvent, TaskList, TasksFeature,
+    CalendarFeature, ColorLabelId, ContactsFeature, DateRange, Event, NewEvent, TasksFeature,
 };
 use host_core::accounts::{AccountsRepo, AdapterKind};
 use host_core::cache::{
-    event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
-    refresh_tasks, spawn_item_refresh, spawn_read_refresh, spawn_refresh, CacheObserver,
-    CacheRefresher, CacheStore, CacheUpdatedPayload, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    has_snapshot, is_stale, refresh_sections, spawn_item_refresh, CacheObserver, CacheRefresher,
+    CacheStore, CacheUpdatedPayload, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use host_core::conflicts::{
     ConflictKind, ConflictRecord, ConflictsError, ConflictsRepo, ResolutionChoice,
@@ -67,19 +65,15 @@ use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
 };
-use host_core::overrides::{
-    apply_color_to_calendars, apply_color_to_contact_lists, apply_color_to_events,
-    apply_color_to_sections, apply_color_to_task_lists, apply_to_calendars, apply_to_task_lists,
-    heal_event_color_anchors, ContainerKind, OverridesError, OverridesRepo,
-};
+use host_core::overrides::{apply_color_to_sections, ContainerKind, OverridesError, OverridesRepo};
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync::build_orchestrator;
 use host_core::sync_log::{SyncLogCounters, SyncLogRepo, SyncTrigger};
 use host_core::user_prefs::UserPrefsRepo;
-use host_core::wire::{CalendarRow, ContactListRow, TaskListRow};
+use host_core::wire::{CalendarRow, ContactListRow};
 use host_core::DbHandle;
-use plugin_core::manifest::{RecurrenceCapabilities, ReminderCapabilities, TaskCapabilities};
+use plugin_core::manifest::RecurrenceCapabilities;
 use plugin_core::shim::FfiSyncAdapter;
 use plugin_core::PluginManager;
 use sync_core::{
@@ -1050,6 +1044,19 @@ impl Host {
             .is_none_or(|a| a == LOCAL_ID)
     }
 
+    /// The read path both hosts share (`host_core::reads`).
+    fn reads(&self) -> host_core::reads::ReadHost<'_> {
+        host_core::reads::ReadHost {
+            local: &self.adapter,
+            registry: &self.registry,
+            cache: &self.cache,
+            coord: &self.coord,
+            db: &self.db,
+            runtime: self.runtime.handle().clone(),
+            observer: self.observer(),
+        }
+    }
+
     /// The cache observer as the `dyn CacheObserver` the SWR spawns + the
     /// refresher take (return-position unsizing coercion from the concrete
     /// `Arc<BridgeCacheObserver>`).
@@ -1366,45 +1373,6 @@ impl Host {
         }
     }
 
-    /// Resolve an account's task capabilities from its plugin manifest (mirrors
-    /// the desktop `task_caps_for_account`): the local store reports its own
-    /// caps; an account whose plugin we can't resolve falls back to the
-    /// permissive cal-core-native default.
-    fn task_caps_for_account(
-        &self,
-        account_id: &str,
-        account_kinds: &std::collections::HashMap<String, AdapterKind>,
-    ) -> TaskCapabilities {
-        if account_id == LOCAL_ID {
-            return local_task_capabilities();
-        }
-        // Which plugin serves this kind is the PLUGIN's own statement, read
-        // from its manifest — the host keeps no kind→plugin table.
-        account_kinds
-            .get(account_id)
-            .and_then(|kind| self.plugin_manager.plugin_for_adapter_kind(kind.as_str()))
-            .map(|p| p.manifest.tasks.clone())
-            .unwrap_or_default()
-    }
-
-    /// An account's recurrence capabilities, by the host's one rule
-    /// ([`host_core::builtin_adapters::recurrence_capabilities_for_account`]):
-    /// the built-in manifests first, so the phone's own calendars offer no
-    /// repeat (DESIGN-event-time-zone.md, P1), then the loaded plugins. The
-    /// zones a calendar keeps are on the calendar itself
-    /// (`cal_core::Calendar::time_zones`, T8).
-    fn recurrence_caps_for_account(
-        &self,
-        account_id: &str,
-        account_kinds: &std::collections::HashMap<String, AdapterKind>,
-    ) -> RecurrenceCapabilities {
-        host_core::builtin_adapters::recurrence_capabilities_for_account(
-            &self.plugin_manager,
-            account_id,
-            account_kinds,
-        )
-    }
-
     /// Apply the `TakeRemote` conflict resolution: write the stored
     /// `remote_value` into the local row + emit the matching `*Updated`
     /// SyncEvent so other devices converge. Mirrors the desktop
@@ -1506,23 +1474,6 @@ impl Host {
             }
         }
         Ok(())
-    }
-}
-
-/// The local SQLite store's task capabilities — it has no manifest, so hard-code
-/// what it actually supports (nested lists + sections, on top of the cal-core
-/// default's subtasks/recurrence/cross-list-move). Mirrors the desktop
-/// `local_task_capabilities`.
-fn local_task_capabilities() -> TaskCapabilities {
-    TaskCapabilities {
-        nested_projects: true,
-        sections: true,
-        manageable_sections: true,
-        create_lists: true,
-        delete_lists: true,
-        // Its own column, so the planned block round-trips exactly.
-        task_span: true,
-        ..TaskCapabilities::default()
     }
 }
 
@@ -2676,142 +2627,14 @@ impl Host {
     // ─── Calendars ───────────────────────────────────────────────────────────
 
     /// All calendars (local + external + synthetic birthday layers) as a JSON
-    /// `CalendarRow[]`, and — as a side effect — primes the registry's
-    /// calendar→account route map so the event methods can route. External
-    /// calendars go through the SWR cache; birthday layers cover local AND
-    /// external contacts (external from the snapshot cache); host-local colour +
-    /// name overrides are stamped. Mirrors the desktop `list_calendars` (minus
-    /// recurrence-capability resolution, deferred). Callers should list calendars
-    /// before event operations — the same ordering the desktop frontend honours.
+    /// `CalendarRow[]` (`host_core::reads::ReadHost::calendars`, the desktop's
+    /// `list_calendars`). Callers list the calendars before any event operation:
+    /// this tells the registry which account each belongs to.
     pub fn list_calendars_json(&self) -> Result<String, StoreError> {
-        // Fetch real calendars (+ their accounts) and the synthetic birthday rows.
-        let (mut calendars, accounts, birthday_rows) = self.runtime.block_on(async {
-            let local = self.adapter.list_calendars().await.map_err(map_store_err)?;
-            for c in &local {
-                self.registry.note_calendar_route(&c.id, LOCAL_ID);
-            }
-            let mut calendars: Vec<Calendar> = Vec::with_capacity(local.len());
-            let mut accounts: Vec<String> = Vec::with_capacity(local.len());
-            for c in local {
-                accounts.push(LOCAL_ID.to_string());
-                calendars.push(c);
-            }
-
-            // External calendars via SWR, per account: a WARM account serves its
-            // cached catalogue instantly (offline, no PROPFIND/folder-walk gating
-            // the whole UI); a COLD account serves its RETAINED catalogue when one
-            // exists (a live per-account fetch would gate the first paint), and
-            // only a never-listed account fetches live. Prime routes from whatever we serve, and
-            // background-refresh (which also primes routes + caches) when cold or
-            // stale. Mirrors the desktop external_calendars_swr + the mobile
-            // cold-fallback. Per-adapter errors are swallowed so one dead account
-            // can't blank the whole list.
-            for (account, adapter) in self.registry.snapshot_calendar_adapters() {
-                let state = self
-                    .cache
-                    .get_sync_state(&account, SyncScope::Calendars, "")
-                    .ok()
-                    .flatten();
-                let warm = has_snapshot(&state);
-                let stale = is_stale(&state, SWR_TTL_SECS);
-                // Cache-only serve — a never-listed account contributes
-                // NOTHING until the spawned refresh below lands (its
-                // cache-updated push re-lists); the old live per-account
-                // listing gated the whole first paint on one cold provider.
-                let cals = self.cache.read_calendars(&account).unwrap_or_default();
-                for c in &cals {
-                    self.registry.note_calendar_route(&c.id, &account);
-                }
-                if !warm || stale {
-                    let adapter_bg = Arc::clone(&adapter);
-                    let reg = Arc::clone(&self.registry);
-                    let acc = account.clone();
-                    spawn_refresh(
-                        self.runtime.handle(),
-                        self.observer(),
-                        Arc::clone(&self.cache),
-                        Arc::clone(&self.coord),
-                        SyncScope::Calendars,
-                        account.clone(),
-                        String::new(),
-                        move || async move { adapter_bg.list_calendars().await },
-                        move |c, list: &[Calendar]| {
-                            for cal in list {
-                                reg.note_calendar_route(&cal.id, &acc);
-                            }
-                            c.replace_calendars(&acc, list)
-                        },
-                    );
-                }
-                for c in cals {
-                    accounts.push(account.clone());
-                    calendars.push(c);
-                }
-            }
-
-            // Synthetic, read-only birthday calendars (§10.3) — one per contact
-            // list (LOCAL + EXTERNAL) that has ≥1 birthday. The shared
-            // orchestration reads local contacts in-process + external ones from
-            // the snapshot cache (never a network fetch). Events are synthesised
-            // on demand in get_events_json. Stamp each id's route so a later
-            // lookup resolves; no overrides apply to synthetic calendars.
-            let mut birthday_rows: Vec<CalendarRow> = Vec::new();
-            for (cal, account_id) in host_core::birthdays::list_birthday_calendars(
-                &self.adapter,
-                &self.registry,
-                &self.cache,
-            )
-            .await
-            {
-                self.registry.note_calendar_route(&cal.id, &account_id);
-                // `new` gives a birthday calendar every reminder kind: they
-                // stay in Aperio.
-                birthday_rows.push(CalendarRow::new(
-                    cal,
-                    account_id,
-                    RecurrenceCapabilities::default(),
-                    ReminderCapabilities::default(),
-                    false,
-                ));
-            }
-            Ok::<_, StoreError>((calendars, accounts, birthday_rows))
-        })?;
-
-        // Stamp host-local name + colour overrides (external containers + local
-        // contact lists; a local calendar carries its own binding + has no
-        // override row, so this no-ops for it).
-        {
-            let shared = self.db.shared();
-            let repo = OverridesRepo::new(&shared);
-            apply_to_calendars(&repo, &mut calendars);
-            apply_color_to_calendars(&repo, &mut calendars);
-        }
-
-        // Snapshot account_id → adapter_kind once so each row's recurrence-caps
-        // lookup is a cheap map hit (mirrors task_lists_json + the desktop). A
-        // read failure degrades to "every account looks local" → permissive caps.
-        let shared = self.db.shared();
-        let account_kinds: std::collections::HashMap<String, AdapterKind> =
-            AccountsRepo::new(&shared)
-                .list()
-                .map(|accs| accs.into_iter().map(|a| (a.id, a.adapter_kind)).collect())
-                .unwrap_or_default();
-        let mut rows: Vec<CalendarRow> = calendars
-            .into_iter()
-            .zip(accounts)
-            .map(|(c, account)| {
-                let caps = self.recurrence_caps_for_account(&account, &account_kinds);
-                let reminders = host_core::builtin_adapters::reminder_capabilities_for_account(
-                    &self.plugin_manager,
-                    &account,
-                    &account_kinds,
-                );
-                let moves_events = self.registry.moves_events(&account);
-                CalendarRow::new(c, account, caps, reminders, moves_events)
-            })
-            .collect();
-        rows.extend(birthday_rows);
-        to_json(&rows)
+        let rows = self
+            .runtime
+            .block_on(self.reads().calendars(&self.plugin_manager));
+        to_json(&rows.map_err(map_store_err)?)
     }
 
     /// Create a local calendar; returns it as a `CalendarRow`. Stamps the new
@@ -2896,146 +2719,25 @@ impl Host {
             });
         };
         let range = DateRange::new(start, end);
-
-        // Birthday calendars are synthesised, not stored: derive their events
-        // from the underlying contact list's birthdays — LOCAL contacts read
-        // in-process, EXTERNAL ones from the snapshot cache (never a network
-        // fetch), via the shared orchestration.
-        if host_core::birthdays::is_birthday_calendar_id(&req.calendar_id) {
-            let events = self
-                .runtime
-                .block_on(async {
-                    host_core::birthdays::synthesise_birthday_events(
-                        &self.adapter,
-                        &self.registry,
-                        &self.cache,
-                        &req.calendar_id,
-                        range,
-                    )
-                    .await
-                })
-                .unwrap_or_default();
-            return to_json(&events);
+        let mut events = self
+            .runtime
+            .block_on(self.reads().events(&req.calendar_id, range))
+            .map_err(map_store_err)?;
+        // Hide cancelled events when the user turned OFF the (synced,
+        // default-on) show-cancelled setting. Reminders for them are suppressed
+        // separately, core-side, regardless of this toggle.
+        //
+        // A cancelled `{series}::rid::{slot}` row is not a cancelled
+        // EVENT but a deleted occurrence (Google keeps one that way,
+        // with no exception on the series): `expandAll` uses it to
+        // hide its slot and never shows it, and the series plan reads
+        // it (decision 125). Dropped here, the phone showed the deleted
+        // occurrence again and planned a cut where the desktop, which
+        // filters only after expansion, planned the whole series.
+        if !show_cancelled_events(&self.db.shared()) {
+            hide_cancelled_events(&mut events);
         }
-
-        match self.route(&req.calendar_id)? {
-            // LOCAL: a direct read (the local store isn't cached).
-            None => {
-                let events = self
-                    .runtime
-                    .block_on(async { self.adapter.get_events(&req.calendar_id, range).await })
-                    .map_err(map_store_err)?;
-                to_json(&events)
-            }
-            // EXTERNAL: stale-while-revalidate. A WARM container (a snapshot
-            // exists) serves the cached rows for the range instantly (never
-            // blocks on the network, works offline) and queues a background
-            // refresh when the snapshot is stale. A COLD container serves the
-            // RETAINED rows when it has any — an invalidate (after an external
-            // write) deliberately keeps them as the fallback, so the post-save
-            // reload paints instantly with the pre-write rows and the
-            // background refresh swaps in the truth via the cache-updated push
-            // (desktop parity). A NEVER-warmed container (no rows at all —
-            // fresh install / newly added account) serves EMPTY and lets the
-            // spawned self-warm below fill the view via that same push: the
-            // old blocking LIVE read here ran a seconds-long provider fetch
-            // on the serial native queue, stalling EVERY other read behind
-            // one cold calendar at exactly the moment the whole app is
-            // trying to first-paint. Whether to self-warm (stale, OR a
-            // coverage miss outside the brief cooldown that prevents the
-            // cold-cache refresh -> re-read feedback loop) is the SHARED
-            // `event_self_warm`, identical to the desktop get_events.
-            Some(ext) => {
-                let account = self
-                    .registry
-                    .account_for_calendar(&req.calendar_id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                let state = self
-                    .cache
-                    .get_sync_state(&account, SyncScope::Events, &req.calendar_id)
-                    .ok()
-                    .flatten();
-                let mut events = self
-                    .cache
-                    .read_events(&account, &req.calendar_id, range)
-                    .unwrap_or_default();
-                // Colour: map a colour-capable provider's native color_hex back
-                // to a label FIRST, then stamp host-local overrides (which skip
-                // native-coloured events) — the desktop ordering, so a provider
-                // colour always wins.
-                for ev in events.iter_mut() {
-                    if let Some(hex) = ev.color_hex.clone() {
-                        if let Ok(Some(label)) = self.adapter.match_hex_to_label(&hex) {
-                            ev.color_label = Some(ColorLabelId(label));
-                        }
-                    }
-                }
-                let shared = self.db.shared();
-                let overrides = OverridesRepo::new(&shared);
-                // The events of this calendar are in hand and the window is
-                // the one they were fetched for — the moment to keep the
-                // colour bindings anchored.
-                heal_event_color_anchors(
-                    &overrides,
-                    &req.calendar_id,
-                    &events,
-                    (range.start, range.end),
-                );
-                // The meeting bindings hang on the same ids and are anchored
-                // the same way (migration 0045).
-                host_core::meetings::heal_event_meeting_anchors(
-                    &host_core::meetings::MeetingsRepo::new(&shared),
-                    &req.calendar_id,
-                    &events,
-                    (range.start, range.end),
-                );
-                // And the group memberships (migration 0035) — the fourth
-                // table on those ids, and the last whose repair was still
-                // being recomputed in the frontend.
-                host_core::event_groups::heal_event_group_anchors(
-                    &host_core::event_groups::EventGroupsRepo::new(&shared),
-                    &req.calendar_id,
-                    &events,
-                    (range.start, range.end),
-                );
-                apply_color_to_events(&overrides, &mut events);
-                if let Some(why) = event_self_warm(&state, range) {
-                    let cache_bg = Arc::clone(&self.cache);
-                    let ext_bg = Arc::clone(&ext);
-                    let acc = account.clone();
-                    let cal = req.calendar_id.clone();
-                    spawn_read_refresh(
-                        self.runtime.handle(),
-                        self.observer(),
-                        Arc::clone(&self.cache),
-                        Arc::clone(&self.coord),
-                        SyncScope::Events,
-                        account,
-                        req.calendar_id.clone(),
-                        why,
-                        move || async move {
-                            refresh_events(&cache_bg, ext_bg.as_ref(), &acc, &cal, range).await
-                        },
-                    );
-                }
-                // Hide cancelled events when the user turned OFF the (synced,
-                // default-on) show-cancelled setting. Only external providers
-                // surface cancelled rows; reminders for them are suppressed
-                // separately, core-side, regardless of this toggle.
-                //
-                // A cancelled `{series}::rid::{slot}` row is not a cancelled
-                // EVENT but a deleted occurrence (Google keeps one that way,
-                // with no exception on the series): `expandAll` uses it to
-                // hide its slot and never shows it, and the series plan reads
-                // it (decision 125). Dropped here, the phone showed the deleted
-                // occurrence again and planned a cut where the desktop, which
-                // filters only after expansion, planned the whole series.
-                if !show_cancelled_events(&self.db.shared()) {
-                    hide_cancelled_events(&mut events);
-                }
-                to_json(&events)
-            }
-        }
+        to_json(&events)
     }
 
     /// One event by id as JSON (`Event` or `null`). `calendar_id` routes the
@@ -3049,7 +2751,8 @@ impl Host {
         calendar_id: Option<String>,
     ) -> Result<String, StoreError> {
         let event = self
-            .event_by_id(&id, calendar_id.as_deref())
+            .reads()
+            .event(&id, calendar_id.as_deref())
             .map_err(map_store_err)?;
         to_json(&event)
     }
@@ -3414,118 +3117,13 @@ impl Host {
     /// array — the ONE declaration the desktop's `list_task_lists` answers with
     /// too, so the two surfaces cannot disagree about the shape. Primes the
     /// list→account route map for the following task/section ops, so call it
-    /// before them (the desktop invariant). External accounts are fetched live;
-    /// a dead account is skipped (its error swallowed), never blanking the list.
+    /// before them (the desktop invariant). External accounts are served from the
+    /// snapshot cache (`host_core::reads`).
     pub fn task_lists_json(&self) -> Result<String, StoreError> {
-        let local = self.adapter.list_task_lists_sync().map_err(map_store_err)?;
-        for l in &local {
-            self.registry.note_task_list_route(&l.id, LOCAL_ID);
-        }
-        // External task lists via SWR, per account — same shape as the calendar
-        // listing (see list_calendars_json): a WARM account serves its cached
-        // catalogue instantly (offline, no provider round-trip gating the UI); a
-        // COLD account serves its RETAINED catalogue when one exists (a live
-        // per-account fetch would gate the tasks tab's first load), and only a
-        // never-listed account fetches live.
-        // Prime routes from whatever we serve, and background-refresh (which also
-        // primes routes + caches) when cold or stale. Per-adapter errors are
-        // swallowed so one dead account can't blank the whole list.
-        let external = self.runtime.block_on(async {
-            let mut out: Vec<TaskList> = Vec::new();
-            for (account, adapter) in self.registry.snapshot_task_adapters() {
-                let state = self
-                    .cache
-                    .get_sync_state(&account, SyncScope::TaskLists, "")
-                    .ok()
-                    .flatten();
-                let warm = has_snapshot(&state);
-                let stale = is_stale(&state, SWR_TTL_SECS);
-                // Cache-only serve — a never-listed account contributes
-                // NOTHING until the spawned refresh below lands (the tasks
-                // tab gates its FIRST load on this listing, so the old live
-                // per-account fetch here was exactly the app-start "Laden…"
-                // stall). Mirrors list_calendars_json.
-                let lists = self.cache.read_task_lists(&account).unwrap_or_default();
-                for l in &lists {
-                    self.registry.note_task_list_route(&l.id, &account);
-                }
-                if !warm || stale {
-                    let adapter_bg = Arc::clone(&adapter);
-                    let reg = Arc::clone(&self.registry);
-                    let acc = account.clone();
-                    spawn_refresh(
-                        self.runtime.handle(),
-                        self.observer(),
-                        Arc::clone(&self.cache),
-                        Arc::clone(&self.coord),
-                        SyncScope::TaskLists,
-                        account.clone(),
-                        String::new(),
-                        move || async move { adapter_bg.list_task_lists().await },
-                        move |c, list: &[TaskList]| {
-                            for l in list {
-                                reg.note_task_list_route(&l.id, &acc);
-                            }
-                            c.replace_task_lists(&acc, list)
-                        },
-                    );
-                }
-                out.extend(lists);
-            }
-            out
-        });
-
-        // Snapshot account_id → adapter_kind once so the per-row capability
-        // lookup is a cheap map hit (mirrors the desktop). A read failure
-        // degrades to "every account looks local" → permissive caps.
-        let shared = self.db.shared();
-        let account_kinds: std::collections::HashMap<String, AdapterKind> =
-            AccountsRepo::new(&shared)
-                .list()
-                .map(|accounts| {
-                    accounts
-                        .into_iter()
-                        .map(|a| (a.id, a.adapter_kind))
-                        .collect()
-                })
-                .unwrap_or_default();
-
-        // Collect the lists + their per-row metadata, stamp host-local overrides
-        // on the lists, then wrap. apply_* no-ops for local lists (own binding,
-        // no override row).
-        let mut lists: Vec<TaskList> = Vec::with_capacity(local.len() + external.len());
-        let mut meta: Vec<(String, TaskCapabilities)> =
-            Vec::with_capacity(local.len() + external.len());
-        for l in local {
-            meta.push((LOCAL_ID.to_string(), local_task_capabilities()));
-            lists.push(l);
-        }
-        for l in external {
-            let account_id = self
-                .registry
-                .account_for_task_list(&l.id)
-                .unwrap_or_else(|| LOCAL_ID.to_string());
-            let task_capabilities = self.task_caps_for_account(&account_id, &account_kinds);
-            meta.push((account_id, task_capabilities));
-            lists.push(l);
-        }
-
-        {
-            let repo = OverridesRepo::new(&shared);
-            apply_to_task_lists(&repo, &mut lists);
-            apply_color_to_task_lists(&repo, &mut lists);
-        }
-
-        let rows: Vec<TaskListRow> = lists
-            .into_iter()
-            .zip(meta)
-            .map(|(inner, (account_id, task_capabilities))| TaskListRow {
-                inner,
-                account_id,
-                task_capabilities,
-            })
-            .collect();
-        to_json(&rows)
+        let rows = self
+            .runtime
+            .block_on(self.reads().task_lists(&self.plugin_manager));
+        to_json(&rows.map_err(map_store_err)?)
     }
 
     /// Create a top-level LOCAL task list; returns the created `TaskList` as JSON
@@ -3615,63 +3213,8 @@ impl Host {
     /// Tasks in a list as a JSON array (`cal_core::Task[]`), routed to the list's
     /// owning account (local store or external provider).
     pub fn tasks_json(&self, list_id: String) -> Result<String, StoreError> {
-        match self.route_task_list(&list_id)? {
-            // LOCAL: a direct read (the local store isn't cached).
-            None => {
-                let tasks = self
-                    .adapter
-                    .get_tasks_sync(&list_id)
-                    .map_err(map_store_err)?;
-                to_json(&tasks)
-            }
-            // EXTERNAL: stale-while-revalidate with a mobile cold-fallback — see
-            // get_events_json for the full rationale. A WARM list (a snapshot
-            // exists) serves the cached rows instantly + queues a background
-            // refresh when stale; a COLD one serves the RETAINED rows when it
-            // has any (an invalidate keeps them as the fallback; the refresh
-            // swaps in the truth), and a never-warmed list serves EMPTY — the
-            // spawned refresh fills the view via the cache-updated push. The
-            // old blocking LIVE read here stalled the whole serial native
-            // queue behind one cold provider fetch at first-paint time (see
-            // get_events_json). The refresh is gated on stale|cold (not
-            // coverage). Mirrors the desktop tasks read.
-            Some(ext) => {
-                let account = self
-                    .registry
-                    .account_for_task_list(&list_id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                let state = self
-                    .cache
-                    .get_sync_state(&account, SyncScope::Tasks, &list_id)
-                    .ok()
-                    .flatten();
-                let warm = has_snapshot(&state);
-                let stale = is_stale(&state, SWR_TTL_SECS);
-                let tasks = self
-                    .cache
-                    .read_tasks(&account, &list_id)
-                    .unwrap_or_default();
-                if !warm || stale {
-                    let cache_bg = Arc::clone(&self.cache);
-                    let ext_bg = Arc::clone(&ext);
-                    let acc = account.clone();
-                    let list = list_id.clone();
-                    spawn_item_refresh(
-                        self.runtime.handle(),
-                        self.observer(),
-                        Arc::clone(&self.cache),
-                        Arc::clone(&self.coord),
-                        SyncScope::Tasks,
-                        account,
-                        list_id.clone(),
-                        move || async move {
-                            refresh_tasks(&cache_bg, ext_bg.as_ref(), &acc, &list).await
-                        },
-                    );
-                }
-                to_json(&tasks)
-            }
-        }
+        let tasks = self.runtime.block_on(self.reads().tasks(&list_id));
+        to_json(&tasks.map_err(map_store_err)?)
     }
 
     /// One task by id as JSON; [`StoreError::NotFound`] when absent.
@@ -3812,14 +3355,9 @@ impl Host {
                     .map_err(map_store_err)?;
                 to_json(&sections)
             }
-            // EXTERNAL: stale-while-revalidate with a mobile cold-fallback —
-            // mirrors tasks_json. A WARM list (a section snapshot exists) serves
-            // the cached sections instantly + queues a background refresh when
-            // stale; a COLD one serves the RETAINED rows when it has any (an
-            // invalidate keeps them; the refresh swaps in the truth), and only a
-            // never-warmed list does a LIVE `list_sections` read. Section reads
-            // used to ALWAYS hit the provider live (the unconditional
-            // `list_sections` below); the cache stops that on every day/week open.
+            // EXTERNAL: what the cache keeps, at once, as `host_core::reads`
+            // serves tasks. One refresh is queued where that is old or missing,
+            // and a list never read shows its sections when it lands.
             Some(ext) => {
                 let account = self
                     .registry
@@ -3832,10 +3370,6 @@ impl Host {
                     .flatten();
                 let warm = has_snapshot(&state);
                 let stale = is_stale(&state, SWR_TTL_SECS);
-                // Cache-only serve — a never-warmed list serves EMPTY and the
-                // spawned refresh fills the view via the cache-updated push
-                // (see get_events_json; the old live read stalled the serial
-                // native queue at first-paint time).
                 let mut sections = self
                     .cache
                     .read_sections(&account, &list_id)
@@ -3859,11 +3393,9 @@ impl Host {
                     );
                 }
                 // External sections have no provider colour field — stamp any
-                // host-local colour overrides. Runs on BOTH the cached and the
-                // live path (the cache stores the raw provider section without
-                // the override), exactly like the pre-cache live read did.
-                // (Local sections carry their own synced binding, handled by the
-                // None arm.)
+                // host-local colour overrides: the cache stores the provider's
+                // section without them. (Local sections carry their own synced
+                // binding, handled by the None arm.)
                 let shared = self.db.shared();
                 let repo = OverridesRepo::new(&shared);
                 apply_color_to_sections(&repo, &mut sections);
@@ -7214,155 +6746,19 @@ impl Host {
     // phones/org.)
 
     /// All contact lists (local + external) as a JSON `ContactListRow[]` (each
-    /// `ContactList` flattened + its `account_id`). Fetches external live (errors
-    /// swallowed per-adapter) + primes the list→account route map for the
-    /// following contact ops — call it first.
+    /// `ContactList` flattened + its `account_id`), external ones from the
+    /// snapshot cache (`host_core::reads`). Primes the list→account route map for
+    /// the following contact ops — call it first.
     pub fn contact_lists_json(&self) -> Result<String, StoreError> {
-        let (local, external) = self.runtime.block_on(async {
-            let local = self.adapter.list_contact_lists().await;
-            // External contact lists via SWR, per account — same shape as the
-            // calendar listing (see list_calendars_json): a WARM account serves
-            // its cached catalogue instantly (offline, no provider round-trip
-            // gating the UI); a COLD account serves its RETAINED catalogue when one
-            // exists, and only a never-listed account fetches live. Prime routes from whatever we serve, and
-            // background-refresh (which also primes routes + caches) when cold or
-            // stale. Per-adapter errors are swallowed so one dead account can't
-            // blank the whole list.
-            let mut external: Vec<ContactList> = Vec::new();
-            for (account, adapter) in self.registry.snapshot_contact_adapters() {
-                let state = self
-                    .cache
-                    .get_sync_state(&account, SyncScope::ContactLists, "")
-                    .ok()
-                    .flatten();
-                let warm = has_snapshot(&state);
-                let stale = is_stale(&state, SWR_TTL_SECS);
-                // Cache-only serve — a never-listed account contributes
-                // NOTHING until the spawned refresh below lands. Mirrors
-                // list_calendars_json.
-                let lists = self.cache.read_contact_lists(&account).unwrap_or_default();
-                for l in &lists {
-                    self.registry.note_contact_list_route(&l.id, &account);
-                }
-                if !warm || stale {
-                    let adapter_bg = Arc::clone(&adapter);
-                    let reg = Arc::clone(&self.registry);
-                    let acc = account.clone();
-                    spawn_refresh(
-                        self.runtime.handle(),
-                        self.observer(),
-                        Arc::clone(&self.cache),
-                        Arc::clone(&self.coord),
-                        SyncScope::ContactLists,
-                        account.clone(),
-                        String::new(),
-                        move || async move { adapter_bg.list_contact_lists().await },
-                        move |c, list: &[ContactList]| {
-                            for l in list {
-                                reg.note_contact_list_route(&l.id, &acc);
-                            }
-                            c.replace_contact_lists(&acc, list)
-                        },
-                    );
-                }
-                external.extend(lists);
-            }
-            (local, external)
-        });
-        let local = local.map_err(map_store_err)?;
-        for l in &local {
-            self.registry.note_contact_list_route(&l.id, LOCAL_ID);
-        }
-        // Collect the lists + accounts, stamp host-local colour overrides, then
-        // wrap. Contact lists bind colour ONLY via overrides (even local ones —
-        // they aren't event-log-synced), so this applies to every row.
-        let mut lists: Vec<ContactList> = Vec::with_capacity(local.len() + external.len());
-        let mut accounts: Vec<String> = Vec::with_capacity(local.len() + external.len());
-        for l in local {
-            accounts.push(LOCAL_ID.to_string());
-            lists.push(l);
-        }
-        for l in external {
-            accounts.push(
-                self.registry
-                    .account_for_contact_list(&l.id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string()),
-            );
-            lists.push(l);
-        }
-        {
-            let shared = self.db.shared();
-            let repo = OverridesRepo::new(&shared);
-            apply_color_to_contact_lists(&repo, &mut lists);
-        }
-        let rows: Vec<ContactListRow> = lists
-            .into_iter()
-            .zip(accounts)
-            .map(|(inner, account_id)| ContactListRow { inner, account_id })
-            .collect();
-        to_json(&rows)
+        let rows = self.runtime.block_on(self.reads().contact_lists());
+        to_json(&rows.map_err(map_store_err)?)
     }
 
     /// Contacts in a list as a JSON `Contact[]`, routed to the list's owning
     /// account (local store or external provider).
     pub fn contacts_json(&self, list_id: String) -> Result<String, StoreError> {
-        match self.route_contact_list(&list_id)? {
-            // LOCAL: a direct read (the local store isn't cached).
-            None => {
-                let contacts = self
-                    .runtime
-                    .block_on(async { self.adapter.get_contacts(&list_id).await })
-                    .map_err(map_store_err)?;
-                to_json(&contacts)
-            }
-            // EXTERNAL: stale-while-revalidate — see get_events_json for the
-            // full rationale. A WARM book (a snapshot exists) serves the
-            // cached rows instantly + queues a background refresh when
-            // stale; a COLD one serves whatever rows are retained (empty on
-            // a never-warmed book) and lets the spawned refresh fill the
-            // view via the cache-updated push. Mirrors the desktop contacts
-            // read.
-            Some(ext) => {
-                let account = self
-                    .registry
-                    .account_for_contact_list(&list_id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                let state = self
-                    .cache
-                    .get_sync_state(&account, SyncScope::Contacts, &list_id)
-                    .ok()
-                    .flatten();
-                let warm = has_snapshot(&state);
-                let stale = is_stale(&state, SWR_TTL_SECS);
-                // Cache-only serve — a never-warmed book serves EMPTY and the
-                // spawned refresh fills the view via the cache-updated push
-                // (see get_events_json; the old blocking live read stalled
-                // the serial native queue at first-paint time).
-                let contacts = self
-                    .cache
-                    .read_contacts(&account, &list_id)
-                    .unwrap_or_default();
-                if !warm || stale {
-                    let cache_bg = Arc::clone(&self.cache);
-                    let ext_bg = Arc::clone(&ext);
-                    let acc = account.clone();
-                    let list = list_id.clone();
-                    spawn_item_refresh(
-                        self.runtime.handle(),
-                        self.observer(),
-                        Arc::clone(&self.cache),
-                        Arc::clone(&self.coord),
-                        SyncScope::Contacts,
-                        account,
-                        list_id.clone(),
-                        move || async move {
-                            refresh_contacts(&cache_bg, ext_bg.as_ref(), &acc, &list).await
-                        },
-                    );
-                }
-                to_json(&contacts)
-            }
-        }
+        let contacts = self.runtime.block_on(self.reads().contacts(&list_id));
+        to_json(&contacts.map_err(map_store_err)?)
     }
 
     /// Create a contact from a JSON `cal_core::NewContact`; returns the created
@@ -7629,7 +7025,8 @@ impl Host {
         })?;
 
         let event = self
-            .read_event_for_meeting(&req.event_id, &req.calendar_id)
+            .reads()
+            .event(&req.event_id, Some(&req.calendar_id))
             .map_err(map_store_err)?
             .ok_or(StoreError::NotFound)?;
 
@@ -7798,7 +7195,8 @@ impl Host {
         // The meeting is gone by then: what fails now is a later step, never
         // "nothing was changed" (decision 277). Mirrors the desktop.
         let Some(event) = self
-            .read_event_for_meeting(&req.event_id, &req.calendar_id)
+            .reads()
+            .event(&req.event_id, Some(&req.calendar_id))
             .map_err(after_meeting_landed)?
         else {
             return Ok("null".to_string());
@@ -7858,7 +7256,8 @@ impl Host {
             "account_id": serde_json::Value::Null,
         });
         let Some(event) = self
-            .read_event_for_meeting(&req.event_id, &req.calendar_id)
+            .reads()
+            .event(&req.event_id, Some(&req.calendar_id))
             .map_err(map_store_err)?
         else {
             return to_json(&none);
@@ -8974,86 +8373,6 @@ impl Host {
         }
         self.invalidate_events_cache(&updated.calendar_id);
         Ok(updated)
-    }
-
-    /// `get_event_by_id_json` with the core's error, for the meeting
-    /// commands as for the shell.
-    fn event_by_id(&self, id: &str, calendar_id: Option<&str>) -> cal_core::Result<Option<Event>> {
-        // Route by the owning calendar when the caller knows it. A LOCAL calendar
-        // (or an absent/unknown calendar_id) reads the stored row directly. An
-        // EXTERNAL calendar has no by-id adapter fetch (CalendarFeature exposes
-        // none), so look the event up in the SWR snapshot cache — warm after the
-        // list read that necessarily preceded this edit. THIS is what lets the
-        // editor open an external event at all: without it the lookup was
-        // local-only, so an external event opened EMPTY and a save then created a
-        // duplicate. A cold cache (rare: a deep-link before any list read) falls
-        // back to `null`, exactly as before. `id` is whatever row the editor
-        // loads: the series master (it passes seriesIdOf), or a provider override
-        // by its own `{series}::rid::{slot}` id. The cache stores both, un-expanded.
-        // Gate on locality (not `route`, which would Err on a non-live external
-        // adapter): the cache read needs only the resolved ACCOUNT, so an
-        // external event resolves even when its adapter isn't currently live. An
-        // unknown id (route map not yet primed) degrades to the local lookup →
-        // `null`, exactly as before.
-        let local = match calendar_id {
-            Some(cid) => self.is_local_calendar(cid),
-            None => true,
-        };
-        let event = if local {
-            self.adapter.get_event_by_id(id)?
-        } else {
-            let cid = calendar_id.unwrap_or_default();
-            let account = self
-                .registry
-                .account_for_calendar(cid)
-                .unwrap_or_else(|| LOCAL_ID.to_string());
-            // No range on a by-id lookup → scan the whole cached window. The
-            // 4-digit-year bounds keep the cache's lexicographic RFC-3339
-            // comparison valid (chrono's `+`/`-` year prefixes for MIN/MAX_UTC
-            // would not sort against stored timestamps).
-            let whole = DateRange::new(
-                "0001-01-01T00:00:00Z"
-                    .parse()
-                    .expect("valid lower wide-range bound"),
-                "9999-12-31T23:59:59Z"
-                    .parse()
-                    .expect("valid upper wide-range bound"),
-            );
-            let mut events = self
-                .cache
-                .read_events(&account, cid, whole)
-                .unwrap_or_default();
-            // Resolve colour the same way the list read does (native
-            // color_hex → label, then host-local overrides) so the editor's
-            // colour picker seeds the effective value.
-            for ev in events.iter_mut() {
-                if let Some(hex) = ev.color_hex.clone() {
-                    if let Ok(Some(label)) = self.adapter.match_hex_to_label(&hex) {
-                        ev.color_label = Some(ColorLabelId(label));
-                    }
-                }
-            }
-            let shared = self.db.shared();
-            apply_color_to_events(&OverridesRepo::new(&shared), &mut events);
-            // An id from before a save or a refresh re-minted it still opens
-            // its event (Exchange folds a ChangeKey into the id). Mirrors the
-            // desktop.
-            self.cache.pick_event(&account, cid, id, events)
-        };
-        Ok(event)
-    }
-
-    /// Read an event by id for the meeting commands.
-    ///
-    /// The same routing `get_event_by_id_json` uses — local rows straight from
-    /// the store, external ones out of the SWR cache — so a recurring master
-    /// resolves the same way here as it does everywhere else.
-    fn read_event_for_meeting(
-        &self,
-        event_id: &str,
-        calendar_id: &str,
-    ) -> cal_core::Result<Option<Event>> {
-        self.event_by_id(event_id, Some(calendar_id))
     }
 
     /// The string catalogue of the plugin backing `account_id`, if it ships one.

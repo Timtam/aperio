@@ -13,9 +13,9 @@ use cal_core::{
 use chrono::{DateTime, TimeZone, Utc};
 use rusqlite::params;
 
-const ACC: &str = "acc-1";
-const CAL: &str = "cal-1";
-const LIST: &str = "list-1";
+pub(crate) const ACC: &str = "acc-1";
+pub(crate) const CAL: &str = "cal-1";
+pub(crate) const LIST: &str = "list-1";
 
 /// The covered event window for `cal`, if a refresh recorded one.
 fn event_window(
@@ -81,7 +81,7 @@ fn wide() -> DateRange {
     )
 }
 
-fn event(id: &str, start_h: u32, end_h: u32) -> Event {
+pub(crate) fn event(id: &str, start_h: u32, end_h: u32) -> Event {
     Event {
         original_left_in: None,
         keep_attendees: false,
@@ -128,7 +128,7 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
     }
 }
 
-fn task(id: &str) -> Task {
+pub(crate) fn task(id: &str) -> Task {
     Task {
         left_out: Vec::new(),
         original_left_in: None,
@@ -171,7 +171,7 @@ fn section(id: &str, order: u32) -> Section {
     }
 }
 
-fn contact(id: &str) -> Contact {
+pub(crate) fn contact(id: &str) -> Contact {
     Contact {
         urls: Vec::new(),
         anniversary: None,
@@ -198,7 +198,7 @@ fn contact(id: &str) -> Contact {
     }
 }
 
-fn calendar(id: &str) -> Calendar {
+pub(crate) fn calendar(id: &str) -> Calendar {
     Calendar {
         color_label: None,
         supports_scheduling: false,
@@ -222,7 +222,7 @@ fn calendar(id: &str) -> Calendar {
     }
 }
 
-fn task_list(id: &str) -> TaskList {
+pub(crate) fn task_list(id: &str) -> TaskList {
     TaskList {
         color_label: None,
         id: id.into(),
@@ -235,7 +235,7 @@ fn task_list(id: &str) -> TaskList {
     }
 }
 
-fn contact_list(id: &str) -> ContactList {
+pub(crate) fn contact_list(id: &str) -> ContactList {
     ContactList {
         color_label: None,
         id: id.into(),
@@ -3022,7 +3022,7 @@ fn a_listing_change_names_what_stayed_went_and_came() {
 }
 
 /// Everything `run` logged at info level or above, as text.
-fn logged(run: impl FnOnce()) -> String {
+pub(crate) fn logged(run: impl FnOnce()) -> String {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 

@@ -337,6 +337,36 @@ pub fn recurrence_capabilities_for_account(
         .unwrap_or_default()
 }
 
+/// What the task lists of one account keep ([`PluginManifest::tasks`]), read as
+/// [`recurrence_capabilities_for_account`] reads a calendar's repeats. The
+/// phone asked only the loaded plugins before, so the device's own reminders,
+/// whose adapter is linked rather than loaded, passed for a store that keeps
+/// everything: the editor offered subtasks they drop, and the day start said it
+/// had moved a repeating one to today that stayed where it was.
+///
+/// An account whose adapter is not known gets what the core keeps itself.
+pub fn task_capabilities_for_account(
+    manager: &plugin_core::PluginManager,
+    account_id: &str,
+    account_kinds: &std::collections::HashMap<String, crate::accounts::AdapterKind>,
+) -> plugin_core::TaskCapabilities {
+    if account_id == crate::registry::LOCAL_ID {
+        return local_manifest().tasks.clone();
+    }
+    let Some(kind) = account_kinds.get(account_id) else {
+        return plugin_core::TaskCapabilities::default();
+    };
+    for manifest in builtin_manifests() {
+        if manifest.adapter_kind.as_deref() == Some(kind.as_str()) {
+            return manifest.tasks.clone();
+        }
+    }
+    manager
+        .plugin_for_adapter_kind(kind.as_str())
+        .map(|p| p.manifest.tasks.clone())
+        .unwrap_or_default()
+}
+
 /// Whether the calendars of one account take the changed occurrences of a new
 /// series with it (`RecurrenceCapabilities::takes_changed_occurrences`), asked
 /// before a create that brings some

@@ -25,7 +25,7 @@ use host_core::meetings::{
     EventMeeting, MeetingsRepo,
 };
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 use vc_core::{Meeting, MeetingId, NewMeeting};
 
 use super::{CommandError, CommandResult};
@@ -82,6 +82,7 @@ pub struct AttachMeetingRequest {
 /// a phone, and from a colleague who has never heard of this app.
 #[tauri::command]
 pub async fn attach_meeting(
+    app: AppHandle,
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
     plugin_manager: State<'_, Arc<plugin_core::manager::PluginManager>>,
@@ -95,19 +96,12 @@ pub async fn attach_meeting(
 
     // The event as it stands. Everything the provider is told about the meeting
     // comes from here, so a meeting always matches the event it belongs to.
-    let event = super::calendars::read_event_for_meeting(
-        &adapter,
-        &registry,
-        &cache,
-        &db,
-        &request.event_id,
-        &request.calendar_id,
-    )
-    .await?
-    .ok_or(CommandError {
-        code: "not_found",
-        message: "the event no longer exists".into(),
-    })?;
+    let event = super::reads::read_host(&app)
+        .event(&request.event_id, Some(&request.calendar_id))?
+        .ok_or(CommandError {
+            code: "not_found",
+            message: "the event no longer exists".into(),
+        })?;
 
     // A second meeting for the same event would orphan the first, since the
     // binding can only hold one. Refuse rather than leak.
@@ -273,9 +267,8 @@ pub struct InspectEventMeetingRequest {
 /// cheaply; a provider that cannot look up by link at all is skipped.
 #[tauri::command]
 pub async fn inspect_event_meeting(
-    adapter: State<'_, LocalAdapter>,
+    app: AppHandle,
     registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
     db: State<'_, DbHandle>,
     request: InspectEventMeetingRequest,
 ) -> CommandResult<EventMeetingInspection> {
@@ -298,15 +291,8 @@ pub async fn inspect_event_meeting(
     }
 
     // Not ours (or its account is gone): go by the link in the event.
-    let Some(event) = super::calendars::read_event_for_meeting(
-        &adapter,
-        &registry,
-        &cache,
-        &db,
-        &request.event_id,
-        &request.calendar_id,
-    )
-    .await?
+    let Some(event) =
+        super::reads::read_host(&app).event(&request.event_id, Some(&request.calendar_id))?
     else {
         return Ok(EventMeetingInspection {
             binding,
@@ -400,6 +386,7 @@ pub struct DetachMeetingRequest {
 /// not ours to delete, and the Join affordance keeps working.
 #[tauri::command]
 pub async fn detach_meeting(
+    app: AppHandle,
     adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
     cache: State<'_, Arc<CacheStore>>,
@@ -455,16 +442,9 @@ pub async fn detach_meeting(
     // operation after the provider side already happened.
     // The meeting is gone by then: what fails now is a later step, never
     // "nothing was changed" (decision 277).
-    let event = super::calendars::read_event_for_meeting(
-        &adapter,
-        &registry,
-        &cache,
-        &db,
-        &request.event_id,
-        &request.calendar_id,
-    )
-    .await
-    .map_err(after_meeting_landed)?;
+    let event = super::reads::read_host(&app)
+        .event(&request.event_id, Some(&request.calendar_id))
+        .map_err(after_meeting_landed)?;
     let Some(event) = event else {
         return Ok(None);
     };

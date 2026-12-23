@@ -13,10 +13,10 @@
 //!     range — yearly expansion in-place, no RRULE master).
 //!
 //! The ORCHESTRATION (walking local + external contact books, reading the
-//! snapshot cache) now lives here too — `list_birthday_calendars` /
-//! `synthesise_birthday_events` — so desktop AND the mobile Host both surface
-//! birthday layers for local AND external contacts (external read from the
-//! snapshot cache). The desktop `commands::birthdays` is a thin re-export.
+//! snapshot cache) lives here too — `list_birthday_calendars` /
+//! `synthesise_birthday_events` — and the read path both hosts share
+//! ([`crate::reads`]) shows birthday layers for local AND external contacts
+//! (external read from the snapshot cache).
 
 use std::sync::Arc;
 
@@ -259,12 +259,12 @@ fn birthday_age(occurrence_year: i32, birthday: &NaiveDate) -> Option<i32> {
 
 // ── Orchestration (local address book + the external snapshot cache) ─────────
 //
-// Walking the contact books + reading the cache is shared by both hosts: the
-// desktop `commands::birthdays` and the mobile cal-ffi Host. External contacts
-// are read from the host SNAPSHOT CACHE, never the adapter — a birthday layer
-// must never trigger a network fetch from inside `list_calendars` (the EWS GAL
-// alone would block for tens of seconds); it reflects whatever is cached and
-// updates on the next listing once a contacts background refresh repopulates.
+// Walking the contact books + reading the cache is shared by both hosts
+// (`crate::reads`). External contacts are read from the host SNAPSHOT CACHE,
+// never the adapter — a birthday layer must never trigger a network fetch from
+// inside the calendar listing (the EWS GAL alone would block for tens of
+// seconds); it reflects whatever is cached and updates on the next listing
+// once a contacts background refresh repopulates.
 // `local` is a `&dyn ContactsFeature` so this stays adapter-agnostic.
 
 /// Walk every contact list (local + registered external adapters) and emit a
