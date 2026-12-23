@@ -958,7 +958,7 @@ pub(crate) async fn save_event(
         // an empty calendar where their event used to live.
         let mut new_payload = host_core::event_write::event_at_target(
             &event,
-            changed.clone(),
+            changed,
             source_account != target_account,
         );
         host_core::event_write::guard_create(&mut new_payload);
@@ -1058,21 +1058,6 @@ pub(crate) async fn save_event(
                     &created.id,
                 );
             }
-        }
-
-        // Those of a carried occurrence are kept under its own id.
-        let old_series: Vec<&str> = std::iter::once(event.id.as_str()).chain(held).collect();
-        for (old, new) in
-            host_core::event_write::carried_occurrence_ids(&changed, &old_series, &created.id)
-        {
-            super::relocate_event_local_reminders(
-                &db,
-                &event_log,
-                &previous,
-                &old,
-                &event.calendar_id,
-                &new,
-            );
         }
 
         // Delete from source. We log on failure rather than

@@ -330,8 +330,9 @@ Apple's well-known endpoints.
   for a first change (below). Each keeps its own zones, defined once for the
   years of every block; the people of every block stand under the same
   `ORGANIZER`, or none (`People`), and on iCloud every block has the silent
-  alarm and no `COLOR`. A slot that form cannot name refuses the create
-  before anything is sent.
+  alarm and no `COLOR`. One in the hour the clocks repeat is named in UTC
+  (`recurrence_id_at`), and one that cannot be named at all refuses the
+  create before anything is sent.
 
 - **One occurrence can be kept inside its series.** A save or a drag of a
   single occurrence writes a `RECURRENCE-ID` exception into the series' own

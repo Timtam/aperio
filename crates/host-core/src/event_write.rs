@@ -203,36 +203,6 @@ pub fn event_at_target(event: &Event, changed: Vec<Event>, other_account: bool) 
     }
 }
 
-/// The ids a carried occurrence had and has: what Aperio keeps itself under
-/// an occurrence's id (its private reminders) follows it to the new series.
-/// `rows` are the occurrences as they were sent, `old_series` the ids their
-/// series is known by at the source, `created` the new one's. The new id names
-/// its slot to the second in UTC; where an adapter reads it back in another
-/// spelling, the reminder scan's repair finds the row by its title and start.
-pub fn carried_occurrence_ids(
-    rows: &[Event],
-    old_series: &[&str],
-    created: &str,
-) -> Vec<(String, String)> {
-    let marker = cal_core::OVERRIDE_ID_MARKER;
-    rows.iter()
-        .filter_map(|row| row.id.split_once(marker))
-        .filter_map(|(_, slot)| {
-            let at = chrono::DateTime::parse_from_rfc3339(slot).ok()?;
-            let at = at
-                .to_utc()
-                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-            let new = format!("{created}{marker}{at}");
-            Some(
-                old_series
-                    .iter()
-                    .map(move |series| (format!("{series}{marker}{slot}"), new.clone())),
-            )
-        })
-        .flatten()
-        .collect()
-}
-
 /// Before the create of a meeting whose invitations the user sends as a
 /// file (DESIGN-invitation-file.md): only where the calendar offers it. A
 /// calendar that is not in `calendars`, or does not offer it, keeps the
@@ -427,39 +397,6 @@ mod tests {
         assert_eq!(within.uid_to_keep, None);
         event.invites_by_file = false;
         assert_eq!(event_at_target(&event, Vec::new(), true).uid_to_keep, None);
-    }
-
-    /// What is kept under a changed occurrence's id finds it under the new
-    /// series, from every id the old one was known by.
-    #[test]
-    fn a_carried_occurrence_is_found_under_its_new_series() {
-        let rows = [
-            row("2026-12-21T09:00:00Z"),
-            // As Exchange spells its slots.
-            row("2027-01-04T09:00:00+00:00"),
-        ];
-        let pair = |old: &str, new: &str| (old.to_string(), new.to_string());
-        assert_eq!(
-            carried_occurrence_ids(&rows, &["ev-1|ck2", "ev-1|ck1"], "new-1"),
-            [
-                pair(
-                    "ev-1|ck2::rid::2026-12-21T09:00:00Z",
-                    "new-1::rid::2026-12-21T09:00:00Z"
-                ),
-                pair(
-                    "ev-1|ck1::rid::2026-12-21T09:00:00Z",
-                    "new-1::rid::2026-12-21T09:00:00Z"
-                ),
-                pair(
-                    "ev-1|ck2::rid::2027-01-04T09:00:00+00:00",
-                    "new-1::rid::2027-01-04T09:00:00Z"
-                ),
-                pair(
-                    "ev-1|ck1::rid::2027-01-04T09:00:00+00:00",
-                    "new-1::rid::2027-01-04T09:00:00Z"
-                ),
-            ]
-        );
     }
 
     /// A provider that moves or cannot, and says what it was asked.

@@ -1304,14 +1304,18 @@ pub fn all_day_rule(rrule: &str) -> String {
 /// UTC midnight instead would shift the rendered day for any user west
 /// of UTC (June 10 00:00 UTC is June 9 in the evening in the Americas),
 /// and would break the write-side round-trip (which reads the local day
-/// back off the instant). DST edge: a zone can skip midnight on a
-/// transition day; fall forward to the first valid local time then.
+/// back off the instant).
 fn naive_date_to_utc(d: NaiveDate) -> DateTime<Utc> {
-    let midnight = NaiveDateTime::new(d, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
-    Local
-        .from_local_datetime(&midnight)
-        .earliest()
-        .map(|l| l.with_timezone(&Utc))
+    midnight_in(&Local, d)
+}
+
+/// The midnight a day starts at in `zone`. DST edge: a zone can skip midnight
+/// on a transition day; that day starts at its first valid local time then, as
+/// the views read it.
+fn midnight_in<Z: TimeZone>(zone: &Z, d: NaiveDate) -> DateTime<Utc> {
+    let midnight = d.and_time(NaiveTime::MIN);
+    cal_core::WallPolicy::Rfc5545
+        .resolve(zone, midnight)
         .unwrap_or_else(|| Utc.from_utc_datetime(&midnight))
 }
 
@@ -5727,6 +5731,17 @@ DTEND;TZID=\"{zone}\":20260720T120000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             "{}",
             changed.id
         );
+    }
+
+    /// Santiago's clock skips midnight on 6 September 2026: the day starts at
+    /// 01:00 there, not at midnight UTC, which is still the day before.
+    #[test]
+    fn a_day_without_a_midnight_starts_at_its_first_time() {
+        let santiago = cal_core::zone_of("America/Santiago").unwrap();
+        let day = |d| midnight_in(&santiago, NaiveDate::from_ymd_opt(2026, 9, d).unwrap());
+        assert_eq!(day(5), Utc.with_ymd_and_hms(2026, 9, 5, 4, 0, 0).unwrap());
+        assert_eq!(day(6), Utc.with_ymd_and_hms(2026, 9, 6, 4, 0, 0).unwrap());
+        assert_eq!(day(7), Utc.with_ymd_and_hms(2026, 9, 7, 3, 0, 0).unwrap());
     }
 
     /// An all-day occurrence is named by its day, however its slot spells that

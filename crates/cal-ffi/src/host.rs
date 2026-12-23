@@ -8795,7 +8795,7 @@ impl Host {
             // so a failed cleanup leaves a resolvable duplicate, not data loss.
             let mut new_payload = host_core::event_write::event_at_target(
                 &event,
-                changed.clone(),
+                changed,
                 self.other_account(&previous, &event.calendar_id),
             );
             host_core::event_write::guard_create(&mut new_payload);
@@ -8898,15 +8898,6 @@ impl Host {
                         &created.id,
                     );
                 }
-            }
-            // Those of a carried occurrence are kept under its own id.
-            let old_series: Vec<&str> = std::iter::once(source_event_id.as_str())
-                .chain(held)
-                .collect();
-            for (old, new) in
-                host_core::event_write::carried_occurrence_ids(&changed, &old_series, &created.id)
-            {
-                self.relocate_event_local_reminders(&previous, &old, &target_calendar_id, &new);
             }
 
             // Each LOCAL side emits its own event-log entry; external sides stay
@@ -11587,14 +11578,6 @@ mod tests {
             series["changed_occurrences"] = serde_json::json!([row]);
             series
         };
-        host.set_event_local_reminders_json(
-            "cal-ews".into(),
-            format!("ev-1::rid::{slot}"),
-            r#"[{"kind":{"type":"relative","minutes_before":15},"sound":null}]"#.into(),
-            "Moved".into(),
-            "2026-08-12T08:00:00Z".into(),
-        )
-        .unwrap();
 
         // Into Exchange and into a local calendar: refused, nothing sent.
         let local = make_calendar(&host);
@@ -11624,23 +11607,6 @@ mod tests {
             assert_eq!(row.id, format!("ev-1::rid::{slot}"));
             assert_eq!(row.title, "Moved");
         }
-
-        let rows: serde_json::Value =
-            serde_json::from_str(&host.event_local_reminders_json().unwrap()).unwrap();
-        let ringing: Vec<_> = rows
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|row| row["reminders"].as_array().is_some_and(|r| !r.is_empty()))
-            .map(|row| (row["calendar_id"].clone(), row["event_id"].clone()))
-            .collect();
-        assert_eq!(
-            ringing,
-            [(
-                serde_json::json!("cal-dav"),
-                serde_json::json!(format!("M:T|ck1::rid::{slot}"))
-            )]
-        );
     }
 
     /// A contacts account whose deletes and photo writes lose their answer:

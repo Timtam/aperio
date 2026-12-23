@@ -361,6 +361,12 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     ]) {
       expect(await saved(form)).toEqual({ changed: [], lost: [1, 1] });
     }
+    // Changed elsewhere since it was opened: the save writes other times than
+    // the ones the rows belong to.
+    const end = new Date(Date.parse(SERIES.end) + 3_600_000).toISOString();
+    const longer = { ...SERIES, end };
+    reads.getWholeSeries.mockResolvedValueOnce({ series: longer, rows: [CHANGED, BEHIND] });
+    expect(await saved({})).toEqual({ changed: [], lost: [1, 1] });
     // No series, no changed occurrence of it.
     expect(await saved({ rrule: null })).toEqual({ changed: [], lost: [0, 0] });
     expect(await saved({ target: into.target })).toEqual({ changed: [], lost: [1, 1] });

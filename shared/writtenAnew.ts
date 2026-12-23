@@ -425,8 +425,8 @@ export interface SavedMove<E> {
  * series there, every occurrence with it, so they are counted by the rule they
  * stand on now.
  *
- * Where the save leaves the series' times alone and the target takes them, the
- * changed occurrences go along as they are. One behind an end the save sets is
+ * Where the save leaves the series' times alone, the provider still has them
+ * and the target takes them, the changed occurrences go along as they are. One behind an end the save sets is
  * cut off with it, as it is in the series' own calendar.
  */
 export async function prepareSavedMove<E extends AnewEvent>(
@@ -440,7 +440,11 @@ export async function prepareSavedMove<E extends AnewEvent>(
   // A series, and an appointment that stays one, moves silently; only an
   // occurrence carved out is created with the invitations the form offers.
   const invitesAnew = form.byFile || (single && form.sendInvitations);
-  const lossOf = (stored: E, rows: readonly E[]): Pick<SavedMove<E>, 'loss' | 'changed'> => {
+  const lossOf = (
+    stored: E,
+    rows: readonly E[],
+    stands = form.timesStand,
+  ): Pick<SavedMove<E>, 'loss' | 'changed'> => {
     const { recurrence } = stored;
     const moved =
       form.zoneAnswered ||
@@ -451,7 +455,7 @@ export async function prepareSavedMove<E extends AnewEvent>(
     const ended = rrule !== recurrence?.rrule ? changedOccurrences(row, rows).outside : [];
     const standing = rows.filter((other) => !ended.includes(other));
     const { changed, left } =
-      form.timesStand && !moved
+      stands && !moved
         ? carriedOccurrences(row, standing, target)
         : { changed: [], left: standing };
     const loss = anewLoss(row, rows, 'move', source, [...left, ...ended]);
@@ -469,7 +473,10 @@ export async function prepareSavedMove<E extends AnewEvent>(
     const plan = planSeriesSplit(whole.series, form.occurrenceIso, whole.rows);
     if (plan?.kind !== 'whole') return nothing;
   }
-  return { key, ...lossOf(whole.series, whole.rows), whole };
+  // The save writes the times the editor holds, which are the provider's only
+  // where nobody moved the series since: the rows name places of its own.
+  const stands = form.timesStand && timesStand(stored, whole.series);
+  return { key, ...lossOf(whole.series, whole.rows, stands), whole };
 }
 
 /** Where an appointment stands: its two edges and the zones they name. */
