@@ -872,6 +872,41 @@ Vorschläge sind nicht aufgenommen.
       Nach dem Anlegen der Kopie dasselbe anlegen wie nach einem Abhaken an Ort
       und Stelle (`cal_core::follows_completion`).
 
+- [ ] **Wiederkehrende Aufgabe: vom eigentlichen Tag aus weiterzählen**
+      (Prüfrunden 2 und 3 der Stufe 5, geprüft 2026-12-23): Der nächste
+      Durchgang zählt ab dem Tag, auf dem die Aufgabe gerade geplant ist, nicht
+      ab dem, für den der Durchgang gedacht war (`next_turn` in
+      crates/cal-core/src/spawn.rs). Den hält heute niemand fest, und aus Plan,
+      Frist und Regel lässt er sich nicht immer erraten. Die Folgen, wenn der
+      Tagesstart die Aufgabe überträgt, sie an ihre Frist heftet oder jemand sie
+      zieht:
+      - Alle zwei Wochen freitags, auf Montag übertragen und dort abgehakt:
+        Sie kommt schon am Freitag darauf wieder und läuft danach in den
+        anderen Wochen.
+      - Monatlich am 28., auf den 1. übertragen: Ein Monat fällt aus.
+      - Montags, auf den Sonntag davor gezogen und dort abgehakt: Sie kommt am
+        Montag gleich wieder, nur eine Frist steht schon auf der nächsten
+        Woche. Von da an liegt die Frist eine Woche zu weit hinter der
+        Planung, und jedes weitere Mal legt eine Woche dazu.
+      - Nennt die Regel keinen Wochentag oder Monatstag, läuft die ganze Serie
+        ab dem neuen Tag weiter.
+      - Nennt sie den Tag der Frist statt den der Planung (geplant Mittwoch,
+        fällig jeden Freitag), kommt die nächste Planung zu früh.
+      Vorschlag: den eigentlichen Tag des Durchgangs an der Aufgabe merken
+      (gesetzt beim Anlegen der Runde, geändert nur im Editor) und von ihm aus
+      rechnen, auch in `comes_to` (operation.rs) und in der Vorschau des
+      Kalenders (task_occurrences.rs), sonst zeigen beide andere Tage.
+
+- [ ] **Zweimal ohne Verbindung abgehakt und wieder geöffnet: Das letzte Öffnen
+      geht verloren** (Prüfrunde 5 der Stufe 5, gelesen 2026-12-23): Kam ein
+      Abhaken an, aber die Antwort ging verloren, und du öffnest die Aufgabe
+      wieder, verwirfst in der Liste das unklare Abhaken, hakst noch einmal ab
+      und öffnest noch einmal, bevor Aperio nachsehen konnte, bleibt die
+      Aufgabe beim Anbieter erledigt und der nächste Durchgang entsteht
+      (`keep` in crates/host-core/src/operations.rs verrechnet das zweite
+      Abhaken mit dem Öffnen davor). Das Öffnen müsste bleiben, solange das
+      verworfene Abhaken noch nachgesehen wird.
+
 - [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
       Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft
       2026-12-23): Die Rückfrage liest die Serie frisch vom Anbieter, das

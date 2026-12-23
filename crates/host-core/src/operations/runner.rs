@@ -22,12 +22,13 @@ use cal_core::{
 use rusqlite::Connection;
 
 use super::{
-    clear_lane, drop_gone, hold_lane, landed, refuse, taken_back, turn_ended, Operation, Operations,
+    clear_lane, created_after_all, hold_lane, landed, refuse, taken_back, turn_ended, Operation,
+    Operations,
 };
 use crate::account_gate::now_ms;
 use crate::account_traffic::for_the_queue;
 use crate::cache::{
-    put_task, reread_tasks, task_row, task_rows, tell_refreshed, Forcing, SyncScope,
+    drop_task, put_task, reread_tasks, task_row, task_rows, tell_refreshed, Forcing, SyncScope,
 };
 use crate::db::DbResult;
 use crate::operations::journal;
@@ -558,6 +559,9 @@ impl Operations {
                 if op.list != list || (op.after.is_some() && !gone) {
                     continue;
                 }
+                if gone && taken_back(tx, &op)? {
+                    continue;
+                }
                 op.last_error = Some(kept_error(err));
                 if gone {
                     refuse(tx, &mut op, now)?;
@@ -650,14 +654,17 @@ impl Operations {
             journal::put(tx, &op)?;
             return Ok(Ready::Send(op.kind, send));
         }
-        if row.is_some() && taken_back(tx, &op)? {
+        let after = row.as_ref().and_then(|row| op.after_its_turn(row));
+        // The task stands there still. Of a check-off you discarded only the turn
+        // counts, and that is not over.
+        if after.is_none() && (row.is_some() || op.is_dropped_unsure()) && taken_back(tx, &op)? {
             return Ok(Ready::Settled);
         }
-        if let Some((row, left)) = row.as_ref().and_then(|row| op.after_its_turn(row)) {
+        if let Some((row, left)) = after {
             // Sent as it is, it would complete the next turn too. Made over a task
             // that is done, it would complete none any more.
             self.what_follows(tx, &op, true, now)?;
-            let Some(left) = left else {
+            let Some(left) = left.filter(|_| !op.taken_back) else {
                 op.unsure = false;
                 op.outdated = false;
                 landed(tx, op, Some(row), now)?;
@@ -736,12 +743,13 @@ impl Operations {
                     if let Some((change, row)) = op.change.as_ref().zip(row.as_ref()) {
                         self.did(account, &op.item, |done| done.arrived(change, row));
                     }
-                    match row {
-                        Some(row) => put_task(tx, account, list, row)?,
-                        // The one beside it stays as it is. The list is read again.
-                        None if op.kind.creates() => {}
-                        None => {
-                            drop_gone(tx, account, list, &op.item, now)?;
+                    // What is created stands beside its task, which stays as it is. The
+                    // list is read again.
+                    if !op.kind.creates() {
+                        created_after_all(tx, account, list, &op.item, now)?;
+                        match row {
+                            Some(row) => put_task(tx, account, list, row)?,
+                            None => drop_task(tx, account, list, &op.item)?,
                         }
                     }
                     clear_lane(tx, account)?;

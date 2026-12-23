@@ -126,11 +126,6 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     }
     const refreshFinished = await waitForExternalRefresh();
     await sent;
-    // What was checked off on the widget goes out first: what becomes of that is
-    // part of the notice, and may have to be sent later.
-    retryWaitingRequests();
-    await drainQueuedActions();
-    await noticePendingAfterRound();
     // A pull may have added/changed events → reschedule the local reminders so
     // their notifications still fire on time. Best-effort: a reminder hiccup
     // must not fail the (successful) sync round. The wait above IS this
@@ -138,6 +133,16 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     // a second warm pass and poll it against the task's remaining budget.
     markExternalCachesSettled();
     await rescheduleReminders().catch(() => undefined);
+    // What was checked off on the widget, or asked of Siri, goes out before the
+    // notice: what becomes of it is part of that. After the reminders, and not for
+    // longer than the round can bear: a server that does not answer holds each of
+    // them up for ten seconds.
+    retryWaitingRequests();
+    const drain = drainQueuedActions();
+    const drained = await within(DRAIN_BUDGET_MS, drain);
+    // A task that is done by now does not ring.
+    if (drained !== false) await rescheduleReminders().catch(() => undefined);
+    await noticePendingAfterRound();
     // Same reasoning for the home-screen widgets, and this is the ONLY path that
     // reaches them without the user opening the app — the in-app triggers all
     // need a foreground. Without it a phone left alone overnight would show
@@ -146,6 +151,7 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     await refreshWidgetSnapshot().catch(() => {
       snapshotWritten = false;
     });
+    if (drained === undefined) void sayWhatCameLate(drain);
     await logLine(
       'info',
       `background round: applied=${applied}${syncFailed ? ' (sync failed)' : ''}, providers=${
@@ -185,6 +191,9 @@ const EXTERNAL_REFRESH_BUDGET_MS = Platform.OS === 'android' ? 120_000 : 15_000;
 /** Longest the changes that wait may take of the round. Most rounds find none,
  *  and then it costs nothing. */
 const SEND_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 12_000;
+/** Longest the requests of the widget and of Siri may take of it. What is not done
+ *  by then goes on for as long as the round does, and is tried again otherwise. */
+const DRAIN_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 5_000;
 /** Coarser where the wait is long: the status read crosses the bridge, and two
  *  minutes at twice a second is a few hundred calls to learn one boolean. */
 const EXTERNAL_REFRESH_POLL_MS = Platform.OS === 'android' ? 1_000 : 500;
@@ -196,6 +205,40 @@ const EXTERNAL_REFRESH_POLL_MS = Platform.OS === 'android' ? 1_000 : 500;
  *  value, which is also the honest answer on a device with no external accounts
  *  at all. */
 const EXTERNAL_REFRESH_START_GRACE_MS = 2_000;
+
+/** What `work` comes to; `undefined` where it takes longer than `budget`. It goes on
+ *  then. */
+async function within<T>(budget: number, work: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), budget);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The requests of the widget took longer than the round waits for them. The widget
+ *  shows those as open by now: it only leaves out what is still to be sent. So it is
+ *  written once more after them, and what became of them is said. */
+async function sayWhatCameLate(drain: Promise<unknown>): Promise<void> {
+  // iOS stops the app as soon as the round is over.
+  const held = Platform.OS === 'ios' ? CalFfi.holdBackgroundTime() : null;
+  try {
+    await drain;
+    await refreshWidgetSnapshot();
+    await noticePendingAfterRound();
+  } catch (err) {
+    void logLine(
+      'warn',
+      `background round: late requests: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    if (held != null) CalFfi.releaseBackgroundTime(held);
+  }
+}
 
 /** Wait for the warm pass to finish, or for the budget to run out.
  *

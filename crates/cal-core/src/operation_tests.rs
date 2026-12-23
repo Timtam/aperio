@@ -1,7 +1,8 @@
 use super::*;
 use crate::task_diff::tests::{at, day, person, task, weekly};
 use crate::{
-    BusyDetail, BusyReach, RecurrenceAnchor, TaskPriority, TaskStatus, WriteRefusal, ASSIGNEES_STEP,
+    BusyDetail, BusyReach, RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, TaskPriority,
+    TaskRecurrence, TaskStatus, WriteRefusal, ASSIGNEES_STEP,
 };
 
 fn busy() -> Error {
@@ -469,14 +470,72 @@ fn what_is_not_of_the_turn_outlives_it() {
         t.scheduled_date = day(8);
         t.deadline_date = day(9);
     };
-    assert_eq!(edited(&open, done).past_its_turn(), None);
+    assert_eq!(edited(&open, done).past_its_turn(&open), None);
     let more = edited(&open, |t| {
         done(t);
         t.title = "Mine".into();
     });
-    let left = more.past_its_turn().unwrap();
+    let left = more.past_its_turn(&open).unwrap();
     assert_eq!(left.fields, [TaskField::Title]);
     assert!(!left.completes_a_turn());
+}
+
+/// `rule`, ending after `turns`.
+fn ending_after(turns: u32, rule: TaskRecurrence) -> Option<TaskRecurrence> {
+    let end = Some(RecurrenceEnd::After { occurrences: turns });
+    Some(TaskRecurrence { end, ..rule })
+}
+
+/// A rule saved with the check-off stands at the provider once the turn is over,
+/// with one turn less: nobody else changed it. Another rule there is another one.
+#[test]
+fn a_rule_that_was_counted_down_arrived() {
+    let open = planned_weekly();
+    let done = edited(&open, |t| {
+        t.status = TaskStatus::Completed;
+        t.recurrence = ending_after(5, weekly());
+    });
+    let left = |rule: Option<TaskRecurrence>| {
+        let row = Task {
+            recurrence: rule,
+            scheduled_date: day(14),
+            ..open.clone()
+        };
+        let left = done.clone().past_its_turn(&row);
+        left.map(|left| left.fields)
+    };
+    let mut daily = weekly();
+    daily.frequency = RecurrenceFrequency::Daily;
+    assert_eq!(left(ending_after(4, weekly())), None);
+    let rule = Some(vec![TaskField::Recurrence]);
+    for other in [
+        ending_after(6, weekly()),
+        ending_after(4, daily),
+        Some(weekly()),
+        None,
+    ] {
+        assert_eq!(left(other), rule);
+    }
+
+    // Of a number you changed only what is left of that one arrived, not the one from
+    // before, counted down or not.
+    let open = Task {
+        recurrence: ending_after(5, weekly()),
+        ..planned_weekly()
+    };
+    let done = edited(&open, |t| {
+        t.status = TaskStatus::Completed;
+        t.recurrence = ending_after(10, weekly());
+    });
+    for (turns, fields) in [(4, rule.clone()), (5, rule.clone()), (9, None)] {
+        let row = Task {
+            recurrence: ending_after(turns, weekly()),
+            scheduled_date: day(14),
+            ..open.clone()
+        };
+        let left = done.clone().past_its_turn(&row);
+        assert_eq!(left.map(|left| left.fields), fields, "{turns} left");
+    }
 }
 
 /// Opened again while its check-off was on its way: the task goes back to the turn
@@ -498,6 +557,26 @@ fn a_task_opened_again_goes_back_to_its_turn() {
         panic!("it goes back");
     };
     assert_eq!((sent.status, sent.scheduled_date), (open.status, day(7)));
+    // It has as many turns left again as it had. A rule somebody changed stays.
+    for (there, back) in [(4, true), (6, false)] {
+        let ending = Task {
+            recurrence: ending_after(5, weekly()),
+            ..open.clone()
+        };
+        let done = edited(&ending, |t| t.status = TaskStatus::Completed);
+        let again = edited(&done.over(&ending), |t| t.status = TaskStatus::Open);
+        let next = Task {
+            recurrence: ending_after(there, weekly()),
+            ..next.clone()
+        };
+        let after = again.once_landed(&done, &next);
+        assert_eq!(after.fields.contains(&TaskField::Recurrence), back);
+        let Remaining::Send(sent) = after.remaining(Some(&next)) else {
+            panic!("it goes back");
+        };
+        let left = if back { 5 } else { there };
+        assert_eq!(sent.recurrence, ending_after(left, weekly()));
+    }
     // Where the task stayed, it is only opened, whatever day it is on by now.
     let mut moved = shown;
     moved.scheduled_date = day(9);

@@ -285,7 +285,8 @@ impl Carried {
         let ops = journal::of_item(c, &self.account, &self.list, &self.item)?;
         for op in &ops {
             let goes = self.moves || (was_shown && self.saw(op));
-            let goes = goes && op.state.is_open() && op.made_for == self.made_for;
+            let goes = goes && op.state.is_open() && !op.is_dropped_unsure();
+            let goes = goes && op.made_for == self.made_for;
             let Some(change) = op.change.as_ref().filter(|_| goes) else {
                 continue;
             };
@@ -352,12 +353,21 @@ impl Carried {
         seen.any(|seen| seen.id == op.id && wish(seen) == wish(op))
     }
 
+    /// Whether `op`, which did not go out with it, stays whatever the save says about
+    /// it: something you wanted does, where Aperio saves by itself.
+    fn leaves(&self, op: &Operation) -> bool {
+        self.by == SavedBy::Aperio && !op.by_itself
+    }
+
     /// Whether `op` ends as the save arrives: it went out with it, or the save
     /// says something about all it wanted. Where the task is `gone`, nothing is
     /// left to want.
     fn takes(&self, op: &Operation, gone: bool) -> bool {
         if self.laid.contains(&op.id) {
             return self.moves || self.saw(op);
+        }
+        if !gone && self.leaves(op) {
+            return false;
         }
         let ends = gone && op.state.is_open();
         self.saw(op)
@@ -379,7 +389,7 @@ impl Carried {
         let takes = |op: &Operation| self.takes(op, row.is_none());
         let (mut taken, left): (Vec<_>, Vec<_>) = ops.into_iter().partition(takes);
         for mut op in left {
-            if self.saw(&op) {
+            if self.saw(&op) && !self.leaves(&op) {
                 // It stays, but for what the save decided.
                 match op.change.take().map(|change| change.less(&self.own)) {
                     Some(Some(change)) => op.set_change(change),
@@ -692,10 +702,20 @@ impl Operations {
         let keeps = matches!(next, Next::Edit(_));
         let carried = self.is_carried(&last.id);
         // A turn that is over at the provider takes nothing more along. Nor does the
-        // check-off of one end with its task: once it arrived there is a next one.
-        let turned =
-            last.is_past(&row) || (!keeps && last.change.as_ref().is_some_and(leaves_a_next_turn));
-        if last.state == OperationState::Sending || carried || last.unsure || turned {
+        // check-off of one end with its task: once it arrived there is a next one. Opened
+        // again behind one that may have arrived, it goes out first: only that says that no
+        // next one is to come.
+        let to_follow = |op: &&Operation| op.change.as_ref().is_some_and(leaves_a_next_turn);
+        let says = |change: &TaskChange| {
+            leaves_a_next_turn(change) || (change.reopens() && open.iter().any(to_follow))
+        };
+        let turned = last.is_past(&row) || (!keeps && last.change.as_ref().is_some_and(says));
+        // Joined with one of yours, what Aperio does by itself would count as yours, and
+        // end what you wanted and was turned away.
+        let others = last.by_itself != (by == SavedBy::Aperio) && !last.is_deletion();
+        let refused = |op: &Operation| op.state == OperationState::Refused && !op.by_itself;
+        let apart = keeps && others && ops.iter().any(refused);
+        if last.state == OperationState::Sending || carried || last.unsure || turned || apart {
             if last.is_deletion() && !keeps && !carried {
                 // One deletion is enough. The save on its way that may take this
                 // one with it would not take what you say now.
@@ -705,7 +725,8 @@ impl Operations {
                 let ops = journal::of_item(tx, account, list, item)?;
                 return Ok(Some(Begun::Waits(Box::new(shown(row, &ops)))));
             }
-            // Nobody knows whether it arrives: the new change comes after it.
+            // The new change comes after it: nobody knows whether it arrives, or it is
+            // to stay a change of its own.
             let change = match next {
                 Next::Edit(task) => TaskChange::edit(current, *task),
                 Next::Delete => Some(TaskChange::deletion(current)),
@@ -725,7 +746,19 @@ impl Operations {
             }
         } else {
             let below = laid(&open);
-            let change = last.change.as_ref();
+            // What a check-off you discarded wanted and you want once more counts from the
+            // task without that. All else stays as you said it over the check-off, which may
+            // have arrived.
+            let dropped = open.iter().find(|op| op.is_dropped_unsure());
+            let dropped = dropped.and_then(|op| op.change.clone());
+            let again = match &next {
+                Next::Edit(task) => dropped.map(|dropped| dropped.wanted_by(task)),
+                Next::Delete => None,
+            };
+            let change = last.change.clone().map(|change| match &again {
+                Some(again) => change.without(again),
+                None => change,
+            });
             let change = change.and_then(|change| change.joined(&below, next));
             if keeps {
                 take_back(tx, &open, now)?;
@@ -841,7 +874,7 @@ impl Operations {
                 up => {
                     // What another save from here completed is over for certain.
                     let left = match up {
-                        BroughtUp::TurnOver => change.past_its_turn(),
+                        BroughtUp::TurnOver => change.past_its_turn(&row),
                         _ => Some(change),
                     };
                     match left {
@@ -925,9 +958,10 @@ impl Operations {
                 if matches!(&sent, OnItsWay::Outside(carried) if carried.moves) {
                     self.did(account, id, Turns::moved_away);
                 }
+                created = created_after_all(tx, account, list, id, now)?;
                 match row {
                     Some(row) => put_task(tx, account, list, row)?,
-                    None => created = drop_gone(tx, account, list, id, now)?,
+                    None => drop_task(tx, account, list, id)?,
                 }
                 clear_lane(tx, account)?;
             }
@@ -994,7 +1028,7 @@ impl Operations {
                     }
                 }
                 self.drop_taken_back(&carried);
-                if !carried.by.is_told() && !unsure {
+                if !carried.by.is_told() {
                     self.keep_refused(&carried, err);
                 }
                 return None;
@@ -1042,16 +1076,30 @@ impl Operations {
         waits
     }
 
-    /// The save `carried`, made outside the queue, was turned away with `err`, and
-    /// nobody is told of it: the list says so. Not for the phone's own reminders,
-    /// which nothing waits for.
+    /// The save `carried`, made outside the queue, was turned away with `err`, all of
+    /// it or what is missing, and nobody is told of it: the list says so. Not for the
+    /// phone's own reminders, which nothing waits for.
     fn keep_refused(&self, carried: &Carried, err: &Error) {
         let (account, list) = (&carried.account, &carried.list);
+        let refused = step_outcome(OperationKind::EditTask, Err(err)) == StepOutcome::Refused;
+        if err.landed() != Landed::Never && !refused {
+            // Whether it arrived is seen once the list was read again.
+            return;
+        }
         // What waits says itself what becomes of it.
         let own = |field: &TaskField| carried.laid.is_empty() || carried.own.contains(field);
         let change = carried.change.clone().and_then(|change| {
             let others: Vec<_> = change.fields.iter().copied().filter(|f| !own(f)).collect();
             change.less(&others)
+        });
+        // The turn it completes is over, and says itself what comes of that.
+        let change = change.and_then(|change| {
+            let turned = err.status_landed() && change.completes_a_turn();
+            let base = change.base.clone();
+            match turned {
+                true => change.past_its_turn(&base),
+                false => Some(change),
+            }
         });
         let Some(change) = change.filter(|_| !self.is_device_account(account)) else {
             return;
@@ -1180,7 +1228,13 @@ impl Operations {
                 let turn = op.change.clone().filter(TaskChange::completes_a_turn);
                 if let Some(change) = turn.filter(|_| err.status_landed()) {
                     self.what_follows(tx, &op, true, now)?;
-                    if let Some(left) = change.past_its_turn() {
+                    let left = change.clone().past_its_turn(&change.base);
+                    let mut arrived = change;
+                    if let Some(left) = &left {
+                        arrived.fields.retain(|field| !left.fields.contains(field));
+                    }
+                    older_end(tx, &op, &arrived, None)?;
+                    if let Some(left) = left {
                         op.set_change(left);
                     }
                 }
@@ -1288,8 +1342,9 @@ fn given_back(task: Task, one_date: bool) -> Task {
 /// What a save was made from: `before`, the task as the surface showed it, over
 /// `row`, the one the store has, and its changes `ops`.
 fn made_from(before: &Task, row: &Task, ops: &[Operation]) -> MadeFrom {
-    let open = ops.iter().filter(|op| op.state.is_open());
-    let waiting = open.filter_map(|op| op.change.as_ref());
+    // One you discarded counts as well: an editor opened before showed it.
+    let waiting = ops.iter().filter(|op| op.state.is_open());
+    let waiting = waiting.filter_map(|op| op.change.as_ref());
     MadeFrom::new(before.clone(), row, waiting)
 }
 
@@ -1312,8 +1367,8 @@ fn landed(tx: &Connection, mut op: Operation, row: Option<&Task>, now: i64) -> D
 }
 
 /// The change `op` arrived and left `row` at the provider: the one after it starts
-/// from there, and what it says something about is over in the older ones that were
-/// turned away.
+/// from there, and the older ones that were turned away end where it says something
+/// about them ([`older_end`]).
 fn others_go_on(tx: &Connection, op: &Operation, row: Option<&Task>) -> DbResult<()> {
     if let Some(mut next) = journal::follower(tx, &op.id)? {
         next.after.clone_from(&op.after);
@@ -1322,23 +1377,8 @@ fn others_go_on(tx: &Connection, op: &Operation, row: Option<&Task>) -> DbResult
         }
         journal::put(tx, &next)?;
     }
-    let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
-    let older = ops.into_iter().take_while(|old| old.id != op.id);
-    for mut old in older.filter(|old| old.state == OperationState::Refused) {
-        let left = match (&op.change, &old.change) {
-            (Some(new), _) if new.target.is_none() => None,
-            (Some(new), Some(old)) => old.clone().less(&new.fields),
-            _ => continue,
-        };
-        let Some(left) = left else {
-            journal::remove(tx, &old.id)?;
-            continue;
-        };
-        old.set_change(left);
-        if let (Some(change), Some(row)) = (&op.change, row) {
-            old.starts_after(change, row);
-        }
-        journal::put(tx, &old)?;
+    if let Some(change) = &op.change {
+        older_end(tx, op, change, row)?;
     }
     if op.change.as_ref().is_some_and(TaskChange::reopens) {
         turn_goes_on(tx, &op.account, &op.list, &op.item)?;
@@ -1346,13 +1386,49 @@ fn others_go_on(tx: &Connection, op: &Operation, row: Option<&Task>) -> DbResult
     Ok(())
 }
 
+/// Of the change `op`, `new` arrived and left `row` at the provider: what that says
+/// something about is over in the older ones of its task that were turned away.
+/// Something you wanted stays, where Aperio made `op` by itself, until its task is
+/// gone.
+fn older_end(
+    tx: &Connection,
+    op: &Operation,
+    new: &TaskChange,
+    row: Option<&Task>,
+) -> DbResult<()> {
+    let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
+    let older = ops.into_iter().take_while(|old| old.id != op.id);
+    for mut old in older.filter(|old| old.state == OperationState::Refused) {
+        let left = match old.change.clone() {
+            _ if new.target.is_none() => None,
+            Some(change) if op.by_itself && !old.by_itself => Some(change),
+            Some(change) => change.less(&new.fields),
+            None => continue,
+        };
+        let Some(left) = left else {
+            journal::remove(tx, &old.id)?;
+            continue;
+        };
+        old.set_change(left);
+        if let Some(row) = row {
+            old.starts_after(new, row);
+        }
+        journal::put(tx, &old)?;
+    }
+    Ok(())
+}
+
 /// The turn `op` completes is over at the provider, which has `row`, and it still
-/// wants `left`. The change after it starts from there: once `left` arrived, that
-/// says nothing of the turn any more.
+/// wants `left`. The change after it starts from there, and the older ones that were
+/// turned away end with the turn: once `left` arrived, that says nothing of it any
+/// more.
 fn turn_ended(tx: &Connection, op: &mut Operation, row: &Task, left: TaskChange) -> DbResult<()> {
-    if let Some((mut next, whole)) = journal::follower(tx, &op.id)?.zip(op.change.as_ref()) {
-        next.starts_after(whole, row);
-        journal::put(tx, &next)?;
+    if let Some(whole) = &op.change {
+        if let Some(mut next) = journal::follower(tx, &op.id)? {
+            next.starts_after(whole, row);
+            journal::put(tx, &next)?;
+        }
+        older_end(tx, op, whole, Some(row))?;
     }
     op.set_change(left);
     Ok(())
@@ -1366,10 +1442,17 @@ fn is_looked_up(c: &Connection, op: &Operation, err: &Error) -> DbResult<bool> {
     Ok(turn && err.status_landed() && journal::follower(c, &op.id)?.is_some())
 }
 
-/// The task `id` is gone from its provider. Where it is one whose creation got no
-/// answer, that arrived: looked for later it would be missing, and come back.
-/// Whether it was.
-fn drop_gone(tx: &Connection, account: &str, list: &str, id: &str, now: i64) -> DbResult<bool> {
+/// A change of the task `id` arrived, and its row is still as it was before. Where it
+/// is one whose creation got no answer, that arrived too: looked for later it would
+/// be completed, or gone, and come back. Nor is the next turn of a task to come that
+/// stood open again. Whether one was found.
+fn created_after_all(
+    tx: &Connection,
+    account: &str,
+    list: &str,
+    id: &str,
+    now: i64,
+) -> DbResult<bool> {
     let mut arrived = false;
     if let Some(row) = task_row(tx, account, list, id)? {
         for mut op in journal::open_of(tx, account)? {
@@ -1382,7 +1465,6 @@ fn drop_gone(tx: &Connection, account: &str, list: &str, id: &str, now: i64) -> 
             }
         }
     }
-    drop_task(tx, account, list, id)?;
     Ok(arrived)
 }
 
@@ -1451,8 +1533,8 @@ fn take_back(tx: &Connection, open: &[&Operation], now: i64) -> DbResult<()> {
     Ok(())
 }
 
-/// Whether `op` is a deletion you took back. It is dropped then: the task stands
-/// there still, and what you saved since goes on without it.
+/// Whether `op` is a change you took back. It is dropped then: it did not arrive, or
+/// is not to be looked for any more, and what you saved since goes on without it.
 fn taken_back(tx: &Connection, op: &Operation) -> DbResult<bool> {
     if op.taken_back {
         go_on_without(tx, op)?;
@@ -1646,11 +1728,20 @@ impl Operation {
         self.kind == OperationKind::DeleteTask
     }
 
+    /// Whether it is a check-off you discarded while nobody knew whether it arrived
+    /// ([`turns::stays_for_its_turn`]). Nothing shows it any more.
+    fn is_dropped_unsure(&self) -> bool {
+        self.taken_back && !self.is_deletion()
+    }
+
     /// `row` with this change laid over it. The next turn is not completed.
     fn over(&self, row: Task) -> Task {
+        if self.is_dropped_unsure() {
+            return row;
+        }
         let change = self.change.clone();
         let change = match self.is_past(&row) {
-            true => change.and_then(TaskChange::past_its_turn),
+            true => change.and_then(|change| change.past_its_turn(&row)),
             false => change,
         };
         match change {
@@ -1674,7 +1765,7 @@ impl Operation {
         let left = match done && change.completes_a_turn() {
             // It stays on its day, which may be a new one.
             true => change.clone().less(&[TaskField::Status]),
-            false if self.is_past(row) => change.clone().past_its_turn(),
+            false if self.is_past(row) => change.clone().past_its_turn(row),
             false => return None,
         };
         Some((row, left))

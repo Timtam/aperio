@@ -267,9 +267,16 @@ check off a recurring task, Aperio automatically creates the next due date.
 > you missed count too. After the last one the task stays done. As with the
 > other fields, an end mode is only offered where the list can store it.
 
-> **Plan and deadline:** if a task has both a scheduled day and a deadline, they
-> stay as far apart on every turn. What you plan for Monday and have to finish
-> by Friday is due on Friday next week too.
+> **Plan and deadline:** if a task has both a scheduled day and a deadline,
+> they stay as far apart on every turn. What you plan for Monday and have to
+> finish by Friday is due on Friday next week too. Where the repeat names its
+> day, such as "every Monday", this holds even if you moved one turn to
+> another day: the next one is back on Monday. The deadline moves on with
+> every check-off, even if you moved the task ahead of its day and check it
+> off there. After that it is one turn further from the plan than before; set
+> it anew in that case. The count still goes on from the day the task was last
+> planned for. You notice that with "every two weeks", when you move it into
+> the next week, and whenever the repeat names no day.
 
 > **When you have missed days:** the next turn is the **last one that was
 > due** — not the next of the days you missed, and not the first one still

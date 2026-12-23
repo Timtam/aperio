@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use super::journal::{self, Lane, Operation};
 use super::runner::is_put_off;
+use super::turns::stays_for_its_turn;
 use super::{go_on_without, Note, Operations, Run};
 use crate::account_gate::now_ms;
 use crate::cache::{task_row, SyncScope};
@@ -135,8 +136,20 @@ impl Operations {
             let tx = c.unchecked_transaction()?;
             let ops = journal::every(&tx)?;
             let listed = |op: &Operation| {
-                let behind = op.after.is_some() || is_put_off(&ops, op);
-                self.listed(&tx, op.clone(), behind, now)
+                let before = match &op.after {
+                    Some(before) => journal::get(&tx, before)?,
+                    None => None,
+                };
+                let mut op = op.clone();
+                let mut behind = before.is_some() || is_put_off(&ops, &op);
+                if let Some(before) = before.filter(Operation::is_dropped_unsure) {
+                    // The list says nothing of a check-off you discarded, but what holds
+                    // that holds this one.
+                    behind = false;
+                    op.pause = op.pause.or(before.pause);
+                    op.last_error = op.last_error.or(before.last_error);
+                }
+                self.listed(&tx, op, behind, now)
             };
             let changes: DbResult<Vec<_>> = ops.iter().map(listed).collect();
             Ok((accounts(&tx, now)?, changes?))
@@ -285,6 +298,8 @@ impl Operations {
             };
             op.set_change(mine);
             op.made_for = self.account_state(tx, &op.account)?;
+            // From here on it is what you want.
+            op.by_itself = false;
             op.start_over(now);
             journal::put(tx, &op)?;
             Ok(Some(op))
@@ -329,7 +344,8 @@ impl Operations {
     }
 
     /// Drop the change `id` where it stands as `may` says. The one after it goes
-    /// on without it.
+    /// on without it, once a check-off that may have arrived was looked up
+    /// ([`stays_for_its_turn`]).
     fn drop_change(&self, id: &str, may: impl Fn(OperationState) -> bool) -> DbResult<bool> {
         let now = now_ms();
         let dropped = self.db.with_immediate_tx(|tx| -> DbResult<_> {
@@ -338,9 +354,10 @@ impl Operations {
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };
-            self.may_leave_a_turn(tx, &op, now)?;
-            go_on_without(tx, &op)?;
-            journal::remove(tx, id)?;
+            if !stays_for_its_turn(tx, &op, now)? {
+                go_on_without(tx, &op)?;
+                journal::remove(tx, id)?;
+            }
             Ok(Some(op))
         })?;
         let Some(op) = dropped else {
@@ -417,9 +434,9 @@ impl Operations {
     }
 }
 
-/// The change `op`, which was turned away, waits again, in its place among those
-/// of the same task: after the one made before it, and before the one made
-/// after. What is to be created has no place among them.
+/// The change `op`, which was turned away, waits again, as you want it now, in its
+/// place among those of the same task: after the one made before it, and before the
+/// one made after. What is to be created has no place among them.
 fn start_again(tx: &Connection, mut op: Operation, now: i64) -> DbResult<Operation> {
     let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
     if let Some(at) = ops.iter().position(|other| other.id == op.id) {
@@ -431,6 +448,7 @@ fn start_again(tx: &Connection, mut op: Operation, now: i64) -> DbResult<Operati
             journal::put(tx, &next)?;
         }
     }
+    op.by_itself = false;
     op.start_over(now);
     journal::put(tx, &op)?;
     Ok(op)

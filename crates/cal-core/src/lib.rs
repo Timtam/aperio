@@ -195,7 +195,9 @@ pub use meeting_link_grouping::{
 };
 pub use provider_wait::{retry_after, NamedWait};
 pub use read_refusal::ReadRefusal;
-pub use recurrence::{rrule_to_task_recurrence, rrule_until_instant, task_recurrence_to_rrule};
+pub use recurrence::{
+    rrule_to_task_recurrence, rrule_until_instant, rule_beyond, task_recurrence_to_rrule,
+};
 pub use recurrence_summary::{
     describe_recurrence, recurrence_summary_json, DaySet, Phrase, RecurrenceSummary,
     RecurrenceSummaryQuestion, RepeatUnit, UndescribedReason, SUMMARY_KEYS,
@@ -228,7 +230,9 @@ pub use signatures::{
     apply_signature, apply_signature_json, signature_in, signature_in_json, strip_signature,
     strip_signature_json, ApplySignatureInput, SignatureTextInput, SIGNATURE_MARKER,
 };
-pub use spawn::{advance, follows_completion, moved_on, next_recurrence_instance, stands_already};
+pub use spawn::{
+    advance, follows_completion, moved_on, next_recurrence_instance, stands_already, RuleDays,
+};
 pub use step_write::{
     all_day_deletion_day, busy_used_up, deletions_from_today, may_send, out_of_time_reason,
     take_back_wait, DeletionsFromToday, SettleBudget, INVITATION, INVITED, OUT_OF_TIME,

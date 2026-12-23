@@ -19,6 +19,11 @@ const state = vi.hoisted(() => ({
   handler: undefined as undefined | (() => Promise<unknown>),
   applyFails: false,
   sendFails: false,
+  /** What came of the widget's requests; `null` where the server takes its time, until
+   *  `answers` is called. */
+  drained: false as boolean | null,
+  answers: () => {},
+  held: 0,
 }));
 
 const phonePackages = vi.hoisted(() => ({
@@ -59,6 +64,13 @@ vi.mock('../../mobile/modules/cal-ffi', () => ({
       if (state.sendFails) throw new Error('the store is locked');
       return {};
     },
+    holdBackgroundTime: () => {
+      state.held += 1;
+      return state.held;
+    },
+    releaseBackgroundTime: () => {
+      state.held -= 1;
+    },
   },
 }));
 vi.mock('../../mobile/src/state/pendingNotice', () => ({
@@ -70,8 +82,12 @@ vi.mock('../../mobile/src/state/queuedActions', () => ({
   retryWaitingRequests: () => {
     state.calls.push('try waiting requests again');
   },
-  drainQueuedActions: async () => {
+  drainQueuedActions: () => {
     state.calls.push('send what the widget did');
+    if (state.drained != null) return Promise.resolve(state.drained);
+    return new Promise<boolean>((resolve) => {
+      state.answers = () => resolve(true);
+    });
   },
 }));
 vi.mock('../../mobile/src/api/prefs', () => ({ getUserPref: async () => null }));
@@ -128,6 +144,7 @@ beforeEach(() => {
   state.calls = [];
   state.applyFails = false;
   state.sendFails = false;
+  state.drained = false;
 });
 
 describe('the background round', () => {
@@ -140,10 +157,10 @@ describe('the background round', () => {
       'end live activities',
       'send pending changes',
       'refresh providers',
+      'reschedule reminders',
       'try waiting requests again',
       'send what the widget did',
       'say what is left of them',
-      'reschedule reminders',
       'write widget',
     ]);
   });
@@ -157,10 +174,10 @@ describe('the background round', () => {
       'end live activities',
       'send pending changes',
       'refresh providers',
+      'reschedule reminders',
       'try waiting requests again',
       'send what the widget did',
       'say what is left of them',
-      'reschedule reminders',
       'write widget',
     ]);
   });
@@ -170,5 +187,38 @@ describe('the background round', () => {
     const round = await backgroundRound();
     await expect(round()).resolves.toBe(1);
     expect(state.calls).toContain('write widget');
+  });
+
+  it('plans the reminders before the requests of the widget, and again where one changed something', async () => {
+    const round = await backgroundRound();
+    const after = async () => {
+      state.calls = [];
+      await round();
+      return state.calls.slice(state.calls.indexOf('refresh providers') + 1);
+    };
+    const first = ['reschedule reminders', 'try waiting requests again', 'send what the widget did'];
+    const last = ['say what is left of them', 'write widget'];
+    state.drained = true;
+    expect(await after()).toEqual([...first, 'reschedule reminders', ...last]);
+    expect(state.held).toBe(0);
+    // A slow server costs the round no more than its time. What came of the requests
+    // is on the widget, and said, once it answered.
+    state.drained = null;
+    vi.useFakeTimers();
+    try {
+      const calls = after();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(state.calls).not.toContain('write widget');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await calls).toEqual([...first, 'reschedule reminders', ...last]);
+      expect(state.held).toBe(1);
+      state.calls = [];
+      state.answers();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.calls).toEqual(['write widget', 'say what is left of them']);
+      expect(state.held).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

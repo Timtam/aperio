@@ -91,10 +91,11 @@ impl Operations {
             // One view of all: a save by hand that fails between two reads would be
             // in neither.
             let tx = c.unchecked_transaction()?;
-            let ops = (journal::every(&tx)?, journal::by_hand(&tx)?);
-            Ok((journal::lanes(&tx)?, ops, self.untold(&tx)?))
+            let ops = journal::every(&tx)?;
+            let hidden = (journal::by_hand(&tx)?, journal::dropped(&tx)?);
+            Ok((journal::lanes(&tx)?, ops, hidden, self.untold(&tx)?))
         });
-        let (lanes, (ops, by_hand), untold) = read?;
+        let (lanes, ops, (by_hand, dropped), untold) = read?;
         let accounts: BTreeSet<&str> = ops.iter().map(|op| op.account.as_str()).collect();
         // Asked outside of the reader: it takes one itself.
         let goes_in = |account| (account, self.goes_in(account, lanes.get(account), now));
@@ -109,7 +110,7 @@ impl Operations {
             }
         }
         let before = |op: &Operation| {
-            let mut all = ops.iter().chain(&by_hand);
+            let mut all = ops.iter().chain(&by_hand).chain(&dropped);
             all.find(|one| Some(&one.id) == op.after.as_ref())
         };
         let answered_in = |op: &Operation| match op.is_sent_by(&self.holder) {

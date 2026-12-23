@@ -15,7 +15,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
-use crate::spawn::next_trigger;
+use crate::spawn::{is_counted_down, next_trigger};
 use crate::task_diff::{
     brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
 };
@@ -465,15 +465,27 @@ impl TaskChange {
         completes_a_turn(&self.over(row), row) && self.turn(row, sent) == Turn::Over
     }
 
-    /// What is left of this change once the turn it completes is over: the days it
-    /// says are that turn's. `None` where that is nothing.
+    /// What is left of this change once the turn it completes is over, and the
+    /// provider has `row`: the days it says are that turn's, and its rule stands
+    /// there where only fewer turns are left of it. `None` where that is
+    /// nothing.
     #[must_use]
-    pub fn past_its_turn(self) -> Option<Self> {
-        self.less(&[
+    pub fn past_its_turn(self, row: &Task) -> Option<Self> {
+        let counted = |then: &Task| {
+            let rules = row.recurrence.as_ref().zip(then.recurrence.as_ref());
+            rules.is_some_and(|(now, then)| is_counted_down(now, then))
+        };
+        // Where it is the number from before, or may be what is left of that, yours is
+        // still to come.
+        let before = TaskField::Recurrence.same(row, &self.base) || counted(&self.base);
+        let counted = self.target.as_ref().is_some_and(counted) && !before;
+        let mut over = vec![
             TaskField::Status,
             TaskField::ScheduledDate,
             TaskField::DeadlineDate,
-        ])
+        ];
+        over.extend(counted.then_some(TaskField::Recurrence));
+        self.less(&over)
     }
 
     /// Whether it opens a task again that was completed: the turn goes on, and the
@@ -522,7 +534,8 @@ impl TaskChange {
     ///
     /// After a turn was completed, a deletion starts from the next one: that came
     /// with the change that arrived, not from somebody else. So does the change that
-    /// opens the task again, which takes it back to the turn it was on.
+    /// opens the task again, which takes it back to the turn it was on, with as many
+    /// left as there were.
     #[must_use]
     pub fn once_landed(mut self, landed: &TaskChange, row: &Task) -> Self {
         let moved_on = row.status != TaskStatus::Completed;
@@ -533,7 +546,12 @@ impl TaskChange {
                 matches!(field, TaskField::ScheduledDate | TaskField::DeadlineDate)
                     && !field.same(target, row)
             };
-            let wants = |field: &TaskField| self.fields.contains(field) || day(field);
+            let rules = row.recurrence.as_ref().zip(target.recurrence.as_ref());
+            let counted = rules.is_some_and(|(now, then)| is_counted_down(now, then));
+            let wants = |field: &TaskField| {
+                let turns = *field == TaskField::Recurrence && counted;
+                self.fields.contains(field) || day(field) || turns
+            };
             self.fields = TaskField::ALL.into_iter().filter(wants).collect();
         }
         let came = |field: &TaskField| {
@@ -574,6 +592,16 @@ impl TaskChange {
         }
         self.fields.retain(|field| !fields.contains(field));
         (!self.fields.is_empty()).then_some(self)
+    }
+
+    /// What of this change `task` wants as well.
+    #[must_use]
+    pub fn wanted_by(mut self, task: &Task) -> Self {
+        let target = self.target.as_ref();
+        let wanted = |field: &TaskField| target.is_some_and(|target| field.same(target, task));
+        let fields = self.fields.iter().copied().filter(wanted).collect();
+        self.fields = fields;
+        self
     }
 
     /// This change once the one before it was given up without arriving: what

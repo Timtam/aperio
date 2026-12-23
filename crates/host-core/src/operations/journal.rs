@@ -46,7 +46,8 @@ pub struct Operation {
     /// The provider said it has another version, and nobody has looked since.
     pub outdated: bool,
     /// You saved the task again after the request of this deletion went out: you
-    /// keep the task. It is not sent once more.
+    /// keep the task. Or you discarded this check-off after its request went out.
+    /// It is not sent once more, only looked for.
     pub taken_back: bool,
     /// Aperio made it by itself, and nothing you wanted is in it.
     pub by_itself: bool,
@@ -237,6 +238,14 @@ pub(super) fn every(c: &Connection) -> DbResult<Vec<Operation>> {
 pub(super) fn by_hand(c: &Connection) -> DbResult<Vec<Operation>> {
     let sent = OperationState::Sending.word();
     select(c, "queued = 0 AND state = ?1", params![sent])
+}
+
+/// The changes you took back and that are looked up once more, which the list does not
+/// show either.
+pub(super) fn dropped(c: &Connection) -> DbResult<Vec<Operation>> {
+    let waits = OperationState::Waiting.word();
+    let what = "queued = 0 AND taken_back = 1 AND state = ?1";
+    select(c, what, params![waits])
 }
 
 /// The changes that need you, or are over, and of which you were not told. One

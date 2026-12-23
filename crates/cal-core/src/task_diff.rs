@@ -312,6 +312,15 @@ fn plain(rule: &TaskRecurrence) -> TaskRecurrence {
     }
 }
 
+/// Whether two rules come to the same days, however each of them ends.
+pub(crate) fn same_but_for_the_end(a: &TaskRecurrence, b: &TaskRecurrence) -> bool {
+    let endless = |rule| TaskRecurrence {
+        end: None,
+        ..plain(rule)
+    };
+    endless(a) == endless(b)
+}
+
 fn people(task: &Task) -> std::collections::BTreeSet<&str> {
     task.assignees
         .iter()

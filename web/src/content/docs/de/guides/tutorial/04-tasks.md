@@ -306,7 +306,15 @@ Aperio automatisch die nächste Fälligkeit.
 > **Planung und Frist:** Hat eine Aufgabe einen geplanten Tag und eine Frist,
 > bleibt der Abstand zwischen beiden bei jedem Durchgang gleich. Was du für
 > Montag planst und bis Freitag fertig haben musst, ist auch in der nächsten
-> Woche am Freitag fällig.
+> Woche am Freitag fällig. Nennt die Wiederholung ihren Tag, etwa „jeden
+> Montag“, gilt das auch, wenn du einen Durchgang auf einen anderen Tag gelegt
+> hast: Der nächste steht wieder auf dem Montag. Die Frist rückt mit jedem
+> Abhaken weiter, auch wenn du die Aufgabe vor ihren Tag gezogen hast und dort
+> abhakst. Danach liegt sie einen Durchgang weiter von der Planung weg als
+> vorher; setz sie in diesem Fall neu. Gezählt wird trotzdem ab dem Tag, auf
+> dem die Aufgabe zuletzt geplant war. Das merkst du bei „alle zwei Wochen“,
+> wenn du sie in die nächste Woche verschiebst, und immer dann, wenn die
+> Wiederholung keinen Tag nennt.
 
 > **Wenn du Tage übersprungen hast:** Die nächste Fälligkeit ist der **letzte
 > Durchgang, der fällig war** – nicht der nächste der versäumten Tage, und auch

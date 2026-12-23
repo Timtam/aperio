@@ -8,7 +8,7 @@
 //! waits like any other change where that fails ([`Operations::create`]). The task
 //! that was completed shows nothing of it.
 
-use cal_core::operation::{can_wait, OperationKind, TaskChange};
+use cal_core::operation::{can_wait, OperationKind, OperationState, TaskChange};
 use cal_core::{follows_completion, stands_already, Error, NewTask, Task, TasksFeature};
 use chrono::{Local, Utc};
 use rusqlite::Connection;
@@ -39,6 +39,25 @@ fn follows(completed: Task) -> Option<TaskChange> {
     let created = follows_completion(&completed, day)?;
     let created = created.not_yet_created(&completed.list_id, at);
     Some(TaskChange::creation(completed, created))
+}
+
+/// You drop `op`. Where it is a check-off of which nobody knows whether it arrived,
+/// and that leaves a next turn, it stays, out of the list: once the tasks were read,
+/// the next turn is created where this one is over. It is never sent, and what you
+/// saved since goes after it. Whether it stays.
+pub(super) fn stays_for_its_turn(tx: &Connection, op: &Operation, now: i64) -> DbResult<bool> {
+    let turn = op.change.as_ref().is_some_and(leaves_a_next_turn);
+    let stays = turn && op.unsure && op.state.is_open();
+    if stays {
+        let mut op = op.clone();
+        op.taken_back = true;
+        op.queued = false;
+        op.pause = None;
+        op.last_error = None;
+        op.rest(OperationState::Waiting, now);
+        journal::put(tx, &op)?;
+    }
+    Ok(stays)
 }
 
 impl Operations {
@@ -154,36 +173,6 @@ impl Operations {
             .iter()
             .filter(|row| !is_next || native_id(&row.id) != item);
         Ok((!stands_already(&created, others)).then_some((change, created)))
-    }
-
-    /// You drop `op`, of which nobody knows whether it arrived. Where it completes a
-    /// turn that leaves a next one, that is kept, out of the list: once the tasks were
-    /// read, it is created where the turn is over, and nothing more where the task
-    /// still stands open.
-    pub(super) fn may_leave_a_turn(
-        &self,
-        tx: &Connection,
-        op: &Operation,
-        now: i64,
-    ) -> DbResult<()> {
-        let change = op.change.as_ref().filter(|_| op.unsure);
-        let Some(change) = change.filter(|change| leaves_a_next_turn(change)) else {
-            return Ok(());
-        };
-        let next = journal::follower(tx, &op.id)?.and_then(|next| next.change);
-        if next.is_some_and(|next| next.reopens()) {
-            return Ok(());
-        }
-        let Some(completed) = change.completed_turn() else {
-            return Ok(());
-        };
-        if let Some((change, _)) = self.still_missing(tx, &op.account, completed)? {
-            let mut next = Operation::new(&op.account, &op.list, &op.item, change, now);
-            next.made_for.clone_from(&op.made_for);
-            next.queued = false;
-            journal::put(tx, &next)?;
-        }
-        Ok(())
     }
 
     /// The save `sent` failed with `err`, but its status arrived with what stands of
