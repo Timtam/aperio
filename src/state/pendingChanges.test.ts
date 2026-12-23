@@ -11,8 +11,9 @@ import {
   pendingEditorNote,
   pendingGlyph,
   pendingGroups,
+  pendingNewsSentence,
+  pendingNeedsYou,
   pendingParts,
-  pendingQuestions,
   pendingReason,
   pendingStateText,
   pendingStatus,
@@ -25,6 +26,7 @@ import {
   type PendingChange,
   type PendingChanges,
   type PendingMark,
+  type PendingNews,
   type PendingWords,
   type Task,
 } from '@aperio/shared';
@@ -61,6 +63,7 @@ describe('a task with a pending change', () => {
       ['unconfirmed', ', noch nicht bestätigt', '⇡'],
       ['deleting', ', wird gelöscht', '✕'],
       ['question', ', wartet auf deine Entscheidung', '?'],
+      ['deletion_question', ', Löschung wartet auf deine Entscheidung', '?'],
       ['not_saved', ', Speichern fehlgeschlagen', '!'],
     ];
     for (const [pending, said, seen] of marks) {
@@ -76,10 +79,78 @@ describe('a task with a pending change', () => {
       'Deine letzte Änderung an dieser Aufgabe ist noch nicht beim Anbieter angekommen. ' +
         'Hier siehst du sie schon.',
     );
-    for (const pending of ['deleting', 'question', 'not_saved'] as const) {
+    for (const pending of ['deleting', 'question', 'deletion_question', 'not_saved'] as const) {
       expect(pendingEditorNote(t, { pending })).toMatch(/\.$/);
     }
     expect(pendingEditorNote(t, { pending: null })).toBeNull();
+  });
+});
+
+describe('the news of the changes that waited', () => {
+  const news = (
+    state: 'landed' | 'question' | 'refused' | 'given_up',
+    kind: 'edit_task' | 'delete_task' = 'edit_task',
+    reason: PendingNews['reason'] = null,
+  ) => ({ id: state, account_id: 'google', account_name: null, kind, state, title: 'Milch', reason });
+  const said = (...of: ReturnType<typeof news>[]) => pendingNewsSentence(of, t);
+  const WHERE = 'Mehr dazu in den Einstellungen unter „Ausstehende Änderungen“.';
+
+  it('names the one task, and counts several', () => {
+    expect(said()).toBeNull();
+    expect(said(news('landed'))).toEqual({
+      text: 'Die Änderung an „Milch“ ist beim Anbieter angekommen.',
+      urgent: false,
+    });
+    expect(said(news('landed', 'delete_task'))?.text).toBe(
+      '„Milch“ ist jetzt auch beim Anbieter gelöscht.',
+    );
+    expect(said(news('landed'), news('landed', 'delete_task'))?.text).toBe(
+      '2 Änderungen sind beim Anbieter angekommen.',
+    );
+  });
+
+  it('says what needs you first, in one announcement, and where it is', () => {
+    expect(said(news('landed'), news('refused'), news('question', 'delete_task'))).toEqual({
+      text:
+        'Die Löschung von „Milch“ wartet auf deine Entscheidung. ' +
+        'Deine Änderung an „Milch“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat. ' +
+        `Die Änderung an „Milch“ ist beim Anbieter angekommen. ${WHERE}`,
+      urgent: true,
+    });
+    expect(said(news('given_up'))).toEqual({
+      text: `Deine Änderung an „Milch“ wird nicht mehr gesendet, weil das Konto entfernt wurde. ${WHERE}`,
+      urgent: true,
+    });
+  });
+
+  it('says why it is not saved, and that a part of it is', () => {
+    const over = (reason: PendingNews['reason']) => said(news('refused', 'edit_task', reason))?.text;
+    expect(over({ class: 'not_found' })).toBe(
+      'Deine Änderung an „Milch“ ist nicht gespeichert, weil Aperio die Aufgabe beim Anbieter ' +
+        `nicht mehr findet. ${WHERE}`,
+    );
+    // Deleted here, and its whole list there: no change to save.
+    expect(said(news('refused', 'delete_task', { class: 'not_found' }))?.text).toBe(
+      'Die Löschung von „Milch“ ist nicht angekommen, weil Aperio die Aufgabe beim Anbieter ' +
+        `nicht mehr findet. ${WHERE}`,
+    );
+    const partly = { class: 'network', leftover: 'partly-saved', step: 'assignees' } as const;
+    expect(over(partly)).toBe(`Deine Änderung an „Milch“ ist nur zum Teil gespeichert. ${WHERE}`);
+    expect(said(news('refused'), news('refused', 'edit_task', partly))?.text).toBe(
+      `2 Änderungen sind nicht oder nur zum Teil gespeichert. ${WHERE}`,
+    );
+    expect(said(news('refused'), news('refused'))?.text).toBe(
+      `2 Änderungen sind nicht gespeichert. ${WHERE}`,
+    );
+  });
+
+  it('has words for every state and kind in both languages', () => {
+    for (const state of ['landed', 'question', 'refused', 'given_up'] as const) {
+      for (const kind of ['edit_task', 'delete_task', 'many']) {
+        const key = `pendingChanges.news.${state}.${kind}`;
+        for (const lng of ['de', 'en']) expect(i18n.exists(key, { lng }), key).toBe(true);
+      }
+    }
   });
 });
 
@@ -131,6 +202,18 @@ describe('where a change stands', () => {
     expect(pendingStateText(aChange({ hold: 'busy' }), google({ paused: true }), words)).toBe(
       'Noch nicht gesendet, weil du dieses Konto pausiert hast.',
     );
+  });
+
+  it('says of a deletion taken back that it is not sent again', () => {
+    const kept = aChange({ kind: 'delete_task', unsure: true, taken_back: true, next_at_ms: 5 });
+    expect(pendingStateText(kept, google(), words)).toBe(
+      'Du hast die Aufgabe danach wieder gespeichert. Aperio sieht nach, ob die Löschung ' +
+        'schon angekommen ist, und schickt sie nicht noch einmal. Nächster Versuch: 5 Uhr.',
+    );
+    const said = (hold: PendingChange['hold'], paused = false) =>
+      pendingStateText({ ...kept, hold, next_at_ms: null }, google({ paused }), words);
+    expect(said('sign_in')).toContain('noch einmal. Der Anbieter verlangt');
+    expect(said('offline', true)).toContain('noch einmal. Pausiert: ');
   });
 
   it('names what the last try met where that holds nothing', () => {
@@ -303,9 +386,9 @@ describe('the way to the list', () => {
   };
   const none = { accounts: [], changes: [aChange({ state: 'landed' })] };
 
-  it('says how many changes wait, and how many of them for you', () => {
+  it('says how many changes there are, how many wait for you and how many failed', () => {
     expect(pendingButtonName(list, t)).toBe(
-      'Ausstehende Änderungen, 3 Änderungen, 1 wartet auf deine Entscheidung',
+      'Ausstehende Änderungen, 5 Änderungen, 1 wartet auf deine Entscheidung, 2 fehlgeschlagen',
     );
     const one = { accounts: [], changes: [aChange()] };
     expect(pendingButtonName(one, t)).toBe('Ausstehende Änderungen, 1 Änderung');
@@ -313,7 +396,7 @@ describe('the way to the list', () => {
     expect(pendingButtonName(null, t)).toBe('Ausstehende Änderungen');
   });
 
-  it('says when the next of them goes, and what waits for you', () => {
+  it('says when the next of them goes, what waits for you and what failed', () => {
     const changes = [
       aChange({ next_at_ms: 9 }),
       aChange({ next_at_ms: 5 }),
@@ -323,15 +406,17 @@ describe('the way to the list', () => {
       '3 Änderungen stehen aus. Nächster Versuch: 5 Uhr.',
     );
     expect(pendingStatus(list, words)).toBe(
-      '2 Änderungen stehen aus. 1 Änderung wartet auf deine Entscheidung.',
+      '2 Änderungen stehen aus. 1 Änderung wartet auf deine Entscheidung. ' +
+        '2 Änderungen sind fehlgeschlagen.',
     );
     expect(pendingStatus(none, words)).toBe('');
     expect(pendingStatus(null, words)).toBe('');
   });
 
-  it('marks the settings only where something needs you', () => {
-    expect(pendingQuestions(list)).toBe(1);
-    expect(pendingQuestions(null)).toBe(0);
+  it('marks the settings where something needs you or failed', () => {
+    expect(pendingNeedsYou(list)).toBe(3);
+    expect(pendingNeedsYou({ accounts: [], changes: [aChange()] })).toBe(0);
+    expect(pendingNeedsYou(null)).toBe(0);
     expect(settingsBadge(undefined, 0)).toBeUndefined();
     expect(settingsBadge(undefined, 1)).toBe('1');
     expect(settingsBadge(2, 1)).toBe('3');

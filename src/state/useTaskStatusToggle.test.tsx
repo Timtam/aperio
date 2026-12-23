@@ -258,13 +258,35 @@ describe('useTaskStatusActions — what the user is told', () => {
       .mockRejectedValueOnce(coreError(Facts.partlySaved('assignees', Facts.busy())))
       .mockResolvedValueOnce({});
     const { result } = renderHook(() => useTaskStatusActions());
-    const said: string[] = [];
+    const say = { done: vi.fn(), failed: vi.fn() };
     await act(async () => {
-      await result.current.set(TASKS[0], 'completed', (sentence) => said.push(sentence));
+      await result.current.set(TASKS[0], 'completed', say);
     });
-    expect(said).toHaveLength(1);
-    expect(said[0]).toContain('dialogs.event.writeError.partlySaved');
+    expect(say.failed.mock.calls).toEqual([
+      [expect.stringContaining('dialogs.event.writeError.partlySaved')],
+    ]);
+    expect(say.done).not.toHaveBeenCalled();
     expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('keeps nothing of the family for later once the task itself did not change', async () => {
+    const kept = () =>
+      vi.mocked(invoke).mock.calls.map(([, sent]) => (sent as { mayWait?: boolean }).mayWait);
+    const press = async () => {
+      vi.mocked(invoke).mockResolvedValueOnce({});
+      const { result } = renderHook(() => useTaskStatusActions());
+      await act(async () => void (await result.current.set(TASKS[0], 'completed')));
+    };
+    vi.mocked(invoke).mockRejectedValueOnce(coreError(Facts.busy()));
+    await press();
+    expect(kept()).toEqual([true, false]);
+    vi.mocked(invoke).mockClear();
+    // Its status stands there all the same: the family follows it.
+    vi.mocked(invoke).mockRejectedValueOnce(
+      coreError(Facts.partlySaved('assignees', Facts.busy())),
+    );
+    await press();
+    expect(kept()).toEqual([true, true]);
   });
 
   it('still says "could not change" where the status itself was turned away', async () => {

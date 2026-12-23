@@ -447,6 +447,58 @@ still takes any day at all.
 A task you leave dateless still goes to the backlog — the offers sit next to
 the field rather than filling it in for you.
 
+## Changes that have not arrived yet
+
+When a provider takes nothing right now, because it is busy, there is no
+connection or it wants you to sign in again, nothing you change in an existing
+task is lost: Aperio saves it on this device and sends it by itself as soon as
+the provider answers again. It says so when you save. The task shows your
+change at once, and its row says how things stand with it:
+
+- **not sent yet** – the change is waiting. You can still edit the task.
+- **not confirmed yet** – Aperio sent the change but got no clear answer. It
+  checks what has arrived and sends what is still missing.
+- **being deleted** – the provider does not know of your deletion yet. If you
+  save the task, it stays.
+- **waiting for your decision** – the same thing has changed at the provider
+  meanwhile, or the account has other settings than before. Aperio sends
+  nothing until you have decided. For a task you deleted it says **deletion
+  waiting for your decision**.
+- **saving failed** – the provider refused the change, all of it or a part.
+  The task shows again what the provider has.
+
+Editing, completing, rescheduling and deleting a task can wait like this, in
+the day start and with several tasks at once too. A new task, moving a task to
+another list and completing a repeating task cannot; Aperio then says that it
+did not work, and you try again later. The same goes for events and contacts.
+
+### The list of pending changes
+
+**Settings → Pending changes** shows everything that has not arrived yet, by
+account, and the last changes that had to wait and arrived. Each entry says
+what it changes, why it is waiting and when Aperio tries next. There you can:
+
+- **Try now**, without waiting for the pause to end. This also works for a
+  change that was refused.
+- **Discard** what you do not want after all. The task then shows the
+  provider's version again.
+- **Decide** where both sides changed the same thing: **Send my change** or
+  **Keep the provider's version**. The entry names both.
+- **Open task**.
+- **Pause** an account and **resume** it later. While it is paused, Aperio
+  sends no waiting change there by itself; it is still shown and refreshed.
+
+When a waiting change arrives, fails or needs your decision, Aperio says so
+once. On the phone, the **Settings** tab also shows how many changes failed or
+are waiting for you, and the button for refreshing and syncing says how many
+are pending.
+
+> **On this device only:** your other devices see a waiting change once it has
+> reached the provider. Aperio only sends it while it is running: if you quit it
+> on the computer while something is still waiting, it asks first. When you
+> remove an account, the question says how many changes have not arrived there
+> yet; they are then not sent any more.
+
 ## Summary
 
 You can create, check off, schedule and repeat tasks, and assign them in

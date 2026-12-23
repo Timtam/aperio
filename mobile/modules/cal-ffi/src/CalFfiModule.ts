@@ -272,18 +272,24 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   createTaskJson(listId: string, newTaskJson: string): Promise<string>;
   /** Update a task from a JSON `Task`; returns the resulting `Task` as JSON.
    *  Completing a recurring task spawns its next instance (DESIGN §9.12).
-   *  `previousListId` is the list the editor loaded the task FROM; when it
-   *  differs from the task's `list_id` the bridge treats the save as a
-   *  cross-list MOVE (create-on-target + best-effort-delete-from-source) so an
-   *  external target isn't PATCHed at the wrong resource (412/404). A
-   *  cross-adapter move returns the freshly-created task at the target (new id). */
+   *  `beforeJson` is the `Task` as the screen showed it: what differs from it
+   *  is what was edited. `previousListId` is the list the editor loaded the
+   *  task FROM; when it differs from the task's `list_id` the bridge treats
+   *  the save as a cross-list MOVE (create-on-target +
+   *  best-effort-delete-from-source) so an external target isn't PATCHed at
+   *  the wrong resource (412/404). A cross-adapter move returns the
+   *  freshly-created task at the target (new id). With `mayWait` a save the
+   *  provider cannot take now is kept, and the task comes back with `pending`. */
   updateTaskJson(
     taskJson: string,
+    beforeJson: string,
     previousListId: string | null,
+    mayWait: boolean,
   ): Promise<string>;
-  /** Delete a task. `listId` (the owning list) routes the delete to the right
-   *  account — omit/null for a local task. Rejects on unknown id. */
-  deleteTask(taskId: string, listId: string | null): Promise<void>;
+  /** Delete a task of `listId`. Rejects on unknown id. With `mayWait` a
+   *  deletion the provider cannot take now is kept: the task as it is shown
+   *  until then comes back as JSON, `null` where it is gone. */
+  deleteTaskJson(taskId: string, listId: string, mayWait: boolean): Promise<string | null>;
   /** Sections of a list as a JSON `Section[]`. */
   sectionsJson(listId: string): Promise<string>;
   /** Create a section; returns the created `Section` as JSON. */

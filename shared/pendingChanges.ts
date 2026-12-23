@@ -17,6 +17,7 @@ import type {
   PendingChanges,
   PendingEdit,
   PendingMark,
+  PendingNews,
   Task,
   TaskField,
   TaskRecurrence,
@@ -66,6 +67,7 @@ const GLYPHS: Record<PendingMark, string> = {
   unconfirmed: '⇡',
   deleting: '✕',
   question: '?',
+  deletion_question: '?',
   not_saved: '!',
 };
 
@@ -75,9 +77,16 @@ export function pendingGlyph(task: Pick<Task, 'pending'>): string | null {
   return task.pending ? GLYPHS[task.pending] : null;
 }
 
-/** How many changes wait for your decision: what the badge counts. */
-export function pendingQuestions(list: PendingChanges | null): number {
-  return list?.changes.filter(({ state }) => state === 'question').length ?? 0;
+const FAILED: readonly PendingChange['state'][] = ['refused', 'given_up'];
+
+function countOf(list: PendingChanges | null, states: readonly PendingChange['state'][]): number {
+  return list?.changes.filter(({ state }) => states.includes(state)).length ?? 0;
+}
+
+/** How many changes go no further without you, those that wait for your decision
+ *  and those that failed: what the badge counts. */
+export function pendingNeedsYou(list: PendingChanges | null): number {
+  return countOf(list, ['question', ...FAILED]);
 }
 
 /** The changes that go out by themselves, one on its way among them. */
@@ -85,19 +94,21 @@ function underWay(list: PendingChanges): PendingChange[] {
   return list.changes.filter(({ state }) => state === 'waiting' || state === 'sending');
 }
 
-/** What the way into the list is called: how many wait, and how many of them
- *  for you. */
+/** What the way into the list is called: how many there are, and how many of them
+ *  wait for you or failed. */
 export function pendingButtonName(list: PendingChanges | null, t: Translate): string {
-  const questions = pendingQuestions(list);
-  const count = questions + (list ? underWay(list).length : 0);
+  const [questions, failed] = [countOf(list, ['question']), countOf(list, FAILED)];
+  const count = questions + failed + (list ? underWay(list).length : 0);
   if (count === 0) return t('pendingChanges.title');
-  const name = t('pendingChanges.button', { count });
-  return questions === 0 ? name : name + t('pendingChanges.buttonQuestions', { count: questions });
+  let name = t('pendingChanges.button', { count });
+  if (questions > 0) name += t('pendingChanges.buttonQuestions', { count: questions });
+  if (failed > 0) name += t('pendingChanges.buttonFailed', { count: failed });
+  return name;
 }
 
 /** What is pending in a sentence or two, for a control that stands for all of
- *  it: what waits and when it goes next, and what waits for you. '' where
- *  nothing is. */
+ *  it: what waits and when it goes next, what waits for you, and what failed. ''
+ *  where nothing is. */
 export function pendingStatus(
   list: PendingChanges | null,
   { t, moment }: Pick<PendingWords, 't' | 'moment'>,
@@ -111,8 +122,10 @@ export function pendingStatus(
       said.push(t('pendingChanges.next', { time: moment(Math.min(...times)) }));
     }
   }
-  const questions = pendingQuestions(list);
+  const questions = countOf(list, ['question']);
   if (questions > 0) said.push(t('pendingChanges.status.question', { count: questions }));
+  const failed = countOf(list, FAILED);
+  if (failed > 0) said.push(t('pendingChanges.status.failed', { count: failed }));
   return said.join(' ');
 }
 
@@ -120,10 +133,10 @@ export function pendingStatus(
  *  sync's own mark first where that is no number. */
 export function settingsBadge(
   sync: number | string | undefined,
-  questions: number,
+  pending: number,
 ): string | undefined {
   if (typeof sync === 'string') return sync;
-  const count = (sync ?? 0) + questions;
+  const count = (sync ?? 0) + pending;
   return count > 0 ? String(count) : undefined;
 }
 
@@ -204,10 +217,10 @@ export function pendingStateText(
 /** Why a change that waits does. */
 function waitingText(change: PendingChange, paused: boolean, t: Translate): string {
   if (change.behind_another) return t('pendingChanges.state.behindAnother');
-  if (change.unsure) {
+  if (change.taken_back || change.unsure) {
     // Something went out: "not sent yet" would not be true.
     const known = arrivedInPart(change.reason) ? 'partly' : 'unsure';
-    const said = [t(`pendingChanges.waiting.${known}`)];
+    const said = [t(`pendingChanges.waiting.${change.taken_back ? 'takenBack' : known}`)];
     if (paused) said.push(t('pendingChanges.account.paused'));
     else if (change.hold) said.push(t(`pendingChanges.hold.${change.hold}`));
     return said.join(' ');
@@ -477,6 +490,37 @@ function rank(change: PendingChange): number {
     case 'landed':
       return 4;
   }
+}
+
+/** The states that are news, what needs you first; the last is only told. */
+const NEWS = ['question', 'refused', 'given_up', 'landed'] as const;
+
+/**
+ * What is said of the changes that are over or need you since the last time, as
+ * one announcement: a second would cut the first off. `urgent` where one of them
+ * needs you or is not saved. `null` where there is nothing to say.
+ */
+export function pendingNewsSentence(
+  news: readonly PendingNews[],
+  t: Translate,
+): { text: string; urgent: boolean } | null {
+  const said = NEWS.flatMap((state) => {
+    const [first, ...more] = news.filter((change) => change.state === state);
+    if (first == null) return [];
+    const key = `pendingChanges.news.${state}`;
+    const refused = state === 'refused' ? [first, ...more].map(({ reason }) => reason) : [];
+    const partly = refused.some(arrivedInPart);
+    if (more.length > 0) {
+      return [t(`${key}.${partly ? 'manyPartly' : 'many'}`, { count: more.length + 1 })];
+    }
+    const gone = refused[0]?.class === 'not_found';
+    const word = partly ? 'partly' : gone ? `gone.${first.kind}` : first.kind;
+    return [t(`${key}.${word}`, { title: first.title })];
+  });
+  if (said.length === 0) return null;
+  const urgent = news.some((change) => change.state !== 'landed');
+  if (urgent) said.push(t('pendingChanges.news.where'));
+  return { text: said.join(' '), urgent };
 }
 
 /** What you can do with an entry now. */

@@ -193,9 +193,10 @@ describe("DayStartReviewDialog → the pass's sentence", () => {
     expect(announce).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Heute' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    // The row's own sentence, then the closing one, the pass's first.
+    // The pass's sentence, the row's own, then the closing one, as one.
+    const moved = i18n.t('dialogs.dayStartReview.carryOver.announceToday', { title: 't2' });
     expect(announce.mock.calls.at(-1)).toEqual([
-      `${LEAD} ${i18n.t('dialogs.dayStartReview.allHandled')}`,
+      `${LEAD} ${moved} ${i18n.t('dialogs.dayStartReview.allHandled')}`,
     ]);
     expect(announce.mock.calls.flat().filter((said) => said.includes(LEAD))).toHaveLength(1);
   });

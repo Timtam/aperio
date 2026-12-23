@@ -13,13 +13,11 @@ use std::time::{Duration, Instant};
 
 use cal_core::operation::{
     hold, kept_error, step_outcome, Hold, OperationKind, OperationState, Remaining, StepOutcome,
-    TaskChange,
 };
-use cal_core::task_diff::changed_task_fields;
 use cal_core::{Error, ErrorClass, Landed, Task, TasksFeature};
 use rusqlite::Connection;
 
-use super::{clear_lane, hold_lane, landed, refuse, Operation, Operations};
+use super::{clear_lane, hold_lane, landed, refuse, taken_back, Operation, Operations};
 use crate::account_gate::now_ms;
 use crate::cache::{
     drop_task, put_task, reread_tasks, task_row, tell_refreshed, Forcing, SyncScope,
@@ -568,7 +566,7 @@ impl Operations {
                 return Ok(false);
             };
             let another = op.made_for != self.account_state(tx, &op.account)?;
-            if another {
+            if another && !taken_back(tx, &op)? {
                 op.ask(now);
                 journal::put(tx, &op)?;
             }
@@ -612,21 +610,19 @@ impl Operations {
         // Under other settings the same ids may name somebody else's task. They
         // may have come while the list was read.
         if op.made_for != self.account_state(tx, &op.account)? {
-            op.ask(now);
-            journal::put(tx, &op)?;
+            if !taken_back(tx, &op)? {
+                op.ask(now);
+                journal::put(tx, &op)?;
+            }
+            return Ok(Ready::Settled);
+        }
+        if row.is_some() && taken_back(tx, &op)? {
             return Ok(Ready::Settled);
         }
         match change.remaining(row.as_ref()) {
             Remaining::Nothing => {
                 op.unsure = false;
                 op.outdated = false;
-                // Whoever changed more of it: this version is not one of Aperio's
-                // own, over which an editor opened before may save.
-                if let Some(row) = row.as_ref().filter(|row| !is_result_of(&change, row)) {
-                    let mut change = change;
-                    change.base.etag.clone_from(&row.etag);
-                    op.change = Some(change);
-                }
                 landed(tx, op, row.as_ref(), now)?;
                 return Ok(Ready::Settled);
             }
@@ -772,11 +768,6 @@ impl Operation {
     fn holds(&self, now: i64) -> bool {
         self.pause.is_some_and(|pause| pause.at(now).holds(now))
     }
-}
-
-/// Whether `row` is what `change` alone makes of the copy it was made from.
-fn is_result_of(change: &TaskChange, row: &Task) -> bool {
-    changed_task_fields(row, &change.over(&change.base)).is_empty()
 }
 
 /// The change that has to arrive before `id` and all others in between: itself

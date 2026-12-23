@@ -34,7 +34,7 @@ fn a_task_says_what_its_change_waits_for() {
         (DeleteTask, Waiting, Some(PendingMark::Deleting)),
         (DeleteTask, Sending, Some(PendingMark::Deleting)),
         (EditTask, Question, Some(PendingMark::Question)),
-        (DeleteTask, Question, Some(PendingMark::Question)),
+        (DeleteTask, Question, Some(PendingMark::DeletionQuestion)),
         (EditTask, Refused, Some(PendingMark::NotSaved)),
         (DeleteTask, Refused, Some(PendingMark::NotSaved)),
         (EditTask, GivenUp, None),
@@ -863,14 +863,6 @@ fn the_saves_say_what_became_of_a_turn() {
     // Unless the save itself comes from a view that still shows this one.
     let old = made(on(13)).turn(&on(6), &on(13), &moved, &over);
     assert_eq!(old, Turn::Over);
-    let press = |d| Task {
-        status: TaskStatus::Completed,
-        ..on(d)
-    };
-    let shown = |save: &Task| over.as_shown(save, on(13)).scheduled_date;
-    assert_eq!(shown(&press(6)), day(6));
-    assert_eq!(shown(&press(4)), day(13), "no turn that was completed here");
-    assert_eq!(shown(&on(6)), day(13), "you put the next one there");
     // Whoever did after it, from a view that was not read again, too.
     assert_eq!(became(&third, &on(13), &over, &over), Turn::Over);
     assert_eq!(became(&made(on(6)), &on(13), &over, &over), Turn::Over);

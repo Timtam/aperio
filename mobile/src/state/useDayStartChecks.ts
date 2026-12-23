@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AppState } from 'react-native';
 
 import {
   carriedCount,
@@ -15,6 +15,7 @@ import {
 import type { Task, TaskUser } from '@aperio/shared';
 import i18n from '../../i18n';
 
+import { announceAround, whenNothingHeld } from '../a11y/speechHold';
 import { getTaskById, getTasks, listTaskLists, updateTask } from '../api/client';
 import { logLine } from '../api/logs';
 import { navigationRef } from '../navigation/navigationRef';
@@ -32,6 +33,7 @@ import { whenStartupSettled } from './startupGate';
 import { effectiveForList, readTaskBehaviour } from './taskBehaviour';
 import { useTaskStore } from './taskStoreContext';
 import { writeSilentBatch, type SilentBatchDeps } from './silentTaskBatch';
+import { withWaiting } from './waitingWords';
 
 // The mobile day-start checks — the screen-reader-first twin of the desktop's
 // DayStartReviewChecker (the pin, then the review). The desktop fires from a live
@@ -69,7 +71,7 @@ async function silentBatchDeps(): Promise<SilentBatchDeps> {
     laneOf: await taskLanes(),
     current: (task) => getTaskById(task.id, task.list_id),
     isOpen: taskOpenNow,
-    write: updateTask,
+    write: (task, before) => updateTask(task, { before, mayWait: true }),
     log: (level, line) => void logLine(level, line),
   };
 }
@@ -92,16 +94,27 @@ function openOnScreen(what: string, targets: readonly Task[]): Task[] {
 /** What the pin did: its sentence for the review's announcement (said only
  *  when no write failed), the tasks it waits for while a screen has them
  *  open, and whether the app lock stopped it before it wrote. */
-interface PinOutcome {
-  sentence: string | null;
+interface PinOutcome extends StepOutcome {
   waitsFor: Task[];
   locked?: boolean;
+}
+
+/** What a silent step of the pass did: its sentence, and the tasks it saved.
+ *  Some may wait; the pass says that once, for all its steps. */
+interface StepOutcome {
+  sentence: string | null;
+  saved: Task[];
 }
 
 /** Sentences said as one announcement; `null` when there is none. */
 function joinSentences(...parts: Array<string | null>): string | null {
   const said = parts.filter((part): part is string => part != null && part !== '').join(' ');
   return said === '' ? null : said;
+}
+
+/** What the pass says, with what waits of the tasks it `saved`. */
+async function sayWaiting(said: string | null, saved: readonly Task[]): Promise<string | null> {
+  return said === null ? null : withWaiting(said, saved, i18n.t, { many: true });
 }
 
 /** Resolve "me" per list for `tasks` (session-cached) as a sync lookup for the
@@ -137,7 +150,7 @@ async function runDeadlinePin(
    *  markers and dates, also where the pass runs past midnight. */
   todayKey: string,
 ): Promise<PinOutcome> {
-  const none: PinOutcome = { sentence: null, waitsFor: [] };
+  const none: PinOutcome = { sentence: null, saved: [], waitsFor: [] };
   const behaviour = await readTaskBehaviour();
   const fired = await readFiredDayKey('deadlinePin');
   if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return none;
@@ -165,11 +178,11 @@ async function runDeadlinePin(
     return none;
   }
   const waitsFor = openOnScreen('pin', targets);
-  if (waitsFor.length > 0) return { sentence: null, waitsFor };
+  if (waitsFor.length > 0) return { ...none, waitsFor };
   // Mark BEFORE applying (idempotent — a partial run isn't re-fired).
   await writeFiredDayKey('deadlinePin', todayKey);
   // Pin to today; leave scheduled_time untouched ("by 14:30" ≠ "at 14:30").
-  const { written, failure } = await writeSilentBatch(
+  const { written, saved, failure } = await writeSilentBatch(
     'pin',
     targets,
     (task) => ({ ...task, scheduled_date: todayKey }),
@@ -183,7 +196,8 @@ async function runDeadlinePin(
   // silently (never to the backlog), and asks about it where its list asks.
   if (failure !== null || written.length === 0) return none;
   void logLine('info', `day-start: pinned ${written.length} by-deadline task(s) to today`);
-  return { sentence: i18n.t('dialogs.deadlinePin.announce', { count: written.length }), waitsFor: [] };
+  const said = i18n.t('dialogs.deadlinePin.announce', { count: written.length });
+  return { ...none, sentence: said, saved };
 }
 
 /**
@@ -203,10 +217,11 @@ async function runAutoCarryOverBatch(
   targets: Task[],
   /** The pass's day (see runDeadlinePin). */
   todayKey: string,
-): Promise<string | null> {
-  if (targets.length === 0) return null;
+): Promise<StepOutcome> {
+  const none: StepOutcome = { sentence: null, saved: [] };
+  if (targets.length === 0) return none;
   const newDate = action === 'today' ? todayKey : null;
-  const { written, failure } = await writeSilentBatch(
+  const { written, saved, failure } = await writeSilentBatch(
     `carry-over to ${action}`,
     targets,
     (task) => ({ ...task, scheduled_date: newDate }),
@@ -214,13 +229,14 @@ async function runAutoCarryOverBatch(
   );
   // Said only when no write failed, as on the desktop; a failure is in the
   // log, and the review that follows reads the tasks again.
-  if (failure !== null || written.length === 0) return null;
-  return i18n.t(
+  if (failure !== null || written.length === 0) return none;
+  const sentence = i18n.t(
     action === 'today'
       ? 'dialogs.dayStartReview.carryOver.autoToday'
       : 'dialogs.dayStartReview.carryOver.autoBacklog',
     { count: carriedCount(roots, written) },
   );
+  return { sentence, saved };
 }
 
 /**
@@ -252,6 +268,8 @@ async function runDayStartReview(
   isLocked: () => boolean,
   /** The pin's sentence, said with the review's own. */
   lead: string | null,
+  /** What the pin saved: some may wait. */
+  pinned: readonly Task[],
   /** The pass's day (see runDeadlinePin). */
   todayKey: string,
 ): Promise<ReviewOutcome> {
@@ -401,20 +419,22 @@ async function runDayStartReview(
 
   // A batch runs when it has something to write (`silentCarryBatches`).
   const carried: string[] = [];
+  const saved = [...pinned];
   for (const batch of silentCarryBatches(plan)) {
-    const sentence = await runAutoCarryOverBatch(
+    const done = await runAutoCarryOverBatch(
       batch.action,
       batch.roots,
       batch.targets,
       todayKey,
     );
-    if (sentence !== null) carried.push(sentence);
+    if (done.sentence !== null) carried.push(done.sentence);
+    saved.push(...done.saved);
   }
   if (autoTargets > 0) invalidateData();
   // The reminder lines are the review's group summaries, with no stop of
   // their own: closed here as a sentence, or the next one runs on.
   const reminderSentence = reminderParts.length > 0 ? `${reminderParts.join('. ')}.` : null;
-  const said = joinSentences(lead, reminderSentence, ...carried);
+  const said = await sayWaiting(joinSentences(lead, reminderSentence, ...carried), saved);
 
   void logLine(
     'info',
@@ -494,7 +514,7 @@ export function useDayStartChecks(): {
   const openReview = useCallback(
     (lead: string | null) => {
       if (reviewOpenNow.current) {
-        if (lead != null) AccessibilityInfo.announceForAccessibility(lead);
+        if (lead != null) announceAround(lead);
         return;
       }
       reviewOpenNow.current = true;
@@ -587,9 +607,7 @@ export function useDayStartChecks(): {
         // morning at worst — say so, politely, or the review modal's focus grab
         // lands mid-task for a screen-reader user with no warning that anything
         // was still pending.
-        AccessibilityInfo.announceForAccessibility(
-          i18n.t('dialogs.dayStartReview.checking'),
-        );
+        announceAround(i18n.t('dialogs.dayStartReview.checking'));
         // Warm every registered external account (unforced) and wait it out,
         // so the cache-only reads below see today's data — see
         // settleExternalCaches for why waiting on an ALREADY-running pass is
@@ -650,6 +668,7 @@ export function useDayStartChecks(): {
         // waits, the review too, as the desktop's waits for a dialog. The
         // pin's sentence is said now, on its own.
         if (pin.waitsFor.length > 0) {
+          say = await sayWaiting(say, pin.saved);
           waitingFor.current = pin.waitsFor;
           return;
         }
@@ -659,6 +678,7 @@ export function useDayStartChecks(): {
           confirmed,
           isLocked,
           say,
+          pin.saved,
           passDay,
         );
         waitingFor.current = review.waitsFor;
@@ -667,6 +687,8 @@ export function useDayStartChecks(): {
         if (review.ran) {
           say = review.said;
           opens = opens || review.opens;
+        } else {
+          say = await sayWaiting(say, pin.saved);
         }
       } catch (err) {
         // Best-effort — a bridge hiccup must never crash launch/foreground.
@@ -677,6 +699,11 @@ export function useDayStartChecks(): {
           `day-start: run failed: ${err instanceof Error ? err.message : String(err)}`,
         );
       } finally {
+        // What became of your waiting changes is said only once: the review's
+        // focus would cut it off. Only where the review opens now: a pass that
+        // stopped early must not hold up the run that goes on with it.
+        const stopped = later || appLockedRef.current || waitingFor.current.length > 0;
+        if (!stopped && (opens || openAfterPass.current)) await whenNothingHeld();
         inFlight = false;
         if (later || appLockedRef.current) {
           // Never through the lock cover: the review is an RN Modal, which
@@ -699,7 +726,7 @@ export function useDayStartChecks(): {
           }
           if (tapped) openRequested(say);
           else if (opens) openReview(say);
-          else if (say != null) AccessibilityInfo.announceForAccessibility(say);
+          else if (say != null) announceAround(say);
         }
       }
     })();
@@ -768,9 +795,7 @@ export function useDayStartChecks(): {
         // A pass that finds one open only now says so when it ends.
         tapToldWait.current = waitingFor.current.some(taskOpenNow);
         if (tapToldWait.current) {
-          AccessibilityInfo.announceForAccessibility(
-            i18n.t('dialogs.dayStartReview.tapWaitsTask'),
-          );
+          announceAround(i18n.t('dialogs.dayStartReview.tapWaitsTask'));
         }
         run();
         return;

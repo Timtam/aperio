@@ -15,6 +15,9 @@
 //! this replaces; the `contract` module below reads it, and so does the
 //! TypeScript contract test on the other side of the boundary.
 //!
+//! A task whose deletion waits is still in the list, and no rule here picks it
+//! or counts it ([`is_leaving`]): writing it would take the deletion back.
+//!
 //! # One door, asked by rule
 //!
 //! Eight rules a surface asks one at a time share one door: a
@@ -93,6 +96,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
+use crate::operation::{is_leaving, PendingMark};
 use crate::task_assignment::mine_or_unassigned;
 use crate::types::TaskStatus;
 
@@ -124,6 +128,9 @@ pub struct DayStartTask {
     /// The assignees' user ids.
     #[serde(default)]
     pub assignees: Vec<String>,
+    /// What it says of a change that has not arrived.
+    #[serde(default)]
+    pub pending: Option<PendingMark>,
 }
 
 /// The account's own user id in one list, or none. A list the question does
@@ -303,12 +310,13 @@ pub struct DayStartPlan {
 
 // ─────────────────────────────── Reading ────────────────────────────────────
 
-fn is_settled(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::Completed | TaskStatus::Cancelled)
+/// Nothing is left to do: it is over, or on its way out.
+fn is_settled(row: &DayStartTask) -> bool {
+    matches!(row.status, TaskStatus::Completed | TaskStatus::Cancelled) || is_leaving(row.pending)
 }
 
-fn is_actionable(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::Open | TaskStatus::InProgress)
+fn is_actionable(row: &DayStartTask) -> bool {
+    !is_settled(row)
 }
 
 /// An optional string as JavaScript's truthiness read it: empty is absent.
@@ -373,7 +381,7 @@ impl<'a> Tasks<'a> {
         while let Some(id) = stack.pop() {
             for &child in self.children_of(id) {
                 let row = &self.rows[child];
-                if is_actionable(row.status) {
+                if is_actionable(row) {
                     return true;
                 }
                 if expanded.insert(row.id.as_str()) {
@@ -401,7 +409,7 @@ impl<'a> Tasks<'a> {
                 if expanded.insert(row.id.as_str()) {
                     stack.push(row.id.as_str());
                 }
-                if is_actionable(row.status) && owners.mine(row) {
+                if is_actionable(row) && owners.mine(row) {
                     out.push(child);
                 }
             }
@@ -449,7 +457,7 @@ fn overdue_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize> {
         let Some(deadline) = present(&row.deadline_date) else {
             return false;
         };
-        !is_settled(row.status)
+        !is_settled(row)
             && js_less(deadline, today)
             && !tasks.has_actionable_below(&row.id)
             && owners.mine(row)
@@ -502,7 +510,7 @@ fn carried_over_in(
         let Some(plan) = present(&row.scheduled_date) else {
             return false;
         };
-        !is_settled(row.status)
+        !is_settled(row)
             && !overdue_ids.contains(row.id.as_str())
             && js_less(plan, today)
             && owners.mine(row)
@@ -591,7 +599,7 @@ pub fn moved_to_today(today: &str, scheduled_date: Option<&str>) -> DayStartMove
 /// over.
 fn pin_owns(tasks: &Tasks, row: &DayStartTask, today: &str, owners: &Owners) -> bool {
     present(&row.deadline_date) == Some(today)
-        && !is_settled(row.status)
+        && !is_settled(row)
         && !tasks.has_actionable_below(&row.id)
         && owners.mine(row)
 }
@@ -627,7 +635,7 @@ fn untimed_today_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize> {
     positions(tasks.rows, |row| {
         row.scheduled_date.as_deref() == Some(today)
             && row.scheduled_time.is_none()
-            && !is_settled(row.status)
+            && !is_settled(row)
             && !tasks.has_actionable_below(&row.id)
             && owners.mine(row)
     })
@@ -648,7 +656,7 @@ fn untimed_today(
 fn deadline_arrived_in(tasks: &Tasks, today: &str, owners: &Owners) -> Vec<usize> {
     positions(tasks.rows, |row| {
         row.deadline_date.as_deref() == Some(today)
-            && !is_settled(row.status)
+            && !is_settled(row)
             && !tasks.has_actionable_below(&row.id)
             && owners.mine(row)
     })
@@ -681,7 +689,7 @@ fn deadline_countdown_in(
         let Some(window) = valid_window(row.deadline_reminder_days).or(global) else {
             return false;
         };
-        if is_settled(row.status) {
+        if is_settled(row) {
             return false;
         }
         let Some(days) = days_until_deadline(row.deadline_date.as_deref(), today) else {
@@ -1027,6 +1035,7 @@ mod walks {
             deadline_date: None,
             deadline_reminder_days: None,
             assignees: Vec::new(),
+            pending: None,
         }
     }
 
@@ -1623,6 +1632,7 @@ mod plan_contract {
             deadline_date: None,
             deadline_reminder_days: None,
             assignees: Vec::new(),
+            pending: None,
         }
     }
 
@@ -1734,6 +1744,44 @@ mod plan_contract {
         assert_eq!(mine, "[[2]]");
         let anyone = day_start_json(&question("")).expect("a question");
         assert_eq!(anyone, "[[1,2]]");
+    }
+
+    /// A task whose deletion waits is still in the list: nothing carries it,
+    /// pins it, reminds of it or takes it along, and it holds no parent back.
+    #[test]
+    fn a_task_on_its_way_out_is_left_alone() {
+        for mark in [PendingMark::Deleting, PendingMark::DeletionQuestion] {
+            left_alone(mark);
+        }
+    }
+
+    fn left_alone(mark: PendingMark) {
+        let leaving = |mut row: DayStartTask| {
+            row.pending = Some(mark);
+            row
+        };
+        let slipped = |id: &str| task(id, None, Some("2026-07-15"));
+        let due = |id: &str, day: &str| DayStartTask {
+            deadline_date: Some(day.into()),
+            ..task(id, None, None)
+        };
+        let today = "2026-07-16";
+        let rows = [leaving(slipped("gone")), slipped("there")];
+        assert_eq!(carried_over(&rows, today, &[], &[]), [1]);
+        let rows = [leaving(due("gone", today)), due("there", today)];
+        assert_eq!(deadline_pin_targets(&rows, today, &[]), [1]);
+        let mut rows = vec![
+            due("parent", "2026-07-01"),
+            leaving(task("child", Some("parent"), None)),
+        ];
+        assert_eq!(overdue(&rows, today, &[]), [0], "no project any more");
+        assert_eq!(actionable_descendants(&rows, "parent"), [0; 0]);
+        // Any other mark says nothing about that.
+        for other in [PendingMark::NotSent, PendingMark::Question] {
+            rows[1].pending = Some(other);
+            assert_eq!(overdue(&rows, today, &[]), [0; 0]);
+            assert_eq!(actionable_descendants(&rows, "parent"), [1]);
+        }
     }
 
     #[test]

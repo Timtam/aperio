@@ -149,8 +149,8 @@ describe('the presses and task editors', () => {
     // to the family's writes on both paths.
     expect(editor).toMatch(/\n {6,}const myPerson = oncePerPress\(currentUserForPress\);/);
     expect(editor).toMatch(/await myPerson\(form\.listId\)/);
-    expect(editor).toMatch(/movedById,\s*myPerson,\s*\)/);
-    expect(editor.match(/\bmyPerson,\s*\)/g)).toHaveLength(2);
+    expect(editor).toMatch(/movedById,\s*myPerson,\s*familySaved,\s*\)/);
+    expect(editor.match(/\bmyPerson,\s*(familySaved,\s*)?\)/g)).toHaveLength(2);
     expect(editor).toMatch(/makeDrafts\(saved, kept, myPerson\)/);
     expect(editor).toMatch(
       /recomputeAncestors\(parent\.id, await getTasks\(parent\.list_id\), myPerson\)/,

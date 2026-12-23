@@ -1,12 +1,13 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 import { isImportantPriority, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { updateTask } from '../api/client';
 import type { Task, TaskPriority } from '../api/types';
 import { useDialogState } from './dialogStateContext';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
+import { withWaiting } from './waitingWords';
 
 /**
  * Set a task's priority.
@@ -39,10 +40,11 @@ export function useTaskPriorityAction(): (
     async (task: Task, next: TaskPriority): Promise<void> => {
       if (next === task.priority) return;
       try {
-        await invoke<Task>('update_task', {
-          task: { ...task, priority: next },
-        });
-        announce(
+        const saved = await updateTask(
+          { ...task, priority: next },
+          { before: task, mayWait: true },
+        );
+        const said =
           priorityScale === 'two'
             ? t(
                 isImportantPriority(next)
@@ -53,8 +55,8 @@ export function useTaskPriorityAction(): (
             : t('chipMenu.prioritySet', {
                 title: task.title,
                 priority: t(`dialogs.task.priority.${next}`),
-              }),
-        );
+              });
+        announce(await withWaiting(said, [saved], t));
         invalidateData();
       } catch (err) {
         // A save whose answer was lost, or one that stands in part, may have

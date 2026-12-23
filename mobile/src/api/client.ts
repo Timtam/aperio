@@ -19,6 +19,7 @@ import type {
   Task,
   TaskList,
   TaskListShare,
+  TaskSave,
   TaskUser,
 } from '@aperio/shared';
 
@@ -206,23 +207,29 @@ export const duplicateTask = async (task: Task): Promise<Task> =>
  *  so callers must refetch rather than splice the old id. */
 export const updateTask = async (
   task: Task,
-  previousListId: string | null = null,
+  { before, previousListId, mayWait = false }: TaskSave,
 ): Promise<Task> => {
   const updated = JSON.parse(
-    await CalFfi.updateTaskJson(JSON.stringify(task), previousListId),
+    await CalFfi.updateTaskJson(
+      JSON.stringify(task),
+      JSON.stringify(before),
+      previousListId ?? null,
+      mayWait,
+    ),
   ) as Task;
   scheduleBackgroundPush();
   return updated;
 };
 
-/** Delete a task. Pass the owning `listId` so the delete routes to the right
- *  account (external tasks need it; local tasks ignore it). */
+/** Delete a task. The task as it is shown until then where the deletion waits,
+ *  which it may with `mayWait`; `null` where it is gone. */
 export const deleteTask = async (
-  id: string,
-  listId: string | null = null,
-): Promise<void> => {
-  await CalFfi.deleteTask(id, listId);
+  { id, list_id }: Pick<Task, 'id' | 'list_id'>,
+  { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
+): Promise<Task | null> => {
+  const shown = await CalFfi.deleteTaskJson(id, list_id, mayWait);
   scheduleBackgroundPush();
+  return shown == null ? null : (JSON.parse(shown) as Task);
 };
 
 // ── Sections ─────────────────────────────────────────────────────────────────

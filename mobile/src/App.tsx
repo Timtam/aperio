@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { SFSymbol } from 'sf-symbols-typescript';
 
-import { pendingQuestions, settingsBadge } from '@aperio/shared';
+import { pendingNeedsYou, settingsBadge } from '@aperio/shared';
 
 import calendarIcon from '../assets/tabs/calendar.png';
 import contactsIcon from '../assets/tabs/contacts.png';
@@ -51,6 +51,7 @@ import { useAppBadge } from './state/useAppBadge';
 import { useWidgetSnapshot } from './state/widgetSnapshot';
 import { useDayStartChecks } from './state/useDayStartChecks';
 import { usePendingValue, watchPendingChanges } from './state/pendingChanges';
+import { usePendingNews } from './state/usePendingNews';
 import { startRefreshErrorsWatcher } from './state/useRefreshErrors';
 import { useStoredLanguage } from './settings/language';
 import { useSyncStatus } from './state/useSyncStatus';
@@ -656,7 +657,9 @@ function AppContent() {
   // The pending changes, read once here and again whenever the core says so:
   // the settings, their badge and the header button only subscribe.
   useEffect(() => watchPendingChanges(), []);
-  const questions = usePendingValue(pendingQuestions);
+  // Says once what became of the changes that waited for their provider.
+  usePendingNews();
+  const pending = usePendingValue(pendingNeedsYou);
   // App-wide sync status: a Settings-tab badge for sighted users + spoken
   // announcements of attention-class transitions (conflict / failure /
   // schema-too-old) for screen-reader users. The data is already bridged.
@@ -728,7 +731,7 @@ function AppContent() {
   // reconciliation resets the VoiceOver cursor mid-navigation. It rebuilds ONLY
   // when something the tabs actually render changes (language, the sync badge,
   // tab-bar visibility).
-  const tabBadge = settingsBadge(sync.badge, questions);
+  const tabBadge = settingsBadge(sync.badge, pending);
   const tabs = useMemo(
     () => (
       <Tab.Navigator

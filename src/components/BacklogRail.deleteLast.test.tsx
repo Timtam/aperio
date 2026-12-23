@@ -97,7 +97,7 @@ describe('Delete on the backlog rail’s last task', () => {
     fireEvent.keyDown(list, { key: 'Delete' });
     fireEvent.click(await screen.findByRole('button', { name: /^löschen$|^bestätigen$/i }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(h.invoke).toHaveBeenCalledWith('delete_task', { id: 't-1', listId: 'L1' });
+    expect(h.invoke).toHaveBeenCalledWith('delete_task', { id: 't-1', listId: 'L1', mayWait: true });
     // The data reads again: the task is gone.
     h.tasks = { tasks: [], taskListById: new Map([[LIST.id, LIST]]) };
     act(() => view.rerender(<BacklogRail />));

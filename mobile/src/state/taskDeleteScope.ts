@@ -84,7 +84,7 @@ export function confirmDeleteTask(
     }
 
     const run = (
-      fn: () => Promise<void>,
+      fn: () => Promise<unknown>,
       message: string,
       outcome: 'removed' | 'skipped',
     ) => {
@@ -101,7 +101,8 @@ export function confirmDeleteTask(
 
     const deleteSeries = () =>
       run(
-        () => deleteTask(task.id, task.list_id),
+        // The device's own reminders are written here and now: nothing waits.
+        () => deleteTask(task),
         t('dialogs.taskDeleteScope.deleted', { title: task.title }),
         'removed',
       );
@@ -134,8 +135,7 @@ export function confirmDeleteTask(
               deleteSeries();
             } else {
               run(
-                () =>
-                  updateTask({ ...task, scheduled_date: next }).then(() => {}),
+                () => updateTask({ ...task, scheduled_date: next }, { before: task }),
                 t('dialogs.taskDeleteScope.skipped', { title: task.title }),
                 'skipped',
               );

@@ -149,8 +149,8 @@ export async function drainQueuedActions(): Promise<boolean> {
           if (task != null && task.status !== 'completed' && task.status !== 'cancelled') {
             // Reads the synced check-off mode fresh and applies the cascade —
             // exactly what a tap on the row in the app would have done.
-            const next = await applyTaskToggle(task, listById.get(task.list_id), allTasks);
-            if (next != null) {
+            const done = await applyTaskToggle(task, listById.get(task.list_id), allTasks);
+            if (done != null) {
               applied = true;
               appliedUnseen = true;
             }

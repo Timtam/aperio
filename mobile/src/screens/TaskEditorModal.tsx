@@ -120,6 +120,7 @@ import {
   collectDescendants,
   recomputeAncestors,
 } from '../state/taskToggle';
+import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -1048,11 +1049,16 @@ export default function TaskEditorModal({
     // What the family's status writes did not take, after a root whose save
     // stood in part with its status: said after the root's sentence.
     let familyFailed = '';
+    // The parents that followed a subtask of this save: some may wait.
+    let above: Task[] = [];
     // The rows a list change moved, for a failure after them to say what
     // they need said (an original kept, a copy short of a part); and the
     // subtasks still to go, named when it stops before every one went.
     // Mirrors the desktop.
     const movedSoFar: Task[] = [];
+    // What of the family a status change wrote: some of it may wait, also
+    // where the rest failed.
+    const familySaved: Task[] = [];
     let subtasksLeft: Task[] = [];
     // Whether the subtasks were to take a new status after the move: a stop
     // before that says so. Mirrors the desktop.
@@ -1179,7 +1185,7 @@ export default function TaskEditorModal({
         left.shift();
       }
       if (made == null) made = 'saved';
-      await writeAfterLanded('cascade', async () =>
+      above = await writeAfterLanded('cascade', async () =>
         recomputeAncestors(parent.id, await getTasks(parent.list_id), myPerson),
       );
       return true;
@@ -1233,12 +1239,12 @@ export default function TaskEditorModal({
         // child re-opens a completed parent). Recompute ancestors against the
         // owning list's post-create snapshot, honouring the coupling knob.
         if (parentId != null) {
-          await writeAfterLanded('cascade', async () =>
+          above = await writeAfterLanded('cascade', async () =>
             recomputeAncestors(parentId, await getTasks(created.list_id)),
           );
         }
         AccessibilityInfo.announceForAccessibility(
-          t('mobile.added', { title }),
+          await withWaiting(t('mobile.added', { title }), above, t, { many: true }),
         );
       } else if (loaded != null) {
         // A status change, or a (non-subtask) list change, must cascade to the
@@ -1326,7 +1332,12 @@ export default function TaskEditorModal({
                 ? (loaded.completed_at ?? new Date().toISOString())
                 : null,
           },
-          loaded.list_id,
+          {
+            before: loaded,
+            previousListId: loaded.list_id,
+            // Neither a move nor what other writes build on can wait (F10).
+            mayWait: form.listId === loaded.list_id && draftSubtasks.length === 0,
+          },
         );
         let saved: Task;
         try {
@@ -1349,6 +1360,7 @@ export default function TaskEditorModal({
                 familyTasks.map((row) =>
                   row.id === loaded.id ? { ...row, status: form.status } : row,
                 ),
+                familySaved,
                 myPerson,
               );
             } catch (planErr) {
@@ -1392,7 +1404,7 @@ export default function TaskEditorModal({
                   assignees: assigneesAfterMove(child, form.listId),
                   ...(withoutTimes ? WITHOUT_TIMES : {}),
                 },
-                child.list_id,
+                { before: child, previousListId: child.list_id },
               ),
             );
             movedRows.push(row);
@@ -1402,6 +1414,7 @@ export default function TaskEditorModal({
           }
           subtasksLeft = [];
         }
+        let family: Task[] = [];
         if (statusChanged) {
           const moved = new Set(
             listChanged
@@ -1418,7 +1431,7 @@ export default function TaskEditorModal({
                 ? { ...row, list_id: form.listId }
                 : row,
           );
-          await writeAfterLanded('cascade', () =>
+          family = await writeAfterLanded('cascade', () =>
             cascadeEditorStatus(
               loaded.id,
               form.status,
@@ -1427,6 +1440,7 @@ export default function TaskEditorModal({
               cascadeSnapshot,
               movedById,
               myPerson,
+              familySaved,
             ),
           );
         }
@@ -1446,7 +1460,7 @@ export default function TaskEditorModal({
           return;
         }
         AccessibilityInfo.announceForAccessibility(
-          t('mobile.saved', { title }),
+          await withWaiting(t('mobile.saved', { title }), [saved, ...family, ...above], t),
         );
       } else {
         return;
@@ -1469,7 +1483,12 @@ export default function TaskEditorModal({
         stoppedFamily(subtasksLeft, loaded?.id ?? '', statusLeft),
       );
       if (eventWriteLeftover(err)) {
-        const sentence = `${failure}${familyFailed}`;
+        const sentence = await withWaiting(
+          `${failure}${familyFailed}`,
+          [...movedSoFar, ...familySaved],
+          t,
+          { many: true },
+        );
         showNotice(
           unmade.length > 0
             ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {

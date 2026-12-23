@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 
 import {
   carriedCount,
   DAY_START_TAP_DATA,
   filterDeadlinePinTargets,
+  isLeaving,
   LEFT_ALONE,
   planDayStart,
   sameTaskDay,
@@ -15,6 +15,7 @@ import {
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { updateTask } from '../api/client';
 import type { Task } from '../api/types';
 import {
   readFiredDayKey,
@@ -29,6 +30,7 @@ import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import type { CarryOverDefault } from '../state/TaskCascadeProvider';
 import { useToast } from '../state/toastContext';
 import { useTasks } from '../state/useTasks';
+import { withWaiting } from '../state/waitingWords';
 import { isDayStartReviewSnoozed } from './dayStartReview';
 import { todayIsoKey } from '../intl/taskDay';
 import { pinToToday } from './deadlinePin';
@@ -197,7 +199,9 @@ export function DayStartReviewChecker() {
       try {
         const pin = await pinToToday(pinTargets, passDay, reads, t, invalidateData);
         if (!reviewDue) {
-          if (pin.sentence !== null) announce(pin.sentence);
+          if (pin.sentence !== null) {
+            announce(await withWaiting(pin.sentence, pin.sent, t, { many: true }));
+          }
           return;
         }
         // The review's day is marked once the pin is done, as on the phone: a
@@ -302,6 +306,8 @@ export function DayStartReviewChecker() {
           batches.length > 0 ? filterDeadlinePinTargets(planned, meFor, passDay) : [];
         const carried: string[] = [];
         const toasts: Array<() => void> = [];
+        // What the pass saved: some may wait, which is said once for all of it.
+        const saved = pin.sentence === null ? [] : [...pin.sent];
         for (const batch of batches) {
           const done = await runAutoCarryOverBatch({
             ...batch,
@@ -315,6 +321,7 @@ export function DayStartReviewChecker() {
           });
           if (done !== null) {
             carried.push(done.sentence);
+            saved.push(...done.saved);
             toasts.push(done.toast);
           }
         }
@@ -324,7 +331,8 @@ export function DayStartReviewChecker() {
         // The reminder lines are the review's group summaries, with no stop of
         // their own: closed here as a sentence, or the next one runs on.
         const reminderSentence = reminderParts.length > 0 ? `${reminderParts.join('. ')}.` : '';
-        const said = [pin.sentence, reminderSentence, ...carried].filter(Boolean).join(' ');
+        const did = [pin.sentence, reminderSentence, ...carried].filter(Boolean).join(' ');
+        const said = await withWaiting(did, saved, t, { many: true });
         // Dialog opens iff there's still something to talk about —
         // an overdue row, a slipped row whose list voted 'ask', or any
         // reminder (the reminders section is informational but still a
@@ -424,7 +432,7 @@ async function runAutoCarryOverBatch(args: {
     undo?: { label?: string; action: () => Promise<void> | void };
     durationMs?: number;
   }) => string;
-}): Promise<{ sentence: string; toast: () => void } | null> {
+}): Promise<{ sentence: string; saved: Task[]; toast: () => void } | null> {
   const { action, targets } = args;
   if (targets.length === 0) return null;
 
@@ -488,6 +496,7 @@ async function runAutoCarryOverBatch(args: {
   if (restore.length === 0) {
     return {
       sentence,
+      saved: sent,
       toast: () => {
         args.showToast({ message });
       },
@@ -502,7 +511,7 @@ async function runAutoCarryOverBatch(args: {
     // was changed" (277), and what landed shows either way.
     const undoNow = new Date().toISOString();
     const undone: Task[] = [];
-    const { failure: undoFailure } = await writeAll(
+    const { saved: undoSaved, failure: undoFailure } = await writeAll<(typeof restore)[number], Task>(
       'undo',
       restore,
       async ({ task, saved, previousScheduledDate }) => {
@@ -510,6 +519,7 @@ async function runAutoCarryOverBatch(args: {
         if (
           now == null ||
           now.list_id !== task.list_id ||
+          isLeaving(now) ||
           !(
             sameTaskDay(now.scheduled_date, newDate) ||
             sameTaskDay(now.scheduled_date, previousScheduledDate)
@@ -517,12 +527,14 @@ async function runAutoCarryOverBatch(args: {
         ) {
           return LEFT_ALONE;
         }
-        await invoke<Task>('update_task', {
-          task: { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
-        });
+        const row = await updateTask(
+          { ...now, scheduled_date: previousScheduledDate, updated_at: undoNow },
+          { before: now, mayWait: true },
+        );
         undone.push(task);
+        return row;
       },
-      { laneOf: ({ task }) => args.reads.laneOf(task) },
+      { laneOf: ({ task }) => args.reads.laneOf(task), canWait: () => true },
     );
     args.invalidateData();
     if (undoFailure != null) throw undoFailure;
@@ -530,14 +542,20 @@ async function runAutoCarryOverBatch(args: {
     // a task given another day, moved or gone since was left alone.
     args.announce(
       undone.length > 0
-        ? args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
-            count: carriedCount(args.roots, undone),
-          })
+        ? await withWaiting(
+            args.t('dialogs.dayStartReview.carryOver.undoAnnounce', {
+              count: carriedCount(args.roots, undone),
+            }),
+            undoSaved,
+            args.t,
+            { many: true },
+          )
         : args.t('dialogs.dayStartReview.carryOver.undoNothing'),
     );
   };
   return {
     sentence,
+    saved: sent,
     toast: () => {
       args.showToast({ message, undo: { action: undo } });
     },

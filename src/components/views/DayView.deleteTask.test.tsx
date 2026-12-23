@@ -41,7 +41,10 @@ const h = vi.hoisted(() => {
   };
   const tasks = { tasks: [] as unknown[], taskListById: new Map() };
   const announce = vi.fn();
-  const invoke = vi.fn((_command: string, _args?: unknown) => Promise.resolve([] as unknown));
+  const invoke = vi.fn((command: string, _args?: unknown) =>
+    // A deletion that went through answers nothing.
+    Promise.resolve((command === 'delete_task' ? null : []) as unknown),
+  );
   return { viewState, store, dialogState, invalidateData, tasks, announce, invoke };
 });
 
@@ -150,7 +153,7 @@ describe('the Delete key on a task in the day view', () => {
     expect(deletes()).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /^löschen$|^bestätigen$/i }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(deletes()).toEqual([['delete_task', { id: 't-1', listId: 'L1' }]]);
+    expect(deletes()).toEqual([['delete_task', { id: 't-1', listId: 'L1', mayWait: true }]]);
     expect(h.announce).toHaveBeenCalledWith(expect.stringMatching(/Bericht/));
   });
 

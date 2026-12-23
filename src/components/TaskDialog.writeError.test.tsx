@@ -374,6 +374,35 @@ describe('TaskDialog: a status change whose save stood in part', () => {
     expect(updates()).toHaveLength(3);
   });
 
+  it('says what waits beside a subtask that was turned away', async () => {
+    // The task and the other subtask are kept on this device: "partly saved,
+    // check what got through" alone would send the reader looking there.
+    const waits: (args: unknown) => Promise<Task> = (args) =>
+      Promise.resolve({ ...(args as { task: Task }).task, pending: 'not_sent' });
+    answers.update_task = [waits, () => Promise.reject(coreError(Facts.busy())), waits];
+    answers.pending_changes = [() => Promise.resolve({ accounts: [], changes: [] })];
+    await completeParent();
+    const note = await screen.findByText(/nur zum Teil gespeichert/);
+    expect(note.textContent).toMatch(
+      / 2 Änderungen sind bisher nur auf diesem Gerät gespeichert\. Aperio schickt sie weiter, sobald der Anbieter antwortet\.$/,
+    );
+    expect(updates()).toHaveLength(3);
+  });
+
+  it('says what of the family waits where the task itself was saved in part', async () => {
+    const waits: (args: unknown) => Promise<Task> = (args) =>
+      Promise.resolve({ ...(args as { task: Task }).task, pending: 'not_sent' });
+    answers.update_task = [
+      () => Promise.reject(coreError(Facts.partlySaved('assignees', Facts.busy()))),
+      waits,
+      waits,
+    ];
+    answers.pending_changes = [() => Promise.resolve({ accounts: [], changes: [] })];
+    await completeParent();
+    const note = await screen.findByText(/nur zum Teil gespeichert/);
+    expect(note.textContent).toMatch(/ 2 Änderungen sind bisher nur auf diesem Gerät gespeichert\./);
+  });
+
   it('says nothing of a family member whose save stood in part with its status', async () => {
     // Review round 21 of #128: it took the new status, yet the sentence said
     // it did not.

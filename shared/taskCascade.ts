@@ -24,6 +24,7 @@ import type {
   Task,
   TaskStatus,
 } from './types';
+import { writeStatusLanded } from './eventWriteError';
 
 export interface StatusWrite {
   taskId: string;
@@ -100,6 +101,7 @@ function wireTasks(allTasks: readonly Task[]): CascadeInput['tasks'] {
     // fixture pins that (`an-empty-scheduled-date-counts-as-dated`).
     parent_id: t.parent_id || null,
     scheduled_date: t.scheduled_date,
+    pending: t.pending ?? null,
   }));
 }
 
@@ -174,6 +176,40 @@ export function planStatusCascade(
   return hydrate(
     JSON.parse(rules().planStatusCascadeJson(JSON.stringify(input))) as StatusWriteWire[],
   );
+}
+
+/**
+ * Which writes of a status change may be kept to be sent later, asked as they go
+ * out one after the other. `pressed` is the task you changed, where it is one of
+ * them: once it did not change, nothing of its family is kept, or a parent would
+ * be done while the subtask still stands. Once another did not, neither is what
+ * stands above it, whose status was derived from it.
+ */
+export function cascadeWaits(
+  pressed: string | null,
+  tasks: readonly Task[],
+): { mayWait(taskId: string): boolean; failed(taskId: string, err: unknown): void } {
+  const parentOf = new Map(tasks.map((task) => [task.id, task.parent_id]));
+  const above = new Set<string>();
+  let pressedFailed = false;
+  return {
+    mayWait: (taskId) => !pressedFailed && !above.has(taskId),
+    failed: (taskId, err) => {
+      // Its status stands: only a later step of its save was turned away.
+      if (writeStatusLanded(err)) return;
+      if (taskId === pressed) pressedFailed = true;
+      for (let id = parentOf.get(taskId); id && !above.has(id); id = parentOf.get(id)) {
+        above.add(id);
+      }
+    },
+  };
+}
+
+/** Whether a subtask's deletion may wait until its provider can take it, where
+ *  `above` is what its parents become without it: not where one would be done
+ *  while the subtask still stands (F10). */
+export function deletionMayWait(above: readonly StatusWrite[]): boolean {
+  return above.every(({ status }) => status !== 'completed' && status !== 'cancelled');
 }
 
 /**

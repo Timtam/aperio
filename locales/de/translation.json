@@ -486,13 +486,15 @@
       "unconfirmed": "noch nicht bestätigt",
       "deleting": "wird gelöscht",
       "question": "wartet auf deine Entscheidung",
+      "deletion_question": "Löschung wartet auf deine Entscheidung",
       "not_saved": "Speichern fehlgeschlagen"
     },
     "editor": {
       "not_sent": "Deine letzte Änderung an dieser Aufgabe ist noch nicht beim Anbieter angekommen. Hier siehst du sie schon.",
       "unconfirmed": "Deine letzte Änderung an dieser Aufgabe ist noch nicht bestätigt: Aperio sendet sie gerade, der Anbieter hat nicht klar geantwortet, oder es ist erst ein Teil gespeichert. Hier siehst du sie schon ganz.",
-      "deleting": "Du hast diese Aufgabe gelöscht. Beim Anbieter ist das noch nicht angekommen.",
+      "deleting": "Du hast diese Aufgabe gelöscht. Beim Anbieter ist das noch nicht angekommen. Speicherst du sie hier, bleibt sie bestehen.",
       "question": "Eine Änderung an dieser Aufgabe wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“.",
+      "deletion_question": "Du hast diese Aufgabe gelöscht. Die Löschung wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“. Speicherst du die Aufgabe hier, bleibt sie bestehen.",
       "not_saved": "Eine Änderung an dieser Aufgabe wurde nicht oder nur zum Teil gespeichert. Den Grund findest du in den Einstellungen unter „Ausstehende Änderungen“."
     },
     "kind": {
@@ -524,8 +526,59 @@
       "sign_in": "Noch nicht gesendet, weil der Anbieter eine neue Anmeldung verlangt.",
       "unsure": "Ob die letzte Anfrage angekommen ist, ist unklar. Bevor Aperio die Änderung noch einmal schickt, sieht es nach.",
       "partly": "Bisher ist nur ein Teil gespeichert. Aperio sieht nach, was noch fehlt, und schickt den Rest.",
+      "takenBack": "Du hast die Aufgabe danach wieder gespeichert. Aperio sieht nach, ob die Löschung schon angekommen ist, und schickt sie nicht noch einmal.",
       "because": "Noch nicht gesendet, denn {{reason}}.",
       "none": "Noch nicht gesendet."
+    },
+    "until": {
+      "answers": "sobald {{account}} antwortet",
+      "paused": "sobald du {{account}} fortsetzt",
+      "signIn": "sobald du dich bei {{account}} neu angemeldet hast",
+      "several": "sobald die Anbieter antworten",
+      "mixed": "sobald es geht. Worauf sie warten, steht in den Einstellungen unter „Ausstehende Änderungen“",
+      "question": "sobald du unter „Ausstehende Änderungen“ entschieden hast",
+      "unknown": "sobald der Anbieter antwortet"
+    },
+    "saved": {
+      "one": "Auf diesem Gerät gespeichert. Aperio schickt es weiter, {{until}}.",
+      "oneTo": "Auf diesem Gerät gespeichert. Aperio schickt es an {{account}}, {{until}}.",
+      "many_one": "1 Änderung ist bisher nur auf diesem Gerät gespeichert. Aperio schickt sie weiter, {{until}}.",
+      "many_other": "{{count}} Änderungen sind bisher nur auf diesem Gerät gespeichert. Aperio schickt sie weiter, {{until}}.",
+      "deletion": "„{{title}}“ wird gelöscht, {{until}}.",
+      "keptAfterAll": "Du hast „{{title}}“ inzwischen wieder gespeichert. Aperio versucht das Löschen deshalb nicht noch einmal.",
+      "unsure": "Ob es angekommen ist, ist noch unklar. Aperio sieht nach, {{until}}.",
+      "partly": "Bisher ist nur ein Teil gespeichert. Aperio schickt den Rest, {{until}}.",
+      "manyUnsure_one": "1 Änderung ist noch nicht bestätigt. Aperio sieht nach, {{until}}.",
+      "manyUnsure_other": "{{count}} Änderungen sind noch nicht bestätigt. Aperio sieht nach, {{until}}."
+    },
+    "news": {
+      "landed": {
+        "edit_task": "Die Änderung an „{{title}}“ ist beim Anbieter angekommen.",
+        "delete_task": "„{{title}}“ ist jetzt auch beim Anbieter gelöscht.",
+        "many": "{{count}} Änderungen sind beim Anbieter angekommen."
+      },
+      "question": {
+        "edit_task": "Deine Änderung an „{{title}}“ wartet auf deine Entscheidung.",
+        "delete_task": "Die Löschung von „{{title}}“ wartet auf deine Entscheidung.",
+        "many": "{{count}} Änderungen warten auf deine Entscheidung."
+      },
+      "refused": {
+        "edit_task": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat.",
+        "delete_task": "„{{title}}“ ist nicht gelöscht, weil der Anbieter es abgelehnt hat.",
+        "gone": {
+          "edit_task": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil Aperio die Aufgabe beim Anbieter nicht mehr findet.",
+          "delete_task": "Die Löschung von „{{title}}“ ist nicht angekommen, weil Aperio die Aufgabe beim Anbieter nicht mehr findet."
+        },
+        "partly": "Deine Änderung an „{{title}}“ ist nur zum Teil gespeichert.",
+        "many": "{{count}} Änderungen sind nicht gespeichert.",
+        "manyPartly": "{{count}} Änderungen sind nicht oder nur zum Teil gespeichert."
+      },
+      "given_up": {
+        "edit_task": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
+        "delete_task": "„{{title}}“ wird beim Anbieter nicht mehr gelöscht, weil das Konto entfernt wurde.",
+        "many": "{{count}} Änderungen werden nicht mehr gesendet, weil das Konto entfernt wurde."
+      },
+      "where": "Mehr dazu in den Einstellungen unter „Ausstehende Änderungen“."
     },
     "state": {
       "sending": "Wird gerade gesendet.",
@@ -623,11 +676,15 @@
     "button_other": "Ausstehende Änderungen, {{count}} Änderungen",
     "buttonQuestions_one": ", 1 wartet auf deine Entscheidung",
     "buttonQuestions_other": ", {{count}} warten auf deine Entscheidung",
+    "buttonFailed_one": ", 1 fehlgeschlagen",
+    "buttonFailed_other": ", {{count}} fehlgeschlagen",
     "status": {
       "waiting_one": "1 Änderung steht aus.",
       "waiting_other": "{{count}} Änderungen stehen aus.",
       "question_one": "1 Änderung wartet auf deine Entscheidung.",
-      "question_other": "{{count}} Änderungen warten auf deine Entscheidung."
+      "question_other": "{{count}} Änderungen warten auf deine Entscheidung.",
+      "failed_one": "1 Änderung ist fehlgeschlagen.",
+      "failed_other": "{{count}} Änderungen sind fehlgeschlagen."
     }
   },
   "syncStatus": {

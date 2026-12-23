@@ -1,4 +1,4 @@
-//! The rows of the waiting changes (migration 0056). Every function works on
+//! The rows of the waiting changes (migrations 0056 and 0057). Every function works on
 //! the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 
@@ -44,6 +44,9 @@ pub struct Operation {
     pub unsure: bool,
     /// The provider said it has another version, and nobody has looked since.
     pub outdated: bool,
+    /// You saved the task again after the request of this deletion went out: you
+    /// keep the task. It is not sent once more.
+    pub taken_back: bool,
     /// The change of the same task that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -79,6 +82,7 @@ impl Operation {
             queued: true,
             unsure: false,
             outdated: false,
+            taken_back: false,
             after: None,
             failures: 0,
             pause: None,
@@ -174,7 +178,7 @@ fn entry(not_before_ms: i64, anchored_at_ms: i64) -> GateEntry {
 const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, version, base_json,
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
-    changed_at_ms";
+    changed_at_ms, taken_back";
 
 /// The changes that match `filter`, the oldest first.
 fn select(
@@ -277,21 +281,6 @@ pub(super) fn of_item(
     select(c, &filter, params![account, list, item])
 }
 
-/// The changes of a task that arrived and are still in the list.
-pub(super) fn arrived_of(
-    c: &Connection,
-    account: &str,
-    list: &str,
-    item: &str,
-) -> DbResult<Vec<Operation>> {
-    let landed = OperationState::Landed.word();
-    select(
-        c,
-        "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state = ?4",
-        params![account, list, item, landed],
-    )
-}
-
 /// The changes of an account that may still arrive.
 pub(super) fn open_of(c: &Connection, account: &str) -> DbResult<Vec<Operation>> {
     let open = words(OperationState::is_open);
@@ -352,7 +341,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
         "UPDATE write_operations SET
             state = ?2, queued = ?3, unsure = ?4, outdated = ?5, after_id = ?6, failures = ?7,
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
-            made_for = ?12, changed_at_ms = ?13, announced = ?14
+            made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15
           WHERE id = ?1",
         params![
             op.id,
@@ -369,6 +358,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.made_for,
             op.changed_at_ms,
             op.announced,
+            op.taken_back,
         ],
     )?;
     let Some(change) = &op.change else {
@@ -402,9 +392,9 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             (id, account_id, list_id, item_id, kind, state, title, version, base_json,
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
-             changed_at_ms, announced)
+             changed_at_ms, announced, taken_back)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
         params![
             op.id,
             op.account,
@@ -430,6 +420,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.created_at_ms,
             op.changed_at_ms,
             op.announced,
+            op.taken_back,
         ],
     )?;
     Ok(())
@@ -620,9 +611,12 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
     )?;
     let sql = format!(
         "UPDATE write_operations
-            SET state = ?2, sent_by = NULL, after_id = NULL, announced = 0
-          WHERE account_id = ?1 AND state IN {}",
-        shown_states()
+            SET state = ?2, sent_by = NULL, after_id = NULL,
+                -- What was turned away before, and told, ends no other way now.
+                announced = CASE WHEN state = '{refused}' THEN announced ELSE 0 END
+          WHERE account_id = ?1 AND state IN {shown}",
+        refused = OperationState::Refused.word(),
+        shown = shown_states()
     );
     c.execute(&sql, params![account, OperationState::GivenUp.word()])?;
     c.execute(
@@ -678,6 +672,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Operation> {
         announced: r.get(22)?,
         created_at_ms: r.get(23)?,
         changed_at_ms: r.get(24)?,
+        taken_back: r.get(25)?,
     })
 }
 

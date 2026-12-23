@@ -263,16 +263,19 @@ fn on_demand() -> TaskRecurrence {
     }
 }
 
-/// Save `task` from a surface that does not say what it showed.
+/// Save `task` from a surface that shows what the store has now.
 async fn update_task(
     host: &TaskWriteHost<'_>,
     task: Task,
     previous_list_id: Option<String>,
     may_wait: bool,
 ) -> cal_core::Result<Task> {
+    let list = previous_list_id.as_ref().unwrap_or(&task.list_id);
+    let rows = host.cache.shown_tasks(&host.account_of(list), list);
+    let shown = rows.unwrap().into_iter().find(|row| row.id == task.id);
     let save = TaskSave {
+        before: shown.unwrap_or_else(|| task.clone()),
         task,
-        before: None,
         previous_list_id,
         may_wait,
     };
@@ -512,7 +515,7 @@ async fn a_save_and_a_deletion_wait_where_that_shows() {
                 .unwrap();
             let host = f.host();
             let answer = if delete {
-                super::delete_task(&host, "t-1".into(), Some("L1".into()), may_wait).await
+                super::delete_task(&host, "t-1".into(), "L1".into(), may_wait).await
             } else {
                 let mut edit = task("t-1", "L1");
                 edit.title = "Bins out, both".into();
@@ -523,7 +526,7 @@ async fn a_save_and_a_deletion_wait_where_that_shows() {
                 assert_eq!(f.kept(), 1);
                 // The next one meets a provider that said it is busy.
                 assert_eq!(f.heard(), once);
-                super::delete_task(&host, "t-1".into(), Some("L1".into()), true)
+                super::delete_task(&host, "t-1".into(), "L1".into(), true)
                     .await
                     .unwrap();
                 assert_eq!(f.kept(), 1);
@@ -562,6 +565,37 @@ async fn a_save_behind_a_lost_answer_waits_and_says_so() {
     assert_eq!(f.heard(), ["written L1", "changed"]);
 }
 
+/// A deletion waits for the save before it, and the task is saved again
+/// meanwhile: it is not deleted.
+#[tokio::test]
+async fn a_deletion_taken_back_before_its_turn_is_not_sent() {
+    use cal_core::operation::PendingMark;
+    for (changed, mark) in [(true, Some(PendingMark::NotSent)), (false, None)] {
+        let f = Fixture::new();
+        let provider = Provider::fine();
+        f.account(ACC, "caldav", provider.clone(), &["L1"]);
+        let rows = [task("t-1", "L1")];
+        f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
+        let mut edit = task("t-1", "L1");
+        if changed {
+            edit.title = "Bins out, both".into();
+        }
+        let host = f.host();
+        let turn = f.operations.turn(ACC, "t-1").await;
+        let (deleted, ()) = tokio::join!(
+            super::delete_task(&host, "t-1".into(), "L1".into(), true),
+            async {
+                update_task(&host, edit, None, true).await.unwrap();
+                drop(turn);
+            }
+        );
+        let kept = deleted.unwrap().expect("the task stays");
+        assert_eq!(kept.pending, mark);
+        assert!(provider.deleted.lock().unwrap().is_empty());
+        assert_eq!(f.kept(), usize::from(changed), "the save goes on alone");
+    }
+}
+
 /// What a row said about its waiting change is no part of the task: it is
 /// neither sent nor kept.
 #[tokio::test]
@@ -590,7 +624,7 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
             .replace_list_tasks(ACC, "L1", &[task("t-1", "L1")])
             .unwrap();
         let read_before = f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
-        let deleted = super::delete_task(&f.host(), "t-1".into(), Some("L1".into()), false).await;
+        let deleted = super::delete_task(&f.host(), "t-1".into(), "L1".into(), false).await;
         assert_eq!(deleted.is_ok(), left == 0);
         assert_eq!(rows(&f), left);
         assert!(f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1") > read_before);
@@ -601,10 +635,9 @@ async fn a_deletion_reaches_the_cache_the_sync_log_and_the_notice() {
     let f = Fixture::new();
     let list = f.local_list("Home");
     let local = f.local.create_task_sync(&list, new_task(None)).unwrap();
-    for list in [Some(list), None] {
-        let id = local.id.clone();
-        let deleted = super::delete_task(&f.host(), id, list.clone(), true).await;
-        assert_eq!(deleted.is_ok(), list.is_some(), "deleted once");
+    for once in [true, false] {
+        let deleted = super::delete_task(&f.host(), local.id.clone(), list.clone(), true).await;
+        assert_eq!(deleted.is_ok(), once);
     }
     assert_eq!(f.heard(), ["changed"]);
     assert_eq!(f.logged().await.matches("task.deleted").count(), 1);
@@ -667,7 +700,15 @@ async fn a_turn_is_completed_once() {
     let rows = std::slice::from_ref(&open);
     f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
     let host = f.host();
-    let press = || update_task(&host, completed(open.clone()), None, false);
+    let press = || {
+        let save = TaskSave {
+            task: completed(open.clone()),
+            before: open.clone(),
+            previous_list_id: None,
+            may_wait: false,
+        };
+        super::update_task(&host, save)
+    };
     let turn = f.operations.turn(ACC, "t-1").await;
     let (first, second, ()) = tokio::join!(press(), press(), async { drop(turn) });
     let next = chrono::NaiveDate::from_ymd_opt(2026, 12, 21);
@@ -680,17 +721,9 @@ async fn a_turn_is_completed_once() {
     };
     assert_eq!(sent(), (1, 1));
 
-    // From a list that was not read since, too, whether it says so or not.
+    // From a list that was not read since, too.
     let shown = press().await.unwrap();
     assert_eq!((shown.scheduled_date, shown.status), (next, open.status));
-    assert_eq!(sent(), (1, 1));
-    let save = TaskSave {
-        task: completed(open.clone()),
-        before: Some(open.clone()),
-        previous_list_id: None,
-        may_wait: false,
-    };
-    super::update_task(&host, save).await.unwrap();
     assert_eq!(sent(), (1, 1));
     // The turn that is next is completed as ever.
     let mut done = completed(open);
@@ -715,7 +748,7 @@ async fn a_press_from_an_old_view_does_not_reach_the_next_turn() {
     };
     let press = || {
         let done = Next::Edit(Box::new(completed(open.clone())));
-        f.operations.outside(ACC, "L1", "t-1", done, None)
+        f.operations.outside(ACC, "L1", "t-1", done, Some(&open))
     };
     store(&open);
     let first = press();
@@ -725,10 +758,10 @@ async fn a_press_from_an_old_view_does_not_reach_the_next_turn() {
     let up = f
         .operations
         .brought_up(completed(open.clone()), &mut second);
-    assert!(
-        matches!(up, Err(Stopped::Fails(Error::Conflict(_)))),
-        "{up:?}"
-    );
+    let Err(Stopped::Done(shown)) = up else {
+        panic!("its turn is over: {up:?}");
+    };
+    assert_eq!(*shown, next, "the turn that is next");
 }
 
 /// A repeat Aperio keeps itself: a refresh that reads the task as done while the
@@ -780,7 +813,7 @@ async fn a_task_that_is_gone_is_deleted() {
                 .unwrap();
             assert_eq!(copy.original_left_in, None);
         } else {
-            super::delete_task(&f.host(), "t-1".into(), Some("L1".into()), false)
+            super::delete_task(&f.host(), "t-1".into(), "L1".into(), false)
                 .await
                 .unwrap();
         }
@@ -958,7 +991,7 @@ async fn a_local_task_that_is_being_moved_takes_no_change() {
     let (moving, edited, deleted, ()) = tokio::join!(
         update_task(&host, moved.clone(), Some(from.clone()), false),
         update_task(&host, completed(edit), None, true),
-        super::delete_task(&host, moved.id.clone(), Some(from.clone()), true),
+        super::delete_task(&host, moved.id.clone(), from.clone(), true),
         async { drop(turn) },
     );
     assert!(moving.is_ok());
@@ -984,13 +1017,13 @@ async fn a_deletion_during_a_move_says_the_task_is_elsewhere() {
         let turn = f.operations.turn(ACC, "t-1").await;
         let (moving, deleted, ()) = tokio::join!(
             update_task(&host, moved, Some("L1".into()), false),
-            super::delete_task(&host, "t-1".into(), Some("L1".into()), may_wait),
+            super::delete_task(&host, "t-1".into(), "L1".into(), may_wait),
             async { drop(turn) },
         );
         assert!(moving.is_ok());
         assert!(matches!(deleted, Err(Error::NotFound(_))), "{deleted:?}");
         assert_eq!(*provider.deleted.lock().unwrap(), ["t-1"], "the move's own");
-        let late = super::delete_task(&host, "t-1".into(), Some("L1".into()), may_wait).await;
+        let late = super::delete_task(&host, "t-1".into(), "L1".into(), may_wait).await;
         assert!(matches!(late, Err(Error::NotFound(_))), "{late:?}");
         assert_eq!(f.kept(), 0);
     }

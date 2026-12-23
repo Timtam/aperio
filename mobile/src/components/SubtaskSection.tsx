@@ -38,18 +38,20 @@ import {
   writeErrorMessage,
 } from '@aperio/shared';
 
-import { createTask, deleteTask, getTasks, updateTask } from '../api/client';
+import { createTask, getTasks, updateTask } from '../api/client';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useCacheReload } from '../state/cacheObserver';
 import { FAILED_FOCUS_WATCH_MS } from '../state/reviewFocus';
 import { canStoreInProgress } from '../state/taskBehaviour';
 import {
   applyTaskToggle,
+  checkOffAnnounce,
   checkOffErrorMessage,
+  deleteTaskOfFamily,
   recomputeAncestors,
   setTaskStatusTo,
-  statusAnnounce,
 } from '../state/taskToggle';
+import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { PendingGlyph } from './PendingGlyph';
@@ -220,14 +222,15 @@ export function SubtaskSection({
       // A new open child can re-derive the parent (e.g. completed → in_progress)
       // — recompute ancestors against the post-create snapshot (coupling knob).
       // The subtask stands by then: a failure there is a later step (277).
-      await writeAfterLanded('cascade', async () =>
+      const above = await writeAfterLanded('cascade', async () =>
         recomputeAncestors(parentTask.id, await getTasks(parentTask.list_id)),
       );
       setNewTitle('');
       onAdd();
       await reload();
       onChanged();
-      announce(t('dialogs.task.subtasks.added', { title }));
+      const said = t('dialogs.task.subtasks.added', { title });
+      announce(await withWaiting(said, above, t, { many: true }));
     } catch (err) {
       // A subtask that stands leaves the field, so adding again does not make
       // it twice, and the list reads again (decision 277) — also one whose
@@ -247,16 +250,16 @@ export function SubtaskSection({
     async (sub: Task) => {
       goneWatch.current = null;
       try {
-        const next = await applyTaskToggle(sub, list, all);
+        const done = await applyTaskToggle(sub, list, all);
         await reload();
         onChanged();
-        if (next) announce(statusAnnounce(t, next, sub.title));
+        if (done) announce(await checkOffAnnounce(t, done, sub.title));
       } catch (err) {
         // A check-off that landed in part — the subtask, not its parent — is
         // real: the list reads again, as on the desktop (decision 277).
         void reload();
         onChanged();
-        announce(checkOffErrorMessage(err, t));
+        announce(await checkOffErrorMessage(err, t));
       }
     },
     [all, list, reload, onChanged, t],
@@ -266,20 +269,19 @@ export function SubtaskSection({
     async (sub: Task, status: TaskStatus) => {
       goneWatch.current = null;
       try {
-        await setTaskStatusTo(sub, status, list, all);
+        const saved = await setTaskStatusTo(sub, status, list, all);
         await reload();
         onChanged();
-        announce(
-          t('mobile.subtaskStatusSet', {
-            title: sub.title,
-            status: t(`dialogs.task.status.${STATUS_LABEL_KEY[status]}`),
-          }),
-        );
+        const said = t('mobile.subtaskStatusSet', {
+          title: sub.title,
+          status: t(`dialogs.task.status.${STATUS_LABEL_KEY[status]}`),
+        });
+        announce(await withWaiting(said, saved, t));
       } catch (err) {
         // As a check-off: what landed shows (decision 277).
         void reload();
         onChanged();
-        announce(checkOffErrorMessage(err, t));
+        announce(await checkOffErrorMessage(err, t));
       }
     },
     [all, list, reload, onChanged, t],
@@ -298,21 +300,21 @@ export function SubtaskSection({
           : 'high'
         : nextPriority(sub.priority);
       try {
-        await updateTask({ ...sub, priority: next });
+        const saved = await updateTask(
+          { ...sub, priority: next },
+          { before: sub, mayWait: true },
+        );
         await reload();
         onChanged();
-        announce(
-          twoLevel
-            ? t(
-                isImportantPriority(next)
-                  ? 'chipMenu.importantSet'
-                  : 'chipMenu.importantCleared',
-                { title: sub.title },
-              )
-            : t('mobile.priorityCycled', {
-                priority: t(`dialogs.task.priority.${next}`),
-              }),
-        );
+        const said = twoLevel
+          ? t(
+              isImportantPriority(next) ? 'chipMenu.importantSet' : 'chipMenu.importantCleared',
+              { title: sub.title },
+            )
+          : t('mobile.priorityCycled', {
+              priority: t(`dialogs.task.priority.${next}`),
+            });
+        announce(await withWaiting(said, [saved], t));
       } catch (err) {
         // A save whose answer was lost may have landed: the subtasks read
         // again, as on the desktop (277).
@@ -328,18 +330,24 @@ export function SubtaskSection({
       goneWatch.current = null;
       let deleted = false;
       try {
-        await deleteTask(sub.id, sub.list_id);
-        deleted = true;
-        // Removing the last open child can mark the parent completed — recompute
-        // ancestors against the post-deletion snapshot. The subtask is gone by
-        // then: a failure there is a later step (277).
-        await writeAfterLanded('cascade', async () =>
-          recomputeAncestors(parentTask.id, await getTasks(parentTask.list_id)),
+        // Removing the last open child can mark the parent completed.
+        const { shown, above } = await deleteTaskOfFamily(
+          sub,
+          await getTasks(parentTask.list_id),
+          () => {
+            deleted = true;
+          },
         );
-        onRemove(index);
+        // Its row stays until a deletion that waits goes: so does focus.
+        if (shown == null) onRemove(index);
         await reload();
         onChanged();
-        announce(t('dialogs.task.deleted', { title: sub.title }));
+        const said = await deletedOrWaiting(
+          t('dialogs.task.deleted', { title: sub.title }),
+          shown,
+          t,
+        );
+        announce(await withWaiting(said, above, t, { many: true }));
       } catch (err) {
         // What landed shows (decision 277); a subtask that is gone moves
         // focus on as a delete that worked does — also one whose delete
@@ -351,7 +359,7 @@ export function SubtaskSection({
         announce(writeErrorMessage(err, t));
       }
     },
-    [parentTask.id, parentTask.list_id, onRemove, reload, onChanged, t],
+    [parentTask.list_id, onRemove, reload, onChanged, t],
   );
 
   const onAction = (sub: Task, index: number, event: AccessibilityActionEvent) => {

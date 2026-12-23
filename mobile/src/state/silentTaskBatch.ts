@@ -14,35 +14,36 @@ import type { Task } from '@aperio/shared';
  * (`src/components/silentTaskBatch.ts`).
  */
 export interface SilentBatchDeps {
-  /** A busy provider holds back the rest of its account (`writeAll`). */
+  /** The account whose provider takes a write (`writeAll`). */
   laneOf: (task: Task) => string;
   /** A fresh read of the task, or `null` once it is gone. */
   current: (task: Task) => Promise<Task | null>;
   /** Whether a screen has the task open: its save would undo the batch's
    *  write, or be undone by it. */
   isOpen: (task: Task) => boolean;
-  write: (task: Task) => Promise<unknown>;
+  /** Save the task as the fresh read (`before`) and the change left it. */
+  write: (task: Task, before: Task) => Promise<Task>;
   log: (level: 'info' | 'warn', line: string) => void;
 }
 
 /**
  * Write a silent batch as the desktop does (`writeAll`): `change` applied to
  * a fresh read of each target, one task after the other; a failure is logged
- * and lets the other tasks go, a busy provider holds back the rest of its
- * account. A task that is gone, in another list, open on a screen (asked
+ * and lets the other tasks go. What the provider cannot take now is kept on
+ * this device, as on the desktop. A task that is gone, in another list, open on a screen (asked
  * after the read, right before the write, as on the desktop), or no longer as
  * the batch planned it (`standsAsPlanned`) is left alone, and so is one whose
  * day the change would leave as it is. What was written comes back (the
- * planned copies), and the failure, if any.
+ * planned copies, and the tasks as `saved`), and the failure, if any.
  */
 export async function writeSilentBatch(
   what: string,
   targets: readonly Task[],
   change: (task: Task) => Task,
   deps: SilentBatchDeps,
-): Promise<{ written: Task[]; failure: unknown }> {
+): Promise<{ written: Task[]; saved: Task[]; failure: unknown }> {
   const left = new Set<Task>();
-  const { landed: written, failure } = await writeAll(
+  const { landed: written, saved, failure } = await writeAll<Task, Task>(
     'batch',
     targets,
     async (task) => {
@@ -58,9 +59,9 @@ export async function writeSilentBatch(
       }
       const copy = change(now);
       if (sameTaskDay(copy.scheduled_date, now.scheduled_date)) return LEFT_ALONE;
-      await deps.write(copy);
+      return deps.write(copy, now);
     },
-    { laneOf: deps.laneOf },
+    { laneOf: deps.laneOf, canWait: () => true },
   );
   if (failure !== null) {
     deps.log(
@@ -71,5 +72,5 @@ export async function writeSilentBatch(
   if (left.size > 0) {
     deps.log('info', `day-start: ${what} left ${left.size} task(s) alone (open or changed)`);
   }
-  return { written, failure };
+  return { written, saved, failure };
 }

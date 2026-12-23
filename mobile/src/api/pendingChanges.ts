@@ -2,7 +2,7 @@
 // the desktop's `pending_changes` commands: JSON passthrough over the cal-ffi
 // bridge into the shared types. The rules are the core's.
 
-import type { PendingChange, PendingChanges } from '@aperio/shared';
+import type { PendingChange, PendingChanges, PendingNews } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 
@@ -10,6 +10,10 @@ import CalFfi from '../../modules/cal-ffi';
  *  that are over. */
 export const pendingChanges = async (): Promise<PendingChanges> =>
   JSON.parse(await CalFfi.pendingChangesJson()) as PendingChanges;
+
+/** What is over, or needs you, since this was last asked: each change once. */
+export const pendingNews = async (): Promise<PendingNews[]> =>
+  JSON.parse(await CalFfi.pendingNewsJson()) as PendingNews[];
 
 /** Send a change now, whatever holds it. The change as it stands then; `null`
  *  where it is not there any more. */

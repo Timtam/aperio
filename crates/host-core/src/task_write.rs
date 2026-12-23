@@ -148,9 +148,8 @@ pub struct TaskSave {
     pub task: Task,
     /// The task as the surface showed it when the edit began. What differs from
     /// it is what the save changes itself; all else goes out as the store has it by
-    /// then. `None` where the surface does not say: the task counts as shown the
-    /// way the store has it when it is saved.
-    pub before: Option<Task>,
+    /// then.
+    pub before: Task,
     /// The list the editor loaded it from: where it differs from the task's list,
     /// the save is a move to that list (the list picker doubles as "move to
     /// another list").
@@ -179,7 +178,6 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
         previous_list_id,
         may_wait,
     } = save;
-    let before = before.as_ref();
     // What the host said about the row, not a part of the task.
     task.pending = None;
     if task.series_id.is_none()
@@ -194,7 +192,7 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
     if let Some(previous) = previous_list_id.filter(|previous| *previous != task.list_id) {
         let source = host.account_of(&previous);
         if source != LOCAL_ID || target != LOCAL_ID {
-            return move_across(host, task, before, previous, &source, &target).await;
+            return move_across(host, task, &before, previous, &source, &target).await;
         }
     }
     if target == LOCAL_ID {
@@ -203,21 +201,19 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
         let _turn = host.operations.turn(LOCAL_ID, &task.id).await;
         update_local(host, task)
     } else {
-        update_external(host, task, before, &target, may_wait).await
+        update_external(host, task, &before, &target, may_wait).await
     }
 }
 
-/// Delete the task `id` of the list `list_id`. Without a list it is looked for
-/// in the local store. With `may_wait` a deletion on an external list is kept
+/// Delete the task `id` of the list `list_id`. With `may_wait` a deletion on an external list is kept
 /// and sent later where the provider cannot take it now: `Some`, the task as it
 /// is shown until then (F1).
 pub async fn delete_task(
     host: &TaskWriteHost<'_>,
     id: String,
-    list_id: Option<String>,
+    list: String,
     may_wait: bool,
 ) -> cal_core::Result<Option<Task>> {
-    let list = list_id.unwrap_or_default();
     let account = host.account_of(&list);
     let then = host.operations.done_to(&account, &id);
     if account == LOCAL_ID {
@@ -236,6 +232,10 @@ pub async fn delete_task(
         Begun::Goes(sent) => sent,
     };
     let _turn = host.operations.turn(&account, &id).await;
+    if let Some(shown) = host.operations.kept_after_all(&sent) {
+        host.waits(&list);
+        return Ok(Some(shown));
+    }
     let done = host.operations.done_to(&account, &id);
     let moved = || Error::NotFound("the task was moved to another list".into());
     let answer = match done.left_since(&then) {
@@ -302,7 +302,7 @@ fn update_local(host: &TaskWriteHost<'_>, task: Task) -> cal_core::Result<Task> 
 async fn move_across(
     host: &TaskWriteHost<'_>,
     mut task: Task,
-    before: Option<&Task>,
+    before: &Task,
     previous: String,
     source: &str,
     target: &str,
@@ -430,13 +430,14 @@ async fn move_across(
 async fn update_external(
     host: &TaskWriteHost<'_>,
     task: Task,
-    before: Option<&Task>,
+    before: &Task,
     account: &str,
     may_wait: bool,
 ) -> cal_core::Result<Task> {
     let ext = host.external(account, &task.list_id)?;
     let next = Next::Edit(Box::new(task.clone()));
-    let begun = host.begin(account, &task.list_id, &task.id, next, before, may_wait);
+    let list = &task.list_id;
+    let begun = host.begin(account, list, &task.id, next, Some(before), may_wait);
     let mut sent = match begun {
         Begun::Waits(shown) => {
             host.waits(&task.list_id);

@@ -55,13 +55,14 @@ vi.mock('../../mobile/src/state/appLock', () => ({
 /** The phone's module, through a path the type checker does not follow (see
  *  `moveActions.parity.test.ts`). */
 const MODULE = '../../mobile/src/state/whenAlertCanShow';
-type AlertModule = { whenAlertCanShow: () => Promise<void>; AFTER_COVER_MS: number };
+type AlertModule = { whenAlertCanShow: () => Promise<boolean>; AFTER_COVER_MS: number };
 
 /** Whether the promise has settled, without waiting for it. */
-function track(promise: Promise<void>) {
-  const state = { done: false };
-  void promise.then(() => {
+function track(promise: Promise<boolean>) {
+  const state = { done: false, waited: false };
+  void promise.then((waited) => {
     state.done = true;
+    state.waited = waited;
   });
   return state;
 }
@@ -81,7 +82,17 @@ describe('when a system alert may open by itself', () => {
     const { whenAlertCanShow } = (await import(/* @vite-ignore */ MODULE)) as AlertModule;
     const ready = track(whenAlertCanShow());
     await vi.advanceTimersByTimeAsync(0);
-    expect(ready.done).toBe(true);
+    expect(ready).toEqual({ done: true, waited: false });
+  });
+
+  it('says that you came back, also without a lock', async () => {
+    const { whenAlertCanShow } = (await import(/* @vite-ignore */ MODULE)) as AlertModule;
+    appState.currentState = 'background';
+    const ready = track(whenAlertCanShow());
+    await vi.advanceTimersByTimeAsync(1000);
+    appState.goTo('active');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ready).toEqual({ done: true, waited: true });
   });
 
   it('waits for the return to the front, and a moment more after the cover, even when the cover is gone first', async () => {

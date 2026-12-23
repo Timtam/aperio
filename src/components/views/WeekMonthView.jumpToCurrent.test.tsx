@@ -264,7 +264,7 @@ describe.each([
     expect(question.textContent).toMatch(/Bericht/);
     fireEvent.click(screen.getByRole('button', { name: /^löschen$|^bestätigen$/i }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    expect(deletes()).toEqual([['delete_task', { id: 't-1', listId: 'L1' }]]);
+    expect(deletes()).toEqual([['delete_task', { id: 't-1', listId: 'L1', mayWait: true }]]);
   });
 
   it('opens the real task on Enter', async () => {

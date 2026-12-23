@@ -10,16 +10,13 @@
 //!   ([`WaitingChanges`]); the rows themselves stay as the provider had them.
 //! - The runner ([`Operations::run`]) sends what waits, one account beside the
 //!   other and one change after the other within it.
-//!
-//! No surface lets a save wait yet: that comes with the list of the pending
-//! changes (4-3).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use cal_core::operation::{
     can_wait, hold, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, Hold, MadeFrom,
-    Next, OperationState, PendingMark, Remaining, StepOutcome, TaskChange, Turns,
+    Next, OperationKind, OperationState, PendingMark, Remaining, StepOutcome, TaskChange, Turns,
 };
 use cal_core::task_diff::{on_one_date, TaskField};
 use cal_core::{Error, Landed, Task, TaskStatus};
@@ -69,6 +66,8 @@ pub struct Operations {
     /// What holds the accounts, as it was when the surfaces were told last. `None`
     /// once one of them was shown something else.
     told: Mutex<Option<Vec<PendingAccount>>>,
+    /// The changes given up with their account, as the list was told last.
+    given_up: Mutex<HashSet<String>>,
     /// How many saves by hand may have landed without their answer, by account
     /// and list: what a run read of the list before is no longer sure.
     unsettled: Mutex<HashMap<(String, String), u64>>,
@@ -175,7 +174,7 @@ pub(crate) struct Carried {
     unread: bool,
     /// Whether the store had the task then.
     known: bool,
-    /// What it was made from ([`made_from`]); `None` where that is not known.
+    /// What it was made from; `None` for a deletion.
     made: Option<MadeFrom>,
     /// What it changes at the provider; `None` where that is not known.
     change: Option<TaskChange>,
@@ -228,9 +227,7 @@ impl Carried {
         carried.known = true;
         carried.change = match next {
             Next::Edit(target) => {
-                let at = (account, list, item);
-                let (seen, done) = (&carried.seen, &carried.then);
-                carried.made = made_from(c, at, target, before, &row, seen, done)?;
+                carried.made = before.map(|before| made_from(before, &row, &carried.seen));
                 TaskChange::edit(row, (**target).clone())
             }
             Next::Delete => Some(TaskChange::deletion(row)),
@@ -413,6 +410,7 @@ impl Operations {
             carried: Noted::default(),
             asked: Noted::default(),
             told: Mutex::new(Some(Vec::new())),
+            given_up: Mutex::default(),
             unsettled: Mutex::default(),
             done: Mutex::default(),
         }
@@ -487,8 +485,8 @@ impl Operations {
     }
 
     /// Decide what the save `next` of the task `id` does, and keep it. `before` is
-    /// the task as the surface showed it, where that says so. Where the journal
-    /// cannot be used, the save goes out as ever.
+    /// the task as the surface showed it, for an edit. Where the journal cannot be
+    /// used, the save goes out as ever.
     pub(crate) fn begin(
         &self,
         account: &str,
@@ -564,15 +562,9 @@ impl Operations {
 
     /// `task`, made from `before`, goes from `list` to another one, with all that
     /// waits for it.
-    pub(crate) fn moving(
-        &self,
-        account: &str,
-        list: &str,
-        task: &Task,
-        before: Option<&Task>,
-    ) -> OnItsWay {
+    pub(crate) fn moving(&self, account: &str, list: &str, task: &Task, before: &Task) -> OnItsWay {
         let next = Next::Edit(Box::new(task.clone()));
-        let mut carried = self.carried_now((account, list, &task.id), &next, before);
+        let mut carried = self.carried_now((account, list, &task.id), &next, Some(before));
         carried.moves = true;
         OnItsWay::Outside(Box::new(carried))
     }
@@ -652,7 +644,7 @@ impl Operations {
         let then = self.done_to(account, item);
         let next = match next {
             Next::Edit(task) => {
-                made = made_from(tx, (account, list, item), task, before, &row, &ops, &then)?;
+                made = before.map(|before| made_from(before, &row, &ops));
                 let kept = made
                     .as_ref()
                     .and_then(|made| made.over(task, &row, &current));
@@ -674,28 +666,50 @@ impl Operations {
                 begun => begun,
             }));
         };
-        let on_its_way = last.state == OperationState::Sending || self.is_carried(&last.id);
-        if on_its_way || last.unsure {
+        let keeps = matches!(next, Next::Edit(_));
+        let carried = self.is_carried(&last.id);
+        if last.state == OperationState::Sending || carried || last.unsure {
+            if last.is_deletion() && !keeps && !carried {
+                // One deletion is enough. The save on its way that may take this
+                // one with it would not take what you say now.
+                last.taken_back = false;
+                last.queued = true;
+                journal::put(tx, &last)?;
+                let ops = journal::of_item(tx, account, list, item)?;
+                return Ok(Some(Begun::Waits(Box::new(shown(row, &ops)))));
+            }
             // Nobody knows whether it arrives: the new change comes after it.
             let change = match next {
                 Next::Edit(task) => TaskChange::edit(current, *task),
                 Next::Delete => Some(TaskChange::deletion(current)),
             };
+            if change.as_ref().is_some_and(TaskChange::completes_a_turn) {
+                return Ok(None);
+            }
+            // Deleted once more while another save may take the deletion along, the
+            // new one counts alone: nobody is asked about the one before.
+            if keeps || last.is_deletion() {
+                open.push(&last);
+                take_back(tx, &open, now)?;
+            }
             if let Some(change) = change {
-                if change.completes_a_turn() {
-                    return Ok(None);
-                }
                 let mut op = Operation::new(account, list, item, change, now);
                 op.made_for = made_for;
-                op.after = Some(last.id);
+                op.after = Some(last.id.clone());
                 journal::put(tx, &op)?;
             }
         } else {
             let below = laid(&open);
             let change = last.change.as_ref();
-            match change.and_then(|change| change.joined(&below, next)) {
+            let change = change.and_then(|change| change.joined(&below, next));
+            if change.as_ref().is_some_and(TaskChange::completes_a_turn) {
+                return Ok(None);
+            }
+            if keeps {
+                take_back(tx, &open, now)?;
+            }
+            match change {
                 None => journal::remove(tx, &last.id)?,
-                Some(change) if change.completes_a_turn() => return Ok(None),
                 Some(change) => {
                     last.set_change(change);
                     last.start_over(now);
@@ -940,6 +954,37 @@ impl Operations {
         waits
     }
 
+    /// The turn of the deletion `sent` has come. `Some`, the task as it is shown,
+    /// where you took it back meanwhile: it is not sent, and what you saved since
+    /// goes on without it.
+    pub(crate) fn kept_after_all(&self, sent: &OnItsWay) -> Option<Task> {
+        let OnItsWay::Kept(flight) = sent else {
+            return None;
+        };
+        let kept = self.db.with_immediate_tx(|tx| {
+            let op = journal::get(tx, &flight.id)?;
+            let Some(op) = op.filter(|op| op.is_sent_by(&self.holder)) else {
+                return Ok(None);
+            };
+            let row = task_row(tx, &op.account, &op.list, &op.item)?;
+            let Some(row) = row.filter(|_| op.taken_back) else {
+                return Ok(None);
+            };
+            taken_back(tx, &op)?;
+            let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
+            Ok(Some(shown(row, &ops)))
+        });
+        let kept = kept.unwrap_or_else(|err| {
+            tracing::warn!(%err, "whether a deletion was taken back is unknown; it is sent");
+            None
+        });
+        if kept.is_some() {
+            self.list_changed();
+            self.wake.notify_one();
+        }
+        kept
+    }
+
     /// The task the move `sent` copied stands in the other list, and in this one
     /// too: `err` met its deletion here. Another move that waits for its turn makes
     /// no second copy.
@@ -966,8 +1011,10 @@ impl Operations {
         if op.made_for != self.account_state(tx, &op.account)? {
             // The server before said so. The one the account has now neither waits
             // for that, nor gets the change unasked.
-            op.ask(now);
-            journal::put(tx, &op)?;
+            if !taken_back(tx, &op)? {
+                op.ask(now);
+                journal::put(tx, &op)?;
+            }
             return Ok(outcome);
         }
         match outcome {
@@ -992,7 +1039,10 @@ impl Operations {
                 refuse(tx, &mut op, now)?;
             }
         }
-        journal::put(tx, &op)?;
+        // Unsure, a deletion you took back stays until the list was read.
+        if outcome == StepOutcome::Unsure || !taken_back(tx, &op)? {
+            journal::put(tx, &op)?;
+        }
         Ok(outcome)
     }
 
@@ -1032,6 +1082,7 @@ impl Operations {
     /// An account is gone, and its changes with it: they were given up where its row
     /// was deleted.
     pub fn account_gone(&self) {
+        self.more_given_up();
         self.list_changed();
         self.look_again();
     }
@@ -1039,12 +1090,32 @@ impl Operations {
     /// What other devices did was brought in. An account may be gone with it,
     /// whether this device had an adapter for it or not.
     pub fn accounts_synced(&self) {
-        let given_up = |op: &Operation| op.state == OperationState::GivenUp;
-        match self.db.with_read_conn(journal::untold) {
-            Ok(untold) if !untold.iter().any(given_up) => self.tell_holds(),
-            Ok(_) => self.account_gone(),
-            Err(err) => tracing::warn!(%err, "whether changes were given up is unknown"),
+        if self.more_given_up() {
+            self.list_changed();
+            self.look_again();
+        } else {
+            self.tell_holds();
         }
+    }
+
+    /// Whether changes were given up since this was last asked. Not all of them are
+    /// news: of one turned away before you were told then.
+    fn more_given_up(&self) -> bool {
+        let now = match self.db.with_read_conn(journal::every) {
+            Ok(ops) => ops
+                .into_iter()
+                .filter(|op| op.state == OperationState::GivenUp)
+                .map(|op| op.id)
+                .collect(),
+            Err(err) => {
+                tracing::warn!(%err, "whether changes were given up is unknown");
+                return false;
+            }
+        };
+        let mut known = self.given_up.lock().expect("given up changes poison");
+        let more = !known.is_superset(&now);
+        *known = now;
+        more
     }
 
     /// The tasks of `list` show something else now.
@@ -1066,53 +1137,12 @@ fn given_back(task: Task, one_date: bool) -> Task {
     }
 }
 
-/// What the save `task` was made from: `before`, the task as the surface showed it,
-/// or, where that does not say, as it is shown now with its changes `ops`. `None`
-/// where it is not known: the save comes from another version than `row`, the one
-/// the store has, and not because a change of Aperio's own arrived meanwhile.
-/// `done` is what the saves from here did to the task.
-fn made_from(
-    c: &Connection,
-    (account, list, item): (&str, &str, &str),
-    task: &Task,
-    before: Option<&Task>,
-    row: &Task,
-    ops: &[Operation],
-    done: &Turns,
-) -> DbResult<Option<MadeFrom>> {
-    let seen = match before {
-        Some(before) => before.clone(),
-        None if own_versions(c, account, list, item, &task.etag, &row.etag)? => {
-            done.as_shown(task, shown(row.clone(), ops))
-        }
-        None => return Ok(None),
-    };
+/// What a save was made from: `before`, the task as the surface showed it, over
+/// `row`, the one the store has, and its changes `ops`.
+fn made_from(before: &Task, row: &Task, ops: &[Operation]) -> MadeFrom {
     let open = ops.iter().filter(|op| op.state.is_open());
     let waiting = open.filter_map(|op| op.change.as_ref());
-    Ok(Some(MadeFrom::new(seen, row, waiting)))
-}
-
-/// Whether the version `seen` of a task became `now` through changes that waited
-/// here and arrived, or is that version.
-fn own_versions(
-    c: &Connection,
-    account: &str,
-    list: &str,
-    item: &str,
-    seen: &Option<String>,
-    now: &Option<String>,
-) -> DbResult<bool> {
-    if seen == now {
-        return Ok(true);
-    }
-    let mut at = seen.clone();
-    for op in journal::arrived_of(c, account, list, item)? {
-        let Some(change) = op.change else { continue };
-        if let Some(answer) = change.target.filter(|_| change.base.etag == at) {
-            at = answer.etag;
-        }
-    }
-    Ok(at == *now)
+    MadeFrom::new(before.clone(), row, waiting)
 }
 
 /// The change `op` arrived and left `row` at the provider (`None`: the task is
@@ -1148,11 +1178,6 @@ fn landed(tx: &Connection, mut op: Operation, row: Option<&Task>, now: i64) -> D
     if !op.queued {
         return journal::remove(tx, &op.id);
     }
-    if let (Some(change), Some(row)) = (&mut op.change, row) {
-        if change.target.is_some() {
-            change.target = Some(row.clone());
-        }
-    }
     op.rest(OperationState::Landed, now);
     op.last_error = None;
     journal::put(tx, &op)?;
@@ -1177,6 +1202,32 @@ fn go_on_without(tx: &Connection, given_up: &Operation) -> DbResult<()> {
         next.set_change(change.without(before));
     }
     journal::put(tx, &next)
+}
+
+/// You keep the task after all: the deletions among its changes `open` are taken
+/// back. Whether one of them arrived is seen once the list was read again; none is
+/// sent once more to find out, nor asks you any longer.
+fn take_back(tx: &Connection, open: &[&Operation], now: i64) -> DbResult<()> {
+    let deletions = open.iter().filter(|op| op.is_deletion());
+    for op in deletions.filter(|op| !op.taken_back) {
+        let mut op = Operation::clone(op);
+        op.taken_back = true;
+        if op.state == OperationState::Question {
+            op.rest(OperationState::Waiting, now);
+        }
+        journal::put(tx, &op)?;
+    }
+    Ok(())
+}
+
+/// Whether `op` is a deletion you took back. It is dropped then: the task stands
+/// there still, and what you saved since goes on without it.
+fn taken_back(tx: &Connection, op: &Operation) -> DbResult<bool> {
+    if op.taken_back {
+        go_on_without(tx, op)?;
+        journal::remove(tx, &op.id)?;
+    }
+    Ok(op.taken_back)
 }
 
 /// `err` met every change of the account: all of them wait, for the time the
@@ -1329,17 +1380,21 @@ fn are_shown(ops: &[Operation]) -> bool {
     ops.iter().any(|op| op.queued && op.state.is_open())
 }
 
-/// The task `row` as it is shown with its changes `ops`, the oldest first.
+/// The task `row` as it is shown with its changes `ops`, the oldest first. The
+/// last one that is open says what will become of it; one that asks holds up all
+/// of them.
 fn shown(row: Task, ops: &[Operation]) -> Task {
     let mark = if are_shown(ops) {
         let open = || ops.iter().filter(|op| op.state.is_open());
-        if open().any(|op| op.state == OperationState::Question) {
-            Some(PendingMark::Question)
-        } else {
-            open()
-                .next_back()
-                .and_then(|op| pending_mark(op.kind, op.state, op.unsure))
-        }
+        let asks = open().find(|op| op.state == OperationState::Question);
+        open().next_back().and_then(|last| {
+            let state = asks.map_or(last.state, |op| op.state);
+            let kind = match last.taken_back {
+                true => OperationKind::EditTask,
+                false => last.kind,
+            };
+            pending_mark(kind, state, last.unsure)
+        })
     } else if ops.iter().any(|op| op.state == OperationState::Refused) {
         return Task {
             pending: Some(PendingMark::NotSaved),
@@ -1356,6 +1411,10 @@ fn shown(row: Task, ops: &[Operation]) -> Task {
 }
 
 impl Operation {
+    fn is_deletion(&self) -> bool {
+        self.kind == OperationKind::DeleteTask
+    }
+
     /// `row` with this change laid over it.
     fn over(&self, row: Task) -> Task {
         match &self.change {
@@ -1418,6 +1477,7 @@ impl Operation {
     fn start_over(&mut self, now: i64) {
         self.rest(OperationState::Waiting, now);
         self.outdated = false;
+        self.taken_back = false;
         if self.wants_sign_in() {
             return;
         }

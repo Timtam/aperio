@@ -73,6 +73,7 @@ import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTasks } from '../../state/useTasks';
+import { withWaiting } from '../../state/waitingWords';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useViewState } from '../../state/viewStateContext';
@@ -712,14 +713,13 @@ export function MonthView() {
       }
       if (payload.task.scheduled_date === dayKey) return;
       try {
-        await scheduleTaskOnDay(payload.task, dayKey);
+        const saved = await scheduleTaskOnDay(payload.task, dayKey);
         invalidateData();
-        announce(
-          t('views.backlog.scheduled', {
-            title: payload.task.title,
-            date: fmt.format(day, 'PPP'),
-          }),
-        );
+        const said = t('views.backlog.scheduled', {
+          title: payload.task.title,
+          date: fmt.format(day, 'PPP'),
+        });
+        announce(await withWaiting(said, [saved], t));
       } catch (err) {
         // A failed save may have landed in part: the rows read again, as the
         // week and day drops do (decision 277).

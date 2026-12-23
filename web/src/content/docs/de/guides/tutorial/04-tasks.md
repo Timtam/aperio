@@ -500,6 +500,64 @@ jeden beliebigen Tag.
 Eine Aufgabe ohne Datum landet weiterhin im Backlog — die Angebote stehen
 neben dem Feld, sie füllen es nicht von selbst aus.
 
+## Änderungen, die noch nicht angekommen sind
+
+Nimmt ein Anbieter gerade nichts an, weil er ausgelastet ist, die Verbindung
+fehlt oder er eine neue Anmeldung verlangt, geht nichts verloren, was du an
+einer bestehenden Aufgabe änderst: Aperio speichert es auf diesem Gerät und
+schickt es von selbst weiter, sobald der Anbieter wieder antwortet. Beim
+Speichern sagt Aperio das dazu. Die Aufgabe zeigt deine Änderung sofort, und
+ihre Zeile sagt, wie es um sie steht:
+
+- **noch nicht gesendet** – die Änderung wartet. Du kannst die Aufgabe
+  trotzdem weiter bearbeiten.
+- **noch nicht bestätigt** – Aperio hat die Änderung losgeschickt, aber keine
+  klare Antwort bekommen. Es sieht nach, was angekommen ist, und schickt, was
+  noch fehlt.
+- **wird gelöscht** – der Anbieter weiß noch nichts von deiner Löschung.
+  Speicherst du die Aufgabe, bleibt sie bestehen.
+- **wartet auf deine Entscheidung** – beim Anbieter hat sich inzwischen
+  dasselbe geändert, oder das Konto hat andere Einstellungen als vorher.
+  Aperio schickt nichts, bis du entschieden hast. Bei einer Aufgabe, die du
+  gelöscht hast, heißt es **Löschung wartet auf deine Entscheidung**.
+- **Speichern fehlgeschlagen** – der Anbieter hat die Änderung abgelehnt, ganz
+  oder zum Teil. Die Aufgabe zeigt wieder, was dort steht.
+
+So warten kann das Bearbeiten, Abhaken, Umplanen und Löschen einer Aufgabe,
+auch im Tagesstart und bei mehreren auf einmal. Nicht warten können eine neue
+Aufgabe, das Verschieben in eine andere Liste und das Abhaken einer
+wiederkehrenden Aufgabe; dort sagt Aperio, dass es nicht ging, und du versuchst
+es später noch einmal. Ebenso bei Terminen und Kontakten.
+
+### Die Liste der ausstehenden Änderungen
+
+Unter **Einstellungen → Ausstehende Änderungen** steht alles, was noch nicht
+angekommen ist, nach Konten geordnet, dazu die letzten Änderungen, die
+gewartet haben und angekommen sind. Jeder Eintrag sagt, was er ändert, warum er
+wartet und wann Aperio es das nächste Mal versucht. Dort kannst du:
+
+- **Jetzt versuchen**, ohne die Wartezeit abzuwarten. Das geht auch bei einer
+  abgelehnten Änderung.
+- **Verwerfen**, was du doch nicht willst. Die Aufgabe zeigt dann wieder den
+  Stand des Anbieters.
+- **Entscheiden**, wenn beide Seiten dasselbe geändert haben: **Meine Änderung
+  senden** oder **Stand des Anbieters behalten**. Der Eintrag nennt beides.
+- **Aufgabe öffnen**.
+- Ein Konto **pausieren** und später **fortsetzen**. Solange es pausiert ist,
+  schickt Aperio von selbst keine wartende Änderung dorthin; angezeigt und
+  aktualisiert wird es weiter.
+
+Kommt eine wartende Änderung an, scheitert sie oder braucht sie deine
+Entscheidung, sagt Aperio das einmal. Am Handy steht außerdem am Tab
+**Einstellungen**, wie viele Änderungen gescheitert sind oder auf dich warten,
+und der Knopf für Aktualisieren und Abgleich nennt, wie viele ausstehen.
+
+> **Nur auf diesem Gerät:** Deine anderen Geräte sehen eine wartende Änderung
+> erst, wenn sie beim Anbieter angekommen ist. Aperio schickt sie nur, solange
+> es läuft: Beendest du es am Computer, während noch etwas wartet, fragt es
+> vorher nach. Entfernst du ein Konto, sagt die Rückfrage, wie viele Änderungen
+> dort noch nicht angekommen sind; sie werden dann nicht mehr gesendet.
+
 ## Zusammenfassung
 
 Du kannst Aufgaben anlegen, abhaken, einplanen, wiederholen lassen und in

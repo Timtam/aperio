@@ -1,0 +1,156 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { waitingWords, type Task, type WaitingFacts } from '@aperio/shared';
+import i18n from '../i18n';
+import { aChange, aTask } from '../testing/pendingChanges';
+
+/** What an action says once a save of it waits (`shared/taskSave.ts`), in
+ *  German as both devices say it. */
+
+const t = i18n.getFixedT('de') as (key: string, values?: Record<string, unknown>) => string;
+const SAID = '„Einkaufen“ auf heute verschoben.';
+
+const ACCOUNTS = [
+  { id: 'google', display_name: 'Google' },
+  { id: 'work', display_name: 'Arbeit' },
+];
+const task = (over: Partial<Task> = {}): Task =>
+  aTask({ id: 't1', list_id: 'l1', pending: 'not_sent', ...over });
+const change = (over: Parameters<typeof aChange>[0] = {}) =>
+  aChange({ task_id: 't1', list_id: 'l1', account_id: 'google', state: 'waiting', ...over });
+const words = (over: Partial<WaitingFacts['list']> = {}) =>
+  waitingWords(async () => ({
+    list: { accounts: [], changes: [change()], ...over },
+    accounts: ACCOUNTS,
+  }));
+const lane = (over: Partial<WaitingFacts['list']['accounts'][number]>) => ({
+  accounts: [{ account_id: 'google', paused: false, hold: null, next_at_ms: null, ...over }],
+});
+
+describe('what an action says of a save that waits', () => {
+  it('adds nothing where every save arrived, and asks nothing', async () => {
+    const read = vi.fn();
+    const { withWaiting, deletedOrWaiting } = waitingWords(read);
+    expect(await withWaiting(SAID, [task({ pending: null }), null, undefined], t)).toBe(SAID);
+    expect(await deletedOrWaiting('Gelöscht.', null, t)).toBe('Gelöscht.');
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('names the account and what the save waits for', async () => {
+    const kept = `${SAID} Auf diesem Gerät gespeichert. Aperio schickt es an Google, `;
+    const said = (over: Partial<WaitingFacts['list']>) => words(over).withWaiting(SAID, [task()], t);
+    expect(await said({})).toBe(`${kept}sobald Google antwortet.`);
+    expect(await said(lane({ hold: 'offline' }))).toBe(`${kept}sobald Google antwortet.`);
+    expect(await said(lane({ hold: 'sign_in' }))).toBe(
+      `${kept}sobald du dich bei Google neu angemeldet hast.`,
+    );
+    // Stopped by the user goes first: signing in again would not send it.
+    expect(await said(lane({ paused: true, hold: 'sign_in' }))).toBe(
+      `${kept}sobald du Google fortsetzt.`,
+    );
+  });
+
+  it('says it without a name where the account is not known', async () => {
+    const plain =
+      `${SAID} Auf diesem Gerät gespeichert. Aperio schickt es weiter, ` +
+      'sobald der Anbieter antwortet.';
+    expect(await words({ changes: [] }).withWaiting(SAID, [task()], t)).toBe(plain);
+    // A change that is over, or one of the same id in another list, is not
+    // what this save waits for.
+    const others = [change({ state: 'refused' }), change({ list_id: 'l9' })];
+    expect(await words({ changes: others }).withWaiting(SAID, [task()], t)).toBe(plain);
+    const unread = waitingWords(() => Promise.reject(new Error('no list')));
+    expect(await unread.withWaiting(SAID, [task()], t)).toBe(plain);
+  });
+
+  it('counts what waits of an action on several tasks', async () => {
+    const saved = [task(), task({ id: 't2' }), task({ id: 't3', pending: null })];
+    const changes = [change(), change({ task_id: 't2' })];
+    expect(await words({ changes }).withWaiting('3 Aufgaben verschoben.', saved, t)).toBe(
+      '3 Aufgaben verschoben. 2 Änderungen sind bisher nur auf diesem Gerät gespeichert. ' +
+        'Aperio schickt sie weiter, sobald Google antwortet.',
+    );
+    // Two accounts: neither is named alone.
+    const two = [change(), change({ task_id: 't2', account_id: 'work' })];
+    expect(await words({ changes: two }).withWaiting(SAID, saved, t)).toContain(
+      'sobald die Anbieter antworten.',
+    );
+    // One task of a batch still reads as one of several.
+    expect(await words().withWaiting(SAID, [task()], t, { many: true })).toContain(
+      '1 Änderung ist bisher nur auf diesem Gerät gespeichert.',
+    );
+  });
+
+  it('says nothing of a change that failed before', async () => {
+    const saved = [task({ pending: 'not_saved' })];
+    expect(await words({ changes: [change({ state: 'refused' })] }).withWaiting(SAID, saved, t)).toBe(
+      SAID,
+    );
+  });
+
+  it('never says "saved on this device" of one that went out without a clear answer', async () => {
+    const unsure = task({ pending: 'unconfirmed' });
+    const said = (over: Parameters<typeof change>[0], many?: boolean) =>
+      words({ changes: [change({ unsure: true, ...over })] }).withWaiting(SAID, [unsure], t, { many });
+    expect(await said({})).toBe(
+      `${SAID} Ob es angekommen ist, ist noch unklar. Aperio sieht nach, sobald Google antwortet.`,
+    );
+    const partly = { class: 'network', leftover: 'partly-saved', step: 'assignees' } as const;
+    expect(await said({ reason: partly })).toBe(
+      `${SAID} Bisher ist nur ein Teil gespeichert. Aperio schickt den Rest, ` +
+        'sobald Google antwortet.',
+    );
+    expect(await said({}, true)).toContain('1 Änderung ist noch nicht bestätigt. Aperio sieht nach');
+  });
+
+  it('names no reason for all where they wait for different things', async () => {
+    const saved = [task(), task({ id: 't2' })];
+    const mixed = 'sobald es geht. Worauf sie warten, steht in den Einstellungen';
+    const changes = [change(), change({ task_id: 't2', account_id: 'work' })];
+    const paused = { ...lane({ paused: true }), changes };
+    expect(await words(paused).withWaiting(SAID, saved, t)).toContain(mixed);
+    // One of them for you, the other for the provider.
+    const asks = [task(), task({ id: 't2', pending: 'question' })];
+    expect(await words({ changes }).withWaiting(SAID, asks, t)).toContain(mixed);
+  });
+
+  it('sends the reader to the list where a change waits for a decision', async () => {
+    expect(await words().withWaiting(SAID, [task({ pending: 'question' })], t)).toBe(
+      `${SAID} Auf diesem Gerät gespeichert. Aperio schickt es weiter, ` +
+        'sobald du unter „Ausstehende Änderungen“ entschieden hast.',
+    );
+  });
+
+  it('names what the first of several changes of one task waits for', async () => {
+    // The second one waits for the first alone, and says nothing of the sign-in.
+    const changes = [change({ hold: 'sign_in' }), change({ behind_another: true })];
+    expect(await words({ changes }).withWaiting(SAID, [task()], t)).toContain(
+      'sobald du dich bei Google neu angemeldet hast.',
+    );
+  });
+
+  it('says of a deletion that asks that it waits for you', async () => {
+    const shown = task({ title: 'Einkaufen', pending: 'deletion_question' });
+    const asks = words({ changes: [change({ kind: 'delete_task', state: 'question' })] });
+    expect(await asks.deletedOrWaiting('„Einkaufen“ gelöscht.', shown, t)).toBe(
+      '„Einkaufen“ wird gelöscht, sobald du unter „Ausstehende Änderungen“ entschieden hast.',
+    );
+  });
+
+  it('says of a deletion that waits that the task goes later, not that it is gone', async () => {
+    const shown = task({ title: 'Einkaufen', pending: 'deleting' });
+    expect(await words().deletedOrWaiting('„Einkaufen“ gelöscht.', shown, t)).toBe(
+      '„Einkaufen“ wird gelöscht, sobald Google antwortet.',
+    );
+  });
+
+  it('says of a deletion that failed that the task saved again meanwhile is kept', async () => {
+    for (const pending of ['not_sent', 'unconfirmed', undefined] as const) {
+      const shown = task({ title: 'Einkaufen', pending });
+      expect(await words().deletedOrWaiting('„Einkaufen“ gelöscht.', shown, t)).toBe(
+        'Du hast „Einkaufen“ inzwischen wieder gespeichert. ' +
+          'Aperio versucht das Löschen deshalb nicht noch einmal.',
+      );
+    }
+  });
+});

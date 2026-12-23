@@ -132,7 +132,8 @@ import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { editEventWithScope } from '../state/eventEditScope';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
-import { applyTaskToggle, checkOffErrorMessage, statusAnnounce } from '../state/taskToggle';
+import { applyTaskToggle, checkOffAnnounce, checkOffErrorMessage } from '../state/taskToggle';
+import { deletedOrWaiting } from '../state/waitingWords';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { getDayLogsInRange, listDayMarkers } from '../api/dayMarkers';
 import { DayLogDialog } from './DayLogDialog';
@@ -1475,16 +1476,16 @@ export function CalendarDayList({
   const toggleTask = useCallback(
     async (task: Task) => {
       try {
-        const next = await applyTaskToggle(task, listsById.get(task.list_id), tasks);
-        if (next == null) return;
+        const done = await applyTaskToggle(task, listsById.get(task.list_id), tasks);
+        if (done == null) return;
         setWriteError(null);
-        announce(statusAnnounce(t, next, task.title));
+        announce(await checkOffAnnounce(t, done, task.title));
         await load();
       } catch (err) {
         // A check-off that landed in part is real: the day reads again, as on
         // the desktop (decision 277).
         void load();
-        announce(t('mobile.error', { message: checkOffErrorMessage(err, t) }));
+        announce(t('mobile.error', { message: await checkOffErrorMessage(err, t) }));
       }
     },
     [announce, listsById, load, t, tasks],
@@ -1504,9 +1505,11 @@ export function CalendarDayList({
               onPress: () => {
                 void (async () => {
                   try {
-                    await apiDeleteTask(task.id, task.list_id);
+                    const shown = await apiDeleteTask(task, { mayWait: true });
                     setWriteError(null);
-                    announce(t('mobile.deleted', { title: task.title }));
+                    announce(
+                      await deletedOrWaiting(t('mobile.deleted', { title: task.title }), shown, t),
+                    );
                     await load();
                   } catch (err) {
                     // A delete whose answer was lost may have landed: the day

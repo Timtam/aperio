@@ -21,12 +21,13 @@ import {
   createSection,
   createTask as apiCreateTask,
   deleteSection,
+  deleteTask,
   showContextMenu,
   taskListMembers,
   updateSection,
+  updateTask,
   type ContextMenuItemRequest,
 } from '../api/client';
-import { invoke } from '@tauri-apps/api/core';
 import {
   assigneeField,
   type AssigneePool,
@@ -35,9 +36,12 @@ import {
   autoDateOnStart,
   clampAssignees,
   type CodedError,
+  cascadeWaits,
+  deletionMayWait,
   effortSuffix,
   eventWriteFailureReason,
   eventWriteLeftover,
+  failureOfWrites,
   familyNotAllSentence,
   findOffer,
   fromBackend as recurrenceFromBackend,
@@ -103,6 +107,7 @@ import {
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTasks } from '../state/useTasks';
+import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
@@ -1072,7 +1077,7 @@ export function TaskDialog({
       // snapshot we hand the planner has to *include* the freshly
       // created row, since `tasks` is the pre-mutation cache. The
       // subtask stands by then: a failure here is a later step (277).
-      await writeAfterLanded('cascade', () =>
+      const above = await writeAfterLanded('cascade', () =>
         applyAncestorWrites(
           planAncestorRecompute(task.id, [...tasks, created], {
             cascadeEnabled,
@@ -1086,7 +1091,8 @@ export function TaskDialog({
       // so a fast user may have started the next title — don't wipe that.
       setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
       invalidateData();
-      announce(t('dialogs.task.subtasks.added', { title: trimmed }));
+      const said = t('dialogs.task.subtasks.added', { title: trimmed });
+      announce(await withWaiting(said, above, t, { many: true }));
     } catch (err) {
       // A subtask that stands leaves the field, so adding again does not make
       // it twice, and the rows read again (decision 277) — also one whose own
@@ -1146,29 +1152,30 @@ export function TaskDialog({
   const deleteSubtask = useCallback(
     async (subtask: Task) => {
       try {
-        await invoke<void>('delete_task', {
-          id: subtask.id,
-          listId: subtask.list_id,
-        });
         // Recompute ancestors against the post-deletion snapshot:
         // removing the last open child should mark the parent
         // completed (or whatever its other children imply).
-        // The subtask is gone by then: a failure there is a later step (277).
+        const snapshot = tasks.filter((row) => row.id !== subtask.id);
         const parentId = subtask.parent_id;
-        if (parentId) {
-          const snapshot = tasks.filter((row) => row.id !== subtask.id);
-          await writeAfterLanded('cascade', () =>
-            applyAncestorWrites(
-              planAncestorRecompute(parentId, snapshot, {
-                cascadeEnabled,
-                ...(autoDate ? { todayKey: todayIsoKey() } : {}),
-              }),
-              snapshot,
-            ),
-          );
-        }
+        const above = parentId
+          ? planAncestorRecompute(parentId, snapshot, {
+              cascadeEnabled,
+              ...(autoDate ? { todayKey: todayIsoKey() } : {}),
+            })
+          : [];
+        const shown = await deleteTask(subtask, { mayWait: deletionMayWait(above) });
+        // The subtask is gone by then, or on its way out: a failure there is a
+        // later step (277).
+        const saved = await writeAfterLanded('cascade', () =>
+          applyAncestorWrites(above, snapshot),
+        );
         invalidateData();
-        announce(t('dialogs.task.deleted', { title: subtask.title }));
+        const said = await deletedOrWaiting(
+          t('dialogs.task.deleted', { title: subtask.title }),
+          shown,
+          t,
+        );
+        announce(await withWaiting(said, saved, t, { many: true }));
       } catch (err) {
         // What landed shows (decision 277).
         invalidateData();
@@ -1427,22 +1434,15 @@ export function TaskDialog({
       // The family's status writes after a root whose save stood in part
       // with its status: every one attempted; what did not take, as a
       // sentence to follow the root's (`familyNotAllSentence`), empty when
-      // every one did. The phone says the same.
+      // every one did. The rows that took go into `kept`: some may wait. The
+      // phone says the same.
       const followFamily = async (
         writes: StatusWrite[],
         rows: Task[],
+        kept: Task[],
       ): Promise<string> => {
-        const byId = new Map(rows.map((row) => [row.id, row]));
-        const failures: unknown[] = [];
-        for (const w of writes) {
-          const target = byId.get(w.taskId);
-          if (!target) continue;
-          try {
-            await writeAncestor(target, w);
-          } catch (err) {
-            failures.push(err);
-          }
-        }
+        const { failures, saved } = await tryAncestorWrites(writes, rows);
+        kept.push(...saved);
         const family = familyNotAllSentence(failures, t);
         return family ? ` ${family}` : '';
       };
@@ -1579,6 +1579,9 @@ export function TaskDialog({
       // they need said (an original kept, a copy short of a part); and the
       // subtasks still to go, named when it stops before every one went.
       const movedSoFar: Task[] = [];
+      // What of the family a status change wrote: some of it may wait, also
+      // where the rest failed.
+      const familySaved: Task[] = [];
       let subtasksLeft: Task[] = [];
       // Whether the subtasks were to take a new status after the move: a
       // stop before that says so (review rounds 1 and 2).
@@ -1672,9 +1675,11 @@ export function TaskDialog({
           // the event-side `previousCalendarId` hint addresses.
           let saved: Task;
           try {
-            saved = await invoke<Task>('update_task', {
-              task: updated,
+            saved = await updateTask(updated, {
+              before: task,
               previousListId: task.list_id,
+              // Neither a move nor what other writes build on can wait (F10).
+              mayWait: form.listId === task.list_id && draftSubtasks.length === 0,
             });
           } catch (err) {
             // Its save stood in part with the status — a later step of it
@@ -1683,7 +1688,7 @@ export function TaskDialog({
             // check-off; saving again could not, the status being set
             // (review round 17 of #128).
             if (writeStatusLanded(err) && cascadeWrites.length > 0) {
-              familyFailed = await followFamily(cascadeWrites, snapshot);
+              familyFailed = await followFamily(cascadeWrites, snapshot, familySaved);
             }
             throw err;
           }
@@ -1718,10 +1723,10 @@ export function TaskDialog({
               // The task itself was saved: a later write's failure never
               // reads as "nothing was changed" (decision 277).
               const row = await writeAfterLanded('subtasks', () =>
-                invoke<Task>('update_task', {
+                updateTask(
                   // Without its time too, as the user answered for the
                   // family (`taskTimeLossQuestion` named it).
-                  task: {
+                  {
                     ...child,
                     list_id: form.listId,
                     parent_id:
@@ -1732,8 +1737,8 @@ export function TaskDialog({
                     assignees: assigneesAfterMove(child, form.listId),
                     ...(withoutTimes ? WITHOUT_TIMES : {}),
                   },
-                  previousListId: child.list_id,
-                }),
+                  { before: child, previousListId: child.list_id },
+                ),
               );
               moved.push(row);
               movedRows.set(child.id, row);
@@ -1742,11 +1747,11 @@ export function TaskDialog({
             }
             subtasksLeft = [];
           }
-          if (statusChanged) {
-            await writeAfterLanded('cascade', () =>
-              applyAncestorWrites(cascadeWrites, snapshot, movedRows),
-            );
-          }
+          const family = statusChanged
+            ? await writeAfterLanded('cascade', () =>
+                applyAncestorWrites(cascadeWrites, snapshot, movedRows, familySaved),
+              )
+            : [];
           const kept =
             form.listId !== task.list_id
               ? movedSentence(
@@ -1764,7 +1769,8 @@ export function TaskDialog({
             showNotice(kept);
             return;
           }
-          announce(t('dialogs.task.updated', { title: trimmedTitle }));
+          const said = t('dialogs.task.updated', { title: trimmedTitle });
+          announce(await withWaiting(said, [saved, ...family], t));
         } else {
           const created = await apiCreateTask({
             list_id: form.listId,
@@ -1818,7 +1824,12 @@ export function TaskDialog({
           invalidateData();
           // Drafts exist only for a task this editor creates, or created.
           const unmade = draftSubtasks;
-          const sentence = `${failure}${familyFailed}`;
+          const sentence = await withWaiting(
+            `${failure}${familyFailed}`,
+            [...movedSoFar, ...familySaved],
+            t,
+            { many: true },
+          );
           showNotice(
             unmade.length > 0
               ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {
@@ -1870,11 +1881,9 @@ export function TaskDialog({
     setError(null);
     setSubmitting(true);
     try {
-      await invoke<void>('delete_task', {
-        id: task.id,
-        listId: task.list_id,
-      });
-      announce(t('dialogs.task.deleted', { title: task.title }));
+      const shown = await deleteTask(task, { mayWait: true });
+      const said = t('dialogs.task.deleted', { title: task.title });
+      announce(await deletedOrWaiting(said, shown, t));
       onClose();
     } catch (err) {
       setError(writeErrorMessage(err, t));
@@ -2924,36 +2933,61 @@ interface DeadlineFields {
  * `completed_at` of each affected task. The cascade planner produces
  * the writes; this helper just executes them. Iterates the snapshot
  * so each Task object stays canonical (we only change two fields).
+ * Gives the saved rows back: some may wait. They go into `kept` too, which
+ * holds them where another write failed.
  */
 async function applyAncestorWrites(
   writes: StatusWrite[],
   snapshot: Task[],
-  // Rows written since the plan, by the id it names them under.
+  since?: Map<string, Task>,
+  kept: Task[] = [],
+): Promise<Task[]> {
+  const { failures, saved } = await tryAncestorWrites(writes, snapshot, since);
+  kept.push(...saved);
+  if (failures.length > 0) throw failureOfWrites('cascade', failures, saved.length > 0);
+  return saved;
+}
+
+/** [`applyAncestorWrites`]'s writes, every one attempted, as on the phone.
+ *  `since`: rows written since the plan, by the id it names them under. */
+async function tryAncestorWrites(
+  writes: StatusWrite[],
+  snapshot: Task[],
   since: Map<string, Task> = new Map(),
-): Promise<void> {
-  if (writes.length === 0) return;
+): Promise<{ failures: unknown[]; saved: Task[] }> {
+  const failures: unknown[] = [];
+  const saved: Task[] = [];
   const byId = new Map(snapshot.map((row) => [row.id, row]));
+  const waits = cascadeWaits(null, snapshot);
   for (const w of writes) {
     const target = since.get(w.taskId) ?? byId.get(w.taskId);
     if (!target) continue;
-    await writeAncestor(target, w);
+    try {
+      saved.push(await writeAncestor(target, w, waits.mayWait(w.taskId)));
+    } catch (err) {
+      failures.push(err);
+      waits.failed(w.taskId, err);
+    }
   }
+  return { failures, saved };
 }
 
 /** One planned status write of the family, onto `target` as the snapshot
  *  holds it. */
-async function writeAncestor(target: Task, w: StatusWrite): Promise<Task> {
-  return invoke<Task>('update_task', {
-    task: {
+async function writeAncestor(target: Task, w: StatusWrite, mayWait: boolean): Promise<Task> {
+  return updateTask(
+    {
       ...target,
       status: w.status,
-      completed_at: w.status === 'completed' ? new Date().toISOString() : null,
+      completed_at:
+        w.status === 'completed' ? (target.completed_at ?? new Date().toISOString()) : null,
       // Honour the planner's auto-date companion write — see the
       // matching block in useTaskStatusToggle.applyCascade.
       scheduled_date:
         w.scheduledDate !== undefined ? w.scheduledDate : target.scheduled_date,
     },
-  });
+    { before: target, mayWait },
+  );
 }
 
 function collectDescendants(parentId: string, all: Task[]): Task[] {

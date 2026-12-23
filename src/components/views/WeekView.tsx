@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addDays, isSameDay, startOfWeek } from 'date-fns';
-import { invoke } from '@tauri-apps/api/core';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -47,6 +46,7 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
+import { withWaiting } from '../../state/waitingWords';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import {
@@ -838,28 +838,17 @@ export function WeekView() {
       // the browser sometimes triggers.
       if (task.scheduled_date === newDayKey) return;
       try {
-        await invoke<Task>('update_task', {
-          task: {
-            ...task,
-            scheduled_date: newDayKey,
-            // Preserve `scheduled_time` — moving the day shouldn't
-            // wipe the user's chosen minute. The carry-over PlanTask
-            // flow clears time because the user is explicitly
-            // re-planning; a DnD reschedule is a smaller adjustment
-            // and the time-of-day usually still makes sense.
-            updated_at: new Date().toISOString(),
-          },
+        // Keeps the time of day: moving the day shouldn't wipe the user's
+        // chosen minute. The plan dialog clears it because the user is
+        // re-planning; a drop is a smaller adjustment, and the time usually
+        // still makes sense.
+        const saved = await scheduleTaskOnDay(task, newDayKey);
+        const said = t('views.week.taskRescheduled', {
+          title: task.title,
+          date: fmt.format(new Date(`${newDayKey}T00:00:00`), 'PPP'),
         });
-        announce(
-          t('views.week.taskRescheduled', {
-            title: task.title,
-            date: fmt.format(
-              new Date(`${newDayKey}T00:00:00`),
-              'PPP',
-            ),
-          }),
-        );
         invalidateData();
+        announce(await withWaiting(said, [saved], t));
       } catch (err) {
         // The person dropped it: said, never only logged (decision 273).
         invalidateData();
@@ -914,8 +903,9 @@ export function WeekView() {
           const keepsTime = canSetTaskTime(
             taskLists.find((l) => l.id === current.list_id),
           );
+          let saved: Task;
           if (keepsTime) {
-            await scheduleTaskAtTime(current, dayKey, minute);
+            saved = await scheduleTaskAtTime(current, dayKey, minute);
           } else {
             // The time goes with it. `scheduleTaskOnDay` keeps a time-of-day by
             // design — that is right for the week planner's day drop — but here
@@ -924,19 +914,18 @@ export function WeekView() {
             // time behind would send the chip back to an hour nowhere near where
             // it was dropped while claiming otherwise. It is also the only way
             // left to clear a time the editor no longer offers on this list.
-            await scheduleTaskOnDay(
-              { ...current, scheduled_time: null, scheduled_end_time: null },
-              dayKey,
-            );
+            saved = await scheduleTaskOnDay(current, dayKey, { withoutTime: true });
           }
-          announce(
-            t(keepsTime ? 'views.taskScheduledAtTime' : 'views.taskScheduledDayOnly', {
+          const said = t(
+            keepsTime ? 'views.taskScheduledAtTime' : 'views.taskScheduledDayOnly',
+            {
               title: current.title,
               date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
               time: fmt.format(new Date(`${dayKey}T${clock}`), 'p'),
-            }),
+            },
           );
           invalidateData();
+          announce(await withWaiting(said, [saved], t));
         } catch (err) {
           // The person dropped it: said, never only logged (decision 273).
           invalidateData();

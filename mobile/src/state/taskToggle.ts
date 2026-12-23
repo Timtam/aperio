@@ -1,4 +1,6 @@
 import {
+  cascadeWaits,
+  deletionMayWait,
   familyNotAllSentence,
   failureOfWrites,
   oncePerPress,
@@ -6,6 +8,7 @@ import {
   planStatusCascade,
   selfAssignOnStatusChange,
   todayIsoKey,
+  writeAfterLanded,
   writeErrorMessage,
   writeStatusLanded,
 } from '@aperio/shared';
@@ -17,7 +20,7 @@ import type {
   TaskStatus,
 } from '@aperio/shared';
 
-import { updateTask } from '../api/client';
+import { deleteTask, updateTask } from '../api/client';
 import { logLine } from '../api/logs';
 import { currentUserForPress } from './currentUser';
 import {
@@ -26,6 +29,7 @@ import {
   nextCheckoffStatus,
   readTaskBehaviour,
 } from './taskBehaviour';
+import { withWaiting } from './waitingWords';
 
 /** Apply each planned status write via update_task against `snapshot` (the task
  *  set the planner saw). Preserves an existing completion time, stamps a fresh
@@ -36,45 +40,52 @@ import {
  *  Shared by the check-off cascade, the ancestor recompute, and the editor
  *  cascade. `myPerson`: the press's reader of me, so a press asks each list
  *  once however many tasks it writes (the editor passes the one it read the
- *  task's own with). */
+ *  task's own with). Gives the saved tasks back: some may wait. They go into
+ *  `kept` too, which holds them where another write failed. */
 export async function applyStatusWrites(
   writes: StatusWrite[],
   snapshot: Task[],
   autoSelfAssign: boolean,
   since?: Map<string, Task>,
   myPerson: CurrentUserRead = oncePerPress(currentUserForPress),
-): Promise<void> {
-  const { failures, landed } = await tryStatusWrites(
+  kept: Task[] = [],
+): Promise<Task[]> {
+  const { failures, saved } = await tryStatusWrites(
     writes,
     snapshot,
     autoSelfAssign,
+    null,
     since,
     myPerson,
   );
+  kept.push(...saved);
   if (failures.length > 0) {
     throw failureOfWrites(
       'cascade',
       failures.map((failure) => failure.err),
-      landed,
+      saved.length > 0,
     );
   }
+  return saved;
 }
 
 /** [`applyStatusWrites`]'s writes, every one attempted: the failures as they
- *  came, by the task each write was planned for, and whether any write
- *  landed. `since`: rows written after the plan, by the id it names them
+ *  came, by the task each write was planned for, and the tasks as the others
+ *  saved them. `since`: rows written after the plan, by the id it names them
  *  under — a task a list change moved has a new id there (review round 20 of
  *  #128). */
 async function tryStatusWrites(
   writes: StatusWrite[],
   snapshot: Task[],
   autoSelfAssign: boolean,
+  /** The task you checked off, where it is one of them. */
+  pressed: string | null,
   since: Map<string, Task> = new Map(),
   myPerson: CurrentUserRead = oncePerPress(currentUserForPress),
-): Promise<{ failures: { taskId: string; err: unknown }[]; landed: boolean }> {
+): Promise<{ failures: { taskId: string; err: unknown }[]; saved: Task[] }> {
   const failures: { taskId: string; err: unknown }[] = [];
-  let landed = false;
-  if (writes.length === 0) return { failures, landed };
+  const saved: Task[] = [];
+  if (writes.length === 0) return { failures, saved };
   const byId = new Map(snapshot.map((t) => [t.id, t]));
   const nowIso = new Date().toISOString();
   // The first rejection no longer ends the round. A cascade is N separate
@@ -85,7 +96,9 @@ async function tryStatusWrites(
   // announces exactly as before — but where another write landed, it never
   // says "nothing was changed" (decision 277); the checked task's refusal
   // beside a relative whose answer was lost names both
-  // (`refusedBesideMayStand`). Mirrors the desktop.
+  // (`refusedBesideMayStand`). But not all of them may wait then
+  // (`cascadeWaits`). Mirrors the desktop.
+  const waits = cascadeWaits(pressed, snapshot);
   for (const w of writes) {
     const target = since.get(w.taskId) ?? byId.get(w.taskId);
     if (target == null) continue;
@@ -101,46 +114,51 @@ async function tryStatusWrites(
       autoSelfAssign,
     );
     try {
-      await updateTask({
-        ...target,
-        status: w.status,
-        completed_at: w.status === 'completed' ? (target.completed_at ?? nowIso) : null,
-        assignees: nextAssignees ?? target.assignees,
-        scheduled_date:
-          w.scheduledDate !== undefined ? w.scheduledDate : target.scheduled_date,
-      });
-      landed = true;
+      const row = await updateTask(
+        {
+          ...target,
+          status: w.status,
+          completed_at: w.status === 'completed' ? (target.completed_at ?? nowIso) : null,
+          assignees: nextAssignees ?? target.assignees,
+          scheduled_date:
+            w.scheduledDate !== undefined ? w.scheduledDate : target.scheduled_date,
+        },
+        { before: target, mayWait: waits.mayWait(w.taskId) },
+      );
+      saved.push(row);
     } catch (err) {
       failures.push({ taskId: w.taskId, err });
+      waits.failed(w.taskId, err);
     }
   }
-  return { failures, landed };
+  return { failures, saved };
 }
 
 /**
- * A check-off whose task changed — its save stood in part with its status —
- * while part of its family did not (review round 20 of #128): said as the
- * task's own sentence, then the family's, by [`checkOffErrorMessage`].
+ * A check-off that did not go through whole, said by [`checkOffErrorMessage`]:
+ * `task` is what failed. Where the task itself changed — its save stood in part
+ * with its status — while part of its family did not (review round 20 of #128),
+ * `family` is what failed of that, said after it. `saved` are the tasks of it
+ * that were saved: some may wait.
  */
 export class CheckOffFailure {
   constructor(
     readonly task: unknown,
     readonly family: readonly unknown[],
+    readonly saved: readonly Task[],
   ) {}
 }
 
 /** What a failed check-off or status change says: the desktop's
  *  `useTaskStatusActions` sentences. */
-export function checkOffErrorMessage(
+export async function checkOffErrorMessage(
   err: unknown,
   t: (key: string, vars?: Record<string, unknown>) => string,
-): string {
-  if (err instanceof CheckOffFailure) {
-    const sentence = writeErrorMessage(err.task, t);
-    const family = familyNotAllSentence(err.family, t);
-    return family ? `${sentence} ${family}` : sentence;
-  }
-  return writeErrorMessage(err, t);
+): Promise<string> {
+  if (!(err instanceof CheckOffFailure)) return writeErrorMessage(err, t);
+  const sentence = writeErrorMessage(err.task, t);
+  const family = familyNotAllSentence(err.family, t);
+  return withWaiting(family ? `${sentence} ${family}` : sentence, err.saved, t, { many: true });
 }
 
 /** A check-off's writes, `task` first: where its own save stood in part with
@@ -150,23 +168,31 @@ async function applyCheckOff(
   writes: StatusWrite[],
   snapshot: Task[],
   autoSelfAssign: boolean,
-): Promise<void> {
-  const { failures, landed } = await tryStatusWrites(writes, snapshot, autoSelfAssign);
-  if (failures.length === 0) return;
+): Promise<Task[]> {
+  const { failures, saved } = await tryStatusWrites(
+    writes,
+    snapshot,
+    autoSelfAssign,
+    task.id,
+  );
+  if (failures.length === 0) return saved;
   const own = failures.find((failure) => failure.taskId === task.id);
   if (own && writeStatusLanded(own.err)) {
     const rest = failures.filter((failure) => failure !== own);
-    throw rest.length > 0
-      ? new CheckOffFailure(
-          own.err,
-          rest.map((failure) => failure.err),
-        )
-      : own.err;
+    throw new CheckOffFailure(
+      own.err,
+      rest.map((failure) => failure.err),
+      saved,
+    );
   }
-  throw failureOfWrites(
-    'cascade',
-    failures.map((failure) => failure.err),
-    landed,
+  throw new CheckOffFailure(
+    failureOfWrites(
+      'cascade',
+      failures.map((failure) => failure.err),
+      saved.length > 0,
+    ),
+    [],
+    saved,
   );
 }
 
@@ -176,13 +202,23 @@ async function applyCheckOff(
  * the mobile twin of the desktop TaskDialog's applyAncestorWrites. `snapshot`
  * must already reflect the mutation (the created task present / the deleted task
  * removed). A no-op when coupling is off. `myPerson`: the reader of me of the
- * press it follows, if any (the editor's save), so it asks a list once.
+ * press it follows, if any (the editor's save), so it asks a list once. Gives
+ * the saved tasks back: some may wait.
  */
 export async function recomputeAncestors(
   parentId: string,
   snapshot: Task[],
   myPerson?: CurrentUserRead,
-): Promise<void> {
+): Promise<Task[]> {
+  const { writes, autoSelfAssign } = await planAncestors(parentId, snapshot);
+  return applyStatusWrites(writes, snapshot, autoSelfAssign, undefined, myPerson);
+}
+
+/** The writes [`recomputeAncestors`] would make, with the self-assign knob. */
+async function planAncestors(
+  parentId: string,
+  snapshot: Task[],
+): Promise<{ writes: StatusWrite[]; autoSelfAssign: boolean }> {
   const behaviour = await readTaskBehaviour();
   // Resolve cascade/auto-date for the parent's OWN list (subtasks stay in it),
   // so a per-list override applies; fall back to globals if the parent is gone.
@@ -190,12 +226,39 @@ export async function recomputeAncestors(
   const eff = parent
     ? effectiveForList(behaviour, parent.list_id)
     : { cascade: behaviour.cascadeEnabled, autoDate: behaviour.autoDate };
-  if (!eff.cascade) return;
-  const writes = planAncestorRecompute(parentId, snapshot, {
-    cascadeEnabled: eff.cascade,
-    ...(eff.autoDate ? { todayKey: todayIsoKey() } : {}),
-  });
-  await applyStatusWrites(writes, snapshot, behaviour.autoSelfAssign, undefined, myPerson);
+  const writes = eff.cascade
+    ? planAncestorRecompute(parentId, snapshot, {
+        cascadeEnabled: eff.cascade,
+        ...(eff.autoDate ? { todayKey: todayIsoKey() } : {}),
+      })
+    : [];
+  return { writes, autoSelfAssign: behaviour.autoSelfAssign };
+}
+
+/**
+ * Delete `task`, whose list holds `family`, and let its parents follow (removing
+ * the last open subtask can complete the parent). What waits comes back: the
+ * task as it is shown until then (`shown`), and the parents (`above`). Where a
+ * parent is done with it, the deletion cannot wait ([`deletionMayWait`]).
+ * `gone` once the task itself is no more. A failure of its parents is a later
+ * step's (277).
+ */
+export async function deleteTaskOfFamily(
+  task: Task,
+  family: Task[],
+  gone: () => void,
+): Promise<{ shown: Task | null; above: Task[] }> {
+  const rest = family.filter((row) => row.id !== task.id);
+  const { writes, autoSelfAssign } =
+    task.parent_id == null
+      ? { writes: [], autoSelfAssign: false }
+      : await planAncestors(task.parent_id, rest);
+  const shown = await deleteTask(task, { mayWait: deletionMayWait(writes) });
+  if (shown == null) gone();
+  const above = await writeAfterLanded('cascade', () =>
+    applyStatusWrites(writes, rest, autoSelfAssign),
+  );
+  return { shown, above };
 }
 
 /** All descendants of `parentId` (children, grandchildren, …) in `all` — the
@@ -227,7 +290,8 @@ export function collectDescendants(parentId: string, all: Task[]): Task[] {
  * re-applying it from the snapshot would clobber the other edited fields).
  * `snapshot` MUST reflect the root's NEW status (and any post-edit list moves)
  * so the up/down cascade reads a coherent state. Honours the per-list cascade +
- * auto-date knobs, like the check-off path.
+ * auto-date knobs, like the check-off path. Gives the saved tasks back: some
+ * may wait. `kept` as in [`applyStatusWrites`].
  */
 export async function cascadeEditorStatus(
   taskId: string,
@@ -237,7 +301,8 @@ export async function cascadeEditorStatus(
   snapshot: Task[],
   since?: Map<string, Task>,
   myPerson?: CurrentUserRead,
-): Promise<void> {
+  kept?: Task[],
+): Promise<Task[]> {
   const { writes, autoSelfAssign } = await planEditorStatus(
     taskId,
     newStatus,
@@ -245,7 +310,7 @@ export async function cascadeEditorStatus(
     list,
     snapshot,
   );
-  await applyStatusWrites(writes, snapshot, autoSelfAssign, since, myPerson);
+  return applyStatusWrites(writes, snapshot, autoSelfAssign, since, myPerson, kept);
 }
 
 /** Whether the editor's status change passes anything on to the family:
@@ -266,7 +331,7 @@ export async function editorStatusFollows(
  * [`cascadeEditorStatus`] after a root whose save stood in part with its
  * status (review rounds 17 and 18 of #128): every write attempted, the
  * failures as they came, for the editor's sentence — the desktop's
- * `followFamily`.
+ * `followFamily`. The tasks as saved go into `kept`: some may wait.
  */
 export async function followEditorStatus(
   taskId: string,
@@ -274,6 +339,7 @@ export async function followEditorStatus(
   listId: string,
   list: TaskList | undefined,
   snapshot: Task[],
+  kept: Task[],
   myPerson?: CurrentUserRead,
 ): Promise<unknown[]> {
   const { writes, autoSelfAssign } = await planEditorStatus(
@@ -283,9 +349,16 @@ export async function followEditorStatus(
     list,
     snapshot,
   );
-  return (
-    await tryStatusWrites(writes, snapshot, autoSelfAssign, undefined, myPerson)
-  ).failures.map((failure) => failure.err);
+  const { failures, saved } = await tryStatusWrites(
+    writes,
+    snapshot,
+    autoSelfAssign,
+    null,
+    undefined,
+    myPerson,
+  );
+  kept.push(...saved);
+  return failures.map((failure) => failure.err);
 }
 
 /** The family's writes an editor's status change makes, the root's own left
@@ -315,11 +388,19 @@ async function planEditorStatus(
 // cascade (honouring the coupling + auto-date knobs), and applies every write.
 // The caller refetches afterwards and announces using the returned new status.
 
+/** The tasks a check-off is under way for. */
+const underWay = new Set<string>();
+
 /**
  * Check off `task`: compute its next status (honouring check-off mode +
  * `supports_in_progress`), plan the cascade (status coupling + auto-date), and
  * apply every resulting write via update_task. Returns the task's NEW status
- * (for the caller's announce), or `null` when nothing changed.
+ * and the saved tasks (for the caller's announce, `checkOffAnnounce`), or `null`
+ * when nothing changed.
+ *
+ * A second tap before the first is through is the first again, from a row that
+ * has not changed yet: it does nothing. The bridge would only start it once the
+ * first has ended, and a repeating task could be done for its next turn too.
  *
  * `list` is the task's owning list (for the `supports_in_progress` capability);
  * `allTasks` is the full snapshot the planner walks for parents/children.
@@ -328,7 +409,21 @@ export async function applyTaskToggle(
   task: Task,
   list: TaskList | undefined,
   allTasks: Task[],
-): Promise<TaskStatus | null> {
+): Promise<CheckedOff | null> {
+  if (underWay.has(task.id)) return null;
+  underWay.add(task.id);
+  try {
+    return await checkOff(task, list, allTasks);
+  } finally {
+    underWay.delete(task.id);
+  }
+}
+
+async function checkOff(
+  task: Task,
+  list: TaskList | undefined,
+  allTasks: Task[],
+): Promise<CheckedOff | null> {
   // The moment of the tap, for measuring how long the write takes to leave:
   // the host logs the provider request, this line the start (TODO B13, 218).
   void logLine('info', 'task check-off: started');
@@ -348,8 +443,8 @@ export async function applyTaskToggle(
     ...(eff.autoDate && canInProgress ? { todayKey: todayIsoKey() } : {}),
   });
   if (writes.length === 0) return null;
-  await applyCheckOff(task, writes, allTasks, behaviour.autoSelfAssign);
-  return nextStatus;
+  const saved = await applyCheckOff(task, writes, allTasks, behaviour.autoSelfAssign);
+  return { status: nextStatus, saved };
 }
 
 /**
@@ -361,16 +456,16 @@ export async function applyTaskToggle(
  *
  * `list` is the task's owning list (for `supports_in_progress`); `allTasks` is
  * the snapshot the planner walks. The caller refetches + announces afterwards.
- * Returns the number of OTHER tasks the cascade also touched (writes beyond the
- * target itself) so the caller can append the canonical "N related tasks also
- * updated" suffix, matching the desktop status action.
+ * Returns the saved tasks, the ones the cascade also touched among them, so the
+ * caller can append the canonical "N related tasks also updated" suffix,
+ * matching the desktop status action.
  */
 export async function setTaskStatusTo(
   task: Task,
   status: TaskStatus,
   list: TaskList | undefined,
   allTasks: Task[],
-): Promise<number> {
+): Promise<Task[]> {
   void logLine('info', `task status change to ${status}: started`);
   const behaviour = await readTaskBehaviour();
   const canInProgress = canStoreInProgress(list);
@@ -381,8 +476,22 @@ export async function setTaskStatusTo(
     // applies it to such writes only); skip where the provider can't store it.
     ...(eff.autoDate && canInProgress ? { todayKey: todayIsoKey() } : {}),
   });
-  await applyCheckOff(task, writes, allTasks, behaviour.autoSelfAssign);
-  return Math.max(0, writes.length - 1);
+  return applyCheckOff(task, writes, allTasks, behaviour.autoSelfAssign);
+}
+
+/** What a check-off made: the task's new status, and the tasks as saved. */
+export interface CheckedOff {
+  status: TaskStatus;
+  saved: Task[];
+}
+
+/** What a check-off says: [`statusAnnounce`], and what of it waits. */
+export function checkOffAnnounce(
+  t: (key: string, vars?: Record<string, unknown>) => string,
+  { status, saved }: CheckedOff,
+  title: string,
+): Promise<string> {
+  return withWaiting(statusAnnounce(t, status, title), saved, t);
 }
 
 /** The announce message for a check-off's resulting status. */

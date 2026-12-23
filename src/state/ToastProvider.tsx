@@ -48,8 +48,9 @@ import {
  *  - Each toast renders as `role="status"` with `aria-live="polite"`
  *    — same urgency as the announcer's polite region. We DON'T add
  *    the announcer call ourselves because callers already announce
- *    via the existing `useAnnouncer()` hook (we don't want to
- *    double-announce).
+ *    via the existing `useAnnouncer()` hook. One that announces the
+ *    same words says so (`announced`): its toast is no live region,
+ *    or the sentence would be read twice.
  *  - The Undo button is just a regular `<button>` reachable by Tab
  *    cycling. No focus-trap — toasts are non-modal.
  *  - Auto-dismiss timer pauses on hover and on focus inside the
@@ -101,6 +102,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         const next: Toast = {
           id,
           message: input.message,
+          announced: input.announced,
           undo: input.undo,
           durationMs: input.durationMs ?? DEFAULT_DURATION_MS,
           undoInFlight: false,
@@ -252,9 +254,9 @@ function ToastRow({
   return (
     <div
       ref={rootRef}
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
+      role={toast.announced ? undefined : 'status'}
+      aria-live={toast.announced ? undefined : 'polite'}
+      aria-atomic={toast.announced ? undefined : 'true'}
       aria-labelledby={messageId}
       className="toast"
       onMouseEnter={() => setHovered(true)}
