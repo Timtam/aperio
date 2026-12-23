@@ -7,9 +7,12 @@
 //! fails it deletes the series again. A provider may invite with the series or
 //! only once it is proved. What such a write may take, which deletions it
 //! writes again and how its outcome names the invitees is decided once, here,
-//! for every adapter that writes a series this way. Each adapter keeps its own requests, its pacing and its
-//! clock: this crate reads no clock (it is compiled to WebAssembly too), so
-//! everything here takes the durations and days the adapter measured.
+//! for every adapter that writes a series this way. The order of the steps, the
+//! pacing and the clock are the run's: `series-steps` for a provider whose
+//! occurrences are deleted by their ids, Exchange's own where they are deleted
+//! by their place in the series. This crate reads no clock (it is compiled to
+//! WebAssembly too), so everything here takes the durations and days the run
+//! measured.
 
 use std::time::Duration;
 

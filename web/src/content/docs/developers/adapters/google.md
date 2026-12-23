@@ -198,7 +198,11 @@ Google takes `EXDATE` lines with a new series, but whether it heeds them
 was never measured (decision 137), and Google itself deletes an occurrence
 as a cancelled instance. So a series created with deletions — a split's new
 part, a move, a copy, a duplicate, the editor's calendar change — goes
-through `series_create` (decisions 202-213, 263-269):
+through `series_create` (decisions 202-213, 263-269). It makes the create,
+spells Google's requests and reads its answers; the order of the steps, the
+waits, the proof and the take-back are `series_steps::Run`
+(`crates/series-steps`), which an adapter reaches through
+`series_steps::Provider`:
 
 - Deletions before the device's day are not written again
   (`cal_core::deletions_from_today`); with none left it is one create of
@@ -262,12 +266,15 @@ through `series_create` (decisions 202-213, 263-269):
   stand, saying where the invitees may have heard of it (`invited` in its
   text). With notify on they may also have got a cancellation for
   each occurrence cancelled before.
-- On `adapter_google::write`, never with an id: one INFO line per skipped
-  slot; on success one INFO line with the counts, the time and every slot;
-  on failure one WARN with the counts, the time, the step that failed and
-  why (`http-<status>`, `google-<reason>`, `network`, `unreadable`,
-  `control`, `after-control`, `foreign-deletion`, `busy`, `time`). A lost
-  create answer has that WARN too.
+- On `series_steps::write`, with `provider="google"` and never with an id:
+  one INFO line per skipped slot; on success one INFO line with the counts,
+  the time and every slot; on failure one WARN with the counts, the time,
+  the step that failed and why (`http-<status>`, `google-<reason>`,
+  `network`, `unreadable`, `control`, `after-control`, `foreign-deletion`,
+  `busy`, `time`). A lost create answer has that WARN too. What only
+  Google's create does is on `adapter_google::write`: a refused id of
+  Aperio's, a series made under an id of Google's own, and one whose
+  deletions all lie in the past.
 - The manifest declares it (`recurrence.deletions_in_steps`), and the
   surfaces show a "please wait" dialog while such a series is created.
 - Aperio reads Google's cancelled occurrences only as far as its cache

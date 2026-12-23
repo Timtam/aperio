@@ -22,6 +22,8 @@ use tokio::sync::Mutex;
 use tracing::{debug, warn};
 use url::Url;
 
+pub(crate) use series_steps::Answer;
+
 use crate::auth::{self, TokenSet, GOOGLE_TOKEN_URL};
 use crate::error::{GoogleError, GoogleResult};
 use crate::mapping::{
@@ -299,16 +301,6 @@ impl ApiState {
         guard.expires_at = fresh.expires_at;
         Ok(())
     }
-}
-
-/// What Google answered a request of the step run ([`ApiState::send_raw`]).
-#[derive(Debug, Clone)]
-pub(crate) struct Answer {
-    pub status: u16,
-    /// What Google asked to wait before the next request: its `Retry-After`
-    /// in seconds or as an HTTP date ([`retry_after_of`]).
-    pub retry_after: Option<std::time::Duration>,
-    pub body: String,
 }
 
 /// The reason Google names for an error: `error.errors[0].reason` of its
@@ -872,7 +864,7 @@ pub async fn create_event(
             &chrono::Local,
             Utc::now(),
             cal_core::SERIES_WITH_DELETIONS,
-            crate::series_create::Pacing::GOOGLE,
+            series_steps::Pacing::DOUBLING,
             id,
         )
         .await;

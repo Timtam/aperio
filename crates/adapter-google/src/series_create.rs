@@ -1,37 +1,23 @@
 //! A new series that keeps its deleted occurrences (decisions 202-213,
-//! 263-269).
+//! 263-269), in Google's words.
 //!
 //! Google takes deletion lines with a new series, but whether it heeds them
 //! was never measured (137); its own deletions are cancelled occurrences. So
 //! the adapter creates the series without a deletion line, under an id of its
-//! own (268), lists the occurrences Google made, cancels each deleted one by
-//! its slot, and checks the listing again. The invitees hear of each step as
-//! the notify switch says (204, 267): the invitation with the series, a
-//! cancellation with each occurrence. Where a step fails it deletes the new
-//! series again (203): nothing stands and the old series is untouched. Where
-//! even that fails, it says the series may stand (210).
-//!
-//! What the steps may take, which deletions are written again and how the
-//! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
-//! [`cal_core::deletions_from_today`], [`cal_core::Error::deletions_not_kept`],
-//! [`cal_core::Error::created_may_stand`]); the clock, the pacing and the
-//! requests are the adapter's.
-//!
-//! Google's own listing of the new series says where its rule makes an
-//! occurrence (269): a deleted slot with no occurrence there, after a second
-//! listing, is skipped and logged (207, 266). An occurrence counts as the one
-//! at a slot when it starts there, or at most an hour off — what an outdated
-//! zone table can put between Aperio's slot and Google's — and
-//! never past half the way to its neighbours.
+//! own (268), and the shared steps ([`series_steps::Run`]) cancel each deleted occurrence, check the result
+//! and take the series back where one fails. This module makes the create,
+//! spells the steps' requests and reads Google's answers. The invitees hear
+//! of each step as the notify switch says (204, 267): the invitation with the
+//! series, a cancellation with each occurrence.
 
-use std::collections::HashSet;
 use std::future::Future;
-use std::time::Duration;
 
 use cal_core::{Event, NewEvent, SettleBudget};
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use reqwest::Method;
-use tokio::time::Instant;
+use series_steps::{
+    Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request, Run, Slot,
+};
 
 use crate::api::{error_reason, urlencoding, Answer, ApiState};
 use crate::error::{GoogleError, GoogleResult};
@@ -62,48 +48,11 @@ impl Calendar for ApiState {
     }
 }
 
-/// How the adapter paces the steps on Google's clock.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Pacing {
-    /// The first wait after an answer that asks to slow down without saying
-    /// how long, doubled for each one after it…
-    pub first_wait: Duration,
-    /// …up to this.
-    pub max_wait: Duration,
-    /// What the listing that checks the result may take past the budget's
-    /// end, out of the time kept to take the series back: a read, no write;
-    /// it must not throw finished work away.
-    pub proof_borrow: Duration,
-    /// The least time the first request of a take-back, and the read that
-    /// confirms it, are given, whatever is left (226).
-    pub undo_floor: Duration,
-}
-
-impl Pacing {
-    /// Google's own advice for a rate limit: 1 s, 2 s, 4 s.
-    pub(crate) const GOOGLE: Self = Self {
-        first_wait: Duration::from_secs(1),
-        max_wait: Duration::from_secs(4),
-        proof_borrow: Duration::from_secs(5),
-        undo_floor: Duration::from_secs(5),
-    };
-}
-
-/// How far from a deleted slot an occurrence may start and still be the one
-/// it names (269): what an outdated zone table puts between the two.
-const MATCH_TOLERANCE: chrono::Duration = chrono::Duration::hours(1);
-
-/// How many times a create Google asked to slow down is sent again, after
-/// waits of [`Pacing::first_wait`] doubling, or what Google asks for while it
-/// is no longer than [`Pacing::max_wait`]: the create is not on the clock
-/// (226), and Google answering so means it made nothing.
-const CREATE_BUSY_TRIES: u32 = 3;
-
 /// Create `event` — a series with deleted occurrences — as Google can: bare,
 /// under `id`, then each deletion from today on cancelled. See the module
 /// documentation. `device`, `now`, `budget`, `pacing` and `id` are seams for
 /// the tests; [`crate::api::create_event`] passes the device's clock,
-/// [`cal_core::SERIES_WITH_DELETIONS`], [`Pacing::GOOGLE`] and a fresh id.
+/// [`cal_core::SERIES_WITH_DELETIONS`], [`Pacing::DOUBLING`] and a fresh id.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn create_keeping_deletions<C, D>(
     cal: &C,
@@ -119,241 +68,86 @@ where
     C: Calendar + Sync,
     D: TimeZone + Sync,
 {
-    let asked = event
-        .recurrence
-        .as_ref()
-        .map(|r| r.exceptions.clone())
-        .unwrap_or_default();
-    let parted = cal_core::deletions_from_today(&asked, event.all_day, now, device);
-    // One slot per day or instant, in order, as the series' occurrences come.
-    let mut wanted: Vec<Wanted> = parted
-        .kept
-        .iter()
-        .map(|&asked| Wanted {
-            asked,
-            slot: if event.all_day {
-                Slot::Day(cal_core::all_day_deletion_day(asked, device))
-            } else {
-                Slot::At(asked)
-            },
-        })
-        .collect();
-    wanted.sort_by_key(|w| w.slot);
-    wanted.dedup_by_key(|w| w.slot);
-    // Never where the user sends the invitations as a file.
-    let invite = event.send_invitations && written_attendees(&event) && !event.invites_by_file;
-
-    let mut run = Run::new(
+    let deletions = Deletions::from_today(&event, now, device);
+    let google = Google {
         cal,
         calendar_id,
-        &event,
-        &wanted,
-        parted.past.len(),
-        invite,
-        budget,
-        pacing,
-    );
-    if wanted.is_empty() {
+        calendar: urlencoding(calendar_id),
+        all_day: event.all_day,
+        // Never where the user sends the invitations as a file.
+        invite: event.send_invitations && written_attendees(&event) && !event.invites_by_file,
+    };
+    let mut run = Run::new(&google, &event, &deletions, budget, pacing);
+    if deletions.is_empty() {
         // Every deletion lies in the past (263): the series is created as
         // every series is, invitations with it, and shows them again.
-        let created = run.create_plain().await?;
+        let created = google.create_plain(&event, &mut run).await?;
         tracing::info!(
             target: "adapter_google::write",
-            past = parted.past.len(),
+            past = deletions.past(),
             "google series created; its deleted occurrences all lie in the past and show again"
         );
         return Ok(created);
     }
-    let created = run.create(id).await?;
+    let mut created = google.create(&event, id, &mut run, pacing).await?;
     match run.complete().await {
         Ok(()) => {
             run.log_success();
-            let mut created = created;
-            let mut written: Vec<DateTime<Utc>> =
-                run.cancelled.iter().map(|done| done.asked).collect();
-            written.sort();
             if let Some(recurrence) = created.recurrence.as_mut() {
-                recurrence.exceptions = written;
+                recurrence.exceptions = run.kept();
             }
             Ok(created)
         }
-        Err(failure) => Err(run.take_back(failure).await),
+        Err(failure) => Err(run.take_back(failure).await.into()),
     }
 }
 
-/// Where an occurrence stands: an instant for a timed series, a day for an
-/// all-day one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Slot {
-    At(DateTime<Utc>),
-    Day(NaiveDate),
-}
-
-/// A deletion the series is to keep: as the request spelled it, and the slot
-/// it is compared by.
-#[derive(Debug, Clone, Copy)]
-struct Wanted {
-    asked: DateTime<Utc>,
-    slot: Slot,
-}
-
-/// An occurrence of the new series as Google listed it.
-#[derive(Debug, Clone)]
-struct Occurrence {
-    id: String,
-    slot: Slot,
-    cancelled: bool,
-}
-
-/// An occurrence this run cancelled.
-#[derive(Debug, Clone)]
-struct Cancelled {
-    asked: DateTime<Utc>,
-    id: String,
-}
-
-/// Why the steps stopped, for the log and the detail.
-#[derive(Debug, Clone)]
-struct Failure {
-    why: String,
-    step: &'static str,
-}
-
-impl Failure {
-    fn new(step: &'static str, why: impl Into<String>) -> Self {
-        Self {
-            why: why.into(),
-            step,
+impl From<NotKept> for GoogleError {
+    fn from(told: NotKept) -> Self {
+        GoogleError::NotKept {
+            undone: told.undone,
+            why: told.why,
+            invited: told.invited,
+            wait: told.wait,
+            answer: told.answer,
         }
     }
 }
 
-/// One create with deletions, from its first request to its outcome.
-struct Run<'a, C> {
+/// One Google calendar, as the steps write a series into it.
+struct Google<'a, C> {
     cal: &'a C,
     calendar_id: &'a str,
     /// The calendar's id as a path segment.
     calendar: String,
-    event: &'a NewEvent,
-    wanted: &'a [Wanted],
-    past: usize,
+    all_day: bool,
+    /// Whether the invitees hear of each step.
     invite: bool,
-    budget: SettleBudget,
-    pacing: Pacing,
-    /// The new series' id, once Google confirmed it.
-    series: String,
-    /// When Google confirmed the create: the budget starts here (226).
-    confirmed: Option<Instant>,
-    started: Instant,
-    cancelled: Vec<Cancelled>,
-    skipped: usize,
-    requests: usize,
-    retries: usize,
-    waited: Duration,
-    /// The part of `waited` spent on answers that asked to slow down (276).
-    busy_waited: Duration,
-    /// The wait Google named, kept as the latest end of any wait it named
-    /// (DESIGN-write-operations.md §9.4.5a, `cal_core::NamedWait`): what is
-    /// left of it goes with the outcome, for the account's gate to honour
-    /// from stage 1b-1b on.
-    named: cal_core::NamedWait,
-    slowest: Duration,
-    /// Whether the invitees may have heard of the series: from a create sent
-    /// with them on (204, 267).
-    invited: bool,
 }
 
-impl<'a, C: Calendar + Sync> Run<'a, C> {
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        cal: &'a C,
-        calendar_id: &'a str,
-        event: &'a NewEvent,
-        wanted: &'a [Wanted],
-        past: usize,
-        invite: bool,
-        budget: SettleBudget,
-        pacing: Pacing,
-    ) -> Self {
-        Self {
-            cal,
-            calendar_id,
-            calendar: urlencoding(calendar_id),
-            event,
-            wanted,
-            past,
-            invite,
-            budget,
-            pacing,
-            series: String::new(),
-            confirmed: None,
-            started: Instant::now(),
-            cancelled: Vec::new(),
-            skipped: 0,
-            requests: 0,
-            retries: 0,
-            waited: Duration::ZERO,
-            busy_waited: Duration::ZERO,
-            named: cal_core::NamedWait::default(),
-            slowest: Duration::ZERO,
-            invited: false,
-        }
+impl<C: Calendar + Sync> Google<'_, C> {
+    fn event_path(&self, id: &str) -> String {
+        format!("/calendars/{}/events/{}", self.calendar, urlencoding(id))
     }
 
-    /// One line in the normal log for an answer that asks to slow down, and
-    /// the wait it names kept ([`Self::note_wait`]).
-    fn heard(&mut self, step: &str, answer: &Answer) {
-        log_if_busy(step, answer);
-        if let (Some(asked), Some(busy)) = (answer.retry_after, busy_of(answer)) {
-            self.note_wait(asked, busy);
-        }
-    }
-
-    /// A wait Google named, kept with the busy answer that named it: never
-    /// shortened by a shorter one (§9.4.5a).
-    fn note_wait(&mut self, asked: Duration, busy: cal_core::Busy) {
-        self.named.note(asked, self.started.elapsed(), busy);
-    }
-
-    /// What is left of the wait Google named, `None` once it has passed.
-    fn wait_left(&self) -> Option<Duration> {
-        self.named.left(self.started.elapsed())
-    }
-
-    /// Sit out what is left of the wait Google named before a take-back,
-    /// where it fits the time until `until` ([`cal_core::take_back_wait`]).
-    async fn sit_out_before_take_back(&mut self, until: Instant) {
-        let remaining = until.saturating_duration_since(Instant::now());
-        let floor = self.pacing.undo_floor;
-        if let Some(wait) =
-            cal_core::take_back_wait(self.wait_left(), remaining, self.slowest, floor)
-        {
-            self.waited += wait;
-            self.busy_waited += wait;
-            tokio::time::sleep(wait).await;
-        }
-    }
-
-    fn send_updates(&self, notify: bool) -> &'static str {
-        if notify {
-            "all"
-        } else {
-            "none"
-        }
+    fn create_path(&self) -> String {
+        format!(
+            "/calendars/{}/events?sendUpdates={}",
+            self.calendar,
+            send_updates(self.invite)
+        )
     }
 
     /// A series with no deletion left to cancel: one create, as any.
-    async fn create_plain(&mut self) -> GoogleResult<Event> {
-        let path = format!(
-            "/calendars/{}/events?sendUpdates={}",
-            self.calendar,
-            self.send_updates(self.invite)
-        );
-        let body = serde_json::to_value(bare_series_body(self.event, None))?;
-        self.requests += 1;
-        let answer = self.cal.send(Method::POST, path, Some(body)).await?;
-        self.heard("create", &answer);
-        if !is_success(answer.status) {
+    async fn create_plain(&self, event: &NewEvent, run: &mut Run<'_, Self>) -> GoogleResult<Event> {
+        let body = serde_json::to_value(bare_series_body(event, None))?;
+        run.note_request();
+        let answer = self
+            .cal
+            .send(Method::POST, self.create_path(), Some(body))
+            .await?;
+        run.heard("create", &answer);
+        if !answer.is_success() {
             return Err(answer_error(&answer));
         }
         let entry: EventEntry = serde_json::from_str(&answer.body)
@@ -368,47 +162,39 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
     /// stand. Google refusing the id itself is answered by one create under
     /// an id of Google's. A create asked to slow down made nothing and is
     /// sent again after a wait, a few times.
-    async fn create(&mut self, id: String) -> GoogleResult<Event> {
-        let path = format!(
-            "/calendars/{}/events?sendUpdates={}",
-            self.calendar,
-            self.send_updates(self.invite)
-        );
+    async fn create(
+        &self,
+        event: &NewEvent,
+        id: String,
+        run: &mut Run<'_, Self>,
+        pacing: Pacing,
+    ) -> GoogleResult<Event> {
         let mut own = Some(id);
-        let mut busy = 0u32;
         let entry = loop {
-            let body = serde_json::to_value(bare_series_body(self.event, own.as_deref()))?;
-            self.requests += 1;
-            // The create's own time is not the steps' (226): only what they
-            // send counts as their slowest request.
-            let answer = self.cal.send(Method::POST, path.clone(), Some(body)).await;
+            let body = serde_json::to_value(bare_series_body(event, own.as_deref()))?;
+            run.note_request();
+            let answer = self
+                .cal
+                .send(Method::POST, self.create_path(), Some(body))
+                .await;
             let answer = match answer {
                 Ok(answer) => answer,
                 // Sent, and its answer lost: it may have been made.
-                Err(GoogleError::Network(_)) => break self.read_back(own.as_deref()).await?,
+                Err(GoogleError::Network(_)) => {
+                    break self.read_back(own.as_deref(), run, pacing).await?
+                }
                 // Never left, or the sign-in was refused: nothing was made.
                 Err(err) => return Err(err),
             };
-            if is_success(answer.status) {
+            if answer.is_success() {
                 match serde_json::from_str::<EventEntry>(&answer.body) {
-                    Ok(entry) if entry.status.as_deref() != Some("cancelled") => break entry,
+                    Ok(entry) if !is_cancelled(&entry) => break entry,
                     // An answer that says nothing readable: it may have been made.
-                    _ => break self.read_back(own.as_deref()).await?,
+                    _ => break self.read_back(own.as_deref(), run, pacing).await?,
                 }
             }
-            self.heard("create", &answer);
-            if rate_limited(&answer) && busy + 1 < CREATE_BUSY_TRIES {
-                let wait = answer.retry_after.unwrap_or_else(|| self.back_off(busy));
-                // A longer wait is not slept through: the create made
-                // nothing, so the save says the provider is busy at once
-                // (270) instead of holding its wait dialog for minutes.
-                if wait <= self.pacing.max_wait {
-                    busy += 1;
-                    self.retries += 1;
-                    self.waited += wait;
-                    tokio::time::sleep(wait).await;
-                    continue;
-                }
+            if run.heard("create", &answer) && run.wait_to_create_again(&answer).await {
+                continue;
             }
             if answer.status == 400 && own.is_some() {
                 // Google refusing the id Aperio chose: once more under its own.
@@ -421,19 +207,20 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
             }
             if answer.status >= 500 {
                 // The server failed, maybe after making it.
-                break self.read_back(own.as_deref()).await?;
+                break self.read_back(own.as_deref(), run, pacing).await?;
             }
             return Err(answer_error(&answer));
         };
-        self.confirmed = Some(Instant::now());
-        self.invited = self.invite;
+        run.confirm(&entry.id);
+        if self.invite {
+            run.note_invited();
+        }
         if own.as_deref().is_some_and(|own| own != entry.id) {
             tracing::info!(
                 target: "adapter_google::write",
                 "google created the series under an id of its own"
             );
         }
-        self.series = entry.id.clone();
         // The series as Google stored it carries its rule and no deletion: a
         // line of its own would be taken for what the steps are to make.
         let lines = entry.recurrence.clone().unwrap_or_default();
@@ -441,14 +228,14 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
         let others = lines
             .iter()
             .any(|l| l.starts_with("EXDATE") || l.starts_with("RDATE") || l.starts_with("EXRULE"));
-        let mapped = map_event(entry, self.calendar_id);
-        match mapped {
+        match map_event(entry, self.calendar_id) {
             Ok(Some(created)) if rules == 1 && !others => Ok(created),
-            _ => {
-                // Not the series that was asked for, or not readable: it stands,
-                // so it is taken back like any step that failed.
-                Err(self.take_back(Failure::new("create", "control")).await)
-            }
+            // Not the series that was asked for, or not readable: it stands,
+            // so it is taken back like any step that failed.
+            _ => Err(run
+                .take_back(Failure::new("create", "control"))
+                .await
+                .into()),
         }
     }
 
@@ -456,706 +243,204 @@ impl<'a, C: Calendar + Sync> Run<'a, C> {
     /// id Aperio gave it: there, it was made; not found, it may still stand.
     /// An answer asking to slow down is waited out before the second read
     /// while its wait is short; a longer one is not read through (§9.4.5a).
-    async fn read_back(&mut self, id: Option<&str>) -> GoogleResult<EventEntry> {
-        // The invitees may have heard of it: the create was sent.
-        self.invited = self.invite;
+    async fn read_back(
+        &self,
+        id: Option<&str>,
+        run: &mut Run<'_, Self>,
+        pacing: Pacing,
+    ) -> GoogleResult<EventEntry> {
+        if self.invite {
+            // The invitees may have heard of it: the create was sent.
+            run.note_invited();
+        }
         if let Some(id) = id {
-            let path = format!("/calendars/{}/events/{}", self.calendar, urlencoding(id));
-            let mut pause = self.pacing.first_wait;
+            let path = self.event_path(id);
+            let mut pause = pacing.first_wait;
             for attempt in 0..2 {
                 if attempt > 0 {
                     tokio::time::sleep(pause).await;
                 }
-                self.requests += 1;
-                let answer = match self.cal.send(Method::GET, path.clone(), None).await {
-                    Ok(answer) => answer,
-                    // A busy token endpoint, renewing the sign-in on the way:
-                    // its wait counts as any other Google named.
-                    Err(GoogleError::Busy {
-                        detail,
-                        retry_after: Some(asked),
-                        reach,
-                    }) => {
-                        self.note_wait(asked, cal_core::Busy { detail, reach });
-                        if asked > self.pacing.max_wait {
-                            break;
+                run.note_request();
+                let asked = match self.cal.send(Method::GET, path.clone(), None).await {
+                    Ok(answer) if answer.is_success() => {
+                        match serde_json::from_str::<EventEntry>(&answer.body) {
+                            Ok(entry) if !is_cancelled(&entry) => return Ok(entry),
+                            _ => continue,
                         }
-                        pause = asked;
-                        continue;
                     }
-                    Err(_) => continue,
+                    Ok(answer) if run.heard("read-back", &answer) => answer.retry_after,
+                    Ok(_) => continue,
+                    Err(err) => {
+                        // A busy token endpoint, renewing the sign-in on the
+                        // way: its wait counts as any other Google named.
+                        let named = no_answer(&err).named;
+                        if let Some((asked, busy)) = named {
+                            run.note_wait(asked, busy);
+                        }
+                        named.map(|(asked, _)| asked)
+                    }
                 };
-                self.heard("read-back", &answer);
-                if !is_success(answer.status) {
-                    if let Some(asked) = answer.retry_after.filter(|_| rate_limited(&answer)) {
-                        if asked > self.pacing.max_wait {
-                            break;
-                        }
-                        pause = asked;
+                if let Some(asked) = asked {
+                    if asked > pacing.max_wait {
+                        break;
                     }
-                    continue;
-                }
-                if let Ok(entry) = serde_json::from_str::<EventEntry>(&answer.body) {
-                    if entry.status.as_deref() != Some("cancelled") {
-                        return Ok(entry);
-                    }
+                    pause = asked;
                 }
             }
         }
-        self.log_lost("create-answer-lost");
-        Err(GoogleError::NotKept {
-            undone: false,
-            why: "create-answer-lost".to_owned(),
-            invited: self.invited,
-            wait: self.wait_left(),
-            answer: self.named.answer(),
+        Err(run.create_lost().into())
+    }
+}
+
+impl<C: Calendar + Sync> Provider for Google<'_, C> {
+    const NAME: &'static str = "google";
+
+    async fn send(&self, request: Request) -> Result<Answer, NoAnswer> {
+        let Request { method, path, body } = request;
+        let sent = self.cal.send(method, path, body).await;
+        sent.map_err(|err| no_answer(&err))
+    }
+
+    /// What Google answered where it asked to slow down
+    /// ([`crate::api::throttled`]): not a quota used up for a while, which
+    /// waiting seconds does not help. Calendar's throttle reaches the
+    /// calendars only (G7).
+    fn busy(&self, answer: &Answer) -> Option<cal_core::Busy> {
+        match throttled(answer) {
+            Some(GoogleError::Busy { detail, reach, .. }) => Some(cal_core::Busy { detail, reach }),
+            _ => None,
+        }
+    }
+
+    /// Google's own reason where it names one.
+    fn why(&self, answer: &Answer) -> String {
+        match error_reason(&answer.body) {
+            Some(reason) => format!("google-{reason}"),
+            None => format!("http-{}", answer.status),
+        }
+    }
+
+    fn list(
+        &self,
+        series: &str,
+        (from, to): (DateTime<Utc>, DateTime<Utc>),
+        page: Option<&str>,
+    ) -> Request {
+        let instant = |at: DateTime<Utc>| urlencoding(&at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        let mut path = format!(
+            "{}/instances?showDeleted=true&timeMin={}&timeMax={}&maxResults=2500",
+            self.event_path(series),
+            instant(from),
+            instant(to),
+        );
+        if let Some(token) = page {
+            path.push_str(&format!("&pageToken={}", urlencoding(token)));
+        }
+        Request::bare(Method::GET, path)
+    }
+
+    fn list_any(&self, series: &str) -> Request {
+        let series = self.event_path(series);
+        Request::bare(
+            Method::GET,
+            format!("{series}/instances?showDeleted=true&maxResults=1"),
+        )
+    }
+
+    fn page(&self, body: &str) -> Option<Page> {
+        let listed: EventListResponse = serde_json::from_str(body).ok()?;
+        Some(Page {
+            occurrences: listed
+                .items
+                .into_iter()
+                .filter_map(|entry| occurrence_of(entry, self.all_day))
+                .collect(),
+            next: listed.next_page_token,
         })
     }
 
-    /// The steps after the confirmed create: list, judge, cancel, check.
-    async fn complete(&mut self) -> Result<(), Failure> {
-        let confirmed = self.confirmed.unwrap_or(self.started);
-        let until = confirmed + self.budget.settle;
-        let mut before = self.list(until, "list").await?;
-        if before.iter().any(|o| o.cancelled) {
-            // A series just made has nothing cancelled: someone else did it.
-            return Err(Failure::new("list", "foreign-deletion"));
+    /// As Google itself deletes one: cancelled.
+    fn delete_occurrence(&self, id: &str) -> Request {
+        Request {
+            method: Method::PATCH,
+            path: format!(
+                "{}?sendUpdates={}",
+                self.event_path(id),
+                send_updates(self.invite)
+            ),
+            body: Some(serde_json::json!({ "status": "cancelled" })),
         }
-        if before.is_empty() {
-            self.pause(until, "list").await?;
-            before = self.list(until, "list").await?;
-            if before.iter().any(|o| o.cancelled) {
-                return Err(Failure::new("list", "foreign-deletion"));
-            }
-        }
-        if before.is_empty() {
-            // Nothing in the deletions' window: the series ended before them,
-            // or Google lists nothing at all.
-            if self.any_occurrence(until).await? {
-                for wanted in self.wanted {
-                    self.skip(wanted, "past-end");
-                }
-                return Ok(());
-            }
-            return Err(Failure::new("list", "control"));
-        }
-        let mut matched = judge(self.wanted, &before);
-        if matched.iter().any(Option::is_none) {
-            // One listing may lag behind the create (269): once more.
-            self.pause(until, "list").await?;
-            let again = self.list(until, "list").await?;
-            if again.iter().any(|o| o.cancelled) {
-                return Err(Failure::new("list", "foreign-deletion"));
-            }
-            // A second listing that lost an occurrence the first one held
-            // says nothing reliable about the series: judged on it, a
-            // deletion matched before would be skipped without a word. The
-            // run stops, and the series is taken back.
-            if before.iter().any(|o| !again.iter().any(|a| a.id == o.id)) {
-                return Err(Failure::new("list", "control"));
-            }
-            before = again;
-            matched = judge(self.wanted, &before);
-        }
-        for (wanted, found) in self.wanted.iter().zip(&matched) {
-            let Some(index) = found else {
-                let reason = skip_reason(wanted.slot, self.event, &before);
-                self.skip(wanted, reason);
-                continue;
-            };
-            let occurrence = before[*index].clone();
-            self.cancel(&occurrence, until).await?;
-            self.cancelled.push(Cancelled {
-                asked: wanted.asked,
-                id: occurrence.id,
-            });
-        }
-        self.check(&before, until + self.pacing.proof_borrow).await
     }
 
-    /// Wait the first wait, where it fits.
-    async fn pause(&mut self, until: Instant, step: &'static str) -> Result<(), Failure> {
-        let remaining = until.saturating_duration_since(Instant::now());
-        if !cal_core::may_send(remaining, self.pacing.first_wait, self.slowest) {
-            return Err(Failure::new(step, self.out_of_time(false)));
-        }
-        self.waited += self.pacing.first_wait;
-        tokio::time::sleep(self.pacing.first_wait).await;
-        Ok(())
-    }
-
-    /// The new series' occurrences in the deletions' window, cancelled ones
-    /// too, every page.
-    async fn list(
-        &mut self,
-        until: Instant,
-        step: &'static str,
-    ) -> Result<Vec<Occurrence>, Failure> {
-        let (from, to) = self.window();
-        let base = format!(
-            "/calendars/{}/events/{}/instances?showDeleted=true&timeMin={}&timeMax={}&maxResults=2500",
-            self.calendar,
-            urlencoding(&self.series),
-            urlencoding(&from.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
-            urlencoding(&to.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
-        );
-        let mut found = Vec::new();
-        let mut page: Option<String> = None;
-        loop {
-            let path = match &page {
-                Some(token) => format!("{base}&pageToken={}", urlencoding(token)),
-                None => base.clone(),
-            };
-            let answer = self
-                .send(Method::GET, path, None, until, step, false)
-                .await?;
-            let answer = answer.map_err(|err| Failure::new(step, why_of_error(&err)))?;
-            if !is_success(answer.status) {
-                return Err(Failure::new(step, why_of(&answer)));
-            }
-            let listed: EventListResponse =
-                serde_json::from_str(&answer.body).map_err(|_| Failure::new(step, "unreadable"))?;
-            for entry in listed.items {
-                if let Some(occurrence) = occurrence_of(entry, self.event.all_day) {
-                    found.push(occurrence);
-                }
-            }
-            match listed.next_page_token {
-                Some(token) if !token.is_empty() => page = Some(token),
-                _ => break,
-            }
-        }
-        found.sort_by_key(|o| o.slot);
-        Ok(found)
-    }
-
-    /// Whether the series has any occurrence at all, wherever it stands.
-    async fn any_occurrence(&mut self, until: Instant) -> Result<bool, Failure> {
-        let path = format!(
-            "/calendars/{}/events/{}/instances?showDeleted=true&maxResults=1",
-            self.calendar,
-            urlencoding(&self.series),
-        );
-        let answer = self
-            .send(Method::GET, path, None, until, "list", false)
-            .await?;
-        let answer = answer.map_err(|err| Failure::new("list", why_of_error(&err)))?;
-        if !is_success(answer.status) {
-            return Err(Failure::new("list", why_of(&answer)));
-        }
-        let listed: EventListResponse =
-            serde_json::from_str(&answer.body).map_err(|_| Failure::new("list", "unreadable"))?;
-        Ok(!listed.items.is_empty())
-    }
-
-    /// The window the deletions lie in, wide enough that an occurrence
-    /// starting or ending at its edge is listed: Google filters by an
-    /// occurrence's end at the window's start.
-    fn window(&self) -> (DateTime<Utc>, DateTime<Utc>) {
-        let first = self
-            .wanted
-            .iter()
-            .map(|w| w.asked)
-            .min()
-            .unwrap_or(self.event.start);
-        let last = self
-            .wanted
-            .iter()
-            .map(|w| w.asked)
-            .max()
-            .unwrap_or(self.event.start);
-        let length = (self.event.end - self.event.start).max(chrono::Duration::zero());
-        let pad = chrono::Duration::days(2);
-        (first - length - pad, last + pad)
-    }
-
-    /// Cancel one occurrence, as Google itself deletes one, and take its
-    /// answer as the proof (208): this occurrence, cancelled, of this series,
-    /// at this slot — where the answer names them. An answer lost is decided
-    /// by reading the occurrence.
-    async fn cancel(&mut self, occurrence: &Occurrence, until: Instant) -> Result<(), Failure> {
-        let path = format!(
-            "/calendars/{}/events/{}?sendUpdates={}",
-            self.calendar,
-            urlencoding(&occurrence.id),
-            self.send_updates(self.invite)
-        );
-        let read = format!(
-            "/calendars/{}/events/{}",
-            self.calendar,
-            urlencoding(&occurrence.id)
-        );
-        for _ in 0..2 {
-            let body = serde_json::json!({ "status": "cancelled" });
-            let answer = self
-                .send(
-                    Method::PATCH,
-                    path.clone(),
-                    Some(body),
-                    until,
-                    "cancel",
-                    false,
-                )
-                .await?;
-            match answer {
-                Ok(answer) if is_success(answer.status) => {
-                    return match self.proves(&answer.body, occurrence) {
-                        Some(true) => Ok(()),
-                        Some(false) => Err(Failure::new("cancel", "control")),
-                        // Unreadable: the occurrence says.
-                        None => match self.read_occurrence(&read, occurrence, until).await? {
-                            Some(true) => Ok(()),
-                            Some(false) => continue,
-                            None => Err(Failure::new("cancel", "unreadable")),
-                        },
-                    };
-                }
-                Ok(answer) if answer.status >= 500 => {
-                    match self.read_occurrence(&read, occurrence, until).await? {
-                        Some(true) => return Ok(()),
-                        Some(false) => continue,
-                        None => return Err(Failure::new("cancel", why_of(&answer))),
-                    }
-                }
-                Ok(answer) => return Err(Failure::new("cancel", why_of(&answer))),
-                Err(GoogleError::Network(_)) => {
-                    match self.read_occurrence(&read, occurrence, until).await? {
-                        Some(true) => return Ok(()),
-                        Some(false) => continue,
-                        None => return Err(Failure::new("cancel", "network")),
-                    }
-                }
-                Err(err) => return Err(Failure::new("cancel", why_of_error(&err))),
-            }
-        }
-        Err(Failure::new("cancel", "control"))
-    }
-
-    /// Whether a cancel's answer proves it: `None` when it cannot be read.
-    fn proves(&self, body: &str, occurrence: &Occurrence) -> Option<bool> {
+    fn proves_deleted(&self, body: &str, series: &str, occurrence: &Occurrence) -> Option<bool> {
         let entry: EventEntry = serde_json::from_str(body).ok()?;
-        let cancelled = entry.status.as_deref() == Some("cancelled");
         let same_series = entry
             .recurring_event_id
             .as_deref()
-            .is_none_or(|series| series == self.series);
+            .is_none_or(|of| of == series);
         let same_slot = entry
             .original_start_time
             .as_ref()
-            .and_then(|at| slot_of(at, self.event.all_day))
+            .and_then(|at| slot_of(at, self.all_day))
             .is_none_or(|slot| slot == occurrence.slot);
-        Some(entry.id == occurrence.id && cancelled && same_series && same_slot)
+        Some(entry.id == occurrence.id && is_cancelled(&entry) && same_series && same_slot)
     }
 
-    /// One occurrence as Google holds it now: `Some(true)` cancelled,
-    /// `Some(false)` still there, `None` not to be told.
-    async fn read_occurrence(
-        &mut self,
-        path: &str,
-        occurrence: &Occurrence,
-        until: Instant,
-    ) -> Result<Option<bool>, Failure> {
-        let answer = self
-            .send(Method::GET, path.to_string(), None, until, "cancel", false)
-            .await?;
-        let Ok(answer) = answer else {
-            return Ok(None);
-        };
-        if !is_success(answer.status) {
-            return Ok(None);
+    fn read_occurrence(&self, id: &str) -> Request {
+        Request::bare(Method::GET, self.event_path(id))
+    }
+
+    fn occurrence_gone(&self, answer: &Answer, occurrence: &Occurrence) -> Option<bool> {
+        if !answer.is_success() {
+            return None;
         }
-        let Ok(entry) = serde_json::from_str::<EventEntry>(&answer.body) else {
-            return Ok(None);
-        };
-        if entry.id != occurrence.id {
-            return Ok(None);
+        let entry: EventEntry = serde_json::from_str(&answer.body).ok()?;
+        (entry.id == occurrence.id).then(|| is_cancelled(&entry))
+    }
+
+    fn delete_series(&self, series: &str, notify: bool) -> Request {
+        let path = format!(
+            "{}?sendUpdates={}",
+            self.event_path(series),
+            send_updates(notify)
+        );
+        Request::bare(Method::DELETE, path)
+    }
+
+    /// Google answers 404 only for an event it does not hold, and 410 for one
+    /// deleted before: after a create it confirmed, either says the series is
+    /// gone.
+    fn series_deleted(&self, answer: &Answer) -> bool {
+        answer.is_success() || matches!(answer.status, 404 | 410)
+    }
+
+    fn read_series(&self, series: &str) -> Request {
+        Request::bare(Method::GET, self.event_path(series))
+    }
+
+    /// A deleted event still reads, as cancelled.
+    fn series_gone(&self, answer: &Answer) -> Option<bool> {
+        match answer.status {
+            404 | 410 => Some(true),
+            _ if answer.is_success() => Some(
+                serde_json::from_str::<EventEntry>(&answer.body)
+                    .is_ok_and(|entry| is_cancelled(&entry)),
+            ),
+            _ => None,
         }
-        Ok(Some(entry.status.as_deref() == Some("cancelled")))
-    }
-
-    /// The listing after the cancels (208): every occurrence that stood
-    /// before and was not cancelled here still stands, and each one cancelled
-    /// here is cancelled or gone. One still standing is read once more.
-    async fn check(&mut self, before: &[Occurrence], until: Instant) -> Result<(), Failure> {
-        let ours: HashSet<String> = self.cancelled.iter().map(|c| c.id.clone()).collect();
-        let mut tries = 0;
-        loop {
-            let after = self.list(until, "after-control").await?;
-            let standing: HashSet<String> = after
-                .into_iter()
-                .filter(|o| !o.cancelled)
-                .map(|o| o.id)
-                .collect();
-            let foreign = before
-                .iter()
-                .filter(|o| !o.cancelled && !ours.contains(&o.id))
-                .any(|o| !standing.contains(&o.id));
-            if foreign {
-                return Err(Failure::new("after-control", "foreign-deletion"));
-            }
-            if !ours.iter().any(|id| standing.contains(id)) {
-                return Ok(());
-            }
-            tries += 1;
-            if tries > 1 {
-                return Err(Failure::new("after-control", "after-control"));
-            }
-            self.pause(until, "after-control").await?;
-        }
-    }
-
-    /// Send one request inside the time left until `until`, waiting out
-    /// answers that ask to slow down while they fit; a request that cannot be
-    /// sent in time fails with [`cal_core::OUT_OF_TIME`].
-    async fn send(
-        &mut self,
-        method: Method,
-        path: String,
-        body: Option<serde_json::Value>,
-        until: Instant,
-        step: &'static str,
-        must_send: bool,
-    ) -> Result<GoogleResult<Answer>, Failure> {
-        let mut attempt = 0u32;
-        let mut first = true;
-        // Whether the last answer asked to slow down: a server error retried
-        // is no busy provider (decision 276).
-        let mut throttled = false;
-        loop {
-            let remaining = until.saturating_duration_since(Instant::now());
-            let floor = if must_send && first {
-                self.pacing.undo_floor
-            } else {
-                Duration::ZERO
-            };
-            if !(first && must_send) && !cal_core::may_send(remaining, Duration::ZERO, self.slowest)
-            {
-                return Err(Failure::new(step, self.out_of_time(throttled)));
-            }
-            first = false;
-            let window = remaining.max(floor);
-            self.requests += 1;
-            let sent = Instant::now();
-            let answer = match tokio::time::timeout(
-                window,
-                self.cal.send(method.clone(), path.clone(), body.clone()),
-            )
-            .await
-            {
-                Ok(answer) => answer,
-                Err(_) => Err(GoogleError::Network("timed out".into())),
-            };
-            self.slowest = self.slowest.max(sent.elapsed());
-            // A busy token endpoint, renewing the sign-in on the way: the
-            // step stops, and the wait it named goes with the outcome.
-            if let Err(GoogleError::Busy {
-                detail,
-                retry_after: Some(asked),
-                reach,
-            }) = &answer
-            {
-                let busy = cal_core::Busy {
-                    detail: *detail,
-                    reach: *reach,
-                };
-                self.note_wait(*asked, busy);
-            }
-            throttled = matches!(&answer, Ok(answer) if rate_limited(answer));
-            let again = throttled
-                || matches!(&answer, Ok(answer) if method == Method::GET && answer.status >= 500);
-            if !again {
-                return Ok(answer);
-            }
-            let asked = answer.as_ref().ok().and_then(|a| a.retry_after);
-            if let Ok(answer) = &answer {
-                self.heard(step, answer);
-            }
-            let wait = asked.unwrap_or_else(|| self.back_off(attempt));
-            attempt += 1;
-            let remaining = until.saturating_duration_since(Instant::now());
-            if !cal_core::may_send(remaining, wait, self.slowest) {
-                return Err(Failure::new(step, self.out_of_time(throttled)));
-            }
-            self.retries += 1;
-            self.waited += wait;
-            if throttled {
-                self.busy_waited += wait;
-            }
-            tokio::time::sleep(wait).await;
-        }
-    }
-
-    /// Why a step that cannot be sent in time stops: the provider kept asking
-    /// to wait — right before it, or for half the time to settle or more —,
-    /// or the run was slow (decision 276).
-    fn out_of_time(&self, after_busy: bool) -> &'static str {
-        cal_core::out_of_time_reason(after_busy, self.busy_waited, self.budget)
-    }
-
-    /// The wait before the `attempt`th repeat: the first wait, doubled, up
-    /// to the longest.
-    fn back_off(&self, attempt: u32) -> Duration {
-        self.pacing
-            .first_wait
-            .saturating_mul(1 << attempt.min(8))
-            .min(self.pacing.max_wait)
-    }
-
-    fn skip(&mut self, wanted: &Wanted, where_: &str) {
-        self.skipped += 1;
-        tracing::info!(
-            target: "adapter_google::write",
-            slot = %describe_slot(wanted.slot),
-            r#where = where_,
-            "a deleted occurrence the series makes no occurrence at is skipped",
-        );
-    }
-
-    /// Delete the new series again (203), inside the time kept for it, and
-    /// say what stands.
-    async fn take_back(&mut self, failure: Failure) -> GoogleError {
-        let failed_at = Instant::now();
-        let confirmed = self.confirmed.unwrap_or(self.started);
-        let until =
-            (failed_at + self.budget.undo).min(confirmed + self.budget.settle + self.budget.undo);
-        // The invitees hear of the take-back exactly when they may have heard
-        // of the series (212, 264).
-        let delete = format!(
-            "/calendars/{}/events/{}?sendUpdates={}",
-            self.calendar,
-            urlencoding(&self.series),
-            self.send_updates(self.invited)
-        );
-        let read = format!(
-            "/calendars/{}/events/{}",
-            self.calendar,
-            urlencoding(&self.series)
-        );
-        let mut undone = false;
-        // A wait Google named that fits the time kept is sat out first (G4);
-        // a longer one is not, and the first delete goes out at once.
-        self.sit_out_before_take_back(until).await;
-        // The first delete and the first read that confirms it are sent
-        // whatever the budget says (226); an answer asking to slow down is
-        // waited out inside it.
-        let mut first_delete = true;
-        let mut first_read = true;
-        for _ in 0..3 {
-            let Ok(answer) = self
-                .send(
-                    Method::DELETE,
-                    delete.clone(),
-                    None,
-                    until,
-                    "take-back",
-                    first_delete,
-                )
-                .await
-            else {
-                break;
-            };
-            first_delete = false;
-            if let Ok(answer) = &answer {
-                // Google answers 404 only for an event it does not hold, and
-                // 410 for one deleted before: after a create it confirmed,
-                // either says the series is gone.
-                if is_success(answer.status) || matches!(answer.status, 404 | 410) {
-                    undone = true;
-                    break;
-                }
-                if answer.status < 500 {
-                    // Turned down: it stands.
-                    break;
-                }
-            }
-            // The answer may be lost after the delete was made: the series
-            // says. A deleted event still reads, as cancelled.
-            let Ok(read) = self
-                .send(
-                    Method::GET,
-                    read.clone(),
-                    None,
-                    until,
-                    "take-back",
-                    first_read,
-                )
-                .await
-            else {
-                break;
-            };
-            first_read = false;
-            match read {
-                Ok(answer) if matches!(answer.status, 404 | 410) => {
-                    undone = true;
-                    break;
-                }
-                Ok(answer) if is_success(answer.status) => {
-                    let gone = serde_json::from_str::<EventEntry>(&answer.body)
-                        .is_ok_and(|entry| entry.status.as_deref() == Some("cancelled"));
-                    if gone {
-                        undone = true;
-                        break;
-                    }
-                    // Still there: delete it once more.
-                }
-                _ => break,
-            }
-        }
-        tracing::warn!(
-            target: "adapter_google::write",
-            asked = self.wanted.len(),
-            past = self.past,
-            cancelled = self.cancelled.len(),
-            skipped = self.skipped,
-            step = failure.step,
-            why = %failure.why,
-            invited = self.invited,
-            undo = if undone { "done" } else { "failed" },
-            requests = self.requests,
-            retries = self.retries,
-            waited_ms = self.waited.as_millis() as u64,
-            elapsed_ms = self.started.elapsed().as_millis() as u64,
-            "google series taken back: a deletion was not kept",
-        );
-        GoogleError::NotKept {
-            undone,
-            why: failure.why,
-            invited: self.invited,
-            wait: self.wait_left(),
-            answer: self.named.answer(),
-        }
-    }
-
-    /// The create's answer was lost: nothing is taken back, so this is the
-    /// line a "may stand" is read by.
-    fn log_lost(&self, why: &str) {
-        tracing::warn!(
-            target: "adapter_google::write",
-            step = "create",
-            why,
-            asked = self.wanted.len(),
-            past = self.past,
-            requests = self.requests,
-            retries = self.retries,
-            waited_ms = self.waited.as_millis() as u64,
-            elapsed_ms = self.started.elapsed().as_millis() as u64,
-            "google series may stand: the answer to its creation was lost",
-        );
-    }
-
-    fn log_success(&self) {
-        let slots = self
-            .wanted
-            .iter()
-            .map(|w| {
-                let done = self.cancelled.iter().any(|c| c.asked == w.asked);
-                format!(
-                    "{} {}",
-                    describe_slot(w.slot),
-                    if done { "cancelled" } else { "skipped" }
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        tracing::info!(
-            target: "adapter_google::write",
-            asked = self.wanted.len(),
-            past = self.past,
-            cancelled = self.cancelled.len(),
-            skipped = self.skipped,
-            notify = self.invite,
-            all_day = self.event.all_day,
-            requests = self.requests,
-            retries = self.retries,
-            waited_ms = self.waited.as_millis() as u64,
-            elapsed_ms = self.started.elapsed().as_millis() as u64,
-            %slots,
-            "google series created; deletions cancelled one by one",
-        );
     }
 }
 
-/// Which listed occurrence each deleted slot names (269), in the order of
-/// `wanted`: the one starting there, else the nearest one not yet taken that
-/// starts at most [`MATCH_TOLERANCE`] off and closer to the slot than half
-/// the way to its neighbours; an all-day slot by its day only. Cancelled
-/// occurrences are no candidates.
-fn judge(wanted: &[Wanted], listed: &[Occurrence]) -> Vec<Option<usize>> {
-    let mut taken: HashSet<usize> = HashSet::new();
-    let mut found: Vec<Option<usize>> = vec![None; wanted.len()];
-    // Exact first, so a near one never takes an occurrence another slot names.
-    for (w, wanted) in wanted.iter().enumerate() {
-        if let Some(index) = listed
-            .iter()
-            .position(|o| !o.cancelled && o.slot == wanted.slot)
-        {
-            if taken.insert(index) {
-                found[w] = Some(index);
-            }
-        }
+fn send_updates(notify: bool) -> &'static str {
+    if notify {
+        "all"
+    } else {
+        "none"
     }
-    let live: Vec<usize> = (0..listed.len())
-        .filter(|&i| !listed[i].cancelled)
-        .collect();
-    for (w, wanted) in wanted.iter().enumerate() {
-        if found[w].is_some() {
-            continue;
-        }
-        let Slot::At(at) = wanted.slot else {
-            continue;
-        };
-        let mut best: Option<(chrono::Duration, usize)> = None;
-        for (k, &index) in live.iter().enumerate() {
-            if taken.contains(&index) {
-                continue;
-            }
-            let Slot::At(start) = listed[index].slot else {
-                continue;
-            };
-            let off = (start - at).abs();
-            if off > MATCH_TOLERANCE {
-                continue;
-            }
-            // Closer than half the way to either neighbour.
-            let neighbour_gap = [k.checked_sub(1), Some(k + 1)]
-                .into_iter()
-                .flatten()
-                .filter_map(|n| live.get(n))
-                .filter_map(|&n| match listed[n].slot {
-                    Slot::At(other) => Some((other - start).abs()),
-                    Slot::Day(_) => None,
-                })
-                .min();
-            if neighbour_gap.is_some_and(|gap| off * 2 >= gap) {
-                continue;
-            }
-            if best.is_none_or(|(best_off, _)| off < best_off) {
-                best = Some((off, index));
-            }
-        }
-        if let Some((_, index)) = best {
-            taken.insert(index);
-            found[w] = Some(index);
-        }
-    }
-    found
 }
 
-/// Why a deleted slot has no occurrence, for the log: before the series'
-/// start, after the last occurrence listed, or between two off the pattern.
-fn skip_reason(slot: Slot, event: &NewEvent, listed: &[Occurrence]) -> &'static str {
-    let start = if event.all_day {
-        Slot::Day(event.start.date_naive())
-    } else {
-        Slot::At(event.start)
-    };
-    if slot < start {
-        "before-start"
-    } else if listed.iter().all(|o| o.slot < slot) {
-        "past-end"
-    } else {
-        "off-pattern"
-    }
+fn is_cancelled(entry: &EventEntry) -> bool {
+    entry.status.as_deref() == Some("cancelled")
 }
 
 /// An occurrence as Google listed it, by the slot it was made for.
@@ -1166,7 +451,7 @@ fn occurrence_of(entry: EventEntry, all_day: bool) -> Option<Occurrence> {
         .and_then(|at| slot_of(at, all_day))
         .or_else(|| slot_of(&entry.start, all_day))?;
     Some(Occurrence {
-        cancelled: entry.status.as_deref() == Some("cancelled"),
+        deleted: is_cancelled(&entry),
         id: entry.id,
         slot,
     })
@@ -1180,63 +465,9 @@ fn slot_of(at: &crate::mapping::EventDateTime, all_day: bool) -> Option<Slot> {
     }
 }
 
-/// A slot as the log names it: an instant, or a day. No id ever: the log is
-/// the user's to share.
-fn describe_slot(slot: Slot) -> String {
-    match slot {
-        Slot::At(at) => at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        Slot::Day(day) => day.to_string(),
-    }
-}
-
-fn is_success(status: u16) -> bool {
-    (200..300).contains(&status)
-}
-
-/// One line in the normal log for an answer that asks to slow down, with the
-/// wait Google names: the sentences never say how long (decision 278).
-fn log_if_busy(step: &str, answer: &Answer) {
-    if rate_limited(answer) {
-        tracing::info!(
-            target: "adapter_google::write",
-            step,
-            retry_after = ?answer.retry_after,
-            "google asks to slow down"
-        );
-    }
-}
-
-/// Whether Google asked to slow down ([`busy_of`]).
-fn rate_limited(answer: &Answer) -> bool {
-    busy_of(answer).is_some()
-}
-
-/// What Google answered where it asked to slow down
-/// ([`crate::api::throttled`]): not a quota used up for a while, which
-/// waiting seconds does not help. Calendar's throttle reaches the calendars
-/// only (G7).
-fn busy_of(answer: &Answer) -> Option<cal_core::Busy> {
-    match crate::api::throttled(
-        answer.status,
-        answer.retry_after,
-        &answer.body,
-        cal_core::BusyReach::Family,
-    ) {
-        Some(GoogleError::Busy { detail, reach, .. }) => Some(cal_core::Busy { detail, reach }),
-        _ => None,
-    }
-}
-
-/// The reason an answer gives, for the log: Google's own where it names one.
-fn why_of(answer: &Answer) -> String {
-    match error_reason(&answer.body) {
-        Some(reason) => format!("google-{reason}"),
-        None => format!("http-{}", answer.status),
-    }
-}
-
-fn why_of_error(err: &GoogleError) -> String {
-    match err {
+/// A request that failed on its way, as the steps read it.
+fn no_answer(err: &GoogleError) -> NoAnswer {
+    let why = match err {
         GoogleError::Http { status, .. } => format!("http-{status}"),
         GoogleError::Network(_) | GoogleError::Unreached(_) | GoogleError::NotBuilt(_) => {
             "network".to_string()
@@ -1245,19 +476,41 @@ fn why_of_error(err: &GoogleError) -> String {
         GoogleError::Config(_) => "config".to_string(),
         GoogleError::Busy { .. } => cal_core::PROVIDER_BUSY.to_string(),
         _ => "other".to_string(),
+    };
+    let named = match err {
+        GoogleError::Busy {
+            detail,
+            retry_after: Some(asked),
+            reach,
+        } => Some((
+            *asked,
+            cal_core::Busy {
+                detail: *detail,
+                reach: *reach,
+            },
+        )),
+        _ => None,
+    };
+    NoAnswer {
+        lost: matches!(err, GoogleError::Network(_)),
+        why,
+        named,
     }
 }
 
-/// An answer that is no success, as the error a create gives back: its
-/// status, and the start of what Google said.
-fn answer_error(answer: &Answer) -> GoogleError {
+fn throttled(answer: &Answer) -> Option<GoogleError> {
     crate::api::throttled(
         answer.status,
         answer.retry_after,
         &answer.body,
         cal_core::BusyReach::Family,
     )
-    .unwrap_or_else(|| GoogleError::Http {
+}
+
+/// An answer that is no success, as the error a create gives back: its
+/// status, and the start of what Google said.
+fn answer_error(answer: &Answer) -> GoogleError {
+    throttled(answer).unwrap_or_else(|| GoogleError::Http {
         status: answer.status,
         message: answer.body.chars().take(300).collect(),
     })
@@ -1267,8 +520,11 @@ fn answer_error(answer: &Answer) -> GoogleError {
 mod tests {
     use super::*;
     use cal_core::EventRecurrence;
+    use chrono::NaiveDate;
     use std::collections::HashMap;
     use std::sync::Mutex;
+    use std::time::Duration;
+    use tokio::time::Instant;
 
     /// What a request asked Google to do.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

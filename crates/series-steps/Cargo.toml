@@ -1,0 +1,25 @@
+[package]
+name = "series-steps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A new series that keeps its deleted occurrences, written in steps — the run a REST adapter takes on top of cal-core's step rules (Google's today)."
+
+[dependencies]
+# What the steps may take, which deletions are written again and how the
+# outcome is told. No `zones` feature: this crate compares instants and days.
+cal-core.workspace = true
+chrono.workspace = true
+# The request method, as the adapters' HTTP client names it (reqwest re-exports
+# this type).
+http = "1"
+serde_json = "1"
+# The run's clock: its waits and the time each request is given.
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+
+[lints]
+workspace = true

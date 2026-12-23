@@ -190,6 +190,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "series-steps",
  "sha2",
  "sync-core",
  "thiserror 1.0.69",
@@ -6228,6 +6229,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "series-steps"
+version = "0.3.0"
+dependencies = [
+ "cal-core",
+ "chrono",
+ "http",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

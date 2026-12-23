@@ -49,6 +49,11 @@ The repository is one Cargo workspace. Key members:
 - **`crates/microsoft-zones`** — Microsoft's time-zone names (Windows ids
   such as `W. Europe Standard Time`) and tzdata's: the rules on top of the
   core's CLDR table, which the Exchange and Microsoft 365 adapters share.
+- **`crates/series-steps`** — a new series that keeps its deleted
+  occurrences, written in steps: their order, the waits, the proof and the
+  take-back, on top of `cal-core`'s step rules. An adapter brings its
+  requests and the reading of its answers (`series_steps::Provider`);
+  Google's does today.
 - **`crates/adapter-*-plugin`** — a thin wrapper that exposes an
   adapter over the C ABI as a loadable plugin (see below).
 - **`crates/plugin-core`** — the ABI contract: the `#[repr(C)]` vtable

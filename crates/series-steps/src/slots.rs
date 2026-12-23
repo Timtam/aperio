@@ -1,0 +1,257 @@
+//! The slots a series' deletions name, and which listed occurrence each one
+//! is (269).
+
+use std::collections::HashSet;
+
+use cal_core::NewEvent;
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+
+/// How far from a deleted slot an occurrence may start and still be the one
+/// it names (269): what an outdated zone table puts between the two.
+const MATCH_TOLERANCE: chrono::Duration = chrono::Duration::hours(1);
+
+/// Where an occurrence stands: an instant for a timed series, a day for an
+/// all-day one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Slot {
+    At(DateTime<Utc>),
+    Day(NaiveDate),
+}
+
+/// An occurrence of the new series as the provider listed it, by the slot its
+/// rule made it for.
+#[derive(Debug, Clone)]
+pub struct Occurrence {
+    pub id: String,
+    pub slot: Slot,
+    /// Listed as deleted, where the provider lists such.
+    pub deleted: bool,
+}
+
+/// A deletion the series is to keep: as the request spelled it, and the slot
+/// it is compared by.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Wanted {
+    pub(crate) asked: DateTime<Utc>,
+    pub(crate) slot: Slot,
+}
+
+/// The deletions of a new series that are written again.
+#[derive(Debug)]
+pub struct Deletions {
+    /// One per day or instant, in order, as the series' occurrences come.
+    pub(crate) wanted: Vec<Wanted>,
+    /// How many lie in the past and are not (263).
+    pub(crate) past: usize,
+}
+
+impl Deletions {
+    /// `event`'s deletions from today on, by the clock of `device`
+    /// ([`cal_core::deletions_from_today`]).
+    pub fn from_today<D: TimeZone>(event: &NewEvent, now: DateTime<Utc>, device: &D) -> Self {
+        let asked = event
+            .recurrence
+            .as_ref()
+            .map(|r| r.exceptions.as_slice())
+            .unwrap_or_default();
+        let parted = cal_core::deletions_from_today(asked, event.all_day, now, device);
+        let mut wanted: Vec<Wanted> = parted
+            .kept
+            .iter()
+            .map(|&asked| Wanted {
+                asked,
+                slot: if event.all_day {
+                    Slot::Day(cal_core::all_day_deletion_day(asked, device))
+                } else {
+                    Slot::At(asked)
+                },
+            })
+            .collect();
+        wanted.sort_by_key(|w| w.slot);
+        wanted.dedup_by_key(|w| w.slot);
+        Self {
+            wanted,
+            past: parted.past.len(),
+        }
+    }
+
+    /// Whether every deletion lies in the past: nothing is left to write.
+    pub fn is_empty(&self) -> bool {
+        self.wanted.is_empty()
+    }
+
+    /// How many deletions lie in the past.
+    pub fn past(&self) -> usize {
+        self.past
+    }
+
+    /// The window the deletions lie in, wide enough that an occurrence
+    /// starting or ending at its edge is listed: a provider may filter by an
+    /// occurrence's end at the window's start.
+    pub(crate) fn window(&self, event: &NewEvent) -> (DateTime<Utc>, DateTime<Utc>) {
+        let asked = || self.wanted.iter().map(|w| w.asked);
+        let first = asked().min().unwrap_or(event.start);
+        let last = asked().max().unwrap_or(event.start);
+        let length = (event.end - event.start).max(chrono::Duration::zero());
+        let pad = chrono::Duration::days(2);
+        (first - length - pad, last + pad)
+    }
+}
+
+/// Which listed occurrence each deleted slot names (269), in the order of
+/// `wanted`: the one starting there, else the nearest one not yet taken that
+/// starts at most [`MATCH_TOLERANCE`] off and closer to the slot than half
+/// the way to its neighbours; an all-day slot by its day only. Deleted
+/// occurrences are no candidates.
+pub(crate) fn judge(wanted: &[Wanted], listed: &[Occurrence]) -> Vec<Option<usize>> {
+    let mut taken: HashSet<usize> = HashSet::new();
+    let mut found: Vec<Option<usize>> = vec![None; wanted.len()];
+    // Exact first, so a near one never takes an occurrence another slot names.
+    for (w, wanted) in wanted.iter().enumerate() {
+        if let Some(index) = listed
+            .iter()
+            .position(|o| !o.deleted && o.slot == wanted.slot)
+        {
+            if taken.insert(index) {
+                found[w] = Some(index);
+            }
+        }
+    }
+    let live: Vec<usize> = (0..listed.len()).filter(|&i| !listed[i].deleted).collect();
+    for (w, wanted) in wanted.iter().enumerate() {
+        if found[w].is_some() {
+            continue;
+        }
+        let Slot::At(at) = wanted.slot else {
+            continue;
+        };
+        let mut best: Option<(chrono::Duration, usize)> = None;
+        for (k, &index) in live.iter().enumerate() {
+            if taken.contains(&index) {
+                continue;
+            }
+            let Slot::At(start) = listed[index].slot else {
+                continue;
+            };
+            let off = (start - at).abs();
+            if off > MATCH_TOLERANCE {
+                continue;
+            }
+            // Closer than half the way to either neighbour.
+            let neighbour_gap = [k.checked_sub(1), Some(k + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|n| live.get(n))
+                .filter_map(|&n| match listed[n].slot {
+                    Slot::At(other) => Some((other - start).abs()),
+                    Slot::Day(_) => None,
+                })
+                .min();
+            if neighbour_gap.is_some_and(|gap| off * 2 >= gap) {
+                continue;
+            }
+            if best.is_none_or(|(best_off, _)| off < best_off) {
+                best = Some((off, index));
+            }
+        }
+        if let Some((_, index)) = best {
+            taken.insert(index);
+            found[w] = Some(index);
+        }
+    }
+    found
+}
+
+/// Why a deleted slot has no occurrence, for the log: before the series'
+/// start, after the last occurrence listed, or between two off the pattern.
+pub(crate) fn skip_reason(slot: Slot, event: &NewEvent, listed: &[Occurrence]) -> &'static str {
+    let start = if event.all_day {
+        Slot::Day(event.start.date_naive())
+    } else {
+        Slot::At(event.start)
+    };
+    if slot < start {
+        "before-start"
+    } else if listed.iter().all(|o| o.slot < slot) {
+        "past-end"
+    } else {
+        "off-pattern"
+    }
+}
+
+/// A slot as the log names it: an instant, or a day. No id ever: the log is
+/// the user's to share.
+pub(crate) fn describe_slot(slot: Slot) -> String {
+    match slot {
+        Slot::At(at) => at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        Slot::Day(day) => day.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> DateTime<Utc> {
+        s.parse().unwrap()
+    }
+
+    fn wanted(slots: &[&str]) -> Vec<Wanted> {
+        let one = |s: &&str| Wanted {
+            asked: at(s),
+            slot: Slot::At(at(s)),
+        };
+        slots.iter().map(one).collect()
+    }
+
+    fn listed(slots: &[(&str, bool)]) -> Vec<Occurrence> {
+        slots
+            .iter()
+            .map(|(s, deleted)| Occurrence {
+                id: (*s).to_owned(),
+                slot: Slot::At(at(s)),
+                deleted: *deleted,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_slot_names_the_occurrence_there_before_one_near_it() {
+        let listed = listed(&[
+            ("2026-11-02T08:30:00Z", false),
+            ("2026-11-02T09:00:00Z", false),
+        ]);
+        // The nearer slot does not take the occurrence the other one names.
+        let found = judge(
+            &wanted(&["2026-11-02T08:50:00Z", "2026-11-02T09:00:00Z"]),
+            &listed,
+        );
+        assert_eq!(found, [None, Some(1)]);
+    }
+
+    #[test]
+    fn an_hour_off_is_the_one_and_a_deleted_one_never_is() {
+        let weekly = listed(&[
+            ("2026-11-02T10:00:00Z", false),
+            ("2026-11-09T09:00:00Z", true),
+            ("2026-11-16T10:00:01Z", false),
+        ]);
+        let slots = wanted(&[
+            "2026-11-02T09:00:00Z",
+            "2026-11-09T09:00:00Z",
+            "2026-11-16T09:00:00Z",
+        ]);
+        assert_eq!(judge(&slots, &weekly), [Some(0), None, None]);
+    }
+
+    #[test]
+    fn half_the_way_to_a_neighbour_is_too_far() {
+        let hourly = listed(&[
+            ("2026-11-02T09:00:00Z", false),
+            ("2026-11-02T10:00:00Z", false),
+        ]);
+        let judged = |slot| judge(&wanted(&[slot]), &hourly);
+        assert_eq!(judged("2026-11-02T09:29:00Z"), [Some(0)]);
+        assert_eq!(judged("2026-11-02T09:30:00Z"), [None]);
+    }
+}
