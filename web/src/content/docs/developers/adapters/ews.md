@@ -215,8 +215,9 @@ The endpoint is discovered or user-supplied.
   - `ErrorServerBusy`, as a response code or an HTTP 500 fault, and HTTP 429
     are waited out by the `BackOffMilliseconds` the answer names (or a 429's
     `Retry-After`; where it names none, the step backs off on its own clock)
-    while it fits (`cal_core::may_send` counts the
-    slowest request so far). A step that no longer fits right after such a
+    while it fits: for a write the slowest request so far has to fit after
+    it, too (`cal_core::may_send`), for a read only the wait. A step that no
+    longer fits right after such a
     wait, or once the waits took half the time to settle or more, fails as
     `busy`, not `time` (`cal_core::out_of_time_reason`, 276), and a series
     taken back for it says the provider was busy. Of the waits Exchange
@@ -233,11 +234,14 @@ The endpoint is discovered or user-supplied.
     always given), fit what is left of the time kept for it
     (`cal_core::take_back_wait`); a longer one is not waited, and the first
     delete goes out at once (226).
-    A lost delete answer is decided by probing the
-    occurrence; a ChangeKey refusal reads the master's key and sends once
+    A lost delete answer, or a delete the server failed at, is decided by
+    probing the occurrence; a ChangeKey refusal reads the master's key and sends once
     more.
   - The invitation is sent only inside the 15 s; the reads that prove the
-    result may borrow a few seconds past them, no write does.
+    result may borrow a few seconds past them, no write does. Every read goes
+    out while any time is left, and is sent again where its answer was lost,
+    says nothing, or the server failed at it; one that hangs is cut off at
+    half the time left (not before 5 s), so that another one fits.
   - Any failure deletes the series again inside the 15 s kept for that,
     cancelling only where an invitation may have gone out (every failure of
     the invitation but one Exchange turned down whole, one refused for the

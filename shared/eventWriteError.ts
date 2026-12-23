@@ -87,6 +87,10 @@ const OUT_OF_TIME = 'time';
  *  (`cal_core::step_write::PROVIDER_BUSY`, decision 276). */
 const PROVIDER_BUSY = 'busy';
 
+/** The reason a step-wise write gives when inviting to the finished series
+ *  failed (`cal_core::step_write::INVITATION`). */
+const INVITATION = 'invitation';
+
 /**
  * How long after a write that failed a surface watches what its re-read, and
  * the refresh that read starts, bring (decision 271): the host serves its
@@ -744,11 +748,13 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   const facts = writeErrorOf(err);
   const refusal = facts?.refusal;
   if (facts && refusal) {
-    // A series taken back because its steps took too long, or because the
-    // provider was busy, says so (decisions 213, 276), as its sentence does.
+    // A series taken back because its steps took too long, because the
+    // provider was busy or because inviting failed says so (decisions 213,
+    // 276), as its sentence does.
     if (refusal === 'deletions-not-kept') {
       if (facts.why === OUT_OF_TIME) return t('dialogs.event.writeError.reason.deletionsNotKeptTime');
       if (facts.why === PROVIDER_BUSY) return t('dialogs.event.writeError.reason.deletionsNotKeptBusy');
+      if (facts.why === INVITATION) return t('dialogs.event.writeError.reason.invitationFailed');
     }
     return t(REFUSAL_REASON_KEYS[refusal], refusalVars(facts));
   }
@@ -849,9 +855,9 @@ export function familyNotAllSentence(failures: readonly unknown[], t: Translate)
 
 /**
  * A refusal's sentence. A new series taken back after its deleted occurrences
- * could not all be deleted again (decision 203) says why in words — a machine
- * reason never reaches the reader — and, where an invitation may have gone
- * out, that its cancellation went too (212).
+ * could not all be deleted again, or its invitees not be invited (decision
+ * 203), says why in words — a machine reason never reaches the reader — and,
+ * where an invitation may have gone out, that its cancellation went too (212).
  */
 function refusalSentence(facts: WriteError, refusal: WriteRefusal, t: Translate): string {
   if (refusal !== 'deletions-not-kept') {
@@ -862,7 +868,9 @@ function refusalSentence(facts: WriteError, refusal: WriteRefusal, t: Translate)
       ? t('dialogs.event.writeError.deletionsNotKeptTime')
       : facts.why === PROVIDER_BUSY
         ? t('dialogs.event.writeError.deletionsNotKeptBusy')
-        : t(REFUSAL_KEYS[refusal]);
+        : facts.why === INVITATION
+          ? t('dialogs.event.writeError.invitationFailed')
+          : t(REFUSAL_KEYS[refusal]);
   return facts.invited === true
     ? `${sentence} ${t('dialogs.event.writeError.invitationsCancelledToo')}`
     : sentence;

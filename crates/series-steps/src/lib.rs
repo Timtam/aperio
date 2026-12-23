@@ -4,9 +4,11 @@
 //! A provider that takes no deleted occurrences with a new series, or was
 //! never measured to heed them, gets the series bare; then its occurrences
 //! are listed, each deleted one is deleted by its slot, and the listing is
-//! checked again. Where a step fails the new series is deleted again (203):
-//! nothing stands and the old series is untouched. Where even that fails, the
-//! outcome says the series may stand (210).
+//! checked again. A provider that mails the invitees of whatever it is given
+//! gets the series without them, and one request at the end invites them
+//! (225, [`Provider::invitation`]). Where a step fails the new series is
+//! deleted again (203): nothing stands and the old series is untouched. Where
+//! even that fails, the outcome says the series may stand (210).
 //!
 //! What the steps may take, which deletions are written again and how the
 //! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
@@ -74,17 +76,34 @@ impl Answer {
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
     }
+
+    /// Whether the body is JSON at all, as every provider here answers a read.
+    fn is_json(&self) -> bool {
+        serde_json::from_str::<serde_json::Value>(&self.body).is_ok()
+    }
 }
 
 /// A request that brought no answer.
 #[derive(Debug, Clone)]
 pub struct NoAnswer {
-    /// It was sent and its answer lost: it may have been carried out.
-    pub lost: bool,
+    pub cause: Cause,
     /// Why, as the log and the outcome name it.
     pub why: String,
-    /// A wait named on the way: a busy token endpoint, renewing the sign-in.
-    pub named: Option<(Duration, Busy)>,
+}
+
+/// What kept a request from an answer.
+#[derive(Debug, Clone, Copy)]
+pub enum Cause {
+    /// It was sent and its answer lost: it may have been carried out.
+    Lost,
+    /// It never reached the provider; the next one may.
+    Unreached,
+    /// The token endpoint was busy renewing the sign-in on the way, and asked
+    /// for a wait where it said. The request was not carried out.
+    Busy(Busy, Option<Duration>),
+    /// Anything else, a refused sign-in among it: not carried out, and the
+    /// same request would fail the same way.
+    Failed,
 }
 
 /// One page of a listing.
@@ -100,14 +119,31 @@ pub trait Provider: Sync {
     /// The provider, for the log.
     const NAME: &'static str;
 
+    /// Whether the provider may not find a series it just confirmed, for a
+    /// moment. A listing answered 404 is then asked again while the time
+    /// lasts, a deleted occurrence still listed is read again more often, and
+    /// a 404 while taking the series back proves nothing until a listing has
+    /// found the series.
+    const MAY_LAG: bool = false;
+
+    /// The longest time between two deletions that are listed in one window;
+    /// `None` where the provider takes any.
+    const LONGEST_SPAN: Option<chrono::Duration> = None;
+
     /// Send a request. Any status comes back as an [`Answer`]; only a request
     /// that failed on its way has none.
     fn send(&self, request: Request) -> impl Future<Output = Result<Answer, NoAnswer>> + Send;
 
-    /// What the provider answered where it asked to slow down and did
-    /// nothing; `None` for every other answer, a limit used up for longer
-    /// than waiting seconds helps with among them.
-    fn busy(&self, answer: &Answer) -> Option<Busy>;
+    /// What the provider answered to a request of this method where it asked
+    /// to slow down and did nothing; `None` for every other answer, a limit
+    /// used up for longer than waiting seconds helps with among them.
+    fn busy(&self, method: &Method, answer: &Answer) -> Option<Busy>;
+
+    /// Whether an answer that turns a write down leaves open if it was made:
+    /// what stands is then read. A server that failed may have made it.
+    fn unsure(&self, answer: &Answer) -> bool {
+        answer.status >= 500
+    }
 
     /// The reason an answer gives, for the log and the outcome.
     fn why(&self, answer: &Answer) -> String;
@@ -144,6 +180,13 @@ pub trait Provider: Sync {
     /// does not tell.
     fn occurrence_gone(&self, answer: &Answer, occurrence: &Occurrence) -> Option<bool>;
 
+    /// Invite the invitees of a series that was created without them, sent
+    /// once its deletions are proven (225); `None` where nobody is to be
+    /// invited, or was with the create ([`Run::note_invited`]).
+    fn invitation(&self, _series: &str) -> Option<Request> {
+        None
+    }
+
     /// Delete the new series, telling the invitees or not.
     fn delete_series(&self, series: &str, notify: bool) -> Request;
 
@@ -171,7 +214,8 @@ pub struct Pacing {
     /// it must not throw finished work away.
     pub proof_borrow: Duration,
     /// The least time the first request of a take-back, and the read that
-    /// confirms it, are given, whatever is left (226).
+    /// confirms it, are given, whatever is left (226). No read is cut off
+    /// before it either, while that much is left.
     pub undo_floor: Duration,
 }
 
@@ -191,6 +235,13 @@ impl Pacing {
 /// no longer than [`Pacing::max_wait`]: the create is not on the clock (226),
 /// and a provider answering so made nothing.
 const CREATE_BUSY_TRIES: u32 = 3;
+
+/// How many times the listing that checks the deletions is read while it still
+/// shows one of them…
+const PROOF_READS: u32 = 2;
+
+/// …and for a provider that may lag ([`Provider::MAY_LAG`]).
+const LAGGING_PROOF_READS: u32 = 4;
 
 /// Why the steps stopped, for the log and the outcome.
 #[derive(Debug, Clone)]
@@ -231,12 +282,14 @@ pub struct Run<'a, P> {
     pacing: Pacing,
     /// The new series' id, once the provider confirmed it.
     series: String,
+    /// Whether a listing has found the series ([`Provider::MAY_LAG`]).
+    found: bool,
     /// When the provider confirmed the create: the budget starts here (226).
     confirmed: Option<Instant>,
     started: Instant,
-    /// The deletions made, as the request spelled each, with the id of the
+    /// The deletions made, as the request spelled each, with the slot of the
     /// occurrence it deleted.
-    deleted: Vec<(DateTime<Utc>, String)>,
+    deleted: Vec<(DateTime<Utc>, Slot)>,
     skipped: usize,
     requests: usize,
     retries: usize,
@@ -270,6 +323,7 @@ impl<'a, P: Provider> Run<'a, P> {
             budget,
             pacing,
             series: String::new(),
+            found: false,
             confirmed: None,
             started: Instant::now(),
             deleted: Vec::new(),
@@ -300,28 +354,43 @@ impl<'a, P: Provider> Run<'a, P> {
 
     /// A wait the provider named, kept with the busy answer that named it:
     /// never shortened by a shorter one (§9.4.5a).
-    pub fn note_wait(&mut self, asked: Duration, busy: Busy) {
+    fn note_wait(&mut self, asked: Duration, busy: Busy) {
         self.named.note(asked, self.started.elapsed(), busy);
     }
 
-    /// One line in the normal log for an answer that asks to slow down, with
-    /// the wait it names — the sentences never say how long (decision 278) —
-    /// and that wait kept ([`Self::note_wait`]). Says whether it asked.
-    pub fn heard(&mut self, step: &str, answer: &Answer) -> bool {
-        let Some(busy) = self.provider.busy(answer) else {
-            return false;
+    /// One line in the normal log for an answer to a request of `method` that
+    /// asks to slow down, with the wait it names — the sentences never say how
+    /// long (decision 278) — and that wait kept ([`Self::note_wait`]). Says
+    /// whether it asked.
+    pub fn heard(&mut self, step: &str, method: &Method, answer: &Answer) -> bool {
+        let busy = self.provider.busy(method, answer);
+        if let Some(busy) = busy {
+            self.asked_to_wait(step, busy, answer.retry_after);
+        }
+        busy.is_some()
+    }
+
+    /// The wait a busy token endpoint named on the way of a request the
+    /// adapter sent itself, kept as any other the provider names.
+    pub fn named_on_the_way(&mut self, none: &NoAnswer) -> Option<Duration> {
+        let Cause::Busy(busy, Some(asked)) = none.cause else {
+            return None;
         };
+        self.note_wait(asked, busy);
+        Some(asked)
+    }
+
+    fn asked_to_wait(&mut self, step: &str, busy: Busy, asked: Option<Duration>) {
         tracing::info!(
             target: "series_steps::write",
             provider = P::NAME,
             step,
-            retry_after = ?answer.retry_after,
+            retry_after = ?asked,
             "the provider asks to slow down"
         );
-        if let Some(asked) = answer.retry_after {
+        if let Some(asked) = asked {
             self.note_wait(asked, busy);
         }
-        true
     }
 
     /// Wait before a create that was asked to slow down is sent again, a few
@@ -375,10 +444,27 @@ impl<'a, P: Provider> Run<'a, P> {
 
     // ── the steps ───────────────────────────────────────────────────────
 
-    /// The steps after the confirmed create: list, judge, delete, check.
+    /// The steps after the confirmed create: list, judge, delete, check,
+    /// and invite where the create did not.
     pub async fn complete(&mut self) -> Result<(), Failure> {
         let confirmed = self.confirmed.unwrap_or(self.started);
         let until = confirmed + self.budget.settle;
+        let proof_until = until + self.pacing.proof_borrow;
+        let before = self.make_deletions(until).await?;
+        self.check(&before, proof_until).await?;
+        let Some(request) = self.provider.invitation(&self.series) else {
+            return Ok(());
+        };
+        // A write that mails the invitees: only inside the steps' own time,
+        // never in the time borrowed for the proof's read.
+        self.invite(request, until).await?;
+        // It wrote only the invitees; read once more that the deletions stand.
+        self.check(&before, proof_until).await
+    }
+
+    /// Delete each deleted occurrence: list, judge, delete. The occurrences
+    /// listed before, none where the series ends before its deletions.
+    async fn make_deletions(&mut self, until: Instant) -> Result<Vec<Occurrence>, Failure> {
         let deletions = self.deletions;
         let mut before = self.list(until, "list").await?;
         if before.iter().any(|o| o.deleted) {
@@ -386,7 +472,7 @@ impl<'a, P: Provider> Run<'a, P> {
             return Err(Failure::new("list", "foreign-deletion"));
         }
         if before.is_empty() {
-            self.pause(until, "list").await?;
+            self.pause(until, "list", self.pacing.first_wait).await?;
             before = self.list(until, "list").await?;
             if before.iter().any(|o| o.deleted) {
                 return Err(Failure::new("list", "foreign-deletion"));
@@ -399,14 +485,14 @@ impl<'a, P: Provider> Run<'a, P> {
                 for wanted in &deletions.wanted {
                     self.skip(wanted, "past-end");
                 }
-                return Ok(());
+                return Ok(before);
             }
             return Err(Failure::new("list", "control"));
         }
         let mut matched = judge(&deletions.wanted, &before);
         if matched.iter().any(Option::is_none) {
             // One listing may lag behind the create (269): once more.
-            self.pause(until, "list").await?;
+            self.pause(until, "list", self.pacing.first_wait).await?;
             let again = self.list(until, "list").await?;
             if again.iter().any(|o| o.deleted) {
                 return Err(Failure::new("list", "foreign-deletion"));
@@ -415,7 +501,10 @@ impl<'a, P: Provider> Run<'a, P> {
             // says nothing reliable about the series: judged on it, a
             // deletion matched before would be skipped without a word. The
             // run stops, and the series is taken back.
-            if before.iter().any(|o| !again.iter().any(|a| a.id == o.id)) {
+            if before
+                .iter()
+                .any(|o| !again.iter().any(|a| a.slot == o.slot))
+            {
                 return Err(Failure::new("list", "control"));
             }
             before = again;
@@ -429,9 +518,40 @@ impl<'a, P: Provider> Run<'a, P> {
             };
             let occurrence = &before[*index];
             self.delete(occurrence, until).await?;
-            self.deleted.push((wanted.asked, occurrence.id.clone()));
+            self.deleted.push((wanted.asked, occurrence.slot));
         }
-        self.check(&before, until + self.pacing.proof_borrow).await
+        Ok(before)
+    }
+
+    /// Send the request that invites. Turned down or never sent, nothing went
+    /// out (264); any other failure may come after the mail left.
+    async fn invite(&mut self, request: Request, until: Instant) -> Result<(), Failure> {
+        let step = cal_core::INVITATION;
+        let (sent, may_have_mailed) = match self.send(request, until, step, false).await? {
+            Ok(answer) if answer.is_success() => (Ok(()), true),
+            Ok(answer) => (Err(self.provider.why(&answer)), answer.status >= 500),
+            Err(none) => (Err(none.why), matches!(none.cause, Cause::Lost)),
+        };
+        self.invited |= may_have_mailed;
+        sent.map_err(|why| {
+            tracing::info!(
+                target: "series_steps::write",
+                provider = P::NAME,
+                %why,
+                "the invitation of a new series failed"
+            );
+            let busy = why == cal_core::PROVIDER_BUSY;
+            Failure::new(step, if busy { &why } else { step })
+        })
+    }
+
+    /// The finished series as the provider holds it now, `None` where it
+    /// cannot be read in a moment: nothing hangs on it.
+    pub async fn stored(&mut self) -> Option<Answer> {
+        let until = Instant::now() + self.pacing.undo_floor;
+        let request = self.provider.read_series(&self.series);
+        let answer = self.send(request, until, "read-back", true).await.ok()?;
+        answer.ok().filter(Answer::is_success)
     }
 
     /// The deletions the series keeps, as the request spelled them, in order.
@@ -441,34 +561,45 @@ impl<'a, P: Provider> Run<'a, P> {
         kept
     }
 
-    /// Wait the first wait, where it fits.
-    async fn pause(&mut self, until: Instant, step: &'static str) -> Result<(), Failure> {
+    /// Wait `wait` before a read, where it fits.
+    async fn pause(
+        &mut self,
+        until: Instant,
+        step: &'static str,
+        wait: Duration,
+    ) -> Result<(), Failure> {
         let remaining = until.saturating_duration_since(Instant::now());
-        if !cal_core::may_send(remaining, self.pacing.first_wait, self.slowest) {
+        if !cal_core::may_send(remaining, wait, Duration::ZERO) {
             return Err(Failure::new(step, self.out_of_time(false)));
         }
-        self.waited += self.pacing.first_wait;
-        tokio::time::sleep(self.pacing.first_wait).await;
+        self.waited += wait;
+        tokio::time::sleep(wait).await;
         Ok(())
     }
 
-    /// The new series' occurrences in the deletions' window, deleted ones
-    /// too, every page.
+    /// The new series' occurrences in the deletions' windows, deleted ones
+    /// too, every page; one that two windows list, once.
     async fn list(
         &mut self,
         until: Instant,
         step: &'static str,
     ) -> Result<Vec<Occurrence>, Failure> {
-        let window = self.deletions.window(self.event);
-        let mut found = Vec::new();
-        let mut next: Option<String> = None;
-        loop {
-            let request = self.provider.list(&self.series, window, next.as_deref());
-            let page = self.read_page(request, until, step).await?;
-            found.extend(page.occurrences);
-            match page.next {
-                Some(token) if !token.is_empty() => next = Some(token),
-                _ => break,
+        let mut found: Vec<Occurrence> = Vec::new();
+        let mut ids: HashSet<String> = HashSet::new();
+        for window in self.deletions.windows(self.event, P::LONGEST_SPAN) {
+            let mut next: Option<String> = None;
+            loop {
+                let request = self.provider.list(&self.series, window, next.as_deref());
+                let page = self.read_page(request, until, step).await?;
+                for occurrence in page.occurrences {
+                    if ids.insert(occurrence.id.clone()) {
+                        found.push(occurrence);
+                    }
+                }
+                match page.next {
+                    Some(token) if !token.is_empty() => next = Some(token),
+                    _ => break,
+                }
             }
         }
         found.sort_by_key(|o| o.slot);
@@ -482,20 +613,43 @@ impl<'a, P: Provider> Run<'a, P> {
         Ok(!page.occurrences.is_empty())
     }
 
+    /// One page of a listing. Never with the series itself, should it be
+    /// named: deleting it would delete all of it.
     async fn read_page(
         &mut self,
         request: Request,
         until: Instant,
         step: &'static str,
     ) -> Result<Page, Failure> {
-        let answer = self.send(request, until, step, false).await?;
-        let answer = answer.map_err(|none| Failure::new(step, none.why))?;
-        if !answer.is_success() {
-            return Err(Failure::new(step, self.provider.why(&answer)));
+        let mut attempt = 0u32;
+        // Why the time ran out, where it did waiting for the series to be found.
+        let mut not_found: Option<Failure> = None;
+        loop {
+            let answer = match self.send(request.clone(), until, step, false).await {
+                Ok(answer) => answer.map_err(|none| Failure::new(step, none.why))?,
+                Err(failure) if failure.why == cal_core::OUT_OF_TIME => {
+                    return Err(not_found.unwrap_or(failure));
+                }
+                Err(failure) => return Err(failure),
+            };
+            if answer.is_success() {
+                self.found = true;
+                let mut page = self
+                    .provider
+                    .page(&answer.body)
+                    .ok_or_else(|| Failure::new(step, "unreadable"))?;
+                page.occurrences.retain(|o| o.id != self.series);
+                return Ok(page);
+            }
+            let failure = Failure::new(step, self.provider.why(&answer));
+            let not_found_yet = P::MAY_LAG && answer.status == 404;
+            let wait = self.back_off(attempt);
+            attempt += 1;
+            if !not_found_yet || self.pause(until, step, wait).await.is_err() {
+                return Err(failure);
+            }
+            not_found = Some(failure);
         }
-        self.provider
-            .page(&answer.body)
-            .ok_or_else(|| Failure::new(step, "unreadable"))
     }
 
     /// Delete one occurrence and take the answer as the proof (208). An
@@ -516,9 +670,9 @@ impl<'a, P: Provider> Run<'a, P> {
                         None => "unreadable".to_owned(),
                     }
                 }
-                Ok(answer) if answer.status >= 500 => self.provider.why(&answer),
+                Ok(answer) if self.provider.unsure(&answer) => self.provider.why(&answer),
                 Ok(answer) => return Err(Failure::new("cancel", self.provider.why(&answer))),
-                Err(none) if none.lost => none.why,
+                Err(none) if matches!(none.cause, Cause::Lost) => none.why,
                 Err(none) => return Err(Failure::new("cancel", none.why)),
             };
             match self.is_gone(occurrence, until).await? {
@@ -545,39 +699,56 @@ impl<'a, P: Provider> Run<'a, P> {
     }
 
     /// The listing after the deletes (208): every occurrence that stood
-    /// before and was not deleted here still stands, and each one deleted
-    /// here is deleted or gone. One still standing is read once more.
+    /// `before` and was not deleted here still stands, and each one deleted
+    /// here is deleted or gone — by its slot, which stays what it is where an
+    /// id may change. One still standing is read again. Nothing to check where
+    /// nothing was listed before.
     async fn check(&mut self, before: &[Occurrence], until: Instant) -> Result<(), Failure> {
-        let ours: HashSet<String> = self.deleted.iter().map(|(_, id)| id.clone()).collect();
-        let mut tries = 0;
+        if before.is_empty() {
+            return Ok(());
+        }
+        let reads = if P::MAY_LAG {
+            LAGGING_PROOF_READS
+        } else {
+            PROOF_READS
+        };
+        let ours: HashSet<Slot> = self.deleted.iter().map(|(_, slot)| *slot).collect();
+        let mut attempt = 0u32;
         loop {
             let after = self.list(until, "after-control").await?;
-            let standing: HashSet<String> = after
+            let standing: HashSet<Slot> = after
                 .into_iter()
                 .filter(|o| !o.deleted)
-                .map(|o| o.id)
+                .map(|o| o.slot)
                 .collect();
             let foreign = before
                 .iter()
-                .filter(|o| !o.deleted && !ours.contains(&o.id))
-                .any(|o| !standing.contains(&o.id));
+                .filter(|o| !o.deleted && !ours.contains(&o.slot))
+                .any(|o| !standing.contains(&o.slot));
             if foreign {
                 return Err(Failure::new("after-control", "foreign-deletion"));
             }
-            if !ours.iter().any(|id| standing.contains(id)) {
+            if ours.is_disjoint(&standing) {
                 return Ok(());
             }
-            tries += 1;
-            if tries > 1 {
+            let wait = self.back_off(attempt);
+            attempt += 1;
+            if attempt >= reads {
                 return Err(Failure::new("after-control", "after-control"));
             }
-            self.pause(until, "after-control").await?;
+            self.pause(until, "after-control", wait).await?;
         }
     }
 
     /// Send one request inside the time left until `until`, waiting out
     /// answers that ask to slow down while they fit; a request that cannot be
     /// sent in time fails with [`cal_core::OUT_OF_TIME`].
+    ///
+    /// A write cut off halfway may have been made, so it goes out only where
+    /// the slowest request so far would fit. A read changes nothing: it goes
+    /// out while any time is left, is sent again after a server error, a lost
+    /// answer or one that is no JSON (a proxy's page) too, and one that hangs
+    /// is cut off at half that time, so that another one fits.
     async fn send(
         &mut self,
         request: Request,
@@ -590,52 +761,80 @@ impl<'a, P: Provider> Run<'a, P> {
         // Whether the last answer asked to slow down: a server error retried
         // is no busy provider (decision 276).
         let mut throttled = false;
+        let read = request.method == Method::GET;
         loop {
             let remaining = until.saturating_duration_since(Instant::now());
-            let floor = if must_send && first {
-                self.pacing.undo_floor
-            } else {
-                Duration::ZERO
-            };
-            if !(first && must_send) && !cal_core::may_send(remaining, Duration::ZERO, self.slowest)
-            {
+            let needed = if read { Duration::ZERO } else { self.slowest };
+            let must_go = std::mem::take(&mut first) && must_send;
+            let fits =
+                !remaining.is_zero() && cal_core::may_send(remaining, Duration::ZERO, needed);
+            if !must_go && !fits {
                 return Err(Failure::new(step, self.out_of_time(throttled)));
             }
-            first = false;
-            let window = remaining.max(floor);
+            let mut window = remaining;
+            if read {
+                window = window.min((remaining / 2).max(self.pacing.undo_floor));
+            }
+            if must_go {
+                window = window.max(self.pacing.undo_floor);
+            }
             self.requests += 1;
             let sent = Instant::now();
-            let answer =
-                match tokio::time::timeout(window, self.provider.send(request.clone())).await {
-                    Ok(answer) => answer,
-                    Err(_) => Err(NoAnswer {
-                        lost: true,
-                        why: "network".to_owned(),
-                        named: None,
-                    }),
-                };
-            self.slowest = self.slowest.max(sent.elapsed());
-            let answer = match answer {
-                Ok(answer) => answer,
+            let answer = tokio::time::timeout(window, self.provider.send(request.clone())).await;
+            let cut_off = answer.is_err();
+            let answer = answer.unwrap_or_else(|_| {
+                Err(NoAnswer {
+                    cause: Cause::Lost,
+                    why: "network".to_owned(),
+                })
+            });
+            // How long a read hung says nothing about the next request.
+            if !read || answer.is_ok() {
+                self.slowest = self.slowest.max(sent.elapsed());
+            }
+            // How long to wait before it is sent again, and what the step
+            // hears where that does not fit.
+            let (wait, last) = match answer {
                 Err(none) => {
-                    // A busy token endpoint, renewing the sign-in on the way:
-                    // the step stops, and the wait it named goes with the
-                    // outcome.
-                    if let Some((asked, busy)) = none.named {
-                        self.note_wait(asked, busy);
+                    let asked = match none.cause {
+                        Cause::Busy(busy, asked) => {
+                            self.asked_to_wait(step, busy, asked);
+                            throttled = true;
+                            asked
+                        }
+                        Cause::Lost | Cause::Unreached if read => {
+                            throttled = false;
+                            None
+                        }
+                        _ => return Ok(Err(none)),
+                    };
+                    let last = if read && cut_off {
+                        Err(Failure::new(step, self.out_of_time(false)))
+                    } else {
+                        Ok(Err(none))
+                    };
+                    (asked.unwrap_or_else(|| self.back_off(attempt)), last)
+                }
+                Ok(answer) => {
+                    throttled = self.heard(step, &request.method, &answer);
+                    let garbled = read && answer.is_success() && !answer.is_json();
+                    if !throttled && !garbled && !(read && answer.status >= 500) {
+                        return Ok(Ok(answer));
                     }
-                    return Ok(Err(none));
+                    let wait = answer.retry_after.unwrap_or_else(|| self.back_off(attempt));
+                    let last = if garbled {
+                        Ok(Ok(answer))
+                    } else {
+                        Err(Failure::new(step, self.out_of_time(throttled)))
+                    };
+                    (wait, last)
                 }
             };
-            throttled = self.heard(step, &answer);
-            if !throttled && !(request.method == Method::GET && answer.status >= 500) {
-                return Ok(Ok(answer));
-            }
-            let wait = answer.retry_after.unwrap_or_else(|| self.back_off(attempt));
             attempt += 1;
             let remaining = until.saturating_duration_since(Instant::now());
-            if !cal_core::may_send(remaining, wait, self.slowest) {
-                return Err(Failure::new(step, self.out_of_time(throttled)));
+            let needed = if read { Duration::ZERO } else { self.slowest };
+            if !cal_core::may_send(remaining, wait, needed) {
+                return last;
             }
             self.retries += 1;
             self.waited += wait;
@@ -722,7 +921,7 @@ impl<'a, P: Provider> Run<'a, P> {
                     undone = true;
                     break;
                 }
-                if answer.status < 500 {
+                if !self.provider.unsure(answer) {
                     // Turned down: it stands.
                     break;
                 }
@@ -737,6 +936,13 @@ impl<'a, P: Provider> Run<'a, P> {
             };
             first_read = false;
             match read.ok().and_then(|read| self.provider.series_gone(&read)) {
+                // Not found, and never was: it may only not be found yet.
+                Some(true) if P::MAY_LAG && !self.found => {
+                    let wait = self.pacing.first_wait;
+                    if self.pause(until, "take-back", wait).await.is_err() {
+                        break;
+                    }
+                }
                 Some(true) => {
                     undone = true;
                     break;

@@ -247,7 +247,8 @@ pub struct WriteError {
     pub wait_busy: Option<Busy>,
     /// A step-wise run's reason, a machine word
     /// ([`crate::step_write::OUT_OF_TIME`],
-    /// [`crate::step_write::PROVIDER_BUSY`], `no-occurrence`, …): only with
+    /// [`crate::step_write::PROVIDER_BUSY`],
+    /// [`crate::step_write::INVITATION`], `no-occurrence`, …): only with
     /// [`WriteRefusal::DeletionsNotKept`] or
     /// [`WriteLeftover::CreatedMayStand`].
     #[serde(default, skip_serializing_if = "Option::is_none")]

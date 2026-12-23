@@ -93,10 +93,11 @@ pub enum WriteRefusal {
     /// where the provider's rule makes one), `foreign-deletion`, `unreadable`,
     /// `control` and `after-control` (the series read before and after),
     /// [`crate::step_write::OUT_OF_TIME`], [`crate::step_write::PROVIDER_BUSY`]
-    /// (the provider kept asking it to wait, decision 276), `invitation`,
-    /// `network`, `http-<status>` or a code of the provider's own,
-    /// `<provider>-<code>`. `time` and `busy` choose what the surfaces say (too
-    /// slow; busy, try again later); the others are for the log. A wait the
+    /// (the provider kept asking it to wait, decision 276),
+    /// [`crate::step_write::INVITATION`], `network`, `http-<status>` or a code
+    /// of the provider's own, `<provider>-<code>`. `time`, `busy` and
+    /// `invitation` choose what the surfaces say (too slow; busy, try again
+    /// later; inviting failed); the others are for the log. A wait the
     /// provider named and that has not passed is carried with it (`wait_ms`,
     /// shown as `wait=<seconds>`, [`crate::provider_wait`]).
     DeletionsNotKept,

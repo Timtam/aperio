@@ -682,11 +682,14 @@ mod tests {
         // does (its own counting is still to be measured, TODO.md): the core
         // then counts an unflagged end of a UTC day through its own date
         // (140a). Its patterns count to the fourth of a weekday and know the
-        // last. Every other recurrence axis stays at its default.
+        // last. A new series is created bare and its deleted occurrences are
+        // deleted one by one (decision 202): the surfaces wait for it with a
+        // dialog. Every other recurrence axis stays at its default.
         let manifest = manifest();
         assert_eq!(
             manifest.recurrence,
             plugin_sdk::plugin_core::manifest::RecurrenceCapabilities {
+                deletions_in_steps: true,
                 ends_by_date: true,
                 fifth_weekday: false,
                 ..Default::default()

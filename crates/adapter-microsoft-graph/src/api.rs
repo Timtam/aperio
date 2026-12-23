@@ -9,6 +9,7 @@ use std::sync::Arc;
 use cal_core::{AttendeeStatus, Calendar, DateRange, Event, FreeBusy, FreeBusySlot, NewEvent};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use series_steps::Answer;
 use tokio::sync::Mutex;
 use tracing::warn;
 use url::Url;
@@ -155,6 +156,65 @@ impl ApiState {
         Err(answer_error(status.as_u16(), wait, &text, true))
     }
 
+    /// One request as a new series written in steps sends it
+    /// ([`crate::series_create`]): whatever status Graph answers comes back as
+    /// an [`Answer`], for the run to judge. Only a request that failed on its
+    /// way is an error: one that never left ([`GraphError::Unreached`], or
+    /// [`GraphError::NotBuilt`] when it could not be built), one whose answer
+    /// was lost ([`GraphError::Network`]), and one Graph answered 401 whose
+    /// sign-in could not be renewed — refused, a 401 as everywhere
+    /// ([`refresh_refused`]); turned away by a busy token endpoint, that
+    /// endpoint's own [`GraphError::Busy`], with the wait it named; failed
+    /// otherwise, `Unreached`, as the request itself was not carried out.
+    pub(crate) async fn send_raw(
+        &self,
+        method: reqwest::Method,
+        path_and_query: &str,
+        body: Option<&serde_json::Value>,
+    ) -> GraphResult<Answer> {
+        let url = self.build_url(path_and_query)?;
+        let json = body.map(|b| b.to_string());
+        let build = |access: &str| {
+            let request = self
+                .http
+                .request(method.clone(), url.clone())
+                .bearer_auth(access);
+            match &json {
+                Some(json) => request
+                    .header("content-type", "application/json")
+                    .body(json.clone()),
+                None => request,
+            }
+        };
+        let access = self.tokens.lock().await.access_token.clone();
+        let mut response = build(&access).send().await?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            if let Err(err) = self.refresh_access_token().await {
+                return Err(match err {
+                    refused @ GraphError::Http { status: 401, .. } => refused,
+                    // The token endpoint throttling: the request was not
+                    // carried out, and it says so (decision 270).
+                    busy @ GraphError::Busy { .. } => busy,
+                    other => GraphError::Unreached(format!("sign-in not renewed: {other}")),
+                });
+            }
+            let fresh = self.tokens.lock().await.access_token.clone();
+            response = build(&fresh).send().await?;
+        }
+        let status = response.status().as_u16();
+        // A header that names no wait still ahead is none: the run then backs
+        // off by its own clock.
+        let retry_after = retry_after(response.headers()).filter(|wait| !wait.is_zero());
+        let body = response.text().await?;
+        // No path: it names the calendar and the event.
+        tracing::debug!(method = %method, status, "graph response");
+        Ok(Answer {
+            status,
+            retry_after,
+            body,
+        })
+    }
+
     /// GET a binary blob and return it together with the
     /// `Content-Type` header. Used by Phase 10i for contact photo
     /// downloads (`/me/contacts/{id}/photo/$value` returns raw
@@ -278,11 +338,25 @@ fn refresh_refused(err: GraphError) -> GraphError {
     }
 }
 
-/// What a failed answer says (decision 270): a busy Graph for 429, which did
-/// nothing, and for a 503 with `Retry-After` (`retry_after` is `Some` whenever
-/// the header is there, [`retry_after`]) on a request that `writes` nothing —
-/// a write answered 503 may have been carried out, so it stays unsure
-/// (critique P23). The status otherwise. The wait it names travels with the
+/// How a status asks to slow down (decision 270): 429, which did nothing, and
+/// 503 with a `Retry-After` header on a request that `writes` nothing — a write
+/// answered 503 may have been carried out, so it stays unsure (critique P23).
+/// `None` for every other answer.
+pub(crate) fn throttled(
+    status: u16,
+    names_a_wait: bool,
+    writes: bool,
+) -> Option<cal_core::BusyDetail> {
+    match status {
+        429 => Some(cal_core::BusyDetail::TooManyRequests),
+        503 if !writes && names_a_wait => Some(cal_core::BusyDetail::Unavailable),
+        _ => None,
+    }
+}
+
+/// What a failed answer says: a busy Graph where it asks to slow down
+/// ([`throttled`]; `retry_after` is `Some` whenever the header is there,
+/// [`retry_after`]), the status otherwise. The wait it names travels with the
 /// busy refusal for the account's gate, which honours it from stage 1b-1b on
 /// (DESIGN-write-operations.md §9.4.5a), never into a sentence (decision 278).
 pub(crate) fn answer_error(
@@ -291,12 +365,7 @@ pub(crate) fn answer_error(
     text: &str,
     writes: bool,
 ) -> GraphError {
-    let detail = match status {
-        429 => Some(cal_core::BusyDetail::TooManyRequests),
-        503 if !writes && retry_after.is_some() => Some(cal_core::BusyDetail::Unavailable),
-        _ => None,
-    };
-    match detail {
+    match throttled(status, retry_after.is_some(), writes) {
         Some(detail) => {
             // The wait goes to the normal log, never into a sentence (278).
             tracing::info!(
@@ -512,6 +581,36 @@ pub async fn create_event(
     calendar_id: &str,
     new: NewEvent,
 ) -> GraphResult<Event> {
+    // Graph takes no deleted occurrences with a new series: it is created bare
+    // and they are deleted one by one (decisions 202-213, 225, 263-269). With
+    // every one of them in the past (263) it is created as any series is, and
+    // shows them again.
+    if new
+        .recurrence
+        .as_ref()
+        .is_some_and(|r| !r.rrule.trim().is_empty() && !r.exceptions.is_empty())
+    {
+        let deletions =
+            series_steps::Deletions::from_today(&new, chrono::Utc::now(), &chrono::Local);
+        if !deletions.is_empty() {
+            return crate::series_create::create_keeping_deletions(
+                state,
+                calendar_id,
+                new,
+                &deletions,
+                &chrono::Local,
+                cal_core::SERIES_WITH_DELETIONS,
+                series_steps::Pacing::DOUBLING,
+                uuid::Uuid::new_v4().to_string(),
+            )
+            .await;
+        }
+        tracing::info!(
+            target: "adapter_microsoft_graph::write",
+            past = deletions.past(),
+            "a series whose deleted occurrences all lie in the past shows them again"
+        );
+    }
     let cal_enc = urlencoding(calendar_id);
     let path = format!("/me/calendars/{cal_enc}/events");
     let body = new_event_to_body(&new)?;
@@ -1282,6 +1381,310 @@ mod tests {
         assert!(description_matches(Some(""), None));
         assert!(description_matches(None, None));
         assert!(!description_matches(Some("old"), Some("new")));
+    }
+
+    #[tokio::test]
+    async fn a_raw_request_brings_back_any_answer() {
+        let mut server = mockito::Server::new_async().await;
+        let patch = server
+            .mock("PATCH", "/me/events/s1")
+            .match_header("authorization", "Bearer initial-token")
+            .match_header("content-type", "application/json")
+            .match_body(mockito::Matcher::Json(serde_json::json!({"attendees": []})))
+            .with_status(503)
+            .with_header("retry-after", "3")
+            .with_body(r#"{"error":{"code":"ServiceUnavailable"}}"#)
+            .create_async()
+            .await;
+        // A wait of nothing is none.
+        let bare = server
+            .mock("DELETE", "/me/events/s1")
+            .match_header("content-type", mockito::Matcher::Missing)
+            .with_status(429)
+            .with_header("retry-after", "0")
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let answer = state
+            .send_raw(
+                reqwest::Method::PATCH,
+                "/me/events/s1",
+                Some(&serde_json::json!({"attendees": []})),
+            )
+            .await
+            .unwrap();
+        patch.assert_async().await;
+        // Not an error: the run judges the status.
+        assert_eq!(answer.status, 503);
+        assert_eq!(answer.retry_after, Some(std::time::Duration::from_secs(3)));
+        assert!(answer.body.contains("ServiceUnavailable"));
+        let answer = state
+            .send_raw(reqwest::Method::DELETE, "/me/events/s1", None)
+            .await
+            .unwrap();
+        bare.assert_async().await;
+        assert_eq!((answer.status, answer.retry_after), (429, None));
+    }
+
+    /// The next page of a listing is asked for by the whole address Graph
+    /// names.
+    #[tokio::test]
+    async fn a_raw_request_takes_a_whole_address() {
+        let mut server = mockito::Server::new_async().await;
+        let page = server
+            .mock("GET", "/me/events/s1/instances?$skip=2")
+            .with_status(200)
+            .with_body("{}")
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let next = format!("{}/me/events/s1/instances?$skip=2", server.url());
+        let answer = state
+            .send_raw(reqwest::Method::GET, &next, None)
+            .await
+            .unwrap();
+        page.assert_async().await;
+        assert_eq!(answer.status, 200);
+    }
+
+    /// Graph's answer to the token request, and what the raw request it held
+    /// up comes to.
+    async fn raw_after_401(token_status: u16, token_body: &str) -> GraphResult<Answer> {
+        let mut server = mockito::Server::new_async().await;
+        let _stale = server
+            .mock("GET", "/me/events/s1")
+            .match_header("authorization", "Bearer initial-token")
+            .with_status(401)
+            .expect(1)
+            .create_async()
+            .await;
+        let _token = server
+            .mock("POST", "/token")
+            .with_status(token_status.into())
+            .with_header("retry-after", "30")
+            .with_body(token_body)
+            .create_async()
+            .await;
+        let _fresh = server
+            .mock("GET", "/me/events/s1")
+            .match_header("authorization", "Bearer fresh-token")
+            .with_status(200)
+            .with_body("{}")
+            .create_async()
+            .await;
+        fixture_state(&server.url())
+            .send_raw(reqwest::Method::GET, "/me/events/s1", None)
+            .await
+    }
+
+    #[tokio::test]
+    async fn a_raw_request_renews_the_sign_in_or_was_not_carried_out() {
+        let renewed = r#"{"access_token":"fresh-token","expires_in":3600,"token_type":"Bearer"}"#;
+        assert_eq!(raw_after_401(200, renewed).await.unwrap().status, 200);
+        // Refused: the sign-in has to be renewed by hand, as everywhere.
+        let err = raw_after_401(400, r#"{"error":"invalid_grant"}"#)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, GraphError::Http { status: 401, .. }),
+            "{err:?}"
+        );
+        // Throttled: busy, with the wait the token endpoint named.
+        let err = raw_after_401(429, "{}").await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                GraphError::Busy { retry_after: Some(wait), .. }
+                    if wait == std::time::Duration::from_secs(30)
+            ),
+            "{err:?}"
+        );
+        // Failed: never an answer that was lost.
+        let err = raw_after_401(500, "{}").await.unwrap_err();
+        assert!(
+            matches!(&err, GraphError::Unreached(m) if m.starts_with("sign-in not renewed: ")),
+            "{err:?}"
+        );
+    }
+
+    /// A series of three weeks from `first` on, its second occurrence deleted.
+    fn three_weeks(first: chrono::DateTime<chrono::Utc>) -> NewEvent {
+        NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: "Teamrunde".into(),
+            description: None,
+            location: None,
+            start: first,
+            end: first + chrono::Duration::hours(1),
+            all_day: false,
+            recurrence: Some(cal_core::EventRecurrence {
+                rrule: "FREQ=WEEKLY;COUNT=3".into(),
+                exceptions: vec![first + chrono::Duration::weeks(1)],
+            }),
+            tzid: Some("UTC".into()),
+            end_tzid: Some("UTC".into()),
+            color_label: None,
+            color_hex: None,
+            reminders: vec![],
+            sound: None,
+            attendees: vec!["Lea <lea@example.com>".into()],
+            send_invitations: true,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: false,
+        }
+    }
+
+    /// Graph's answer naming the series `s1` of [`three_weeks`].
+    fn series_row(first: chrono::DateTime<chrono::Utc>) -> String {
+        let day = first.format("%Y-%m-%d");
+        serde_json::json!({
+            "id": "s1",
+            "@odata.etag": "W/\"2\"",
+            "type": "seriesMaster",
+            "subject": "Teamrunde",
+            "isAllDay": false,
+            "isReminderOn": false,
+            "start": {"dateTime": format!("{day}T09:00:00"), "timeZone": "UTC"},
+            "end": {"dateTime": format!("{day}T10:00:00"), "timeZone": "UTC"},
+            "recurrence": {
+                "pattern": {
+                    "type": "weekly",
+                    "interval": 1,
+                    "daysOfWeek": [first.format("%A").to_string().to_lowercase()],
+                },
+                "range": {
+                    "type": "numbered",
+                    "startDate": day.to_string(),
+                    "numberOfOccurrences": 3,
+                },
+            },
+        })
+        .to_string()
+    }
+
+    /// Nine o'clock UTC, `days` from today.
+    fn nine_o_clock(days: i64) -> chrono::DateTime<chrono::Utc> {
+        let day = chrono::Utc::now().date_naive() + chrono::Duration::days(days);
+        day.and_hms_opt(9, 0, 0).unwrap().and_utc()
+    }
+
+    /// Through the real requests: created bare under a transaction, the
+    /// deleted occurrence deleted and seen to be gone, then the invitation.
+    #[tokio::test]
+    async fn a_new_series_with_a_deleted_occurrence_is_written_in_steps() {
+        let first = nine_o_clock(30);
+        let mut server = mockito::Server::new_async().await;
+        let created = server
+            .mock("POST", "/me/calendars/cal-1/events")
+            .match_request(|request| {
+                let body: serde_json::Value =
+                    serde_json::from_slice(request.body().unwrap()).unwrap();
+                body.get("attendees").is_none()
+                    && body["transactionId"]
+                        .as_str()
+                        .is_some_and(|t| t.len() == 36)
+            })
+            .with_status(201)
+            .with_body(series_row(first))
+            .expect(1)
+            .create_async()
+            .await;
+        let listing = |weeks: &[i64]| {
+            let rows: Vec<_> = weeks
+                .iter()
+                .map(|week| {
+                    let at = first + chrono::Duration::weeks(*week);
+                    serde_json::json!({
+                        "id": format!("o{week}"),
+                        "type": "occurrence",
+                        "originalStart": at.to_rfc3339(),
+                    })
+                })
+                .collect();
+            serde_json::json!({ "value": rows }).to_string()
+        };
+        let instances = || mockito::Matcher::Regex(r"^/me/events/s1/instances\?".into());
+        let before = server
+            .mock("GET", instances())
+            .with_body(listing(&[0, 1, 2]))
+            .expect(1)
+            .create_async()
+            .await;
+        let after = server
+            .mock("GET", instances())
+            .with_body(listing(&[0, 2]))
+            .expect_at_least(1)
+            .create_async()
+            .await;
+        let deleted = server
+            .mock("DELETE", "/me/events/o1")
+            .with_status(204)
+            .expect(1)
+            .create_async()
+            .await;
+        let invited = server
+            .mock("PATCH", "/me/events/s1")
+            .match_request(|request| {
+                let body: serde_json::Value =
+                    serde_json::from_slice(request.body().unwrap()).unwrap();
+                body.as_object().is_some_and(|fields| fields.len() == 1)
+                    && body["attendees"][0]["emailAddress"]["address"] == "lea@example.com"
+            })
+            .with_body(series_row(first))
+            .expect(1)
+            .create_async()
+            .await;
+        let read = server
+            .mock(
+                "GET",
+                mockito::Matcher::Regex(r"^/me/events/s1(\?.*)?$".into()),
+            )
+            .with_body(series_row(first))
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let stored = create_event(&state, "cal-1", three_weeks(first))
+            .await
+            .unwrap();
+        for request in [created, before, after, deleted, invited, read] {
+            request.assert_async().await;
+        }
+        assert_eq!(stored.id, "s1");
+        assert_eq!(stored.calendar_id, "cal-1");
+        assert_eq!(stored.etag.as_deref(), Some("W/\"2\""));
+        assert_eq!(
+            stored.recurrence.map(|r| r.exceptions),
+            Some(vec![first + chrono::Duration::weeks(1)]),
+            "what was deleted is told with the series"
+        );
+    }
+
+    /// Deleted occurrences that all lie in the past cost no steps (263): the
+    /// series is created as any other is, its invitees with it.
+    #[tokio::test]
+    async fn a_new_series_deleted_only_in_the_past_is_created_in_one_request() {
+        let first = nine_o_clock(-10);
+        let mut server = mockito::Server::new_async().await;
+        let created = server
+            .mock("POST", "/me/calendars/cal-1/events")
+            .match_request(|request| {
+                let body: serde_json::Value =
+                    serde_json::from_slice(request.body().unwrap()).unwrap();
+                body.get("attendees").is_some() && body.get("transactionId").is_none()
+            })
+            .with_status(201)
+            .with_body(series_row(first))
+            .expect(1)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let stored = create_event(&state, "cal-1", three_weeks(first))
+            .await
+            .unwrap();
+        created.assert_async().await;
+        assert_eq!(stored.id, "s1");
     }
 
     #[tokio::test]

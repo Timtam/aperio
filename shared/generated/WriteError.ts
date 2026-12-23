@@ -100,7 +100,8 @@ wait_busy?: Busy | null,
 /**
  * A step-wise run's reason, a machine word
  * ([`crate::step_write::OUT_OF_TIME`],
- * [`crate::step_write::PROVIDER_BUSY`], `no-occurrence`, …): only with
+ * [`crate::step_write::PROVIDER_BUSY`],
+ * [`crate::step_write::INVITATION`], `no-occurrence`, …): only with
  * [`WriteRefusal::DeletionsNotKept`] or
  * [`WriteLeftover::CreatedMayStand`].
  */

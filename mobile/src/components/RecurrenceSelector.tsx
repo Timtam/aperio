@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -111,7 +111,8 @@ export function RecurrenceSelector({
   // A typed end the core gave no spelling for on the series' facts is not
   // written (D6): the field keeps the end it had and says why, aloud too.
   const [untilRefused, setUntilRefused] = useState(false);
-  const update = (next: ParsedRule) => {
+  /** The rule it wrote, `undefined` where it wrote none. */
+  const update = (next: ParsedRule): string | null | undefined => {
     let built: string | null;
     try {
       built = buildRRule(next, endFacts ?? undefined);
@@ -119,12 +120,23 @@ export function RecurrenceSelector({
       if (e instanceof UntilNotSpelledError) {
         setUntilRefused(true);
         AccessibilityInfo.announceForAccessibility(t('dialogs.event.recurrence.untilUnavailable'));
-        return;
+        return undefined;
       }
       throw e;
     }
     setUntilRefused(false);
     onChange(built);
+    return built;
+  };
+
+  // As on the desktop: the interval a frequency goes without comes back with
+  // the next one that takes it, as long as nothing else changed the rule.
+  const dropped = useRef<{ from: string; interval: number } | null>(null);
+  const chooseFreq = (freq: Freq) => {
+    const kept = dropped.current?.from === value ? dropped.current.interval : 1;
+    const interval = Math.max(rule.interval, kept);
+    const written = update(withFreq({ ...rule, interval }, freq, caps));
+    dropped.current = written ? { from: written, interval } : null;
   };
   const untilLabel = clockName
     ? t('dialogs.event.recurrence.untilLabelWithClock', { clock: clockName })
@@ -228,7 +240,7 @@ export function RecurrenceSelector({
           // store it (picked before the calendar was): without it the button
           // reads out empty while the rule still goes to the save.
         ).filter((o) => o.value === rule.freq || freqSupported(o.value, caps))}
-        onChange={(freq) => update(withFreq(rule, freq, caps))}
+        onChange={chooseFreq}
       />
 
       {rule.freq !== 'NONE' && (

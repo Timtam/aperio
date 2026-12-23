@@ -84,6 +84,12 @@ pub const INVITED: &str = "invited";
 /// not be written again.
 pub const OUT_OF_TIME: &str = "time";
 
+/// The reason a step-wise write gives when the request that invites failed:
+/// turned down, never sent, or its answer lost. The deletions were kept, so
+/// with [`crate::WriteRefusal::DeletionsNotKept`] the surfaces name the
+/// invitees instead.
+pub const INVITATION: &str = "invitation";
+
 /// The reason a step-wise write gives when it gave up because the provider
 /// kept asking it to wait (decision 276): the wait it asked for last did not
 /// fit the budget, or waiting for it used up half the time to settle or more

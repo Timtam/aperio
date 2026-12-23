@@ -574,6 +574,20 @@ Siehe DESIGN §4.2.
   Graph `daysOfWeek` mit mehreren Tagen und `index` so zählt wie
   dokumentiert (der letzte Werktag, der letzte Tag des Monats), und was
   `absoluteMonthly` am 29. bis 31. in kurzen Monaten tut.
+  🚩 **Microsoft 365: eine neue Serie mit gelöschten Terminen messen** (PR 9,
+  gebaut 2026-12-22 nach der Dokumentation, `series_create.rs` in
+  crates/adapter-microsoft-graph). Zu messen, sobald ein Microsoft-Konto zum
+  Testen da ist, privat und geschäftlich:
+  - Behält die Einladung am Ende (PATCH nur mit `attendees`) die Löschungen,
+    und was bekommen die Eingeladenen: eine Mail, und fehlen darin die
+    gelöschten Tage? Das ist der einzige Schritt, den andere Menschen sehen.
+  - Findet `/instances` eine eben angelegte Serie sofort, und wie lang darf
+    das Fenster sein?
+  - Was antwortet Graph auf dasselbe Anlegen mit derselben `transactionId`,
+    auch bei einem privaten Konto?
+  - Was antwortet ein zweites DELETE desselben Vorkommens, und ein GET der
+    gelöschten Serie?
+  - Eine Serie mit 60 Löschungen: reichen 15 s?
   🚩 **Exchange: „monatlich am 31.“ trifft auch die kurzen Monate.** Exchange
   nimmt dort den letzten Tag, eine RRULE lässt den Monat aus. Aperio schreibt
   das Muster trotzdem und zeigt danach andere Tage als Outlook; mit einer
@@ -1413,7 +1427,10 @@ Vorschläge sind nicht aufgenommen.
       markiert (`zones_read_only`, H4); der Editor zeigt ihre Zonen ab 2f
       nur zum Lesen. Liest der Adapter Serienköpfe, fällt die Markierung,
       und Graphs `mapping::READING_RULE` steigt, damit jeder Kalender
-      einmal neu gelesen wird.
+      einmal neu gelesen wird. Dann muss `api::update_event` auch Beginn, Ende
+      und Wiederholung weglassen, die sich nicht geändert haben, wie heute die
+      Beschreibung: Eine neu gebaute Wiederholung bringt bei Graph gelöschte
+      Termine zurück (so messen es andere Programme).
 - [ ] **Gerätekalender: Serien wirklich speichern.** Die Kalender von
       „Dieses Gerät“ nehmen seit 2026-12-22 keinen Termin mit Wiederholung
       mehr an (`series-not-storable`, Entscheidung 138); vorher ging die
@@ -4539,10 +4556,9 @@ Vorteil.
       ganze Serie ab ihrem Beginn und sagt das mit dem Titel der Serie an
       (260); die Ansicht liest danach neu ein, und ein Scheitern wird gesagt
       (261). Kopieren und Duplizieren behalten die Zone der Quelle (262).
-      Microsoft 365 nimmt beim Anlegen noch keine Löschungen (140): Dort
-      erscheinen gelöschte Termine in der neuen Serie vorerst wieder; Exchange
-      löscht sie seit PR 8 ab heute einzeln wieder, Google sagt sie seit PR 7
-      ab heute einzeln ab. Aus einem Google-Kalender
+      Exchange löscht sie seit PR 8 ab heute einzeln wieder, Google sagt sie
+      seit PR 7 ab heute einzeln ab, Microsoft 365 löscht sie seit PR 9 ab
+      heute einzeln. Aus einem Google-Kalender
       kennt Aperio gelöschte Termine etwa
       drei Monate zurück und ein Jahr voraus (150). Das Handy hat keinen
       Testläufer; ein Paritätstest am Desktop rechnet sein Modul mit — ↻ im
