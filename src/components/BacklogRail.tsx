@@ -605,7 +605,6 @@ export function BacklogList({
   };
 
   const chip = (task: Task, i: number) => {
-    const children = tasks.filter((c) => c.parent_id === task.id);
     const listName = taskListById.get(task.list_id)?.name ?? task.list_id;
     const color = resolveTaskColor(
       task,
@@ -664,7 +663,9 @@ export function BacklogList({
             : undefined
         }
         draggable
-        onDragStart={(e) => setTaskDrag(e.dataTransfer, task, children)}
+        onDragStart={(e) =>
+          setTaskDrag(e.dataTransfer, task, tasks, taskListById.values())
+        }
         onClick={() => setActiveIndex(i)}
         onDoubleClick={() => {
           setActiveIndex(i);

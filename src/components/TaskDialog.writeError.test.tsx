@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
@@ -103,6 +103,11 @@ vi.mock('../state/useTitleSuggestions', async () => {
     '../state/useTitleSuggestions',
   );
   return { ...actual, useTitleSuggestions: () => [] };
+});
+
+beforeEach(() => {
+  // The family is read from the task's own list.
+  answers.get_tasks = [async () => TASKS.current];
 });
 
 afterEach(() => {

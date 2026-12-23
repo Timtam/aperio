@@ -150,7 +150,9 @@ your day or week, and work through them.
 > **Moving to another list:** When you pick another list in the editor, the
 > **Section** field offers the new list's sections; the one you pick arrives
 > with the task and its subtasks. The same goes for the section in the
-> Move/Copy dialog and for dropping onto a section header. If the provider
+> Move/Copy dialog and for dropping onto a section header. Moving and copying
+> take all subtasks along, and the ones below them; only what is being deleted
+> stays behind. If the provider
 > creates the task but drops part of it — its people, its section, its parent
 > task or its done status — the move still finishes: the original goes, and
 > Aperio tells you what is missing and why. Set the people, section or status

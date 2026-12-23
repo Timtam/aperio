@@ -169,7 +169,9 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > Liste, bietet das Feld **Abschnitt** die Abschnitte der neuen Liste an;
 > der gewählte kommt mit der Aufgabe und ihren Unteraufgaben an. Ebenso der
 > Abschnitt im Verschieben/Kopieren-Dialog und das Ziehen auf einen
-> Abschnitts-Kopf. Legt der Anbieter die Aufgabe an, nimmt aber einen Teil
+> Abschnitts-Kopf. Beim Verschieben und beim Kopieren kommen alle
+> Unteraufgaben mit, auch die unter ihnen; nur was gerade gelöscht wird, bleibt
+> zurück. Legt der Anbieter die Aufgabe an, nimmt aber einen Teil
 > davon nicht – die Personen, den Abschnitt, die übergeordnete Aufgabe oder
 > den Status „erledigt“ –, ist das Verschieben trotzdem fertig: Das Original
 > verschwindet, und Aperio sagt dir, was fehlt und warum. Personen, Abschnitt

@@ -394,7 +394,7 @@ export function TaskView() {
       sectionListId: string,
       withoutTimes = false,
     ) => {
-      const { task, children } = payload;
+      const { task, family } = payload;
       if (task.list_id === sectionListId && task.section_id === sectionId) {
         return; // already there
       }
@@ -405,7 +405,7 @@ export function TaskView() {
             storable: canSetTaskTime(list),
             listName: list?.name ?? '',
             task,
-            moved: children,
+            moved: family,
             action: 'move',
           },
           t,
@@ -424,7 +424,9 @@ export function TaskView() {
           // The drop target IS a section, so the move files there
           // directly — no intermediate state where the task sits in the
           // new list under the old list's section id.
-          const moved = await moveTaskToList(task, sectionListId, children, sectionId, {
+          const moved = await moveTaskToList(task, family, {
+            listId: sectionListId,
+            sectionId,
             withoutTimes,
           });
           // An original the provider was too busy to delete is said (277),
@@ -1026,8 +1028,7 @@ function renderTreeItem(
       role="treeitem"
       draggable
       onDragStart={(e) => {
-        const childRows = tasks.filter((c) => c.parent_id === task.id);
-        setTaskDrag(e.dataTransfer, task, childRows);
+        setTaskDrag(e.dataTransfer, task, tasks, taskListById.values());
       }}
       aria-selected={focused}
       aria-label={aria}

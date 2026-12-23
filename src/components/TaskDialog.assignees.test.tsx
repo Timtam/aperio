@@ -23,7 +23,8 @@ import { Facts, coreError } from '../testing/coreErrors';
  * people are loading, could not be read — and why — or are nobody.
  */
 
-/** The rows `useTasks` answers: the family a moved task takes along. */
+/** The rows `useTasks` answers and the list's read finds: the family a moved
+ *  task takes along. */
 const TASKS = vi.hoisted(() => ({ rows: [] as unknown[] }));
 
 const { invokeMock, members, saved } = vi.hoisted(() => {
@@ -40,6 +41,7 @@ const { invokeMock, members, saved } = vi.hoisted(() => {
   } = { leftOut: {}, keptIn: {}, newId: {}, fails: {} };
   let calls = 0;
   const invokeMock = vi.fn((command: string, args?: unknown) => {
+    if (command === 'get_tasks') return Promise.resolve(TASKS.rows);
     // The host answers a save with the row it wrote.
     if (command === 'update_task') {
       const task = (args as { task: { id: string } }).task;

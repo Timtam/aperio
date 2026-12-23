@@ -120,7 +120,7 @@ async function dropOnLater() {
   // The section's own row: the one its label sits in, which takes the drop.
   const header = (await screen.findByText(/^Später/)).parentElement;
   expect(header).toBeTruthy();
-  const payload = JSON.stringify({ task: TIMED, children: [] });
+  const payload = JSON.stringify({ task: TIMED, family: [] });
   const dataTransfer = {
     types: ['application/aperio-task'],
     getData: (type: string) => (type === 'application/aperio-task' ? payload : ''),

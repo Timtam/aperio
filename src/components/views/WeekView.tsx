@@ -2021,7 +2021,8 @@ export function WeekView() {
                                       setTaskDrag(
                                         ev.dataTransfer,
                                         task,
-                                        tasks.filter((c) => c.parent_id === task.id),
+                                        tasks,
+                                        taskListById.values(),
                                       );
                                       setDraggingTaskId(task.id);
                                       dragOriginRef.current = {
@@ -2362,7 +2363,8 @@ export function WeekView() {
                       setTaskDrag(
                         ev.dataTransfer,
                         task,
-                        tasks.filter((c) => c.parent_id === task.id),
+                        tasks,
+                        taskListById.values(),
                       );
                       setDraggingTaskId(task.id);
                     }}

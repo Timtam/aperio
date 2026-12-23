@@ -1090,25 +1090,19 @@ Vorschläge sind nicht aufgenommen.
       Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
       mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
       `moveStoppedSentence` (2026-12-17).
-- [ ] **Enkel beim Verschieben.** Die Editoren verschieben die ganze
-      Familie, `moveTaskToList` (Ziehen, „Verschieben“) nur die direkten
-      Kinder: Enkel bleiben dort stumm zurück. Die Editoren ziehen Kinder vor
-      Enkeln um und löschen das Original eines Kindes, bevor dessen Enkel
-      umgezogen sind; bricht es dazwischen ab, sagt der Satz seit #311 nur
-      „zum Teil gespeichert“ (`stoppedFamily`), und ob der Enkel mit dem
-      Original seiner Mutter ging, ist bei Anbietern offen. Aus einer lokalen
-      Liste geht er seit Stufe 4-2 des Warteschlangen-Bogens nicht mehr
-      verloren (`delete_moved_task_sync`): Was nicht mitkam, bleibt dort als
-      eigene Aufgabe stehen. Stehen fehlende Enkel unter
-      einem ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt
-      unter „Unteraufgaben“ der Aufgabe neu anzulegen. Aus dem Bau von
-      `moveStoppedSentence` (2026-12-17) und Prüfrunde 1 von #311.
 - [ ] **Löscht ein Anbieter Unteraufgaben mit ihrer Mutter?** Ging das
       Original der Aufgabe, aber nicht alle Unteraufgaben, sagt der Satz nur
       „Steht sie danach noch in der alten Liste, lösche sie dort“, weil es
       nicht gemessen ist: Todoist löscht sie laut Doku mit, Google, Vikunja
       und CalDAV sind ungeprüft. Messen und den Satz danach genauer fassen.
-      Aus dem Bau von `moveStoppedSentence` (2026-12-17).
+      Dasselbe gilt eine Ebene tiefer: Kinder ziehen vor Enkeln um. Bricht es
+      dazwischen ab, sagt der Satz nur „zum Teil gespeichert“
+      (`stoppedFamily`, `detached`), weil offen ist, ob der Enkel mit dem
+      Original seiner Mutter ging. Aus einer lokalen Liste geht er nicht
+      verloren (`delete_moved_task_sync`). Stehen fehlende Enkel unter einem
+      ebenfalls fehlenden Kind, rät die Anleitung, auch sie direkt unter
+      „Unteraufgaben“ der Aufgabe neu anzulegen. Aus dem Bau von
+      `moveStoppedSentence` (2026-12-17) und Prüfrunde 1 von #311.
 - [ ] **Status-Mitziehen im Editor sagt die Auslastung zweimal.** Scheitert
       nach einem Listenwechsel mit behaltenem Original das Mitziehen des
       Status an der Auslastung (`partly-saved: cascade`), steht „Verschiebe
@@ -1120,7 +1114,22 @@ Vorschläge sind nicht aufgenommen.
       Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
       an jeder Zeile. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
       an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
-      (2026-12-17).
+      (2026-12-17). Dazu gehört, was mit ihr geschieht, wenn die Mutter
+      später umzieht: Steht sie in einer anderen Liste als diese, nimmt der
+      Desktop sie mit, wenn ihre Liste in der Seitenleiste angehakt ist; das
+      Handy lässt sie ohne ein Wort zurück. Bei Vikunja kann auch der Server
+      solche Familien haben. Aus der Prüfung von E13 (2026-12-23).
+- [ ] **Zwei Vikunja-Server: Aufgaben mit derselben Nummer.** Vikunja
+      nummeriert seine Aufgaben je Server, und Aperio kennt sie nur unter
+      dieser Nummer. Beim Verschieben zählt deshalb nur, was im selben Konto
+      steht (`src/state/familyRows.ts`). Die Status-Kaskade, die
+      Unteraufgaben im Editor und die Einrückung in den Ansichten vergleichen
+      am Desktop weiter nur die Nummer. Aus der Prüfung von E13
+      (2026-12-23).
+- [ ] **Google Tasks: Unteraufgaben von Unteraufgaben messen.** Google nimmt
+      laut Doku nur eine Ebene an (`max_subtask_depth: 1`, liest bisher
+      niemand). Was beim Verschieben einer Familie mit Enkeln dorthin
+      herauskommt, ist ungemessen. Aus der Prüfung von E13 (2026-12-23).
 - [ ] **Vikunja: gewöhnliches Anlegen meldet Abschnitt und Eltern nicht.**
       Schnell-Hinzufügen, Anlegen im Editor, eine neue Unteraufgabe, die
       Kopie bei „Kopieren“ und die nächste Runde einer Wiederholung legen den

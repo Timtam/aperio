@@ -1586,7 +1586,8 @@ export function DayView() {
                           setTaskDrag(
                             dev.dataTransfer,
                             task,
-                            tasks.filter((c) => c.parent_id === task.id),
+                            tasks,
+                            taskListById.values(),
                           );
                           dragOriginRef.current = {
                             x: dev.clientX,
@@ -2110,7 +2111,8 @@ function DayUntimedTasks({
                         setTaskDrag(
                           dev.dataTransfer,
                           task,
-                          allTasks.filter((c) => c.parent_id === task.id),
+                          allTasks,
+                          taskListById.values(),
                         );
                       }
                     : undefined

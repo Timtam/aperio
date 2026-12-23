@@ -288,7 +288,7 @@ describe('stoppedFamily: what an editor hands the stop sentence', () => {
   });
 
   it('marks one whose parent went already', () => {
-    // collectDescendants order: Milch went, Brot stopped, Milch's own
+    // descendantsOf order: Milch went, Brot stopped, Milch's own
     // subtask came after.
     expect(stoppedFamily([row('Brot', 'T'), row('Hafermilch', 'Milch')], 'T', false)).toMatchObject(
       { detached: true },
@@ -304,7 +304,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
     const err = withMovedRows(
       busyStop,
       [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }],
-      ['Milch', 'Brot'],
+      { missing: ['Milch', 'Brot'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
     expect(said).toBe(
@@ -324,7 +324,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
     const err = withMovedRows(
       busyStop,
       [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }],
-      ['Milch'],
+      { missing: ['Milch'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
     expect(said).toContain('aber ohne die Unteraufgabe „Milch“, weil');
@@ -339,7 +339,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
         { title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' },
         { title: 'Milch', list_id: 'L2', original_left_in: 'L1' },
       ],
-      ['Brot'],
+      { missing: ['Brot'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
     expect(said).toBe(
@@ -354,7 +354,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
         { title: 'Einkaufen', list_id: 'L2' },
         { title: 'Milch', list_id: 'L2', original_left_in: 'L1' },
       ],
-      ['Brot'],
+      { missing: ['Brot'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
     expect(said).toBe(
@@ -363,7 +363,9 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
   });
 
   it('says busy once and the advice when every original went', () => {
-    const err = withMovedRows(busyStop, [{ title: 'Einkaufen', list_id: 'L2' }], ['Milch', 'Brot']);
+    const err = withMovedRows(busyStop, [{ title: 'Einkaufen', list_id: 'L2' }], {
+      missing: ['Milch', 'Brot'],
+    });
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, en);
     expect(said).toBe(
       '"Einkaufen" was moved, but without its subtasks "Milch" and "Brot", because the provider is busy right now. Later, open "Einkaufen" in "Arbeit" and add the missing subtasks again under "Subtasks". If they are still in the old list then, delete them there.',
@@ -381,7 +383,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
           left_out: [{ part: 'assignees', cause: busy }],
         },
       ],
-      ['Milch'],
+      { missing: ['Milch'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
     expect(said).toContain(
@@ -399,7 +401,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
         { title: 'Einkaufen', list_id: 'L2', left_out: [{ part: 'section', cause: busy }] },
         { title: 'Milch', list_id: 'L2', original_left_in: 'L1' },
       ],
-      ['Brot'],
+      { missing: ['Brot'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
     expect(said).toContain(
@@ -465,7 +467,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
     const err = withMovedRows(
       coreError(Facts.partlySaved('subtasks', Facts.plain('auth', 'Vikunja HTTP 403'))),
       [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }],
-      ['Milch'],
+      { missing: ['Milch'] },
     );
     expect(movedThenFailedSentence(err, 'FAILED.', nameOf, de)).toBe(
       '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal. FAILED.',

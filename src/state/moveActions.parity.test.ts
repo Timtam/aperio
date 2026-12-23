@@ -4,7 +4,7 @@ import {
   type AnewOptions,
   type AnewWrite,
   IntoCalendarRefusedError,
-  missingOf,
+  stoppedOf,
   movedRowsOf,
   NOTHING_LOST,
   type PreparedAnew,
@@ -653,12 +653,12 @@ describe('a task moved to another list leaves its people behind, on the desktop 
     section_id: null,
   } as unknown as Task;
   const child = { ...task, id: 't2', parent_id: 't1' } as Task;
-  type MoveTask = (task: Task, target: string, children: Task[], section: string | null) => Promise<Task[]>;
+  type MoveTask = typeof desktopMoveTaskToList;
   const phoneMoveTask: MoveTask = async (...args) => {
     const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
-      moveTaskToList: MoveTask;
+      moveOrCopyTask: (...args: [...Parameters<MoveTask>, 'move']) => Promise<Task[]>;
     };
-    return phoneModule.moveTaskToList(...args);
+    return phoneModule.moveOrCopyTask(...args, 'move');
   };
   const desktopWrites = () =>
     invokeMock.mock.calls
@@ -677,18 +677,18 @@ describe('a task moved to another list leaves its people behind, on the desktop 
   });
 
   it('desktop: to another list, nobody', async () => {
-    await desktopMoveTaskToList(task, 'L2', [child], null);
+    await desktopMoveTaskToList(task, [child], { listId: 'L2', sectionId: null });
     expect(desktopWrites()).toEqual([[], []]);
   });
 
   it('phone: to another list, nobody', async () => {
-    await phoneMoveTask(task, 'L2', [child], null);
+    await phoneMoveTask(task, [child], { listId: 'L2', sectionId: null });
     expect(phoneWrites()).toEqual([[], []]);
   });
 
   it('within its own list, its people stay, on both', async () => {
-    await desktopMoveTaskToList(task, 'L1', [child], 's1');
-    await phoneMoveTask(task, 'L1', [child], 's1');
+    await desktopMoveTaskToList(task, [child], { listId: 'L1', sectionId: 's1' });
+    await phoneMoveTask(task, [child], { listId: 'L1', sectionId: 's1' });
     expect(desktopWrites()).toEqual([['3'], ['3']]);
     expect(phoneWrites()).toEqual([['3'], ['3']]);
   });
@@ -704,7 +704,7 @@ describe('a task moved to another list leaves its people behind, on the desktop 
     invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => kept(args.task));
     phone.updateTask.mockImplementation(kept);
     for (const move of [desktopMoveTaskToList, phoneMoveTask]) {
-      const err = await move(task, 'L2', [child], null).then(
+      const err = await move(task, [child], { listId: 'L2', sectionId: null }).then(
         () => null,
         (e: unknown) => e,
       );
@@ -729,18 +729,18 @@ describe('a task moved to another list leaves its people behind, on the desktop 
     for (const move of [desktopMoveTaskToList, phoneMoveTask]) {
       invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => stopAt('t2')(args.task));
       phone.updateTask.mockImplementation(stopAt('t2'));
-      const first = await move(task, 'L2', [milch, brot], null).then(
+      const first = await move(task, [milch, brot], { listId: 'L2', sectionId: null }).then(
         () => null,
         (e: unknown) => e,
       );
-      expect(missingOf(first)).toEqual(['Milch', 'Brot']);
+      expect(stoppedOf(first).missing).toEqual(['Milch', 'Brot']);
       invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => stopAt('t3')(args.task));
       phone.updateTask.mockImplementation(stopAt('t3'));
-      const later = await move(task, 'L2', [milch, brot, hafer], null).then(
+      const later = await move(task, [milch, brot, hafer], { listId: 'L2', sectionId: null }).then(
         () => null,
         (e: unknown) => e,
       );
-      expect(missingOf(later)).toEqual(['Brot', 'Hafer']);
+      expect(stoppedOf(later).missing).toEqual(['Brot', 'Hafer']);
     }
   });
 });

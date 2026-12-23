@@ -2359,8 +2359,9 @@ und `moved_task` nimmt ihn mit. Vorher legte der Kern die Kopie immer ohne
 Abschnitt an, und der Editor schickte nach einem Listenwechsel keinen, auch
 zwischen zwei lokalen Listen. Unteraufgaben, die im Editor mitgehen, kommen in
 den Abschnitt ihrer Eltern, wie schon beim Ziehen und im Dialog, und hängen
-unter der neuen Kennung ihrer Eltern (`newIds` in beiden Editoren, wie
-`moveTaskToList`): Vorher behielten sie die alte, und eine Unteraufgabe kam am
+unter der neuen Kennung ihrer Eltern (`moveDescendants` in
+`shared/taskFamily.ts`, ein Weg für beide Editoren, das Ziehen und den Dialog,
+mit jeder Ebene): Vorher behielten sie die alte, und eine Unteraufgabe kam am
 Ziel flach an (TODO, gefunden in PR 7).
 
 Scheitert nach der verschobenen Aufgabe eine Unteraufgabe, trägt der Fehler
@@ -2380,8 +2381,8 @@ Bricht das Verschieben bei den Unteraufgaben ab, weil der Anbieter ausgelastet
 ist (zum Teil gespeichert beim Schritt `subtasks`, mit Auslastung oder ohne
 Ursache), sagt ein eigener Satz das einmal
 (`moveStoppedSentence`, Toni 2026-12-17: „Anleitung im Satz“): welche
-Unteraufgaben fehlen (der Fehler trägt ihre Titel, `withMovedRows(…,
-missing)`, die Editoren zählen sie in `subtasksLeft` mit), welche Originale
+Unteraufgaben fehlen (der Fehler trägt ihre Titel, `withMovedRows` mit
+`StoppedSubtasks`, gezählt in `FamilyMove.left`), welche Originale
 „deshalb“ blieben (weiter nie „Lösche es dort selbst“), dass die fehlenden
 noch unter dem Original der Aufgabe stehen, wenn es blieb, und was zu tun ist:
 die Aufgabe in der Zielliste öffnen, die fehlenden unter „Unteraufgaben“ neu
@@ -2407,7 +2408,8 @@ Ohne Rückfrage festgelegt:
   nur schließen.
 - Die Anleitung gilt nur, wenn jede fehlende Unteraufgabe noch unter der
   Aufgabe oder unter einer ebenfalls fehlenden steht (`stoppedFamily`,
-  Prüfrunde 1 von #311). Die Editoren verschieben Kinder vor Enkeln: Bricht
+  Prüfrunde 1 von #311). Editor, Dialog und Ziehen verschieben Kinder vor
+  Enkeln (`shared/taskFamily.ts`): Bricht
   es bei einem späteren Kind ab, ist ein Enkel unter einem schon
   verschobenen Kind übrig, dessen Original vielleicht schon fort ist. Dann
   bleibt es beim bisherigen Satz „nur zum Teil gespeichert“, statt den Enkel
@@ -2748,7 +2750,7 @@ Geplant wie beim Verschieben von Terminen (Abschnitt 7.5): ein Vorgang, der an d
 | **Innerhalb desselben Kontos (Verschieben)** | Direktes Verschieben via API, wo unterstützt (z.B. Google Tasks `move`-Endpunkt) |
 | **Zwischen verschiedenen Konten (Verschieben)** | Zweistufig: CREATE + DELETE |
 | **Kopieren** | Immer CREATE im Ziel; keine native API-Optimierung |
-| **Aufgabe mit Unteraufgaben** | Nutzer wird gefragt: "Nur diese Aufgabe" oder "Mit allen Unteraufgaben" (gilt für Verschieben und Kopieren) |
+| **Aufgabe mit Unteraufgaben** | Alle Unteraufgaben gehen mit, auf jeder Ebene (E13), außer denen, die gerade gelöscht werden; der Dialog nennt die Zahl. Gilt für Verschieben und Kopieren |
 | **Wiederkehrende Aufgabe (Vorlage)** | Nutzer wird gefragt: "Nur die aktuelle Instanz" oder "Mit Wiederholungsregel" |
 | **Aufgabe mit Erinnerungen** | Erinnerungen werden mitkopiert/mitverschoben, sofern der Ziel-Adapter sie unterstützt; sonst Hinweis-Dialog |
 

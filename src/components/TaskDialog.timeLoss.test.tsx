@@ -13,8 +13,11 @@ import { TaskDialog } from './TaskDialog';
  * and lands on the list picker (Toni, 2026-11-30: "Uhrzeit der Aufgabe").
  */
 
+/** The tasks of the list the editor's task is in, as a read of it finds them. */
+const LIST = vi.hoisted(() => ({ tasks: [] as unknown[] }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, args?: unknown) => {
+    if (command === 'get_tasks') return Promise.resolve(LIST.tasks);
     if (command === 'update_task') {
       return Promise.resolve((args as { task: Record<string, unknown> }).task);
     }
@@ -59,8 +62,8 @@ vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-const FAMILY = vi.hoisted(() => ({ tasks: [] as unknown[] }));
-vi.mock('../state/useTasks', () => ({ useTasks: () => FAMILY }));
+const SHOWN = vi.hoisted(() => ({ tasks: [] as unknown[] }));
+vi.mock('../state/useTasks', () => ({ useTasks: () => SHOWN }));
 vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
@@ -119,7 +122,7 @@ async function openInDaysList(task: Task = TASK) {
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  FAMILY.tasks = [];
+  LIST.tasks = [];
 });
 
 /** A subtask at 09:00, which a list change of its parent takes along. */
@@ -143,9 +146,10 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
   });
 
   it('names the subtasks a list change takes along, and saves them without their time too', async () => {
-    // The parent has no time; its subtask has one (review round 2).
+    // The parent has no time; its subtask has one (review round 2). The sidebar
+    // does not show their list: a search opened the task.
     const parent = { ...TASK, scheduled_time: null } as unknown as Task;
-    FAMILY.tasks = [parent, CHILD];
+    LIST.tasks = [parent, CHILD];
     const { question } = await openInDaysList(parent);
     expect(question.textContent).toMatch(
       /„Google“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren/,
