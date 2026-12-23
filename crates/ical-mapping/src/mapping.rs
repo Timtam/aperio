@@ -1110,7 +1110,10 @@ fn resolve_range(
         }
         None => match lasting() {
             Some(end_utc) => (end_utc, start_tzid.clone()),
-            None if all_day => (start_utc + chrono::Duration::days(1), None),
+            None if all_day => {
+                let next = end_after(start.clone(), (1, 0), zones);
+                (next.unwrap_or(start_utc + chrono::Duration::days(1)), None)
+            }
             None => (start_utc, start_tzid.clone()),
         },
     };
@@ -5732,6 +5735,30 @@ DTEND;TZID=\"{zone}\":20260720T120000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             "{}",
             changed.id
         );
+    }
+
+    /// A date without an end lasts its day, 25 hours where the device's clock
+    /// goes back in it and 23 where it goes forward: the days Berlin, New York
+    /// and Auckland change theirs.
+    #[test]
+    fn a_date_without_an_end_lasts_to_the_next_midnight() {
+        let date = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        for day in [
+            date(2026, 3, 8),
+            date(2026, 3, 29),
+            date(2026, 4, 5),
+            date(2026, 9, 27),
+            date(2026, 10, 25),
+            date(2026, 11, 1),
+        ] {
+            let mut event = icalendar::Event::new();
+            event.starts(day);
+            let (start, end, all_day, ..) =
+                resolve_range(&event, &ZoneDefinitions::default()).unwrap();
+            assert!(all_day);
+            assert_eq!(start, naive_date_to_utc(day));
+            assert_eq!(end, naive_date_to_utc(day.succ_opt().unwrap()));
+        }
     }
 
     /// Santiago's clock skips midnight on 6 September 2026: the day starts at

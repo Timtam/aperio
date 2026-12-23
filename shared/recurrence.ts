@@ -376,9 +376,14 @@ export function slotMatcher(series: ZonedSeriesLike): (a: number, b: number) => 
  * stays the instant it is.
  */
 export function slotWrittenAnew(series: ZonedSeriesLike, slot: number): number {
-  if (!readsCalendarDays(series)) return slot;
-  // Midnight again from half a day on: the slot lies within that of its day.
-  const day = new Date(slot + SAME_DAY_MS);
+  return readsCalendarDays(series) ? dayNamedBy(slot) : slot;
+}
+
+/** The device's midnight of the day an all-day instant names, which may be
+ *  spelled by another zone's. */
+export function dayNamedBy(instant: number): number {
+  // Midnight again from half a day on: the instant lies within that of its day.
+  const day = new Date(instant + SAME_DAY_MS);
   day.setHours(0, 0, 0, 0);
   return day.getTime();
 }

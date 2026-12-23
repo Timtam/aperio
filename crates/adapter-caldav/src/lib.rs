@@ -3165,6 +3165,11 @@ END:VCALENDAR";
             "zt-{}.3~Europe/Paris:sync:ST1",
             zone_definitions::zone_reading().rsplit_once('.').unwrap().0
         );
+        // The rule before an all-day edge on a day without a midnight.
+        let rule_four = format!(
+            "zt-{}.4~Europe/Paris:sync:ST1",
+            zone_definitions::zone_reading().rsplit_once('.').unwrap().0
+        );
         for stale in [
             "sync:ST1".to_string(),
             other_zone,
@@ -3172,6 +3177,7 @@ END:VCALENDAR";
             rule_one,
             rule_two,
             rule_three,
+            rule_four,
         ] {
             let mut server = Server::new_async().await;
             let enumerate = server

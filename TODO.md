@@ -849,6 +849,16 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
+- [ ] **Ganztägige Serie, die an einem Tag ohne Mitternacht beginnt**
+      (Prüfrunde 2 von #356, geprüft 2026-12-23): In Kairo oder Santiago
+      überspringt die Uhr an einem Tag im Jahr die Mitternacht; so ein Tag
+      beginnt um 01:00. Beginnt eine ganztägige Serie genau dort, zeigen die
+      Ansichten jeden ihrer Termine ab 01:00, und „nur dieser Termin“ wird auf
+      CalDAV abgelehnt (`mint_recurrence_id` in
+      crates/ical-mapping/src/mapping.rs verlangt den Anfang des Tages).
+      Ganztägige Serien von der Mitternacht der Uhr aus ausrollen, in den
+      Ansichten und bei den Erinnerungen.
+
 - [ ] **Selbstzuweisung: die Familie einer Aufgabe am Desktop ohne, am Handy
       mit** (Prüfrunde 4 von #347, geprüft 2026-12-21): Änderst du im
       Aufgaben-Editor den Status einer Aufgabe mit Unteraufgaben, oder ändert
