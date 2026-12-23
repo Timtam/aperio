@@ -141,6 +141,9 @@ pub struct DbHandle {
     /// The order the account gate keeps its notes and successes in on this
     /// database, shared by every clone ([`crate::account_gate::GateOrder`]).
     gate_order: Arc<crate::account_gate::GateOrder>,
+    /// Who asks which account next, shared by every clone
+    /// ([`crate::account_traffic`]).
+    traffic: Arc<crate::account_traffic::Traffic>,
 }
 
 impl DbHandle {
@@ -192,6 +195,7 @@ impl DbHandle {
             conn: Arc::new(Mutex::new(conn)),
             read_pool: None,
             gate_order: Arc::default(),
+            traffic: Arc::default(),
         };
         Ok(handle)
     }
@@ -199,6 +203,11 @@ impl DbHandle {
     /// The account gate's order on this database.
     pub(crate) fn gate_order(&self) -> &crate::account_gate::GateOrder {
         &self.gate_order
+    }
+
+    /// The turns and the lane of `account` for whoever uses this database.
+    pub(crate) fn traffic(&self, account: &str) -> Arc<crate::account_traffic::AccountTraffic> {
+        self.traffic.of(account)
     }
 
     /// Borrow the shared connection so it can be handed to subsystems that

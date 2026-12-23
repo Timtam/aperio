@@ -58,6 +58,7 @@ const STORE = {
   colorLabels: [{ id: 'red', name: 'Rot', ad_hoc: false }],
   sectionsByList: { L1: [SECTION] },
   loadSections,
+  needSections: () => {},
   sectionColorById: new Map(),
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));

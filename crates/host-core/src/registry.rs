@@ -1462,6 +1462,10 @@ impl AdapterRegistry {
         instance: &Arc<LoadedInstance>,
     ) -> Result<bool, RegistryError> {
         let mut registered = false;
+        // Before the first call can take its turn.
+        if let Some(gates) = &self.gates {
+            gates.traffic(&account.id).declare(manifest.min_call_gap_ms);
+        }
         if manifest.has_capability(&plugin_core::Capability::Calendar) {
             self.insert_calendar(&account.id, instance.clone())?;
             registered = true;
@@ -1798,6 +1802,11 @@ mod tests {
             .expect("store the refresh token");
 
         registry.register(&account).expect("register the account");
+        // The gap between its calls is the one its manifest declares (stage 4-4).
+        let manifest = PluginManifest::from_bytes(adapter_webex_plugin::MANIFEST).expect("parses");
+        let declared = if watched { manifest.min_call_gap_ms } else { 0 };
+        assert_eq!(db.traffic(&account.id).declared_ms(), declared);
+        assert!(!watched || declared > 0);
 
         let adapter = cal_adapter(&registry, &account.id)
             .expect("a videoconference account contributes a calendar");

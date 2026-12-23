@@ -9,6 +9,7 @@
   "author": "Aperio Contributors",
   "description": "Generate Cisco WebEx meeting links via the WebEx Meetings REST API. Uses a separate WebEx OAuth flow per account.",
   "adapter_kind": "webex",
+  "min_call_gap_ms": 200,
   "kind_names": {
     "webex": {
       "name": "Cisco Webex",

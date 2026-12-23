@@ -9,6 +9,7 @@
   "author": "Aperio Contributors",
   "description": "Bundled Microsoft Graph adapter — Outlook calendars and Outlook contacts (Microsoft 365 / Exchange Online).",
   "adapter_kind": "microsoft_graph",
+  "min_call_gap_ms": 100,
   "kind_names": {
     "microsoft_graph": {
       "name": "Microsoft 365 / Outlook",

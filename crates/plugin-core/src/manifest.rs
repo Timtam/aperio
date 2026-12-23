@@ -39,6 +39,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use cal_core::pace::LONGEST_GAP_MS;
 use serde::{Deserialize, Serialize};
 
 use crate::account_schema::AccountSchema;
@@ -754,6 +755,19 @@ pub struct PluginManifest {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub single_instance: bool,
 
+    /// The least time between the beginnings of two calls for the same account,
+    /// in milliseconds (E3, Toni 2026-12-19): what the provider's own limits
+    /// leave room for when nobody else asks. A call is one method of the
+    /// vtable, however many requests it sends.
+    ///
+    /// The host keeps it for every call of an account, reads and writes alike
+    /// (`host_core::account_traffic`), and knows no provider's limits itself.
+    /// After a busy answer it leaves more room by its own rule. Absent means
+    /// `0`: calls that ask no server, or one without a limit. At most
+    /// [`LONGEST_GAP_MS`]. Older hosts ignore it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_call_gap_ms: u32,
+
     /// Further kinds this plugin ADOPTS — rows written under another adapter's
     /// kind that this plugin now serves.
     ///
@@ -835,6 +849,10 @@ pub struct PluginManifest {
     /// has to be able to do that without loading the shared library.
     #[serde(default, skip_serializing_if = "StringCatalogue::is_empty")]
     pub strings: StringCatalogue,
+}
+
+fn is_zero(gap: &u32) -> bool {
+    *gap == 0
 }
 
 impl PluginManifest {
@@ -923,6 +941,12 @@ impl PluginManifest {
             return Err(PluginError::Manifest(
                 "single_instance needs an adapter_kind to limit".into(),
             ));
+        }
+        // More is a pause, which the host keeps where the provider asks for one.
+        if self.min_call_gap_ms > LONGEST_GAP_MS {
+            return Err(PluginError::Manifest(format!(
+                "min_call_gap_ms must be at most {LONGEST_GAP_MS}",
+            )));
         }
         // Adopting without serving anything of its own would leave the plugin
         // with no kind for the accounts a user creates NEXT.
@@ -1188,6 +1212,26 @@ mod tests {
         assert!(!plain.single_instance);
         let round = serde_json::to_string(&plain).expect("serialises");
         assert!(!round.contains("single_instance"), "{round}");
+    }
+
+    /// The least time between two calls: absent is none, more than the longest
+    /// is refused.
+    #[test]
+    fn a_gap_between_calls_is_read_and_bounded() {
+        let with = |gap: u32| {
+            let sample = sample_manifest_json();
+            sample.replacen('{', &format!("{{\"min_call_gap_ms\": {gap},"), 1)
+        };
+        let plain = PluginManifest::from_bytes(sample_manifest_json().as_bytes()).expect("parses");
+        assert_eq!(plain.min_call_gap_ms, 0);
+        let round = serde_json::to_string(&plain).expect("serialises");
+        assert!(!round.contains("min_call_gap_ms"), "{round}");
+
+        let spaced = PluginManifest::from_bytes(with(LONGEST_GAP_MS).as_bytes()).expect("parses");
+        assert_eq!(spaced.min_call_gap_ms, LONGEST_GAP_MS);
+        let err = PluginManifest::from_bytes(with(LONGEST_GAP_MS + 1).as_bytes());
+        let err = err.expect_err("too long");
+        assert!(err.to_string().contains("min_call_gap_ms"), "{err}");
     }
 
     /// A manifest that adopts another adapter's kind, and the two questions

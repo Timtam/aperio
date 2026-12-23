@@ -62,6 +62,7 @@ const h = vi.hoisted(() => {
     sectionColorById: new Map(),
     sectionsByList: {},
     loadSections: () => {},
+    needSections: () => {},
     selectedCalendarIds: new Set<string>(),
   };
   const dialogState = {

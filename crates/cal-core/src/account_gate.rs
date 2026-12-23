@@ -179,11 +179,24 @@ pub fn unnamed_busy(err: &Error, call: Option<Family>) -> Option<GateScope> {
 /// none (a plugin from before, a word this build does not know), it counts
 /// as a busy server.
 pub fn held_answer(scope: GateScope, entry: &GateEntry) -> Error {
-    let reach = match scope {
+    Error::provider_busy(
+        entry.detail.unwrap_or(BusyDetail::ServerBusy),
+        reach_of(scope),
+    )
+}
+
+fn reach_of(scope: GateScope) -> BusyReach {
+    match scope {
         GateScope::Account => BusyReach::Account,
         GateScope::Family(_) => BusyReach::Family,
-    };
-    Error::provider_busy(entry.detail.unwrap_or(BusyDetail::ServerBusy), reach)
+    }
+}
+
+/// The answer to a call that was still to begin as `entry` came to hold `scope`:
+/// it is not sent, and waits for as long as the provider said (stage 4-4).
+pub fn answer_unasked(scope: GateScope, entry: &GateEntry, now_ms: i64) -> Error {
+    let detail = entry.detail.unwrap_or(BusyDetail::ServerBusy);
+    Error::provider_busy_waiting(detail, reach_of(scope), entry.left(now_ms))
 }
 
 /// The reach of a busy refusal: its fact's, or the whole account's where

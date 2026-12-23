@@ -1238,22 +1238,16 @@ Vorschläge sind nicht aufgenommen.
       (nicht geladen)“ darin (Speichern behält ihn trotzdem). Dafür muss
       der Host sagen, dass das Lesen eines Behälters scheiterte. Aus
       Prüfrunde 14 von PR 7 (2026-10-25).
-- [ ] **Die Wartezeit des Anbieters bleibt ungenutzt.** Nennt ein
-      ausgelasteter Anbieter, wie lange zu warten ist (`Retry-After`), steht
-      das nur im Protokoll. Die Aktualisierung im Hintergrund hält an, bis
-      ein eigenes Schreiben sie freigibt, und die Runden fragen im üblichen
-      Takt neu. Sie könnten bis zur genannten Zeit warten. Aus der Planung
-      von PR 7 (2026-10-23).
-      ↳ Teil 1 gebaut (Stufe 1b-1a der ausstehenden Änderungen,
-      2026-12-19): Google, Microsoft Graph, Exchange und Webex hängen die
-      genannte Zeit als `wait=<Sekunden>` an die Marke, und die
-      Schrittläufe beim Anlegen einer Serie beachten sie (DESIGN.md,
-      „Ein ausgelasteter Anbieter“). Teil 2 gebaut (Stufe 1b-2,
-      2026-12-19): CalDAV, Vikunja und Todoist hängen sie ebenso an, die
-      iCal-Abos auch (G6). Teil 3 gebaut (1b-1b-1 bis 1b-1b-4,
-      2026-12-20): Das Konto wartet bis dahin, der Abgleich und das
-      Nachladen der Ansichten fragen es nicht. Offen: die Erinnerungen
-      und einige kleinere Stellen (1b-1b-5).
+- [ ] **Ein Monat bleibt leer, wenn er sich mit einer Aktualisierung kreuzt.**
+      Liest eine Aktualisierung gerade einen Kalender und öffnest du
+      währenddessen einen Zeitraum, den Aperio noch nie geladen hat, fragt
+      die Ansicht ihn nicht an (`RefreshCoordinator::try_claim`). Bringt die
+      Aktualisierung für ihren eigenen Zeitraum nichts Neues, bleibt der
+      Monat ohne Termine, bis du ihn verlässt und zurückkommst, und nichts
+      sagt es. Nur bei Google mit Kalendern und Aufgaben, denn CalDAV und
+      Exchange laden den ganzen Kalender. Besser: einen abgewiesenen
+      Zeitraum merken und nach der Aktualisierung nachholen. Aus der
+      Prüfrunde von Stufe 4-4 (2026-12-23).
 - [ ] **iPhone: Expo verliert den Fehlercode.** Expo 56 lässt auf iOS bei
       jeder abgewiesenen `AsyncFunction` `error.code` fallen. Dann
       sind die Zweige, die nach einem eigenen Code des Hosts fragen, auf dem
@@ -5722,6 +5716,23 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Die Wartezeit des Anbieters bleibt ungenutzt.** Nennt ein
+      ausgelasteter Anbieter, wie lange zu warten ist (`Retry-After`), steht
+      das nur im Protokoll. Die Aktualisierung im Hintergrund hält an, bis
+      ein eigenes Schreiben sie freigibt, und die Runden fragen im üblichen
+      Takt neu. Sie könnten bis zur genannten Zeit warten. Aus der Planung
+      von PR 7 (2026-10-23).
+      ↳ Teil 1 gebaut (Stufe 1b-1a der ausstehenden Änderungen,
+      2026-12-19): Google, Microsoft Graph, Exchange und Webex hängen die
+      genannte Zeit als `wait=<Sekunden>` an die Marke, und die
+      Schrittläufe beim Anlegen einer Serie beachten sie (DESIGN.md,
+      „Ein ausgelasteter Anbieter“). Teil 2 gebaut (Stufe 1b-2,
+      2026-12-19): CalDAV, Vikunja und Todoist hängen sie ebenso an, die
+      iCal-Abos auch (G6). Teil 3 gebaut (1b-1b-1 bis 1b-1b-4,
+      2026-12-20): Das Konto wartet bis dahin, der Abgleich und das
+      Nachladen der Ansichten fragen es nicht. Teil 4 (1b-1b-5 und
+      Stufe 4-4, bis 2026-12-23): Auch die Erinnerungen und alles übrige,
+      was Aperio von selbst liest, warten.
 - [x] **Tagesfenster am Handy einstellen.** Am Desktop stellst du unter
       Einstellungen → Kalender ein, welche Stunden das Stundenraster zeigt;
       das Handy zeigte nur das Fenster, das von dort synchronisiert kam. Aus

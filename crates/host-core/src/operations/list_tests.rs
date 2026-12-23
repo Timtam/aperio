@@ -816,7 +816,7 @@ async fn what_you_ask_for_is_told_there_alone() {
     f.save("t2", "Two").await.unwrap();
     let id = f.id_of("Mine");
     // The account is being sent just now.
-    let lane = f.operations.turn(ACC, "").await;
+    let lane = f.operations.db.traffic(ACC).to_send().await;
     let (operations, asked) = (Arc::clone(&f.operations), id.clone());
     let retry = tokio::spawn(async move { operations.retry(&asked).await.unwrap() });
     f.until(|f| f.operations.asked.lock().unwrap().contains_key(&id))
@@ -829,6 +829,65 @@ async fn what_you_ask_for_is_told_there_alone() {
     let answer = retry.await.unwrap().unwrap();
     assert_eq!(answer.state, OperationState::Landed);
     assert_eq!(f.news(), []);
+}
+
+/// The provider names a wait while the list is read before a change is sent: the
+/// change, which had to wait for its turn, stays and goes when the provider said.
+/// A read of the account is not beside it.
+#[tokio::test]
+async fn a_change_heeds_a_wait_named_as_it_waited_for_its_turn() {
+    let f = Fixture::new().await;
+    f.watched();
+    f.hold();
+    f.save("t1", "Mine").await.unwrap();
+    f.let_go();
+    f.board.asked();
+    f.db.traffic(ACC).declare(50);
+    let db = f.db.clone();
+    *f.board.when_read.lock().unwrap() = Some(Box::new(move || {
+        // Later than the read began, whose success would lift it otherwise.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        hold(&db);
+    }));
+    let reads = f.db.traffic(ACC).to_read().await;
+    let operations = Arc::clone(&f.operations);
+    let run = tokio::spawn(async move { operations.run(Run::Due).await });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(f.board.asked(), [""; 0]);
+    drop(reads);
+    run.await.unwrap();
+    assert_eq!(f.board.asked(), [format!("read {LIST}")]);
+    assert_eq!(f.states(), [OperationState::Waiting]);
+    let ends = f.account().next_at_ms.unwrap();
+    assert!(ends > now_ms() + 500_000, "as long as the provider said");
+    f.let_go();
+    f.later();
+    f.run().await;
+    assert_eq!(f.board.row("t1").title, "Mine");
+}
+
+/// A change that stays where it is does not stand in the way of the reads of its
+/// account, however long one of them takes.
+#[tokio::test]
+async fn a_change_that_stays_stops_no_read() {
+    let f = Fixture::new().await;
+    f.watched();
+    f.hold();
+    f.save("t1", "Mine").await.unwrap();
+    let traffic = f.db.traffic(ACC);
+    let hanging = traffic.to_read().await;
+    let ends = |run: Run| async {
+        let soon = std::time::Duration::from_secs(5);
+        let run = f.operations.run(run);
+        tokio::time::timeout(soon, run).await.expect("it ends");
+    };
+    ends(Run::Due).await;
+    f.let_go();
+    f.operations.pause(ACC, true).unwrap();
+    ends(Run::Due).await;
+    ends(Run::Account(ACC.into())).await;
+    assert_eq!(f.board.asked(), [""; 0]);
+    drop(hanging);
 }
 
 /// Of the changes that arrived the list keeps the last ones, and each until you

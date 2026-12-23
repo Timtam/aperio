@@ -28,6 +28,7 @@ const h = vi.hoisted(() => {
     sectionColorById: new Map(),
     sectionsByList: {},
     loadSections: () => {},
+    needSections: () => {},
     taskLists: [] as unknown[],
     selectedCalendarIds: new Set<string>(),
   };

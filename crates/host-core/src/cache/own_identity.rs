@@ -12,11 +12,17 @@
 //! (`accounts.updated_at`): an account edited or renamed since reads as never
 //! noted, and is asked again once the gate lets go.
 
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Instant;
+
 use cal_core::account_gate::held_answer;
-use cal_core::{CalendarFeature, TaskUser, TasksFeature};
+use cal_core::{CalendarFeature, TaskUser, TasksFeature, WriteError};
 use rusqlite::{params, OptionalExtension};
+use tokio::sync::Mutex;
 
 use super::{to_json, CacheStore, SyncScope};
+use crate::account_traffic::for_something_waited_for;
 use crate::db::{DbError, DbResult};
 
 /// How a lookup treats an account the gate holds.
@@ -49,6 +55,18 @@ impl Lookup {
             Self::Waits
         }
     }
+}
+
+/// Aperio's own last lookup of your person at an account, locked while one is on
+/// its way.
+pub(super) type LastLookup = Arc<Mutex<Option<Answered>>>;
+
+/// What an account answered to a lookup of your person.
+pub(super) struct Answered {
+    at: Instant,
+    /// The account row it was asked for.
+    row: Option<String>,
+    answer: Result<Option<TaskUser>, WriteError>,
 }
 
 /// One column pair of `account_own_identity`.
@@ -112,6 +130,14 @@ impl CacheStore {
     /// account row as it is now.
     pub fn note_address(&self, account: &str, address: Option<&str>) -> DbResult<()> {
         self.note(account, Kept::Address, address, None)
+    }
+
+    fn last_lookup(&self, account: &str) -> LastLookup {
+        let mut lookups = self
+            .person_lookups
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        lookups.entry(account.to_owned()).or_default().clone()
     }
 
     /// The account row's `updated_at`, which what is noted holds for;
@@ -214,27 +240,57 @@ pub async fn own_person(
 /// [`own_person`], and whether the account was asked and failed: the reminder
 /// scan then reads the rest of the account's tasks from the cache as after
 /// any failed read (stage 1b-1b-5a-2, Q2).
+///
+/// Both apps ask for every list of the account, many at once. Whoever comes while
+/// a lookup is on its way takes the answer to it, so the lists of one account cost
+/// one call; an adapter that knows no users costs none (stage 4-4).
 pub(crate) async fn own_person_asked(
     cache: &CacheStore,
     ext: &dyn TasksFeature,
     account: &str,
     lookup: Lookup,
 ) -> (cal_core::Result<Option<TaskUser>>, bool) {
+    if !ext.offers_current_user() {
+        return (Ok(None), false);
+    }
     let noted = cache.noted_or_log(account, "person", cache.noted_person(account));
     if let Some(answer) = while_held(cache, account, SyncScope::Tasks, lookup, &noted) {
         return (answer, false);
     }
+    let came = Instant::now();
+    let lookups = cache.last_lookup(account);
+    let mut last = match lookup {
+        Lookup::Waits => Some(lookups.lock().await),
+        Lookup::WaitsUnlessUnknown | Lookup::Asks => None,
+    };
     let row = cache.account_row(account);
-    match ext.current_user().await {
-        Ok(person) => {
-            if noted.as_ref() != Some(&person) {
-                if let Err(err) = cache.note_person_for(account, row.as_deref(), person.as_ref()) {
-                    note_failed(account, "person", &err);
+    let answered = last.as_deref().and_then(Option::as_ref);
+    let answer = match answered.filter(|answered| answered.at >= came && answered.row == row) {
+        Some(answered) => answered.answer.clone(),
+        None => {
+            let answer = asked(lookup, &noted, ext.current_user()).await;
+            if let Ok(person) = &answer {
+                if noted.as_ref() != Some(person) {
+                    let row = row.as_deref();
+                    if let Err(err) = cache.note_person_for(account, row, person.as_ref()) {
+                        note_failed(account, "person", &err);
+                    }
                 }
             }
-            (Ok(person), false)
+            let answer = answer.map_err(|err| err.to_write_error());
+            if let Some(last) = &mut last {
+                **last = Some(Answered {
+                    at: Instant::now(),
+                    row,
+                    answer: answer.clone(),
+                });
+            }
+            answer
         }
-        Err(err) => (noted.ok_or(err), true),
+    };
+    match answer {
+        Ok(person) => (Ok(person), false),
+        Err(err) => (noted.ok_or_else(|| err.into()), true),
     }
 }
 
@@ -251,7 +307,7 @@ pub async fn own_address(
         return answer;
     }
     let row = cache.account_row(account);
-    match ext.current_user_email().await {
+    match asked(lookup, &noted, ext.current_user_email()).await {
         Ok(address) => {
             if noted.as_ref() != Some(&address) {
                 if let Err(err) =
@@ -264,6 +320,25 @@ pub async fn own_address(
         }
         Err(err) => noted.ok_or(err),
     }
+}
+
+/// What the account answers to `call`. One that nobody pressed anything for heeds a
+/// wait the provider names while it stands in line for its turn (stage 4-4): the
+/// same ones [`while_held`] answers.
+async fn asked<T, A>(
+    lookup: Lookup,
+    noted: &Option<T>,
+    call: impl Future<Output = cal_core::Result<A>>,
+) -> cal_core::Result<A> {
+    let pressed = match lookup {
+        Lookup::Waits => false,
+        Lookup::WaitsUnlessUnknown => noted.is_none(),
+        Lookup::Asks => true,
+    };
+    if pressed {
+        return call.await;
+    }
+    for_something_waited_for(call).await
 }
 
 /// The answer while the gate holds `scope`'s family at `account`: what was

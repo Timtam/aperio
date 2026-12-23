@@ -9,6 +9,7 @@
   "author": "Aperio Contributors",
   "description": "Bundled CalDAV + CardDAV adapter — Nextcloud, iCloud, Fastmail, Radicale, Baikal and other generic CalDAV/CardDAV servers.",
   "adapter_kind": "caldav",
+  "min_call_gap_ms": 100,
   "kind_names": {
     "caldav": {
       "name": "CalDAV (iCloud, Nextcloud, …)",

@@ -16,6 +16,7 @@ pub mod account_form;
 pub mod account_gate;
 pub mod account_local;
 pub mod account_setup;
+pub mod account_traffic;
 pub mod account_update;
 pub mod accounts;
 pub mod birthdays;

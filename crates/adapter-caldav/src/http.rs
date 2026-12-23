@@ -326,10 +326,9 @@ mod tests {
     /// request: the replay's answer may be about the first attempt.
     #[tokio::test]
     async fn only_a_request_that_went_out_may_have_landed() {
-        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/", closed.local_addr().unwrap());
-        drop(closed);
-        let refused = reqwest::Client::new().get(&url).send().await.unwrap_err();
+        // Not a port just let go: the next test may be listening there.
+        let url = "http://127.0.0.1:1/";
+        let refused = reqwest::Client::new().get(url).send().await.unwrap_err();
         assert!(is_transient_send_error(&refused), "{refused:?}");
         assert!(!first_attempt_may_have_landed(&refused), "{refused:?}");
 
@@ -371,11 +370,11 @@ mod tests {
     /// as unsure as it was.
     #[tokio::test]
     async fn only_a_write_no_attempt_of_which_went_out_is_unreached() {
-        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/", closed.local_addr().unwrap());
-        drop(closed);
         let put = |url: &str| reqwest::Client::new().put(url).body("x").send_write();
-        let never = put(&url).await.err().expect("nobody listens");
+        let never = put("http://127.0.0.1:1/")
+            .await
+            .err()
+            .expect("nobody listens");
         assert!(matches!(never, CaldavError::Unreached(_)), "{never:?}");
 
         // The listener takes one connection, reads the request, then closes

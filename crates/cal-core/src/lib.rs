@@ -46,6 +46,8 @@ pub mod meeting_link_grouping;
 // changes).
 pub mod operation;
 pub mod os_access;
+// How far apart the calls of an account begin (stage 4-4 of the pending changes).
+pub mod pace;
 pub mod recurrence;
 pub mod recurrence_summary;
 pub mod reminder;

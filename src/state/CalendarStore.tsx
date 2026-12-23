@@ -118,8 +118,8 @@ export interface CalendarStoreState {
   refreshTaskLists: () => Promise<void>;
 
   /** Cached sections per list id (Vikunja buckets / Todoist sections /
-   *  local sections). Populated lazily by `loadSections` — the task
-   *  panel calls it for the list it's showing. Section-less lists cache
+   *  local sections). Populated lazily by `needSections` — a view
+   *  calls it for the lists it's showing. Section-less lists cache
    *  an empty array, so a present-but-empty entry means "fetched, none".*/
   sectionsByList: Record<string, Section[]>;
   /** Sections written to a list whose sections could not be read yet: the
@@ -143,6 +143,10 @@ export interface CalendarStoreState {
    *  the account; any other read serves what the host keeps then. A list
    *  whose adapter has no sections is not asked: it has none. */
   loadSections: (listId: string, afterWrite?: SectionWrite) => Promise<Section[]>;
+  /** Have the sections of `listIds` read, for a view that shows them: those no
+   *  read brought yet, and that are not on their way. It is another function
+   *  once a list arrived, so an effect asks again for one that failed. */
+  needSections: (listIds: readonly string[]) => void;
   /** Each section's resolved *live* color hex, keyed by section id — the
    *  middle level of the task-color chain (task → section → list). A
    *  section with no bound label is absent. Re-derives when sections or
@@ -403,6 +407,20 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
     return secs;
   }, []);
 
+  // Every view asks again whenever a list arrives, and each read takes a turn at
+  // its provider: asked twice, the next one waits for nothing.
+  const sectionsOnTheWay = useRef(new Set<string>());
+  const needSections = useCallback(
+    (listIds: readonly string[]) => {
+      for (const listId of listIds) {
+        if (listId in sectionsByList || sectionsOnTheWay.current.has(listId)) continue;
+        sectionsOnTheWay.current.add(listId);
+        void loadSections(listId).finally(() => sectionsOnTheWay.current.delete(listId));
+      }
+    },
+    [sectionsByList, loadSections],
+  );
+
   // Initial load: pull every catalog in parallel and drop EACH type's
   // loading flag the moment its own read returns — not after the slowest
   // of all of them. That decoupling is the point: the backend serves each
@@ -532,6 +550,7 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
       sectionsWritten,
       sectionsReadFailure,
       loadSections,
+      needSections,
       sectionColorById,
       contactLists: resolvedContactLists,
       selectedContactListIds: contactListSel.selected,
@@ -559,6 +578,7 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
       sectionsWritten,
       sectionsReadFailure,
       loadSections,
+      needSections,
       sectionColorById,
       resolvedContactLists,
       contactListSel.selected,

@@ -32,6 +32,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
+use crate::account_traffic::for_something_waited_for;
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::cache::{own_person_asked, CacheStore, Lookup, SyncScope};
 use crate::db::{DbResult, SharedConn};
@@ -505,7 +506,9 @@ pub async fn enumerate_external_scan(
 /// Asking who you are is a read of the tasks family ([`Self::person`]).
 /// Nothing here counts a round or writes a failure to the cache; the warm
 /// pass does that. The gate's observer under the adapters sees the provider
-/// calls made here as any other (stage 1b-1b-3); a held family is not asked.
+/// calls made here as any other (stage 1b-1b-3); a held family is not asked, nor
+/// one that comes to be held while a call waits for its turn (stage 4-4): nobody
+/// pressed anything, but a reminder that is due waits for the answer.
 struct FamilyRead<'a> {
     cache: &'a CacheStore,
     account: &'a str,
@@ -557,7 +560,7 @@ impl<'a> FamilyRead<'a> {
     ) -> Option<T> {
         if !self.failed {
             if self.cache.held(self.account, scope).is_none() {
-                match live.await {
+                match for_something_waited_for(live).await {
                     Ok(rows) => return Some(rows),
                     Err(err) => {
                         warn!(
@@ -6202,6 +6205,7 @@ mod tests {
         #[async_trait]
         impl CalendarFeature for Account {
             async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+                assert!(crate::account_traffic::heeds_a_wait(), "nobody asked");
                 self.calendar_listings.fetch_add(1, Ordering::SeqCst);
                 if self.fail_listings {
                     return Err(cal_core::Error::Network("offline".into()));
@@ -6213,6 +6217,7 @@ mod tests {
                 calendar_id: &str,
                 _: DateRange,
             ) -> cal_core::Result<Vec<Event>> {
+                assert!(crate::account_traffic::heeds_a_wait(), "nobody asked");
                 self.reads
                     .lock()
                     .unwrap()
@@ -6243,6 +6248,7 @@ mod tests {
         #[async_trait]
         impl TasksFeature for Account {
             async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+                assert!(crate::account_traffic::heeds_a_wait(), "nobody asked");
                 self.list_listings.fetch_add(1, Ordering::SeqCst);
                 if self.fail_listings {
                     return Err(cal_core::Error::Network("offline".into()));
@@ -6250,6 +6256,7 @@ mod tests {
                 Ok(vec![inbox()])
             }
             async fn get_tasks(&self, list_id: &str) -> cal_core::Result<Vec<Task>> {
+                assert!(crate::account_traffic::heeds_a_wait(), "nobody asked");
                 self.reads.lock().unwrap().push(format!("tasks {list_id}"));
                 if self.fail {
                     return Err(cal_core::Error::Network("offline".into()));
@@ -6266,6 +6273,7 @@ mod tests {
                 unreachable!()
             }
             async fn current_user(&self) -> cal_core::Result<Option<TaskUser>> {
+                assert!(crate::account_traffic::heeds_a_wait(), "nobody asked");
                 self.reads.lock().unwrap().push("me".to_string());
                 if self.fail_me {
                     return Err(cal_core::Error::Network("offline".into()));

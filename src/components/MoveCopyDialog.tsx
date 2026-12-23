@@ -109,6 +109,7 @@ export function MoveCopyDialog({
     sectionsWritten,
     sectionsReadFailure,
     loadSections,
+    needSections,
   } = useCalendarStore();
   const { showHiddenCalendarTargets, showHiddenTaskListTargets } =
     useViewState();
@@ -229,10 +230,8 @@ export function MoveCopyDialog({
       : null;
 
   useEffect(() => {
-    if (!isOpen || !sectionsEnabled) return;
-    if (targetContainerId in sectionsByList) return;
-    void loadSections(targetContainerId);
-  }, [isOpen, sectionsEnabled, targetContainerId, sectionsByList, loadSections]);
+    if (isOpen && sectionsEnabled) needSections([targetContainerId]);
+  }, [isOpen, sectionsEnabled, targetContainerId, needSections]);
 
   // A section id only means something inside its own list, so switching the
   // target drops the choice rather than carrying a stale one across.

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 
 // Mock the Tauri invoke entrypoint. The api/client module re-exports
 // thin wrappers, so this is the only place we have to intercept.
@@ -265,8 +266,20 @@ describe('CalendarStoreProvider', () => {
  */
 describe('loadSections after a section write', () => {
   const busy = coreError(Facts.busy());
-  const errands = { id: 's0', list_id: 'L1', name: 'Besorgungen', position: 0, color_label: null };
-  const section = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 1, color_label: null };
+  const errands: Section = {
+    id: 's0',
+    list_id: 'L1',
+    name: 'Besorgungen',
+    order: 0,
+    color_label: null,
+  };
+  const section: Section = {
+    id: 's1',
+    list_id: 'L1',
+    name: 'Einkauf',
+    order: 1,
+    color_label: null,
+  };
 
   function capture() {
     const seen: { store: ReturnType<typeof useCalendarStore> | null } = { store: null };
@@ -314,7 +327,7 @@ describe('loadSections after a section write', () => {
     expect(screen.getByTestId('failed').textContent).toBe('false');
     let shown: Section[] = [];
     await act(async () => {
-      shown = await seen.store!.loadSections('L1', { upsert: section as unknown as Section });
+      shown = await seen.store!.loadSections('L1', { upsert: section });
     });
     expect(shown.map((s) => s.id)).toEqual(['s0', 's1']);
     expect(screen.getByTestId('sections').textContent).toBe('Besorgungen,Einkauf');
@@ -348,7 +361,7 @@ describe('loadSections after a section write', () => {
     expect(screen.getByTestId('failed').textContent).toBe('true');
     let shown: Section[] = [];
     await act(async () => {
-      shown = await seen.store!.loadSections('L1', { upsert: section as unknown as Section });
+      shown = await seen.store!.loadSections('L1', { upsert: section });
     });
     expect(shown.map((s) => s.id)).toEqual(['s1']);
     expect(screen.getByTestId('sections').textContent).toBe('unread');
@@ -378,16 +391,58 @@ describe('loadSections after a section write', () => {
       await seen.store!.loadSections('L1');
     });
     await act(async () => {
-      await seen.store!.loadSections('L1', { upsert: section as unknown as Section });
+      await seen.store!.loadSections('L1', { upsert: section });
     });
     // A colour stays on this device: the read after it waits like any other.
     await act(async () => {
       await seen.store!.loadSections('L1', {
-        upsert: section as unknown as Section,
+        upsert: section,
         local: true,
       });
     });
     expect(fresh).toEqual([false, true, false]);
+  });
+
+  it('asks once for each list its views show, however often they ask', async () => {
+    // Every arrival has the views ask again; what is on its way is not asked for
+    // twice, as each read takes a turn at the provider (stage 4-4).
+    const asked: string[] = [];
+    const answers: Record<string, (rows: Section[]) => void> = {};
+    invokeMock.mockImplementation((cmd: string, args?: { listId?: string }) => {
+      if (cmd !== 'get_sections') return Promise.resolve([]);
+      const list = args?.listId ?? '';
+      asked.push(list);
+      return new Promise((resolve, reject) => {
+        answers[list] = (rows) => (rows.length > 0 ? resolve(rows) : reject(busy));
+      });
+    });
+    const lists = ['L1', 'L2', 'L3'];
+    const seen: { store: ReturnType<typeof useCalendarStore> | null } = { store: null };
+    function View() {
+      const store = useCalendarStore();
+      seen.store = store;
+      const { needSections } = store;
+      useEffect(() => needSections(lists), [needSections]);
+      return null;
+    }
+    render(
+      <CalendarStoreProvider>
+        <View />
+        <View />
+      </CalendarStoreProvider>,
+    );
+    expect(asked).toEqual(lists);
+    const answer = (list: string, rows: Section[]) => act(async () => answers[list](rows));
+    await answer('L1', [errands]);
+    expect(seen.store?.sectionsByList.L1).toEqual([errands]);
+    expect(asked).toEqual(lists);
+    // One that failed is asked for again with the next arrival.
+    await answer('L2', []);
+    await answer('L3', [section]);
+    expect(asked).toEqual([...lists, 'L2']);
+    await answer('L2', [errands]);
+    expect(Object.keys(seen.store?.sectionsByList ?? {}).sort()).toEqual(lists);
+    expect(asked).toEqual([...lists, 'L2']);
   });
 
   it('asks nothing for a list whose adapter has no sections', async () => {

@@ -355,6 +355,10 @@ impl CalendarFeature for FfiCalendarAdapter {
         call_for_unit(self.vtable.rename_calendar, self.handle_addr, &args).await
     }
 
+    fn offers_changes(&self) -> bool {
+        self.vtable.get_events_delta.is_some()
+    }
+
     async fn get_events_delta(
         &self,
         calendar_id: &str,
@@ -779,6 +783,7 @@ mod tests {
                 account: None,
                 adapter_kind: None,
                 single_instance: false,
+                min_call_gap_ms: 0,
                 adopts_adapter_kinds: Vec::new(),
                 kind_names: Default::default(),
                 file_imports: Vec::new(),

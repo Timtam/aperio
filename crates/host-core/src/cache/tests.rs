@@ -1114,6 +1114,61 @@ impl TasksFeature for WholeList {
     }
 }
 
+/// A fake tasks adapter with neither a delta nor sections, and that says so.
+struct Plain;
+
+#[async_trait]
+impl TasksFeature for Plain {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        Ok(vec![])
+    }
+    async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<Task>> {
+        Ok(vec![task("t1")])
+    }
+    fn offers_changes(&self) -> bool {
+        false
+    }
+    async fn get_tasks_delta(
+        &self,
+        _: &str,
+        _: Option<&str>,
+    ) -> cal_core::Result<cal_core::ChangeSet<Task>> {
+        unreachable!("it offers none")
+    }
+    fn offers_sections(&self) -> bool {
+        false
+    }
+    async fn list_sections(&self, _: &str) -> cal_core::Result<Vec<cal_core::Section>> {
+        unreachable!("it offers none")
+    }
+    async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
+        unreachable!("not exercised by the refresh path")
+    }
+    async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
+        unreachable!("not exercised by the refresh path")
+    }
+    async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+        unreachable!("not exercised by the refresh path")
+    }
+}
+
+/// What an adapter does not offer is not asked: each call takes a turn of the
+/// account (stage 4-4). Its lists have no sections, and are known to have none.
+#[tokio::test]
+async fn what_an_adapter_does_not_offer_is_not_asked() {
+    let store = setup();
+    assert!(super::refresh_tasks(&store, &Plain, ACC, LIST)
+        .await
+        .unwrap());
+    assert_eq!(store.read_tasks(ACC, LIST).unwrap().len(), 1);
+    super::refresh_sections(&store, &Plain, ACC, LIST)
+        .await
+        .unwrap();
+    assert!(store.ever_loaded(ACC, SyncScope::Sections, LIST).unwrap());
+    let asked = super::sections_unless_held(&store, &Plain, ACC, LIST, true).await;
+    assert_eq!(asked.unwrap(), []);
+}
+
 /// Rows that could not be stored leave the token where it was: ahead of them it
 /// would let the next delta skip what is missing.
 #[tokio::test]
@@ -4348,6 +4403,65 @@ async fn a_held_account_serves_the_sections_it_keeps() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
+/// The wait may be named while a read of the sections stands in line for its turn,
+/// or by its own answer: then it serves what the cache keeps as well (stage 4-4).
+/// The read after a section write goes anyway (G2).
+#[tokio::test]
+async fn sections_come_from_the_cache_where_the_wait_is_named_meanwhile() {
+    use cal_core::account_gate::Family;
+    struct Turned {
+        store: CacheStore,
+        named: bool,
+        heeded: std::sync::Mutex<Vec<bool>>,
+    }
+    #[async_trait]
+    impl TasksFeature for Turned {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+            unreachable!()
+        }
+        async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<Task>> {
+            unreachable!()
+        }
+        async fn list_sections(&self, _: &str) -> cal_core::Result<Vec<Section>> {
+            let heeds = crate::account_traffic::heeds_a_wait();
+            self.heeded.lock().unwrap().push(heeds);
+            if self.named {
+                note_wait(&self.store, Family::Tasks, cal_core::BusyReach::Family);
+            }
+            Err(cal_core::Error::provider_busy(
+                cal_core::BusyDetail::ServerBusy,
+                cal_core::BusyReach::Family,
+            ))
+        }
+        async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
+            unreachable!()
+        }
+        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+            unreachable!()
+        }
+    }
+    let store = setup();
+    store
+        .replace_sections(ACC, LIST, &[section("s1", 0)])
+        .unwrap();
+    let mut adapter = Turned {
+        store: store.clone(),
+        named: false,
+        heeded: std::sync::Mutex::default(),
+    };
+    let busy = super::sections_unless_held(&store, &adapter, ACC, LIST, false).await;
+    assert!(busy.unwrap_err().busy().is_some(), "no wait named");
+    adapter.named = true;
+    let kept = super::sections_unless_held(&store, &adapter, ACC, LIST, false).await;
+    assert_eq!(kept.unwrap()[0].id, "s1");
+    let fresh = super::sections_unless_held(&store, &adapter, ACC, LIST, true).await;
+    assert!(fresh.unwrap_err().busy().is_some());
+    assert_eq!(*adapter.heeded.lock().unwrap(), [true, true, false]);
+}
+
 /// What a host that reads sections live last read is kept, so a wait named
 /// later serves it, not what the warm pass read before (review round 1 of
 /// #345). A read that a write of this app overtook keeps nothing.
@@ -4790,7 +4904,10 @@ struct Me {
     person: Option<cal_core::TaskUser>,
     address: Option<String>,
     fails: bool,
+    no_users: bool,
     asked: Arc<std::sync::atomic::AtomicUsize>,
+    /// For each call, whether it heeds a wait named while it stands in line.
+    heeded: std::sync::Mutex<Vec<bool>>,
 }
 
 impl Me {
@@ -4799,7 +4916,9 @@ impl Me {
             person: Some(person("7", "Toni")),
             address: Some("me@example.org".into()),
             fails: false,
+            no_users: false,
             asked: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            heeded: std::sync::Mutex::default(),
         }
     }
     fn asked(&self) -> usize {
@@ -4807,6 +4926,8 @@ impl Me {
     }
     fn answer<T>(&self, value: T) -> cal_core::Result<T> {
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let heeds = crate::account_traffic::heeds_a_wait();
+        self.heeded.lock().unwrap().push(heeds);
         if self.fails {
             Err(cal_core::Error::Network("offline".into()))
         } else {
@@ -4832,7 +4953,12 @@ impl TasksFeature for Me {
     async fn delete_task(&self, _id: &str) -> cal_core::Result<()> {
         unreachable!()
     }
+    fn offers_current_user(&self) -> bool {
+        !self.no_users
+    }
     async fn current_user(&self) -> cal_core::Result<Option<cal_core::TaskUser>> {
+        // Not at once, so others come meanwhile.
+        tokio::task::yield_now().await;
         self.answer(self.person.clone())
     }
 }
@@ -4898,6 +5024,100 @@ async fn your_own_person_is_noted_and_answered_while_held() {
     // What the user opened asks anyway (G14).
     own_person(&store, &me, ACC, Lookup::Asks).await.unwrap();
     assert_eq!(me.asked(), 2);
+}
+
+/// Both apps ask for every list of the account at once: that costs one call, also
+/// where it fails. Who comes afterwards asks anew, and who opened something does
+/// not wait for another's lookup (stage 4-4).
+#[tokio::test]
+async fn the_lists_of_an_account_ask_once_who_you_are() {
+    use super::{own_person, Lookup};
+    let store = setup();
+    let me = Arc::new(Me::answering());
+    let ask = |me: &Arc<Me>, lookup: Lookup| {
+        let (store, me) = (store.clone(), Arc::clone(me));
+        async move { own_person(&store, &*me, ACC, lookup).await.ok() }
+    };
+    let ask_for_every_list = |me: &Arc<Me>| {
+        let mut lists = tokio::task::JoinSet::new();
+        for _ in 0..5 {
+            lists.spawn(ask(me, Lookup::Waits));
+        }
+        lists.join_all()
+    };
+    let known = vec![Some(Some(person("7", "Toni"))); 5];
+    assert_eq!(ask_for_every_list(&me).await, known);
+    assert_eq!(me.asked(), 1);
+    assert_eq!(ask_for_every_list(&me).await, known);
+    assert_eq!(me.asked(), 2, "who comes afterwards asks anew");
+    tokio::join!(ask(&me, Lookup::Waits), ask(&me, Lookup::Asks));
+    assert_eq!(me.asked(), 4, "what you opened asks by itself");
+    let offline = Arc::new(Me {
+        fails: true,
+        ..Me::answering()
+    });
+    assert_eq!(ask_for_every_list(&offline).await, known, "as noted");
+    assert_eq!(offline.asked(), 1);
+}
+
+/// An answer for the account as it was before an edit is nobody else's.
+#[tokio::test]
+async fn an_account_edited_meanwhile_is_asked_anew_who_you_are() {
+    use super::{own_person, Lookup};
+    let store = setup();
+    let me = Me::answering();
+    let edited = async {
+        store
+            .db
+            .with_conn(|c| c.execute("UPDATE accounts SET updated_at = updated_at || '+'", []))
+            .unwrap();
+        own_person(&store, &me, ACC, Lookup::Waits).await
+    };
+    let (before, after) = tokio::join!(own_person(&store, &me, ACC, Lookup::Waits), edited);
+    assert_eq!(before.unwrap(), after.unwrap());
+    assert_eq!(me.asked(), 2);
+}
+
+/// An adapter that knows no users takes no turn of its account, and nothing to say
+/// is no wait either (stage 4-4).
+#[tokio::test]
+async fn an_adapter_without_users_is_not_asked_who_you_are() {
+    use super::{own_person, Lookup};
+    use cal_core::account_gate::Family;
+    let store = setup();
+    let me = Me {
+        no_users: true,
+        ..Me::answering()
+    };
+    note_wait(&store, Family::Tasks, cal_core::BusyReach::Family);
+    for lookup in [Lookup::Waits, Lookup::WaitsUnlessUnknown, Lookup::Asks] {
+        let nobody = own_person(&store, &me, ACC, lookup).await.unwrap();
+        assert_eq!(nobody, None, "{lookup:?}");
+    }
+    assert_eq!(me.asked(), 0);
+}
+
+/// A lookup that stands in line for its turn heeds a wait named meanwhile, but
+/// what you opened or pressed goes where the answer is not known (G1, G14).
+#[tokio::test]
+async fn only_what_you_opened_is_looked_up_during_a_wait_named_meanwhile() {
+    use super::{own_address, own_person, Lookup};
+    let heeded = |me: &Me| std::mem::take(&mut *me.heeded.lock().unwrap());
+    let lookups = [Lookup::WaitsUnlessUnknown, Lookup::Asks, Lookup::Waits];
+    let store = setup();
+    let me = Me::answering();
+    for lookup in lookups {
+        own_person(&store, &me, ACC, lookup).await.unwrap();
+    }
+    assert_eq!(heeded(&me), [false, false, true], "your person");
+    for lookup in lookups {
+        own_address(&store, &me, ACC, lookup).await.unwrap();
+    }
+    assert_eq!(heeded(&me), [false, false, true], "your address");
+    let known = Lookup::WaitsUnlessUnknown;
+    own_person(&store, &me, ACC, known).await.unwrap();
+    own_address(&store, &me, ACC, known).await.unwrap();
+    assert_eq!(heeded(&me), [true, true], "known already");
 }
 
 /// Held with nothing noted: Aperio's own read answers the wait and asks

@@ -241,6 +241,10 @@ impl ContactsFeature for FfiContactsAdapter {
         call_for_unit(self.vtable.invalidate_contacts_cache, self.handle_addr, &()).await
     }
 
+    fn offers_changes(&self) -> bool {
+        self.vtable.get_contacts_delta.is_some()
+    }
+
     async fn get_contacts_delta(
         &self,
         list_id: &str,

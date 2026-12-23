@@ -71,6 +71,8 @@ windows-version = "0.1"
 winreg = "0.55"
 
 [dev-dependencies]
+# The pace of an account's calls is tested on tokio's own clock, stopped.
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 # The feedback sender is tested against a local server, like the adapters.
 mockito = "1"

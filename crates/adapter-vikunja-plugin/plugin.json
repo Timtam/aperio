@@ -9,6 +9,7 @@
   "author": "Aperio Contributors",
   "description": "Bundled tasks adapter for Vikunja (self-hosted or hosted instance, REST API).",
   "adapter_kind": "vikunja",
+  "min_call_gap_ms": 100,
   "kind_names": {
     "vikunja": {
       "name": "Vikunja",

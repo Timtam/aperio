@@ -8,12 +8,14 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 
-use cal_core::{CalendarFeature, ContactsFeature, DateRange, Section, TasksFeature};
+use cal_core::account_gate::{held_answer, GateEntry, GateScope};
+use cal_core::{CalendarFeature, ChangeSet, ContactsFeature, DateRange, Section, TasksFeature};
 
 use super::{
     tell_refreshed, unbounded_window, Attempt, CacheObserver, CacheStore, CacheUpdatedPayload,
     Delta, RefreshCoordinator, SyncScope, SyncState,
 };
+use crate::account_traffic::{for_a_view, for_something_waited_for};
 use crate::db::DbResult;
 
 /// Freshness window before a cached snapshot triggers a background
@@ -91,6 +93,17 @@ pub enum ReadRefresh {
     Uncovered(DateRange),
 }
 
+impl ReadRefresh {
+    /// `read`, asked as it is waited for: what the view shows already has time, and
+    /// for what it cannot show yet you wait.
+    async fn ask<T>(self, read: impl Future<Output = T>) -> T {
+        match self {
+            Self::Stale => for_a_view(read).await,
+            Self::Uncovered(_) => for_something_waited_for(read).await,
+        }
+    }
+}
+
 /// Why a read of a whole container refreshes it: an old snapshot, or none at
 /// all — then it is asked once while the provider is busy, as a range never
 /// loaded is (Toni, 2026-10-23).
@@ -166,7 +179,7 @@ pub fn spawn_refresh<T, Fut, Fetch, Write>(
         return; // an equally fresh refresh for this container is already in flight
     }
     rt.spawn(async move {
-        match fetch().await {
+        match why.ask(fetch()).await {
             // Changed here meanwhile, or read from an adapter that is gone: the
             // next read asks again.
             Ok(_) if cache.refresh_generation(&account, scope, &container) != generation => {}
@@ -266,7 +279,7 @@ pub fn spawn_read_refresh<F, Fut>(
         return;
     }
     rt.spawn(async move {
-        match refresh().await {
+        match why.ask(refresh()).await {
             Ok(true) => {
                 tell_refreshed(&*observer, &cache, scope, &account, &container);
                 // A contacts change can also change the CALENDAR LISTING:
@@ -392,11 +405,9 @@ pub async fn refresh_events(
     let gen = cache.refresh_generation(account, SyncScope::Events, calendar);
     // Decision 106: what this refresh can prove, taken before it reads.
     let proof_mark = cache.event_proof_mark(account, calendar);
-    match ext
-        .get_events_delta(calendar, fetch_range, effective_token)
-        .await
-    {
-        Ok(cs) => {
+    let delta = ext.get_events_delta(calendar, fetch_range, effective_token);
+    match changes_since(ext.offers_changes(), delta).await {
+        Ok(Some(cs)) => {
             if cache.refresh_generation(account, SyncScope::Events, calendar) != gen {
                 return Ok(false);
             }
@@ -505,7 +516,7 @@ pub async fn refresh_events(
                 }
             }
         }
-        Err(cal_core::Error::Unsupported(_)) => {
+        Ok(None) => {
             // No delta support (device EventKit, iCal): EVERY refresh is a
             // full fetch, so fetching the wide window here would repeat a
             // 15-month expansion on each stale view read. Fetch only the
@@ -597,6 +608,23 @@ fn month_ceil(dt: DateTime<Utc>) -> DateTime<Utc> {
         .unwrap_or(dt)
 }
 
+/// What `delta` reads of a container since the last time; `None` where the adapter
+/// has no such call, and the whole container is read. One that does not even
+/// `offer` it is not asked: that would take a turn of its account for nothing
+/// ([`crate::account_traffic`]).
+async fn changes_since<T>(
+    offered: bool,
+    delta: impl Future<Output = cal_core::Result<ChangeSet<T>>>,
+) -> cal_core::Result<Option<ChangeSet<T>>> {
+    if !offered {
+        return Ok(None);
+    }
+    match delta.await {
+        Err(cal_core::Error::Unsupported(_)) => Ok(None),
+        read => read.map(Some),
+    }
+}
+
 /// Refresh one external task list into the snapshot cache. Returns whether
 /// cached content changed (see [`refresh_events`]).
 pub async fn refresh_tasks(
@@ -629,8 +657,9 @@ pub(crate) async fn reread_tasks(
         .ok()
         .flatten()
         .and_then(|s| s.sync_token);
-    match ext.get_tasks_delta(list, token.as_deref()).await {
-        Ok(cs) if cs.full_resync || token.is_none() => {
+    let delta = ext.get_tasks_delta(list, token.as_deref());
+    match changes_since(ext.offers_changes(), delta).await {
+        Ok(Some(cs)) if cs.full_resync || token.is_none() => {
             let kept = cache.replace_list_tasks_if_current(account, list, &cs.changes, gen);
             // Only with its rows: a token ahead of them would let the next delta
             // skip what this one failed to store.
@@ -639,7 +668,7 @@ pub(crate) async fn reread_tasks(
             }
             Ok(kept)
         }
-        Ok(cs) => Ok(cache.apply_tasks_delta_if_current(
+        Ok(Some(cs)) => Ok(cache.apply_tasks_delta_if_current(
             account,
             list,
             &Delta {
@@ -649,7 +678,7 @@ pub(crate) async fn reread_tasks(
             },
             gen,
         )),
-        Err(cal_core::Error::Unsupported(_)) => {
+        Ok(None) => {
             let tasks = ext.get_tasks(list).await?;
             Ok(cache.replace_list_tasks_if_current(account, list, &tasks, gen))
         }
@@ -673,8 +702,17 @@ pub async fn refresh_sections(
     list: &str,
 ) -> cal_core::Result<bool> {
     let gen = cache.refresh_generation(account, SyncScope::Sections, list);
-    let sections = ext.list_sections(list).await?;
+    let sections = sections_of(ext, list).await?;
     Ok(keep_sections(cache, account, list, gen, &sections))
+}
+
+/// The sections of `list` at the provider. An adapter without sections has none,
+/// and is not asked: it would take a turn of its account for nothing.
+async fn sections_of(ext: &dyn TasksFeature, list: &str) -> cal_core::Result<Vec<Section>> {
+    match ext.offers_sections() {
+        true => ext.list_sections(list).await,
+        false => Ok(Vec::new()),
+    }
 }
 
 /// Keep `sections`, read from the provider at refresh generation `gen`,
@@ -705,8 +743,9 @@ fn keep_sections(
 /// nothing (G1, stage 1b-1b-5b). A list the cache never read answers what
 /// the gate kept, as the busy provider would: its reader says why (decision
 /// 273), and a later read tries again, asking once the gate lets go; so does
-/// a cache that cannot be read. `fresh` asks anyway: the read after a
-/// section write is part of that write (G2).
+/// a cache that cannot be read. The same where the wait is named while the read
+/// stands in line for its turn, or by its own answer (stage 4-4). `fresh` asks
+/// anyway: the read after a section write is part of that write (G2).
 pub async fn sections_unless_held(
     cache: &CacheStore,
     ext: &dyn TasksFeature,
@@ -714,17 +753,43 @@ pub async fn sections_unless_held(
     list: &str,
     fresh: bool,
 ) -> cal_core::Result<Vec<Section>> {
-    let held = if fresh {
-        None
-    } else {
-        cache.held(account, SyncScope::Sections)
-    };
-    let Some((gate, entry)) = held else {
-        let gen = cache.refresh_generation(account, SyncScope::Sections, list);
-        let sections = ext.list_sections(list).await?;
-        keep_sections(cache, account, list, gen, &sections);
-        return Ok(sections);
-    };
+    let live = live_sections(cache, ext, account, list);
+    if fresh {
+        return live.await;
+    }
+    if let Some((gate, entry)) = cache.held(account, SyncScope::Sections) {
+        return kept_sections(cache, account, list, gate, &entry);
+    }
+    let read = for_something_waited_for(live).await;
+    let busy = matches!(&read, Err(err) if err.busy().is_some());
+    match cache.held(account, SyncScope::Sections) {
+        Some((gate, entry)) if busy => kept_sections(cache, account, list, gate, &entry),
+        _ => read,
+    }
+}
+
+/// The sections of `list` read from the provider now, and kept.
+async fn live_sections(
+    cache: &CacheStore,
+    ext: &dyn TasksFeature,
+    account: &str,
+    list: &str,
+) -> cal_core::Result<Vec<Section>> {
+    let gen = cache.refresh_generation(account, SyncScope::Sections, list);
+    let sections = sections_of(ext, list).await?;
+    keep_sections(cache, account, list, gen, &sections);
+    Ok(sections)
+}
+
+/// What the cache keeps of the sections of `list` while `gate` holds the account by
+/// `entry`; the wait where it never read them, or cannot now.
+fn kept_sections(
+    cache: &CacheStore,
+    account: &str,
+    list: &str,
+    gate: GateScope,
+    entry: &GateEntry,
+) -> cal_core::Result<Vec<Section>> {
     let kept = cache
         .ever_loaded(account, SyncScope::Sections, list)
         .and_then(|loaded| {
@@ -736,7 +801,7 @@ pub async fn sections_unless_held(
         });
     match kept {
         Ok(Some(sections)) => Ok(sections),
-        Ok(None) => Err(cal_core::account_gate::held_answer(gate, &entry)),
+        Ok(None) => Err(held_answer(gate, entry)),
         Err(err) => {
             tracing::warn!(
                 target: "aperio::cache",
@@ -745,7 +810,7 @@ pub async fn sections_unless_held(
                 error = %err,
                 "the kept sections could not be read; answering the wait",
             );
-            Err(cal_core::account_gate::held_answer(gate, &entry))
+            Err(held_answer(gate, entry))
         }
     }
 }
@@ -766,8 +831,9 @@ pub async fn refresh_contacts(
         .ok()
         .flatten()
         .and_then(|s| s.sync_token);
-    match ext.get_contacts_delta(list, token.as_deref()).await {
-        Ok(cs) => {
+    let delta = ext.get_contacts_delta(list, token.as_deref());
+    match changes_since(ext.offers_changes(), delta).await {
+        Ok(Some(cs)) => {
             if cache.refresh_generation(account, SyncScope::Contacts, list) != gen {
                 return Ok(false);
             }
@@ -793,7 +859,7 @@ pub async fn refresh_contacts(
                     .unwrap_or(true))
             }
         }
-        Err(cal_core::Error::Unsupported(_)) => {
+        Ok(None) => {
             let contacts = ext.get_contacts(list).await?;
             if cache.refresh_generation(account, SyncScope::Contacts, list) != gen {
                 return Ok(false);
@@ -809,6 +875,7 @@ pub async fn refresh_contacts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::account_traffic::Rank;
     use crate::db::DbHandle;
     use chrono::Duration;
     use std::sync::Mutex;
@@ -840,6 +907,20 @@ mod tests {
         }
         fn refresh_status(&self, _status: &crate::cache::CacheRefreshStatus) {}
         fn pending_changed(&self) {}
+    }
+
+    /// What a view shows already is read anew behind all else, and keeps the longer
+    /// gap after a busy answer. For what it cannot show yet you wait (stage 4-4).
+    #[tokio::test(start_paused = true)]
+    async fn a_range_never_loaded_is_asked_like_what_you_open() {
+        let traffic = DbHandle::open_in_memory().unwrap().traffic("acc");
+        traffic.turned_away(None);
+        traffic.turn(Rank::Look).await;
+        let missing = ReadRefresh::Uncovered(unbounded_window());
+        let missing = missing.ask(traffic.turn(Rank::Look)).await;
+        assert_eq!(missing.began_ms, 0);
+        let shown = ReadRefresh::Stale.ask(traffic.turn(Rank::Look)).await;
+        assert_eq!(shown.began_ms, 1_000);
     }
 
     /// Drive `spawn_item_refresh` for `scope` with a refresh that reports the

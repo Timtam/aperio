@@ -70,6 +70,7 @@ const STORE = {
   sectionsWritten: {},
   sectionsReadFailure: {},
   loadSections: () => Promise.resolve(),
+  needSections: () => {},
 };
 const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
 const CASCADE = {
