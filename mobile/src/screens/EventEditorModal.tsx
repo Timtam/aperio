@@ -2198,8 +2198,9 @@ export default function EventEditorModal({
       const target = calendars.find((c) => c.id === calId);
       const rows = keepRemindersAsDefault ? [] : attachedRows(reminders);
       // The changed occurrences a move brings lose theirs as well.
-      const written = viewOnly ? [] : [{ reminders: rows }, ...changed];
-      const lost = remindersLostIn(target, written);
+      const lost = viewOnly
+        ? remindersLostIn(target, [])
+        : remindersLostIn(target, [{ reminders: rows }], changed);
       const question = oneQuestion(
         // Only a new appointment comes from a file, only a stored one moves.
         importQuestion ?? moveQuestion,
@@ -3510,7 +3511,12 @@ export default function EventEditorModal({
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
             movesInSteps(
-              sent,
+              // One stored as invited by file moves with its account, even
+              // where this save switches it back.
+              {
+                recurrence: sent.recurrence,
+                invites_by_file: sent.invites_by_file || original.invites_by_file,
+              },
               calendars.find((c) => c.id === original.calendar_id),
               calendars.find((c) => c.id === calId),
               moved?.changed,

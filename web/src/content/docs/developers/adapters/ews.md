@@ -101,7 +101,8 @@ The endpoint is discovered or user-supplied.
   keeps the override id.
 - **An exception cannot pass its neighbours.** Exchange refuses to move an
   exception onto or past a neighbouring occurrence of its series
-  (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule). The adapter
+  (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule), and one whose
+  time would overlap another (`ErrorOccurrenceTimeSpanTooBig`). The adapter
   then detaches it the way Aperio moves any unchanged occurrence on its own:
   it creates a single at the new time and deletes the exception's item
   without a cancellation. The event that comes back is the new single. If the
@@ -215,14 +216,16 @@ The endpoint is discovered or user-supplied.
     read and written in the series' zones, as Exchange keeps none of an
     occurrence's own; a description the series has and the row lacks is
     emptied. A lost answer is decided by reading it again.
-    `ErrorOccurrenceCrossingBoundary` — it would stand on or past a
-    neighbour — puts it back until one that was in its way has left. Where
-    none leaves any more, the one with the longest way is created as a single
-    appointment, silently, and deleted from the series, as a changed
-    occurrence moved there later is (`api::detach_exception`), and the others
-    are tried again. A take-back deletes those singles too; where the answer
-    to creating one was lost, that single may stand, and it is reported as
-    `created-may-stand`. Not measured live yet (TODO).
+    `ErrorOccurrenceCrossingBoundary` — it would stand on or past a neighbour
+    — and `ErrorOccurrenceTimeSpanTooBig` — its time would overlap one — put
+    it back until one that was in its way has left. Where none leaves any
+    more, the one in the way of the most others (among equals the one with the
+    longest way) is created as a single appointment, silently, and deleted
+    from the series, as a changed occurrence moved there later is
+    (`api::detach_exception`), and the others are tried again. A take-back
+    deletes those singles too; where the answer to creating one was lost, that
+    single may stand, and it is reported as `created-may-stand`. Not measured
+    live yet (TODO).
   - The master is read again: its `DeletedOccurrences` must be exactly the
     ones deleted, and its `ModifiedOccurrences` must hold every one written.
     With invitees, one `UpdateItem` then re-sets only

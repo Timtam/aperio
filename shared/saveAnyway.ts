@@ -91,17 +91,28 @@ export function remindersNotArriving(
   return { afterStart, fromEnd, beyondFirst };
 }
 
+type WithReminders = { reminders?: readonly { kind: ReminderKind }[] | null };
+
 /** What `appointments` written to `calendar` lose of their reminders, summed
- *  over all of them: a series counts with the changed occurrences it brings. */
+ *  over all of them. A series counts with the changed occurrences it brings
+ *  (`changed`); `ofChanged` is how many of the lost are theirs. */
 export function remindersLostIn(
   calendar: Parameters<typeof reminderKeeps>[0],
-  appointments: readonly { reminders?: readonly { kind: ReminderKind }[] | null }[],
-): { afterStart: number; fromEnd: number; beyondFirst: number } {
+  appointments: readonly WithReminders[],
+  changed: readonly WithReminders[] = [],
+): { afterStart: number; fromEnd: number; beyondFirst: number; ofChanged: number } {
   const kept = reminderKeeps(calendar);
-  return appointments.reduce(
-    (sum, appointment) => addLost(sum, remindersNotArriving(appointment.reminders ?? [], kept)),
-    { afterStart: 0, fromEnd: 0, beyondFirst: 0 },
-  );
+  const lostOf = (rows: readonly WithReminders[]) =>
+    rows.reduce(
+      (sum, row) => addLost(sum, remindersNotArriving(row.reminders ?? [], kept)),
+      { afterStart: 0, fromEnd: 0, beyondFirst: 0 },
+    );
+  const theirs = lostOf(changed);
+  return { ...addLost(lostOf(appointments), theirs), ofChanged: countOf(theirs) };
+}
+
+function countOf(lost: { afterStart: number; fromEnd: number; beyondFirst?: number }): number {
+  return lost.afterStart + lost.fromEnd + (lost.beyondFirst ?? 0);
 }
 
 /**
@@ -153,7 +164,8 @@ export function defaultsQuestion(
  * is that zone, `view.calendarRefuses`), and reminders that would not arrive
  * there. Both in one question, so a save never chains two dialogs. `placement`
  * says whether the editor offers "Nur in Aperio", which keeps such a
- * reminder. `action` words the question for a move, a copy or an import
+ * reminder; not one of a changed occurrence a move brings (`ofChanged`),
+ * which has no row there. `action` words the question for a move, a copy or an import
  * list, which write the appointment's reminders as they are (review round
  * 5). `zone` is true where the zone is a reason and can be chosen now, so
  * "Nein" lands on its button; where that picker waits (`zoneWaits`), the
@@ -164,7 +176,7 @@ export function saveAnywayQuestion(
   input: {
     calendar: string;
     utcClock: string | null;
-    lost: { afterStart: number; fromEnd: number; beyondFirst?: number };
+    lost: { afterStart: number; fromEnd: number; beyondFirst?: number; ofChanged?: number };
     placement: boolean;
     action?: LossAction;
     /** The start's zone picker waits until the save (138a: a stored series
@@ -204,9 +216,14 @@ export function saveAnywayQuestion(
   if (beyondFirst > 0) {
     sentences.push(t('dialogs.event.saveAnyway.beyondFirst', { calendar, count: beyondFirst }));
   }
-  const reminders = lost.afterStart + lost.fromEnd + beyondFirst;
-  if (reminders > 0 && placement) {
-    sentences.push(t('dialogs.event.saveAnyway.keepInAperio', { count: reminders }));
+  const ofChanged = lost.ofChanged ?? 0;
+  const inForm = countOf(lost) - ofChanged;
+  if (inForm > 0 && placement) {
+    sentences.push(
+      ofChanged > 0
+        ? t('dialogs.event.saveAnyway.keepSeriesInAperio')
+        : t('dialogs.event.saveAnyway.keepInAperio', { count: inForm }),
+    );
   }
   if (sentences.length === 0) return null;
   const ask = t(frame.ask);

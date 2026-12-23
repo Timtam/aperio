@@ -28,9 +28,9 @@
 //! occurrence is found, takes everything back. So does a changed occurrence
 //! without a place: skipped, its change would be lost.
 //!
-//! Exchange keeps no occurrence that stands on or past a neighbour
-//! (`ErrorOccurrenceCrossingBoundary`). One the series held elsewhere becomes
-//! an appointment of its own, as one moved there later does
+//! Exchange keeps no occurrence that stands on or past a neighbour, or
+//! reaches into the next one ([`crosses_a_neighbour`]). One the series held
+//! elsewhere becomes an appointment of its own, as one moved there later does
 //! ([`crate::api::update_event`]).
 
 use std::collections::BTreeMap;
@@ -111,9 +111,18 @@ fn server_failed(code: &str) -> bool {
     SERVER_FAILED_CODES.contains(&code) || !code.starts_with("Error")
 }
 
-/// The code with which Exchange turns down an occurrence on or past a
-/// neighbour.
-pub(crate) const CROSSES_A_NEIGHBOUR: &str = "ErrorOccurrenceCrossingBoundary";
+/// The codes with which Exchange turns down an occurrence its neighbours leave
+/// no room for: one on or past a neighbour, and one whose time overlaps
+/// another's. The second is documented, and measured only for a series whose
+/// occurrences would overlap.
+const NEIGHBOUR_CODES: &[&str] = &[
+    "ErrorOccurrenceCrossingBoundary",
+    "ErrorOccurrenceTimeSpanTooBig",
+];
+
+pub(crate) fn crosses_a_neighbour(code: &str) -> bool {
+    NEIGHBOUR_CODES.contains(&bare_code(code))
+}
 
 /// The codes with which Exchange turns down a write to an item whose
 /// ChangeKey moved on: each occurrence delete changes the series' key, and
@@ -281,16 +290,15 @@ struct Placed<'a> {
 }
 
 impl Placed<'_> {
-    /// Whether an occurrence at `at` stood where this one is to go, or on its
-    /// way there: only once such a one has left may this one fit. Exchange
+    /// Whether an occurrence at `at`, as long as the series' own (`length`),
+    /// stood in this one's way: on its way, or in the time it takes up at the
+    /// end of it. Only once such a one has left may this one fit. Exchange
     /// compares days, so a day more on either side is no miss.
-    fn passes(&self, at: DateTime<Utc>) -> bool {
+    fn passes(&self, at: DateTime<Utc>, length: chrono::Duration) -> bool {
         let day = chrono::Duration::days(1);
-        let (from, to) = (
-            self.stood.min(self.row.start),
-            self.stood.max(self.row.start),
-        );
-        (from - day..=to + day).contains(&at)
+        let from = self.stood.min(self.row.start) - length - day;
+        let to = self.stood.max(self.row.start).max(self.row.end) + day;
+        (from..=to).contains(&at)
     }
 
     fn way(&self) -> chrono::Duration {
@@ -298,11 +306,24 @@ impl Placed<'_> {
     }
 }
 
+/// Which of the blocked ones is to become an appointment of its own: the one
+/// in the way of the most others, so that few have to; among equals the one
+/// with the longest way.
+fn to_leave(blocked: &[Placed<'_>], length: chrono::Duration) -> Option<usize> {
+    let rank = |one: &Placed<'_>| {
+        let hindered = blocked
+            .iter()
+            .filter(|other| other.passes(one.stood, length));
+        (hindered.count(), one.way())
+    };
+    (0..blocked.len()).max_by_key(|&at| rank(&blocked[at]))
+}
+
 /// What a write of a changed occurrence came to.
 enum Changed {
     /// It stands as asked; whether this run wrote anything for it.
     Stands { written: bool },
-    /// Exchange keeps no occurrence there ([`CROSSES_A_NEIGHBOUR`]).
+    /// Exchange keeps no occurrence there ([`crosses_a_neighbour`]).
     CrossesANeighbour,
 }
 
@@ -849,8 +870,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         }
         // After the deletions, so that a deleted neighbour is in nobody's way.
         // One a neighbour blocks is tried again once that one has left. Where
-        // none leaves any more, the one with the longest way becomes an
-        // appointment of its own, which may make room for the others.
+        // none leaves any more, one becomes an appointment of its own
+        // ([`to_leave`]), which may make room for the others.
+        let length = self.event.end - self.event.start;
         let mut blocked = Vec::new();
         loop {
             let mut left = Vec::new();
@@ -872,11 +894,10 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 }
             }
             if left.is_empty() {
-                let ways = blocked.iter().map(Placed::way).enumerate();
-                let Some((farthest, _)) = ways.max_by_key(|(_, way)| *way) else {
+                let Some(at) = to_leave(&blocked, length) else {
                     break;
                 };
-                let out: Placed<'_> = blocked.remove(farthest);
+                let out = blocked.remove(at);
                 self.detach(out.row, folder, device, settle_until).await?;
                 self.delete(out.index, out.wanted, out.stood, &slot_of, settle_until)
                     .await?;
@@ -884,7 +905,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             }
             (changes, blocked) = blocked
                 .into_iter()
-                .partition(|placed| left.iter().any(|&at| placed.passes(at)));
+                .partition(|placed| left.iter().any(|&at| placed.passes(at, length)));
         }
         // The proof (208, 230): the series' deletions are exactly the ones
         // this run made, and every occurrence it wrote is a changed one of
@@ -1219,10 +1240,17 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         let zones = crate::mapping::StoredZones::of(&item);
         let (id, change_key) = (item.item_id.clone(), item.change_key.clone());
         let holds = crate::mapping::to_event(item, folder.calendar_id).map_err(failed)?;
+        // The one reminder Exchange keeps: only another one is a change.
+        let reminder = crate::mapping::kept_reminder;
+        let reminders = match reminder(&placed.row.reminders) == reminder(&holds.reminders) {
+            true => holds.reminders.clone(),
+            false => placed.row.reminders.clone(),
+        };
         let row = Event {
             // The whole row is written, not an edit of it; the guests only
             // where they are others.
             keep_fields: Vec::new(),
+            reminders,
             keep_attendees: cal_core::attendee::same_invitees(
                 &placed.row.attendees,
                 &holds.attendees,
@@ -1281,7 +1309,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             let answer = self.send(Soap::Write(&body), until, step, false).await?;
             match write_outcome(answer) {
                 Ok(()) => return Ok(Changed::Stands { written: true }),
-                Err(EwsError::Soap { code, .. }) if bare_code(&code) == CROSSES_A_NEIGHBOUR => {
+                Err(EwsError::Soap { code, .. }) if crosses_a_neighbour(&code) => {
                     return Ok(Changed::CrossesANeighbour)
                 }
                 Err(err) => {
@@ -1328,7 +1356,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             Ok(item) => {
                 tracing::info!(
                     target: "adapter_ews::write",
-                    "a changed occurrence on or past a neighbour became an appointment of its own",
+                    "a changed occurrence its neighbours left no room for became an appointment of its own",
                 );
                 self.singles.push(item.id);
                 Ok(())
@@ -1405,8 +1433,8 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     /// The series' deletions are exactly the ones this run made, slot for
     /// slot: no more (a wrong date deleted, one someone else made) and no
     /// fewer (a delete Exchange answered but did not make). And every
-    /// occurrence this run wrote is among its changed ones; what each says was
-    /// compared as it was written.
+    /// occurrence this run wrote is among its changed ones; what each says is
+    /// not read again.
     fn prove(
         &self,
         master: &ParsedItem,
@@ -2094,17 +2122,30 @@ mod tests {
             })
         }
 
-        /// Whether an occurrence on this day would stand on or past the one
-        /// before or after it.
-        fn crosses(state: &State, index: u32, start: DateTime<Utc>) -> bool {
-            let others = (1..=state.shape.slots.len() as u32)
-                .filter(|at| *at != index && !state.deleted.contains(at));
-            others
-                .map(|at| (at, Self::held(state, at).2.date_naive()))
-                .any(|(at, day)| match at < index {
-                    true => day >= start.date_naive(),
-                    false => day <= start.date_naive(),
-                })
+        /// The code that turns down an occurrence from `start` to `end`: on the
+        /// day of the one before or after it or past it, or overlapping one.
+        fn crosses(
+            state: &State,
+            index: u32,
+            start: DateTime<Utc>,
+            end: DateTime<Utc>,
+        ) -> Option<&'static str> {
+            let others: Vec<_> = (1..=state.shape.slots.len() as u32)
+                .filter(|at| *at != index && !state.deleted.contains(at))
+                .map(|at| (at, Self::held(state, at)))
+                .collect();
+            let past = others.iter().any(|(at, other)| match *at < index {
+                true => other.2.date_naive() >= start.date_naive(),
+                false => other.2.date_naive() <= start.date_naive(),
+            });
+            let overlaps = others
+                .iter()
+                .any(|(_, other)| other.2 < end && start < other.3);
+            match (past, overlaps) {
+                (true, _) => Some("ErrorOccurrenceCrossingBoundary"),
+                (false, true) => Some("ErrorOccurrenceTimeSpanTooBig"),
+                (false, false) => None,
+            }
         }
 
         /// The ChangeKey the series has now.
@@ -2278,8 +2319,8 @@ mod tests {
                     };
                     held.2 = time("<t:Start>").unwrap_or(held.2);
                     held.3 = time("<t:End>").unwrap_or(held.3);
-                    if Self::crosses(state, index, held.2) {
-                        return item_error("UpdateItemResponse", CROSSES_A_NEIGHBOUR);
+                    if let Some(code) = Self::crosses(state, index, held.2, held.3) {
+                        return item_error("UpdateItemResponse", code);
                     }
                     if !pretend {
                         state.changed.insert(index, held);
@@ -2802,8 +2843,8 @@ mod tests {
         assert!(err.to_string().contains("after-control"), "{err}");
     }
 
-    /// Two in each other's way: only the one with the longer way leaves the
-    /// series, which makes room for the other.
+    /// Two in each other's way: only the one that hinders the other leaves the
+    /// series, whichever has the longer way.
     #[tokio::test]
     async fn only_as_many_leave_the_series_as_have_to() {
         let shape = mondays();
@@ -2821,6 +2862,100 @@ mod tests {
         assert!(singles[0].contains("<t:Subject>Planning</t:Subject>"));
         assert_eq!(fake.deleted(), vec![3]);
         assert_eq!(fake.changed(), vec![(2, "Review".into(), slots[2])]);
+
+        // The first between the second and the third, the second onto the
+        // third, which stays: without the second the first fits.
+        let fake = Fake::new(mondays(), Vec::new());
+        let rows = vec![
+            changed(slots[0], "Review", slots[1] + day * 3),
+            changed(slots[1], "Planning", slots[2]),
+        ];
+        run(&fake, with_changed(Vec::new(), rows)).await.unwrap();
+        let singles = fake.bodies(Single);
+        assert_eq!(singles.len(), 1);
+        assert!(singles[0].contains("<t:Subject>Planning</t:Subject>"));
+        assert_eq!(fake.deleted(), vec![2]);
+        let first = (1, "Review".into(), slots[1] + day * 3);
+        assert_eq!(fake.changed(), vec![first]);
+    }
+
+    /// One whose time reaches into the next stands in the series only where
+    /// that one makes room. Otherwise it is an appointment of its own.
+    #[tokio::test]
+    async fn an_occurrence_that_reaches_into_the_next_waits_for_room() {
+        let shape = Shape {
+            slots: (2..8)
+                .map(|day| at(&format!("2026-11-{day:02}T18:00:00Z")))
+                .collect(),
+            length: chrono::Duration::hours(14),
+            pattern: "<t:DailyRecurrence><t:Interval>1</t:Interval></t:DailyRecurrence>",
+            ..mondays()
+        };
+        let slots = shape.slots.clone();
+        let hours = chrono::Duration::hours;
+        let lasting = |slot: DateTime<Utc>, from: i64, to: i64| Event {
+            end: slot + hours(to),
+            ..changed(slot, "Shift", slot + hours(from))
+        };
+        // The third until 20:00 the next day, into the fourth's first hours.
+        let long = lasting(slots[2], 0, 26);
+        // The third until 08:00 three days on, into the fifth.
+        let longer = lasting(slots[2], 0, 62);
+        for (deleted, long, next, alone) in [
+            (vec![], &long, None, true),
+            // Only renamed: it stays where it is.
+            (vec![], &long, Some(lasting(slots[3], 0, 14)), true),
+            (vec![], &long, Some(lasting(slots[3], 3, 14)), false),
+            (
+                vec![slots[3], slots[5]],
+                &longer,
+                Some(lasting(slots[4], 15, 20)),
+                false,
+            ),
+        ] {
+            let fake = Fake::new(shape.clone(), Vec::new());
+            let rows = [Some(long.clone()), next.clone()];
+            let event = NewEvent {
+                start: slots[0],
+                end: slots[0] + hours(14),
+                recurrence: Some(EventRecurrence {
+                    rrule: "FREQ=DAILY;COUNT=6".into(),
+                    exceptions: deleted.clone(),
+                }),
+                ..with_changed(deleted, rows.into_iter().flatten().collect())
+            };
+            run(&fake, event).await.unwrap();
+            assert_eq!(fake.bodies(Single).len(), usize::from(alone), "{next:?}");
+            assert_eq!(fake.deleted().contains(&3), alone, "{next:?}");
+            let kept = fake.changed().iter().any(|(index, ..)| *index == 3);
+            assert_eq!(kept, !alone, "{next:?}");
+        }
+    }
+
+    /// Exchange keeps one reminder, so an occurrence whose others alone are
+    /// more is as asked already, and nothing is written for it.
+    #[tokio::test]
+    async fn reminders_exchange_cannot_keep_are_no_change() {
+        let shape = mondays();
+        let slot = shape.slots[1];
+        let minutes = |minutes_before| cal_core::Reminder {
+            kind: cal_core::ReminderKind::Relative { minutes_before },
+            sound: None,
+        };
+        for (reminders, writes) in [
+            (vec![minutes(-10)], 0),
+            (vec![minutes(-10), minutes(15)], 1),
+        ] {
+            let fake = Fake::new(shape.clone(), Vec::new());
+            let row = Event {
+                reminders,
+                ..changed(slot, "Weekly", slot)
+            };
+            run(&fake, with_changed(Vec::new(), vec![row]))
+                .await
+                .unwrap();
+            assert_eq!(fake.bodies(Change).len(), writes);
+        }
     }
 
     /// Exchange keeps no occurrence on or past a neighbour. Where that one

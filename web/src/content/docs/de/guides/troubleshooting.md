@@ -525,17 +525,18 @@ der alten Serie mit:
   merkt sich für ihn keine eigene Zeitzone: Er steht dort zum selben
   Zeitpunkt, in der Zeitzone der Serie. Bei Exchange und Google kommt einer,
   der schon vor heute vorbei war, nicht mit, und auch keiner, den die Serie
-  nicht mehr erreicht; der fehlt in der neuen Serie dann. Jeder andere, der
-  nicht mitkommt, ist zu seiner üblichen Zeit wieder da, mit Titel, Ort und
-  Uhrzeit der Serie. Aperio sagt, wie viele das sind, und fragt, bevor es
+  nicht mehr erreicht. Einer, der nicht mitkommt, ist zu seiner üblichen Zeit
+  wieder da, mit Titel, Ort und Uhrzeit der Serie; hat die Serie dort keinen
+  Termin mehr, fehlt er. Aperio sagt, wie viele das sind, und fragt, bevor es
   etwas schreibt. Nach dem Verschieben sind ihre eigenen Änderungen mit der
   alten Serie weg; nach dem Kopieren oder Duplizieren bleiben sie in der
   alten.
 - Ein Termin, der beim Ändern in Aperio zu einem eigenen Termin wurde, bleibt
   im alten Kalender: Er gehört nicht mehr zur Serie. Verschiebe ihn einzeln.
-- Exchange lässt keinen Termin auf oder über einem anderen seiner Serie stehen.
-  Ein Termin, der im alten Kalender dort lag, wird in Exchange zu einem eigenen
-  Termin, zur selben Zeit und mit denselben Angaben.
+- Exchange lässt keinen Termin auf oder über einem anderen seiner Serie stehen
+  und keinen in den nächsten hineinragen. Ein Termin, der im alten Kalender so
+  lag, wird in Exchange zu einem eigenen Termin, zur selben Zeit und mit
+  denselben Angaben.
 - Nach Exchange, Google oder Microsoft 365 verschoben oder kopiert, oder in
   Exchange oder Google dupliziert, behält die neue Serie die Löschungen ab
   heute: Exchange und Microsoft 365 nehmen beim Anlegen einer Serie keine an,
@@ -597,9 +598,10 @@ Können schon Einladungen rausgegangen sein, sagt die Meldung auch das.
 
 Was du tun kannst: Öffne den Kalender, in Aperio oder in der App des Kalenders
 (Outlook, Google Kalender), und lösche die Serie, die doppelt da ist. Bei
-Exchange kann stattdessen ein einzelner Termin der Serie übrig sein, den der
-Kalender nicht in der Serie halten kann; dann lösche den. Eine in Microsoft
-365 löschst du in Outlook: Aperio zeigt sie nur als einzelne Termine.
+Exchange können daneben oder stattdessen einzelne Termine der Serie übrig
+sein, die der Kalender nicht in der Serie halten kann; lösche auch die. Eine
+Serie in Microsoft 365 löschst du in Outlook: Aperio zeigt sie nur als
+einzelne Termine.
 
 ## Der Anbieter ist gerade ausgelastet
 

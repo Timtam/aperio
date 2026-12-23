@@ -844,7 +844,8 @@ pub fn own_address(client: &EwsClient) -> Option<String> {
 /// occurrence goes through `add_event_exdate`.
 ///
 /// Exchange will not move an exception onto or past a neighbouring occurrence
-/// of its series (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule).
+/// of its series (`ErrorOccurrenceCrossingBoundary`; Outlook has the same
+/// rule), nor let its time overlap one (`ErrorOccurrenceTimeSpanTooBig`).
 /// Such an exception is detached instead, see [`detach_exception`], the way
 /// Aperio moves every unchanged occurrence on its own.
 /// The kind of id an updated item comes back under: what the update left it,
@@ -1103,7 +1104,7 @@ pub async fn update_event(
     let response = match client.post_soap(envelope).await {
         Err(EwsError::Soap { code, .. })
             if target.kind == EventIdKind::Exception
-                && code == crate::series_create::CROSSES_A_NEIGHBOUR =>
+                && crate::series_create::crosses_a_neighbour(&code) =>
         {
             // The detached single is CREATED, and a create writes everything
             // it has. What the user did not touch is the occurrence's own, not
@@ -4344,14 +4345,22 @@ mod tests {
     }
 
     /// Exchange will not move an exception past a neighbouring occurrence
-    /// (decision 64a). The exception is detached instead, as an unchanged
+    /// (decision 64a), nor into the time of one. The exception is detached instead, as an unchanged
     /// occurrence always is: a single at the new time, the exception gone
     /// from its series without a cancellation.
     #[tokio::test]
     async fn an_exception_exchange_will_not_move_is_detached() {
+        for code in [
+            "ErrorOccurrenceCrossingBoundary",
+            "ErrorOccurrenceTimeSpanTooBig",
+        ] {
+            is_detached_for(code).await;
+        }
+    }
+
+    async fn is_detached_for(code: &'static str) {
         let mut server = Server::new_async().await;
-        let requests =
-            refuse_exception_update(&mut server, "ErrorOccurrenceCrossingBoundary").await;
+        let requests = refuse_exception_update(&mut server, code).await;
 
         let updated = update_event(&client_for(&server), &exception_moved_to_thursday(), None)
             .await

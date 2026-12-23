@@ -482,18 +482,19 @@ series:
   change the times or the time zone of the series in the same step. Exchange
   keeps no time zone of its own for it: it stands at the same moment there, in
   the series' time zone. On Exchange and Google one that is over before today
-  does not come along, and neither does one the series no longer reaches,
-  which is then missing from the new series. Any other one that does not come
-  along is back at its usual time, with the series' title, place and time.
+  does not come along, and neither does one the series no longer reaches. One
+  that does not come along is back at its usual time, with the series' title,
+  place and time; where the series has no occurrence any more, it is missing.
   Aperio says how many these are and asks before it writes anything. After a
   move their own changes are gone with the old series; after a copy or a
   duplicate they stay in the old one.
 - An occurrence that became an appointment of its own when you changed it in
   Aperio stays in the old calendar: it is not part of the series any more.
   Move it on its own.
-- Exchange lets no occurrence stand on or past another one of its series. An
-  occurrence the old calendar had there becomes an appointment of its own in
-  Exchange, at the same time and with the same details.
+- Exchange lets no occurrence stand on or past another one of its series, or
+  reach into the next one. An occurrence the old calendar had like that becomes
+  an appointment of its own in Exchange, at the same time and with the same
+  details.
 - Moved or copied into Exchange, Google or Microsoft 365, or duplicated in
   Exchange or Google, the new series keeps the deletions from today on:
   Exchange and Microsoft 365 take none when a series is created, and Google
@@ -553,9 +554,9 @@ that too.
 
 What you can do: open the calendar, in Aperio or in the calendar's own app
 (Outlook, Google Calendar), and delete the series that is there twice. On
-Exchange a single appointment of the series can be left instead, one the
-calendar cannot keep in the series; delete that one then. Delete one in
-Microsoft 365 in Outlook: Aperio shows it only as single appointments.
+Exchange single appointments of the series can be left beside it or instead,
+those the calendar cannot keep in the series; delete them too. Delete a series
+in Microsoft 365 in Outlook: Aperio shows it only as single appointments.
 
 ## The provider is busy right now
 

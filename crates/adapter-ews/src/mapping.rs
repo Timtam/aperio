@@ -3314,22 +3314,28 @@ fn rrule_has_until(rrule: &str) -> bool {
 /// named in the log, as decided 2026-11-07 (TODO B7 222). The next relative
 /// reminder takes the slot.
 fn first_relative_reminder_minutes(reminders: &[Reminder]) -> Option<i64> {
-    reminders.iter().find_map(|r| match &r.kind {
-        ReminderKind::Relative { minutes_before } if *minutes_before < 0 => {
-            tracing::warn!(
+    let kept = |reminder: &&Reminder| kept_reminder(std::slice::from_ref(*reminder)).is_some();
+    for left_out in reminders.iter().take_while(|reminder| !kept(reminder)) {
+        match &left_out.kind {
+            ReminderKind::Relative { minutes_before } => tracing::warn!(
                 minutes_after_start = -*minutes_before,
                 "reminder after the start left out: Exchange keeps only reminders before it"
-            );
-            None
-        }
-        ReminderKind::Relative { minutes_before } => Some(*minutes_before),
-        ReminderKind::RelativeToEnd { minutes_before } => {
-            tracing::warn!(
+            ),
+            ReminderKind::RelativeToEnd { minutes_before } => tracing::warn!(
                 minutes_before_end = *minutes_before,
                 "reminder relative to the end left out: Exchange counts only from the start"
-            );
-            None
+            ),
+            _ => {}
         }
+    }
+    kept_reminder(reminders)
+}
+
+/// The one of these reminders Exchange keeps: the first that is not after the
+/// start, in minutes before it.
+pub(crate) fn kept_reminder(reminders: &[Reminder]) -> Option<i64> {
+    reminders.iter().find_map(|reminder| match reminder.kind {
+        ReminderKind::Relative { minutes_before } if minutes_before >= 0 => Some(minutes_before),
         _ => None,
     })
 }

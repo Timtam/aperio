@@ -2875,8 +2875,9 @@ export function EventDialog({
         const target = calendars.find((c) => c.id === form.calendarId);
         const rows = keepRemindersAsDefault ? [] : attachedRows(form.reminders);
         // The changed occurrences a move brings lose theirs as well.
-        const written = viewOnly ? [] : [{ reminders: rows }, ...changed];
-        const lost = remindersLostIn(target, written);
+        const lost = viewOnly
+          ? remindersLostIn(target, [])
+          : remindersLostIn(target, [{ reminders: rows }], changed);
         const question = oneQuestion(
           // Only a new appointment comes from a file, only a stored one moves.
           importQuestion ?? moveQuestion,
@@ -4235,7 +4236,12 @@ export function EventDialog({
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
               movesInSteps(
-                updated,
+                // One stored as invited by file moves with its account, even
+                // where this save switches it back.
+                {
+                  recurrence: updated.recurrence,
+                  invites_by_file: updated.invites_by_file || loadedSeries.invites_by_file,
+                },
                 calendars.find((c) => c.id === event.calendar_id),
                 calendars.find((c) => c.id === form.calendarId),
                 moved?.changed,

@@ -914,7 +914,7 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     });
     expect(eventWriteErrorMessage(phone, t)).toBe(
       'Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio ' +
-        'konnte nicht alles davon wieder entfernen. Sie oder ein einzelner Termin daraus steht dort ' +
+        'konnte nicht alles davon wieder entfernen. Sie oder einzelne Termine daraus stehen dort ' +
         'möglicherweise zusätzlich. Bitte prüfe den Kalender. Möglicherweise haben die Eingeladenen eine Einladung bekommen.',
     );
     expect(eventWriteErrorMessage(desktop, t)).not.toMatch(/Eingeladenen/);

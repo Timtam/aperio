@@ -327,18 +327,19 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > no occurrence at that time any more, because it ends earlier by now, it is
 > missing in the new one. Aperio says how many do not come along and asks
 > before it writes anything. Exchange lets no occurrence stand on or past
-> another one of its series; one the old calendar had there becomes an
-> appointment of its own. An occurrence that became an appointment of its own
-> when you changed it in Aperio is not part of the series any more: it stays
-> in the old calendar, and you move it on its own. `Ctrl+D` on any appointment
-> of a series duplicates the whole series from its first appointment, in the
-> same calendar. A copy or a duplicate keeps the series' time zone. Where the
-> other calendar cannot store it, Aperio says so and writes nothing: choose
-> another calendar or change the time zone in the series; a duplicate stays in
-> its calendar, so there only the time zone helps. A calendar that stores no
-> time zones takes the series without one. Moved or copied into Exchange,
-> Google or Microsoft 365, or duplicated in Exchange or Google, the new series
-> keeps the deletions from today on (see the next box, and [Troubleshooting &
+> another one of its series, or reach into the next; one the old calendar had
+> like that becomes an appointment of its own. An occurrence that became an
+> appointment of its own when you changed it in Aperio is not part of the
+> series any more: it stays in the old calendar, and you move it on its own.
+> `Ctrl+D` on any appointment of a series duplicates the whole series from its
+> first appointment, in the same calendar. A copy or a duplicate keeps the
+> series' time zone. Where the other calendar cannot store it, Aperio says so
+> and writes nothing: choose another calendar or change the time zone in the
+> series; a duplicate stays in its calendar, so there only the time zone
+> helps. A calendar that stores no time zones takes the series without one.
+> Moved or copied into Exchange, Google or Microsoft 365, or duplicated in
+> Exchange or Google, the new series keeps the deletions from today on (see
+> the next box, and [Troubleshooting &
 > Logs](/guides/troubleshooting/#an-occurrence-is-back-after-a-series-was-moved-copied-or-duplicated)).
 
 > **What Aperio asks before a move, a copy or a duplicate:** A new

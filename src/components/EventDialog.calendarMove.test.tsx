@@ -463,6 +463,8 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     save();
     const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
     expect(question.textContent).toMatch(/Erinnerung/);
+    // The form has no row for it: nothing to set to "Nur in Aperio".
+    expect(question.textContent).not.toMatch(/Nur in Aperio/);
     expect(updatesSent()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
@@ -526,6 +528,32 @@ describe('EventDialog → a whole series into a calendar that creates it in step
     await screen.findByRole('dialog', { name: /Vorgang läuft|please wait/i });
     release();
     await waitFor(() => expect(waiting()).toBeNull());
+  });
+
+  // Stored as invited by file, the account moves it, even where the save
+  // hands the invitations back to the provider.
+  it('does not wait where the account moves the series itself', async () => {
+    const [work, home] = CALENDARS as unknown as Record<string, unknown>[];
+    const before = [{ ...work }, { ...home }];
+    Object.assign(work, { moves_events: true, invites_by_file: true, supports_scheduling: true });
+    Object.assign(home, { ...work, id: 'cal-home', name: 'Privat' });
+    inSteps('cal-home');
+    onUpdate.gate = new Promise<void>(() => {});
+    const byFile = { ...SERIES, attendees: ['ana@example.org'], invites_by_file: true };
+    try {
+      const picker = await open(byFile as unknown as CalendarEvent);
+      fireEvent.click(screen.getByRole('radio', { name: /^einladung durch|^invitation by/i }));
+      fireEvent.change(picker, { target: { value: 'cal-home' } });
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].event.invites_by_file).toBe(false);
+      expect(waiting()).toBeNull();
+    } finally {
+      for (const [n, row] of [work, home].entries()) {
+        for (const key of Object.keys(row)) delete row[key];
+        Object.assign(row, before[n]);
+      }
+    }
   });
 
   it('does not wait for a save in its own calendar, even one that creates in steps', async () => {

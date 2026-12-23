@@ -6,6 +6,7 @@ import {
   newCalendarQuestion,
   NOTHING_LOST,
   oneQuestion,
+  remindersLostIn,
   remindersNotArriving,
   type ReminderKind,
   remindersQuestion,
@@ -83,6 +84,27 @@ describe('saveAnywayQuestion', () => {
     );
     expect(q?.zone).toBe(false);
     expect(q?.message).not.toMatch(/Nur in Aperio/);
+  });
+
+  // A changed occurrence a move brings has no row in the form.
+  it('offers it only for the reminders the form has a row for', () => {
+    const google = { name: 'Google', reminder_capabilities: { before_end: true } };
+    const row = { reminders: [{ kind: { type: 'relative' as const, minutes_before: -10 } }] };
+    const ask = (form: (typeof row)[], changed: (typeof row)[]) =>
+      saveAnywayQuestion(
+        {
+          calendar: 'Google',
+          utcClock: null,
+          lost: remindersLostIn(google, form, changed),
+          placement: true,
+        },
+        de,
+      )?.message;
+    expect(ask([row], [])).toMatch(/^Eine Erinnerung .* Mit „Nur in Aperio“ bliebe sie erhalten\./);
+    expect(ask([], [row])).not.toMatch(/Nur in Aperio/);
+    expect(ask([row], [row, row])).toMatch(
+      /^3 Erinnerungen .* blieben die der Serie erhalten, die der einzeln geänderten Termine nicht\./,
+    );
   });
 
   // A stored all-day series that gets times: its zone picker waits until the
