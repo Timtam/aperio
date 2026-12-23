@@ -22,6 +22,16 @@ vi.mock('../../mobile/modules/cal-ffi', () => ({
   },
 }));
 
+// By a path the type checker does not follow: the phone's packages are not
+// installed where it runs over the desktop.
+const PHONE = '../../mobile/src/state/pendingChanges';
+interface PhoneStore {
+  reloadPendingChanges: () => Promise<void>;
+  watchPendingChanges: () => () => void;
+  pendingListNow: () => PendingChanges | null;
+  usePendingChanges: () => { list: PendingChanges | null };
+}
+
 const listOf = (...ids: string[]): PendingChanges => ({
   accounts: [],
   changes: ids.map((id) => aChange({ id })),
@@ -29,12 +39,12 @@ const listOf = (...ids: string[]): PendingChanges => ({
 const json = (list: PendingChanges) => () => Promise.resolve(JSON.stringify(list));
 
 describe('the list the app holds', () => {
-  let store: typeof import('../../mobile/src/state/pendingChanges');
+  let store: PhoneStore;
   let ids: () => string[] | null;
   beforeEach(async () => {
     vi.resetModules();
     native.answers = [];
-    store = await import('../../mobile/src/state/pendingChanges');
+    store = (await import(/* @vite-ignore */ PHONE)) as PhoneStore;
     const { renderHook } = await import('@testing-library/react');
     const seen = renderHook(() => store.usePendingChanges());
     ids = () => seen.result.current.list?.changes.map(({ id }) => id) ?? null;
