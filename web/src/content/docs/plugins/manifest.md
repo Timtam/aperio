@@ -89,9 +89,9 @@ default to `false`:
 
 | Field | Meaning |
 |---|---|
-| `deletions_in_steps` | A new series is created first and its deleted occurrences are removed one by one afterwards (Exchange, Google, Microsoft 365). The surfaces then show a wait. |
+| `deletions_in_steps` | A new series is created first and its deleted occurrences are removed one by one afterwards (Exchange, Google, Microsoft 365), and the changed ones it takes are written in the same steps. The surfaces then show a wait. |
 | `ends_by_date` | The source stores the end of a series as a date in the series' own zone (Exchange, Microsoft 365). |
-| `takes_changed_occurrences` | `create_event` writes the occurrences changed on their own (`NewEvent::changed_occurrences`) together with their series, all of them or nothing (CalDAV). Without it the host hands the adapter none, and the surfaces ask before a move, a copy or a duplicate loses them. |
+| `takes_changed_occurrences` | `create_event` writes the occurrences changed on their own (`NewEvent::changed_occurrences`) together with their series, all of them or nothing: in one write (CalDAV), or in steps where `deletions_in_steps` says so (Exchange, Google). With steps, the surfaces leave behind, and count, those that are over before today and those the new series has no occurrence for. Without it the host hands the adapter none, and the surfaces ask before a move, a copy or a duplicate loses them. |
 
 ### `reminders`
 

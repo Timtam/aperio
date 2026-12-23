@@ -177,11 +177,12 @@ The endpoint is discovered or user-supplied.
   It matches an exception by its `OriginalStart`, the slot it fills, not by
   its `Start`, which moves when the exception is moved. A new series' deletions
   are found the same way (next item).
-- **A new series takes its deletions one occurrence at a time.** `CreateItem`
-  takes a series' rule but not its deleted occurrences (`DeletedOccurrences`
-  is read-only), so a series created with deletions — a split's new part, a
-  move, a copy, a duplicate, the editor's calendar change — goes through
-  `series_create` (decisions 202-213, 225, 263-266):
+- **A new series takes its deletions and its changed occurrences one at a
+  time.** `CreateItem` takes a series' rule but not its deleted or changed
+  occurrences (`DeletedOccurrences` and `ModifiedOccurrences` are read-only),
+  so a series created with either — a split's new part, a move, a copy, a
+  duplicate, the editor's calendar change — goes through `series_create`
+  (decisions 202-213, 225, 263-266):
   - Deletions before the device's day are not written again
     (`cal_core::deletions_from_today`); with none left it is the single
     `CreateItem` of any series, invitations included.
@@ -192,18 +193,32 @@ The endpoint is discovered or user-supplied.
     a request never sent (`Error::unreached`), and one that could not be
     built (`EwsError::NotBuilt`) a plain network error; nothing stands
     after either.
-  - From the confirmed create there are 15 s (`cal_core::SERIES_WITH_DELETIONS`):
-    the master is read, then each deletion is deleted again with `SendToNone`
-    and no ChangeKey, found by its slot. The `InstanceIndex` the rule's UTC
-    expansion guesses (`nominal_occurrence_index`) is only where the search
-    starts: the occurrences Exchange answers bound it, the spacing of those
-    read picks the next index, and a bound past the series' end is approached
-    by halving, at most 64 reads a slot. When the nearest occurrence before
-    the slot and the next one after it are neighbours, or the series ends
-    before it, the stored rule makes none there, so it is skipped (207, 266).
-    A UTC expansion is a whole day off for a Monday 00:30 in Berlin; judged by
-    it, every deletion would have been skipped. An all-day slot is compared by
-    the day it names.
+  - From the confirmed create there are 15 s
+    (`cal_core::SERIES_WITH_DELETIONS`) and one more for each changed
+    occurrence, at most 30 (`NewEvent::settle_budget`): the master is read,
+    then each deletion is deleted again with `SendToNone` and no ChangeKey,
+    found by its slot. The `InstanceIndex` the rule's UTC expansion guesses
+    (`nominal_occurrence_index`) is only where the search starts: the
+    occurrences Exchange answers bound it, the spacing of those read picks the
+    next index, and a bound past the series' end is approached by halving, at
+    most 64 reads a slot. When the nearest occurrence before the slot and the
+    next one after it are neighbours, or the series ends before it, the stored
+    rule makes none there, so it is skipped (207, 266). A UTC expansion is a
+    whole day off for a Monday 00:30 in Berlin; judged by it, every deletion
+    would have been skipped. An all-day slot is compared by the day it names. A
+    changed occurrence without a place is never skipped: the series is deleted
+    again.
+  - Once the deletions are made, each changed occurrence is read at its index
+    (`get_occurrence_content`), compared with its row and updated by its own
+    ItemId, with `SendToNone` and only in what differs (`plan_update_in`); a
+    description the series has and the row lacks is emptied. A lost answer is
+    decided by reading it again. `ErrorOccurrenceCrossingBoundary` — it would
+    stand on or past a neighbour — puts it back until the others have moved;
+    where it still does not fit, it is created as a single appointment,
+    silently, and deleted from the series, as a changed occurrence moved there
+    later is (`api::detach_exception`). A take-back deletes those singles too;
+    where the answer to creating one was lost, the series may stand. Not
+    measured live yet (TODO).
   - The master is read again: its `DeletedOccurrences` must be exactly the
     ones deleted. With invitees, one `UpdateItem` then re-sets only
     `calendar:RequiredAttendees` with `SendToAllAndSaveCopy` — the invitation —,

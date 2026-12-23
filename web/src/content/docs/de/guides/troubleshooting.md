@@ -519,15 +519,20 @@ duplizierst sie mit `Strg+D` oder wählst im Editor einen anderen Kalender für
 sie, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten Termine
 der alten Serie mit:
 
-- Ein einzeln geänderter Termin, etwa in Outlook, kommt nach iCloud und in
-  andere CalDAV-Kalender unverändert mit, außer du änderst im selben Schritt
-  die Zeiten oder die Zeitzone der Serie. Überall sonst ist er zu seiner
-  üblichen Zeit wieder da, mit Titel, Ort und Uhrzeit der Serie. Aperio sagt,
-  wie viele das sind, und fragt, bevor es etwas schreibt. Nach dem Verschieben sind ihre
-  eigenen Änderungen mit der alten Serie weg; nach dem Kopieren oder
-  Duplizieren bleiben sie in der alten.
+- Ein einzeln geänderter Termin, etwa in Outlook, kommt nach iCloud, in andere
+  CalDAV-Kalender, nach Exchange und nach Google unverändert mit, außer du
+  änderst im selben Schritt die Zeiten oder die Zeitzone der Serie. Bei
+  Exchange und Google gilt das nur für die, die nicht schon vor heute vorbei
+  waren. Sonst ist er zu seiner üblichen Zeit wieder da, mit Titel, Ort und
+  Uhrzeit der Serie. Aperio sagt, wie viele das sind, und fragt, bevor es
+  etwas schreibt. Nach dem Verschieben sind ihre eigenen Änderungen mit der
+  alten Serie weg; nach dem Kopieren oder Duplizieren bleiben sie in der
+  alten.
 - Ein Termin, der beim Ändern in Aperio zu einem eigenen Termin wurde, bleibt
   im alten Kalender: Er gehört nicht mehr zur Serie. Verschiebe ihn einzeln.
+- Exchange lässt keinen Termin auf oder über einem anderen seiner Serie stehen.
+  Ein Termin, der im alten Kalender dort lag, wird in Exchange zu einem eigenen
+  Termin, zur selben Zeit und mit denselben Angaben.
 - Nach Exchange, Google oder Microsoft 365 verschoben oder kopiert, oder in
   Exchange oder Google dupliziert, behält die neue Serie die Löschungen ab
   heute: Exchange und Microsoft 365 nehmen beim Anlegen einer Serie keine an,
@@ -549,20 +554,22 @@ Bei Exchange, Google und Microsoft 365 legt Aperio eine neue Serie zuerst an
 und entfernt ihre gelöschten Termine dort danach einzeln, während der Dialog
 **Vorgang läuft, bitte warten …** zu sehen ist: Exchange und Microsoft 365
 nehmen eine neue Serie ohne sie an, und Google löscht einen Termin, indem es
-ihn absagt. Gelingt das nicht ganz — der Kalender findet einen Termin nicht,
-antwortet zu langsam, oder die Serie hat danach nicht genau die Löschungen,
-die Aperio gemacht hat —, entfernt Aperio die neue Serie wieder und sagt das:
-Es wurde nichts geändert, die alte Serie ist, wie sie war. Bei Exchange und
-Microsoft 365 liegt die entfernte Serie in den gelöschten Elementen. Hatte die
-Serie Leute eingeladen, haben sie auch die Absage bekommen, und die Meldung
-sagt das; bei Google können sie, wenn du sie benachrichtigt hast, auch für
-jeden Termin eine Absage bekommen haben, den Aperio vorher abgesagt hatte.
-Sagt sie, es habe zu lange gedauert, hat der Kalender langsam geantwortet,
-oder die Serie hat ab heute sehr viele gelöschte Termine. Sagt sie, der
-Anbieter sei ausgelastet gewesen, hat der Kalender Aperio immer wieder warten
-lassen: Das tut er, wenn in kurzer Zeit viele Anfragen kommen. Sagt sie, das
-Einladen sei fehlgeschlagen, stand die Serie schon richtig da, und nur die
-Einladung ging nicht durch, etwa weil der Kalender eine Adresse nicht annimmt.
+ihn absagt. Bei Exchange und Google schreibt es die einzeln geänderten Termine
+dort auf dieselbe Weise. Gelingt das nicht ganz — der Kalender findet einen
+Termin nicht, antwortet zu langsam, oder die Serie hat danach nicht genau die
+Löschungen, die Aperio gemacht hat —, entfernt Aperio die neue Serie wieder
+und sagt das: Es wurde nichts geändert, die alte Serie ist, wie sie war. Bei
+Exchange und Microsoft 365 liegt die entfernte Serie in den gelöschten
+Elementen. Hatte die Serie Leute eingeladen, haben sie auch die Absage
+bekommen, und die Meldung sagt das; bei Google können sie, wenn du sie
+benachrichtigt hast, auch für jeden Termin eine Absage bekommen haben, den
+Aperio vorher abgesagt hatte. Sagt sie, es habe zu lange gedauert, hat der
+Kalender langsam geantwortet, oder die Serie hat ab heute sehr viele gelöschte
+oder geänderte Termine. Sagt sie, der Anbieter sei ausgelastet gewesen, hat
+der Kalender Aperio immer wieder warten lassen: Das tut er, wenn in kurzer
+Zeit viele Anfragen kommen. Sagt sie, das Einladen sei fehlgeschlagen, stand
+die Serie schon richtig da, und nur die Einladung ging nicht durch, etwa weil
+der Kalender eine Adresse nicht annimmt.
 
 Was du tun kannst: Versuche es später noch einmal; ist das Einladen
 fehlgeschlagen, prüfe vorher die Eingeladenen. Scheitert es weiter, schick das
@@ -574,7 +581,7 @@ Aperio sie zuletzt noch einmal an. Antwortet der Kalender dabei nicht mehr,
 bleibt die Serie stehen, damit niemand eine Absage bekommt, und Aperio sagt,
 dass es sie nicht noch einmal ansehen konnte. Die Serie ist dann gespeichert:
 Leg sie nicht noch einmal an, sondern sieh nur kurz nach, ob die gelöschten
-Termine dort wirklich fehlen.
+Termine dort wirklich fehlen und die geänderten so sind, wie sie waren.
 
 ## Eine neue Serie steht möglicherweise zusätzlich im Kalender
 

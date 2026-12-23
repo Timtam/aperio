@@ -1192,7 +1192,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             // The whole row is written, not an edit of it.
             keep_fields: Vec::new(),
             keep_attendees: false,
-            clear_attendees: placed.row.attendees.is_empty(),
+            clear_attendees: placed.row.attendees.is_empty() && !holds.attendees.is_empty(),
             recurrence: None,
             ..placed.row.clone()
         };
@@ -3846,6 +3846,7 @@ mod tests {
                 asked: timed,
                 slot: timed,
                 day: None,
+                row: None,
             }),
             "2026-11-09T09:00:00Z"
         );
@@ -3858,6 +3859,7 @@ mod tests {
                 asked,
                 slot: asked,
                 day: Some(day),
+                row: None,
             }),
             "2026-11-09"
         );

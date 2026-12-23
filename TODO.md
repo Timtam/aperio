@@ -402,9 +402,14 @@ Siehe DESIGN §4.2.
       neuen Serie zu seiner üblichen Zeit zurück; seine Änderung bleibt in
       der alten (oder geht mit ihr beim Verschieben). Seit PR 10a fragt
       Aperio vor dem Verschieben, Kopieren und Duplizieren; seit PR 10b
-      nehmen iCloud und andere CalDAV-Kalender sie dabei mit. Offen:
-      Exchange, Google und Microsoft 365 (PR 10c, einzeln nach dem Anlegen,
-      ab heute), und das Teilen, wo sie weiter ohne Frage zurückgehen.
+      nehmen iCloud und andere CalDAV-Kalender sie dabei mit, seit PR 10c
+      Exchange und Google (einzeln nach dem Anlegen, ab heute). Offen:
+      Microsoft 365 (`Provider::change_occurrence` für Graph, erst mit einem
+      Konto zum Messen), und das Teilen, wo sie weiter ohne Frage zurückgehen.
+      Live ungemessen: `UpdateItem` auf einen Termin einer eben angelegten
+      Serie bei Exchange (auch einer, der auf einen Nachbarn fiele) und das
+      `null` bei Google für eine Beschreibung oder einen Ort, den nur die
+      Serie hat.
     - [ ] **Was ein verschobener Termin still verliert**: Die Farbe, die
       Aperio selbst zu einem Termin führt (Kalender ohne eigene Farben), und
       der gemerkte Videokonferenz-Link gehen beim Verschieben über Dialog

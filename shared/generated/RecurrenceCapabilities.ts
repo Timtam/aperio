@@ -72,7 +72,9 @@ until: boolean,
  * The adapter creates a series with deleted occurrences without them, and
  * removes them again one by one after it, in steps that can take up to
  * half a minute (decisions 202, 227): the provider does not take them with
- * the series, or Aperio does not trust how it takes them. The surfaces
+ * the series, or Aperio does not trust how it takes them. Changed
+ * occurrences it takes ([`Self::takes_changed_occurrences`]) are written
+ * in the same steps, which then can take up to a minute. The surfaces
  * show a "please wait" dialog while such a series is created (265).
  *
  * The one axis that defaults to `false`: it says how a write behaves, not
@@ -94,9 +96,12 @@ deletions_in_steps: boolean,
 ends_by_date: boolean, 
 /**
  * The adapter creates a series together with the occurrences that were
- * changed on their own (`cal_core::NewEvent::changed_occurrences`), in
- * one write: CalDAV, where they lie in the series' own resource. A move,
- * a copy and a duplicate then keep them. Elsewhere they are back at their
+ * changed on their own (`cal_core::NewEvent::changed_occurrences`), all
+ * of them or nothing: in one write, as CalDAV, where they lie in the
+ * series' own resource, or in steps ([`Self::deletions_in_steps`]), as
+ * Exchange and Google. A move, a copy and a duplicate then keep them; one
+ * written in steps, those that are not over before today and that the
+ * new series has an occurrence for. Elsewhere they are back at their
  * usual time in the new series, and the surfaces ask before that.
  *
  * Defaults to `false`: an adapter that does not know the rows would drop

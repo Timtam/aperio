@@ -2224,6 +2224,84 @@ mod tests {
         assert!(plain.get("id").is_none());
     }
 
+    /// What a changed occurrence lacks and its series has is deleted from it
+    /// (JSON `null`): left out, it would keep the series'.
+    #[test]
+    fn a_changed_occurrence_is_written_whole() {
+        let text = |value: &str| Some(value.to_string());
+        let body = |series: &NewEvent, over: serde_json::Value| {
+            let mut row = serde_json::json!({
+                "id": "old::rid::2026-11-09T09:00:00Z",
+                "calendar_id": "old",
+                "title": "Rueckblick",
+                "start": "2026-11-10T09:00:00Z",
+                "end": "2026-11-10T10:00:00Z",
+                "all_day": series.all_day,
+                "tzid": "Europe/Berlin",
+                "end_tzid": "Europe/Berlin",
+                "reminders": [],
+                "attendees": [],
+                "created_at": "2026-10-01T00:00:00Z",
+                "updated_at": "2026-10-01T00:00:00Z",
+                "keep_fields": ["title", "start"],
+                "keep_attendees": true,
+            });
+            let row_fields = row.as_object_mut().unwrap();
+            row_fields.extend(over.as_object().unwrap().clone());
+            let row: Event = serde_json::from_value(row).unwrap();
+            changed_occurrence_body(&row, series).unwrap()
+        };
+        let series = NewEvent {
+            description: text("Agenda"),
+            location: text("Raum 1"),
+            ..series_new(false)
+        };
+        let bare = body(&series, serde_json::json!({ "location": "" }));
+        assert_eq!(bare["summary"], "Rueckblick");
+        for gone in ["description", "location"] {
+            assert_eq!(bare.get(gone), Some(&serde_json::Value::Null), "{bare}");
+        }
+        assert_eq!(bare["attendees"], serde_json::json!([]));
+        // Its start and end go out though the row names them as kept.
+        assert_eq!(bare["start"]["timeZone"], "Europe/Berlin");
+        assert!(bare["start"].get("date").is_none(), "{bare}");
+        assert!(bare.get("recurrence").is_none(), "{bare}");
+
+        // What it says itself is written.
+        let own = body(
+            &series,
+            serde_json::json!({
+                "description": "Zahlen",
+                "location": "Raum 2",
+                "attendees": ["Lea <lea@example.com>"],
+            }),
+        );
+        assert_eq!(own["description"], "Zahlen");
+        assert_eq!(own["location"], "Raum 2");
+        assert_eq!(own["attendees"][0]["email"], "lea@example.com");
+
+        // Nothing is deleted that the series has not.
+        let plain = NewEvent {
+            attendees: Vec::new(),
+            ..series_new(false)
+        };
+        let plain = body(&plain, serde_json::json!({}));
+        for unsaid in ["description", "location", "attendees"] {
+            assert!(plain.get(unsaid).is_none(), "{plain}");
+        }
+
+        // An all-day one of a timed series, and the other way round.
+        let day = body(&series, serde_json::json!({ "all_day": true }));
+        let timed = body(&series_new(true), serde_json::json!({ "all_day": false }));
+        for (body, set, unset) in [(day, "date", "dateTime"), (timed, "dateTime", "date")] {
+            for edge in ["start", "end"] {
+                assert!(body[edge][set].is_string(), "{body}");
+                let unset = body[edge].get(unset);
+                assert_eq!(unset, Some(&serde_json::Value::Null), "{body}");
+            }
+        }
+    }
+
     #[test]
     fn a_fresh_event_id_is_googles_base32hex() {
         use rand::SeedableRng;
