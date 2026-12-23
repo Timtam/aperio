@@ -77,6 +77,19 @@ export function deletionsNotRestoredSentence(
 }
 
 /**
+ * The sentence for a new series that stands with its invitations out, where
+ * the last look at it brought no answer (`last_look_error` of the row a create
+ * returns); `null` for any other row.
+ */
+export function lastLookMissedSentence(
+  created: { last_look_error?: unknown } | null | undefined,
+  title: string,
+  t: Translate,
+): string | null {
+  return created?.last_look_error ? t('dialogs.event.lastLookMissed', { title }) : null;
+}
+
+/**
  * `said` — what a delete from one occurrence on did — followed by the deleted
  * occurrences its cut brought back and that could not be deleted again, as one
  * announcement (two in the same frame, only the last is heard).

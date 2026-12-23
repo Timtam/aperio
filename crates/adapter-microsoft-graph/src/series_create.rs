@@ -10,7 +10,9 @@
 //! Graph mails every invitee of an event the moment it is created with them,
 //! and mails a cancellation for each occurrence deleted after that; no request
 //! can stay silent. So the series is created without its invitees, and one
-//! request at the end invites them, as with Exchange (225).
+//! request at the end invites them, as with Exchange (225). Where the listing
+//! after that brings no answer, the series stays and the event says why
+//! ([`cal_core::Event::last_look_error`]).
 //!
 //! All of this follows Microsoft's documentation and what other clients
 //! report; no Microsoft account has seen it yet. TODO.md lists what is to be
@@ -89,13 +91,19 @@ where
     };
     let mut run = Run::new(&graph, &event, deletions, budget, pacing);
     let mut created = graph.create(body, &mut run, pacing).await?;
-    if let Err(failure) = run.complete().await {
-        return Err(run.take_back(failure).await.into());
-    }
+    let last_look_error = match run.complete().await {
+        Ok(last_look_error) => last_look_error,
+        Err(failure) => return Err(run.take_back(failure).await.into()),
+    };
     run.log_success();
     // The steps changed the series after Graph answered the create: what it
-    // holds now, with its etag and its invitees, is what the caller keeps.
-    match run.stored().await.and_then(|answer| graph.stored(&answer)) {
+    // holds now, with its etag and its invitees, is what the caller keeps. Not
+    // asked for where the last look at it just brought no answer.
+    let stored = match &last_look_error {
+        None => run.stored().await.and_then(|answer| graph.stored(&answer)),
+        Some(_) => None,
+    };
+    match stored {
         Some(stored) => created = stored,
         None => {
             tracing::debug!(
@@ -111,6 +119,7 @@ where
     if let Some(recurrence) = created.recurrence.as_mut() {
         recurrence.exceptions = run.kept();
     }
+    created.last_look_error = last_look_error;
     Ok(created)
 }
 
@@ -1731,12 +1740,117 @@ mod tests {
             let label = format!("{faults:?}");
             let shape = mondays();
             let fake = Fake::new(shape.clone(), faults);
-            run(&fake, series(vec![slot_at(&shape, 1)], true))
+            let kept = run(&fake, series(vec![slot_at(&shape, 1)], true))
                 .await
                 .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            // The listing brought its answer in the end: nothing to check by
+            // hand.
+            assert_eq!(kept.last_look_error, None, "{label}");
             assert_eq!(fake.deleted_slots(), [shape[1]], "{label}");
             assert_eq!(fake.mails(), ["invitation"], "{label}");
         }
+    }
+
+    /// The deletions are proven and the invitation is out: a last listing that
+    /// brings no answer is told, and no reason to cancel the meeting (Toni,
+    /// 2026-12-22).
+    #[tokio::test]
+    async fn an_invited_series_is_kept_where_the_last_listing_brings_no_answer() {
+        let shape = mondays();
+        let network = |why: &str| cal_core::Error::Network(why.into()).to_write_error();
+        let from_then_on = |fault: Fault| (2..500).map(|n| (List, n, fault.clone())).collect();
+        for (faults, told) in [
+            (
+                vec![(List, 2, Fault::Http(403))],
+                vec![network("graph-ErrorOfSomeKind")],
+            ),
+            (
+                vec![(List, 2, Fault::RefreshRefused)],
+                vec![network("http-401")],
+            ),
+            (
+                from_then_on(Fault::Http(502)),
+                vec![network(cal_core::OUT_OF_TIME)],
+            ),
+            // No answer to wait longer for each time: which of the two the
+            // last attempt meets is up to the clock.
+            (
+                from_then_on(Fault::Garbled),
+                vec![network("unreadable"), network(cal_core::OUT_OF_TIME)],
+            ),
+        ] {
+            let label = format!("{:?}", faults[0]);
+            let fake = Fake::new(shape.clone(), faults);
+            let kept = run(&fake, series(vec![slot_at(&shape, 1)], true))
+                .await
+                .unwrap_or_else(|err| panic!("{label}: {err:?}"));
+            let missed = kept.last_look_error.expect("told");
+            assert!(told.contains(&missed), "{label}: {missed:?}");
+            assert_eq!(fake.mails(), ["invitation"], "{label}");
+            assert_eq!(fake.deleted_slots(), [shape[1]], "{label}");
+            // Not asked once more for what it holds; shown as it was sent.
+            assert!(fake.requests(GetSeries).is_empty(), "{label}");
+            assert_eq!(kept.etag, None, "{label}");
+            assert!(!kept.attendees.is_empty(), "{label}");
+        }
+        // Nobody has heard of it, the listing showed something wrong before
+        // the answers stopped, or Graph no longer knows the series: taken back.
+        let lost_after = |first: Vec<(Kind, usize, Fault)>, from: usize| {
+            first
+                .into_iter()
+                .chain((from..500).map(|n| (List, n, Fault::LostBefore)))
+                .collect::<Vec<_>>()
+        };
+        for (faults, mails) in [
+            (lost_after(vec![], 1), vec![]),
+            (
+                lost_after(vec![(Invite, 0, Fault::Restores)], 3),
+                vec!["invitation", "cancellation"],
+            ),
+            (
+                from_then_on(Fault::Http(404)),
+                vec!["invitation", "cancellation"],
+            ),
+            // Not found, and then no answer that says otherwise.
+            (
+                vec![(List, 2, Fault::Http(404)), (List, 3, Fault::Http(403))],
+                vec!["invitation", "cancellation"],
+            ),
+            (
+                lost_after(vec![(List, 2, Fault::Http(404))], 3),
+                vec!["invitation", "cancellation"],
+            ),
+        ] {
+            let fake = Fake::new(shape.clone(), faults);
+            let (undone, _, _) = not_kept(run(&fake, series(vec![slot_at(&shape, 1)], true)).await);
+            assert!(undone);
+            assert_eq!(fake.mails(), mails);
+        }
+    }
+
+    /// A last listing that broke off after a page showed something wrong was
+    /// seen: the series is taken back, and kept where that page was right.
+    #[tokio::test]
+    async fn a_page_that_shows_something_wrong_counts_though_the_next_is_missing() {
+        let shape = mondays();
+        let wanted = vec![slot_at(&shape, 1), slot_at(&shape, 4)];
+        let faulty = |faults| Fake::new(shape.clone(), faults).with(|s| s.page = 1);
+        let clean = faulty(vec![]);
+        run(&clean, series(wanted.clone(), true)).await.unwrap();
+        // Three listings; the last one's second page brings no answer.
+        let lists = clean.requests(List);
+        let last = lists.iter().rposition(|(path, _)| !path.starts_with(LINK));
+        let last = last.expect("a first page");
+        assert!(lists.len() > last + 1, "more than one page: {lists:?}");
+        let refused = (List, last + 1, Fault::Http(403));
+        let fake = faulty(vec![(Invite, 0, Fault::Restores), refused.clone()]);
+        let (undone, why, _) = not_kept(run(&fake, series(wanted.clone(), true)).await);
+        assert_eq!((undone, &*why), (true, "graph-ErrorOfSomeKind"));
+        assert_eq!(fake.mails(), ["invitation", "cancellation"]);
+        let fake = faulty(vec![refused]);
+        let kept = run(&fake, series(wanted, true)).await.unwrap();
+        assert!(kept.last_look_error.is_some());
+        assert_eq!(fake.mails(), ["invitation"]);
     }
 
     /// The proof's read may borrow time past the budget; the invitation, which

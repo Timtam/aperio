@@ -347,6 +347,20 @@ pub struct Event {
     /// `None` everywhere else. NOT persisted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_left_in: Option<String>,
+    /// Transient read-only result of a create: the new series stands, its
+    /// deleted occurrences were proven and its invitees invited, but the last
+    /// look at it brought no answer, and this is why (Toni, 2026-12-22). Taken
+    /// back for that, it would mail everyone a cancellation; the surfaces say
+    /// to check it instead. A wait the provider named with it holds the account
+    /// like any other. Set only on the event an adapter's create returns;
+    /// `None` everywhere else. NOT persisted. Any value but `null` reads as an
+    /// error, so the hint is never lost.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::write_error::any_error"
+    )]
+    pub last_look_error: Option<crate::WriteError>,
     /// Transient write-only signal: the edit did not change who is invited, so
     /// the adapter leaves the provider's attendee list exactly as it is
     /// (decision 71a). The host sets it (`attendee::guard_update`) by comparing
@@ -631,7 +645,8 @@ impl Event {
 
     /// The event as a read carries it: every transient signal of a write
     /// (`send_invitations`, `keep_fields`, …) and every result of one
-    /// (`deletions_not_restored`, `original_left_in`) back at its empty value.
+    /// (`deletions_not_restored`, `original_left_in`, `last_look_error`) back at
+    /// its empty value.
     ///
     /// What an adapter's update returns is the event as SENT with the
     /// provider's new id and tag, not a read. A store that keeps such a row
@@ -646,6 +661,7 @@ impl Event {
             accepts_exception_loss: false,
             occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
+            last_look_error: None,
             original_left_in: None,
             keep_attendees: false,
             keep_fields: Vec::new(),
@@ -1655,6 +1671,7 @@ mod as_read_tests {
             "accepts_exception_loss": true, "occurrence_shift_minutes": 60,
             "deletions_not_restored": ["2026-12-07T09:00:00Z"],
             "original_left_in": "private", "keep_attendees": true,
+            "last_look_error": {"code": "network", "message": "time"},
             "keep_fields": ["title"], "clear_attendees": true, "clear_recurrence": true,
             "clear_zone": true, "clear_end_zone": true, "zones_read_only": true,
             "zone_changed": true, "end_zone_changed": true,
@@ -1671,6 +1688,7 @@ mod as_read_tests {
             "occurrence_shift_minutes",
             "deletions_not_restored",
             "original_left_in",
+            "last_look_error",
             "keep_attendees",
             "keep_fields",
             "clear_attendees",
@@ -1688,6 +1706,31 @@ mod as_read_tests {
         assert_eq!(read.etag, sent.etag);
         // What the reader said of the row is a read fact, no write signal.
         assert!(read.zones_read_only, "a read fact stays: {json}");
+    }
+
+    /// The series stands whatever the hint says: a value this reader does not
+    /// know is still the hint, never a failed answer.
+    #[test]
+    fn a_last_look_error_is_read_whatever_it_holds() {
+        let row = |error: serde_json::Value| {
+            let mut row = serde_json::json!({
+                "id": "e1", "calendar_id": "work", "title": "Call",
+                "description": null, "location": null,
+                "start": "2026-11-30T09:00:00Z", "end": "2026-11-30T10:00:00Z",
+                "all_day": false, "recurrence": null, "color_label": null,
+                "reminders": [], "sound": null, "attendees": [],
+                "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
+                "etag": null
+            });
+            row["last_look_error"] = error;
+            serde_json::from_value::<Event>(row)
+                .unwrap()
+                .last_look_error
+        };
+        let sent = crate::Error::last_look_missed("time", None, None).to_write_error();
+        assert_eq!(row(serde_json::to_value(&sent).unwrap()), Some(sent));
+        assert!(row(serde_json::json!("network: time")).is_some());
+        assert_eq!(row(serde_json::Value::Null), None);
     }
 
     /// The reader's mark on a row whose zones are not its own (H4): off the

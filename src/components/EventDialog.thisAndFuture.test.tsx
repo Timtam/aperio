@@ -32,6 +32,8 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     groups: unknown[];
     truncateFails: unknown;
     truncateBack: string[] | null;
+    /** Why the last look at the new series brought no answer. */
+    lastLook: unknown;
     deleteFails: unknown;
     createFails: unknown;
     createGate: Promise<void> | null;
@@ -42,6 +44,7 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     groups: [],
     truncateFails: null,
     truncateBack: null,
+    lastLook: null,
     deleteFails: null,
     createFails: null,
     createGate: null,
@@ -64,8 +67,10 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
       if (onFile.createFails != null) return Promise.reject(onFile.createFails);
-      if (onFile.createGate) return onFile.createGate.then(() => ({ ...request, id: 'tail-1' }));
-      return Promise.resolve({ ...request, id: 'tail-1' });
+      const missed = onFile.lastLook ? { last_look_error: onFile.lastLook } : {};
+      const created = { ...request, id: 'tail-1', ...missed };
+      if (onFile.createGate) return onFile.createGate.then(() => created);
+      return Promise.resolve(created);
     }
     if (command === 'get_event_by_id') {
       return Promise.resolve(onFile.series);
@@ -202,6 +207,7 @@ afterEach(() => {
   onFile.groups = [];
   onFile.truncateFails = null;
   onFile.truncateBack = null;
+  onFile.lastLook = null;
   onFile.deleteFails = null;
   onFile.createFails = null;
   onFile.createGate = null;
@@ -236,6 +242,9 @@ async function open(event: CalendarEvent, onClose: () => void = () => {}) {
   // (E9, K8), and a field typed in the same commit would be reset with it.
   await act(async () => {});
 }
+
+/** The notice of a new series the last look at was missed. */
+const LOOK_MISSED = /nicht noch einmal ansehen|look at the series once more/;
 
 const setStartTime = (value: string) =>
   fireEvent.change(screen.getByLabelText(/startzeit|start time/i), { target: { value } });
@@ -604,6 +613,59 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
+  it('cuts the old series and says so where the last look at the new one was missed', async () => {
+    // The new series stands and its guests are invited: the split goes on, and
+    // the user is told to check it (Toni, 2026-12-22).
+    deviceInBerlin();
+    onFile.series = SERIES;
+    onFile.lastLook = coreError(Facts.busy());
+    const onClose = vi.fn();
+    await open(JULY, onClose);
+    save();
+    const said = await screen.findByText(LOOK_MISSED);
+    expect(said.textContent).toMatch(/Teamrunde/);
+    await waitFor(() => expect(document.activeElement).toBe(said));
+    expect(calls('update_event')).toHaveLength(1);
+    expect(calls('delete_event')).toHaveLength(0);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(/^(Schließen|Close)$/, { selector: 'button.form__action' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('says a missed last look and an unsure cut in one notice', async () => {
+    deviceInBerlin();
+    onFile.series = SERIES;
+    onFile.lastLook = coreError(Facts.busy());
+    onFile.truncateFails = { code: 'network', message: 'connection reset' };
+    await open(JULY);
+    save();
+    const said = await screen.findByText(LOOK_MISSED);
+    expect(said.textContent).toMatch(/möglicherweise doppelt|may show twice/);
+  });
+
+  it('says so in place of "created" for a new appointment too', async () => {
+    onFile.lastLook = coreError(Facts.busy());
+    const onClose = vi.fn();
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog isOpen onClose={onClose} event={null} defaultCalendarId="cal-work" />
+      </StrictMode>,
+    );
+    await screen.findByRole('combobox', { name: /kalender/i });
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$|^title$/i }), {
+      target: { value: 'Planung' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^(anlegen|create)$/i }));
+    const said = await screen.findByText(LOOK_MISSED);
+    expect(said.textContent).toMatch(/Planung/);
+    await waitFor(() => expect(document.activeElement).toBe(said));
+    expect(announced.some((line) => /angelegt|erstellt|created/.test(line))).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(/^(Schließen|Close)$/, { selector: 'button.form__action' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
   it('goes on to the other copies once the notice is closed, by Escape too, and once (146)', async () => {
     deviceInBerlin();
     onFile.series = SERIES;
@@ -710,6 +772,19 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     expect(screen.queryByRole('button', { name: /^speichern$|^save$/i })).toBeNull();
     // The notice's own Close (the header's × is named in English).
     expect(screen.getByRole('button', { name: /^schließen$/i })).toBeTruthy();
+    // Nobody was invited.
+    expect(said.textContent).not.toMatch(/Eingeladenen|invitees/);
+  });
+
+  it('says that the guests may have an invitation of the new series that stayed', async () => {
+    deviceInBerlin();
+    onFile.series = { ...SERIES, calendar_id: 'cal-meet', attendees: ['a@example.org'] };
+    onFile.truncateFails = { code: 'conflict', message: 'etag mismatch' };
+    onFile.deleteFails = { code: 'network', message: 'connection reset' };
+    await open({ ...JULY, calendar_id: 'cal-meet', attendees: ['a@example.org'] } as CalendarEvent);
+    save();
+    const said = await screen.findByText(/möglicherweise doppelt|may now show twice/);
+    expect(said.textContent).toMatch(/Eingeladenen eine Einladung|invitees may have received/);
   });
 
   it('says a new series that may stand beside the old one, on screen and only closed (203, 210)', async () => {

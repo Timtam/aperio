@@ -266,7 +266,13 @@ waits, the proof and the take-back are `series_steps::Run`
   far, at least the 5 s floor it is always given), fit what is left of the time kept for it
   (`cal_core::take_back_wait`); a longer one is not waited, and the first
   delete goes out at once (226).
-- Any failure deletes the series again inside the 15 s kept for that,
+- Where the invitees heard of the series with the create and the listing that
+  checks the result brings no answer, the series is kept: each cancel is
+  proven by its own answer (`Provider::PROVES_EACH_DELETION`), and taking it
+  back would mail everyone a cancellation for a look that was missed. The
+  event says why (`last_look_error`), and the surfaces ask the user to check
+  it. Without invitees it is taken back.
+- Any other failure deletes the series again inside the 15 s kept for that,
   telling the invitees exactly when the create told them (212, 264):
   `deletions-not-kept` when it is gone, `created-may-stand` when it may
   stand, saying where the invitees may have heard of it (`invited` in its

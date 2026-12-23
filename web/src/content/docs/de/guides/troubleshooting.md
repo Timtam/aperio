@@ -561,6 +561,13 @@ fehlgeschlagen, prüfe vorher die Eingeladenen. Scheitert es weiter, schick das
 Protokoll mit der Meldung (siehe unten): Es nennt den Schritt, der gescheitert
 ist, und warum, ohne Kennungen von Terminen oder Kalendern.
 
+Steht die Serie richtig da und sind die Einladungen schon verschickt, sieht
+Aperio sie zuletzt noch einmal an. Antwortet der Kalender dabei nicht mehr,
+bleibt die Serie stehen, damit niemand eine Absage bekommt, und Aperio sagt,
+dass es sie nicht noch einmal ansehen konnte. Die Serie ist dann gespeichert:
+Leg sie nicht noch einmal an, sondern sieh nur kurz nach, ob die gelöschten
+Termine dort wirklich fehlen.
+
 ## Eine neue Serie steht möglicherweise zusätzlich im Kalender
 
 Konnte Aperio eine neue Serie bei Exchange, Google oder Microsoft 365 weder

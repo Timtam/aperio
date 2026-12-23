@@ -117,6 +117,7 @@ import {
   cutoffDay,
   defaultNewEventTimes,
   deletionsNotRestoredSentence,
+  lastLookMissedSentence,
   describeRecurrence,
   eventPrefillFrom,
   eventWriteErrorMessage,
@@ -3042,13 +3043,17 @@ export default function EventEditorModal({
             // The old series was not cut, and the new one could not be deleted
             // again: it may stand twice. That is said first, with what went
             // wrong — and only closed, as above (210).
+            // The new one was made with its invitation.
             if (seriesMaybeShownTwice(err)) {
+              const sentence = t('dialogs.event.thisAndFutureMaybeTwice', {
+                title: trimmedTitle,
+                date,
+                detail: eventWriteFailureReason(err, t),
+              });
               throw new CloseOnlyNotice(
-                t('dialogs.event.thisAndFutureMaybeTwice', {
-                  title: trimmedTitle,
-                  date,
-                  detail: eventWriteFailureReason(err, t),
-                }),
+                sendInvitations
+                  ? `${sentence} ${t('dialogs.event.writeError.invitationsMayHaveGone')}`
+                  : sentence,
               );
             }
             // Cutting the old series was refused and the new one deleted
@@ -3111,13 +3116,27 @@ export default function EventEditorModal({
           // The new series is written even when cutting the old one short may
           // not have reached the provider (145): then the old one may still run
           // through the cutoff. That is said on screen, focused, and the editor
-          // goes on only once it is closed (146). Mirrors the desktop.
-          if (written.headCut === 'unsure') {
-            const sentence = t('dialogs.event.thisAndFutureUpdatedMaybeTwice', {
-              title: trimmedTitle,
-              date: cutoffDay(occurrence, i18n.language),
-              detail: eventWriteFailureReason(written.failure, t),
-            });
+          // goes on only once it is closed (146). Cutting the old series can
+          // make Exchange bring its deleted occurrences back too (a zone it
+          // writes again, 247); any it could not delete again are said the same
+          // way (253), and so is a new series the last look at missed. Mirrors
+          // the desktop.
+          const cut =
+            written.headCut === 'unsure'
+              ? t('dialogs.event.thisAndFutureUpdatedMaybeTwice', {
+                  title: trimmedTitle,
+                  date: cutoffDay(occurrence, i18n.language),
+                  detail: eventWriteFailureReason(written.failure, t),
+                })
+              : deletionsNotRestoredSentence(
+                  head.saved?.deletions_not_restored,
+                  trimmedTitle,
+                  i18n.language,
+                  t,
+                );
+          const missed = lastLookMissedSentence(created, trimmedTitle, t);
+          const sentence = [cut, missed].filter(Boolean).join(' ');
+          if (sentence) {
             // Left while it saved: no screen to put the notice on, so it is
             // said — once, and nothing navigates from a screen that is gone.
             if (!shown.current) {
@@ -3125,23 +3144,6 @@ export default function EventEditorModal({
               return;
             }
             setSplitNotice({ sentence, proceed: goOn });
-            return;
-          }
-          // Cutting the old series can make Exchange bring its deleted
-          // occurrences back too (a zone it writes again, 247); any it could
-          // not delete again are said the same way (253). Mirrors the desktop.
-          const back = deletionsNotRestoredSentence(
-            head.saved?.deletions_not_restored,
-            trimmedTitle,
-            i18n.language,
-            t,
-          );
-          if (back != null) {
-            if (!shown.current) {
-              AccessibilityInfo.announceForAccessibility(back);
-              return;
-            }
-            setSplitNotice({ sentence: back, proceed: goOn });
             return;
           }
           AccessibilityInfo.announceForAccessibility(
@@ -3577,6 +3579,23 @@ export default function EventEditorModal({
         // The import list this came from marks its row.
         if (importToken != null && importIndex != null) {
           markImportedFromEditor(importToken, importIndex);
+        }
+        // A series that stands though the last look at it was missed: said on
+        // screen, focused, as after a split. Mirrors the desktop.
+        const missed = lastLookMissedSentence(created, trimmedTitle, t);
+        if (missed) {
+          if (!shown.current) {
+            AccessibilityInfo.announceForAccessibility(missed);
+            return;
+          }
+          leavingNotice.current = false;
+          setSplitNotice({
+            sentence: missed,
+            proceed: async () => {
+              navigation.goBack();
+            },
+          });
+          return;
         }
         AccessibilityInfo.announceForAccessibility(
           t('dialogs.event.created', { title: created.title }),

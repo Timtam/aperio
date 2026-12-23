@@ -198,6 +198,7 @@ pub fn events_for_contacts(
                 accepts_exception_loss: false,
                 occurrence_shift_minutes: None,
                 deletions_not_restored: Vec::new(),
+                last_look_error: None,
                 id: format!("{BIRTHDAY_EVENT_PREFIX}{}:{}", contact.id, year),
                 calendar_id: calendar_id.to_string(),
                 // The age rides IN the title when the birth year is known —

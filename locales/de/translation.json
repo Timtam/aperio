@@ -2134,6 +2134,7 @@
           "deleted_other": "{{count}} gelöschte Vorkommen"
         }
       },
+      "lastLookMissed": "„{{title}}“ ist gespeichert, und die Einladungen sind verschickt. Danach konnte Aperio die Serie nicht noch einmal ansehen. Bitte prüfe sie kurz im Kalender.",
       "deletionsNotRestored_one": "„{{title}}“ ist gespeichert. Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte es nicht wieder löschen: {{days}}. Lösche es bitte einzeln.",
       "deletionsNotRestored_other": "„{{title}}“ ist gespeichert. {{count}} gelöschte Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte sie nicht wieder löschen: {{days}}. Lösche sie bitte einzeln.",
       "deletionsNotRestoredAfter_one": "Ein gelöschtes Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte es nicht wieder löschen: {{days}}. Lösche es bitte einzeln.",

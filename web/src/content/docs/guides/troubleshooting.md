@@ -518,6 +518,13 @@ What you can do: try again later; if inviting failed, check the invitees
 first. If it keeps failing, send the log with the report (see below): it names
 the step that failed and why, without any appointment or calendar id.
 
+When the series is there as it should be and the invitations are out, Aperio
+looks at it once more at the end. If the calendar no longer answers then, the
+series stays, so that nobody gets a cancellation, and Aperio says that it
+could not look at it once more. The series is saved then: do not create it
+again, only check briefly that the deleted occurrences really are missing
+there.
+
 ## A new series may stand in the calendar as well
 
 If Aperio could neither complete a new series on Exchange, Google or Microsoft
