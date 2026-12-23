@@ -77,7 +77,7 @@ pub fn format_for(manager: &PluginManager, file_name: &str) -> Option<ImportForm
 /// Errors, for the surfaces to say:
 /// - [`Error::Unsupported`] — no enabled plugin reads files of this kind.
 /// - `invalid_input` — the file is too large
-///   ([`cal_core::ReadRefusal::ImportTooLarge`], [`too_large`]), or its plugin
+///   ([`cal_core::ReadRefusal::ImportTooLarge`], `too_large`), or its plugin
 ///   could not read it (the plugin's own words).
 /// - [`Error::Internal`] — the file could not be opened.
 pub async fn import_file(manager: &PluginManager, path: &Path) -> Result<FileImport, Error> {

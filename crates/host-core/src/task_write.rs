@@ -121,9 +121,9 @@ impl TaskWriteHost<'_> {
 /// - Within the local store, an edit and a move are one `UPDATE`; a completed
 ///   recurring task spawns its next turn, and both go to the sync log.
 /// - A move that involves an external list creates the copy first and then
-///   deletes the original ([`move_across`]).
+///   deletes the original (`move_across`).
 /// - An edit on an external list goes to the provider, then Aperio's own
-///   recurrence step, then the cache ([`update_external`]).
+///   recurrence step, then the cache (`update_external`).
 pub async fn update_task(
     host: &TaskWriteHost<'_>,
     mut task: Task,

@@ -9,10 +9,10 @@
 //! never reaches it.
 //!
 //! Only a call that always asks the provider lifts the gate
-//! ([`Answer::Provider`]): the reads of events, tasks and changes, the
+//! (`Answer::Provider`): the reads of events, tasks and changes, the
 //! meetings listed, and the writes. An iCal feed's body, which its plugin
 //! keeps for half a minute, counts: it is never kept past a busy answer. A
-//! call that may answer from memory or from nothing ([`Answer::Maybe`])
+//! call that may answer from memory or from nothing (`Answer::Maybe`)
 //! says nothing about the provider when it succeeds: the listings of
 //! calendars, task lists and contact lists and a list's contacts (plugins
 //! keep them for minutes, Google's contact lists are fixed), the own
