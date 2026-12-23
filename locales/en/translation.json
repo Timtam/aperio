@@ -2144,7 +2144,7 @@
       "deletionsNotRestoredAfter_other": "Exchange brought back {{count}} deleted occurrences, and Aperio could not delete them again: {{days}}. Please delete them one by one.",
       "writeError": {
         "replyOnly": "Only the organizer can change this meeting. Nothing was changed.",
-        "serverRefused": "The calendar server refused this change ({{detail}}). Nothing was changed.",
+        "serverRefused": "The server refused this change ({{detail}}). Nothing was changed.",
         "identityUnknown": "Aperio could not read this account's own addresses on the calendar server, so it cannot change a meeting there. Nothing was changed.",
         "occurrenceNotWritable": "This one occurrence cannot be changed on its own inside its series. Nothing was changed.",
         "unsafeToWrite": "Aperio cannot change this event safely: what else is stored with it on the server would be put at risk. Nothing was changed.",
@@ -2187,7 +2187,7 @@
         },
         "reason": {
           "replyOnly": "only the organizer can change this meeting",
-          "serverRefused": "the calendar server refused it ({{detail}})",
+          "serverRefused": "the server refused it ({{detail}})",
           "identityUnknown": "Aperio could not read this account's own addresses on the calendar server",
           "occurrenceNotWritable": "this occurrence cannot be changed on its own inside its series",
           "unsafeToWrite": "Aperio cannot change it safely on the server",

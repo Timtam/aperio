@@ -238,7 +238,7 @@ pub async fn list_sections(client: &VikunjaClient, list_id: &str) -> VikunjaResu
     let path = format!("/projects/{project_id}/views/{}/buckets", view.id);
     let buckets: Vec<BucketEntry> = match get_all_pages(client, &path).await {
         Ok(b) => b,
-        Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+        Err(err) if err.no_answer() => return Err(err),
         Err(_) => return Ok(Vec::new()),
     };
     // The done bucket is Vikunja's done-status mechanism, not a user section —
@@ -396,14 +396,13 @@ pub async fn delete_section(
 /// Resolve a project's kanban view (id + default bucket), if it has one.
 /// One `GET /projects/{id}/views`; `None` (error swallowed) on servers
 /// without the views endpoint, matching `list_sections`' graceful
-/// degradation. A busy server is no answer about the views (decision 270):
-/// read as "no kanban view", the tasks came back without their sections and
-/// the cache stored them so.
+/// degradation. No answer ([`VikunjaError::no_answer`]) says nothing about the
+/// views and is returned.
 async fn kanban_view(client: &VikunjaClient, project_id: i64) -> VikunjaResult<Option<KanbanView>> {
     let views: Vec<ViewEntry> =
         match get_all_pages(client, &format!("/projects/{project_id}/views")).await {
             Ok(views) => views,
-            Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+            Err(err) if err.no_answer() => return Err(err),
             Err(_) => return Ok(None),
         };
     Ok(views
@@ -418,8 +417,8 @@ async fn kanban_view(client: &VikunjaClient, project_id: i64) -> VikunjaResult<O
 
 /// The lowest-`position` bucket of a kanban view — Vikunja's implicit
 /// default when the view sets no explicit `default_bucket_id`. `None` if
-/// the buckets can't be read. `exclude` (the done bucket, `0` = none) is
-/// skipped so we never fall back to filing a task as "done".
+/// the server doesn't list the buckets. `exclude` (the done bucket, `0` =
+/// none) is skipped so we never fall back to filing a task as "done".
 async fn leftmost_bucket(
     client: &VikunjaClient,
     project_id: i64,
@@ -433,7 +432,7 @@ async fn leftmost_bucket(
     .await
     {
         Ok(buckets) => buckets,
-        Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+        Err(err) if err.no_answer() => return Err(err),
         Err(_) => return Ok(None),
     };
     Ok(buckets
@@ -468,7 +467,7 @@ async fn current_bucket(
         .await
     {
         Ok(entry) => entry,
-        Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+        Err(err) if err.no_answer() => return Err(err),
         Err(_) => return Ok(None),
     };
     Ok(entry
@@ -493,12 +492,12 @@ async fn current_bucket(
 /// reports the real section, not an optimistic guess): the target on a
 /// successful move, the unchanged current bucket on a no-op / failed /
 /// skipped move, or `None` when it genuinely can't be determined (no
-/// kanban view, or the current bucket couldn't be read). A busy server, for
-/// the move or the reads before it, is the one error it returns (decision
-/// 270): the caller says the save stands in part. With `strict`, a failed
-/// move itself is returned whatever its cause, for a caller that names it:
-/// an update, and a move's copy ([`NewTask::keep_what_landed`]). Only a
-/// plain create keeps a failed move to the log.
+/// kanban view, or the current bucket couldn't be read). No answer
+/// ([`VikunjaError::no_answer`]), for the move or the reads before it, is the
+/// one error it always returns: the caller knows what that means for its save.
+/// With `strict`, a failed move itself is returned whatever its cause, for a
+/// caller that names it: an update, and a move's copy
+/// ([`NewTask::keep_what_landed`]).
 async fn move_task_bucket(
     client: &VikunjaClient,
     task: &Task,
@@ -574,7 +573,7 @@ async fn move_task_bucket(
     match moved {
         // `target` is a non-done bucket by construction.
         Ok(_) => Ok(Some(target)),
-        Err(err) if strict || crate::busy_detail(&err).is_some() => Err(err),
+        Err(err) if strict || err.no_answer() => Err(err),
         Err(err) => {
             tracing::warn!(
                 ?err,
@@ -615,8 +614,11 @@ async fn set_assignees(
 
 /// A later request of a create, `step`, met `err` after the task stood. A
 /// create that keeps what landed ([`NewTask::keep_what_landed`], a move's
-/// copy) names `part` on the row with the error as it came, and goes on; any
-/// other answers the error as a later step's (decision 277).
+/// copy) names `part` on the row with the error as it came, and goes on. Any
+/// other answers failed people, and a busy Vikunja anywhere, as a later step's
+/// error (decision 277). It goes on without a section or a parent and leaves
+/// them to the log: a copy makes the task before its subtasks, and an error
+/// here would cost it all of them.
 fn left_out_or_fail(
     row: &mut Task,
     task: &NewTask,
@@ -624,11 +626,14 @@ fn left_out_or_fail(
     step: &'static str,
     err: VikunjaError,
 ) -> VikunjaResult<()> {
-    if !task.keep_what_landed {
+    if task.keep_what_landed {
+        row.left_out
+            .push(cal_core::LeftOut::new(part, &crate::to_write_error(err)));
+    } else if part == TaskPart::Assignees || matches!(err, VikunjaError::Busy { .. }) {
         return Err(err.after_landed(step));
+    } else {
+        tracing::warn!(error = %err, step, "Vikunja created the task without this step");
     }
-    row.left_out
-        .push(cal_core::LeftOut::new(part, &crate::to_core_error(err)));
     Ok(())
 }
 
@@ -668,8 +673,8 @@ pub async fn create_task(
     // Honour the requested section. A fresh task lands in the view's default
     // bucket, so relocate it the way `update_task` does — otherwise a
     // sectioned task (e.g. a spawned recurring instance, DESIGN §9.12) drifts
-    // to the default column. Best-effort: a move failure never fails the
-    // create, and the done bucket is filtered inside `move_task_bucket`.
+    // to the default column. Best-effort: only a busy Vikunja fails the create
+    // here, and the done bucket is filtered inside `move_task_bucket`.
     //
     // EXCEPT for a task CREATED as completed — the same guard `update_task`
     // has: Vikunja files a done task into the kanban done bucket, and moving
@@ -733,38 +738,22 @@ pub async fn create_task(
     // flattened every subtask created on a Vikunja list). Best-effort like
     // the bucket move: the task itself is already created, so a failed link
     // leaves it visible-but-flat (`parent_id: None` in the returned task)
-    // rather than erroring after the fact.
+    // rather than erroring after the fact. A move's copy names it: its subtask
+    // would otherwise arrive flat without a word.
     if let Some(parent) = task.parent_id.as_deref() {
-        match parse_id(parent, "parent task id") {
-            Ok(parent_id) => match set_parent_relation(client, new_id, parent_id).await {
-                Ok(()) => mapped.parent_id = Some(parent.to_string()),
-                // A move's copy names any failed link: its subtask would
-                // otherwise arrive flat without a word.
-                Err(err) if crate::busy_detail(&err).is_some() || task.keep_what_landed => {
-                    left_out_or_fail(
-                        &mut mapped,
-                        &task,
-                        TaskPart::Parent,
-                        cal_core::PARENT_STEP,
-                        err,
-                    )?
-                }
-                Err(err) => tracing::warn!(
-                    error = %err,
-                    "Vikunja adapter could not link the new subtask to its parent",
-                ),
-            },
-            Err(err) if task.keep_what_landed => left_out_or_fail(
+        let linked = match parse_id(parent, "parent task id") {
+            Ok(parent_id) => set_parent_relation(client, new_id, parent_id).await,
+            Err(err) => Err(err),
+        };
+        match linked {
+            Ok(()) => mapped.parent_id = Some(parent.to_string()),
+            Err(err) => left_out_or_fail(
                 &mut mapped,
                 &task,
                 TaskPart::Parent,
                 cal_core::PARENT_STEP,
                 err,
             )?,
-            Err(err) => tracing::warn!(
-                error = %err,
-                "Vikunja adapter could not link the new subtask to its parent",
-            ),
         }
     }
     Ok(mapped)
@@ -854,11 +843,12 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
 /// `GET /tasks/{id}`. The ReadOne handler is what populates
 /// `related_tasks` — update responses echo the request and leave it
 /// empty (same reason `current_bucket` does its own GET). `None` when
-/// the read fails — callers skip the reconcile rather than guess.
+/// the server refuses the read — callers skip the reconcile rather than
+/// guess.
 async fn current_parents(client: &VikunjaClient, task_id: i64) -> VikunjaResult<Option<Vec<i64>>> {
     let entry: TaskEntry = match client.get_json(&format!("/tasks/{task_id}")).await {
         Ok(entry) => entry,
-        Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+        Err(err) if err.no_answer() => return Err(err),
         Err(_) => return Ok(None),
     };
     Ok(Some(
@@ -886,8 +876,8 @@ async fn current_parents(client: &VikunjaClient, task_id: i64) -> VikunjaResult<
 /// parent behind the desired one that will not unlink is only logged:
 /// the row reads right. When the authoritative state can't even be read
 /// the relations are left untouched and the caller's intent is reported
-/// (the overwhelmingly common edit doesn't change the parent). A busy
-/// server is returned at once (decision 270).
+/// (the overwhelmingly common edit doesn't change the parent). No answer
+/// ([`VikunjaError::no_answer`]) is returned at once.
 async fn reconcile_parent(
     client: &VikunjaClient,
     task_id: i64,
@@ -922,7 +912,7 @@ async fn reconcile_parent(
         }
         match remove_parent_relation(client, task_id, old).await {
             Ok(()) => remaining.retain(|&p| p != old),
-            Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+            Err(err) if err.no_answer() => return Err(err),
             Err(err) => {
                 tracing::warn!(
                     error = %err,
@@ -936,7 +926,7 @@ async fn reconcile_parent(
         if !remaining.contains(&new_parent) {
             match set_parent_relation(client, task_id, new_parent).await {
                 Ok(()) => remaining.push(new_parent),
-                Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+                Err(err) if err.no_answer() => return Err(err),
                 Err(err) => {
                     tracing::warn!(
                         error = %err,
@@ -1161,8 +1151,8 @@ pub async fn list_task_list_shares(
     let entries: Vec<ProjectUserEntry> =
         match get_all_pages(client, &format!("/projects/{project_id}/users")).await {
             Ok(e) => e,
-            // A busy server is no answer about the members (decision 270).
-            Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+            // No answer is none about the members.
+            Err(err) if err.no_answer() => return Err(err),
             Err(_) => return Ok(Vec::new()),
         };
     Ok(entries
@@ -3722,7 +3712,7 @@ mod tests {
     /// The core error of a failed update, checked to stand in part at
     /// `step`, a fact of it; its log text is returned.
     fn partly_saved_at(err: VikunjaError, step: &str) -> String {
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.is_partly_saved(), "{core:?}");
         assert!(!core.never_landed(), "{core:?}");
         assert!(core.status_landed(), "{core:?}");
@@ -3781,7 +3771,10 @@ mod tests {
         task.parent_id = Some("8".into());
         let err = update_task(&client, &task).await.unwrap_err();
         let text = partly_saved_at(err, cal_core::PARENT_STEP);
-        assert!(text.starts_with("partly-saved: parent auth: "), "{text}");
+        assert_eq!(
+            text,
+            "partly-saved: parent forbidden: server-refused: HTTP 403: forbidden"
+        );
     }
 
     /// A stale second parent behind the one asked for that will not unlink
@@ -4419,7 +4412,7 @@ mod tests {
             let err = create_task(&fixture_client(&server.url()), "5", new_task_min("Play"))
                 .await
                 .unwrap_err();
-            let core = crate::to_core_error_for_tests(err);
+            let core = crate::to_write_error(err);
             assert!(core.is_provider_busy(), "{core:?}");
             match header {
                 Some(_) => {
@@ -4448,7 +4441,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(
-            crate::to_core_error_for_tests(err).message(),
+            crate::to_write_error(err).message(),
             "provider-busy: http-429 wait=40"
         );
     }
@@ -4474,7 +4467,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.is_provider_busy(), "{core:?}");
         let wait = core.provider_wait().expect("a wait").as_secs();
         // Less by however long the machine took to get here.
@@ -4514,7 +4507,7 @@ mod tests {
         let err = create_task(&fixture_client(&server.url()), "5", new)
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.is_partly_saved(), "{core:?}");
         // The step is the last word: no wait behind it (§9.4.5a).
         assert_eq!(core.provider_wait(), None);
@@ -4549,13 +4542,14 @@ mod tests {
         let err = create_task(&fixture_client(&server.url()), "5", new)
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.is_partly_saved(), "{core:?}");
         assert!(!core.never_landed(), "{core:?}");
         assert_eq!(core.partly_saved_step(), Some(cal_core::ASSIGNEES_STEP));
-        assert!(
-            core.message().starts_with("partly-saved: assignees auth: "),
-            "{core:?}"
+        // No rights is the server's refusal, not a sign-in that failed (F7).
+        assert_eq!(
+            core.message(),
+            "partly-saved: assignees forbidden: server-refused: HTTP 403: forbidden"
         );
         // The people went out with the fields, the status too.
         assert!(core.status_landed(), "{core:?}");
@@ -4632,7 +4626,7 @@ mod tests {
         let err = create_task(&fixture_client(&server.url()), "5", new_task_min("Play"))
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.never_landed(), "{core:?}");
         assert_eq!(
             (core.code(), core.message()),
@@ -4656,12 +4650,220 @@ mod tests {
         let err = get_tasks(&fixture_client(&server.url()), "3")
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_core_error(err);
         assert!(core.is_provider_busy());
         assert_eq!(
             core.provider_wait(),
             Some(std::time::Duration::from_secs(20))
         );
+    }
+
+    /// Neither is a gateway's word for a Vikunja that is restarting. An older
+    /// server without the endpoint, or a token that may not read the views,
+    /// did answer: its tasks are read, without sections.
+    #[tokio::test]
+    async fn only_an_answer_leaves_the_tasks_without_their_sections() {
+        for (status, read) in [
+            (401, true),
+            (404, true),
+            (500, true),
+            (502, false),
+            (504, false),
+        ] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("GET", "/api/v1/projects/3/views")
+                .with_status(status)
+                .create_async()
+                .await;
+            server
+                .mock(
+                    "GET",
+                    "/api/v1/projects/3/tasks?page=1&per_page=50&expand=buckets",
+                )
+                .with_status(200)
+                .with_body(r#"[{"id":7,"title":"Play","project_id":3}]"#)
+                .create_async()
+                .await;
+            let client = fixture_client(&server.url());
+            assert_eq!(get_tasks(&client, "3").await.is_ok(), read, "{status}");
+            let sections = list_sections(&client, "3").await;
+            assert_eq!(sections.is_ok(), read, "{status}");
+        }
+    }
+
+    /// The fields landed, then the connection broke or a gateway answered for
+    /// Vikunja, at each read a later step needs: the save stands in part. It
+    /// called itself complete, and the section or the parent stayed as it was.
+    #[tokio::test]
+    async fn a_step_whose_read_got_no_answer_is_not_called_saved() {
+        let views = (
+            "/api/v1/projects/3/views",
+            r#"[{"id":11,"view_kind":"kanban","default_bucket_id":5}]"#,
+        );
+        let bucket = (
+            "/api/v1/tasks/7?expand=buckets",
+            r#"{"id":7,"buckets":[{"id":12,"project_view_id":11}]}"#,
+        );
+        let parents = ("/api/v1/tasks/7", r#"{"id":7}"#);
+        for (silent, step) in [
+            (views.0, cal_core::SECTION_STEP),
+            (bucket.0, cal_core::SECTION_STEP),
+            (parents.0, cal_core::PARENT_STEP),
+        ] {
+            let mut server = Server::new_async().await;
+            mount_update_prelude(&mut server).await;
+            for (path, body) in [views, bucket, parents] {
+                let status = if path == silent { 502 } else { 200 };
+                server
+                    .mock("GET", path)
+                    .with_status(status)
+                    .with_body(body)
+                    .create_async()
+                    .await;
+            }
+            let client = fixture_client(&server.url());
+            let err = update_task(&client, &task_fixture("7", "3", Some("12")))
+                .await
+                .unwrap_err();
+            let text = partly_saved_at(err, step);
+            assert!(
+                text.starts_with(&format!("partly-saved: {step} ")),
+                "{text}"
+            );
+        }
+    }
+
+    /// A plain create goes on without a step that failed, also one no answer
+    /// came for: a copy makes the task before its subtasks, and an error here
+    /// would cost it all of them. The row does not claim the step. Only a busy
+    /// Vikunja stops there, and the task stands in part.
+    #[tokio::test]
+    async fn a_plain_create_goes_on_without_a_step_that_failed() {
+        for (moved, linked) in [(500, 500), (502, 200), (200, 502), (429, 200), (200, 429)] {
+            let mut server = Server::new_async().await;
+            for (method, path, status, body) in [
+                (
+                    "PUT",
+                    "/api/v1/projects/5/tasks",
+                    200,
+                    r#"{"id":99,"title":"Play","project_id":5}"#,
+                ),
+                (
+                    "GET",
+                    "/api/v1/projects/5/views",
+                    200,
+                    r#"[{"id":11,"view_kind":"kanban","default_bucket_id":5}]"#,
+                ),
+                (
+                    "GET",
+                    "/api/v1/tasks/99?expand=buckets",
+                    200,
+                    r#"{"id":99,"buckets":[{"id":5,"project_view_id":11}]}"#,
+                ),
+                (
+                    "POST",
+                    "/api/v1/projects/5/views/11/buckets/12/tasks",
+                    moved,
+                    "{}",
+                ),
+                ("PUT", "/api/v1/tasks/99/relations", linked, "{}"),
+            ] {
+                server
+                    .mock(method, path)
+                    .with_status(status)
+                    .with_body(body)
+                    .create_async()
+                    .await;
+            }
+            let mut new = new_task_min("Play");
+            new.section_id = Some("12".into());
+            new.parent_id = Some("8".into());
+            let created = create_task(&fixture_client(&server.url()), "5", new).await;
+            if let Some(step) = match (moved, linked) {
+                (429, _) => Some(cal_core::SECTION_STEP),
+                (_, 429) => Some(cal_core::PARENT_STEP),
+                _ => None,
+            } {
+                partly_saved_at(created.unwrap_err(), step);
+                continue;
+            }
+            let row = created.unwrap();
+            assert_eq!(
+                row.section_id.as_deref() == Some("12"),
+                moved == 200,
+                "{moved}"
+            );
+            assert_eq!(row.parent_id.is_some(), linked == 200, "{linked}");
+        }
+    }
+
+    /// Which failures are no answer of Vikunja's.
+    #[test]
+    fn no_answer_is_busy_a_lost_connection_or_a_gateways() {
+        let http = |status| VikunjaError::Http {
+            status,
+            message: String::new(),
+        };
+        for silent in [
+            VikunjaError::Busy { retry_after: None },
+            VikunjaError::Network("reset".into()),
+            VikunjaError::Unreached("refused".into()),
+            http(502),
+            http(503),
+            http(504),
+        ] {
+            assert!(silent.no_answer(), "{silent:?}");
+        }
+        for said in [
+            http(401),
+            http(404),
+            http(500),
+            VikunjaError::Protocol("json".into()),
+        ] {
+            assert!(!said.no_answer(), "{said:?}");
+        }
+    }
+
+    /// A write that could not even connect is told apart from one whose answer
+    /// was lost, which may have landed.
+    #[tokio::test]
+    async fn a_write_that_never_left_is_unreached() {
+        let task = task_fixture("7", "3", None);
+        let err = update_task(&fixture_client("http://127.0.0.1:1"), &task)
+            .await
+            .unwrap_err();
+        let core = crate::to_write_error(err);
+        assert_eq!(core.class(), cal_core::ErrorClass::Unreached, "{core:?}");
+        let lost = crate::to_write_error(VikunjaError::Network("reset".into()));
+        assert_eq!(lost.class(), cal_core::ErrorClass::Network, "{lost:?}");
+    }
+
+    /// A write Vikunja turned down whole is its refusal, with its reason; the
+    /// same status to a read stays what the sign-in or the answer made it.
+    #[test]
+    fn a_refused_write_says_so_and_a_refused_read_is_a_sign_in() {
+        let http = |status| VikunjaError::Http {
+            status,
+            message: "no".into(),
+        };
+        for status in [400u16, 403, 412, 422] {
+            let core = crate::to_write_error(http(status));
+            let refused = Some(cal_core::WriteRefusal::ServerRefused);
+            assert_eq!(core.refusal(), refused, "{status}");
+            assert!(core.never_landed(), "{status}");
+            assert!(core.message().ends_with(": no"), "{core:?}");
+        }
+        for (status, class) in [
+            (401, cal_core::ErrorClass::Auth),
+            (404, cal_core::ErrorClass::NotFound),
+            (409, cal_core::ErrorClass::Conflict),
+            (500, cal_core::ErrorClass::Protocol),
+        ] {
+            assert_eq!(crate::to_write_error(http(status)).class(), class);
+        }
+        let read = crate::to_core_error(http(403));
+        assert_eq!(read.class(), cal_core::ErrorClass::Auth);
     }
 
     /// A busy server is no answer about a list's members.
@@ -4677,7 +4879,7 @@ mod tests {
         let err = list_task_list_shares(&fixture_client(&server.url()), "3")
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_core_error(err);
         assert!(core.is_provider_busy());
         assert_eq!(
             core.provider_wait(),
@@ -4739,7 +4941,7 @@ mod tests {
             new.parent_id = Some("42".into());
             let result = create_task(&fixture_client(&server.url()), "5", new).await;
             if !keep {
-                let core = crate::to_core_error_for_tests(result.unwrap_err());
+                let core = crate::to_write_error(result.unwrap_err());
                 assert!(core.is_partly_saved(), "{core:?}");
                 continue;
             }
@@ -4834,7 +5036,8 @@ mod tests {
                 assert_eq!(cause.text(), "section-full: vikunja-10004");
             } else if move_status == 412 {
                 let cause = row.left_out[0].cause.as_ref().unwrap();
-                assert_eq!(cause.class, cal_core::ErrorClass::Conflict, "{cause:?}");
+                assert_eq!(cause.refusal, Some(cal_core::WriteRefusal::ServerRefused));
+                assert_eq!(cause.text(), "server-refused: HTTP 412: limit");
             } else {
                 assert_eq!(row.left_out[0].cause, None);
             }

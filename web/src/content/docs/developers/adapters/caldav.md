@@ -51,7 +51,9 @@ Apple's well-known endpoints.
   reached the server, and the replay's answer may be about it. Every write is
   sent through `send_write`, and a replay answered with any failure is unsure
   (`WriteAnswer::settled`, a network error that says it may have been saved),
-  never a refusal or a busy server. A caller's own reading goes first: a
+  never a refusal or a busy server. A write no attempt of which found a
+  connection was never sent, and says so (`CaldavError::Unreached`); once one
+  went out, a replay without a connection stays unsure. A caller's own reading goes first: a
   replayed 404 on a delete is gone, a 405 on a MKCALENDAR is the collection
   the first attempt made, a 412 on a create guarded by `If-None-Match` is the
   first attempt's resource when Aperio named the resource (a minted UID, or
@@ -72,8 +74,10 @@ Apple's well-known endpoints.
   unsure, never done, and so is one where another calendar refused the
   delete: the event may be gone already, and no wait goes with it. A failure on an earlier calendar that may have landed
   (a lost answer, a server error) stays what it was, whatever a later
-  calendar answers (`WalkFailures`). A contact's PUT replaces the whole vCard, so a busy read
-  of its photo sends nothing rather than wiping the avatar.
+  calendar answers (`WalkFailures`); a calendar that was never reached says
+  more than another's refusal, as it is still to be asked. A contact's PUT replaces the whole vCard, so a read of
+  its photo that fails for any reason sends nothing rather than wiping the
+  avatar.
 - **A busy server on a read.** A read answered 429, or 503 with
   `Retry-After` (`http::read_failure`; a write answered so may have been
   carried out, so writes never read it that way), is a busy provider with the
@@ -99,7 +103,11 @@ Apple's well-known endpoints.
   is found. A CalDAV-only server (no address books) and a CardDAV-only
   server (e.g. Synology Contacts — advertises an `addressbook-home-set`
   but no `calendar-home-set`) both work; the missing side's listings just
-  come back empty. Well-known resolution tries `/.well-known/caldav` then
+  come back empty. Only an answer says that a side is missing: no such
+  property, a 4xx or a 501. A probe that got none (no connection, a server
+  error, a 401 or 403) is asked again when its side is needed, and its error
+  is the answer while it keeps failing. Read as "no calendars", it had a
+  delete say for certain that the event was gone. Well-known resolution tries `/.well-known/caldav` then
   `/.well-known/carddav`. (Before this, a contacts-only server failed
   account creation with a "not found" error because the calendar home was
   mandatory.)
@@ -267,7 +275,14 @@ Apple's well-known endpoints.
   same user as ORGANIZER from the invitees. When the probe for the addresses
   fails on a network or server error, it is repeated before the next read
   that needs it, and while it keeps failing that read fails: the host keeps
-  its cache instead of storing a guess that a delta would never revisit.
+  its cache instead of storing a guess that a delta would never revisit. A
+  write that needs the addresses is refused then, with nothing sent
+  (`identity-unknown`, as a request that was never reached): one that names
+  guests for the server to invite, as the meeting would lose them without a
+  word, and any change to a meeting that has an ORGANIZER. An answer to an
+  invitation says that the server was not reached, and while the server is
+  busy every write says so. Everything else goes ahead, guests invited by file
+  included.
 - **A write carries a meeting's lines; it never rebuilds them.** On an RFC
   6638 server the organizer's copy is the invitation: the server mails the
   attendees whenever it changes, and a PUT without ORGANIZER is a "remove"
@@ -286,9 +301,14 @@ Apple's well-known endpoints.
   resource untouched. A save that changes nothing the server stores (only a
   colour kept on this device or a reminder's sound, say) is not sent, nor is
   skipping an occurrence the series skips already, because every PUT of a
-  meeting mails its guests. A 403 on a PUT or DELETE (a save, a delete, an
-  answer to an invitation) is reported as the server's refusal (`Forbidden`,
-  with the `DAV:error` precondition), not as a login problem.
+  meeting mails its guests. A 403 on a write is reported as the server's
+  refusal (`Forbidden`, with the `DAV:error` precondition where it names one),
+  not as a login problem: an event's, a task's and a contact's alike, and a
+  renamed collection's (`to_write_error`). In what a write reads first —
+  discovery, the listings, the resource itself — a 403 means the credentials
+  and no status is a refusal (`CaldavError::of_a_read`), and a "not found" of
+  discovery or a listing is not the event's (`account_read`), which a delete
+  takes for done.
 - **And it takes only the attendee's own changes.** Those calendars also
   carry `invitations_reply_only`, so the editors show a meeting somebody else
   organizes read-only apart from the reply and the account's own reminders

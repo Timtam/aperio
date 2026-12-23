@@ -49,7 +49,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{
     delete_absolute, get_absolute, get_absolute_bytes, patch_absolute, post_absolute, put_absolute,
-    urlencoding, ApiState,
+    read_before_write, urlencoding, ApiState,
 };
 use crate::error::{GoogleError, GoogleResult};
 
@@ -944,7 +944,9 @@ async fn update_contact_group(state: &ApiState, contact: Contact) -> GoogleResul
         "{}/{}?maxMembers=1000&groupFields=name,groupType,memberCount,metadata",
         state.people_base, contact.id,
     );
-    let existing: ContactGroup = get_absolute(state, &existing_url).await?;
+    let existing: ContactGroup = get_absolute(state, &existing_url)
+        .await
+        .map_err(read_before_write)?;
     let existing_member_ids: Vec<String> =
         existing.member_resource_names.clone().unwrap_or_default();
 

@@ -276,7 +276,7 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
         // What the adapter reads as an error of its own for any create: the
         // server refusing the event, the sign-in, or the calendar.
         let turned_down = cal_core::WriteRefusal::refused_status(answer.status)
-            || matches!(answer.status, 401 | 403 | 404);
+            || matches!(answer.status, 401 | 404);
         if turned_down {
             return Told::NotMade(error_of(&answer));
         }

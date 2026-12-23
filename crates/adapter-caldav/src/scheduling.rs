@@ -131,10 +131,12 @@ pub fn attendee_copy(server_block: &str, ctx: &WriteCtx) -> CaldavResult<bool> {
 }
 
 /// Without the account's own addresses nothing can be decided about a
-/// meeting, and a guess would cancel it for its guests.
-fn identity_unknown() -> CaldavError {
+/// meeting, and a guess would cancel it for its guests. They are unknown while
+/// the server does not answer for them, so the write never got there: the same
+/// one may go through later.
+pub(crate) fn identity_unknown() -> CaldavError {
     CaldavError::Refused {
-        class: cal_core::ErrorClass::Network,
+        class: cal_core::ErrorClass::Unreached,
         refusal: WriteRefusal::IdentityUnknown,
         detail: "the account's own addresses on this server could not be read; nothing was saved"
             .into(),

@@ -251,26 +251,11 @@ pub async fn update_contact(
     // PHOTO (if any), and pass it through the rebuilder. The GET
     // costs us a round-trip but only for contacts whose listing
     // flag claims an avatar; photo-less contacts skip it.
+    // One that fails for any reason stops the update with
+    // nothing written: without the photo, the PUT would wipe it.
     let preserved_photo = if contact.has_photo {
-        match fetch_vcard_body(client, &resource, credentials).await {
-            Ok((body, _)) => parse_vcard_photo(&body),
-            // A busy server does nothing now, so nothing is sent: written
-            // without the photo, the PUT would wipe the avatar for a
-            // throttled read (decision 270).
-            Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
-            Err(err) => {
-                // Don't fail the whole update on a transient
-                // photo-fetch hiccup; log and proceed without
-                // preservation. A frontend that wanted the photo
-                // back can call set_contact_photo explicitly.
-                tracing::warn!(
-                    contact_id = %contact.id,
-                    ?err,
-                    "could not preserve PHOTO on update; proceeding without",
-                );
-                None
-            }
-        }
+        let (body, _) = fetch_vcard_body(client, &resource, credentials).await?;
+        parse_vcard_photo(&body)
     } else {
         None
     };
@@ -323,7 +308,7 @@ async fn fetch_vcard_body(
         .await?;
     let status = response.status();
     if !status.is_success() {
-        return Err(crate::http::read_failure(response).await);
+        return Err(crate::http::read_failure(response).await.of_a_read());
     }
     let etag = response
         .headers()
@@ -896,17 +881,7 @@ END:VCARD&#13;
             .expect(0)
             .create_async()
             .await;
-        let contact: Contact = serde_json::from_value(serde_json::json!({
-            "id": "/addressbooks/alice/c1.vcf|c1@aperio",
-            "list_id": format!("{}/addressbooks/alice/", server.url()),
-            "display_name": "Anna", "given_name": "Anna", "family_name": null,
-            "organization": null, "emails": [], "phone_numbers": [], "urls": [],
-            "birthday": null, "anniversary": null, "notes": null, "addresses": [],
-            "members": null, "has_photo": true,
-            "created_at": "2026-05-01T00:00:00Z", "updated_at": "2026-05-01T00:00:00Z",
-            "etag": null
-        }))
-        .unwrap();
+        let contact = contact_with_photo(&server);
         let err = update_contact(&client(), contact, &creds(&server.url()))
             .await
             .unwrap_err();
@@ -919,6 +894,53 @@ END:VCARD&#13;
             "{err:?}"
         );
         put.assert_async().await;
+    }
+
+    /// The same for a read that failed in any other way: the update says why,
+    /// and the photo stays. A refused one is a sign-in failure, never the
+    /// server turning the change down.
+    #[tokio::test]
+    async fn a_failed_photo_read_sends_no_put() {
+        for (status, class) in [
+            (403, cal_core::ErrorClass::Auth),
+            (404, cal_core::ErrorClass::NotFound),
+            (500, cal_core::ErrorClass::Protocol),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            server
+                .mock("GET", mockito::Matcher::Any)
+                .with_status(status)
+                .create_async()
+                .await;
+            let put = server
+                .mock("PUT", mockito::Matcher::Any)
+                .expect(0)
+                .create_async()
+                .await;
+            let err = update_contact(
+                &client(),
+                contact_with_photo(&server),
+                &creds(&server.url()),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(crate::to_write_error(err).class(), class, "{status}");
+            put.assert_async().await;
+        }
+    }
+
+    fn contact_with_photo(server: &mockito::Server) -> Contact {
+        serde_json::from_value(serde_json::json!({
+            "id": "/addressbooks/alice/c1.vcf|c1@aperio",
+            "list_id": format!("{}/addressbooks/alice/", server.url()),
+            "display_name": "Anna", "given_name": "Anna", "family_name": null,
+            "organization": null, "emails": [], "phone_numbers": [], "urls": [],
+            "birthday": null, "anniversary": null, "notes": null, "addresses": [],
+            "members": null, "has_photo": true,
+            "created_at": "2026-05-01T00:00:00Z", "updated_at": "2026-05-01T00:00:00Z",
+            "etag": null
+        }))
+        .unwrap()
     }
 
     /// A contact's create and its delete, answered 429, did nothing: busy,

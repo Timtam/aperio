@@ -434,11 +434,25 @@ starts with a token or names a wait; text built from pieces it cannot see.
   busy answer that named it (`Error::with_wait_busy`, kept by
   `cal_core::NamedWait`), so the gate holds as far as that answer reached;
   without it, only the kind of data of the call waits.
-- **A status the server turned a write down with** is read through
-  `WriteRefusal::turned_down_by_status`: `ProviderBusy` for 429,
-  `ServerRefused` for 400, 413, 415, 422 and 507, `None` otherwise. Check it
-  before mapping a status to a refusal, so a throttled write never reads as
-  the server refusing the change.
+- **A status the server turned a write down with** goes through
+  `Error::turned_down(status, answer)`: for 400, 403, 413, 415, 422 and 507 it
+  is `ServerRefused`, with the status and the reason the answer gives; for any
+  other status it is `None`, and the adapter's own error stands. 429 is among
+  those (`WriteRefusal::turned_down_by_status` calls it `ProviderBusy`): the
+  wait it names is the adapter's to read. A 403 on a write is a refusal
+  because signing in again would change nothing; on a read, and for a scope
+  the sign-in was never granted, it stays `Authentication`. Map every write
+  through one function of the adapter (`to_write_error` in all of Aperio's),
+  every read through another.
+- **A request that never left** — no connection could be made — is
+  `Error::unreached`, not a network error: a lost answer may have been carried
+  out, this one was not. Only where no request of the same write went out
+  before it: once an earlier attempt or step was sent, the failure is a
+  network error, or the step's `after_landed`.
+- **A read a write depends on** that got no answer (busy, no connection, a
+  gateway's 502 to 504) fails the write, or leaves it in part where something
+  landed. Read as "there is none", it reported a step as done that never
+  happened. An answer, even a refusal, may be read as "this server has none".
 - **A save of several requests** whose later request fails after an earlier
   one landed goes through `Error::after_landed(step)`: whatever the cause,
   it becomes the leftover `partly-saved`, with the step and the cause as
@@ -460,19 +474,17 @@ starts with a token or names a wait; text built from pieces it cannot see.
   recurring task still gets its next turn).
 - **A request that never left** (no connection could be made) is
   `Error::unreached(detail)`, of the kind `ErrorClass::Unreached`. Until the
-  queue of stage 4 decides what becomes of a change never sent, every host
-  and surface reads it as a network error that may have landed (G9). A
-  request that could not be built never left either, but would fail the
-  same way again: a plain network error. Exchange, Google and Microsoft 365
-  tell the two apart (`Unreached`, `NotBuilt`); a step run reads both as
-  nothing sent. Google and Microsoft 365 also say unreached for a write they
-  answered 401: in a series written in steps, when the sign-in could not be
-  renewed for any reason but a refusal or a throttled token endpoint; in any
-  other write, only when the token endpoint or the retry could not connect (a
-  token endpoint that answered with an error stays that error). The write was
-  sent, but not carried out, and stage 4 checks that against what "never sent"
-  means. A sign-in phase that never reaches its token endpoint is a refused
-  sign-in like any other, `<phase>: network error: …`.
+  queue of stage 4 decides what becomes of a change never sent, every host and
+  surface reads it as a network error that may have landed (G9). A request
+  that could not be built never left either, but would fail the same way
+  again: a plain network error. Exchange, Google and Microsoft 365 tell the
+  two apart (`Unreached`, `NotBuilt`); a step run reads both as nothing sent.
+  Google and Microsoft 365 also say unreached for a write they answered 401,
+  when the sign-in could not be renewed for any reason but a refusal or a
+  throttled token endpoint (`not_renewed`), or when the retry could not
+  connect: the write was sent, but not carried out. A sign-in phase that never
+  reaches its token endpoint is a refused sign-in like any other, `<phase>:
+  network error: …`.
 - **A walk or a fallback** stops at a busy answer: asking the next calendar,
   or falling back to a full read, meets the same throttle, and a read that
   gives up on part of the data must not be cached as the whole.
