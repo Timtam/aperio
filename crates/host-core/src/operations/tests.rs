@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cal_core::account_gate::GateEntry;
-use cal_core::operation::{Next, OperationState, PendingMark};
+use cal_core::operation::{Next, OperationState, PendingMark, SavedBy};
 use cal_core::{BusyDetail, BusyReach, Error, Section, Task, TaskList, TaskStatus, TasksFeature};
 use tempfile::TempDir;
 
@@ -65,6 +65,8 @@ struct Board {
     when_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// It moves a repeating task on to its next turn once one is completed.
     moves_on: AtomicBool,
+    /// It keeps no section the next time a task is saved.
+    half: AtomicBool,
 }
 
 impl Default for Board {
@@ -78,6 +80,7 @@ impl Default for Board {
             slow: tokio::sync::Mutex::default(),
             when_read: Mutex::default(),
             moves_on: AtomicBool::default(),
+            half: AtomicBool::default(),
         }
     }
 }
@@ -189,8 +192,13 @@ impl TasksFeature for Board {
                 return Err(Error::Conflict("another version".into()));
             }
             assert_eq!(task.pending, None, "never sent");
+            let section_id = match self.half.swap(false, Ordering::SeqCst) {
+                true => row.section_id.clone(),
+                false => task.section_id.clone(),
+            };
             *row = Task {
                 description: merged.or(task.description.clone()),
+                section_id,
                 ..task
             };
             if self.moves_on.load(Ordering::SeqCst) {
@@ -329,7 +337,7 @@ impl Fixture {
     fn begin_from(&self, before: &Task, task: &Task) -> Begun {
         let next = Next::Edit(Box::new(task.clone()));
         self.operations
-            .begin(ACC, LIST, &task.id, next, Some(before))
+            .begin(ACC, LIST, &task.id, next, Some(before), SavedBy::You)
     }
 
     /// Save a new title as the shared write path does; it may wait.
@@ -365,7 +373,7 @@ impl Fixture {
     fn outside_from(&self, before: &Task, task: &Task) -> OnItsWay {
         let next = Next::Edit(Box::new(task.clone()));
         self.operations
-            .outside(ACC, LIST, &task.id, next, Some(before))
+            .outside(ACC, LIST, &task.id, next, Some(before), SavedBy::You)
     }
 
     /// The save `sent` of `task` reaches the provider.
@@ -793,7 +801,10 @@ async fn a_deletion_waits_and_arrives() {
     for gone in [false, true] {
         let f = Fixture::new().await;
         f.hold();
-        let Begun::Waits(shown) = f.operations.begin(ACC, LIST, "t1", Next::Delete, None) else {
+        let Begun::Waits(shown) =
+            f.operations
+                .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You)
+        else {
             panic!("the account is held");
         };
         assert_eq!(shown.pending, Some(PendingMark::Deleting));
@@ -818,7 +829,9 @@ async fn a_save_takes_an_unsure_deletion_back() {
         for changed in [true, false] {
             let f = Fixture::new().await;
             f.hold();
-            let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+            let begun = f
+                .operations
+                .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
             assert!(begun.waits().is_some());
             f.let_go();
             f.board.answers(match arrived {
@@ -865,7 +878,9 @@ async fn a_save_takes_a_failed_deletion_back() {
     for (failed, unsure) in [(Some(lost()), true), (Some(nowhere), false), (None, true)] {
         for changed in [true, false] {
             let f = Fixture::new().await;
-            let deletion = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+            let deletion = f
+                .operations
+                .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
             let Begun::Goes(deletion) = deletion else {
                 panic!("nothing holds the account");
             };
@@ -914,7 +929,10 @@ async fn a_save_takes_a_repeated_deletion_back() {
             if by_hand {
                 f.let_go();
             }
-            match f.operations.begin(ACC, LIST, "t1", Next::Delete, None) {
+            match f
+                .operations
+                .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You)
+            {
                 Begun::Goes(deletion) => sent = Some(deletion),
                 Begun::Waits(_) => {
                     f.let_go();
@@ -924,7 +942,9 @@ async fn a_save_takes_a_repeated_deletion_back() {
                 }
             }
             assert_eq!(sent.is_some(), by_hand);
-            let again = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+            let again = f
+                .operations
+                .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
             let shown = again.waits().unwrap();
             assert_eq!(shown.pending, Some(PendingMark::Deleting));
             assert_eq!(f.journal().len(), 1);
@@ -951,13 +971,17 @@ async fn a_save_takes_a_repeated_deletion_back() {
 #[tokio::test]
 async fn a_deletion_taken_back_is_wanted_again() {
     let f = Fixture::new().await;
-    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let begun = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     let Begun::Goes(deletion) = begun else {
         panic!("nothing holds the account");
     };
     f.save("t1", "Task t1").await.unwrap();
     assert!(f.journal()[0].taken_back);
-    let again = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let again = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     assert_eq!(again.waits().unwrap().pending, Some(PendingMark::Deleting));
     let shown = f.operations.failed(deletion, &lost()).unwrap();
     assert_eq!(shown.pending, Some(PendingMark::Deleting));
@@ -972,7 +996,9 @@ async fn a_deletion_taken_back_is_wanted_again() {
 async fn a_save_takes_back_what_was_deleted_before() {
     let f = Fixture::new().await;
     f.hold();
-    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let begun = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     assert!(begun.waits().is_some());
     f.let_go();
     f.board.answers(Answer::Fails(read_only()));
@@ -1000,7 +1026,9 @@ async fn a_failed_check_off_leaves_a_deletion_alone() {
     let f = Fixture::new().await;
     f.repeats("t1").await;
     f.hold();
-    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let begun = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     assert!(begun.waits().is_some());
     f.let_go();
     f.board.answers(Answer::Fails(lost()));
@@ -1022,7 +1050,9 @@ async fn a_save_answers_whether_to_delete() {
     let f = Fixture::new().await;
     f.repeats("t1").await;
     f.hold();
-    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let begun = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     assert!(begun.waits().is_some());
     f.board.elsewhere("t1", |t| t.title = "Theirs".into());
     f.let_go();
@@ -1046,14 +1076,18 @@ async fn a_second_deletion_answers_whether_to_delete() {
         let f = Fixture::new().await;
         f.repeats("t1").await;
         f.hold();
-        let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+        let begun = f
+            .operations
+            .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
         assert!(begun.waits().is_some());
         f.board.elsewhere("t1", |t| t.title = "Theirs".into());
         f.let_go();
         f.run().await;
         f.board.asked();
         let turn = f.outside(&f.edited("t1", done));
-        let again = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+        let again = f
+            .operations
+            .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
         assert_eq!(again.waits().unwrap().pending, Some(PendingMark::Deleting));
         assert_eq!(f.states(), [OperationState::Waiting; 2]);
         assert_eq!(f.operations.failed(turn, &read_only()), None);
@@ -1079,7 +1113,9 @@ async fn a_save_in_the_place_of_a_deletion_goes_out() {
     let f = Fixture::new().await;
     f.repeats("t1").await;
     f.hold();
-    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let begun = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     assert!(begun.waits().is_some());
     let turn = f.outside(&f.edited("t1", done));
     let as_it_was = f.shown("t1").title;
@@ -1099,7 +1135,9 @@ async fn a_save_in_the_place_of_a_deletion_goes_out() {
 async fn a_deletion_tried_anew_is_sent() {
     let f = Fixture::new().await;
     f.hold();
-    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let begun = f
+        .operations
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     assert!(begun.waits().is_some());
     f.let_go();
     f.board
@@ -1686,7 +1724,10 @@ async fn a_change_of_a_later_build_is_left_alone() {
     assert_eq!(base, "{\"later\":1}");
     // Deleted, the task has nothing left to want.
     let next = Next::Delete;
-    let Begun::Goes(sent) = f.operations.begin(ACC, LIST, "t1", next, None) else {
+    let Begun::Goes(sent) = f
+        .operations
+        .begin(ACC, LIST, "t1", next, None, SavedBy::You)
+    else {
         panic!("nothing holds it");
     };
     f.operations.saved(ACC, LIST, "t1", None, sent);
@@ -2377,7 +2418,9 @@ async fn a_save_leaves_the_change_of_another_account_alone() {
     assert_eq!(f.journal().len(), 1);
     let save = f.edited("t1", |t| t.priority = cal_core::TaskPriority::High);
     f.outside(&save);
-    let deleted = f.operations.outside(ACC, LIST, "t1", Next::Delete, None);
+    let deleted = f
+        .operations
+        .outside(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
     f.operations.saved(ACC, LIST, "t1", None, deleted);
     assert_eq!(f.journal().len(), 1);
 }
@@ -2542,6 +2585,7 @@ async fn nothing_follows_a_save_that_may_have_arrived() {
         "t1",
         Next::Edit(Box::new(titled)),
         Some(&f.opened("t1")),
+        SavedBy::You,
     );
     let mut second = f.outside(&turn);
     f.operations.failed(first, &lost());
@@ -2657,9 +2701,9 @@ async fn an_answer_of_the_server_before_is_not_kept() {
             f.run().await;
         } else {
             let next = Next::Edit(Box::new(save.clone()));
-            let sent = f
-                .operations
-                .outside(ACC, LIST, "t1", next, Some(&f.opened("t1")));
+            let sent =
+                f.operations
+                    .outside(ACC, LIST, "t1", next, Some(&f.opened("t1")), SavedBy::You);
             let kept = f.kept(&save);
             becomes_another(&f.db);
             f.cache.replace_list_tasks(ACC, LIST, &new_rows).unwrap();
@@ -2701,7 +2745,7 @@ async fn an_answer_is_kept_though_the_store_was_unreadable() {
     let next = Next::Edit(Box::new(save.clone()));
     let sent = f
         .operations
-        .outside(ACC, LIST, "t1", next, Some(&f.opened("t1")));
+        .outside(ACC, LIST, "t1", next, Some(&f.opened("t1")), SavedBy::You);
     f.sql("ALTER TABLE elsewhere RENAME TO write_operations");
     f.operations.saved(ACC, LIST, "t1", Some(&save), sent);
     assert_eq!(f.shown("t1").description.as_deref(), Some("by hand"));

@@ -18,7 +18,11 @@ import { resolveEventColor } from '../intl/eventColor';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { getHiddenCalendars } from './calendarVisibility';
 import { currentUserForList } from './currentUser';
-import { consumeQueuedActionsApplied, drainQueuedActions } from './queuedActions';
+import {
+  consumeQueuedActionsApplied,
+  drainQueuedActions,
+  retryWaitingRequests,
+} from './queuedActions';
 import { useCacheReload, useWhenPassSettled } from './cacheObserver';
 import { subscribeCalendarChanged } from './calendarMutations';
 import { whenStartupSettled } from './startupGate';
@@ -252,7 +256,9 @@ export function useWidgetSnapshot(): void {
   // place the widget is actually looked at.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
+      if (state !== 'active') return;
+      retryWaitingRequests();
+      refresh();
     });
     return () => sub.remove();
   }, [refresh]);

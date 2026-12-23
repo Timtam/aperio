@@ -273,11 +273,10 @@ async fn update_task(
     super::update_task(host, save_of(host, task, previous_list_id, may_wait)).await
 }
 
-/// The save of `task` with nobody next to it.
-async fn update_unattended(host: &TaskWriteHost<'_>, task: Task) -> cal_core::Result<Task> {
+/// The save of `task` made by `by`.
+async fn update_by(host: &TaskWriteHost<'_>, by: SavedBy, task: Task) -> cal_core::Result<Task> {
     let save = save_of(host, task, None, true);
-    let unattended = true;
-    super::update_task(host, TaskSave { unattended, ..save }).await
+    super::update_task(host, TaskSave { by, ..save }).await
 }
 
 fn save_of(
@@ -294,7 +293,7 @@ fn save_of(
         task,
         previous_list_id,
         may_wait,
-        unattended: false,
+        by: SavedBy::You,
     }
 }
 
@@ -589,7 +588,9 @@ async fn a_refusal_nobody_was_there_for_stays_in_the_list() {
     update_task(&host, on(20), None, true).await.unwrap_err();
     assert_eq!(f.kept(), 0);
     for (day, said) in [(20, 1), (21, 0)] {
-        update_unattended(&host, on(day)).await.unwrap_err();
+        update_by(&host, SavedBy::Aperio, on(day))
+            .await
+            .unwrap_err();
         assert_eq!(listed(&f), [OperationState::Refused]);
         let news = f.operations.news().unwrap();
         assert_eq!(news.len(), said, "{day}");
@@ -597,12 +598,21 @@ async fn a_refusal_nobody_was_there_for_stays_in_the_list() {
     // Another change of the same task is news.
     let mut other = task("t-1", "L1");
     other.title = "Bins out, both".into();
-    update_unattended(&host, other).await.unwrap_err();
+    update_by(&host, SavedBy::Aperio, other).await.unwrap_err();
     assert_eq!(listed(&f), [OperationState::Refused; 2]);
     assert_eq!(f.operations.news().unwrap().len(), 1);
     // The task itself reads as the provider has it.
     let shown = f.cache.shown_tasks(ACC, "L1").unwrap();
     assert_eq!(shown[0].title, "Bins out");
+    // It is there too where the save could not have waited, as for the family of a
+    // task the widget failed to check off.
+    let task = completed(task("t-1", "L1"));
+    let save = TaskSave {
+        by: SavedBy::Widget,
+        ..save_of(&host, task, None, false)
+    };
+    super::update_task(&host, save).await.unwrap_err();
+    assert_eq!(listed(&f), [OperationState::Refused; 3]);
 }
 
 /// Somebody else changed the task meanwhile: with nobody next to it the save is
@@ -619,7 +629,7 @@ async fn an_outdated_save_nobody_was_there_for_waits() {
     f.cache.replace_list_tasks(ACC, "L1", &rows).unwrap();
     let mut edit = task("t-1", "L1");
     edit.title = "Bins out, both".into();
-    let shown = update_unattended(&f.host(), edit).await.unwrap();
+    let shown = update_by(&f.host(), SavedBy::Aperio, edit).await.unwrap();
     assert_eq!(shown.pending, Some(PendingMark::NotSent));
     assert_eq!(listed(&f), [OperationState::Waiting]);
 }
@@ -643,7 +653,7 @@ async fn a_turn_completed_in_part_with_nobody_there_goes_on_once() {
     f.cache
         .replace_list_tasks(ACC, "L1", &[open.clone()])
         .unwrap();
-    update_unattended(&f.host(), completed(open))
+    update_by(&f.host(), SavedBy::Widget, completed(open))
         .await
         .unwrap_err();
     let kinds: Vec<_> = f.operations.list().unwrap().changes;
@@ -827,7 +837,7 @@ async fn a_turn_is_completed_once() {
             before: open.clone(),
             previous_list_id: None,
             may_wait: false,
-            unattended: false,
+            by: SavedBy::You,
         };
         super::update_task(&host, save)
     };
@@ -870,7 +880,8 @@ async fn a_press_from_an_old_view_does_not_reach_the_next_turn() {
     };
     let press = || {
         let done = Next::Edit(Box::new(completed(open.clone())));
-        f.operations.outside(ACC, "L1", "t-1", done, Some(&open))
+        f.operations
+            .outside(ACC, "L1", "t-1", done, Some(&open), SavedBy::You)
     };
     store(&open);
     let first = press();

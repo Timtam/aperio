@@ -323,7 +323,7 @@ describe('the silent carry-over batch', () => {
     };
     render(<DayStartReviewChecker />);
     await started();
-    expect(saves).toEqual([expect.objectContaining({ mayWait: true, unattended: true })]);
+    expect(saves).toEqual([expect.objectContaining({ mayWait: true, by: 'aperio' })]);
   });
 
   it('lets the other tasks go after one is refused', async () => {

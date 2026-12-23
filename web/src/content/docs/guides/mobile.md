@@ -337,7 +337,8 @@ for the title, for an event also for the time, and then for the calendar or the
 list. Aperio then opens and creates what you said.
 
 If the provider cannot be reached or is busy, Aperio says so once and tries again
-later by itself. If it does not work at all, Aperio says why.
+by itself, at the latest the next time you open the app. If it does not work at
+all, Aperio says why.
 
 ## Home-screen widget (Android)
 

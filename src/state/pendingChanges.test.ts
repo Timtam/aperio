@@ -218,7 +218,7 @@ describe('where a change stands', () => {
   it('says what else it waits for before that', () => {
     const behind = aChange({ behind_another: true, hold: 'busy' });
     expect(pendingStateText(behind, google(), words)).toBe(
-      'Wartet, bis eine frühere Änderung derselben Aufgabe angekommen ist.',
+      'Wartet, bis eine andere Änderung derselben Aufgabe angekommen ist.',
     );
     expect(pendingStateText(aChange({ hold: 'busy' }), google({ paused: true }), words)).toBe(
       'Noch nicht gesendet, weil du dieses Konto pausiert hast.',

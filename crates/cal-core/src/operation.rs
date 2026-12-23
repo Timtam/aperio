@@ -71,6 +71,29 @@ impl OperationKind {
     }
 }
 
+/// Who makes a save, and so whether anybody is there to be told that it was turned
+/// away.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum SavedBy {
+    /// You, where a surface says what becomes of it.
+    #[default]
+    You,
+    /// You, where none does: on the home screen's widget.
+    Widget,
+    /// Aperio by itself, as with what the morning carries over.
+    Aperio,
+}
+
+impl SavedBy {
+    /// Whether it is said at once that the save was turned away. Any other stays in
+    /// the list, which says so.
+    pub const fn is_told(self) -> bool {
+        matches!(self, Self::You)
+    }
+}
+
 /// Where a change stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -533,6 +556,13 @@ impl TaskChange {
                     .fields
                     .iter()
                     .all(|field| self.fields.contains(field)))
+    }
+
+    /// Whether this change and `other`, another one of the same task, want the same.
+    pub fn wants_the_same(&self, other: &TaskChange) -> bool {
+        let targets = self.target.as_ref().zip(other.target.as_ref());
+        let same = |field: &TaskField| targets.is_none_or(|(one, two)| field.same(one, two));
+        self.kind() == other.kind() && self.fields == other.fields && self.fields.iter().all(same)
     }
 
     /// What is left of this change once a later one decided about `fields`;

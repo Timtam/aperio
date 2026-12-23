@@ -772,8 +772,8 @@ class CalFfiModule : Module() {
       hostCoded { host.createTaskJson(listId, newTaskJson) }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, previousListId: String?, mayWait: Boolean, unattended: Boolean ->
-      hostCoded { host.updateTaskJson(taskJson, beforeJson, previousListId, mayWait, unattended) }
+    AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, previousListId: String?, mayWait: Boolean, byJson: String ->
+      hostCoded { host.updateTaskJson(taskJson, beforeJson, previousListId, mayWait, byJson) }
     }.runOnQueue(writeScope)
 
     AsyncFunction("deleteTaskJson") { taskId: String, listId: String, mayWait: Boolean ->

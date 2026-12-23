@@ -188,7 +188,7 @@ export const duplicateTask = (task: Task): Promise<Task> =>
  *  so callers must refetch rather than splice the old id. */
 export const updateTask = async (
   task: Task,
-  { before, previousListId, mayWait = false, unattended = false }: TaskSave,
+  { before, previousListId, mayWait = false, by = 'you' }: TaskSave,
 ): Promise<Task> => {
   const updated = JSON.parse(
     await CalFfi.updateTaskJson(
@@ -196,7 +196,7 @@ export const updateTask = async (
       JSON.stringify(before),
       previousListId ?? null,
       mayWait,
-      unattended,
+      JSON.stringify(by),
     ),
   ) as Task;
   scheduleBackgroundPush();

@@ -1,5 +1,5 @@
-//! The rows of the waiting changes (migrations 0056 and 0057). Every function works on
-//! the connection it is given, so that reading a change, deciding and writing
+//! The rows of the waiting changes (migrations 0056 to 0058). Every function works
+//! on the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -48,6 +48,8 @@ pub struct Operation {
     /// You saved the task again after the request of this deletion went out: you
     /// keep the task. It is not sent once more.
     pub taken_back: bool,
+    /// Aperio made it by itself, and nothing you wanted is in it.
+    pub by_itself: bool,
     /// The change of the same task that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -84,6 +86,7 @@ impl Operation {
             unsure: false,
             outdated: false,
             taken_back: false,
+            by_itself: false,
             after: None,
             failures: 0,
             pause: None,
@@ -179,7 +182,7 @@ fn entry(not_before_ms: i64, anchored_at_ms: i64) -> GateEntry {
 const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, version, base_json,
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
-    changed_at_ms, taken_back";
+    changed_at_ms, taken_back, by_itself";
 
 /// The changes that match `filter`, the oldest first.
 fn select(
@@ -382,7 +385,8 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
         "UPDATE write_operations SET
             state = ?2, queued = ?3, unsure = ?4, outdated = ?5, after_id = ?6, failures = ?7,
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
-            made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15
+            made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15,
+            by_itself = ?16
           WHERE id = ?1",
         params![
             op.id,
@@ -400,6 +404,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.changed_at_ms,
             op.announced,
             op.taken_back,
+            op.by_itself,
         ],
     )?;
     let Some(change) = &op.change else {
@@ -433,9 +438,9 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             (id, account_id, list_id, item_id, kind, state, title, version, base_json,
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
-             changed_at_ms, announced, taken_back)
+             changed_at_ms, announced, taken_back, by_itself)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             op.id,
             op.account,
@@ -462,6 +467,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.changed_at_ms,
             op.announced,
             op.taken_back,
+            op.by_itself,
         ],
     )?;
     Ok(())
@@ -720,6 +726,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Operation> {
         created_at_ms: r.get(23)?,
         changed_at_ms: r.get(24)?,
         taken_back: r.get(25)?,
+        by_itself: r.get(26)?,
     })
 }
 

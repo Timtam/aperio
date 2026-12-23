@@ -137,7 +137,7 @@ async fn the_list_shows_what_waits() {
     assert_eq!(f.listed().next_at_ms, None, "it goes now");
 
     f.operations
-        .begin(ACC, LIST, "t1", Next::Delete, None)
+        .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You)
         .waits()
         .unwrap();
     let change = f.listed();
@@ -1138,4 +1138,150 @@ async fn a_sign_in_is_wanted_until_it_works() {
     assert_eq!(holds(), (None, sign_in));
     crate::operations::list_was_read(&f.db, ACC, LIST, now_ms()).unwrap();
     assert_eq!(holds(), (None, None));
+}
+
+impl Fixture {
+    /// What `by` made of "t1" is turned away: sent at once, or once it waited.
+    async fn turns_away(&self, by: SavedBy, waits: bool, change: impl FnOnce(&mut Task)) {
+        if waits {
+            self.hold();
+        }
+        let task = self.edited("t1", change);
+        let next = Next::Edit(Box::new(task.clone()));
+        let before = self.opened("t1");
+        let begun = self
+            .operations
+            .begin(ACC, LIST, "t1", next, Some(&before), by);
+        match begun {
+            Begun::Goes(sent) => {
+                self.board.answers(Answer::Fails(read_only()));
+                let err = self.board.update_task(task).await.unwrap_err();
+                assert_eq!(self.operations.failed(sent, &err), None);
+            }
+            Begun::Waits(_) => {
+                self.let_go();
+                self.board.answers(Answer::Fails(read_only()));
+                self.run().await;
+            }
+        }
+    }
+}
+
+/// Made every morning and turned away each time, a change of Aperio's own is in the
+/// list once and is said once, whichever way it went out. What you check off on the
+/// widget is there once too, and said each time.
+#[tokio::test]
+async fn what_is_turned_away_again_is_said_again_where_it_is_yours() {
+    let ways = [(false, false), (false, true), (true, false), (true, true)];
+    for (first, second) in ways {
+        for (by, again) in [(SavedBy::Aperio, 0), (SavedBy::Widget, 1)] {
+            let f = Fixture::new().await;
+            f.turns_away(by, first, done).await;
+            assert_eq!(f.news().len(), 1);
+            f.turns_away(by, second, done).await;
+            assert_eq!(f.states(), [OperationState::Refused]);
+            assert_eq!(f.news().len(), again, "{by:?} {first} {second}");
+        }
+    }
+}
+
+/// What you wanted stays in the list until you try it again or discard it, whatever
+/// Aperio makes by itself. Its own wish gives way to yours.
+#[tokio::test]
+async fn what_aperio_makes_by_itself_replaces_nothing_of_yours() {
+    let on =
+        |day| move |t: &mut Task| t.scheduled_date = chrono::NaiveDate::from_ymd_opt(2026, 8, day);
+    let days = |f: &Fixture| {
+        let day = |op: Operation| op.change.unwrap().target.unwrap().scheduled_date;
+        let days = f.journal().into_iter().map(day);
+        days.map(|day| chrono::Datelike::day(&day.unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let f = Fixture::new().await;
+    f.turns_away(SavedBy::You, true, on(7)).await;
+    f.turns_away(SavedBy::Aperio, false, on(4)).await;
+    assert_eq!(days(&f), [7, 4]);
+    assert_eq!(f.news().len(), 2);
+    f.turns_away(SavedBy::Aperio, true, on(5)).await;
+    assert_eq!(days(&f), [7, 5]);
+    assert_eq!(f.news().len(), 0);
+    // Another day of yours is another wish; the same one is there once.
+    f.turns_away(SavedBy::You, true, on(9)).await;
+    assert_eq!(days(&f), [7, 9]);
+    f.turns_away(SavedBy::You, true, on(9)).await;
+    assert_eq!(days(&f), [7, 9]);
+}
+
+/// A change you made joins one Aperio made by itself: from then on it is yours.
+#[tokio::test]
+async fn a_change_with_something_of_yours_in_it_is_yours() {
+    for (first, second, by_itself) in [
+        (SavedBy::Aperio, SavedBy::Aperio, true),
+        (SavedBy::Aperio, SavedBy::You, false),
+        (SavedBy::You, SavedBy::Aperio, false),
+    ] {
+        let f = Fixture::new().await;
+        f.hold();
+        for (by, title) in [(first, "One"), (second, "Two")] {
+            let task = f.edited("t1", |t| t.title = title.into());
+            let next = Next::Edit(Box::new(task));
+            let before = f.opened("t1");
+            let begun = f.operations.begin(ACC, LIST, "t1", next, Some(&before), by);
+            assert!(begun.waits().is_some());
+        }
+        let journal = f.journal();
+        let made: Vec<_> = journal.iter().map(|op| op.by_itself).collect();
+        assert_eq!(made, [by_itself]);
+    }
+}
+
+/// Turned away with nobody there to be told, the task says so at once, and a save
+/// that could not wait leaves nothing of another one in the list.
+#[tokio::test]
+async fn a_refused_save_outside_the_queue_is_in_the_list_with_its_own() {
+    let f = Fixture::new().await;
+    f.hold();
+    f.save("t1", "Mine").await.unwrap();
+    let task = f.edited("t1", done);
+    let next = Next::Edit(Box::new(task.clone()));
+    let before = f.opened("t1");
+    let by = SavedBy::Widget;
+    let mut sent = f
+        .operations
+        .outside(ACC, LIST, "t1", next, Some(&before), by);
+    f.up(&task, &mut sent).unwrap();
+    f.told.0.lock().unwrap().clear();
+    assert_eq!(f.operations.failed(sent, &read_only()), None);
+    assert_eq!(*f.told.0.lock().unwrap(), [LIST]);
+    let journal = f.journal();
+    let fields = |op: &Operation| op.change.as_ref().unwrap().fields.clone();
+    let kept: Vec<_> = journal.iter().map(|op| (op.state, fields(op))).collect();
+    assert_eq!(
+        kept,
+        [
+            (OperationState::Waiting, vec![TaskField::Title]),
+            (OperationState::Refused, vec![TaskField::Status]),
+        ]
+    );
+    // Of one whose answer was lost nobody knows; the list is read again.
+    let sent = f.operations.outside(
+        ACC,
+        LIST,
+        "t2",
+        Next::Edit(Box::new(f.edited("t2", done))),
+        Some(&f.opened("t2")),
+        by,
+    );
+    f.operations.failed(sent, &lost());
+    assert_eq!(f.journal().len(), 2);
+}
+
+/// The same where it could wait, and was sent at once.
+#[tokio::test]
+async fn a_task_says_at_once_that_a_save_nobody_saw_was_turned_away() {
+    let f = Fixture::new().await;
+    f.told.0.lock().unwrap().clear();
+    f.turns_away(SavedBy::Aperio, false, done).await;
+    assert_eq!(*f.told.0.lock().unwrap(), [LIST]);
+    assert_eq!(f.shown("t1").pending, Some(PendingMark::NotSaved));
 }

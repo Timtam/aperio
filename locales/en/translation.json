@@ -610,7 +610,7 @@
     "state": {
       "sending": "Being sent right now.",
       "paused": "Not sent yet, because you paused this account.",
-      "behindAnother": "Waiting until an earlier change of the same task has arrived.",
+      "behindAnother": "Waiting until another change of the same task has arrived.",
       "refused": "Not saved: the provider refused the change.",
       "refusedBecause": "Not saved, because {{reason}}.",
       "partlyBecause": "Saved only in part, because {{reason}}.",

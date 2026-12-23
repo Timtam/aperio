@@ -369,8 +369,8 @@ dann nach dem Kalender oder der Liste. Danach öffnet sich Aperio und legt an,
 was du gesagt hast.
 
 Ist der Anbieter gerade nicht erreichbar oder ausgelastet, sagt Aperio das
-einmal und versucht es später von selbst noch einmal. Klappt es gar nicht, sagt
-Aperio, warum.
+einmal und versucht es von selbst wieder, spätestens wenn du die App das nächste
+Mal öffnest. Klappt es gar nicht, sagt Aperio, warum.
 
 ## Widget auf dem Startbildschirm (Android)
 

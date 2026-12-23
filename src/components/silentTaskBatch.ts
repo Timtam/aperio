@@ -111,7 +111,7 @@ export async function writeSilentBatch(
       }
       const copy = change(now);
       if (sameTaskDay(copy.scheduled_date, now.scheduled_date)) return LEFT_ALONE;
-      const saved = await updateTask(copy, { before: now, mayWait: true, unattended: true });
+      const saved = await updateTask(copy, { before: now, mayWait: true, by: 'aperio' });
       landed?.();
       return saved;
     },

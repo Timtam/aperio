@@ -14,7 +14,7 @@ use chrono::{Local, Utc};
 use rusqlite::Connection;
 
 use super::journal::{self, Operation};
-use super::{leaves_a_next_turn, Flight, OnItsWay, Operations};
+use super::{is_looked_up, leaves_a_next_turn, Flight, OnItsWay, Operations};
 use crate::accounts::AccountsRepo;
 use crate::cache::{native_id, task_rows, SyncScope};
 use crate::db::DbResult;
@@ -153,13 +153,45 @@ impl Operations {
         Ok((!stands_already(&created, others)).then_some((change, created)))
     }
 
+    /// You drop `op`, of which nobody knows whether it arrived. Where it completes a
+    /// turn that leaves a next one, that is kept, out of the list: once the tasks were
+    /// read, it is created where the turn is over, and nothing more where the task
+    /// still stands open.
+    pub(super) fn may_leave_a_turn(
+        &self,
+        tx: &Connection,
+        op: &Operation,
+        now: i64,
+    ) -> DbResult<()> {
+        let change = op.change.as_ref().filter(|_| op.unsure);
+        let Some(change) = change.filter(|change| leaves_a_next_turn(change)) else {
+            return Ok(());
+        };
+        let next = journal::follower(tx, &op.id)?.and_then(|next| next.change);
+        if next.is_some_and(|next| next.reopens()) {
+            return Ok(());
+        }
+        let Some(completed) = change.completed_turn() else {
+            return Ok(());
+        };
+        if let Some((change, _)) = self.still_missing(tx, &op.account, completed)? {
+            let mut next = Operation::new(&op.account, &op.list, &op.item, change, now);
+            next.made_for.clone_from(&op.made_for);
+            next.queued = false;
+            journal::put(tx, &next)?;
+        }
+        Ok(())
+    }
+
     /// The save `sent` failed with `err`, but its status arrived with what stands of
     /// it: the turn it completes is over all the same. Asked before
     /// [`Self::failed`], which ends the save. One that waits now says it once its
     /// list was read, and one that stays in the list as it gets there.
     pub(crate) fn completed_all_the_same(&self, sent: &OnItsWay, err: &Error) -> Option<NextTurn> {
         let stays = match sent {
-            OnItsWay::Kept(flight) => flight.unattended || can_wait(OperationKind::EditTask, err),
+            OnItsWay::Kept(flight) => {
+                !flight.by.is_told() || can_wait(OperationKind::EditTask, err)
+            }
             OnItsWay::Outside(_) => false,
         };
         if stays || !err.status_landed() {
@@ -172,8 +204,15 @@ impl Operations {
                 carried.completed_turn()?,
             ),
             OnItsWay::Kept(flight) => {
-                let kept = self.db.with_read_conn(|c| journal::get(c, &flight.id));
-                let op = kept.ok()?.filter(|op| op.is_sent_by(&self.holder))?;
+                let kept = self.db.with_read_conn(|c| -> DbResult<Option<Operation>> {
+                    let kept = journal::get(c, &flight.id)?;
+                    let Some(op) = kept.filter(|op| op.is_sent_by(&self.holder)) else {
+                        return Ok(None);
+                    };
+                    // One that is looked up says it then.
+                    Ok((!is_looked_up(c, &op, err)?).then_some(op))
+                });
+                let op: Operation = kept.ok()??;
                 (op.account, op.made_for, op.change?.completed_turn()?)
             }
         };

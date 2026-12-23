@@ -80,6 +80,28 @@ interface QueuedAction {
  *  survives the update between them. */
 const SUPPORTED_VERSION = 1;
 
+/** The tasks a check-off is planned with. */
+interface Catalogue {
+  lists: TaskList[];
+  tasks: Task[];
+  /** The lists that could not be read. */
+  unread: Set<string>;
+}
+
+async function readCatalogue(): Promise<Catalogue> {
+  const unread = new Set<string>();
+  const lists = await listTaskLists();
+  const tasks = await Promise.all(
+    lists.map((l) =>
+      getTasks(l.id).catch(() => {
+        unread.add(l.id);
+        return [] as Task[];
+      }),
+    ),
+  );
+  return { lists, tasks: tasks.flat(), unread };
+}
+
 async function readPending(): Promise<QueuedAction[]> {
   try {
     const raw = JSON.parse(await CalFfi.pendingWidgetActionsJson()) as QueuedAction[];
@@ -124,6 +146,26 @@ const unread = (err: unknown): never => {
 const mayComeLater = (err: unknown): boolean =>
   writeNeverLanded(err) && (isProviderBusy(err) || neverSent(err) || codeOf(err) === 'auth');
 
+/** How long a request that waits is left alone. The queue is drained after every
+ *  change in the app, also after the one a failed request reports itself, and each
+ *  try can hold up what you save meanwhile. */
+const REST_MS = 5 * 60_000;
+
+/** When each request that waits was tried last. */
+const triedAt = new Map<string, number>();
+
+const rests = (id: string): boolean => {
+  const since = Date.now() - (triedAt.get(id) ?? -Infinity);
+  // A clock set back does not make it wait longer.
+  return since >= 0 && since < REST_MS;
+};
+
+/** The next drain tries everything that waits once more: you opened the app, or the
+ *  system gave it a moment in the background. */
+export function retryWaitingRequests(): void {
+  triedAt.clear();
+}
+
 /** Say what became of a spoken request that failed. Whether it stays queued. */
 async function spokenFailed(action: QueuedAction, err: unknown): Promise<boolean> {
   void logLine('warn', `queued ${action.action} failed: ${errorWireText(err)}`);
@@ -135,7 +177,8 @@ async function spokenFailed(action: QueuedAction, err: unknown): Promise<boolean
       reason: eventWriteFailureReason(err, i18n.t),
     });
   if (mayComeLater(err)) {
-    await tellRequestWaits(action.id, say('later'));
+    // It stays also where that could not be kept to be said.
+    await tellRequestWaits(action.id, say('later')).catch(() => undefined);
     return true;
   }
   await tellOfRequest(
@@ -157,7 +200,8 @@ async function spokenFailed(action: QueuedAction, err: unknown): Promise<boolean
  * more.
  *
  * What was asked of Siri stays queued while nothing of it went out and it may
- * succeed later. Anything else that fails is said (`requestNotice.ts`).
+ * succeed later, and is tried again every few minutes at most (`REST_MS`).
+ * Anything else that fails is said (`requestNotice.ts`).
  *
  * Returns true when something was applied, so the caller knows the snapshot is
  * now out of date.
@@ -172,38 +216,30 @@ export async function drainQueuedActions(): Promise<boolean> {
     // The task catalogue is only needed to plan a check-off cascade, so it is
     // loaded only when a tap is actually queued — a spoken "new event" must not
     // pay for a full fan-out, nor be dropped because one failed.
-    let lists: TaskList[] = [];
-    let allTasks: Task[] = [];
-    const listsUnread = new Set<string>();
-    if (pending.some((a) => a.action === 'toggle')) {
-      try {
-        lists = await listTaskLists();
-        allTasks = (
-          await Promise.all(
-            lists.map((l) =>
-              getTasks(l.id).catch(() => {
-                listsUnread.add(l.id);
-                return [] as Task[];
-              }),
-            ),
-          )
-        ).flat();
-      } catch {
-        // Could not read the catalogue at all — leave the queue for the next
-        // pass rather than clearing taps nothing was even attempted for.
-        return false;
-      }
-    }
-    const byId = new Map(allTasks.map((t) => [t.id, t]));
-    const listById = new Map(lists.map((l) => [l.id, l]));
+    let catalogue: Catalogue | null = null;
 
     let applied = false;
     for (const action of pending) {
+      if (rests(action.id)) continue;
+      if (action.action === 'toggle' && catalogue == null) {
+        try {
+          catalogue = await readCatalogue();
+        } catch {
+          // Could not read the catalogue at all — leave the taps for the next
+          // pass rather than clearing what was not even attempted.
+          continue;
+        }
+      }
       try {
-        if (action.version === SUPPORTED_VERSION && action.action === 'toggle') {
+        if (
+          action.version === SUPPORTED_VERSION &&
+          action.action === 'toggle' &&
+          catalogue != null
+        ) {
+          const { tasks, lists, unread: listsUnread } = catalogue;
           // `itemId` is optional on the union — a `toggle` without one is a
           // malformed entry, not a task that happens to be missing.
-          const task = action.itemId != null ? byId.get(action.itemId) : undefined;
+          const task = tasks.find((t) => t.id === action.itemId);
           const list = action.containerId;
           if (task == null && list != null && listsUnread.has(list)) continue;
           // Gone, or already terminal: both are a state the tap cannot improve
@@ -214,8 +250,10 @@ export async function drainQueuedActions(): Promise<boolean> {
             // Counted before: one that failed may have changed some of the family.
             applied = true;
             appliedUnseen = true;
-            await applyTaskToggle(task, listById.get(task.list_id), allTasks, {
-              unattended: true,
+            // The next tap may be on the same family, which stands otherwise now.
+            catalogue = null;
+            await applyTaskToggle(task, lists.find((l) => l.id === task.list_id), tasks, {
+              by: 'widget',
             });
           }
         } else if (action.version === SUPPORTED_VERSION && action.action === 'createEvent') {
@@ -232,9 +270,11 @@ export async function drainQueuedActions(): Promise<boolean> {
         if (action.action !== 'toggle') await forgetRequest(action.id).catch(() => undefined);
       } catch (err) {
         if (action.action !== 'toggle' && (await spokenFailed(action, err).catch(() => false))) {
+          triedAt.set(action.id, Date.now());
           continue;
         }
       }
+      triedAt.delete(action.id);
       await CalFfi.clearWidgetAction(action.id).catch(() => undefined);
     }
     return applied;

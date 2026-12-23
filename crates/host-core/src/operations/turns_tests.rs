@@ -49,6 +49,21 @@ impl Fixture {
         self.runs_later().await;
     }
 
+    /// What the editor saves that checks the task off and files it in a section.
+    fn done_and_filed(&self) -> Task {
+        self.edited("t1", |t| {
+            done(t);
+            t.section_id = Some("7".into());
+        })
+    }
+
+    /// The provider kept all of the last save but its section, and says `err` to it.
+    fn all_but_the_section(&self, err: Error) {
+        self.board.half.store(true, Ordering::SeqCst);
+        self.board
+            .answers(Answer::Lost(err.after_landed("section")));
+    }
+
     /// The tasks beside "t1" and "t2" at the provider.
     fn created(&self) -> Vec<Task> {
         let rows = self.board.rows.lock().unwrap();
@@ -289,8 +304,12 @@ async fn a_task_that_is_opened_again_gets_no_next_turn() {
             assert!(f.begin(&task).waits().is_some());
             let left = f.operations.left().unwrap();
             assert_eq!(left.waiting, [f.journal()[1].id.clone()]);
+            let listed = f.operations.list().unwrap().changes;
+            let behind = |change: &PendingChange| change.behind_another;
+            assert_eq!(listed.iter().map(behind).collect::<Vec<_>>(), [true, false]);
             f.let_go();
-            f.run().await;
+            // Asked to send the one, Aperio sends what decides about it.
+            assert_eq!(f.operations.retry(&listed[0].id).await.unwrap(), None);
             assert_eq!(f.board.asked(), ["read list-1", "save Task t1"]);
             assert_eq!(f.kinds(), [OperationKind::EditTask]);
         } else {
@@ -690,7 +709,9 @@ async fn a_deletion_after_a_check_off_leaves_the_next_turn() {
             false => f.repeats_from("t1", true).await,
         }
         f.checks_off_later("t1");
-        let shown = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+        let shown = f
+            .operations
+            .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You);
         let mark = shown.waits().unwrap().pending;
         assert_eq!(mark, Some(PendingMark::Deleting));
         f.goes_on().await;
@@ -726,6 +747,212 @@ async fn a_press_from_an_old_view_does_not_wait() {
     };
     assert_eq!(shown.scheduled_date, august(10));
     assert_eq!(f.journal(), []);
+}
+
+/// The check-off arrived, but not all that was saved with it. The turn is over, so
+/// the next one is created, whatever becomes of the rest: sent once more, or asked
+/// about.
+#[tokio::test]
+async fn a_check_off_with_something_missing_leaves_the_next_turn() {
+    for theirs in [None, Some("9")] {
+        let f = Fixture::new().await;
+        f.repeats_on_demand("t1").await;
+        f.hold();
+        assert!(f.begin(&f.done_and_filed()).waits().is_some());
+        f.all_but_the_section(busy());
+        f.goes_on().await;
+        assert_eq!(f.board.asked(), ["read list-1", "save Task t1"]);
+        assert_eq!(f.created(), []);
+        let there = f.board.row("t1");
+        assert_eq!(
+            (there.status, there.section_id),
+            (TaskStatus::Completed, None)
+        );
+        if theirs.is_some() {
+            f.board
+                .elsewhere("t1", |t| t.section_id = theirs.map(Into::into));
+        }
+        f.runs_later().await;
+        let states = f.states();
+        if theirs.is_some() {
+            assert_eq!(states, [OperationState::Question, OperationState::Landed]);
+        } else {
+            assert_eq!(states, [OperationState::Landed; 2]);
+            assert_eq!(f.board.row("t1").section_id.as_deref(), Some("7"));
+        }
+        assert_eq!(f.created().len(), 1);
+        assert_eq!(f.kinds()[1], OperationKind::NextTurn);
+    }
+}
+
+/// The same where the provider moves the task on, and you opened it again
+/// meanwhile, or deleted it: it goes back to the turn it was on, and nobody is
+/// asked about a change nobody made.
+#[tokio::test]
+async fn a_change_after_a_check_off_with_something_missing_knows_the_turn() {
+    for deletes in [false, true] {
+        // The answer was lost, or it said that the section was turned away.
+        for refused in [false, true] {
+            let f = Fixture::new().await;
+            f.repeats_from("t1", true).await;
+            f.hold();
+            assert!(f.begin(&f.done_and_filed()).waits().is_some());
+            f.let_go();
+            if refused {
+                f.board.answers(Answer::Fails(lost()));
+            } else {
+                f.all_but_the_section(lost());
+            }
+            f.run().await;
+            let next = match deletes {
+                true => Next::Delete,
+                false => Next::Edit(Box::new(f.edited("t1", |t| t.status = TaskStatus::Open))),
+            };
+            let before = f.opened("t1");
+            let begun = f
+                .operations
+                .begin(ACC, LIST, "t1", next, Some(&before), SavedBy::You);
+            assert!(begun.waits().is_some());
+            if refused {
+                f.all_but_the_section(read_only());
+                f.runs_later().await;
+                f.board.answers(Answer::Fails(read_only()));
+            }
+            f.runs_later().await;
+            assert!(!f.states().contains(&OperationState::Question));
+            assert!(!f.states().contains(&OperationState::Waiting));
+            if deletes {
+                assert!(f.board.asked().contains(&"delete t1".to_owned()));
+                continue;
+            }
+            let row = f.board.row("t1");
+            assert_eq!(
+                (row.status, row.scheduled_date),
+                (TaskStatus::Open, august(3))
+            );
+            assert_eq!(f.created(), []);
+        }
+    }
+}
+
+/// The same for a check-off on its way by hand: with another change behind it, it
+/// is looked up before it ends.
+#[tokio::test]
+async fn a_check_off_turned_away_in_part_waits_for_the_change_behind_it() {
+    let f = Fixture::new().await;
+    f.repeats_from("t1", true).await;
+    let task = f.done_and_filed();
+    let sent = f.kept(&task);
+    f.all_but_the_section(read_only());
+    let err = f.board.update_task(task).await.unwrap_err();
+    let again = f.edited("t1", |t| t.status = TaskStatus::Open);
+    let before = Task {
+        status: TaskStatus::Completed,
+        ..f.opened("t1")
+    };
+    assert!(f.begin_from(&before, &again).waits().is_some());
+    assert!(f.operations.completed_all_the_same(&sent, &err).is_none());
+    assert!(f.operations.failed(sent, &err).is_some());
+    f.board.answers(Answer::Fails(read_only()));
+    f.runs_later().await;
+    assert_eq!(f.states()[0], OperationState::Refused);
+    assert_eq!(f.board.row("t1").scheduled_date, august(3));
+    assert_eq!(f.created(), []);
+}
+
+/// Discarded while nobody knows whether it arrived: the list says nothing of it any
+/// more. Did it arrive, the task still comes back.
+#[tokio::test]
+async fn a_discarded_check_off_that_arrived_leaves_the_next_turn() {
+    for arrived in [true, false] {
+        let f = Fixture::new().await;
+        f.repeats_on_demand("t1").await;
+        // The provider keeps no series of its own.
+        f.board.elsewhere("t1", |t| t.series_id = None);
+        f.refresh().await;
+        f.checks_off_later("t1");
+        f.let_go();
+        f.board.answers(match arrived {
+            true => Answer::Lost(lost()),
+            false => Answer::Fails(lost()),
+        });
+        f.run().await;
+        let id = f.journal()[0].id.clone();
+        assert!(f.operations.discard(&id).unwrap());
+        assert_eq!(f.operations.list().unwrap().changes, []);
+        assert_eq!(f.shown("t1").pending, None);
+        f.board.asked();
+        f.runs_later().await;
+        let asked: &[&str] = match arrived {
+            true => &["read list-1", "create Task t1"],
+            false => &["read list-1"],
+        };
+        assert_eq!(f.board.asked(), asked);
+        assert_eq!(f.journal(), []);
+    }
+    // One that never went out leaves nothing, nor one the provider moves on, nor one
+    // you opened again.
+    for (on_demand, reopens) in [(true, None), (false, Some(false)), (true, Some(true))] {
+        let f = Fixture::new().await;
+        match on_demand {
+            true => f.repeats_on_demand("t1").await,
+            false => f.repeats_from("t1", true).await,
+        }
+        f.checks_off_later("t1");
+        if let Some(reopens) = reopens {
+            f.let_go();
+            f.board.answers(Answer::Fails(lost()));
+            f.run().await;
+            if reopens {
+                let again = f.edited("t1", |t| t.status = TaskStatus::Open);
+                assert!(f.begin(&again).waits().is_some());
+            }
+        }
+        let id = f.journal()[0].id.clone();
+        assert!(f.operations.discard(&id).unwrap());
+        assert!(!f.kinds().iter().any(|kind| kind.creates()));
+    }
+}
+
+/// The next turn was created, though the answer got lost, and you deleted it. It
+/// does not come back.
+#[tokio::test]
+async fn a_next_turn_you_deleted_stays_gone() {
+    for waits in [false, true] {
+        let f = Fixture::new().await;
+        f.repeats_on_demand("t1").await;
+        let next = f.checks_off("t1").await.unwrap();
+        f.board.answers(Answer::Lost(lost()));
+        f.operations.create(&*f.board, next).await;
+        f.refresh().await;
+        let id = f.created()[0].id.clone();
+        f.told.list_changed();
+        if waits {
+            f.sql("UPDATE write_operations SET not_before_ms = not_before_ms + 600000");
+            f.hold();
+            let begun = f
+                .operations
+                .begin(ACC, LIST, &id, Next::Delete, None, SavedBy::You);
+            assert!(begun.waits().is_some());
+            f.let_go();
+            f.run().await;
+        } else {
+            let begun = f
+                .operations
+                .begin(ACC, LIST, &id, Next::Delete, None, SavedBy::You);
+            let Begun::Goes(sent) = begun else {
+                panic!("it goes out");
+            };
+            f.board.delete_task(&id).await.unwrap();
+            assert!(f.operations.saved(ACC, LIST, &id, None, sent).is_none());
+            assert!(f.told.list_changed());
+        }
+        assert_eq!(f.states()[0], OperationState::Landed);
+        f.board.asked();
+        f.runs_later().await;
+        assert_eq!(f.board.asked(), [""; 0]);
+        assert_eq!(f.created(), []);
+    }
 }
 
 /// Two saves complete the same turn, and the second one waited for the first: it

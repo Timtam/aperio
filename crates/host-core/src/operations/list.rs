@@ -13,6 +13,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::journal::{self, Lane, Operation};
+use super::runner::is_put_off;
 use super::{go_on_without, Note, Operations, Run};
 use crate::account_gate::now_ms;
 use crate::cache::{task_row, SyncScope};
@@ -72,7 +73,7 @@ pub struct PendingChange {
     /// It is a question because the account has other settings than when it was
     /// made: the task there may be another one.
     pub account_changed: bool,
-    /// It waits for an earlier change of the same task.
+    /// It waits for another change of the same task.
     pub behind_another: bool,
     /// Why it does not go now: what holds its account, or what its own last try met
     /// that would meet it again.
@@ -132,8 +133,12 @@ impl Operations {
         let now = now_ms();
         let (mut accounts, mut changes) = self.db.with_read_conn(|c| -> DbResult<_> {
             let tx = c.unchecked_transaction()?;
-            let ops = journal::every(&tx)?.into_iter();
-            let changes: DbResult<Vec<_>> = ops.map(|op| self.listed(&tx, op, now)).collect();
+            let ops = journal::every(&tx)?;
+            let listed = |op: &Operation| {
+                let behind = op.after.is_some() || is_put_off(&ops, op);
+                self.listed(&tx, op.clone(), behind, now)
+            };
+            let changes: DbResult<Vec<_>> = ops.iter().map(listed).collect();
             Ok((accounts(&tx, now)?, changes?))
         })?;
         for account in &mut accounts {
@@ -326,12 +331,14 @@ impl Operations {
     /// Drop the change `id` where it stands as `may` says. The one after it goes
     /// on without it.
     fn drop_change(&self, id: &str, may: impl Fn(OperationState) -> bool) -> DbResult<bool> {
+        let now = now_ms();
         let dropped = self.db.with_immediate_tx(|tx| -> DbResult<_> {
             // A save outside the queue may take it along, and be on its way.
             let may = |op: &Operation| may(op.state) && !self.is_carried(id);
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };
+            self.may_leave_a_turn(tx, &op, now)?;
             go_on_without(tx, &op)?;
             journal::remove(tx, id)?;
             Ok(Some(op))
@@ -353,8 +360,15 @@ impl Operations {
         Ok(true)
     }
 
-    /// `op` as the list shows it. What its account adds to `next_at_ms` comes later.
-    fn listed(&self, c: &Connection, op: Operation, now: i64) -> DbResult<PendingChange> {
+    /// `op` as the list shows it, which stands `behind` another change of its task.
+    /// What its account adds to `next_at_ms` comes later.
+    fn listed(
+        &self,
+        c: &Connection,
+        op: Operation,
+        behind: bool,
+        now: i64,
+    ) -> DbResult<PendingChange> {
         let row = task_row(c, &op.account, &op.list, &op.item)?;
         let account_changed = op.state == OperationState::Question
             && op.change.is_some()
@@ -389,7 +403,7 @@ impl Operations {
             unsure: op.unsure,
             taken_back: op.taken_back,
             account_changed,
-            behind_another: op.after.is_some(),
+            behind_another: behind,
             hold: None,
             next_at_ms: None,
             created_at_ms: op.created_at_ms,

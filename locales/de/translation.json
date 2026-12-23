@@ -610,7 +610,7 @@
     "state": {
       "sending": "Wird gerade gesendet.",
       "paused": "Noch nicht gesendet, weil du dieses Konto pausiert hast.",
-      "behindAnother": "Wartet, bis eine frühere Änderung derselben Aufgabe angekommen ist.",
+      "behindAnother": "Wartet, bis eine andere Änderung derselben Aufgabe angekommen ist.",
       "refused": "Nicht gespeichert: Der Anbieter hat die Änderung abgelehnt.",
       "refusedBecause": "Nicht gespeichert, denn {{reason}}.",
       "partlyBecause": "Nur zum Teil gespeichert, denn {{reason}}.",

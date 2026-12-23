@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::operation::{Next, Turns};
+use cal_core::operation::{Next, SavedBy, Turns};
 use cal_core::{recurrence_needs_extras, Error, Landed, Task, TasksFeature};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
@@ -102,9 +102,9 @@ impl TaskWriteHost<'_> {
         self.notice.external_list_written(list_id);
     }
 
-    /// Whether a save on `account` waits, is sent now and may wait where that
-    /// fails, or is sent as ever. The phone's own reminder store is at hand at
-    /// any time, so nothing waits for it.
+    /// Whether a save on `account`, made by `by`, waits, is sent now and may wait
+    /// where that fails, or is sent as ever. The phone's own reminder store is at
+    /// hand at any time, so nothing waits for it.
     fn begin(
         &self,
         account: &str,
@@ -112,12 +112,13 @@ impl TaskWriteHost<'_> {
         id: &str,
         next: Next,
         before: Option<&Task>,
-        may_wait: bool,
+        (may_wait, by): (bool, SavedBy),
     ) -> Begun {
-        if may_wait && !self.operations.is_device_account(account) {
-            return self.operations.begin(account, list, id, next, before);
+        let operations = self.operations;
+        if may_wait && !operations.is_device_account(account) {
+            return operations.begin(account, list, id, next, before, by);
         }
-        Begun::Goes(self.operations.outside(account, list, id, next, before))
+        Begun::Goes(operations.outside(account, list, id, next, before, by))
     }
 
     /// A save of a task of `list_id` waits: the task shows it from here on, so
@@ -141,10 +142,9 @@ pub struct TaskSave {
     pub previous_list_id: Option<String>,
     /// Whether the surface can show a save that waits.
     pub may_wait: bool,
-    /// Nobody stands next to it, as with what the morning carries over or the
-    /// widget checked off: one that may wait and is turned away stays in the list
-    /// as failed. Any other says it to whoever made it.
-    pub unattended: bool,
+    /// Who makes it. One that nobody is told of ([`SavedBy::is_told`]) stays in the
+    /// list as failed where it is turned away.
+    pub by: SavedBy,
 }
 
 /// Save an edited task.
@@ -166,7 +166,7 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
         before,
         previous_list_id,
         may_wait,
-        unattended,
+        by,
     } = save;
     // What the host said about the row, not a part of the task.
     task.pending = None;
@@ -191,7 +191,7 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
         let _turn = host.operations.turn(LOCAL_ID, &task.id).await;
         update_local(host, task)
     } else {
-        update_external(host, task, &before, &target, (may_wait, unattended)).await
+        update_external(host, task, &before, &target, (may_wait, by)).await
     }
 }
 
@@ -214,7 +214,8 @@ pub async fn delete_task(
         return Ok(None);
     }
     let ext = host.external(&account, &list)?;
-    let sent = match host.begin(&account, &list, &id, Next::Delete, None, may_wait) {
+    let how = (may_wait, SavedBy::You);
+    let sent = match host.begin(&account, &list, &id, Next::Delete, None, how) {
         Begun::Waits(shown) => {
             host.waits(&list);
             return Ok(Some(*shown));
@@ -422,18 +423,17 @@ async fn update_external(
     task: Task,
     before: &Task,
     account: &str,
-    (may_wait, unattended): (bool, bool),
+    how: (bool, SavedBy),
 ) -> cal_core::Result<Task> {
     let ext = host.external(account, &task.list_id)?;
     let next = Next::Edit(Box::new(task.clone()));
     let list = &task.list_id;
-    let begun = host.begin(account, list, &task.id, next, Some(before), may_wait);
+    let begun = host.begin(account, list, &task.id, next, Some(before), how);
     let mut sent = match begun {
         Begun::Waits(shown) => {
             host.waits(&task.list_id);
             return Ok(*shown);
         }
-        Begun::Goes(sent) if unattended => sent.unattended(),
         Begun::Goes(sent) => sent,
     };
     let _turn = host.operations.turn(account, &task.id).await;

@@ -21,7 +21,7 @@
 //! trigger left the frequency walks. A VALID day past a month's length still
 //! clamps (Feb 30 → Feb 28), on both sides.
 
-use chrono::{Datelike, Days, Months, NaiveDate, TimeDelta};
+use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime, TimeDelta};
 
 use crate::{
     recurrence_needs_extras, MonthDay, NewTask, RecurrenceAnchor, RecurrenceEnd,
@@ -110,13 +110,19 @@ const CLOCKS_APART: TimeDelta = TimeDelta::minutes(1);
 /// Whether `created`, what [`follows_completion`] asks for, stands among `rows`,
 /// the tasks of its list: another device was first, or the answer to its creation
 /// got lost. A series has one open turn at most, whatever became of that one
-/// since. A record is told by its title and its days, and one without a day by when
-/// it was completed: older ones are of the turns before.
+/// since. A record is told by its title and its days with their times, and one
+/// without a day by when it was completed: older ones are of the turns before.
 pub fn stands_already<'a>(created: &Task, rows: impl IntoIterator<Item = &'a Task>) -> bool {
+    // Not every provider keeps a time, and one that is missing tells nothing.
+    let fits = |row: Option<NaiveTime>, created: Option<NaiveTime>| {
+        row.zip(created).is_none_or(|(row, created)| row == created)
+    };
     let is_same = |row: &Task| {
         row.title == created.title
             && row.scheduled_date == created.scheduled_date
             && row.deadline_date == created.deadline_date
+            && fits(row.scheduled_time, created.scheduled_time)
+            && fits(row.deadline_time, created.deadline_time)
     };
     let is_open = |row: &Task| matches!(row.status, TaskStatus::Open | TaskStatus::InProgress);
     let is_record = created.status == TaskStatus::Completed;
@@ -1183,6 +1189,21 @@ mod tests {
             let mut other = record.clone();
             change(&mut other);
             assert!(!stands_already(&record, [&other]), "{other:?}");
+        }
+
+        // Two tasks of one name on one day differ in their times, where both are
+        // known.
+        for at in [
+            |t: &mut Task, hour| t.scheduled_time = NaiveTime::from_hms_opt(hour, 0, 0),
+            |t: &mut Task, hour| t.deadline_time = NaiveTime::from_hms_opt(hour, 0, 0),
+        ] {
+            let (mut morning, mut evening) = (record.clone(), record.clone());
+            at(&mut morning, 8);
+            at(&mut evening, 20);
+            assert!(!stands_already(&evening, [&morning]));
+            assert!(stands_already(&evening, [&record, &evening]));
+            assert!(stands_already(&evening, [&record]));
+            assert!(stands_already(&record, [&evening]));
         }
 
         // With a day, whenever it was completed. Without one that alone says

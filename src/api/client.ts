@@ -527,8 +527,8 @@ export const createTask = (request: CreateTaskRequest) =>
  *  and whether it may wait. */
 export const updateTask = (
   task: Task,
-  { before, previousListId, mayWait = false, unattended = false }: TaskSave,
-) => invoke<Task>('update_task', { task, before, previousListId, mayWait, unattended });
+  { before, previousListId, mayWait = false, by = 'you' }: TaskSave,
+) => invoke<Task>('update_task', { task, before, previousListId, mayWait, by });
 
 /** Delete a task. The task as it is shown until then where the deletion waits,
  *  which it may with `mayWait`; `null` where it is gone. */

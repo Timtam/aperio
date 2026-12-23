@@ -16,14 +16,18 @@ use cal_core::operation::{
     hold, kept_error, step_outcome, Hold, OperationKind, OperationState, Remaining, StepOutcome,
     TaskChange,
 };
-use cal_core::{stands_already, Error, ErrorClass, Landed, NewTask, Task, TasksFeature};
+use cal_core::{
+    stands_already, Error, ErrorClass, Landed, NewTask, Task, TaskStatus, TasksFeature,
+};
 use rusqlite::Connection;
 
-use super::{clear_lane, hold_lane, landed, refuse, taken_back, Operation, Operations};
+use super::{
+    clear_lane, drop_gone, hold_lane, landed, refuse, taken_back, turn_ended, Operation, Operations,
+};
 use crate::account_gate::now_ms;
 use crate::account_traffic::for_the_queue;
 use crate::cache::{
-    drop_task, put_task, reread_tasks, task_row, task_rows, tell_refreshed, Forcing, SyncScope,
+    put_task, reread_tasks, task_row, task_rows, tell_refreshed, Forcing, SyncScope,
 };
 use crate::db::DbResult;
 use crate::operations::journal;
@@ -632,7 +636,10 @@ impl Operations {
         }
         if let Some(created) = change.target.as_ref().filter(|_| op.kind.creates()) {
             let rows = task_rows(tx, &op.account, &op.list)?;
-            if stands_already(created, &rows) {
+            // The turn goes on where the task itself stands open, or does again.
+            let open = |row: &Task| matches!(row.status, TaskStatus::Open | TaskStatus::InProgress);
+            let goes_on = op.kind == OperationKind::NextTurn && row.as_ref().is_some_and(open);
+            if goes_on || stands_already(created, &rows) {
                 op.unsure = false;
                 landed(tx, op, None, now)?;
                 return Ok(Ready::Settled);
@@ -646,16 +653,17 @@ impl Operations {
         if row.is_some() && taken_back(tx, &op)? {
             return Ok(Ready::Settled);
         }
-        if let Some(row) = row.as_ref().filter(|row| op.is_past(row)) {
-            // Sent as it is, it would complete the next turn too.
+        if let Some((row, left)) = row.as_ref().and_then(|row| op.after_its_turn(row)) {
+            // Sent as it is, it would complete the next turn too. Made over a task
+            // that is done, it would complete none any more.
             self.what_follows(tx, &op, true, now)?;
-            let Some(left) = change.clone().past_its_turn() else {
+            let Some(left) = left else {
                 op.unsure = false;
                 op.outdated = false;
                 landed(tx, op, Some(row), now)?;
                 return Ok(Ready::Settled);
             };
-            op.set_change(left.clone());
+            turn_ended(tx, &mut op, row, left.clone())?;
             change = left;
         }
         match change.remaining(row.as_ref()) {
@@ -732,7 +740,9 @@ impl Operations {
                         Some(row) => put_task(tx, account, list, row)?,
                         // The one beside it stays as it is. The list is read again.
                         None if op.kind.creates() => {}
-                        None => drop_task(tx, account, list, &op.item)?,
+                        None => {
+                            drop_gone(tx, account, list, &op.item, now)?;
+                        }
                     }
                     clear_lane(tx, account)?;
                     self.what_follows(tx, &op, true, now)?;
@@ -824,15 +834,21 @@ impl Operation {
     }
 }
 
-/// Whether `op` creates what follows a turn that a change among `ops` opens again.
-/// Once that arrived it is not to come; where it does not, it is.
-pub(super) fn is_put_off(ops: &[Operation], op: &Operation) -> bool {
-    let reopens = |other: &Operation| {
+/// The change among `ops` that opens the turn again whose end `op` creates
+/// something for. Once that arrived it is not to come; where it does not, it is.
+fn put_off_by<'a>(ops: &'a [Operation], op: &Operation) -> Option<&'a Operation> {
+    let reopens = |other: &&Operation| {
         (&other.account, &other.list, &other.item) == (&op.account, &op.list, &op.item)
             && other.state.is_open()
             && other.change.as_ref().is_some_and(TaskChange::reopens)
     };
-    op.kind.creates() && ops.iter().any(reopens)
+    ops.iter().filter(|_| op.kind.creates()).find(reopens)
+}
+
+/// Whether `op` waits for a change among `ops` to tell whether it is to come at all
+/// ([`put_off_by`]).
+pub(super) fn is_put_off(ops: &[Operation], op: &Operation) -> bool {
+    put_off_by(ops, op).is_some()
 }
 
 /// The change that has to arrive before `id` and all others in between: itself
@@ -841,11 +857,14 @@ fn first_before<'a>(ops: &'a [Operation], id: &'a str) -> &'a str {
     let mut first = id;
     // Each step goes to another change, so there are no more than those.
     for _ in ops {
-        let before = ops.iter().find(|op| op.id == first);
-        let Some(after) = before.and_then(|op| op.after.as_deref()) else {
+        let Some(op) = ops.iter().find(|op| op.id == first) else {
             break;
         };
-        first = after;
+        let other = put_off_by(ops, op).map(|other| other.id.as_str());
+        let Some(before) = op.after.as_deref().or(other) else {
+            break;
+        };
+        first = before;
     }
     first
 }

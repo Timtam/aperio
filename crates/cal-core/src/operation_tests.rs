@@ -430,6 +430,10 @@ fn a_turn_is_over_once_the_task_is_on_a_later_one() {
     };
     let done = edited(&due(day(7)), |t| t.status = TaskStatus::Completed);
     assert_eq!(done.turn(&due(day(14)), false), Turn::Over);
+    // A change that completes nothing has no turn that could be over.
+    let named = edited(&open, |t| t.title = "Mine".into());
+    assert_eq!(named.turn(&on(day(14)), false), Turn::Unknown);
+    assert!(!named.is_past(&on(day(14)), true));
 }
 
 /// Where Aperio creates the next turn itself, the task stays where it is: another
@@ -463,6 +467,7 @@ fn what_is_not_of_the_turn_outlives_it() {
     let done = |t: &mut Task| {
         t.status = TaskStatus::Completed;
         t.scheduled_date = day(8);
+        t.deadline_date = day(9);
     };
     assert_eq!(edited(&open, done).past_its_turn(), None);
     let more = edited(&open, |t| {
@@ -493,8 +498,10 @@ fn a_task_opened_again_goes_back_to_its_turn() {
         panic!("it goes back");
     };
     assert_eq!((sent.status, sent.scheduled_date), (open.status, day(7)));
-    // Where the task stayed, it is only opened.
-    let after = again.once_landed(&done, &shown);
+    // Where the task stayed, it is only opened, whatever day it is on by now.
+    let mut moved = shown;
+    moved.scheduled_date = day(9);
+    let after = again.once_landed(&done, &moved);
     assert_eq!(after.fields, [TaskField::Status]);
     assert!(after.reopens());
 }
@@ -687,6 +694,26 @@ fn a_later_change_covers_an_earlier_one() {
     assert!(!title.covers(&both));
     assert!(!both.covers(&deletion));
     assert!(deletion.covers(&both) && deletion.covers(&deletion));
+}
+
+/// Two changes want the same where they change the same fields to the same.
+#[test]
+fn changes_that_want_the_same() {
+    let named = |title: &str| edited(&task("t"), |t| t.title = title.into());
+    let mine = named("Mine");
+    let mut later = named("Mine");
+    later.base.description = Some("theirs".into());
+    later.target.as_mut().unwrap().description = Some("theirs".into());
+    assert!(mine.wants_the_same(&later));
+    let both = edited(&task("t"), |t| {
+        t.title = "Mine".into();
+        t.priority = TaskPriority::High;
+    });
+    let deletion = TaskChange::deletion(task("t"));
+    for other in [&named("Better"), &both, &deletion] {
+        assert!(!mine.wants_the_same(other) && !other.wants_the_same(&mine));
+    }
+    assert!(deletion.wants_the_same(&deletion));
 }
 
 /// Sent over a newer copy, a change is compared with that one from then on.

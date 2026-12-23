@@ -22,6 +22,7 @@ import {
   rescheduleReminders,
 } from '../reminders/scheduler';
 import { noticePendingAfterRound } from './pendingNotice';
+import { drainQueuedActions, retryWaitingRequests } from './queuedActions';
 import { refreshWidgetSnapshot } from './widgetSnapshot';
 
 // OS-scheduled background sync — the piece syncTriggers.ts explicitly deferred:
@@ -125,6 +126,10 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     }
     const refreshFinished = await waitForExternalRefresh();
     await sent;
+    // What was checked off on the widget goes out first: what becomes of that is
+    // part of the notice, and may have to be sent later.
+    retryWaitingRequests();
+    await drainQueuedActions();
     await noticePendingAfterRound();
     // A pull may have added/changed events → reschedule the local reminders so
     // their notifications still fire on time. Best-effort: a reminder hiccup

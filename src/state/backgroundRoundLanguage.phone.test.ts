@@ -66,6 +66,14 @@ vi.mock('../../mobile/src/state/pendingNotice', () => ({
     state.calls.push('say what is left of them');
   },
 }));
+vi.mock('../../mobile/src/state/queuedActions', () => ({
+  retryWaitingRequests: () => {
+    state.calls.push('try waiting requests again');
+  },
+  drainQueuedActions: async () => {
+    state.calls.push('send what the widget did');
+  },
+}));
 vi.mock('../../mobile/src/api/prefs', () => ({ getUserPref: async () => null }));
 vi.mock('../../mobile/src/settings/language', () => ({
   readLanguageChoice: async () => {
@@ -132,6 +140,8 @@ describe('the background round', () => {
       'end live activities',
       'send pending changes',
       'refresh providers',
+      'try waiting requests again',
+      'send what the widget did',
       'say what is left of them',
       'reschedule reminders',
       'write widget',
@@ -147,6 +157,8 @@ describe('the background round', () => {
       'end live activities',
       'send pending changes',
       'refresh providers',
+      'try waiting requests again',
+      'send what the widget did',
       'say what is left of them',
       'reschedule reminders',
       'write widget',
