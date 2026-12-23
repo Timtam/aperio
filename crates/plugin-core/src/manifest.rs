@@ -190,6 +190,16 @@ pub struct RecurrenceCapabilities {
     /// counts, not a shape the source restricts.
     #[serde(default)]
     pub ends_by_date: bool,
+    /// The adapter creates a series together with the occurrences that were
+    /// changed on their own (`cal_core::NewEvent::changed_occurrences`), in
+    /// one write: CalDAV, where they lie in the series' own resource. A move,
+    /// a copy and a duplicate then keep them. Elsewhere they are back at their
+    /// usual time in the new series, and the surfaces ask before that.
+    ///
+    /// Defaults to `false`: an adapter that does not know the rows would drop
+    /// them, and nobody would be asked.
+    #[serde(default)]
+    pub takes_changed_occurrences: bool,
 }
 
 impl Default for RecurrenceCapabilities {
@@ -206,6 +216,7 @@ impl Default for RecurrenceCapabilities {
             until: true,
             deletions_in_steps: false,
             ends_by_date: false,
+            takes_changed_occurrences: false,
         }
     }
 }
@@ -1470,6 +1481,23 @@ mod tests {
             m.recurrence,
             RecurrenceCapabilities {
                 ends_by_date: true,
+                ..RecurrenceCapabilities::default()
+            }
+        );
+    }
+
+    /// An adapter that says nothing would drop the changed occurrences it is
+    /// handed, so it is handed none.
+    #[test]
+    fn takes_changed_occurrences_defaults_false_and_reads_true() {
+        let silent: RecurrenceCapabilities = serde_json::from_str("{}").expect("parses");
+        assert!(!silent.takes_changed_occurrences);
+        let declared: RecurrenceCapabilities =
+            serde_json::from_str(r#"{ "takes_changed_occurrences": true }"#).expect("parses");
+        assert_eq!(
+            declared,
+            RecurrenceCapabilities {
+                takes_changed_occurrences: true,
                 ..RecurrenceCapabilities::default()
             }
         );

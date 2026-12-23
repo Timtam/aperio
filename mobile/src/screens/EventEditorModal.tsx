@@ -95,6 +95,7 @@ import {
   repeatClockSentence,
   switchEdgeZones,
   takesNoSeries,
+  timesStand,
   zoneChangesOf,
   zonePickAnnouncement,
   zoneSaveRefusalText,
@@ -2532,6 +2533,23 @@ export default function EventEditorModal({
             rrule: recurrence,
             ruleSetAt: ruleSetAtHere,
             zoneAnswered: zoneAnswer !== null,
+            // Read against the series: the fields can hold one occurrence.
+            timesStand: timesStand(original, {
+              ...(isOccurrence && occurrence != null
+                ? occurrenceEditTimes({
+                    series: original,
+                    original,
+                    slot: occurrence,
+                    baseline: zoneBaseline,
+                    edited: { start, end },
+                    allDay,
+                    startClock: fields.startClock,
+                  })
+                : { start, end }),
+              all_day: allDay,
+              tzid: savedZones.tzid,
+              end_tzid: savedZones.end_tzid,
+            }),
             byFile: invitesByFile,
             sendInvitations,
             source: readCalendar,
@@ -3503,6 +3521,7 @@ export default function EventEditorModal({
                 ...shiftSent,
               },
               original.calendar_id,
+              moved?.changed,
             ),
         );
         lossAskable = false;

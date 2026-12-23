@@ -614,6 +614,18 @@ pub struct NewEvent {
     /// [`Event::invites_by_file`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub invites_by_file: bool,
+    /// The occurrences of this new series that differ from it: those changed
+    /// on their own in the series it is written from. Each is a row under
+    /// `{series}::rid::{slot}` ([`split_override_id`](crate::split_override_id)),
+    /// whose slot names the occurrence it stands in for; the series in front
+    /// of it is the one it came from. A deleted occurrence is an exception of
+    /// [`recurrence`](Self::recurrence), never a row here.
+    ///
+    /// Only for a calendar that takes them with the series
+    /// (`recurrence.takes_changed_occurrences` in the adapter's manifest): the
+    /// host refuses the create elsewhere, so none is dropped in silence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_occurrences: Vec<Event>,
 }
 
 impl NewEvent {

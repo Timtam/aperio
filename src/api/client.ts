@@ -173,14 +173,19 @@ export const createEvent = (request: CreateEventRequest) =>
  *  event's original location (EventDialog reads it from the loaded
  *  event; MoveCopyDialog has it explicitly). Omit it for true
  *  in-place updates where there's no candidate "previous" — the
- *  AgendaView drag handlers, recurrence-occurrence edits, etc. */
+ *  AgendaView drag handlers, recurrence-occurrence edits, etc.
+ *
+ *  `changed` are the changed occurrences a series brings into a calendar that
+ *  takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). */
 export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
+  changed: readonly CalendarEvent[] = [],
 ): Promise<CalendarEvent> => {
   const saved = await invoke<CalendarEvent>('update_event', {
     event,
     previousCalendarId: previousCalendarId ?? null,
+    ...(changed.length > 0 ? { changedOccurrences: changed } : {}),
   });
   // A provider may hand the event back under a new id (Exchange folds its
   // ChangeKey into it), a move under a new calendar: whoever holds it by id

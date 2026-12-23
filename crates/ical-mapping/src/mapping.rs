@@ -1110,7 +1110,10 @@ fn resolve_range(
         }
         None => match lasting() {
             Some(end_utc) => (end_utc, start_tzid.clone()),
-            None if all_day => (start_utc + chrono::Duration::days(1), None),
+            None if all_day => {
+                let next = end_after(start.clone(), (1, 0), zones);
+                (next.unwrap_or(start_utc + chrono::Duration::days(1)), None)
+            }
             None => (start_utc, start_tzid.clone()),
         },
     };
@@ -1304,14 +1307,18 @@ pub fn all_day_rule(rrule: &str) -> String {
 /// UTC midnight instead would shift the rendered day for any user west
 /// of UTC (June 10 00:00 UTC is June 9 in the evening in the Americas),
 /// and would break the write-side round-trip (which reads the local day
-/// back off the instant). DST edge: a zone can skip midnight on a
-/// transition day; fall forward to the first valid local time then.
+/// back off the instant).
 fn naive_date_to_utc(d: NaiveDate) -> DateTime<Utc> {
-    let midnight = NaiveDateTime::new(d, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
-    Local
-        .from_local_datetime(&midnight)
-        .earliest()
-        .map(|l| l.with_timezone(&Utc))
+    midnight_in(&Local, d)
+}
+
+/// The midnight a day starts at in `zone`. DST edge: a zone can skip midnight
+/// on a transition day; that day starts at its first valid local time then, as
+/// the views read it.
+fn midnight_in<Z: TimeZone>(zone: &Z, d: NaiveDate) -> DateTime<Utc> {
+    let midnight = d.and_time(NaiveTime::MIN);
+    cal_core::WallPolicy::Rfc5545
+        .resolve(zone, midnight)
         .unwrap_or_else(|| Utc.from_utc_datetime(&midnight))
 }
 
@@ -1656,6 +1663,7 @@ pub fn event_to_ical_preserving(event: &Event, mut prior: PriorAlarms) -> String
         uid_to_keep: None,
         keeps_invitation: false,
         invites_by_file: false,
+        changed_occurrences: Vec::new(),
     };
     // The iCalendar `UID` must be the bare provider UID — NOT our composite
     // `{href}|{uid}` row id. Writing the composite changes the event's UID
@@ -2843,6 +2851,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let text = invitation_request(
             "jf-1@example.net",
@@ -3790,6 +3799,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let uid = "abcdef-12345@aperio";
         let body = new_event_to_ical(uid, &event);
@@ -3979,6 +3989,7 @@ DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("bday-uid", &event);
         assert!(
@@ -4018,6 +4029,7 @@ DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("conf-uid", &event);
         assert!(body.contains("DTSTART;VALUE=DATE:20260610"), "{body}");
@@ -4051,6 +4063,7 @@ DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
@@ -4209,6 +4222,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("uid-1", &event);
         assert!(!body.contains("ORGANIZER"), "{body}");
@@ -4385,6 +4399,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_ical("round-trip-uid", &event);
         let parsed = parse_calendar_data(&body, "cal-1").unwrap();
@@ -5203,6 +5218,7 @@ END:VCALENDAR\r
                 uid_to_keep: None,
                 keeps_invitation: false,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             }
         }
 
@@ -5285,6 +5301,7 @@ END:VCALENDAR\r
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
@@ -5718,6 +5735,41 @@ DTEND;TZID=\"{zone}\":20260720T120000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             "{}",
             changed.id
         );
+    }
+
+    /// A date without an end lasts its day, 25 hours where the device's clock
+    /// goes back in it and 23 where it goes forward: the days Berlin, New York
+    /// and Auckland change theirs.
+    #[test]
+    fn a_date_without_an_end_lasts_to_the_next_midnight() {
+        let date = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        for day in [
+            date(2026, 3, 8),
+            date(2026, 3, 29),
+            date(2026, 4, 5),
+            date(2026, 9, 27),
+            date(2026, 10, 25),
+            date(2026, 11, 1),
+        ] {
+            let mut event = icalendar::Event::new();
+            event.starts(day);
+            let (start, end, all_day, ..) =
+                resolve_range(&event, &ZoneDefinitions::default()).unwrap();
+            assert!(all_day);
+            assert_eq!(start, naive_date_to_utc(day));
+            assert_eq!(end, naive_date_to_utc(day.succ_opt().unwrap()));
+        }
+    }
+
+    /// Santiago's clock skips midnight on 6 September 2026: the day starts at
+    /// 01:00 there, not at midnight UTC, which is still the day before.
+    #[test]
+    fn a_day_without_a_midnight_starts_at_its_first_time() {
+        let santiago = cal_core::zone_of("America/Santiago").unwrap();
+        let day = |d| midnight_in(&santiago, NaiveDate::from_ymd_opt(2026, 9, d).unwrap());
+        assert_eq!(day(5), Utc.with_ymd_and_hms(2026, 9, 5, 4, 0, 0).unwrap());
+        assert_eq!(day(6), Utc.with_ymd_and_hms(2026, 9, 6, 4, 0, 0).unwrap());
+        assert_eq!(day(7), Utc.with_ymd_and_hms(2026, 9, 7, 3, 0, 0).unwrap());
     }
 
     /// A series whose start names a Windows zone gets a RECURRENCE-ID in that

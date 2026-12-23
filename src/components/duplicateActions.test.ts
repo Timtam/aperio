@@ -107,6 +107,14 @@ describe('duplicateEvent', () => {
     expect(callsTo('get_whole_series').map((call) => call[1].live)).toEqual([false]);
   });
 
+  it('brings the changed occurrence where the calendar takes it with a new series', async () => {
+    serving(MASTER);
+    const takes = { deletions_in_steps: false, takes_changed_occurrences: true };
+    await duplicateEvent(OCCURRENCE, { target: { recurrence_capabilities: takes } });
+    const { request } = callsTo('create_event')[0][1];
+    expect(request.changed_occurrences).toMatchObject([{ id: CHANGED.id, start: CHANGED.start }]);
+  });
+
   it("keeps the series without a zone, as the source has it, on a device with one", async () => {
     serving(MASTER);
     const zone = vi

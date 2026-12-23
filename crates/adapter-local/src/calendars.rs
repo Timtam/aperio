@@ -873,6 +873,7 @@ mod tests {
                     uid_to_keep: None,
                     keeps_invitation: false,
                     invites_by_file: true,
+                    changed_occurrences: Vec::new(),
                 },
             )
             .await
@@ -910,6 +911,7 @@ mod tests {
                 uid_to_keep: None,
                 keeps_invitation: false,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             },
         )
         .await
@@ -983,6 +985,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         for h in [0, 5, 24] {
             a.create_event(&cal.id, mk(h)).await.unwrap();
@@ -1031,6 +1034,7 @@ mod tests {
                     uid_to_keep: Some("imported-1@example.test".into()),
                     keeps_invitation: false,
                     invites_by_file: false,
+                    changed_occurrences: Vec::new(),
                 },
             )
             .await
@@ -1109,6 +1113,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let created = a.create_event(&cal.id, new(true)).await.unwrap();
         assert_eq!(created.organizer.as_deref(), Some("boss@example.org"));
@@ -1177,6 +1182,7 @@ mod tests {
                     uid_to_keep: None,
                     keeps_invitation: false,
                     invites_by_file: false,
+                    changed_occurrences: Vec::new(),
                 },
             )
             .await
@@ -1226,6 +1232,7 @@ mod tests {
                 uid_to_keep: None,
                 keeps_invitation: false,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             },
         )
         .await
@@ -1255,6 +1262,7 @@ mod tests {
                 uid_to_keep: None,
                 keeps_invitation: false,
                 invites_by_file: false,
+                changed_occurrences: Vec::new(),
             },
         )
         .await
@@ -1304,6 +1312,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let meeting = a
             .create_event(&cal.id, new(vec!["ana@example.org".into()]))
@@ -1373,6 +1382,7 @@ mod tests {
                     uid_to_keep: None,
                     keeps_invitation: false,
                     invites_by_file: false,
+                    changed_occurrences: Vec::new(),
                 },
             )
             .await
@@ -1428,6 +1438,7 @@ mod tests {
                     uid_to_keep: None,
                     keeps_invitation: false,
                     invites_by_file: false,
+                    changed_occurrences: Vec::new(),
                 },
             )
             .await
@@ -1478,6 +1489,7 @@ mod tests {
                     uid_to_keep: None,
                     keeps_invitation: false,
                     invites_by_file: false,
+                    changed_occurrences: Vec::new(),
                 },
             )
             .await

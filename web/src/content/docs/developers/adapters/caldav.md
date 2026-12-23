@@ -235,7 +235,10 @@ Apple's well-known endpoints.
   §3.6.1) ends at its start plus that, days on the start's own clock and
   hours as fixed time (§3.3.6); an all-day one lasts whole days. It goes
   back with a `DTEND` for the same span. The reading rule in the events token
-  rose to 3 with that (step L1). The writer puts each edge on its
+  rose to 3 with that (step L1). An all-day edge is the device's midnight of
+  its day, or the first time of a day whose midnight the clock skips, and a
+  date without an end lasts to the next one; the reading rule rose to 5 with
+  that. The writer puts each edge on its
   own zone, with one `VTIMEZONE` for each zone
   it writes; an edge whose zone it cannot write (a name tzdata does not know,
   a year beyond the bundled data) goes out as a UTC value on its own, and so
@@ -323,6 +326,16 @@ Apple's well-known endpoints.
   the reply to an answer nor the cancellation on a delete (live round 6).
   `SCHEDULE-AGENT` on ANOTHER attendee's row is not read — the server still
   mails the rest.
+
+- **A new series brings its changed occurrences in its one PUT.** Moved,
+  copied or duplicated, a series is created with one `RECURRENCE-ID` block for
+  each (`with_changed_occurrences`), named in the form of the new `DTSTART` as
+  for a first change (below). Each keeps its own zones, defined once for the
+  years of every block; the people of every block stand under the same
+  `ORGANIZER`, or none (`People`), and on iCloud every block has the silent
+  alarm and no `COLOR`. One in the hour the clocks repeat is named in UTC
+  (`recurrence_id_at`), and one that cannot be named at all refuses the
+  create before anything is sent.
 
 - **One occurrence can be kept inside its series.** A save or a drag of a
   single occurrence writes a `RECURRENCE-ID` exception into the series' own

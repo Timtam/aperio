@@ -1694,6 +1694,7 @@ mod tests {
                 uid_to_keep: None,
                 keeps_invitation: false,
                 invites_by_file: true,
+                changed_occurrences: Vec::new(),
             },
         )
         .await

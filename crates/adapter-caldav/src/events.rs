@@ -152,13 +152,26 @@ fn build_calendar_query(start: DateTime<Utc>, end: DateTime<Utc>) -> String {
 /// names the account as its ORGANIZER and every invitee in a row, and the
 /// server sends the invitations. Otherwise it is a plain appointment. The
 /// event returned names the invitees that were written, and nobody else.
+///
+/// A series brings the occurrences changed on their own in the same PUT
+/// (`with_changed_occurrences`): the resource stands with all of them or not
+/// at all.
 pub async fn create_event(
     client: &Client,
     calendar_url: &Url,
-    event: NewEvent,
+    mut event: NewEvent,
     credentials: &Credentials,
     ctx: &WriteCtx,
 ) -> CaldavResult<Event> {
+    // The host withholds a colour from a calendar that stores none, but one
+    // from elsewhere (a move into iCloud) must never reach a COLOR-bearing
+    // PUT, in the series or in an occurrence it brings.
+    if !ctx.writes_color {
+        event.color_hex = None;
+        for row in &mut event.changed_occurrences {
+            row.color_hex = None;
+        }
+    }
     // An imported appointment keeps its file's UID (I4); every other create
     // mints one. A UID that is not a plain slug — a `/` some servers refuse
     // encoded in a path, a `|` the id would split at — names a fresh resource
@@ -178,13 +191,18 @@ pub async fn create_event(
     } else {
         resource_url(calendar_url, &Uuid::new_v4().to_string())?
     };
+    let id = if own_slug {
+        uid.clone()
+    } else {
+        format!("{}|{uid}", resource.path())
+    };
     let NewBody {
         body,
         written,
         organizer,
         someone_elses,
         by_file,
-    } = new_event_body(&uid, &event, ctx);
+    } = new_event_body(&id, &event, ctx)?;
 
     let mut headers = auth_header(credentials)?;
     headers.insert(
@@ -232,11 +250,6 @@ pub async fn create_event(
         check_write(answer.settled(resource.as_str()).await?).await?
     };
     let now = Utc::now();
-    let id = if own_slug {
-        uid.clone()
-    } else {
-        format!("{}|{uid}", resource.path())
-    };
 
     Ok(Event {
         original_left_in: None,
@@ -302,96 +315,205 @@ struct NewBody {
     by_file: bool,
 }
 
-/// A new event's body, the invitees it names, and its organizer as Aperio
-/// shows it when it is a meeting.
-///
-/// The account's own meeting names the account as its ORGANIZER and its
-/// invitees only where the server schedules and the create asks it to tell
-/// them; otherwise it is a plain appointment. A meeting someone else
-/// organizes, imported from a file ([`NewEvent::keeps_invitation`], I6), is
-/// written as theirs: their ORGANIZER with `SCHEDULE-AGENT=CLIENT` and the
-/// account's own row with `SCHEDULE-AGENT=NONE` (RFC 6638 §7.1), so the server
-/// tells nobody — iCloud told nobody even without them (live run 100518).
-/// One whose organizer is the account itself is the account's own meeting.
-fn new_event_body(uid: &str, event: &NewEvent, ctx: &WriteCtx) -> NewBody {
-    let vcal = with_apples_silent_alarm(new_event_to_ical(uid, event), ctx);
-    let own = ctx.identity.clone().unwrap_or_default();
-    if event.keeps_invitation {
-        let organizer = event
-            .organizer
-            .as_deref()
-            .map(|o| strip_mailto_scheme(o).unwrap_or(o).trim())
-            .filter(|o| !o.is_empty());
-        if let Some(organizer) = organizer.filter(|o| !own.names(o, None)) {
-            return kept_invitation_body(&vcal, organizer, event, &own, ctx);
+/// Whom a new event's resource names, decided once for the series and for each
+/// changed occurrence it brings: blocks that name different organizers are a
+/// resource Aperio refuses to write again (`one_organizer`).
+enum People<'a> {
+    /// Nobody: a plain appointment.
+    Nobody,
+    /// The guests, without an ORGANIZER: the user sends the invitations as a
+    /// file, and iCloud mails an own meeting's attendees whatever
+    /// SCHEDULE-AGENT says (DESIGN-invitation-file.md, M1).
+    ByFile,
+    /// The account as the ORGANIZER and its guests: the server invites them.
+    Own(&'a str),
+    /// Someone else's meeting, kept from a file (I6): their ORGANIZER with
+    /// `SCHEDULE-AGENT=CLIENT` and the account's own row with
+    /// `SCHEDULE-AGENT=NONE` (RFC 6638 §7.1), so the server tells nobody.
+    /// iCloud told nobody even without them (live run 100518).
+    Theirs(&'a str),
+}
+
+impl<'a> People<'a> {
+    /// The account's own meeting names people only where the server schedules
+    /// and the create asks it to tell them; one whose organizer is the account
+    /// itself is the account's own, whatever [`NewEvent::keeps_invitation`]
+    /// says.
+    fn of(event: &'a NewEvent, own: &OwnIdentity, ctx: &'a WriteCtx) -> Self {
+        if event.keeps_invitation {
+            let organizer = event
+                .organizer
+                .as_deref()
+                .map(|o| strip_mailto_scheme(o).unwrap_or(o).trim())
+                .filter(|o| !o.is_empty() && !own.names(o, None));
+            if let Some(organizer) = organizer {
+                return Self::Theirs(organizer);
+            }
+        }
+        // One changed occurrence alone can have a guest.
+        let invites = std::iter::once(&event.attendees)
+            .chain(event.changed_occurrences.iter().map(|row| &row.attendees))
+            .any(|attendees| !invitees_of(attendees, own).is_empty());
+        if !invites {
+            return Self::Nobody;
+        }
+        if event.invites_by_file {
+            return Self::ByFile;
+        }
+        match ctx.organizer_address.as_deref() {
+            Some(organizer) if ctx.schedules && event.send_invitations => Self::Own(organizer),
+            _ => Self::Nobody,
         }
     }
-    let invitees = invitees_of(&event.attendees, &own);
-    if event.invites_by_file && !invitees.is_empty() {
-        // The user sends the invitations as a file: the attendees stay, and
-        // no ORGANIZER names a meeting the server would schedule — iCloud
-        // mails an own meeting's attendees whatever SCHEDULE-AGENT says
-        // (DESIGN-invitation-file.md, M1).
-        let ending = line_ending(&vcal);
-        let mut lines = String::new();
-        for entry in &invitees {
-            lines.push_str(&attendee_line(entry, ending));
-        }
-        return NewBody {
-            body: splice_into_vevent(&vcal, &lines),
-            written: invitees,
-            organizer: None,
-            someone_elses: false,
-            by_file: true,
-        };
-    }
-    match ctx.organizer_address.as_deref() {
-        Some(organizer) if ctx.schedules && event.send_invitations && !invitees.is_empty() => {
-            let ending = line_ending(&vcal);
-            let mut lines = fold(&format!("ORGANIZER:{organizer}"), ending);
+
+    /// The lines of one block whose invitees are `attendees`, and the invitees
+    /// they name.
+    fn lines(
+        &self,
+        attendees: &[String],
+        own: &OwnIdentity,
+        ctx: &WriteCtx,
+        ending: &str,
+    ) -> (String, Vec<String>) {
+        let guests = |mut lines: String| {
+            let invitees = invitees_of(attendees, own);
             for entry in &invitees {
                 lines.push_str(&attendee_line(entry, ending));
             }
-            let shown = strip_mailto_scheme(organizer)
-                .unwrap_or(organizer)
-                .trim()
-                .to_string();
-            NewBody {
-                body: splice_into_vevent(&vcal, &lines),
-                written: invitees,
-                organizer: Some(shown),
-                someone_elses: false,
-                by_file: false,
+            (lines, invitees)
+        };
+        match self {
+            Self::Nobody => (String::new(), Vec::new()),
+            Self::ByFile => guests(String::new()),
+            Self::Own(organizer) => guests(fold(&format!("ORGANIZER:{organizer}"), ending)),
+            Self::Theirs(organizer) => {
+                kept_invitation_lines(organizer, attendees, own, ctx, ending)
             }
         }
-        _ => NewBody {
-            body: vcal,
-            written: Vec::new(),
-            organizer: None,
-            someone_elses: false,
-            by_file: false,
-        },
+    }
+
+    /// The organizer as Aperio shows it, when the event is a meeting.
+    fn organizer(&self) -> Option<String> {
+        match self {
+            Self::Nobody | Self::ByFile => None,
+            Self::Own(organizer) | Self::Theirs(organizer) => Some(
+                strip_mailto_scheme(organizer)
+                    .unwrap_or(organizer)
+                    .trim()
+                    .to_string(),
+            ),
+        }
     }
 }
 
-/// [`new_event_body`] for someone else's meeting: their ORGANIZER, the
-/// invitees as the file has them, and the account among them — added when the
-/// file named it under another address or not at all (Toni, 2026-10-26).
-fn kept_invitation_body(
-    vcal: &str,
-    organizer: &str,
+/// A new event's body, the invitees it names, and its organizer as Aperio
+/// shows it when it is a meeting. A series comes with its changed occurrences
+/// ([`with_changed_occurrences`]), in the one resource the PUT creates.
+fn new_event_body(id: &str, event: &NewEvent, ctx: &WriteCtx) -> CaldavResult<NewBody> {
+    let own = ctx.identity.clone().unwrap_or_default();
+    let people = People::of(event, &own, ctx);
+    let vcal = new_event_to_ical(decode_event_id(id).1, event);
+    let ending = line_ending(&vcal);
+    let (lines, written) = people.lines(&event.attendees, &own, ctx, ending);
+    let body = with_changed_occurrences(splice_into_vevent(&vcal, &lines), id, event, |row| {
+        people.lines(&row.attendees, &own, ctx, ending).0
+    })?;
+    Ok(NewBody {
+        body: with_apples_silent_alarm(body, ctx),
+        organizer: people.organizer(),
+        someone_elses: matches!(people, People::Theirs(_)),
+        by_file: matches!(people, People::ByFile) && !written.is_empty(),
+        written,
+    })
+}
+
+/// `series`, a new event's calendar, with one VEVENT for each changed
+/// occurrence `event` brings ([`NewEvent::changed_occurrences`]), its people
+/// lines from `people`; unchanged when it brings none. `id` is the new event's
+/// own.
+///
+/// Each names its occurrence in the form of the series' own DTSTART
+/// ([`recurrence_id_at`]). One that cannot be named refuses the create before
+/// anything is sent: left out, it would be back at its usual time, and the
+/// surface asked about none.
+fn with_changed_occurrences(
+    series: String,
+    id: &str,
     event: &NewEvent,
+    people: impl Fn(&Event) -> String,
+) -> CaldavResult<String> {
+    if event.changed_occurrences.is_empty() {
+        return Ok(series);
+    }
+    let refused = |why: &str| CaldavError::refused(WriteRefusal::OccurrenceNotWritable, why);
+    // The resource defines each zone once for all its blocks, so each
+    // definition serves the years of every one of them.
+    let own = series_years(event.start, event.recurrence.as_ref());
+    let years = event
+        .changed_occurrences
+        .iter()
+        .map(|row| row.start.year())
+        .fold(own, |years, year| {
+            (*years.start()).min(year)..=(*years.end()).max(year)
+        });
+    let series = with_definitions_spanning(&series, years.clone());
+    let master = component_ranges(&series, "VEVENT")
+        .into_iter()
+        .next()
+        .ok_or_else(|| refused("no-master"))?;
+    let ending = line_ending(&series);
+    let zones = ZoneDefinitions::from_body(&series);
+    let (mut blocks, mut definitions) = (String::new(), String::new());
+    for row in &event.changed_occurrences {
+        let slot = cal_core::split_override_id(&row.id)
+            .ok()
+            .flatten()
+            .map(|(_, slot)| slot)
+            .ok_or_else(|| refused("no-slot"))?;
+        let recurrence_id = recurrence_id_at(&series[master.clone()], slot, ending, &zones)
+            .map_err(|why| refused(slot_refusal(&why)))?;
+        let rendered = override_to_vevent(
+            row,
+            id,
+            &recurrence_id,
+            PriorAlarms::default(),
+            years.clone(),
+        );
+        blocks.push_str(&insert_after_head(&rendered.vevent, &people(row)));
+        definitions.push_str(&rendered.vtimezones);
+    }
+    Ok(with_missing_vtimezones(
+        insert_before_end(&series, &blocks),
+        &definitions,
+    ))
+}
+
+/// Why a series' DTSTART cannot name an occurrence, as the log says it.
+fn slot_refusal(why: &SlotRefusal) -> &'static str {
+    match why {
+        SlotRefusal::NoStart => "master-without-start",
+        SlotRefusal::UnknownZone(_) => "unknown-zone",
+        SlotRefusal::AmbiguousLocalTime => "ambiguous-local-time",
+    }
+}
+
+/// [`People::lines`] for someone else's meeting: their ORGANIZER, the invitees
+/// as the file has them, and the account among them — added when the file
+/// named it under another address or not at all (Toni, 2026-10-26).
+fn kept_invitation_lines(
+    organizer: &str,
+    attendees: &[String],
     own: &OwnIdentity,
     ctx: &WriteCtx,
-) -> NewBody {
-    let ending = line_ending(vcal);
+    ending: &str,
+) -> (String, Vec<String>) {
     let mut lines = fold(
         &format!("ORGANIZER;SCHEDULE-AGENT=CLIENT:mailto:{organizer}"),
         ending,
     );
     let mut written = Vec::new();
     let mut named_own = false;
-    for entry in &event.attendees {
+    for entry in attendees {
         let address = cal_core::attendee::parse(entry).1;
         if address.trim().is_empty() || same_address(&address, organizer) {
             continue;
@@ -415,13 +537,7 @@ fn kept_invitation_body(
             written.push(own_address.to_string());
         }
     }
-    NewBody {
-        by_file: false,
-        body: splice_into_vevent(vcal, &lines),
-        written,
-        organizer: Some(organizer.to_string()),
-        someone_elses: true,
-    }
+    (lines, written)
 }
 
 /// `vcal` with `lines` inserted at the head of its first VEVENT.
@@ -1152,13 +1268,8 @@ async fn mint_override(
     let ending = line_ending(master_block);
     // The resource's own definitions name a zone only they define (L3).
     let zones = ZoneDefinitions::from_body(body);
-    let recurrence_id = mint_recurrence_id(master_block, slot, ending, &zones).map_err(|why| {
-        refused(match why {
-            SlotRefusal::NoStart => "master-without-start",
-            SlotRefusal::UnknownZone(_) => "unknown-zone",
-            SlotRefusal::AmbiguousLocalTime => "ambiguous-local-time",
-        })
-    })?;
+    let recurrence_id = mint_recurrence_id(master_block, slot, ending, &zones)
+        .map_err(|why| refused(slot_refusal(&why)))?;
     // A new block carries no alarms of its own yet: the reminders the edit
     // holds are rendered fresh, and the master's VALARMs stay the master's.
     let rendered = override_to_vevent(
@@ -1396,31 +1507,31 @@ fn override_slot_moves(
         .collect()
 }
 
-/// The `RECURRENCE-ID` line for an override moved to `slot` (95a), in the
-/// form the new master's `DTSTART` uses, folded with `ending`. Where that
+/// The `RECURRENCE-ID` line for an override written with its series: one a
+/// move of the series carries to `slot` (95a), or one a new series brings. In
+/// the form the master's `DTSTART` uses, folded with `ending`. Where that
 /// form is a zone and `slot` falls in the hour the zone repeats (the autumn
 /// overlap), its wall time would name two instants: the line then names the
 /// slot in UTC, which RFC 5545 allows beside a zoned `DTSTART` and which
-/// reads back exactly. `None` where the slot cannot be named at all (no
-/// start, a zone neither this build nor `zones`, the new master's own
+/// reads back exactly. Refused where the slot cannot be named at all (no
+/// start, a zone neither this build nor `zones`, the master's own
 /// definitions, define in full).
-fn moved_recurrence_id(
+fn recurrence_id_at(
     master_block: &str,
     slot: DateTime<Utc>,
     ending: &str,
     zones: &ZoneDefinitions,
-) -> Option<String> {
+) -> Result<String, SlotRefusal> {
     match mint_recurrence_id(master_block, slot, ending, zones) {
-        Ok(line) => Some(line),
         Err(SlotRefusal::AmbiguousLocalTime)
             if matches!(dtstart_form(master_block), Some(SlotForm::Zoned(_))) =>
         {
-            Some(fold(
+            Ok(fold(
                 &format!("RECURRENCE-ID:{}", format_utc_compact(slot)),
                 ending,
             ))
         }
-        Err(_) => None,
+        minted => minted,
     }
 }
 
@@ -1444,7 +1555,7 @@ enum MergeRefusal {
 ///
 /// An override whose slot `rekey` maps to another (its series moved onto a
 /// new clock, 95a) gets a new `RECURRENCE-ID` line naming that slot in the
-/// new master's form (see [`moved_recurrence_id`]); its own `DTSTART` and
+/// new master's form (see [`recurrence_id_at`]); its own `DTSTART` and
 /// `DTEND` keep their instants. `keep` sees the slot as the server has it.
 ///
 /// Overrides are identified from the MAPPED events (so a `TZID`/all-day
@@ -1493,8 +1604,8 @@ fn merge_with_overrides(
             Some(slot) => {
                 let lines = recurrence_id_range(raw).ok_or(MergeRefusal::OverrideSlot)?;
                 let master_block = new_master.ok_or(MergeRefusal::OverrideSlot)?;
-                let line = moved_recurrence_id(master_block, slot, line_ending(raw), &master_zones)
-                    .ok_or(MergeRefusal::OverrideSlot)?;
+                let line = recurrence_id_at(master_block, slot, line_ending(raw), &master_zones)
+                    .map_err(|_| MergeRefusal::OverrideSlot)?;
                 slots.push(slot);
                 moved_any = true;
                 format!("{}{}{}", &raw[..lines.start], line, &raw[lines.end..])
@@ -2559,6 +2670,7 @@ END:VCALENDAR</c:calendar-data>
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
@@ -2702,6 +2814,414 @@ END:VCALENDAR</c:calendar-data>
         }
     }
 
+    /// A weekly series in Berlin from 1 June 2026, 8 June deleted, with
+    /// `rows` as the occurrences changed on their own.
+    fn series_with(rows: Vec<Event>) -> NewEvent {
+        NewEvent {
+            start: Utc.with_ymd_and_hms(2026, 6, 1, 7, 0, 0).unwrap(),
+            end: Utc.with_ymd_and_hms(2026, 6, 1, 7, 30, 0).unwrap(),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: vec![Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap()],
+            }),
+            changed_occurrences: rows,
+            ..sample_new_event()
+        }
+    }
+
+    /// The occurrence at `slot` of the series the rows come from, changed: a
+    /// title of its own, half an hour from `start` in `zone`.
+    fn changed(slot: DateTime<Utc>, title: &str, start: DateTime<Utc>, zone: &str) -> Event {
+        Event {
+            id: format!(
+                "/other/work/old.ics|old@x{}{}",
+                cal_core::OVERRIDE_ID_MARKER,
+                slot.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            ),
+            title: title.into(),
+            start,
+            end: start + chrono::Duration::minutes(30),
+            tzid: Some(zone.into()),
+            end_tzid: Some(zone.into()),
+            ..sample_existing_event(&Url::parse("https://other.example/other/work/").unwrap())
+        }
+    }
+
+    fn june(day: u32, hour: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 6, day, hour, 0, 0).unwrap()
+    }
+
+    /// `body` as Aperio reads it back.
+    fn read_back(body: &str) -> Vec<Event> {
+        crate::mapping::parse_calendar_data_as(body, "cal", None, &OwnIdentity::default()).unwrap()
+    }
+
+    /// A series and its changed occurrences go out in one PUT, and read back
+    /// as the rows they were, under the new series: each names its own slot,
+    /// keeps its own zone, and the resource defines every zone once. The
+    /// deleted occurrence stays deleted.
+    #[tokio::test]
+    async fn a_new_series_brings_its_changed_occurrences_in_one_put() {
+        use std::sync::{Arc, Mutex};
+        let mut server = Server::new_async().await;
+        let seen = Arc::new(Mutex::new(String::new()));
+        let sink = Arc::clone(&seen);
+        let put = server
+            .mock(
+                "PUT",
+                mockito::Matcher::Regex(r"^/calendars/alice/work/.+\.ics$".into()),
+            )
+            .match_header("if-none-match", "*")
+            .expect(1)
+            .with_status(201)
+            .with_body_from_request(move |request| {
+                *sink.lock().unwrap() = request.utf8_lossy_body().unwrap().into_owned();
+                Vec::new()
+            })
+            .create_async()
+            .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let moved = Event {
+            reminders: vec![cal_core::Reminder {
+                kind: cal_core::ReminderKind::Relative { minutes_before: 15 },
+                sound: None,
+            }],
+            ..changed(june(15, 7), "Moved", june(19, 12), "Europe/Berlin")
+        };
+        let created = create_event(
+            &client(),
+            &cal_url,
+            series_with(vec![
+                moved.clone(),
+                changed(june(22, 7), "From Tokyo", june(22, 8), "Asia/Tokyo"),
+            ]),
+            &creds(&server.url()),
+            &WriteCtx::default(),
+        )
+        .await
+        .unwrap();
+        put.assert_async().await;
+
+        let sent = seen.lock().unwrap().clone();
+        assert_eq!(sent.matches("BEGIN:VEVENT").count(), 3, "{sent}");
+        for zone in ["Europe/Berlin", "Asia/Tokyo"] {
+            assert_eq!(
+                sent.matches(&format!("\r\nTZID:{zone}\r\n")).count(),
+                1,
+                "{sent}"
+            );
+        }
+        assert!(
+            sent.contains("RECURRENCE-ID;TZID=Europe/Berlin:20260615T090000\r\n"),
+            "{sent}"
+        );
+        assert!(
+            sent.contains("RECURRENCE-ID;TZID=Europe/Berlin:20260622T090000\r\n"),
+            "{sent}"
+        );
+        let read = read_back(&sent);
+        let [series, first, second] = read.as_slice() else {
+            panic!("three events: {read:?}");
+        };
+        assert_eq!(series.id, created.id);
+        assert_eq!(series.recurrence.as_ref().unwrap().exceptions, [june(8, 7)]);
+        let slot = |id: &str| {
+            cal_core::split_override_id(id)
+                .unwrap()
+                .map(|(s, at)| (s.to_string(), at))
+        };
+        assert_eq!(slot(&first.id), Some((created.id.clone(), june(15, 7))));
+        assert_eq!(
+            (
+                first.title.as_str(),
+                first.start,
+                first.end,
+                &first.reminders
+            ),
+            ("Moved", moved.start, moved.end, &moved.reminders)
+        );
+        assert_eq!(slot(&second.id), Some((created.id.clone(), june(22, 7))));
+        assert_eq!(
+            (second.title.as_str(), second.start, second.tzid.as_deref()),
+            ("From Tokyo", june(22, 8), Some("Asia/Tokyo"))
+        );
+    }
+
+    /// Each occurrence is named in the form of the series' own start: as a
+    /// day where the series is all-day, as an instant where it names no zone.
+    #[test]
+    fn a_brought_occurrence_is_named_as_the_series_starts() {
+        let day = |d: u32| {
+            Local
+                .with_ymd_and_hms(2026, 6, d, 0, 0, 0)
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        let row = Event {
+            all_day: true,
+            tzid: None,
+            end_tzid: None,
+            end: day(18),
+            ..changed(day(15), "Moved", day(17), "Europe/Berlin")
+        };
+        let all_day = NewEvent {
+            start: day(1),
+            end: day(2),
+            all_day: true,
+            tzid: None,
+            end_tzid: None,
+            ..series_with(vec![row])
+        };
+        let body = new_event_body("uid-1", &all_day, &WriteCtx::default())
+            .unwrap()
+            .body;
+        assert!(
+            body.contains("RECURRENCE-ID;VALUE=DATE:20260615\r\n"),
+            "{body}"
+        );
+        assert_eq!(read_back(&body)[1].start, day(17), "{body}");
+
+        let utc = NewEvent {
+            tzid: None,
+            end_tzid: None,
+            ..series_with(vec![changed(
+                june(15, 7),
+                "Moved",
+                june(19, 12),
+                "Europe/Berlin",
+            )])
+        };
+        let body = new_event_body("uid-1", &utc, &WriteCtx::default())
+            .unwrap()
+            .body;
+        assert!(
+            body.contains("RECURRENCE-ID:20260615T070000Z\r\n"),
+            "{body}"
+        );
+        // The zone only the occurrence names is defined as well.
+        assert_eq!(body.matches("\r\nTZID:Europe/Berlin\r\n").count(), 1);
+    }
+
+    /// The one definition of a zone serves every block of the new resource:
+    /// Jerusalem's changes are listed one by one, and a list for the series'
+    /// own years would end before the occurrence changed in July 2040.
+    #[test]
+    fn a_new_series_defines_its_zone_for_the_years_of_its_occurrences() {
+        let slot = Utc.with_ymd_and_hms(2040, 7, 2, 7, 0, 0).unwrap();
+        let moved = Utc.with_ymd_and_hms(2040, 7, 2, 9, 0, 0).unwrap();
+        let start = Utc.with_ymd_and_hms(2026, 1, 5, 8, 0, 0).unwrap();
+        let series = NewEvent {
+            start,
+            end: start + chrono::Duration::minutes(30),
+            tzid: Some("Asia/Jerusalem".into()),
+            end_tzid: Some("Asia/Jerusalem".into()),
+            ..series_with(vec![changed(slot, "Later", moved, "Asia/Jerusalem")])
+        };
+        let body = new_event_body("uid-1", &series, &WriteCtx::default())
+            .unwrap()
+            .body;
+        assert_eq!(body.matches("BEGIN:VTIMEZONE").count(), 1, "{body}");
+        let wall =
+            chrono::NaiveDateTime::parse_from_str("2040-07-02 12:00", "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(
+            ZoneDefinitions::from_body(&body).resolve("Asia/Jerusalem", wall),
+            Some(moved),
+            "{body}"
+        );
+    }
+
+    /// Who a changed occurrence names: its own guests, under the organizer of
+    /// the series, so the resource can be written again.
+    #[test]
+    fn a_brought_occurrence_names_its_own_guests_as_the_series_does() {
+        const ANA: &str =
+            "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@example.net";
+        const BEN: &str =
+            "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ben@example.net";
+        const OWN: &str = "ORGANIZER:mailto:toni@example.org";
+        let guests = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        // `Ben` comes to this one occurrence only.
+        let row = Event {
+            attendees: guests(&["ana@example.net", "ben@example.net"]),
+            ..changed(june(15, 7), "Moved", june(19, 12), "Europe/Berlin")
+        };
+        let lines = |event: &NewEvent| {
+            let made = new_event_body("uid-1", event, &kept_ctx()).unwrap();
+            let blocks: Vec<Vec<String>> = component_ranges(&made.body, "VEVENT")
+                .into_iter()
+                .map(|range| people_lines(&made.body[range]))
+                .collect();
+            (blocks, made)
+        };
+
+        let invited = NewEvent {
+            attendees: guests(&["ana@example.net"]),
+            send_invitations: true,
+            ..series_with(vec![row.clone()])
+        };
+        let (blocks, _) = lines(&invited);
+        assert_eq!(blocks, [vec![OWN, ANA], vec![OWN, ANA, BEN]]);
+
+        // The guests of one occurrence alone make the series a meeting too.
+        let (blocks, made) = lines(&NewEvent {
+            attendees: Vec::new(),
+            ..invited.clone()
+        });
+        assert_eq!(blocks, [vec![OWN], vec![OWN, ANA, BEN]]);
+        assert_eq!(made.organizer.as_deref(), Some("toni@example.org"));
+
+        let (blocks, made) = lines(&NewEvent {
+            invites_by_file: true,
+            ..invited.clone()
+        });
+        assert_eq!(blocks, [vec![ANA], vec![ANA, BEN]]);
+        assert!(made.by_file);
+
+        // Nobody is told, so nobody is named.
+        let (blocks, made) = lines(&NewEvent {
+            send_invitations: false,
+            ..invited
+        });
+        assert_eq!(blocks, [Vec::<String>::new(), Vec::new()]);
+        assert_eq!(made.organizer, None);
+
+        // Someone else's meeting stays theirs in every block.
+        let (blocks, made) = lines(&NewEvent {
+            recurrence: series_with(Vec::new()).recurrence,
+            changed_occurrences: vec![row],
+            ..kept_invitation(&["ana@example.net"], "boss@example.net")
+        });
+        assert!(made.someone_elses);
+        for block in &blocks {
+            assert_eq!(
+                block[0],
+                "ORGANIZER;SCHEDULE-AGENT=CLIENT:mailto:boss@example.net"
+            );
+        }
+        assert_eq!((blocks[0].len(), blocks[1].len()), (3, 4), "{blocks:?}");
+    }
+
+    /// iCloud: Apple's silent alarm stands in every block, and no colour goes
+    /// out with one, the series' or an occurrence's. A server that stores
+    /// colours gets both.
+    #[tokio::test]
+    async fn a_brought_occurrence_follows_the_servers_ways() {
+        use std::sync::{Arc, Mutex};
+        let mut server = Server::new_async().await;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let _put = server
+            .mock("PUT", mockito::Matcher::Any)
+            .with_status(201)
+            .with_body_from_request(move |request| {
+                let body = request.utf8_lossy_body().unwrap().into_owned();
+                sink.lock().unwrap().push(body);
+                Vec::new()
+            })
+            .create_async()
+            .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let row = Event {
+            color_hex: Some("#ff0000".into()),
+            ..changed(june(15, 7), "Moved", june(19, 12), "Europe/Berlin")
+        };
+        let series = NewEvent {
+            color_hex: Some("#00ff00".into()),
+            ..series_with(vec![row])
+        };
+        let colours = WriteCtx {
+            writes_color: true,
+            ..WriteCtx::default()
+        };
+        for ctx in [&apple_ctx(), &colours] {
+            create_event(
+                &client(),
+                &cal_url,
+                series.clone(),
+                &creds(&server.url()),
+                ctx,
+            )
+            .await
+            .unwrap();
+        }
+        let bodies = seen.lock().unwrap().clone();
+        assert_eq!(bodies[0].matches(SILENT).count(), 2, "{}", bodies[0]);
+        assert!(!bodies[0].contains("COLOR"), "{}", bodies[0]);
+        assert_eq!(bodies[1].matches(SILENT).count(), 0, "{}", bodies[1]);
+        for colour in ["COLOR:#00ff00\r\n", "COLOR:#ff0000\r\n"] {
+            assert_eq!(bodies[1].matches(colour).count(), 1, "{}", bodies[1]);
+        }
+    }
+
+    /// A UID that is no plain resource name stands in every block as the
+    /// series has it, not as the id spells it.
+    #[test]
+    fn a_brought_occurrence_shares_an_odd_uid() {
+        let series = series_with(vec![changed(
+            june(15, 7),
+            "Moved",
+            june(19, 12),
+            "Europe/Berlin",
+        )]);
+        let body = new_event_body(
+            "/calendars/alice/work/6f1c.ics|outlook/1|2",
+            &series,
+            &WriteCtx::default(),
+        )
+        .unwrap()
+        .body;
+        assert_eq!(body.matches("\r\nUID:outlook/1|2\r\n").count(), 2, "{body}");
+    }
+
+    /// 02:30 on the day the clocks go back is there twice: an occurrence at
+    /// either is named by its instant, and reads back as that one.
+    #[test]
+    fn a_brought_occurrence_in_the_repeated_hour_is_named_by_its_instant() {
+        for hour in [0, 1] {
+            let slot = Utc.with_ymd_and_hms(2026, 10, 25, hour, 30, 0).unwrap();
+            let row = changed(slot, "Moved", june(19, 12), "Europe/Berlin");
+            let body = new_event_body("uid-1", &series_with(vec![row]), &WriteCtx::default())
+                .unwrap()
+                .body;
+            let named = format!("RECURRENCE-ID:20261025T0{hour}3000Z\r\n");
+            assert!(body.contains(&named), "{body}");
+            let read = read_back(&body);
+            let (_, back) = cal_core::split_override_id(&read[1].id).unwrap().unwrap();
+            assert_eq!(back, slot, "{body}");
+        }
+    }
+
+    /// An occurrence that cannot be named refuses the create before anything
+    /// is sent: written without it, it would be back at its usual time.
+    #[tokio::test]
+    async fn an_occurrence_that_cannot_be_named_refuses_the_create() {
+        let mut server = Server::new_async().await;
+        let put = server
+            .mock("PUT", mockito::Matcher::Any)
+            .expect(0)
+            .create_async()
+            .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let nameless = Event {
+            id: "old@x".into(),
+            ..changed(june(15, 7), "Moved", june(19, 12), "Europe/Berlin")
+        };
+        let err = create_event(
+            &client(),
+            &cal_url,
+            series_with(vec![nameless]),
+            &creds(&server.url()),
+            &WriteCtx::default(),
+        )
+        .await
+        .unwrap_err();
+        let token = WriteRefusal::OccurrenceNotWritable.token();
+        assert_eq!(said(err), ("forbidden", format!("{token}: no-slot")));
+        put.assert_async().await;
+    }
+
     /// The write context of an iCloud account (M1, anonymised).
     fn kept_ctx() -> WriteCtx {
         WriteCtx {
@@ -2748,7 +3268,7 @@ END:VCALENDAR</c:calendar-data>
             ],
             ..sample_new_event()
         };
-        let made = new_event_body("uid-2", &event, &kept_ctx());
+        let made = new_event_body("uid-2", &event, &kept_ctx()).unwrap();
         assert_eq!(
             people_lines(&made.body),
             ["ATTENDEE;CN=Ana;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@example.net"]
@@ -2775,7 +3295,8 @@ END:VCALENDAR</c:calendar-data>
                 "mailto:boss@example.net",
             ),
             &kept_ctx(),
-        );
+        )
+        .unwrap();
         assert_eq!(
             people_lines(&made.body),
             [
@@ -2800,7 +3321,8 @@ END:VCALENDAR</c:calendar-data>
             "uid-1",
             &kept_invitation(&["toni@work.example"], "boss@example.net"),
             &kept_ctx(),
-        );
+        )
+        .unwrap();
         assert_eq!(
             people_lines(&made.body)[2],
             "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=NONE:mailto:toni@example.org"
@@ -2816,7 +3338,8 @@ END:VCALENDAR</c:calendar-data>
             "uid-1",
             &kept_invitation(&["gast@example.net"], "Toni@Example.org"),
             &kept_ctx(),
-        );
+        )
+        .unwrap();
         assert!(people_lines(&made.body).is_empty(), "{}", made.body);
         assert!(!made.someone_elses);
     }
@@ -4365,7 +4888,7 @@ DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             }],
             ..sample_new_event()
         };
-        let made = new_event_body("uid-1", &reminded, &apple_ctx());
+        let made = new_event_body("uid-1", &reminded, &apple_ctx()).unwrap();
         assert_eq!(made.body.matches(SILENT).count(), 1, "{}", made.body);
         assert_eq!(
             made.body.matches("BEGIN:VALARM").count(),
@@ -4374,7 +4897,7 @@ DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             made.body
         );
 
-        let bare = new_event_body("uid-1", &sample_new_event(), &apple_ctx());
+        let bare = new_event_body("uid-1", &sample_new_event(), &apple_ctx()).unwrap();
         assert_eq!(
             bare.body.matches("BEGIN:VALARM").count(),
             1,
@@ -4383,7 +4906,7 @@ DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         );
         assert!(bare.body.contains(SILENT), "{}", bare.body);
 
-        let elsewhere = new_event_body("uid-1", &reminded, &icloud_ctx());
+        let elsewhere = new_event_body("uid-1", &reminded, &icloud_ctx()).unwrap();
         assert!(
             !elsewhere.body.contains("ACTION:NONE"),
             "{}",

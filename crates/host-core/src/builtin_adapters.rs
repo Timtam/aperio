@@ -337,6 +337,21 @@ pub fn recurrence_capabilities_for_account(
         .unwrap_or_default()
 }
 
+/// Whether the calendars of one account take the changed occurrences of a new
+/// series with it (`RecurrenceCapabilities::takes_changed_occurrences`), asked
+/// before a create that brings some
+/// ([`crate::event_write::guard_changed_occurrences`]).
+pub fn takes_changed_occurrences(
+    manager: &plugin_core::PluginManager,
+    db: &crate::db::SharedConn,
+    account_id: &str,
+) -> bool {
+    let account = crate::accounts::AccountsRepo::new(db).get(account_id);
+    let kinds = account.ok().flatten().map(|a| (a.id, a.adapter_kind));
+    recurrence_capabilities_for_account(manager, account_id, &kinds.into_iter().collect())
+        .takes_changed_occurrences
+}
+
 /// Whether at most one account of `adapter_kind` may exist in this database
 /// ([`PluginManifest::single_instance`]), asked of whatever declares the kind
 /// as its OWN.
@@ -507,6 +522,32 @@ mod tests {
             recurrence("unknown"),
             plugin_core::RecurrenceCapabilities::default()
         );
+    }
+
+    /// The changed occurrences of a new series go with it only where the
+    /// adapter's manifest says so: CalDAV's does (iCloud too), Google's says
+    /// nothing, and a local calendar keeps no such row at all.
+    #[test]
+    fn a_manifest_says_whether_a_new_series_brings_its_changed_occurrences() {
+        for (manifest, takes) in [
+            (adapter_caldav_plugin::MANIFEST, true),
+            (adapter_google_plugin::MANIFEST, false),
+        ] {
+            let manifest = PluginManifest::from_bytes(manifest).expect("the manifest parses");
+            assert_eq!(
+                manifest.recurrence.takes_changed_occurrences, takes,
+                "{}",
+                manifest.id
+            );
+        }
+        // No manifest speaks for a local calendar or an account that is gone.
+        let db = crate::db::DbHandle::open_in_memory()
+            .expect("a database")
+            .shared();
+        let manager = plugin_core::PluginManager::new("0.1.0");
+        for account in [crate::registry::LOCAL_ID, "unknown"] {
+            assert!(!takes_changed_occurrences(&manager, &db, account));
+        }
     }
 
     /// A plugin whose library will not open still names its own accounts.

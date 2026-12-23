@@ -7,6 +7,7 @@ import {
   NOTHING_LOST,
   oneQuestion,
   remindersNotArriving,
+  type ReminderKind,
   remindersQuestion,
   saveAnywayQuestion,
 } from '@aperio/shared';
@@ -155,11 +156,16 @@ describe('eventMoveQuestion and remindersQuestion', () => {
   const after = { kind: { type: 'relative' as const, minutes_before: -10 } };
   const google = { name: 'Google', reminder_capabilities: { after_start: false, before_end: false } };
   const icloud = { name: 'iCloud', reminder_capabilities: { after_start: true, before_end: true } };
-  const lossless = { source: null, loss: NOTHING_LOST, invitation: null };
+  const lossless = { source: null, invitation: null };
+  const written = (rows: { kind: ReminderKind }[], ...changed: { kind: ReminderKind }[][]) => ({
+    row: { reminders: rows },
+    changed: changed.map((reminders) => ({ reminders })),
+    loss: NOTHING_LOST,
+  });
 
   it('asks a move into a calendar that does not keep a reminder, as a move', () => {
     expect(
-      eventMoveQuestion({ ...lossless, target: google, reminders: [after], mode: 'move' }, de),
+      eventMoveQuestion({ ...lossless, target: google, prepared: written([after]), mode: 'move' }, de),
     ).toEqual({
       title: 'Trotzdem verschieben?',
       message:
@@ -168,21 +174,28 @@ describe('eventMoveQuestion and remindersQuestion', () => {
       destructive: false,
     });
     expect(
-      eventMoveQuestion({ ...lossless, target: google, reminders: [after], mode: 'copy' }, de)
+      eventMoveQuestion({ ...lossless, target: google, prepared: written([after]), mode: 'copy' }, de)
         ?.title,
     ).toBe('Trotzdem kopieren?');
   });
 
+  it('counts those of the changed occurrences the series brings', () => {
+    const prepared = written([], [after], [after]);
+    expect(eventMoveQuestion({ ...lossless, target: google, prepared, mode: 'copy' }, de)?.message).toMatch(
+      /^2 Erinnerungen nach Beginn kämen in „Google“ nicht an/,
+    );
+  });
+
   it('asks nothing where the target keeps them, and nothing without reminders', () => {
     expect(
-      eventMoveQuestion({ ...lossless, target: icloud, reminders: [after], mode: 'move' }, de),
+      eventMoveQuestion({ ...lossless, target: icloud, prepared: written([after]), mode: 'move' }, de),
     ).toBeNull();
     expect(
-      eventMoveQuestion({ ...lossless, target: google, reminders: [], mode: 'move' }, de),
+      eventMoveQuestion({ ...lossless, target: google, prepared: written([]), mode: 'move' }, de),
     ).toBeNull();
     // A duplicate stays in its calendar, which keeps them as it did.
     expect(
-      eventMoveQuestion({ ...lossless, target: google, reminders: [after], mode: 'duplicate' }, de),
+      eventMoveQuestion({ ...lossless, target: google, prepared: written([after]), mode: 'duplicate' }, de),
     ).toBeNull();
   });
 
@@ -191,8 +204,7 @@ describe('eventMoveQuestion and remindersQuestion', () => {
       {
         target: google,
         source: null,
-        loss: NOTHING_LOST,
-        reminders: [after],
+        prepared: written([after]),
         mode: 'move',
         invitation: { key: 'dialogs.moveCopy.invitationMoveQuestion', values: { title: 'Quartalsrunde' } },
       },
@@ -230,7 +242,13 @@ describe('what a new appointment loses of the old one', () => {
   const lost = (loss: Partial<AnewLoss>): AnewLoss => ({ ...NOTHING_LOST, ...loss });
   const ask = (loss: Partial<AnewLoss>, mode: 'move' | 'copy' | 'duplicate', source: object | null = null) =>
     eventMoveQuestion(
-      { target: privat, source, reminders: [], loss: lost(loss), mode, invitation: null },
+      {
+        target: privat,
+        source,
+        prepared: { row: { reminders: [] }, changed: [], loss: lost(loss) },
+        mode,
+        invitation: null,
+      },
       de,
     );
 
@@ -307,8 +325,11 @@ describe('what a new appointment loses of the old one', () => {
       {
         target: { name: 'Privat', reminder_capabilities: { after_start: false, before_end: false } },
         source: iCloud,
-        reminders: [{ kind: { type: 'relative', minutes_before: -10 } }],
-        loss: lost({ series: true, changed: 2, guests: true }),
+        prepared: {
+          row: { reminders: [{ kind: { type: 'relative', minutes_before: -10 } }] },
+          changed: [],
+          loss: lost({ series: true, changed: 2, guests: true }),
+        },
         mode: 'move',
         invitation: null,
       },

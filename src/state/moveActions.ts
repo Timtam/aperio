@@ -12,6 +12,7 @@ import {
   type AnewWrite,
   assigneesAfterMove,
   carriedEnd,
+  changedOccurrencesOf,
   createsInSteps,
   droppedOnDay,
   type EndsByDateCalendar,
@@ -344,13 +345,19 @@ export async function moveEventToCalendar(
   targetCalendarId: string,
   steps: AnewOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> {
-  const { row } = steps.prepared ?? (await prepareWrite(event, { ...steps, mode: 'move' }));
+  const { row, changed } =
+    steps.prepared ?? (await prepareWrite(event, { ...steps, mode: 'move' }));
   const zones = zonesWrittenInto(row, steps.target);
   // The other calendar creates the series anew: in steps where it writes its
   // deletions so (decisions 227, 265).
   return (steps.wait ?? writeWithoutWaiting)(
     createsInSteps(steps.target, row.recurrence),
-    () => apiUpdateEvent({ ...row, ...zones, calendar_id: targetCalendarId }, row.calendar_id),
+    () =>
+      apiUpdateEvent(
+        { ...row, ...zones, calendar_id: targetCalendarId },
+        row.calendar_id,
+        changed,
+      ),
   );
 }
 
@@ -398,7 +405,7 @@ export async function moveOrCopyEvent(
     return moveEventToCalendar(event, targetCalendarId, steps);
   }
 
-  const { row: source } =
+  const { row: source, changed } =
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
   // Judged before anything is written (K2): one occurrence as the single it
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
@@ -419,6 +426,7 @@ export async function moveOrCopyEvent(
           // Occurrence scope detaches into a single event; series keeps the
           // rule.
           recurrence: asOccurrence ? null : source.recurrence,
+          ...changedOccurrencesOf(changed),
           ...zones,
           color_label: source.color_label,
           reminders: source.reminders,

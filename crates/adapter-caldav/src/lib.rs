@@ -1153,15 +1153,9 @@ impl CalendarFeature for CaldavAdapter {
         Ok(changes)
     }
 
-    async fn create_event(&self, calendar_id: &str, mut event: NewEvent) -> CoreResult<Event> {
+    async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
         let cal_url =
             Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        // Defense-in-depth iCloud gate: the host already withholds `color_hex`
-        // from non-capable calendars, but a stray value (e.g. a cross-calendar
-        // move into iCloud) must never reach a COLOR-bearing PUT here.
-        if !self.supports_event_color() {
-            event.color_hex = None;
-        }
         let ctx = self.write_ctx().await?;
         events::create_event(&self.http, &cal_url, event, &self.credentials, &ctx)
             .await
@@ -3171,6 +3165,11 @@ END:VCALENDAR";
             "zt-{}.3~Europe/Paris:sync:ST1",
             zone_definitions::zone_reading().rsplit_once('.').unwrap().0
         );
+        // The rule before an all-day edge on a day without a midnight.
+        let rule_four = format!(
+            "zt-{}.4~Europe/Paris:sync:ST1",
+            zone_definitions::zone_reading().rsplit_once('.').unwrap().0
+        );
         for stale in [
             "sync:ST1".to_string(),
             other_zone,
@@ -3178,6 +3177,7 @@ END:VCALENDAR";
             rule_one,
             rule_two,
             rule_three,
+            rule_four,
         ] {
             let mut server = Server::new_async().await;
             let enumerate = server

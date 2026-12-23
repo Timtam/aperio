@@ -47,7 +47,11 @@ use crate::ical_raw::all_lines;
 /// with the offset before it (RFC 5545 §3.3.5). Before, a zone east of UTC
 /// lost the last change before an `UNTIL`, an ended rule fell back to its
 /// first onset, and a skipped time read an hour early.
-pub const READING_RULE: u32 = 4;
+/// 5: an all-day edge on a day without a midnight reads that day's first
+/// time, and a day without an end lasts to the next midnight. Before, the
+/// first read midnight UTC — the day before, west of it —, the second 24 hours
+/// on, and a changed occurrence cached so was not found on the server.
+pub const READING_RULE: u32 = 5;
 
 /// What CalDAV's cached events depend on besides the body: the core's zone
 /// table and the first day its clocks are compared from (they name a zone
@@ -637,13 +641,13 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         Utc.from_utc_datetime(&at(text))
     }
 
-    /// The reading this build mints names rule 4, which reads a definition's
-    /// `UNTIL`, an ended rule and a skipped time as RFC 5545 has them (L2): a
-    /// token minted under rule 3 (L1) reads its calendar again.
+    /// The reading this build mints names rule 5, which reads an all-day edge
+    /// on a day without a midnight, and a date without an end, as the days
+    /// they are: a token minted under rule 4 (L2) reads its calendar again.
     #[test]
-    fn the_reading_names_rule_four() {
-        assert_eq!(READING_RULE, 4);
-        assert!(zone_reading().ends_with(".4"), "{}", zone_reading());
+    fn the_reading_names_rule_five() {
+        assert_eq!(READING_RULE, 5);
+        assert!(zone_reading().ends_with(".5"), "{}", zone_reading());
     }
 
     /// A wall time the spring change skips reads with the offset before it

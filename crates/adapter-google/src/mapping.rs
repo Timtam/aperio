@@ -1381,6 +1381,7 @@ mod tests {
             uid_to_keep: Some("jf-1@example.net".into()),
             keeps_invitation: true,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = invitation_import_body(
             &new,
@@ -1649,6 +1650,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: true,
+            changed_occurrences: Vec::new(),
         };
         assert_eq!(marker(&new_event_to_body(&new)).as_deref(), Some("true"));
         new.invites_by_file = false;
@@ -2102,6 +2104,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();
@@ -2150,6 +2153,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
@@ -2247,6 +2251,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();
@@ -2350,6 +2355,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();
@@ -2932,6 +2938,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 

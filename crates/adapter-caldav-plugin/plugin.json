@@ -22,6 +22,9 @@
     "after_start": true,
     "before_end": true
   },
+  "recurrence": {
+    "takes_changed_occurrences": true
+  },
   "tasks": {
     "task_span": true,
     "subtasks": true,

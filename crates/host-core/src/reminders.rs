@@ -383,7 +383,7 @@ pub fn enumerate_local_scan(
 /// Fan out across every registered external adapter and pull a snapshot of
 /// every event + task reminder trigger within the fixed `now ± EXTERNAL_*_DAYS`
 /// horizon. An account the account gate holds, and one whose read fails, rings
-/// from what the cache keeps ([`FamilyRead`]); one dead account never blanks
+/// from what the cache keeps (`FamilyRead`); one dead account never blanks
 /// the rest. Events with no VALARM fall back to the calendar's stored default
 /// reminders (the iOS "Default Alert Times" behaviour). Tasks assigned only to
 /// OTHERS in a shared list are dropped (the day-start ownership rule).
@@ -623,7 +623,7 @@ pub enum ContainerTriggers {
 /// late, and one of an occurrence deleted a moment ago would still ring.
 /// A device-local calendar rings nothing here, as in the full scan, and the
 /// read takes the calendar from the provider or the cache as the full scan
-/// does ([`FamilyRead`]).
+/// does (`FamilyRead`).
 pub async fn external_calendar_triggers(
     registry: &Arc<AdapterRegistry>,
     cache: &CacheStore,
@@ -2885,6 +2885,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 

@@ -391,8 +391,7 @@ export default function MoveCopyModal({
         {
           target: into,
           source: from,
-          reminders: prepared.row.reminders,
-          loss: prepared.loss,
+          prepared,
           mode,
           invitation: invitationMoveQuestion(from, event, mode),
         },

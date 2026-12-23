@@ -10,6 +10,7 @@ import {
   prepareSavedMove,
   savedMoveKey,
   type SavedMoveForm,
+  timesStand,
   SeriesNotLoadedError,
   waitingWhenSlow,
   withReadExceptions,
@@ -147,11 +148,19 @@ describe('prepareAnew', () => {
 
   it('reads nothing for a single appointment, and none whole for the account to move', async () => {
     const single = await prepareAnew(MEETING, { mode: 'move', source: ICLOUD }, reads);
-    expect(single).toEqual({ row: MEETING, loss: { ...NOTHING_LOST, guests: true } });
+    expect(single).toEqual({
+      row: MEETING,
+      changed: [],
+      loss: { ...NOTHING_LOST, guests: true },
+    });
     // Moved by its account: everything stays with it.
     const byFile = { ...SERIES, invites_by_file: true, cancelled: true } as AnewEvent;
     const as = { mode: 'move', source: ICLOUD, target: { account_id: 'acc-1' } } as const;
-    expect(await prepareAnew(byFile, as, reads)).toEqual({ row: byFile, loss: NOTHING_LOST });
+    expect(await prepareAnew(byFile, as, reads)).toEqual({
+      row: byFile,
+      changed: [],
+      loss: NOTHING_LOST,
+    });
     expect(reads.getWholeSeries).not.toHaveBeenCalled();
     // A copy is written anew there, too.
     reads.getWholeSeries.mockResolvedValue({ series: byFile, rows: [CHANGED] });
@@ -179,6 +188,86 @@ describe('prepareAnew', () => {
   });
 });
 
+/** A calendar that takes the changed occurrences with a new series. */
+const TAKES = {
+  account_id: 'acc-2',
+  recurrence_capabilities: { deletions_in_steps: false, takes_changed_occurrences: true },
+};
+/** Changed on their own, behind the end of the series, and deleted. */
+const BEHIND = { ...CHANGED, id: 'e1::rid::2026-08-31T09:00:00Z' } as AnewEvent;
+const DELETED = { ...CHANGED, id: 'e1::rid::2026-06-29T09:00:00Z', cancelled: true } as AnewEvent;
+
+describe('the changed occurrences a calendar takes with a new series', () => {
+  it('go along with a move, a copy and a duplicate, and nothing is lost', async () => {
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, BEHIND, DELETED] });
+    for (const mode of ['move', 'copy', 'duplicate'] as const) {
+      const ready = await prepareAnew(SERIES, { mode, target: TAKES }, reads);
+      expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true });
+      expect(ready.changed).toEqual([
+        { ...CHANGED, recurrence: null },
+        { ...BEHIND, recurrence: null },
+      ]);
+      // The deleted one is a deletion of the new series.
+      expect(ready.row.recurrence?.exceptions).toEqual([
+        '2026-06-15T09:00:00Z',
+        '2026-06-29T09:00:00.000Z',
+      ]);
+    }
+  });
+
+  it('are counted where the calendar takes none, or cannot store the one', async () => {
+    const lost = { ...NOTHING_LOST, series: true, changed: 1 };
+    const other = { account_id: 'acc-2', recurrence_capabilities: { deletions_in_steps: false } };
+    const none = await prepareAnew(SERIES, { mode: 'copy', target: other }, reads);
+    expect(none).toMatchObject({ changed: [], loss: lost });
+    // It names no occurrence that can be read.
+    const nameless = { ...CHANGED, id: 'e1::rid::neulich' } as AnewEvent;
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, nameless] });
+    const some = await prepareAnew(SERIES, { mode: 'copy', target: TAKES }, reads);
+    expect(some.changed.map((row) => row.id)).toEqual([CHANGED.id]);
+    expect(some.loss).toEqual(lost);
+    // It stands on a zone the calendar does not store; the series does not.
+    const abroad = { ...CHANGED, tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } as AnewEvent;
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [abroad] });
+    const berlin = { ...TAKES, time_zones: ['Europe/Berlin'] };
+    const foreign = await prepareAnew(SERIES, { mode: 'copy', target: berlin }, reads);
+    expect(foreign).toMatchObject({ changed: [], loss: lost, refusal: undefined });
+  });
+
+  it('keep their own zones, each edge its own, as the calendar stores them', async () => {
+    const abroad = { ...CHANGED, tzid: 'Asia/Tokyo', end_tzid: 'Asia/Seoul' } as AnewEvent;
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [abroad] });
+    const target = { ...TAKES, time_zones: 'all' as const, end_zone: true };
+    const ready = await prepareAnew(SERIES, { mode: 'move', target }, reads);
+    expect(ready.changed).toMatchObject([{ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Seoul' }]);
+  });
+
+  it('stand in for the day of a series of days, whatever instant its row names', async () => {
+    const midnight = (day: number) => new Date(2026, 5, day).toISOString();
+    const days = {
+      ...SERIES,
+      all_day: true,
+      start: midnight(1),
+      end: midnight(2),
+      tzid: null,
+      end_tzid: null,
+      recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] },
+    } as unknown as AnewEvent;
+    // As Exchange may keep it: half a day off this device's midnight.
+    const at = new Date(new Date(2026, 5, 8).getTime() + 11 * 3_600_000).toISOString();
+    const before = new Date(new Date(2026, 5, 15).getTime() - 11 * 3_600_000).toISOString();
+    const row = (slot: string) =>
+      ({ ...days, id: `e1::rid::${slot}`, recurrence: null }) as unknown as AnewEvent;
+    reads.getEventById.mockResolvedValue(days);
+    reads.getWholeSeries.mockResolvedValue({ series: days, rows: [row(at), row(before)] });
+    const ready = await prepareAnew(days, { mode: 'move', target: TAKES }, reads);
+    expect(ready.changed.map((changed) => Date.parse(changed.id.split('::rid::')[1]))).toEqual([
+      Date.parse(midnight(8)),
+      Date.parse(midnight(15)),
+    ]);
+  });
+});
+
 describe("prepareSavedMove (an editor's save into another calendar)", () => {
   const into: SavedMoveForm = {
     scope: 'series',
@@ -186,6 +275,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     rrule: 'FREQ=WEEKLY;COUNT=10',
     ruleSetAt: null,
     zoneAnswered: false,
+    timesStand: true,
     byFile: false,
     sendInvitations: false,
     source: ICLOUD,
@@ -249,6 +339,39 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     expect(await lossOf({ rrule: null, zoneAnswered: true })).toEqual(NOTHING_LOST);
   });
 
+  it('brings the changed occurrences where the calendar takes them and they stay put', async () => {
+    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, BEHIND] });
+    const takes = { ...into, scope: null, target: { id: 'c2', ...TAKES } };
+    const saved = async (form: Partial<SavedMoveForm>) => {
+      const { changed, loss } = await prepareSavedMove(SERIES, { ...takes, ...form }, reads);
+      return { changed: changed.map((row) => row.id), lost: [loss.changed, loss.outside] };
+    };
+    const both = [CHANGED.id, BEHIND.id];
+    expect(await saved({})).toEqual({ changed: both, lost: [0, 0] });
+    // Another rule on the same start: what lies behind its end is cut off.
+    expect(await saved({ rrule: 'FREQ=WEEKLY;COUNT=9' })).toEqual({
+      changed: [CHANGED.id],
+      lost: [0, 1],
+    });
+    // The series moves: its occurrences leave the places the rows name.
+    for (const form of [
+      { timesStand: false },
+      { zoneAnswered: true },
+      { ruleSetAt: '2026-06-02T09:00:00.000Z' },
+    ]) {
+      expect(await saved(form)).toEqual({ changed: [], lost: [1, 1] });
+    }
+    // Changed elsewhere since it was opened: the save writes other times than
+    // the ones the rows belong to.
+    const end = new Date(Date.parse(SERIES.end) + 3_600_000).toISOString();
+    const longer = { ...SERIES, end };
+    reads.getWholeSeries.mockResolvedValueOnce({ series: longer, rows: [CHANGED, BEHIND] });
+    expect(await saved({})).toEqual({ changed: [], lost: [1, 1] });
+    // No series, no changed occurrence of it.
+    expect(await saved({ rrule: null })).toEqual({ changed: [], lost: [0, 0] });
+    expect(await saved({ target: into.target })).toEqual({ changed: [], lost: [1, 1] });
+  });
+
   it('names no guests where the save invites them anew', async () => {
     const guests = async (event: AnewEvent, form: Partial<SavedMoveForm>) =>
       (await prepareSavedMove(event, { ...into, ...form }, reads)).loss.guests;
@@ -269,6 +392,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
       { rrule: null },
       { ruleSetAt: '2026-06-02T09:00:00.000Z' },
       { zoneAnswered: true },
+      { timesStand: false },
       { byFile: true },
       { sendInvitations: true },
       { target: { id: 'c3', account_id: 'acc-2' } },
@@ -281,6 +405,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     expect(await prepareSavedMove(SERIES, same, reads)).toEqual({
       key: savedMoveKey(same),
       loss: NOTHING_LOST,
+      changed: [],
       whole: null,
     });
   });
@@ -294,6 +419,7 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     const row = withReadExceptions(SERIES, {
       key,
       loss: NOTHING_LOST,
+      changed: [],
       whole: { series: elsewhere, rows: [] },
     });
     expect(row).toEqual({
@@ -301,6 +427,38 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
       recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: ['2026-06-29T09:00:00Z'] },
     });
     expect(withReadExceptions(SERIES, null)).toBe(SERIES);
+  });
+});
+
+describe('timesStand', () => {
+  it('compares instants, the kind and both zones', () => {
+    const opened = {
+      start: '2026-06-01T09:00:00Z',
+      end: '2026-06-01T10:00:00Z',
+      all_day: false,
+      tzid: 'Europe/Berlin',
+    };
+    const saved = { ...opened, start: '2026-06-01T09:00:00.000Z', end_tzid: null };
+    expect(timesStand(opened, saved)).toBe(true);
+    for (const other of [
+      { start: '2026-06-01T08:00:00Z' },
+      { end: '2026-06-01T11:00:00Z' },
+      { all_day: true },
+      { tzid: null },
+      { end_tzid: 'Asia/Tokyo' },
+    ]) {
+      expect(timesStand(opened, { ...saved, ...other })).toBe(false);
+    }
+  });
+
+  it('compares the days of an all-day appointment, however they are spelled', () => {
+    const midnight = (day: number, hours = 0) =>
+      new Date(new Date(2026, 9, day).getTime() + hours * 3_600_000).toISOString();
+    const opened = { start: midnight(25), end: midnight(26), all_day: true };
+    // An hour short: a day read as 24 hours where the clock goes back in it.
+    expect(timesStand(opened, { ...opened, end: midnight(26, -1) })).toBe(true);
+    expect(timesStand(opened, { ...opened, end: midnight(27) })).toBe(false);
+    expect(timesStand(opened, { ...opened, start: midnight(24) })).toBe(false);
   });
 });
 

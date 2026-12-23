@@ -317,11 +317,14 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > **A series in another calendar, copied or duplicated:** When you move a
 > whole series to another calendar, copy it, duplicate it with `Ctrl+D` or give
 > it another calendar in the editor, Aperio writes it there as a new series. It
-> takes along the occurrences deleted from the old one, and nothing else: an
-> occurrence changed on its own, for example in Outlook, is back at its usual
-> time with the series' details. Where the series has no occurrence at that
+> takes along the occurrences deleted from the old one. Occurrences changed on
+> their own, for example in Outlook, come along as they are when the new series
+> is written into iCloud or another CalDAV calendar. In every other calendar
+> such an occurrence is back at its usual time with the series' details, and so
+> it is in iCloud when you change the times or the time zone of the series in
+> the editor in the same step. Where the series has no occurrence at that
 > time any more, because it ends earlier by now, it is missing in the new one.
-> Aperio says how many there are and asks before it writes anything. An
+> Aperio says how many do not come along and asks before it writes anything. An
 > occurrence that became an appointment of its own when you changed it in
 > Aperio is not part of the series any more: it stays in the old calendar,
 > and you move it on its own. `Ctrl+D` on any appointment of a series
@@ -338,7 +341,8 @@ the editor opens. On the desktop the form repeats it as the read-only field
 
 > **What Aperio asks before a move, a copy or a duplicate:** A new
 > appointment does not carry everything the old one had. Aperio asks first
-> when occurrences of the series were changed on their own, when the
+> when occurrences of the series were changed on their own and the other
+> calendar cannot take them along (see the box above), when the
 > appointment or the series is cancelled (the new one stands there as if it
 > took place), and when you move your own meeting out of a calendar that
 > then cancels it for the guests, as iCloud does: nobody is invited anew in

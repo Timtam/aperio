@@ -347,11 +347,14 @@ Feld mit `Tab` erreichst.
 > Verschiebst du eine ganze Serie in einen anderen Kalender, kopierst du sie,
 > duplizierst du sie mit `Strg+D` oder gibst ihr im Editor einen anderen
 > Kalender, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten
-> Termine der alten mit, sonst nichts: Ein einzeln geänderter Termin, etwa in
-> Outlook, ist zu seiner üblichen Zeit mit den Angaben der Serie wieder da.
-> Hat die Serie zu dieser Zeit keinen Termin mehr, weil sie inzwischen früher
-> endet, fehlt er in der neuen. Aperio sagt, wie viele das sind, und fragt,
-> bevor es etwas schreibt. Ein Termin, der beim Ändern in Aperio zu einem
+> Termine der alten mit. Einzeln geänderte Termine, etwa in Outlook, kommen
+> unverändert mit, wenn die neue Serie in iCloud oder einem anderen
+> CalDAV-Kalender steht. In jedem anderen Kalender ist ein solcher Termin zu
+> seiner üblichen Zeit mit den Angaben der Serie wieder da, und auch in iCloud,
+> wenn du im selben Schritt im Editor die Zeiten oder die Zeitzone der Serie
+> änderst. Hat die Serie zu dieser Zeit keinen Termin mehr, weil sie inzwischen
+> früher endet, fehlt er in der neuen. Aperio sagt, wie viele nicht mitkommen,
+> und fragt, bevor es etwas schreibt. Ein Termin, der beim Ändern in Aperio zu einem
 > eigenen Termin wurde, gehört nicht mehr zur Serie: Er bleibt im alten
 > Kalender, und du verschiebst ihn einzeln. `Strg+D` auf einem Termin einer
 > Serie dupliziert die ganze Serie ab ihrem ersten Termin, im selben
@@ -367,7 +370,8 @@ Feld mit `Tab` erreichst.
 
 > **Was Aperio vor dem Verschieben, Kopieren und Duplizieren fragt:** Ein
 > neuer Termin hat nicht alles, was der alte hatte. Aperio fragt vorher, wenn
-> Termine der Serie einzeln geändert wurden, wenn der Termin oder die Serie
+> Termine der Serie einzeln geändert wurden und der andere Kalender sie nicht
+> mitnehmen kann (siehe den Kasten darüber), wenn der Termin oder die Serie
 > abgesagt ist (der neue steht dort, als fände er statt) und wenn du deine
 > eigene Besprechung aus einem Kalender verschiebst, der sie dann den Gästen
 > absagt, wie iCloud: Im anderen Kalender wird niemand neu eingeladen. Im

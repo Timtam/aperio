@@ -2102,8 +2102,7 @@ function LeafRow({
           {
             target: destination,
             source: origin,
-            reminders: prepared.row.reminders,
-            loss: prepared.loss,
+            prepared,
             mode: 'move',
             invitation: invitationMoveQuestion(origin, event),
           },

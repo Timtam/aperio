@@ -150,6 +150,7 @@ import {
   isBirthdayEventId,
   selectableEventCalendars,
   timeInput,
+  timesStand,
 } from '@aperio/shared';
 import {
   DEVICE_CLOCK,
@@ -3199,6 +3200,13 @@ export function EventDialog({
               rrule: form.rrule,
               ruleSetAt: ruleSetAtHere,
               zoneAnswered: form.zoneAnswer !== null,
+              timesStand: timesStand(event, {
+                start,
+                end,
+                all_day: form.allDay,
+                tzid: savedZones.tzid,
+                end_tzid: savedZones.end_tzid,
+              }),
               byFile: invitesByFile,
               sendInvitations,
               source: readCalendar,
@@ -4237,6 +4245,7 @@ export function EventDialog({
                   ...shiftSent,
                 },
                 event.calendar_id,
+                moved?.changed,
               ),
           );
           lossAskable = false;

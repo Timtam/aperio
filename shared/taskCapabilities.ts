@@ -28,6 +28,7 @@ export const DEFAULT_RECURRENCE_CAPABILITIES: RecurrenceCapabilities = {
   until: true,
   deletions_in_steps: false,
   ends_by_date: false,
+  takes_changed_occurrences: false,
 };
 
 /** Mirrors `plugin_core::TaskCapabilities::default()` — flat lists,

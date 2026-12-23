@@ -2466,6 +2466,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let ev = create_event(&state, "primary", new).await.unwrap();
         assert_eq!(ev.id, "abc123");
@@ -2497,6 +2498,7 @@ mod tests {
             uid_to_keep: uid.map(str::to_string),
             keeps_invitation: true,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         }
     }
 
@@ -2815,6 +2817,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         create_event(&state, "primary", new).await.unwrap();
         m.assert_async().await;
@@ -2875,6 +2878,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: true,
+            changed_occurrences: Vec::new(),
         };
         let created = create_event(&state, "primary", new).await.unwrap();
         assert!(created.invites_by_file);
@@ -3459,6 +3463,7 @@ mod tests {
             uid_to_keep: None,
             keeps_invitation: false,
             invites_by_file: false,
+            changed_occurrences: Vec::new(),
         };
         let ev = create_event(&state, "primary", new).await.unwrap();
         post.assert_async().await;

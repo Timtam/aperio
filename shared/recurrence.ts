@@ -368,6 +368,26 @@ export function slotMatcher(series: ZonedSeriesLike): (a: number, b: number) => 
   return readsCalendarDays(series) ? namesTheSameDay : (a, b) => a === b;
 }
 
+/**
+ * The instant that names the occurrence at `slot` in a series written anew: a
+ * series of days is written by its dates, so the instant another writer stored
+ * for a day (midnight UTC, the local midnight of a zone nearby, decision 95)
+ * becomes this device's midnight of the day it names. A timed series' slot
+ * stays the instant it is.
+ */
+export function slotWrittenAnew(series: ZonedSeriesLike, slot: number): number {
+  return readsCalendarDays(series) ? dayNamedBy(slot) : slot;
+}
+
+/** The device's midnight of the day an all-day instant names, which may be
+ *  spelled by another zone's. */
+export function dayNamedBy(instant: number): number {
+  // Midnight again from half a day on: the instant lies within that of its day.
+  const day = new Date(instant + SAME_DAY_MS);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
+}
+
 /** The timed reading: an instant is an instant, compared exactly. */
 function namesExactly(instants: readonly number[]): (d: Date) => boolean {
   const set = new Set(instants);

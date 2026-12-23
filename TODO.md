@@ -401,8 +401,10 @@ Siehe DESIGN §4.2.
       PR-8-Planung, eigene PRs): Ein einzeln geänderter Termin kommt in der
       neuen Serie zu seiner üblichen Zeit zurück; seine Änderung bleibt in
       der alten (oder geht mit ihr beim Verschieben). Seit PR 10a fragt
-      Aperio vor dem Verschieben, Kopieren und Duplizieren; beim Teilen
-      gehen sie weiter ohne Frage zurück.
+      Aperio vor dem Verschieben, Kopieren und Duplizieren; seit PR 10b
+      nehmen iCloud und andere CalDAV-Kalender sie dabei mit. Offen:
+      Exchange, Google und Microsoft 365 (PR 10c, einzeln nach dem Anlegen,
+      ab heute), und das Teilen, wo sie weiter ohne Frage zurückgehen.
     - [ ] **Was ein verschobener Termin still verliert**: Die Farbe, die
       Aperio selbst zu einem Termin führt (Kalender ohne eigene Farben), und
       der gemerkte Videokonferenz-Link gehen beim Verschieben über Dialog
@@ -846,6 +848,28 @@ Vorschläge in Claude Code, die mit dem Screenreader kaum erreichbar sind und
 von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
+
+- [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
+      Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft
+      2026-12-23): Die Rückfrage liest die Serie frisch vom Anbieter, das
+      Speichern rechnet zum Teil mit dem Stand, den der Editor geöffnet hat.
+      Zwei seltene Folgen (`prepareSavedMove` in shared/writtenAnew.ts):
+      Wurde die Serie woanders auf eine frühere Zeit verschoben und du wählst
+      auf ihrem ersten Termin „Diesen und alle folgenden“, geht die ganze
+      Serie ohne Rückfrage hinüber, und ihre einzeln geänderten Termine
+      fehlen. Bekam sie woanders eine andere Regel, zählt die Rückfrage am
+      Desktop nach der alten. Beide Male das Speichern und die Rückfrage aus
+      derselben gelesenen Serie rechnen lassen.
+
+- [ ] **Ganztägige Serie, die an einem Tag ohne Mitternacht beginnt**
+      (Prüfrunde 2 von #356, geprüft 2026-12-23): In Kairo oder Santiago
+      überspringt die Uhr an einem Tag im Jahr die Mitternacht; so ein Tag
+      beginnt um 01:00. Beginnt eine ganztägige Serie genau dort, zeigen die
+      Ansichten jeden ihrer Termine ab 01:00, und „nur dieser Termin“ wird auf
+      CalDAV abgelehnt (`mint_recurrence_id` in
+      crates/ical-mapping/src/mapping.rs verlangt den Anfang des Tages).
+      Ganztägige Serien von der Mitternacht der Uhr aus ausrollen, in den
+      Ansichten und bei den Erinnerungen.
 
 - [ ] **Selbstzuweisung: die Familie einer Aufgabe am Desktop ohne, am Handy
       mit** (Prüfrunde 4 von #347, geprüft 2026-12-21): Änderst du im
