@@ -275,7 +275,7 @@ describe('MoveCopyDialog → a series into a calendar that creates it in steps',
     submit();
     const said = await screen.findByRole('alert');
     expect(said.textContent).toMatch(
-      /nicht mit ihren gelöschten Terminen übernommen|together with its deleted occurrences/,
+      /nicht mit ihren gelöschten und geänderten Terminen übernommen|together with its deleted and changed occurrences/,
     );
     expect(said.textContent).not.toMatch(/forbidden|deletions-not-kept/);
     expect(screen.getByRole('button', { name: /^kopieren$|^copy$/i })).toBeTruthy();

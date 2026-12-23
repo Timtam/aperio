@@ -1,10 +1,11 @@
 //! A write that settles in steps: one request the provider confirms, then
 //! more that complete it — or that take it back (decisions 202-213).
 //!
-//! A provider may not take a new series' deleted occurrences with it, or
-//! Aperio may not trust how it takes them: the adapter creates the series
-//! bare, removes them again one by one and checks the result, and where that
-//! fails it deletes the series again. A provider may invite with the series or
+//! A provider may not take a new series' deleted and changed occurrences with
+//! it, or Aperio may not trust how it takes them: the adapter creates the
+//! series bare, removes and changes them again one by one and checks the
+//! result, and where that fails it deletes the series again
+//! ([`NewEvent::settles_in_steps`]). A provider may invite with the series or
 //! only once it is proved. What such a write may take, which deletions it
 //! writes again and how its outcome names the invitees is decided once, here,
 //! for every adapter that writes a series this way. The order of the steps, the
@@ -19,6 +20,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeZone, Utc};
 
 use crate::event_anchor::all_day_slot_day;
+use crate::types::NewEvent;
 
 /// How long the steps after the first write may take, and the time kept back
 /// to take that write back (decision 213).
@@ -38,6 +40,37 @@ pub const SERIES_WITH_DELETIONS: SettleBudget = SettleBudget {
     settle: Duration::from_secs(15),
     undo: Duration::from_secs(15),
 };
+
+/// The time each changed occurrence adds to [`SERIES_WITH_DELETIONS`]…
+const PER_CHANGED_OCCURRENCE: Duration = Duration::from_secs(1);
+
+/// …for this many of them at most, so that a save never takes longer than a
+/// minute.
+const MOST_COUNTED: u32 = 30;
+
+impl NewEvent {
+    /// Whether an adapter whose provider takes a series without its deleted
+    /// and changed occurrences writes this one in steps: it repeats and has
+    /// some.
+    pub fn settles_in_steps(&self) -> bool {
+        self.recurrence.as_ref().is_some_and(|r| {
+            !r.rrule.trim().is_empty()
+                && !(r.exceptions.is_empty() && self.changed_occurrences.is_empty())
+        })
+    }
+
+    /// What those steps may take: [`SERIES_WITH_DELETIONS`], and a second more
+    /// to settle for each changed occurrence, which takes more than one
+    /// request. Without it a series with many could never be moved at all.
+    pub fn settle_budget(&self) -> SettleBudget {
+        let changed = u32::try_from(self.changed_occurrences.len()).unwrap_or(u32::MAX);
+        SettleBudget {
+            settle: SERIES_WITH_DELETIONS.settle
+                + PER_CHANGED_OCCURRENCE * changed.min(MOST_COUNTED),
+            ..SERIES_WITH_DELETIONS
+        }
+    }
+}
 
 /// Whether one more request fits in what is left of a budget: the wait before
 /// it and the slowest request of these steps so far. One that does not fit is
@@ -78,7 +111,7 @@ pub const INVITED: &str = "invited";
 /// The reason a step-wise write gives when its steps did not fit the budget
 /// ([`SERIES_WITH_DELETIONS`]). With [`crate::WriteRefusal::DeletionsNotKept`]
 /// the surfaces say that it took too long: the provider answered slowly or
-/// asked to wait, or there are very many deletions to write, and a later
+/// asked to wait, or there are very many occurrences to write, and a later
 /// retry may well fit. With [`crate::WriteLeftover::CreatedMayStand`] it is
 /// for the log only: the surfaces say the series may stand, and that it must
 /// not be written again.
@@ -218,6 +251,58 @@ mod tests {
 
     fn zone(hours: i32) -> chrono::FixedOffset {
         chrono::FixedOffset::east_opt(hours * 3600).unwrap()
+    }
+
+    /// Only a series, and only one with a deleted or a changed occurrence;
+    /// each changed one adds a second, up to half a minute.
+    #[test]
+    fn a_series_with_deleted_or_changed_occurrences_settles_in_steps() {
+        let row: crate::types::Event = serde_json::from_value(serde_json::json!({
+            "id": "old::rid::2026-11-09T09:00:00Z",
+            "calendar_id": "c",
+            "title": "Moved",
+            "start": "2026-11-10T09:00:00Z",
+            "end": "2026-11-10T10:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": [],
+            "created_at": "2026-11-01T00:00:00Z",
+            "updated_at": "2026-11-01T00:00:00Z",
+        }))
+        .unwrap();
+        let series = |rrule: &str, deleted: usize, changed: usize| -> NewEvent {
+            let mut event: NewEvent = serde_json::from_value(serde_json::json!({
+                "title": "Weekly",
+                "start": "2026-11-02T09:00:00Z",
+                "end": "2026-11-02T10:00:00Z",
+                "all_day": false,
+                "recurrence": { "rrule": rrule, "exceptions": [] },
+                "reminders": [],
+                "attendees": [],
+            }))
+            .unwrap();
+            let gone = vec![at("2026-11-16T09:00:00Z"); deleted];
+            event.recurrence.as_mut().unwrap().exceptions = gone;
+            event.changed_occurrences = vec![row.clone(); changed];
+            event
+        };
+        let weekly = "FREQ=WEEKLY";
+        assert!(!series(weekly, 0, 0).settles_in_steps());
+        assert!(series(weekly, 1, 0).settles_in_steps());
+        assert!(series(weekly, 0, 1).settles_in_steps());
+        assert!(!series(" ", 1, 1).settles_in_steps());
+        let single = NewEvent {
+            recurrence: None,
+            ..series(weekly, 1, 1)
+        };
+        assert!(!single.settles_in_steps());
+
+        let settle = |changed| series(weekly, 3, changed).settle_budget().settle.as_secs();
+        assert_eq!(
+            [settle(0), settle(1), settle(30), settle(31)],
+            [15, 16, 45, 45]
+        );
+        assert_eq!(series(weekly, 0, 31).settle_budget().undo.as_secs(), 15);
     }
 
     #[test]

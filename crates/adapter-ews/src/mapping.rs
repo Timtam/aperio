@@ -3787,6 +3787,40 @@ fn end_borrows_the_start(item: &ParsedItem) -> bool {
         && item.end_zone_definition.is_none()
 }
 
+/// A series head's zones, ids and definitions, as its changed occurrences are
+/// read and written in them: the shape they are read with asks for no zone of
+/// its own.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SeriesZones {
+    start_id: Option<String>,
+    end_id: Option<String>,
+    start_definition: Option<crate::zone_definition::ZoneDefinition>,
+    end_definition: Option<crate::zone_definition::ZoneDefinition>,
+}
+
+impl SeriesZones {
+    pub(crate) fn of(master: &ParsedItem) -> Self {
+        Self {
+            start_id: master.start_time_zone.clone(),
+            end_id: master.end_time_zone.clone(),
+            start_definition: master.start_zone_definition.clone(),
+            end_definition: master.end_zone_definition.clone(),
+        }
+    }
+}
+
+impl ParsedItem {
+    /// Read this occurrence in its series' zones where it names none itself.
+    pub(crate) fn take_series_zones(&mut self, series: &SeriesZones) {
+        if self.start_time_zone.is_none() && self.end_time_zone.is_none() {
+            self.start_time_zone = series.start_id.clone();
+            self.end_time_zone = series.end_id.clone();
+            self.start_zone_definition = series.start_definition.clone();
+            self.end_zone_definition = series.end_definition.clone();
+        }
+    }
+}
+
 /// The zones Exchange stores an item's two boundaries in, read with its copy
 /// at write time (`api::read_before`): [`all_day_zone`] and
 /// [`all_day_end_zone`]. `None` where Exchange names none Aperio can read, or
@@ -3936,7 +3970,7 @@ fn push_set_datetime(out: &mut String, field_uri: &str, tag: &str, value: DateTi
     push_set_raw(out, field_uri, tag, &raw);
 }
 
-fn push_set_body(out: &mut String, value: &str) {
+pub(crate) fn push_set_body(out: &mut String, value: &str) {
     out.push_str(&format!(
         "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"item:Body\"/>\n              <t:CalendarItem>\n                <t:Body BodyType=\"Text\">{value}</t:Body>\n              </t:CalendarItem>\n            </t:SetItemField>\n",
         value = escape_xml(value),

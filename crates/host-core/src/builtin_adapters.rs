@@ -525,13 +525,15 @@ mod tests {
     }
 
     /// The changed occurrences of a new series go with it only where the
-    /// adapter's manifest says so: CalDAV's does (iCloud too), Google's says
-    /// nothing, and a local calendar keeps no such row at all.
+    /// adapter's manifest says so: CalDAV's does (iCloud too) and Google's, a
+    /// subscribed calendar's says nothing, and a local calendar keeps no such
+    /// row at all.
     #[test]
     fn a_manifest_says_whether_a_new_series_brings_its_changed_occurrences() {
         for (manifest, takes) in [
             (adapter_caldav_plugin::MANIFEST, true),
-            (adapter_google_plugin::MANIFEST, false),
+            (adapter_google_plugin::MANIFEST, true),
+            (adapter_ical_plugin::MANIFEST, false),
         ] {
             let manifest = PluginManifest::from_bytes(manifest).expect("the manifest parses");
             assert_eq!(

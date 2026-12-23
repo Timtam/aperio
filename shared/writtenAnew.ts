@@ -168,6 +168,11 @@ interface CarriedOccurrences<E> {
  * the calendars that keep such rows show them. One whose occurrence cannot be
  * read, or whose zones the target cannot store, stays behind and is counted
  * with what is lost (`anewLoss`).
+ *
+ * A target that writes them one by one (`deletions_in_steps`) changes the
+ * occurrences its own rule makes: one it makes none for stays behind, and one
+ * that is over before today, as the past deletions do (263): a series years
+ * old would not fit the time such a write has.
  */
 function carriedOccurrences<E extends AnewEvent>(
   series: E,
@@ -175,19 +180,25 @@ function carriedOccurrences<E extends AnewEvent>(
   target: AnewTarget | null | undefined,
 ): CarriedOccurrences<E> {
   const carried: CarriedOccurrences<E> = { changed: [], left: [] };
-  const takes = target?.recurrence_capabilities?.takes_changed_occurrences === true;
+  const { takes_changed_occurrences: takes, deletions_in_steps: inSteps } =
+    target?.recurrence_capabilities ?? {};
+  const today = new Date().setHours(0, 0, 0, 0);
   const { within, outside } = changedOccurrences(series, rows);
+  const goes = (row: E, at: number) =>
+    takes === true &&
+    Number.isFinite(at) &&
+    !(inSteps && (outside.includes(row) || (at < today && Date.parse(row.end) <= today))) &&
+    !intoCalendarRefusalOf(row, target, true);
   for (const row of [...within, ...outside]) {
-    const slot = Date.parse(overrideRecurrenceIso(row) ?? '');
-    if (!takes || !Number.isFinite(slot) || intoCalendarRefusalOf(row, target, true)) {
+    const at = slotWrittenAnew(series, Date.parse(overrideRecurrenceIso(row) ?? ''));
+    if (!goes(row, at)) {
       carried.left.push(row);
       continue;
     }
-    const at = new Date(slotWrittenAnew(series, slot)).toISOString();
     carried.changed.push({
       ...row,
       ...zonesWrittenInto(row, target, true),
-      id: overrideIdFor(series.id, at),
+      id: overrideIdFor(series.id, new Date(at).toISOString()),
       recurrence: null,
     });
   }

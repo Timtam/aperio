@@ -812,7 +812,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     onFile.createFails = coreError(Facts.deletionsNotKept('no-occurrence'));
     await open(JULY);
     save();
-    await screen.findByText(/nicht mit ihren gelöschten Terminen übernommen|together with its deleted occurrences/);
+    await screen.findByText(/nicht mit ihren gelöschten und geänderten Terminen übernommen|together with its deleted and changed occurrences/);
     expect(calls('update_event')).toHaveLength(0);
     expect(screen.getByRole('button', { name: /^speichern$|^save$/i })).toBeTruthy();
   });
@@ -859,7 +859,7 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     save();
     const waiting = await screen.findByRole('dialog', { name: /Vorgang läuft|please wait/i });
     // Its sentence is its one stop, focused; nothing closes it.
-    const note = await screen.findByText(/gelöschten Termine einzeln|deleted occurrences there one by one/);
+    const note = await screen.findByText(/gelöschten und geänderten Termine einzeln|deleted and changed occurrences there one by one/);
     await waitFor(() => expect(document.activeElement).toBe(note));
     expect(waiting.querySelectorAll('button')).toHaveLength(0);
     fireEvent.keyDown(note, { key: 'Escape' });

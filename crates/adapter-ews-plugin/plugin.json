@@ -33,7 +33,8 @@
     ],
     "fifth_weekday": false,
     "deletions_in_steps": true,
-    "ends_by_date": true
+    "ends_by_date": true,
+    "takes_changed_occurrences": true
   },
   "tasks": {
     "task_time_of_day": false,

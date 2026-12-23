@@ -12,8 +12,8 @@ export interface WaitTexts {
 
 /**
  * The "please wait" dialog while a series is created in steps (decisions 227,
- * 265): the calendar takes a new series without its deleted occurrences, and
- * the adapter removes them again one by one, which can take up to half a
+ * 265): the calendar takes a new series without its deleted and changed
+ * occurrences, and the adapter writes them one by one, which can take up to a
  * minute. Also while feedback is sent (`texts`), which with the logs can take
  * as long.
  * Without it a blind user heard silence for that long and could not tell work

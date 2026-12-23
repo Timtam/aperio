@@ -1,12 +1,12 @@
-//! The slots a series' deletions name, and which listed occurrence each one
-//! is (269).
+//! The slots a new series' deleted and changed occurrences name, and which
+//! listed occurrence each one is (269).
 
 use std::collections::HashSet;
 
-use cal_core::NewEvent;
+use cal_core::{Event, NewEvent};
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
-/// How far from a deleted slot an occurrence may start and still be the one
+/// How far from a slot an occurrence may start and still be the one
 /// it names (269): what an outdated zone table puts between the two.
 const MATCH_TOLERANCE: chrono::Duration = chrono::Duration::hours(1);
 
@@ -28,26 +28,29 @@ pub struct Occurrence {
     pub deleted: bool,
 }
 
-/// A deletion the series is to keep: as the request spelled it, and the slot
-/// it is compared by.
-#[derive(Debug, Clone, Copy)]
+/// An occurrence the series is to keep deleted or changed: its slot as the
+/// request spelled it, and the one it is compared by.
+#[derive(Debug, Clone)]
 pub(crate) struct Wanted {
     pub(crate) asked: DateTime<Utc>,
     pub(crate) slot: Slot,
+    /// What the occurrence there becomes; `None` where it is deleted.
+    pub(crate) row: Option<Event>,
 }
 
-/// The deletions of a new series that are written again.
+/// The deleted and changed occurrences of a new series that are written again.
 #[derive(Debug)]
-pub struct Deletions {
+pub struct Adjustments {
     /// One per day or instant, in order, as the series' occurrences come.
     pub(crate) wanted: Vec<Wanted>,
-    /// How many lie in the past and are not (263).
+    /// How many deletions lie in the past and are not (263).
     pub(crate) past: usize,
 }
 
-impl Deletions {
+impl Adjustments {
     /// `event`'s deletions from today on, by the clock of `device`
-    /// ([`cal_core::deletions_from_today`]).
+    /// ([`cal_core::deletions_from_today`]), and every changed occurrence it
+    /// brings: the surface left those of the past behind.
     pub fn from_today<D: TimeZone>(event: &NewEvent, now: DateTime<Utc>, device: &D) -> Self {
         let asked = event
             .recurrence
@@ -55,27 +58,34 @@ impl Deletions {
             .map(|r| r.exceptions.as_slice())
             .unwrap_or_default();
         let parted = cal_core::deletions_from_today(asked, event.all_day, now, device);
-        let mut wanted: Vec<Wanted> = parted
-            .kept
-            .iter()
-            .map(|&asked| Wanted {
-                asked,
-                slot: if event.all_day {
-                    Slot::Day(cal_core::all_day_deletion_day(asked, device))
-                } else {
-                    Slot::At(asked)
-                },
-            })
-            .collect();
+        let at = |asked: DateTime<Utc>, row: Option<Event>| Wanted {
+            asked,
+            slot: if event.all_day {
+                Slot::Day(cal_core::all_day_deletion_day(asked, device))
+            } else {
+                Slot::At(asked)
+            },
+            row,
+        };
+        let changed = event.changed_occurrences.iter().filter_map(|row| {
+            // The host refuses a create whose rows name no slot.
+            let (_, slot) = cal_core::split_override_id(&row.id).ok().flatten()?;
+            Some(at(slot, Some(row.clone())))
+        });
+        let deleted = parted.kept.iter().map(|&asked| at(asked, None));
+        let mut wanted: Vec<Wanted> = deleted.chain(changed).collect();
         wanted.sort_by_key(|w| w.slot);
-        wanted.dedup_by_key(|w| w.slot);
+        // The same deletion spelled twice is one; a changed occurrence is
+        // never dropped for another.
+        wanted.dedup_by(|b, a| a.slot == b.slot && a.row.is_none() && b.row.is_none());
         Self {
             wanted,
             past: parted.past.len(),
         }
     }
 
-    /// Whether every deletion lies in the past: nothing is left to write.
+    /// Whether nothing is left to write: every deletion lies in the past, and
+    /// no occurrence is changed.
     pub fn is_empty(&self) -> bool {
         self.wanted.is_empty()
     }
@@ -85,10 +95,10 @@ impl Deletions {
         self.past
     }
 
-    /// The windows the deletions lie in, in order, each wide enough that an
+    /// The windows those occurrences lie in, in order, each wide enough that an
     /// occurrence starting or ending at its edge is listed: a provider may
     /// filter by an occurrence's end at the window's start. One for all of
-    /// them, or as many as keep the deletions of each at most `longest` apart.
+    /// them, or as many as keep those of each at most `longest` apart.
     pub(crate) fn windows(
         &self,
         event: &NewEvent,
@@ -114,7 +124,7 @@ impl Deletions {
     }
 }
 
-/// Which listed occurrence each deleted slot names (269), in the order of
+/// Which listed occurrence each slot of `wanted` names (269), in the order of
 /// `wanted`: the one starting there, else the nearest one not yet taken that
 /// starts at most [`MATCH_TOLERANCE`] off and closer to the slot than half
 /// the way to its neighbours; an all-day slot by its day only. Deleted
@@ -178,7 +188,7 @@ pub(crate) fn judge(wanted: &[Wanted], listed: &[Occurrence]) -> Vec<Option<usiz
     found
 }
 
-/// Why a deleted slot has no occurrence, for the log: before the series'
+/// Why a slot has no occurrence, for the log: before the series'
 /// start, after the last occurrence listed, or between two off the pattern.
 pub(crate) fn skip_reason(slot: Slot, event: &NewEvent, listed: &[Occurrence]) -> &'static str {
     let start = if event.all_day {
@@ -216,6 +226,7 @@ mod tests {
         let one = |s: &&str| Wanted {
             asked: at(s),
             slot: Slot::At(at(s)),
+            row: None,
         };
         slots.iter().map(one).collect()
     }
@@ -245,7 +256,7 @@ mod tests {
             "attendees": [],
         }))
         .unwrap();
-        let deletions = Deletions {
+        let deletions = Adjustments {
             wanted: wanted(&[
                 "2026-11-09T09:00:00Z",
                 "2026-12-07T09:00:00Z",

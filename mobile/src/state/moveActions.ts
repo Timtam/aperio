@@ -246,14 +246,15 @@ export async function moveOrCopyEvent(
 ): Promise<CalendarEvent | null> {
   const asOccurrence = scope === 'occurrence' && isSeriesOccurrence(event);
   // The other calendar creates the series anew: in steps where it writes its
-  // deletions so (decisions 227, 265). Mirrors the desktop.
+  // deleted and changed occurrences so (decisions 227, 265). Mirrors the
+  // desktop.
   const wait = steps.wait ?? writeWithoutWaiting;
   const { row: source, changed } =
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode, scope }));
 
   if (mode === 'move' && !asOccurrence) {
     const zones = zonesWrittenInto(source, steps.target);
-    return wait(createsInSteps(steps.target, source.recurrence), () =>
+    return wait(createsInSteps(steps.target, source.recurrence, changed), () =>
       updateEvent(
         { ...source, ...zones, calendar_id: targetCalendarId },
         source.calendar_id,
@@ -266,29 +267,31 @@ export async function moveOrCopyEvent(
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
   // repeats on (T1).
   const zones = zonesWrittenInto(source, steps.target, asOccurrence);
-  const created = await wait(!asOccurrence && createsInSteps(steps.target, source.recurrence), () =>
-    createEvent(
-      {
-        calendar_id: targetCalendarId,
-        title: source.title,
-        description: source.description,
-        location: source.location,
-        start: source.start,
-        end: source.end,
-        all_day: source.all_day,
-        // Occurrence scope detaches into a single event; series keeps the
-        // rule. Mirrors the desktop.
-        recurrence: asOccurrence ? null : source.recurrence,
-        ...changedOccurrencesOf(changed),
-        ...zones,
-        color_label: source.color_label,
-        reminders: source.reminders,
-        sound: source.sound,
-        attendees: source.attendees,
-        ...organizerOf(source),
-        ...inviteWayOf(source),
-      },
-    ),
+  const created = await wait(
+    !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
+    () =>
+      createEvent(
+        {
+          calendar_id: targetCalendarId,
+          title: source.title,
+          description: source.description,
+          location: source.location,
+          start: source.start,
+          end: source.end,
+          all_day: source.all_day,
+          // Occurrence scope detaches into a single event; series keeps the
+          // rule. Mirrors the desktop.
+          recurrence: asOccurrence ? null : source.recurrence,
+          ...changedOccurrencesOf(changed),
+          ...zones,
+          color_label: source.color_label,
+          reminders: source.reminders,
+          sound: source.sound,
+          attendees: source.attendees,
+          ...organizerOf(source),
+          ...inviteWayOf(source),
+        },
+      ),
   );
 
   if (mode === 'move' && asOccurrence) {

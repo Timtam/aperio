@@ -1061,6 +1061,43 @@ pub(crate) fn bare_series_body(new: &NewEvent, id: Option<&str>) -> EventWriteBo
     }
 }
 
+/// The PATCH body that puts `row` in the place of one occurrence of the
+/// series `series` just created: everything `row` says, and JSON `null`,
+/// Google's way to delete a field, where it says nothing and the series does.
+/// Left out, the occurrence would keep the series' own: its description, its
+/// place, its invitees. The same for the unused way to spell an edge, which
+/// the occurrence holds from the series where one is all-day and the other
+/// timed.
+pub(crate) fn changed_occurrence_body(
+    row: &Event,
+    series: &NewEvent,
+) -> serde_json::Result<serde_json::Value> {
+    use serde_json::Value;
+    let whole = Event {
+        // The whole row is written, not an edit of it.
+        keep_fields: Vec::new(),
+        keep_attendees: false,
+        clear_attendees: attendees_to_write(&row.attendees).is_empty() && written_attendees(series),
+        recurrence: None,
+        ..row.clone()
+    };
+    let mut body = serde_json::to_value(event_to_body(&whole))?;
+    let written = |text: &Option<String>| text.as_ref().is_some_and(|text| !text.is_empty());
+    if !written(&row.description) && written(&series.description) {
+        body["description"] = Value::Null;
+    }
+    if !written(&row.location) && written(&series.location) {
+        body["location"] = Value::Null;
+    }
+    if row.all_day != series.all_day {
+        let unused = if row.all_day { "dateTime" } else { "date" };
+        for edge in ["start", "end"] {
+            body[edge][unused] = Value::Null;
+        }
+    }
+    Ok(body)
+}
+
 /// An id Google takes for a new event (base32hex, 5 to 1024 characters):
 /// 128 random bits as 32 lowercase hex digits, an alphabet within Google's.
 /// Fresh for every create, as a deleted event keeps its id (268).

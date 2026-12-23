@@ -215,6 +215,46 @@ describe('the changed occurrences a calendar takes with a new series', () => {
     }
   });
 
+  describe('one by one, as Exchange and Google do', () => {
+    const STEPS = {
+      account_id: 'acc-2',
+      recurrence_capabilities: { deletions_in_steps: true, takes_changed_occurrences: true },
+    };
+    const on = (day: string, over: Partial<AnewEvent> = {}) =>
+      ({ ...CHANGED, id: `e1::rid::${day}T09:00:00Z`, ...over }) as AnewEvent;
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('go along where they are not over before today', async () => {
+      vi.useFakeTimers({ now: new Date(2026, 5, 22, 15, 0) });
+      const from = (day: string) => ({ start: `${day}T10:00:00.000Z`, end: `${day}T11:00:00.000Z` });
+      const rows = [
+        // Over.
+        on('2026-06-08', from('2026-06-08')),
+        // Moved from the past to a day to come, and the other way round.
+        on('2026-06-15', from('2026-07-01')),
+        on('2026-07-06', from('2026-06-17')),
+        // Today, though its hour has passed.
+        on('2026-06-22', from('2026-06-22')),
+      ];
+      reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows });
+      const ready = await prepareAnew(SERIES, { mode: 'copy', target: STEPS }, reads);
+      expect(ready.changed.map((row) => row.id)).toEqual(
+        ['2026-06-15', '2026-07-06', '2026-06-22'].map((day) => `e1::rid::${day}T09:00:00Z`),
+      );
+      expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
+    });
+
+    it('stay behind where the new series has no occurrence for them', async () => {
+      vi.useFakeTimers({ now: new Date(2026, 4, 1) });
+      reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, BEHIND] });
+      const ready = await prepareAnew(SERIES, { mode: 'copy', target: STEPS }, reads);
+      expect(ready.changed.map((row) => row.id)).toEqual([CHANGED.id]);
+      expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, outside: 1 });
+    });
+  });
+
   it('are counted where the calendar takes none, or cannot store the one', async () => {
     const lost = { ...NOTHING_LOST, series: true, changed: 1 };
     const other = { account_id: 'acc-2', recurrence_capabilities: { deletions_in_steps: false } };

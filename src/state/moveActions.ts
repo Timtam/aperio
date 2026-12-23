@@ -349,9 +349,9 @@ export async function moveEventToCalendar(
     steps.prepared ?? (await prepareWrite(event, { ...steps, mode: 'move' }));
   const zones = zonesWrittenInto(row, steps.target);
   // The other calendar creates the series anew: in steps where it writes its
-  // deletions so (decisions 227, 265).
+  // deleted and changed occurrences so (decisions 227, 265).
   return (steps.wait ?? writeWithoutWaiting)(
-    createsInSteps(steps.target, row.recurrence),
+    createsInSteps(steps.target, row.recurrence, changed),
     () =>
       apiUpdateEvent(
         { ...row, ...zones, calendar_id: targetCalendarId },
@@ -412,7 +412,7 @@ export async function moveOrCopyEvent(
   // repeats on (T1).
   const zones = zonesWrittenInto(source, steps.target, asOccurrence);
   const created = await (steps.wait ?? writeWithoutWaiting)(
-    !asOccurrence && createsInSteps(steps.target, source.recurrence),
+    !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
     () =>
       apiCreateEvent(
         {

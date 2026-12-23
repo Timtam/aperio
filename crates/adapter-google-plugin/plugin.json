@@ -22,7 +22,8 @@
   },
   "signed": false,
   "recurrence": {
-    "deletions_in_steps": true
+    "deletions_in_steps": true,
+    "takes_changed_occurrences": true
   },
   "tasks": {
     "task_time_of_day": false,

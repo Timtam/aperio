@@ -3495,7 +3495,8 @@ export default function EventEditorModal({
         sentSave = JSON.stringify(sent);
         consentSent = acceptsLoss && sentSave === askedSaveRef.current;
         // Another calendar creates the series anew there: in steps where the
-        // target writes its deletions so (decisions 227, 265).
+        // target writes its deleted and changed occurrences so (decisions
+        // 227, 265).
         // The zone answers' shift rides this one write too, for a series
         // timed before and after, written in place (95a): CalDAV moves its
         // changed occurrences by it. A date moved after the answer is not in
@@ -3513,6 +3514,7 @@ export default function EventEditorModal({
             createsInSteps(
               calendars.find((c) => c.id === calId),
               sent.recurrence,
+              moved?.changed,
             ),
           () =>
             updateEvent(

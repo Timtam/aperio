@@ -657,6 +657,19 @@ pub fn get_exception_items(ids: &[(String, Option<String>)]) -> String {
         item_ids_xml.push_str(&attr);
         item_ids_xml.push('\n');
     }
+    get_occurrence_details(&item_ids_xml)
+}
+
+/// The same of the occurrence at an index of a series, one that was never
+/// changed among them.
+pub fn get_occurrence_content(master_id: &str, instance_index: u32) -> String {
+    get_occurrence_details(&format!(
+        "        <t:OccurrenceItemId RecurringMasterId=\"{}\" InstanceIndex=\"{instance_index}\"/>\n",
+        escape_xml(master_id),
+    ))
+}
+
+fn get_occurrence_details(item_ids_xml: &str) -> String {
     let body = format!(
         r#"    <m:GetItem>
       <m:ItemShape>

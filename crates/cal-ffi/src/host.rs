@@ -11539,7 +11539,8 @@ mod tests {
     #[test]
     fn changed_occurrences_go_with_a_series_only_where_they_are_kept() {
         let (_dir, host, _) = open_host();
-        let accounts = [("ews", "cal-ews"), ("caldav", "cal-dav")].map(|(kind, calendar)| {
+        let kinds = [("microsoft_graph", "cal-m365"), ("caldav", "cal-dav")];
+        let accounts = kinds.map(|(kind, calendar)| {
             let account = format!("acc-{kind}");
             let adapter = Arc::new(MovesThrough::default());
             host.registry
@@ -11556,7 +11557,7 @@ mod tests {
                 .unwrap();
             adapter
         });
-        let [ews, caldav] = accounts;
+        let [m365, caldav] = accounts;
         let made = |adapter: &MovesThrough| adapter.created.lock().unwrap().clone();
         let slot = "2026-08-10T08:00:00Z";
         let event = |id: &str, calendar: &str, title: &str, at: &str| {
@@ -11579,9 +11580,9 @@ mod tests {
             series
         };
 
-        // Into Exchange and into a local calendar: refused, nothing sent.
+        // Into Microsoft 365 and into a local calendar: refused, nothing sent.
         let local = make_calendar(&host);
-        for to in ["cal-ews", local.as_str()] {
+        for to in ["cal-m365", local.as_str()] {
             let sent = moved("cal-dav", to);
             let err = host
                 .update_event_json(sent.to_string(), Some("cal-dav".into()))
@@ -11590,11 +11591,11 @@ mod tests {
             let err = host.create_event_json(sent.to_string()).unwrap_err();
             assert_eq!(core_object(&err).0, "invalid_input", "{to}");
         }
-        assert!(made(&ews).is_empty());
+        assert!(made(&m365).is_empty());
 
         // Into iCloud: one create carries the series and the occurrence.
-        let sent = moved("cal-ews", "cal-dav");
-        host.update_event_json(sent.to_string(), Some("cal-ews".into()))
+        let sent = moved("cal-m365", "cal-dav");
+        host.update_event_json(sent.to_string(), Some("cal-m365".into()))
             .expect("the move stands");
         host.create_event_json(sent.to_string())
             .expect("the copy stands");

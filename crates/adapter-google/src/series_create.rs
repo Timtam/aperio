@@ -1,15 +1,17 @@
-//! A new series that keeps its deleted occurrences (decisions 202-213,
-//! 263-269), in Google's words.
+//! A new series that keeps its deleted and its changed occurrences (decisions
+//! 202-213, 263-269), in Google's words.
 //!
 //! Google takes deletion lines with a new series, but whether it heeds them
-//! was never measured (137); its own deletions are cancelled occurrences. So
-//! the adapter creates the series without a deletion line, under an id of its
-//! own (268), and the shared steps ([`series_steps::Run`]) cancel each deleted
-//! occurrence, check the result and take the series back where one fails. This
-//! module makes the create, spells the steps' requests and reads Google's
-//! answers. The invitees hear of each step as the notify switch says (204,
-//! 267): the invitation with the series, a cancellation with each occurrence.
-//! So the check after the cancels is the last look at an invited series: where
+//! was never measured (137); its own deletions are cancelled occurrences. A
+//! changed occurrence it takes only once the series stands. So the adapter
+//! creates the series without a deletion line, under an id of its own (268),
+//! and the shared steps ([`series_steps::Run`]) cancel each deleted
+//! occurrence, write each changed one, check the result and take the series
+//! back where one fails. This module makes the create, spells the steps'
+//! requests and reads Google's answers. The invitees hear of each step as the
+//! notify switch says (204, 267): the invitation with the series, a
+//! cancellation or a change with each occurrence. So the check after the
+//! writes is the last look at an invited series: where
 //! it brings no answer, the series stays and the event says why
 //! ([`cal_core::Event::last_look_error`]).
 
@@ -19,14 +21,15 @@ use cal_core::{Event, NewEvent, SettleBudget};
 use chrono::{DateTime, TimeZone, Utc};
 use reqwest::Method;
 use series_steps::{
-    Cause, Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request, Run,
-    Slot,
+    Adjustments, Cause, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request,
+    Run, Slot,
 };
 
 use crate::api::{error_reason, urlencoding, Answer, ApiState};
 use crate::error::{GoogleError, GoogleResult};
 use crate::mapping::{
-    bare_series_body, map_event, written_attendees, EventEntry, EventListResponse,
+    bare_series_body, changed_occurrence_body, map_event, written_attendees, EventEntry,
+    EventListResponse,
 };
 
 /// How the adapter sends its requests. [`ApiState`] sends them to Google; the
@@ -52,13 +55,14 @@ impl Calendar for ApiState {
     }
 }
 
-/// Create `event` — a series with deleted occurrences — as Google can: bare,
-/// under `id`, then each deletion from today on cancelled. See the module
-/// documentation. `device`, `now`, `budget`, `pacing` and `id` are seams for
-/// the tests; [`crate::api::create_event`] passes the device's clock,
-/// [`cal_core::SERIES_WITH_DELETIONS`], [`Pacing::DOUBLING`] and a fresh id.
+/// Create `event` — a series with deleted or changed occurrences — as Google
+/// can: bare, under `id`, then each deletion from today on cancelled and each
+/// changed occurrence written. See the module documentation. `device`, `now`,
+/// `budget`, `pacing` and `id` are seams for the tests;
+/// [`crate::api::create_event`] passes the device's clock,
+/// [`NewEvent::settle_budget`], [`Pacing::DOUBLING`] and a fresh id.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn create_keeping_deletions<C, D>(
+pub(crate) async fn create_in_steps<C, D>(
     cal: &C,
     calendar_id: &str,
     event: NewEvent,
@@ -72,7 +76,7 @@ where
     C: Calendar + Sync,
     D: TimeZone + Sync,
 {
-    let deletions = Deletions::from_today(&event, now, device);
+    let adjustments = Adjustments::from_today(&event, now, device);
     let google = Google {
         cal,
         calendar_id,
@@ -81,14 +85,14 @@ where
         // Never where the user sends the invitations as a file.
         invite: event.send_invitations && written_attendees(&event) && !event.invites_by_file,
     };
-    let mut run = Run::new(&google, &event, &deletions, budget, pacing);
-    if deletions.is_empty() {
+    let mut run = Run::new(&google, &event, &adjustments, budget, pacing);
+    if adjustments.is_empty() {
         // Every deletion lies in the past (263): the series is created as
         // every series is, invitations with it, and shows them again.
         let created = google.create_plain(&event, &mut run).await?;
         tracing::info!(
             target: "adapter_google::write",
-            past = deletions.past(),
+            past = adjustments.past(),
             "google series created; its deleted occurrences all lie in the past and show again"
         );
         return Ok(created);
@@ -141,6 +145,21 @@ impl<C: Calendar + Sync> Google<'_, C> {
             self.calendar,
             send_updates(self.invite)
         )
+    }
+
+    /// Whether an answer to a write is this occurrence of this series, at this
+    /// slot, where it names them.
+    fn names(&self, entry: &EventEntry, series: &str, occurrence: &Occurrence) -> bool {
+        let same_series = entry
+            .recurring_event_id
+            .as_deref()
+            .is_none_or(|of| of == series);
+        let same_slot = entry
+            .original_start_time
+            .as_ref()
+            .and_then(|at| slot_of(at, self.all_day))
+            .is_none_or(|slot| slot == occurrence.slot);
+        entry.id == occurrence.id && same_series && same_slot
     }
 
     /// A series with no deletion left to cancel: one create, as any.
@@ -377,16 +396,24 @@ impl<C: Calendar + Sync> Provider for Google<'_, C> {
 
     fn proves_deleted(&self, body: &str, series: &str, occurrence: &Occurrence) -> Option<bool> {
         let entry: EventEntry = serde_json::from_str(body).ok()?;
-        let same_series = entry
-            .recurring_event_id
-            .as_deref()
-            .is_none_or(|of| of == series);
-        let same_slot = entry
-            .original_start_time
-            .as_ref()
-            .and_then(|at| slot_of(at, self.all_day))
-            .is_none_or(|slot| slot == occurrence.slot);
-        Some(entry.id == occurrence.id && is_cancelled(&entry) && same_series && same_slot)
+        Some(self.names(&entry, series, occurrence) && is_cancelled(&entry))
+    }
+
+    fn change_occurrence(&self, id: &str, row: &Event, series: &NewEvent) -> Option<Request> {
+        Some(Request {
+            method: Method::PATCH,
+            path: format!(
+                "{}?sendUpdates={}",
+                self.event_path(id),
+                send_updates(self.invite)
+            ),
+            body: Some(changed_occurrence_body(row, series).ok()?),
+        })
+    }
+
+    fn proves_changed(&self, body: &str, series: &str, occurrence: &Occurrence) -> Option<bool> {
+        let entry: EventEntry = serde_json::from_str(body).ok()?;
+        Some(self.names(&entry, series, occurrence) && !is_cancelled(&entry))
     }
 
     fn read_occurrence(&self, id: &str) -> Request {
@@ -1161,7 +1188,7 @@ mod tests {
         event: NewEvent,
         device: &D,
     ) -> GoogleResult<Event> {
-        create_keeping_deletions(
+        create_in_steps(
             fake,
             "cal@example.com",
             event,
@@ -1516,7 +1543,7 @@ mod tests {
             undo: Duration::from_millis(800),
         };
         let event = series(vec![slot_at(&shape, 2)], true);
-        let result = create_keeping_deletions(
+        let result = create_in_steps(
             &fake,
             "cal@example.com",
             event,
@@ -1561,7 +1588,7 @@ mod tests {
             undo: Duration::from_millis(350),
         };
         let event = series(vec![slot_at(&shape, 2)], true);
-        let result = create_keeping_deletions(
+        let result = create_in_steps(
             &fake,
             "cal@example.com",
             event,

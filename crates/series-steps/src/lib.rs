@@ -1,11 +1,12 @@
-//! A new series that keeps its deleted occurrences (decisions 202-213,
-//! 263-269), written in steps.
+//! A new series that keeps its deleted and its changed occurrences
+//! (decisions 202-213, 263-269), written in steps.
 //!
 //! A provider that takes no deleted occurrences with a new series, or was
-//! never measured to heed them, gets the series bare; then its occurrences
-//! are listed, each deleted one is deleted by its slot, and the listing is
-//! checked again. A provider that mails the invitees of whatever it is given
-//! gets the series without them, and one request at the end invites them
+//! never measured to heed them, and no changed ones, gets the series bare;
+//! then its occurrences are listed, each deleted one is deleted by its slot,
+//! each changed one is written there, and the listing is checked again. A
+//! provider that mails the invitees of whatever it is given gets the series
+//! without them, and one request at the end invites them
 //! (225, [`Provider::invitation`]). Where a step fails the new series is
 //! deleted again (203): nothing stands and the old series is untouched. Where
 //! even that fails, the outcome says the series may stand (210). Only a last
@@ -15,7 +16,7 @@
 //! ([`cal_core::Event::last_look_error`]).
 //!
 //! What the steps may take, which deletions are written again and how the
-//! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
+//! outcome is told are cal-core's ([`cal_core::NewEvent::settle_budget`],
 //! [`cal_core::deletions_from_today`], [`cal_core::Error::deletions_not_kept`],
 //! [`cal_core::Error::created_may_stand`]). This crate holds the clock, the
 //! pacing and the order of the requests. A [`Provider`] spells the requests
@@ -24,7 +25,9 @@
 //!
 //! The provider's own listing of the new series says where its rule makes an
 //! occurrence (269): a deleted slot with no occurrence there, after a second
-//! listing, is skipped and logged (207, 266). An occurrence counts as the one
+//! listing, is skipped and logged (207, 266). A changed one takes the series
+//! back: skipped, the change would be lost, and the surface said it is kept.
+//! An occurrence counts as the one
 //! at a slot when it starts there, or at most an hour off — what an outdated
 //! zone table can put between Aperio's slot and the provider's — and never
 //! past half the way to its neighbours.
@@ -38,12 +41,12 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
-use cal_core::{Busy, SettleBudget};
+use cal_core::{Busy, Event, NewEvent, SettleBudget};
 use chrono::{DateTime, Utc};
 use tokio::time::Instant;
 
 pub use http::Method;
-pub use slots::{Deletions, Occurrence, Slot};
+pub use slots::{Adjustments, Occurrence, Slot};
 
 use slots::{describe_slot, judge, skip_reason, Wanted};
 
@@ -136,7 +139,7 @@ pub trait Provider: Sync {
     /// heard of it is kept where that listing cannot be read.
     const PROVES_EACH_DELETION: bool = false;
 
-    /// The longest time between two deletions that are listed in one window;
+    /// The longest time between two of these occurrences listed in one window;
     /// `None` where the provider takes any.
     const LONGEST_SPAN: Option<chrono::Duration> = None;
 
@@ -182,6 +185,20 @@ pub trait Provider: Sync {
     /// deleted, of this series, at this slot — where the answer names them.
     /// `None` where it cannot be read.
     fn proves_deleted(&self, body: &str, series: &str, occurrence: &Occurrence) -> Option<bool>;
+
+    /// Write `row` in the place of one occurrence of `series`, everything the
+    /// series says otherwise with it; `None` where the provider is given no
+    /// changed occurrences. Sent again where its answer is lost: it says the
+    /// same each time.
+    fn change_occurrence(&self, _id: &str, _row: &Event, _series: &NewEvent) -> Option<Request> {
+        None
+    }
+
+    /// Whether the answer to such a write proves it: this occurrence, standing,
+    /// of this series, at this slot. `None` where it cannot be read.
+    fn proves_changed(&self, _body: &str, _series: &str, _occurrence: &Occurrence) -> Option<bool> {
+        None
+    }
 
     /// Read one occurrence.
     fn read_occurrence(&self, id: &str) -> Request;
@@ -295,11 +312,11 @@ pub struct NotKept {
     pub answer: Option<Busy>,
 }
 
-/// One create with deletions, from its first request to its outcome.
+/// One create in steps, from its first request to its outcome.
 pub struct Run<'a, P> {
     provider: &'a P,
-    event: &'a cal_core::NewEvent,
-    deletions: &'a Deletions,
+    event: &'a NewEvent,
+    adjustments: &'a Adjustments,
     budget: SettleBudget,
     pacing: Pacing,
     /// The new series' id, once the provider confirmed it.
@@ -312,6 +329,8 @@ pub struct Run<'a, P> {
     /// The deletions made, as the request spelled each, with the slot of the
     /// occurrence it deleted.
     deleted: Vec<(DateTime<Utc>, Slot)>,
+    /// The slots of the occurrences changed.
+    changed: HashSet<Slot>,
     skipped: usize,
     requests: usize,
     retries: usize,
@@ -333,15 +352,15 @@ pub struct Run<'a, P> {
 impl<'a, P: Provider> Run<'a, P> {
     pub fn new(
         provider: &'a P,
-        event: &'a cal_core::NewEvent,
-        deletions: &'a Deletions,
+        event: &'a NewEvent,
+        adjustments: &'a Adjustments,
         budget: SettleBudget,
         pacing: Pacing,
     ) -> Self {
         Self {
             provider,
             event,
-            deletions,
+            adjustments,
             budget,
             pacing,
             series: String::new(),
@@ -349,6 +368,7 @@ impl<'a, P: Provider> Run<'a, P> {
             confirmed: None,
             started: Instant::now(),
             deleted: Vec::new(),
+            changed: HashSet::new(),
             skipped: 0,
             requests: 0,
             retries: 0,
@@ -453,8 +473,8 @@ impl<'a, P: Provider> Run<'a, P> {
             provider = P::NAME,
             step = "create",
             why,
-            asked = self.deletions.wanted.len(),
-            past = self.deletions.past,
+            asked = self.adjustments.wanted.len(),
+            past = self.adjustments.past,
             requests = self.requests,
             retries = self.retries,
             waited_ms = self.waited.as_millis() as u64,
@@ -466,14 +486,14 @@ impl<'a, P: Provider> Run<'a, P> {
 
     // ── the steps ───────────────────────────────────────────────────────
 
-    /// The steps after the confirmed create: list, judge, delete, check,
-    /// and invite where the create did not. What it returns beside a failure is
+    /// The steps after the confirmed create: list, judge, delete and change,
+    /// check, and invite where the create did not. What it returns beside a failure is
     /// the event's [`cal_core::Event::last_look_error`].
     pub async fn complete(&mut self) -> Result<Option<cal_core::WriteError>, Failure> {
         let confirmed = self.confirmed.unwrap_or(self.started);
         let until = confirmed + self.budget.settle;
         let proof_until = until + self.pacing.proof_borrow;
-        let before = self.make_deletions(until).await?;
+        let before = self.adjust(until).await?;
         let look = self.check(&before, proof_until).await;
         let Some(request) = self.provider.invitation(&self.series) else {
             return self.last_look(look, P::PROVES_EACH_DELETION);
@@ -515,10 +535,11 @@ impl<'a, P: Provider> Run<'a, P> {
         }
     }
 
-    /// Delete each deleted occurrence: list, judge, delete. The occurrences
-    /// listed before, none where the series ends before its deletions.
-    async fn make_deletions(&mut self, until: Instant) -> Result<Vec<Occurrence>, Failure> {
-        let deletions = self.deletions;
+    /// Delete each deleted occurrence and write each changed one: list, judge,
+    /// write. The occurrences listed before, none where the series ends before
+    /// its deletions.
+    async fn adjust(&mut self, until: Instant) -> Result<Vec<Occurrence>, Failure> {
+        let wanted = &self.adjustments.wanted;
         let mut before = self.list(until, "list").await?;
         if before.iter().any(|o| o.deleted) {
             // A series just made has nothing deleted: someone else did it.
@@ -532,17 +553,17 @@ impl<'a, P: Provider> Run<'a, P> {
             }
         }
         if before.is_empty() {
-            // Nothing in the deletions' window: the series ended before them,
-            // or the provider lists nothing at all.
+            // Nothing in their window: the series ended before them, or the
+            // provider lists nothing at all.
             if self.any_occurrence(until).await? {
-                for wanted in &deletions.wanted {
-                    self.skip(wanted, "past-end");
+                for wanted in wanted {
+                    self.skip(wanted, "past-end")?;
                 }
                 return Ok(before);
             }
             return Err(Failure::new("list", "control"));
         }
-        let mut matched = judge(&deletions.wanted, &before);
+        let mut matched = judge(wanted, &before);
         if matched.iter().any(Option::is_none) {
             // One listing may lag behind the create (269): once more.
             self.pause(until, "list", self.pacing.first_wait).await?;
@@ -561,19 +582,61 @@ impl<'a, P: Provider> Run<'a, P> {
                 return Err(Failure::new("list", "control"));
             }
             before = again;
-            matched = judge(&deletions.wanted, &before);
+            matched = judge(wanted, &before);
         }
-        for (wanted, found) in deletions.wanted.iter().zip(&matched) {
+        // Before anything is written: a changed one without a place stops the
+        // run.
+        for (wanted, _) in wanted.iter().zip(&matched).filter(|(_, m)| m.is_none()) {
+            let reason = skip_reason(wanted.slot, self.event, &before);
+            self.skip(wanted, reason)?;
+        }
+        for (wanted, found) in wanted.iter().zip(&matched) {
             let Some(index) = found else {
-                let reason = skip_reason(wanted.slot, self.event, &before);
-                self.skip(wanted, reason);
                 continue;
             };
             let occurrence = &before[*index];
-            self.delete(occurrence, until).await?;
-            self.deleted.push((wanted.asked, occurrence.slot));
+            if let Some(row) = &wanted.row {
+                self.change(occurrence, row, until).await?;
+                self.changed.insert(occurrence.slot);
+            } else {
+                self.delete(occurrence, until).await?;
+                self.deleted.push((wanted.asked, occurrence.slot));
+            }
         }
         Ok(before)
+    }
+
+    /// Write `row` in the place of one occurrence and take the answer as the
+    /// proof. It says the same each time, so one whose answer was lost is sent
+    /// once more.
+    async fn change(
+        &mut self,
+        occurrence: &Occurrence,
+        row: &Event,
+        until: Instant,
+    ) -> Result<(), Failure> {
+        let step = "change";
+        let mut unsure = String::new();
+        for _ in 0..2 {
+            let provider = self.provider;
+            let Some(request) = provider.change_occurrence(&occurrence.id, row, self.event) else {
+                return Err(Failure::new(step, "unsupported"));
+            };
+            unsure = match self.send(request, until, step, false).await? {
+                Ok(answer) if answer.is_success() => {
+                    match provider.proves_changed(&answer.body, &self.series, occurrence) {
+                        Some(true) => return Ok(()),
+                        Some(false) => return Err(Failure::new(step, "control")),
+                        None => "unreadable".to_owned(),
+                    }
+                }
+                Ok(answer) if provider.unsure(&answer) => provider.why(&answer),
+                Ok(answer) => return Err(Failure::new(step, provider.why(&answer))),
+                Err(none) if matches!(none.cause, Cause::Lost) => none.why,
+                Err(none) => return Err(Failure::new(step, none.why)),
+            };
+        }
+        Err(Failure::new(step, unsure))
     }
 
     /// Send the request that invites. Turned down or never sent, nothing went
@@ -630,7 +693,7 @@ impl<'a, P: Provider> Run<'a, P> {
         Ok(())
     }
 
-    /// The new series' occurrences in the deletions' windows, deleted ones
+    /// The new series' occurrences in the windows of these, deleted ones
     /// too, every page; one that two windows list, once.
     async fn list(
         &mut self,
@@ -652,7 +715,7 @@ impl<'a, P: Provider> Run<'a, P> {
         step: &'static str,
     ) -> Result<(), Failure> {
         let mut ids: HashSet<String> = HashSet::new();
-        for window in self.deletions.windows(self.event, P::LONGEST_SPAN) {
+        for window in self.adjustments.windows(self.event, P::LONGEST_SPAN) {
             let mut next: Option<String> = None;
             loop {
                 let request = self.provider.list(&self.series, window, next.as_deref());
@@ -772,10 +835,11 @@ impl<'a, P: Provider> Run<'a, P> {
             .and_then(|answer| self.provider.occurrence_gone(&answer, occurrence)))
     }
 
-    /// The listing after the deletes (208): every occurrence that stood
+    /// The listing after the writes (208): every occurrence that stood
     /// `before` and was not deleted here still stands, and each one deleted
     /// here is deleted or gone — by its slot, which stays what it is where an
-    /// id may change. One still standing is read again. Nothing to check where
+    /// id may change. One changed here may have left the windows; it is not
+    /// deleted. One still standing is read again. Nothing to check where
     /// nothing was listed before.
     async fn check(&mut self, before: &[Occurrence], until: Instant) -> Result<(), Failure> {
         if before.is_empty() {
@@ -807,15 +871,16 @@ impl<'a, P: Provider> Run<'a, P> {
                     failure
                 });
             }
-            let standing: HashSet<Slot> = after
-                .into_iter()
-                .filter(|o| !o.deleted)
-                .map(|o| o.slot)
-                .collect();
+            let (gone, standing): (Vec<_>, Vec<_>) = after.into_iter().partition(|o| o.deleted);
+            let slots = |of: Vec<Occurrence>| of.into_iter().map(|o| o.slot).collect();
+            let (gone, standing): (HashSet<Slot>, HashSet<Slot>) = (slots(gone), slots(standing));
             let foreign = before
                 .iter()
                 .filter(|o| !o.deleted && !ours.contains(&o.slot))
-                .any(|o| !standing.contains(&o.slot));
+                .any(|o| match self.changed.contains(&o.slot) {
+                    true => gone.contains(&o.slot),
+                    false => !standing.contains(&o.slot),
+                });
             if foreign {
                 return Err(Failure::new("after-control", "foreign-deletion"));
             }
@@ -952,7 +1017,19 @@ impl<'a, P: Provider> Run<'a, P> {
             .min(self.pacing.max_wait)
     }
 
-    fn skip(&mut self, wanted: &Wanted, where_: &str) {
+    /// Skip a deleted occurrence the series has none for (207, 266). A changed
+    /// one is never skipped: the run stops.
+    fn skip(&mut self, wanted: &Wanted, where_: &str) -> Result<(), Failure> {
+        if wanted.row.is_some() {
+            tracing::warn!(
+                target: "series_steps::write",
+                provider = P::NAME,
+                slot = %describe_slot(wanted.slot),
+                r#where = where_,
+                "a changed occurrence has no place in the series",
+            );
+            return Err(Failure::new("change", "no-occurrence"));
+        }
         self.skipped += 1;
         tracing::info!(
             target: "series_steps::write",
@@ -961,6 +1038,7 @@ impl<'a, P: Provider> Run<'a, P> {
             r#where = where_,
             "a deleted occurrence the series makes no occurrence at is skipped",
         );
+        Ok(())
     }
 
     // ── the take-back ───────────────────────────────────────────────────
@@ -1046,9 +1124,10 @@ impl<'a, P: Provider> Run<'a, P> {
         tracing::warn!(
             target: "series_steps::write",
             provider = P::NAME,
-            asked = self.deletions.wanted.len(),
-            past = self.deletions.past,
+            asked = self.adjustments.wanted.len(),
+            past = self.adjustments.past,
             deleted = self.deleted.len(),
+            changed = self.changed.len(),
             skipped = self.skipped,
             step = failure.step,
             why = %failure.why,
@@ -1058,7 +1137,7 @@ impl<'a, P: Provider> Run<'a, P> {
             retries = self.retries,
             waited_ms = self.waited.as_millis() as u64,
             elapsed_ms = self.started.elapsed().as_millis() as u64,
-            "a new series was taken back: a deletion was not kept",
+            "a new series was taken back: a step failed",
         );
         self.not_kept(undone, failure.why)
     }
@@ -1073,28 +1152,30 @@ impl<'a, P: Provider> Run<'a, P> {
         }
     }
 
-    /// The line a series that kept its deletions is read by.
+    /// The line a series written in steps is read by.
     pub fn log_success(&self) {
         let slots = self
-            .deletions
+            .adjustments
             .wanted
             .iter()
             .map(|w| {
                 let done = self.deleted.iter().any(|(asked, _)| *asked == w.asked);
-                format!(
-                    "{} {}",
-                    describe_slot(w.slot),
-                    if done { "deleted" } else { "skipped" }
-                )
+                let what = match w.row {
+                    Some(_) => "changed",
+                    None if done => "deleted",
+                    None => "skipped",
+                };
+                format!("{} {what}", describe_slot(w.slot))
             })
             .collect::<Vec<_>>()
             .join(", ");
         tracing::info!(
             target: "series_steps::write",
             provider = P::NAME,
-            asked = self.deletions.wanted.len(),
-            past = self.deletions.past,
+            asked = self.adjustments.wanted.len(),
+            past = self.adjustments.past,
             deleted = self.deleted.len(),
+            changed = self.changed.len(),
             skipped = self.skipped,
             notify = self.invited,
             all_day = self.event.all_day,
@@ -1103,7 +1184,7 @@ impl<'a, P: Provider> Run<'a, P> {
             waited_ms = self.waited.as_millis() as u64,
             elapsed_ms = self.started.elapsed().as_millis() as u64,
             %slots,
-            "a new series was created; its deletions were made one by one",
+            "a new series was created; its deleted and changed occurrences were written one by one",
         );
     }
 }

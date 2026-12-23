@@ -856,7 +856,7 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
 
   it('says a series taken back in words, with the cancellation where invitees were invited', () => {
     expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('no-occurrence')), t)).toBe(
-      'Der Kalender hat die neue Serie nicht mit ihren gelöschten Terminen übernommen, deshalb hat ' +
+      'Der Kalender hat die neue Serie nicht mit ihren gelöschten und geänderten Terminen übernommen, deshalb hat ' +
         'Aperio sie wieder entfernt. Es wurde nichts geändert.',
     );
     expect(
@@ -865,12 +865,12 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
         t,
       ),
     ).toBe(
-      'Der Kalender hat die neue Serie nicht mit ihren gelöschten Terminen übernommen, deshalb hat ' +
+      'Der Kalender hat die neue Serie nicht mit ihren gelöschten und geänderten Terminen übernommen, deshalb hat ' +
         'Aperio sie wieder entfernt. Es wurde nichts geändert. Falls Einladungen verschickt wurden, ' +
         'haben die Eingeladenen auch die Absage bekommen.',
     );
     expect(eventWriteErrorMessage(coreError(Facts.deletionsNotKept('time')), t)).toMatch(
-      /^Die gelöschten Termine der neuen Serie einzeln wieder zu löschen, hat zu lange gedauert/,
+      /^Die gelöschten und geänderten Termine der neuen Serie einzeln nachzutragen, hat zu lange gedauert/,
     );
     // A machine word never reaches the reader.
     const invitedTime = coreError(Facts.deletionsNotKept('time', { invited: true }));
@@ -878,11 +878,11 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     const other = coreError(Facts.deletionsNotKept('x'));
     expect(writeNeverLanded(other)).toBe(true);
     expect(eventWriteFailureReason(other, t)).toBe(
-      'der Kalender hat die gelöschten Termine der neuen Serie nicht übernommen',
+      'der Kalender hat die gelöschten und geänderten Termine der neuen Serie nicht übernommen',
     );
     // Out of time, the reason alone says so too (Ctrl+D's sentence uses it).
     expect(eventWriteFailureReason(invitedTime, t)).toBe(
-      'die gelöschten Termine der neuen Serie einzeln wieder zu löschen, hat zu lange gedauert',
+      'die gelöschten und geänderten Termine der neuen Serie einzeln nachzutragen, hat zu lange gedauert',
     );
   });
 
