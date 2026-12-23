@@ -51,6 +51,7 @@ import { useAppBadge } from './state/useAppBadge';
 import { useWidgetSnapshot } from './state/widgetSnapshot';
 import { useDayStartChecks } from './state/useDayStartChecks';
 import { usePendingValue, watchPendingChanges } from './state/pendingChanges';
+import { usePendingInBackground } from './state/pendingNotice';
 import { usePendingNews } from './state/usePendingNews';
 import { startRefreshErrorsWatcher } from './state/useRefreshErrors';
 import { useStoredLanguage } from './settings/language';
@@ -72,7 +73,7 @@ import { importRouteId, taskEditorRouteId } from './navigation/importRouteId';
 import EventEditorModal from './screens/EventEditorModal';
 import EventsScreen from './screens/EventsScreen';
 import GeneralSettingsScreen from './screens/GeneralSettingsScreen';
-import PendingChangesScreen from './screens/PendingChangesScreen';
+import PendingChangesScreen, { PendingChangesSheet } from './screens/PendingChangesScreen';
 import ListEditorModal from './screens/ListEditorModal';
 import ListsScreen from './screens/ListsScreen';
 import LogsScreen from './screens/LogsScreen';
@@ -477,6 +478,14 @@ function SettingsStackNav() {
         component={PendingChangesScreen}
         options={{ title: t('pendingChanges.title') }}
       />
+      {/* From its notification, which may be tapped while an editor is open: a
+          card of this stack would come up behind the editor's sheet on iOS. */}
+      <SettingsStack.Screen
+        name="PendingChangesSheet"
+        component={PendingChangesSheet}
+        getId={({ params }) => params.tapToken}
+        options={{ presentation: 'modal', title: t('pendingChanges.title') }}
+      />
       <SettingsStack.Screen
         name="Reminders"
         component={RemindersScreen}
@@ -659,6 +668,8 @@ function AppContent() {
   useEffect(() => watchPendingChanges(), []);
   // Says once what became of the changes that waited for their provider.
   usePendingNews();
+  // Sends them on as the app is left, and says what is left then.
+  usePendingInBackground();
   const pending = usePendingValue(pendingNeedsYou);
   // App-wide sync status: a Settings-tab badge for sighted users + spoken
   // announcements of attention-class transitions (conflict / failure /

@@ -28,6 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import expo.modules.kotlin.exception.CodedException
 import uniffi.cal_ffi.Host
+import uniffi.cal_ffi.PendingLeft
 import uniffi.cal_ffi.StoreException
 import uniffi.cal_ffi.compareNames as uniffiCompareNames
 import uniffi.cal_ffi.compareTitles as uniffiCompareTitles
@@ -183,38 +184,16 @@ class CalFfiModule : Module() {
   // used to be served by a separate `LocalStore`; they now fold into the Host
   // so every local mutation appends to the sync log and round-trips between
   // devices. Credentials route through AndroidKeychain (Keystore-backed
-  // EncryptedSharedPreferences). `by lazy` is SYNCHRONIZED, so the concurrent
-  // background threads `AsyncFunction` dispatches on share one Host safely; the
-  // Rust engine serialises its own SQLite access behind a mutex.
+  // EncryptedSharedPreferences). The process has one (`AperioHost`), which the
+  // job that sends without the app shares. `by lazy` is SYNCHRONIZED, so the
+  // concurrent background threads `AsyncFunction` dispatches on take it safely;
+  // the Rust engine serialises its own SQLite access behind a mutex.
   private val host: Host by lazy {
-    // Every failure below is routed through NativeBridgeDiagnosis, because this
-    // is the first thing in the process to touch the UniFFI bindings — and the
-    // first touch is the only one that carries a usable error. If `UniffiLib`'s
-    // static initialiser throws here, the JVM reports it once and then answers
-    // every later attempt with a bare `NoClassDefFoundError` that names nothing.
-    // `by lazy` re-runs on failure, so without this the second call is already
-    // the uninformative one.
-    try {
-      openHost()
-    } catch (error: Throwable) {
-      // Only a bindings failure is recorded. A first attempt that fails for an
-      // unrelated reason — a corrupt database, a missing Android context — must
-      // travel on untouched, or its text would be pinned as THE diagnosis and
-      // the retry's real cause would never be seen.
-      if (!NativeBridgeDiagnosis.isBridgeFailure(error)) throw error
-      throw IllegalStateException(NativeBridgeDiagnosis.record(error), error)
-    }
-  }
-
-  private fun openHost(): Host {
     val context = appContext.reactContext?.applicationContext
       ?: throw IllegalStateException(
         "CalFfi: no Android application context to resolve the data directory",
       )
-    val opened = Host.open(
-      File(context.filesDir, "aperio.sqlite").absolutePath,
-      AndroidKeychain(context),
-    )
+    val opened = AperioHost.get(context)
     // Wire the external-cache observer to JS: a finished background refresh /
     // warm pass calls back here, and we forward it as an Expo event the RN layer
     // subscribes to (live-update the open view + a polite announcement).
@@ -223,29 +202,31 @@ class CalFfiModule : Module() {
     // as an Expo event the RN layer subscribes to (update the "last synced"
     // footer + re-read the contact views).
     opened.setContactSyncObserver(JsContactSyncObserver())
-    // Install the device calendar bridge (CalendarProvider). Android has no
-    // system Reminders app, so it's calendar-only (supportsReminders=false). The
-    // Host registers any persisted device-calendar account against it. Mirrors
-    // the iOS module's IosDeviceEventStore injection.
-    opened.setDeviceEventStore(AndroidDeviceCalendar(context))
-    // The changes that wait for their provider go from now on.
-    opened.startPendingChanges()
-    return opened
+    opened
+  }
+
+  /// Tell JavaScript. The host outlives the React context it was opened from, and
+  /// `sendEvent` throws once that is gone. Thrown on into the core, which calls
+  /// this, it would end the process.
+  private fun tell(event: String, values: Map<String, Any>) {
+    runCatching { sendEvent(event, values) }.onFailure {
+      Log.w("CalFfi", "$event reached nobody", it)
+    }
   }
 
   /// Adapts the UniFFI `CacheObserverBridge` callback to Expo events. Fired on a
   /// background (tokio) thread; `sendEvent` marshals to JS.
   private inner class JsCacheObserver : uniffi.cal_ffi.CacheObserverBridge {
     override fun cacheUpdated(payloadJson: String) {
-      this@CalFfiModule.sendEvent("onCacheUpdated", mapOf("payload" to payloadJson))
+      tell("onCacheUpdated", mapOf("payload" to payloadJson))
     }
 
     override fun refreshStatus(statusJson: String) {
-      this@CalFfiModule.sendEvent("onCacheRefreshStatus", mapOf("status" to statusJson))
+      tell("onCacheRefreshStatus", mapOf("status" to statusJson))
     }
 
     override fun pendingChanged() {
-      this@CalFfiModule.sendEvent("onPendingChanges", emptyMap<String, Any>())
+      tell("onPendingChanges", emptyMap())
     }
   }
 
@@ -254,7 +235,7 @@ class CalFfiModule : Module() {
   /// marshals to JS. Mirrors `JsCacheObserver`.
   private inner class JsContactSyncObserver : uniffi.cal_ffi.ContactSyncObserverBridge {
     override fun contactsSynced(payloadJson: String) {
-      this@CalFfiModule.sendEvent("onContactsSynced", mapOf("payload" to payloadJson))
+      tell("onContactsSynced", mapOf("payload" to payloadJson))
     }
   }
 
@@ -1699,6 +1680,16 @@ class CalFfiModule : Module() {
     }.runOnQueue(writeScope)
   }
 
+  /** What is left of the pending changes, as JavaScript reads it. */
+  private fun leftToJs(left: PendingLeft): Map<String, Any?> =
+    mapOf(
+      "waiting" to left.waiting,
+      "questions" to left.questions,
+      "failed" to left.failed,
+      "signIn" to left.signIn,
+      "goesNow" to left.goesNow,
+    )
+
   /** The list of the pending changes (DESIGN-write-operations.md §9.4.7). */
   private fun ModuleDefinitionBuilder.pendingFunctions() {
     AsyncFunction("pendingChangesJson") {
@@ -1730,6 +1721,29 @@ class CalFfiModule : Module() {
         host.pausePendingChanges(accountId, paused)
       }
     }
+
+    // For an app that was left or woken in the background: it waits for the
+    // providers, up to the time it is given.
+    AsyncFunction("sendPendingWithin") { withinMs: Int ->
+      hostCoded {
+        leftToJs(host.sendPendingWithin(withinMs.toUInt()))
+      }
+    }.runOnQueue(pendingScope)
+
+    AsyncFunction("pendingLeft") {
+      hostCoded {
+        leftToJs(host.pendingLeft())
+      }
+    }.runOnQueue(readScope)
+
+    // Android only: a job of its own sends what waits once there is a network.
+    AsyncFunction("planPendingSend") { anew: Boolean ->
+      hostCoded {
+        val left = host.pendingLeft()
+        appContext.reactContext?.applicationContext?.let { PendingWorker.plan(it, left, anew) }
+        leftToJs(left)
+      }
+    }.runOnQueue(readScope)
 
     AsyncFunction("pendingNewsJson") {
       hostCoded {

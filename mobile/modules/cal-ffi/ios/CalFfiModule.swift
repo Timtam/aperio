@@ -237,25 +237,27 @@ public class CalFfiModule: Module {
   /// to a minute, and a write the system suspends halfway leaves a series that
   /// may stand. iOS grants about half a minute after the app leaves the
   /// foreground, and does not promise it: a long write can outlast it. The task
-  /// ends with the write, or when the grant runs out. Both may come from
-  /// different threads, so the identifier is ended once, under a lock.
+  /// ends with the write, or when the grant runs out. A task's write is one
+  /// request, but one cut off in between may or may not have arrived.
   private func inBackgroundTask<T>(_ name: String, _ block: () throws -> T) throws -> T {
-    let lock = NSLock()
-    var task = UIBackgroundTaskIdentifier.invalid
-    let end = {
-      lock.lock()
-      defer { lock.unlock() }
-      if task != .invalid {
-        UIApplication.shared.endBackgroundTask(task)
-        task = .invalid
-      }
-    }
-    lock.lock()
-    task = UIApplication.shared.beginBackgroundTask(withName: name) { end() }
-    lock.unlock()
-    defer { end() }
+    let time = BackgroundTime(name)
+    defer { time.end() }
     return try block()
   }
+
+  /// What is left of the pending changes, as JavaScript reads it.
+  private func leftToJs(_ left: PendingLeft) -> [String: Any?] {
+    [
+      "waiting": left.waiting,
+      "questions": left.questions,
+      "failed": left.failed,
+      "signIn": left.signIn,
+      "goesNow": left.goesNow,
+    ]
+  }
+
+  /// The background time JavaScript asked for (`holdBackgroundTime`).
+  private let heldTime = HeldBackgroundTime()
 
   /// `hostCoded` for a grouping request, whose one conflict can only mean that
   /// both named events are already in different groups: a sentence of its own
@@ -633,24 +635,30 @@ public class CalFfiModule: Module {
     }.runOnQueue(readQueue)
 
     AsyncFunction("createTaskJson") { (listId: String, newTaskJson: String) -> String in
-      try self.hostCoded {
-        try self.host.createTaskJson(listId: listId, newTaskJson: newTaskJson)
+      try self.inBackgroundTask("aperio.createTask") {
+        try self.hostCoded {
+          try self.host.createTaskJson(listId: listId, newTaskJson: newTaskJson)
+        }
       }
     }.runOnQueue(writeQueue)
 
     AsyncFunction("updateTaskJson") {
       (taskJson: String, beforeJson: String, previousListId: String?, mayWait: Bool) -> String in
-      try self.hostCoded {
-        try self.host.updateTaskJson(
-          taskJson: taskJson, beforeJson: beforeJson, previousListId: previousListId,
-          mayWait: mayWait)
+      try self.inBackgroundTask("aperio.updateTask") {
+        try self.hostCoded {
+          try self.host.updateTaskJson(
+            taskJson: taskJson, beforeJson: beforeJson, previousListId: previousListId,
+            mayWait: mayWait)
+        }
       }
     }.runOnQueue(writeQueue)
 
     AsyncFunction("deleteTaskJson") {
       (taskId: String, listId: String, mayWait: Bool) -> String? in
-      try self.hostCoded {
-        try self.host.deleteTaskJson(id: taskId, listId: listId, mayWait: mayWait)
+      try self.inBackgroundTask("aperio.deleteTask") {
+        try self.hostCoded {
+          try self.host.deleteTaskJson(id: taskId, listId: listId, mayWait: mayWait)
+        }
       }
     }.runOnQueue(writeQueue)
 
@@ -957,6 +965,31 @@ public class CalFfiModule: Module {
       try self.hostCoded {
         try self.host.pausePendingChanges(accountId: accountId, paused: paused)
       }
+    }
+
+    // For an app that was left or woken in the background: it waits for the
+    // providers, up to the time it is given.
+    AsyncFunction("sendPendingWithin") { (withinMs: Int) -> [String: Any?] in
+      try self.hostCoded {
+        self.leftToJs(try self.host.sendPendingWithin(withinMs: UInt32(withinMs)))
+      }
+    }.runOnQueue(pendingQueue)
+
+    AsyncFunction("pendingLeft") { () -> [String: Any?] in
+      try self.hostCoded {
+        self.leftToJs(try self.host.pendingLeft())
+      }
+    }.runOnQueue(readQueue)
+
+    // iOS only: have the app go on for a while after it was left, until
+    // `releaseBackgroundTime` or for as long as iOS grants. A plain `Function`:
+    // it has to be held before the app is suspended.
+    Function("holdBackgroundTime") { () -> Int in
+      self.heldTime.hold()
+    }
+
+    Function("releaseBackgroundTime") { (id: Int) in
+      self.heldTime.release(id)
     }
 
     AsyncFunction("pendingNewsJson") { () -> String in

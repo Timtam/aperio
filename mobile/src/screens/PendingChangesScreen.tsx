@@ -44,6 +44,7 @@ import {
   retryPendingChange,
 } from '../api/pendingChanges';
 import { askNative } from '../components/askNative';
+import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLongDate, formatMoment } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
 import {
@@ -88,9 +89,15 @@ interface Acting {
  *  away meanwhile; `null` where the news says it. */
 type Sentence = (now: PendingChanges | null, cameBack: boolean) => string | null;
 
+/** The list as a sheet of its own (see its place in `App.tsx`). */
+export function PendingChangesSheet(props: RootStackScreenProps<'PendingChangesSheet'>) {
+  useCancelHeader(props.navigation, 'dialogs.close');
+  return <PendingChangesScreen {...props} />;
+}
+
 export default function PendingChangesScreen({
   navigation,
-}: RootStackScreenProps<'PendingChanges'>) {
+}: RootStackScreenProps<'PendingChanges' | 'PendingChangesSheet'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { colorLabels, sectionsByList } = useTaskStore();

@@ -496,10 +496,11 @@ are waiting for you, and the button for refreshing and syncing says how many
 are pending.
 
 > **On this device only:** your other devices see a waiting change once it has
-> reached the provider. Aperio only sends it while it is running: if you quit it
-> on the computer while something is still waiting, it asks first. When you
-> remove an account, the question says how many changes have not arrived there
-> yet; they are then not sent any more.
+> reached the provider. On the computer, Aperio only sends it while it is
+> running: if you quit it while something is still waiting, it asks first. The
+> phone goes on afterwards, see [Mobile app](/guides/mobile/). When you remove
+> an account, the question says how many changes have not arrived there yet;
+> they are then not sent any more.
 
 ## Summary
 

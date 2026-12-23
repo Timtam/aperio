@@ -684,8 +684,12 @@
       "question_one": "1 Änderung wartet auf deine Entscheidung.",
       "question_other": "{{count}} Änderungen warten auf deine Entscheidung.",
       "failed_one": "1 Änderung ist fehlgeschlagen.",
-      "failed_other": "{{count}} Änderungen sind fehlgeschlagen."
-    }
+      "failed_other": "{{count}} Änderungen sind fehlgeschlagen.",
+      "signIn_one": "1 Änderung wartet, bis du dich neu angemeldet hast.",
+      "signIn_other": "{{count}} Änderungen warten, bis du dich neu angemeldet hast."
+    },
+    "left_one": "1 Änderung steht noch aus. Öffne Aperio, damit sie ankommt.",
+    "left_other": "{{count}} Änderungen stehen noch aus. Öffne Aperio, damit sie ankommen."
   },
   "syncStatus": {
     "label": "Sync-Status",

@@ -1,6 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-import { AppVersion, ParsedAttendee } from './CalFfi.types';
+import { AppVersion, ParsedAttendee, PendingLeft } from './CalFfi.types';
 
 /** Native→JS events the module emits (the external-cache push). `payload` /
  *  `status` are JSON strings (a `CacheUpdatedPayload` / `CacheRefreshStatus`). */
@@ -514,6 +514,23 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** What is over, or needs you, since this was last asked, as a JSON
    *  `PendingNews[]`: each change once. */
   pendingNewsJson(): Promise<string>;
+  /** Send the changes that wait for up to `withinMs`, and resolve as soon as
+   *  nothing more can go in that time, with what is left. For an app that was
+   *  just left, or woken in the background. */
+  sendPendingWithin(withinMs: number): Promise<PendingLeft>;
+  /** What is left of the pending changes now. */
+  pendingLeft(): Promise<PendingLeft>;
+  /** Have a job of its own send what waits as soon as there is a network, with
+   *  or without the app; resolves to what is left now. Nothing is planned where
+   *  nothing waits. `anew` as the app is left: a job planned before gives way;
+   *  else one that is there stays. Android only: iOS wakes no app for that. */
+  planPendingSend(anew: boolean): Promise<PendingLeft>;
+  /** Go on running for a while after the app was left, until
+   *  `releaseBackgroundTime` with the number this returns, or for as long as iOS
+   *  grants (about half a minute). iOS only. */
+  holdBackgroundTime(): number;
+  /** The background time is not needed any longer. iOS only. */
+  releaseBackgroundTime(id: number): void;
   /** Kick an immediate warm pass over every external account's containers +
    *  in-window events (the manual "refresh now"). Fire-and-forget. */
   refreshExternalCache(): Promise<void>;

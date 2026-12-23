@@ -21,6 +21,7 @@ import {
   markExternalCachesSettled,
   rescheduleReminders,
 } from '../reminders/scheduler';
+import { noticePendingAfterRound } from './pendingNotice';
 import { refreshWidgetSnapshot } from './widgetSnapshot';
 
 // OS-scheduled background sync — the piece syncTriggers.ts explicitly deferred:
@@ -95,6 +96,14 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     // round and nothing else, so "the pull worked but the widget was wrong" had
     // evidence on neither side of it.
     const started = Date.now();
+    // The changes that wait for their provider go beside all that, not before
+    // it: iOS gives thirty seconds for both.
+    const sent = CalFfi.sendPendingWithin(SEND_BUDGET_MS).catch((err: unknown) => {
+      void logLine(
+        'warn',
+        `background round: pending changes: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
     let applied = 0;
     let syncFailed = false;
     // Automatic, so un-forced: nobody asked, and a busy provider or a blip
@@ -115,6 +124,8 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
       }
     }
     const refreshFinished = await waitForExternalRefresh();
+    await sent;
+    await noticePendingAfterRound();
     // A pull may have added/changed events → reschedule the local reminders so
     // their notifications still fire on time. Best-effort: a reminder hiccup
     // must not fail the (successful) sync round. The wait above IS this
@@ -166,6 +177,9 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
  *  finish. Sharing iOS's number there was caution borrowed from the wrong
  *  platform: it cut rounds short that had minutes to spare. */
 const EXTERNAL_REFRESH_BUDGET_MS = Platform.OS === 'android' ? 120_000 : 15_000;
+/** Longest the changes that wait may take of the round. Most rounds find none,
+ *  and then it costs nothing. */
+const SEND_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 12_000;
 /** Coarser where the wait is long: the status read crosses the bridge, and two
  *  minutes at twice a second is a few hundred calls to learn one boolean. */
 const EXTERNAL_REFRESH_POLL_MS = Platform.OS === 'android' ? 1_000 : 500;

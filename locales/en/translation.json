@@ -684,8 +684,12 @@
       "question_one": "1 change is waiting for your decision.",
       "question_other": "{{count}} changes are waiting for your decision.",
       "failed_one": "1 change has failed.",
-      "failed_other": "{{count}} changes have failed."
-    }
+      "failed_other": "{{count}} changes have failed.",
+      "signIn_one": "1 change is waiting for you to sign in again.",
+      "signIn_other": "{{count}} changes are waiting for you to sign in again."
+    },
+    "left_one": "1 change is still pending. Open Aperio so that it arrives.",
+    "left_other": "{{count}} changes are still pending. Open Aperio so that they arrive."
   },
   "syncStatus": {
     "label": "Sync status",

@@ -60,7 +60,7 @@ use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
 };
-use host_core::operations::Operations;
+use host_core::operations::{Left, Operations};
 use host_core::overrides::{ContainerKind, OverridesError, OverridesRepo};
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
@@ -700,6 +700,42 @@ pub struct Host {
     /// build_orchestrator), and the reminder scheduler resolves a Custom sound's
     /// hash to a file here for the native Android notification channel.
     sounds_dir: std::path::PathBuf,
+}
+
+/// What is left of the pending changes, for an app that is not in front.
+#[derive(uniffi::Record, Debug, Clone, PartialEq, Eq)]
+pub struct PendingLeft {
+    /// The changes that go out by themselves as long as Aperio runs, by id.
+    pub waiting: Vec<String>,
+    /// The changes that wait for your decision, of which you were not told yet,
+    /// by id.
+    pub questions: Vec<String>,
+    /// The same for those that failed.
+    pub failed: Vec<String>,
+    /// The changes that go once you signed in again, by id.
+    pub sign_in: Vec<String>,
+    /// In how many milliseconds there is something to send, 0 while a request is on
+    /// its way; `None` where there is not.
+    pub next_in_ms: Option<u64>,
+    /// Whether one of the changes in the list goes right now: what becomes of it is
+    /// told.
+    pub goes_now: bool,
+}
+
+impl From<Left> for PendingLeft {
+    fn from(left: Left) -> Self {
+        let next_in_ms = left
+            .next_in
+            .map(|next| u64::try_from(next.as_millis()).unwrap_or(u64::MAX));
+        Self {
+            waiting: left.waiting,
+            questions: left.questions,
+            failed: left.failed,
+            sign_in: left.sign_in,
+            next_in_ms,
+            goes_now: left.goes_now,
+        }
+    }
 }
 
 /// Foreign-side sink for cache-refresh progress (the mobile analogue of the
@@ -4882,6 +4918,20 @@ impl Host {
     pub fn start_pending_changes(&self) {
         let operations = Arc::clone(&self.operations);
         self.runtime.handle().spawn(operations.keep_running());
+    }
+
+    /// Send the changes that wait for `within_ms`, and return as soon as nothing
+    /// more can go in that time, with what is left. For an app that was just
+    /// left, or woken for a short while (F14, E15 in DESIGN-write-operations.md).
+    pub fn send_pending_within(&self, within_ms: u32) -> Result<PendingLeft, StoreError> {
+        let within = std::time::Duration::from_millis(within_ms.into());
+        let left = self.runtime.block_on(self.operations.send_within(within));
+        Ok(left.map_err(storage_err)?.into())
+    }
+
+    /// What is left of the changes now.
+    pub fn pending_left(&self) -> Result<PendingLeft, StoreError> {
+        Ok(self.operations.left().map_err(storage_err)?.into())
     }
 
     /// The list of the pending changes as a JSON `PendingChanges`: what waits,
@@ -9737,6 +9787,40 @@ mod tests {
             .unwrap();
         host.register_synced_accounts();
         assert!(!host.registry.has_adapter(&account_id));
+    }
+
+    /// The phone hears which changes it was not told about, and when the next one
+    /// goes in milliseconds; with nothing to send it does not wait.
+    #[test]
+    fn what_is_left_of_the_pending_changes_crosses_the_bridge() {
+        let (_dir, host, _kc) = open_host();
+        let nothing = PendingLeft {
+            waiting: Vec::new(),
+            questions: Vec::new(),
+            failed: Vec::new(),
+            sign_in: Vec::new(),
+            next_in_ms: None,
+            goes_now: false,
+        };
+        let began = std::time::Instant::now();
+        assert_eq!(host.send_pending_within(60_000).unwrap(), nothing);
+        assert!(began.elapsed() < std::time::Duration::from_secs(30));
+        let refused = "INSERT INTO write_operations
+            (id, account_id, kind, state, list_id, item_id, title, version, base_json,
+             fields_json, queued, announced, created_at_ms, changed_at_ms)
+            VALUES ('op', 'acc', 'edit_task', 'refused', 'l', 't', 'T', 1, '{}', '[]', 1, 0, 0, 0)";
+        let kept = host.db.with_conn(|c| c.execute(refused, []));
+        assert_eq!(kept.unwrap(), 1);
+        assert_eq!(host.pending_left().unwrap().failed, ["op"]);
+
+        let next_in = Some(std::time::Duration::from_secs(30));
+        let left = Left {
+            next_in,
+            goes_now: true,
+            ..Left::default()
+        };
+        let left = PendingLeft::from(left);
+        assert_eq!((left.next_in_ms, left.goes_now), (Some(30_000), true));
     }
 
     /// What had not arrived at an account that goes is given up, so the list of

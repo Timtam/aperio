@@ -1,5 +1,9 @@
 import { CommonActions, createNavigationContainerRef } from '@react-navigation/native';
+import { Platform } from 'react-native';
 
+import { newTapToken } from './importRouteId';
+import { onRestoredTab } from './restoredTab';
+import { sheetAgain, type ShownSheet } from './sheetAgain';
 import type { RootStackParamList, RootTabParamList } from './types';
 
 /**
@@ -38,9 +42,27 @@ export function navigateNested<ScreenName extends keyof RootStackParamList>(
   screen: ScreenName,
   params: RootStackParamList[ScreenName],
 ): void {
-  if (navigationRef.isReady()) {
-    navigationRef.dispatch(CommonActions.navigate(tab, { screen, params, initial: false }));
-  }
+  if (!navigationRef.isReady()) return;
+  // `getRootState` leaves out what a tab holds that is not mounted.
+  const mounted = navigationRef.getRootState();
+  const restored = onRestoredTab(navigationRef.getState(), mounted, tab, { name: screen, params });
+  if (restored != null) navigationRef.resetRoot(restored);
+  else navigationRef.dispatch(CommonActions.navigate(tab, { screen, params, initial: false }));
+}
+
+/** The list of the pending changes a tap opened last. */
+let shownSheet: ShownSheet | null = null;
+
+/** Open the list of the pending changes over whatever is open. One that is open
+ *  still comes to the front ({@link sheetAgain}). */
+export function openPendingChanges(): void {
+  if (!navigationRef.isReady()) return;
+  const at = ['SettingsTab', 'PendingChangesSheet'] as const;
+  const mounted = navigationRef.getRootState();
+  const layered = Platform.OS === 'ios';
+  const noted = navigationRef.getState();
+  shownSheet = sheetAgain(noted, mounted, ...at, newTapToken(), shownSheet, layered);
+  navigateNested(...at, shownSheet.params);
 }
 
 /** Until the navigation can take a screen: at once once it is up, a moment
