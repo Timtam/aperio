@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
+  accountRemovalMessage,
   collectValues,
   firstMissingField,
   readErrorMessage,
@@ -31,6 +32,7 @@ import {
   getUserPref,
   listAccounts,
   listAccountsMissingCredentials,
+  pendingChanges,
   renameAccount,
   resetAccountSync,
   setUserPref,
@@ -142,7 +144,10 @@ export function AccountsPanel() {
   const [missingIds, setMissingIds] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [confirmTarget, setConfirmTarget] = useState<Account | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<{
+    account: Account;
+    message: string;
+  } | null>(null);
   /** When set, render the privacy-notice modal with the new
    *  account's adapter kind so the body text can mention the
    *  specific provider. Closed by acknowledging — which writes
@@ -709,7 +714,12 @@ export function AccountsPanel() {
         announce(t('dialogs.accounts.localCannotDelete'));
         return;
       }
-      setConfirmTarget(acc);
+      // Read before the question opens: it is spoken as it opens.
+      void pendingChanges()
+        .catch(() => null)
+        .then((list) =>
+          setConfirmTarget({ account: acc, message: accountRemovalMessage(acc, list, t) }),
+        );
     },
     [accounts, announce, t],
   );
@@ -1325,12 +1335,10 @@ export function AccountsPanel() {
         isOpen={confirmTarget !== null}
         onClose={() => setConfirmTarget(null)}
         onConfirm={() => {
-          if (confirmTarget) void performDelete(confirmTarget);
+          if (confirmTarget) void performDelete(confirmTarget.account);
         }}
         title={t('dialogs.accounts.deleteTitle')}
-        message={t('dialogs.accounts.deleteMessage', {
-          name: confirmTarget?.display_name ?? '',
-        })}
+        message={confirmTarget?.message ?? ''}
       />
 
       {editingAccount && (

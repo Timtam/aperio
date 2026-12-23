@@ -2043,6 +2043,11 @@ button[aria-disabled='true'] {
   gap: var(--space-2);
 }
 
+/* What a pending change changes, a line for each part of the task. */
+.pending-panel__parts {
+  white-space: pre-line;
+}
+
 /* ── Sync protocol (Settings → Synchronisation → Protokoll) ─────────────── */
 
 /* The detailed sync log is a `listbox`: one tab stop, arrow to browse (see
@@ -4834,6 +4839,14 @@ button[aria-disabled='true'] {
 .missed-tasks__priority {
   flex-shrink: 0;
   color: var(--color-fg-muted);
+}
+
+/* A change of the task that has not arrived: a mark after the title, in the
+   row's own text colour, so it reads on any chip. */
+.pending-glyph {
+  flex-shrink: 0;
+  margin-left: var(--space-1);
+  font-weight: 700;
 }
 
 /* Inside a filled week/day task chip the priority glyph follows the chip's

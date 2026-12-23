@@ -106,6 +106,12 @@ impl Operation {
         hold(&Error::from(self.last_error.clone()?))
     }
 
+    /// Whether its list wants a sign-in: it did the last time, and nothing got
+    /// through since, which would have ended the pause ([`super::list_was_read`]).
+    pub(super) fn wants_sign_in(&self) -> bool {
+        self.hold() == Some(Hold::SignIn) && self.pause.is_some()
+    }
+
     /// Whether the running Aperio `holder` waits for the answer to it.
     pub(super) fn is_sent_by(&self, holder: &str) -> bool {
         self.state == OperationState::Sending && self.sent_by.as_deref() == Some(holder)
@@ -129,6 +135,12 @@ impl Lane {
     /// Why the last failure met every change of the account.
     pub fn hold(&self) -> Option<Hold> {
         hold(&Error::from(self.last_error.clone()?))
+    }
+
+    /// Whether the account wants a sign-in, as [`Operation::wants_sign_in`]
+    /// ([`super::reached`]).
+    pub(super) fn wants_sign_in(&self) -> bool {
+        self.hold() == Some(Hold::SignIn) && self.pause.is_some()
     }
 
     /// Whether a new save waits too instead of being tried: you stopped the

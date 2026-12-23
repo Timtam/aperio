@@ -67,6 +67,7 @@ import { useDayMarkersChanged } from '../../state/dayMarkersChanged';
 import { DayLogDialog } from '../DayLogDialog';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import { GroupSuggestionNotice } from '../GroupSuggestionNotice';
+import { PendingGlyph } from '../PendingGlyph';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import type {
   CalendarEvent,
@@ -101,6 +102,7 @@ import {
   multiDayInfo,
   occurrenceIsoOf,
   originalKeptSentence,
+  pendingSuffix,
   type PositionedSpan,
   priorityMarker,
   type PriorityScale,
@@ -1538,7 +1540,8 @@ export function DayView() {
                     }) +
                       subtaskParentSuffix(t, task, tasks) +
                       effortSuffix(t, task.effort) +
-                      (task.recurrence ? t('views.tasks.recurringOccurrence') : ''),
+                      (task.recurrence ? t('views.tasks.recurringOccurrence') : '') +
+                      pendingSuffix(t, task),
                   )}
                   className={
                     'day-list__item day-list__item--task' +
@@ -1651,6 +1654,7 @@ export function DayView() {
                         {priorityGlyph}
                       </span>
                     )}
+                    <PendingGlyph task={task} />
                   </span>
                 </li>
               );
@@ -2133,7 +2137,8 @@ function DayUntimedTasks({
                   }) +
                   subtaskParentSuffix(t, task, allTasks) +
                   effortSuffix(t, task.effort) +
-                  (task.recurrence ? t('views.tasks.recurringOccurrence') : '')
+                  (task.recurrence ? t('views.tasks.recurringOccurrence') : '') +
+                  pendingSuffix(t, task)
                 }
               >
                 <span
@@ -2157,6 +2162,7 @@ function DayUntimedTasks({
                   {task.parent_id ? '↳ ' : ''}
                   {task.title}
                 </span>
+                <PendingGlyph task={task} />
                 {priorityGlyph && (
                   <span className="day-task__priority" aria-hidden="true">
                     {priorityGlyph}

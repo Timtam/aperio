@@ -577,7 +577,7 @@ async fn a_lost_answer_is_looked_up_first() {
             false => Answer::Fails(lost()),
         });
         let shown = f.save("t1", "Mine").await.unwrap();
-        assert_eq!(shown.pending, Some(PendingMark::NotSent));
+        assert_eq!(shown.pending, Some(PendingMark::Unconfirmed));
         assert_eq!(f.lane(), journal::Lane::default(), "only this one waits");
         f.run().await;
         assert_eq!(f.board.asked(), ["save Mine"], "it stands back itself");
@@ -1202,7 +1202,7 @@ async fn a_request_nobody_waits_for_is_looked_up() {
     f.run().await;
     assert_eq!(f.states(), [OperationState::Waiting]);
     assert_eq!(f.told.0.lock().unwrap()[0], LIST, "the task shows it now");
-    assert_eq!(f.shown("t1").pending, Some(PendingMark::NotSent));
+    assert_eq!(f.shown("t1").pending, Some(PendingMark::Unconfirmed));
     f.later();
     f.run().await;
     assert_eq!(f.board.row("t1").title, "Mine");
@@ -1231,7 +1231,7 @@ async fn another_ones_overdue_request_is_looked_up() {
         } else {
             // Not a failure to tell: the other one sees to it.
             let shown = f.operations.failed(sent, &read_only()).unwrap();
-            assert_eq!(shown.pending, Some(PendingMark::NotSent));
+            assert_eq!(shown.pending, Some(PendingMark::Unconfirmed));
             assert_eq!(f.states(), [OperationState::Waiting]);
         }
     }
@@ -2212,7 +2212,7 @@ async fn nothing_follows_a_save_that_may_have_arrived() {
     };
     assert_eq!(
         (shown.title.as_str(), shown.pending),
-        ("Mine", Some(PendingMark::NotSent))
+        ("Mine", Some(PendingMark::Unconfirmed))
     );
     drop(kept);
     f.board.elsewhere("t1", |t| t.scheduled_date = day(10));

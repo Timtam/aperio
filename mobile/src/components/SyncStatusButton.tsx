@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text } from 'react-native';
 
+import { pendingStatus } from '@aperio/shared';
+
 import { refreshExternalCache, syncNow } from '../api/sync';
+import { formatMoment } from '../intl/dateFormat';
 import {
   getCacheRefreshProgress,
   subscribeCacheRefreshProgress,
 } from '../state/cacheRefreshProgress';
+import { usePendingValue } from '../state/pendingChanges';
 import { isSyncing, subscribeSyncActivity } from '../state/syncActivity';
 import { useSyncStatusInfo } from '../state/syncStatusContext';
 import {
@@ -27,7 +31,7 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // re-render to this leaf, so the nav shell — and the VoiceOver cursor — stays put.
 
 export function SyncStatusButton() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const info = useSyncStatusInfo();
   const [syncing, setSyncing] = useState(isSyncing());
@@ -39,6 +43,11 @@ export function SyncStatusButton() {
   // is silently serving stale data (the detail rows live on the Sync screen).
   const [refreshErrs, setRefreshErrs] = useState(getRefreshErrorsSnapshot());
   useEffect(() => subscribeRefreshErrors(setRefreshErrs), []);
+  // What has not reached its provider yet, and when it goes next (E4). The list
+  // itself is in the settings.
+  const pending = usePendingValue((list) =>
+    pendingStatus(list, { t, moment: (ms) => formatMoment(new Date(ms), i18n.language) }),
+  );
   if (info == null) return null;
 
   const attention =
@@ -65,8 +74,9 @@ export function SyncStatusButton() {
   // Refresh errors ride along as a label suffix (they describe a persistent
   // state, so they must not displace the live progress/engine label).
   const bannerKey = refreshBannerKey(refreshErrs);
-  const label =
+  const state =
     refreshErrorAttention && bannerKey != null ? `${baseLabel}. ${t(bannerKey)}` : baseLabel;
+  const label = pending === '' ? state : `${state}${state.endsWith('.') ? '' : '.'} ${pending}`;
 
   const onPress = () => {
     AccessibilityInfo.announceForAccessibility(t('cacheRefresh.refreshing'));

@@ -87,6 +87,7 @@ describe('expandScheduledRecurringTasks — expansion', () => {
       scheduled_date: '2026-05-01',
       scheduled_time: '09:00',
       recurrence: rule({ freq: 'DAILY' }),
+      pending: 'not_sent',
     };
     const out = expandScheduledRecurringTasks([task], '2026-05-01', '2026-05-05');
     expect(dates(out)).toEqual([
@@ -105,6 +106,7 @@ describe('expandScheduledRecurringTasks — expansion', () => {
       expect(recurringSeriesTaskId(p)).toBe('t1');
       expect(p).not.toBe(task);
       expect(p.scheduled_time).toBe('09:00'); // time rides each occurrence
+      expect(p.pending).toBeNull(); // its change is the current turn's
     }
     expect(ids(out)[1]).toBe('t1 occ 2026-05-02');
   });

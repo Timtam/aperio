@@ -1338,7 +1338,7 @@ fn shown(row: Task, ops: &[Operation]) -> Task {
         } else {
             open()
                 .next_back()
-                .and_then(|op| pending_mark(op.kind, op.state))
+                .and_then(|op| pending_mark(op.kind, op.state, op.unsure))
         }
     } else if ops.iter().any(|op| op.state == OperationState::Refused) {
         return Task {
@@ -1399,11 +1399,12 @@ impl Operation {
         self.outdated = false;
     }
 
-    /// Only you can tell whether it is to be sent.
+    /// Only you can tell whether it is to be sent. It waits for nothing else then.
     fn ask(&mut self, now: i64) {
         self.rest(OperationState::Question, now);
         self.unsure = false;
         self.outdated = false;
+        self.pause = None;
     }
 
     /// One more failure of its own: it stands back for a while.
@@ -1412,10 +1413,14 @@ impl Operation {
         self.pause = Some(pause_until(now, pause_after(self.failures)));
     }
 
-    /// You changed it: it is new again.
+    /// You changed it: it is new again, unless its list wants a sign-in. That
+    /// one still does.
     fn start_over(&mut self, now: i64) {
         self.rest(OperationState::Waiting, now);
         self.outdated = false;
+        if self.wants_sign_in() {
+            return;
+        }
         self.failures = 0;
         self.pause = None;
         self.last_error = None;

@@ -181,6 +181,7 @@ export function RemindersEditor({
           key={`fixed-${i}`}
           label={t('reminders.fromCalendarLabel', { n: i + 1 })}
           value={reminderPhrase(reminder.kind, {
+            mode,
             allDay: allDayRows,
             t,
             language: i18n.language,

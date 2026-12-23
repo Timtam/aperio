@@ -64,6 +64,7 @@ import {
   findOffer,
   offerOptions,
   offerUsable,
+  pendingEditorNote,
   prefillTarget,
   taskTimeLossQuestion,
   WITHOUT_TIMES,
@@ -1539,6 +1540,7 @@ export default function TaskEditorModal({
   if (notice != null) {
     return <CloseOnlyNotice title={headerTitle} sentence={notice} onClose={closeNotice} />;
   }
+  const pendingNote = loaded && pendingEditorNote(t, loaded);
 
   return (
     <FormScrollView
@@ -1555,6 +1557,7 @@ export default function TaskEditorModal({
           {error}
         </Text>
       )}
+      {pendingNote != null && <Text style={styles.hint}>{pendingNote}</Text>}
 
       <View style={styles.field}>
         <Text style={styles.legend} aria-hidden>{t('dialogs.task.fields.title')}</Text>

@@ -1,6 +1,6 @@
 //! The list of the pending changes, and what you can do with it.
 
-use cal_core::operation::{Hold, OperationKind};
+use cal_core::operation::{kept_error, Hold, OperationKind};
 use cal_core::task_diff::TaskField;
 use cal_core::ErrorClass;
 
@@ -752,6 +752,31 @@ async fn the_list_says_that_the_account_changed() {
     f.run().await;
     assert_eq!(f.board.asked(), ["read list-1", "save Mine"]);
     assert_eq!(f.states(), [OperationState::Landed]);
+
+    // It stood back for a sign-in before: that was the other account's.
+    let f = Fixture::new().await;
+    f.hold();
+    f.save("t1", "Mine").await.unwrap();
+    f.let_go();
+    f.board
+        .reads
+        .lock()
+        .unwrap()
+        .push_back(Error::authentication("expired"));
+    f.run().await;
+    assert_eq!(f.listed().hold, Some(Hold::SignIn));
+    AccountsRepo::new(&f.db.shared())
+        .set_config(ACC, r#"{"server":"two"}"#, None)
+        .unwrap();
+    let registry = &f.operations.registry;
+    registry.note_registered(ACC, r#"{"server":"two"}"#);
+    f.operations.run(Run::Account(ACC.to_owned())).await;
+    f.refresh().await;
+    let change = f.listed();
+    assert!(change.account_changed);
+    assert!(f.operations.decide(&change.id, true).unwrap());
+    let change = f.listed();
+    assert_eq!((change.hold, change.next_at_ms), (None, None));
 }
 
 /// Of a change another build wrote the list knows its name, and you can only
@@ -971,4 +996,72 @@ async fn what_waits_goes_with_a_refresh() {
     f.operations.go_along(&Forcing::All);
     f.stands(OperationState::Landed).await;
     assert_eq!(f.board.row("t2").title, "Two");
+}
+
+/// An account that wants a sign-in says so until a call got through, not only
+/// while Aperio's pause goes on, and a change you change again does not hide it.
+#[tokio::test]
+async fn a_sign_in_is_wanted_until_it_works() {
+    let f = Fixture::new().await;
+    let holds = || {
+        let list = f.operations.list().unwrap();
+        (list.accounts[0].hold, list.changes[0].hold)
+    };
+    let sign_in = Some(Hold::SignIn);
+    f.board
+        .answers(Answer::Fails(Error::authentication("expired")));
+    f.save("t1", "Mine").await.unwrap();
+    assert_eq!(holds(), (sign_in, sign_in));
+    f.later();
+    assert_eq!(holds(), (sign_in, sign_in));
+    f.save("t1", "Mine again").await.unwrap();
+    assert_eq!(holds(), (sign_in, sign_in));
+    crate::operations::reached(&f.db, ACC, now_ms()).unwrap();
+    assert_eq!(holds(), (None, None));
+
+    // One list wants it, not the account.
+    let mut op = f.journal().remove(0);
+    op.last_error = Some(kept_error(&Error::authentication("expired")));
+    op.stand_back(now_ms());
+    f.db.with_conn(|c| journal::put(c, &op)).unwrap();
+    f.later();
+    f.save("t1", "Mine once more").await.unwrap();
+    assert_eq!(holds(), (None, sign_in));
+    crate::operations::list_was_read(&f.db, ACC, LIST, now_ms()).unwrap();
+    assert_eq!(holds(), (None, None));
+}
+
+/// Quitting asks about what goes out by itself: neither about what needs you, nor
+/// about an account you stopped, one to sign in to again, or one no plugin serves.
+#[tokio::test]
+async fn only_what_goes_out_by_itself_is_under_way() {
+    let f = Fixture::new().await;
+    let under_way = || f.operations.under_way().unwrap();
+    assert_eq!(under_way(), 0);
+    f.clash().await;
+    assert_eq!(under_way(), 0, "it needs you");
+    f.hold();
+    f.save("t2", "Two").await.unwrap();
+    assert_eq!(under_way(), 1);
+    f.operations.pause(ACC, true).unwrap();
+    assert_eq!(under_way(), 0);
+    f.operations.pause(ACC, false).unwrap();
+    // One that waits behind the question goes nowhere before you decide.
+    let [asks, mut behind] = <[Operation; 2]>::try_from(f.journal()).unwrap();
+    behind.after = Some(asks.id);
+    f.db.with_conn(|c| journal::put(c, &behind)).unwrap();
+    assert_eq!(under_way(), 0);
+
+    let f = Fixture::new().await;
+    let under_way = || f.operations.under_way().unwrap();
+    f.board
+        .answers(Answer::Fails(Error::authentication("expired")));
+    f.save("t1", "One").await.unwrap();
+    assert_eq!(under_way(), 0, "it waits for the sign-in");
+    f.later();
+    assert_eq!(under_way(), 0, "it still does once the pause has run out");
+    crate::operations::reached(&f.db, ACC, now_ms()).unwrap();
+    assert_eq!(under_way(), 1, "it goes out now");
+    f.operations.registry.unregister(ACC);
+    assert_eq!(under_way(), 0, "nothing sends it");
 }

@@ -34,6 +34,7 @@ import {
   testAccountValues,
 } from '../api/accounts';
 import type { AccountFormAction } from '@aperio/shared';
+import { pendingChanges } from '../api/pendingChanges';
 import { getUserPref, setUserPref } from '../api/prefs';
 import {
   connectSchemaAccount,
@@ -52,6 +53,7 @@ import {
 import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
   type AccountFormSpec,
+  accountRemovalMessage,
   collectValues,
   errorMessage,
   firstMissingField,
@@ -837,13 +839,14 @@ export default function AccountsScreen() {
   }, [askGrant]);
 
   const remove = useCallback(
-    (account: Account) => {
+    async (account: Account) => {
+      const list = await pendingChanges().catch(() => null);
       // Deleting an account drops its device-local credentials + its synced
       // containers from view — confirm first (destructive, irreversible bar a
       // re-add). The swipe action + the row's Delete button both route here.
       Alert.alert(
         t('dialogs.accounts.deleteTitle'),
-        t('dialogs.accounts.deleteMessage', { name: account.display_name }),
+        accountRemovalMessage(account, list, t),
         [
           { text: t('mobile.cancel'), style: 'cancel' },
           {

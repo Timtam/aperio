@@ -19,6 +19,7 @@ import {
 
 import {
   eventInstanceKey,
+  pendingSuffix,
   readErrorMessage,
   statusI18nKey,
   type TaskStatus,
@@ -34,6 +35,7 @@ import {
   SearchResults,
 } from '../api/search';
 import { CheckboxGroup } from '../components/CheckboxGroup';
+import { PendingGlyph } from '../components/PendingGlyph';
 import { RadioGroup } from '../components/RadioGroup';
 import type { RootStackScreenProps } from '../navigation/types';
 import { editEventWithScope } from '../state/eventEditScope';
@@ -391,10 +393,10 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
               <Pressable
                 key={`t-${task.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={t('dialogs.search.taskAria', {
-                  title: task.title,
-                  secondary,
-                })}
+                accessibilityLabel={
+                  t('dialogs.search.taskAria', { title: task.title, secondary }) +
+                  pendingSuffix(t, task)
+                }
                 // A search hit has no row actions — it only opens the editor.
                 accessibilityHint={t('mobile.openHint')}
                 onPress={() =>
@@ -406,6 +408,7 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
                 style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               >
                 <Text style={styles.rowTitle} importantForAccessibility="no">
+                  <PendingGlyph task={task} />
                   {task.title}
                 </Text>
                 <Text style={styles.rowSecondary} importantForAccessibility="no">

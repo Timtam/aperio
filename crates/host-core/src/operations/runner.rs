@@ -329,7 +329,7 @@ impl Operations {
 
     /// The adapter of an account, where it was opened with the settings the account
     /// has now. A change made since for another server would go to the one before.
-    fn adapter(&self, account: &str) -> Option<Arc<dyn TasksFeature>> {
+    pub(super) fn adapter(&self, account: &str) -> Option<Arc<dyn TasksFeature>> {
         // Before the adapter, which comes first where another is registered.
         let registered = self.registry.registered_as(account);
         let ext = self.registry.task_adapter(account)?;

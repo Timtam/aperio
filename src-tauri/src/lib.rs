@@ -15,6 +15,7 @@ pub mod mail_handoff;
 pub mod notification_shortcut;
 pub mod os_notification;
 mod platform;
+pub mod quit;
 pub mod reminders;
 pub mod secrets;
 pub mod sound;
@@ -377,6 +378,7 @@ pub fn run() {
         ))
         .manage(audio_player)
         .manage(notification_shortcut)
+        .manage(quit::QuitQuestion::default())
         // Before setup: the app-start reminders fire early, and a click on
         // one stores its tap here.
         .manage(toast::ReminderTapState::default())
@@ -425,6 +427,8 @@ pub fn run() {
                     if tray.available && tray::pref_is_true(app, tray::CLOSE_TO_TRAY_PREF) {
                         api.prevent_close();
                         hide_main();
+                    } else if !quit::may_quit(app) {
+                        api.prevent_close();
                     }
                 }
                 tauri::WindowEvent::Moved(_) => {
@@ -721,6 +725,8 @@ pub fn run() {
             // to the tray when the user opted in).
             tray::tray_available,
             tray::request_window_close,
+            quit::quit_question_ready,
+            quit::quit_app,
             tray::request_window_minimize,
             tray::set_tray_labels,
             // The OS notifications the frontend sends, with the system sound.
@@ -826,13 +832,23 @@ pub fn run() {
             // oneshot channel held in this state.
             app.manage(commands::ContextMenuState::new());
             let handle = app.handle().clone();
-            app.on_menu_event(move |_app, event| {
+            app.on_menu_event(move |app, event| {
+                if event.id() == quit::QUIT_ITEM {
+                    if quit::may_quit(app) {
+                        app.exit(0);
+                    }
+                    return;
+                }
                 let state = handle.state::<commands::ContextMenuState>();
                 let mut guard = state.pending.lock().expect("ctx menu poisoned");
                 if let Some((_, tx)) = guard.take() {
                     let _ = tx.send(event.id().as_ref().to_string());
                 }
             });
+
+            if cfg!(target_os = "macos") {
+                app.set_menu(quit::app_menu(app.handle())?)?;
+            }
 
             // System tray (close/minimize to tray). Best-effort: a desktop
             // without a tray reports `available = false` and the Settings

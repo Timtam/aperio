@@ -14,3 +14,9 @@ export function formatLongDate(date: Date, locale: string): string {
 export function formatLongDateTime(date: Date, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short' }).format(date);
 }
+
+/** A moment close by, short: its time today, else the date with it. */
+export function formatMoment(date: Date, locale: string): string {
+  if (date.toDateString() !== new Date().toDateString()) return formatLongDateTime(date, locale);
+  return new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(date);
+}

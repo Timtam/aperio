@@ -31,7 +31,7 @@ export interface SilentBatchReads {
  * the window's store: that catches up only after a refetch, and holds only the
  * lists on show. `null` when it is gone, or the read fails.
  */
-async function readTaskNow(task: Task): Promise<Task | null> {
+export async function readTaskNow(task: Pick<Task, 'id' | 'list_id'>): Promise<Task | null> {
   const local = await getTaskById(task.id).catch(() => null);
   if (local != null) return local;
   const tasks = await getTasks(task.list_id).catch(() => null);

@@ -36,6 +36,7 @@ import {
   multiDayInfo,
   occurrenceIsoOf,
   originalKeptSentence,
+  pendingSuffix,
   priorityMarker,
   prioritySuffix,
   seriesIdOf,
@@ -81,6 +82,7 @@ import { BacklogRail } from '../BacklogRail';
 import { dayDropSentence, withLandedAfter } from './dayDropSentence';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
+import { PendingGlyph } from '../PendingGlyph';
 import {
   deleteEventByUser,
   skipOccurrenceByUser,
@@ -1288,7 +1290,8 @@ export function MonthView() {
                             effortSuffix(t, task.effort) +
                             (task.recurrence
                               ? t('views.tasks.recurringOccurrence')
-                              : '');
+                              : '') +
+                            pendingSuffix(t, task);
                           return (
                             <span
                               key={item.id}
@@ -1364,6 +1367,7 @@ export function MonthView() {
                                 {task.parent_id ? '↳ ' : ''}
                                 {task.title}
                               </span>
+                              <PendingGlyph task={task} />
                               {priorityGlyph && (
                                 <span
                                   className="month-task__priority"

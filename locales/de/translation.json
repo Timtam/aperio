@@ -365,6 +365,8 @@
       "days_other": "{{count}} Tage",
       "beforeStart": "{{amount}} vor Beginn",
       "afterStart": "{{amount}} nach Beginn",
+      "beforeDue": "{{amount}} vor Fälligkeit",
+      "afterDue": "{{amount}} nach Fälligkeit",
       "beforeEnd": "{{amount}} vor dem Ende",
       "afterEnd": "{{amount}} nach dem Ende",
       "absolute": "Am {{when}}",
@@ -470,6 +472,163 @@
     "bannerBusy": "Einige Konten werden nicht aktualisiert, weil ein Anbieter ausgelastet ist. Details im Bereich Synchronisierung.",
     "busyHint": "Der Anbieter ist gerade ausgelastet und lehnt Aktualisierungen ab. Du musst nichts tun: Aperio versucht es beim nächsten Aktualisieren erneut, zum Beispiel wenn du die App wieder öffnest; hat der Anbieter eine Wartezeit genannt, erst wenn sie vorbei ist. Die Warnung verschwindet, sobald eine Aktualisierung gelingt.",
     "busyEntry": "Der Anbieter ist ausgelastet."
+  },
+  "pendingChanges": {
+    "title": "Ausstehende Änderungen",
+    "intro": "Änderungen, die noch nicht beim Anbieter angekommen sind, und die letzten, die angekommen sind. Aperio schickt sie von selbst, sobald der Anbieter antwortet.",
+    "loading": "Ausstehende Änderungen werden geladen …",
+    "loadError": "Die ausstehenden Änderungen konnten nicht geladen werden: {{reason}}",
+    "empty": "Nichts steht aus.",
+    "listLabel": "Änderungen",
+    "optionLabel": "{{account}} › {{name}}, {{summary}}",
+    "mark": {
+      "not_sent": "noch nicht gesendet",
+      "unconfirmed": "noch nicht bestätigt",
+      "deleting": "wird gelöscht",
+      "question": "wartet auf deine Entscheidung",
+      "not_saved": "Speichern fehlgeschlagen"
+    },
+    "editor": {
+      "not_sent": "Deine letzte Änderung an dieser Aufgabe ist noch nicht beim Anbieter angekommen. Hier siehst du sie schon.",
+      "unconfirmed": "Deine letzte Änderung an dieser Aufgabe ist noch nicht bestätigt: Aperio sendet sie gerade, der Anbieter hat nicht klar geantwortet, oder es ist erst ein Teil gespeichert. Hier siehst du sie schon ganz.",
+      "deleting": "Du hast diese Aufgabe gelöscht. Beim Anbieter ist das noch nicht angekommen.",
+      "question": "Eine Änderung an dieser Aufgabe wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“.",
+      "not_saved": "Eine Änderung an dieser Aufgabe wurde nicht oder nur zum Teil gespeichert. Den Grund findest du in den Einstellungen unter „Ausstehende Änderungen“."
+    },
+    "kind": {
+      "edit_task": "Aufgabe ändern",
+      "delete_task": "Aufgabe löschen"
+    },
+    "short": {
+      "waiting": "noch nicht gesendet",
+      "unsure": "unklar, ob angekommen",
+      "partly": "nur zum Teil gespeichert",
+      "paused": "pausiert",
+      "sending": "wird gerade gesendet",
+      "question": "wartet auf deine Entscheidung",
+      "refused": "nicht gespeichert",
+      "given_up": "aufgegeben",
+      "landed": "angekommen",
+      "next": "nächster Versuch {{time}}"
+    },
+    "next": "Nächster Versuch: {{time}}.",
+    "hold": {
+      "busy": "Der Anbieter ist ausgelastet.",
+      "offline": "Der Anbieter ist nicht erreichbar.",
+      "sign_in": "Der Anbieter verlangt, dass du dich neu anmeldest.",
+      "none": "Aperio wartet."
+    },
+    "waiting": {
+      "busy": "Noch nicht gesendet, weil der Anbieter ausgelastet ist.",
+      "offline": "Noch nicht gesendet, weil der Anbieter nicht erreichbar ist.",
+      "sign_in": "Noch nicht gesendet, weil der Anbieter eine neue Anmeldung verlangt.",
+      "unsure": "Ob die letzte Anfrage angekommen ist, ist unklar. Bevor Aperio die Änderung noch einmal schickt, sieht es nach.",
+      "partly": "Bisher ist nur ein Teil gespeichert. Aperio sieht nach, was noch fehlt, und schickt den Rest.",
+      "because": "Noch nicht gesendet, denn {{reason}}.",
+      "none": "Noch nicht gesendet."
+    },
+    "state": {
+      "sending": "Wird gerade gesendet.",
+      "paused": "Noch nicht gesendet, weil du dieses Konto pausiert hast.",
+      "behindAnother": "Wartet, bis eine frühere Änderung derselben Aufgabe angekommen ist.",
+      "refused": "Nicht gespeichert: Der Anbieter hat die Änderung abgelehnt.",
+      "refusedBecause": "Nicht gespeichert, denn {{reason}}.",
+      "partlyBecause": "Nur zum Teil gespeichert, denn {{reason}}.",
+      "givenUp": "Aufgegeben, weil das Konto entfernt wurde.",
+      "landed": "Beim Anbieter angekommen: {{time}}."
+    },
+    "question": {
+      "edit": "Seit du gespeichert hast, wurde die Aufgabe auch beim Anbieter geändert, und beides passt nicht zusammen. Was soll gelten?",
+      "delete": "Seit du diese Aufgabe gelöscht hast, wurde sie beim Anbieter geändert. Soll sie trotzdem gelöscht werden?",
+      "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
+      "missing": "Aperio findet diese Aufgabe beim Anbieter nicht: Dort ist sie gelöscht, oder Aperio hat sie noch nicht wieder gelesen. Deine Änderung kann deshalb gerade nicht gesendet werden.",
+      "unreadable": "Diese Änderung hat eine andere Version von Aperio gespeichert. Diese hier kann sie nicht lesen und deshalb nicht senden."
+    },
+    "reason": {
+      "serverRefused": "der Server hat es abgelehnt",
+      "forbidden": "der Anbieter erlaubt es nicht",
+      "unsupported": "der Anbieter unterstützt es nicht"
+    },
+    "account": {
+      "heading": "Konten",
+      "paused": "Pausiert: Aperio schickt nichts, bis du das Konto fortsetzt.",
+      "pause": "{{account}} pausieren",
+      "resume": "{{account}} fortsetzen",
+      "pausedNow": "{{account}} ist pausiert.",
+      "resumedNow": "{{account}} läuft weiter."
+    },
+    "part": {
+      "title": "Titel",
+      "description": "Beschreibung",
+      "status": "Status",
+      "priority": "Priorität",
+      "effort": "Aufwand",
+      "planned": "Geplant für",
+      "deadline": "Spätestens bis",
+      "deadline-reminder": "Frühe Erinnerung",
+      "recurrence": "Wiederholung",
+      "resurface": "Taucht wieder auf am",
+      "parent": "Übergeordnete Aufgabe",
+      "section": "Abschnitt",
+      "color": "Farb-Label",
+      "reminders": "Erinnerungen",
+      "sound": "Klang",
+      "assignees": "Zugewiesen an"
+    },
+    "value": {
+      "none": "nichts",
+      "dayTime": "{{day}}, {{time}}",
+      "dayTimes": "{{day}}, {{time}} bis {{end}}",
+      "quoted": "„{{text}}“",
+      "yes": "ja",
+      "no": "nein"
+    },
+    "changed": {
+      "here": "{{label}}: geändert.",
+      "hereFrom": "{{label}}: vorher {{from}}, neu {{to}}.",
+      "hereAndThere": "{{label}}: von dir und beim Anbieter geändert.",
+      "both": "{{label}}: vorher {{from}}, von dir {{to}}, beim Anbieter {{now}}.",
+      "there": "{{label}}: beim Anbieter geändert.",
+      "thereFrom": "{{label}}: vorher {{from}}, beim Anbieter {{now}}."
+    },
+    "retry": "Jetzt versuchen",
+    "retrying": "Wird gesendet …",
+    "discard": "Verwerfen",
+    "remove": "Aus der Liste entfernen",
+    "open": "Aufgabe öffnen",
+    "keepMine": "Meine Änderung senden",
+    "deleteAnyway": "Trotzdem löschen",
+    "keepTheirs": "Stand des Anbieters behalten",
+    "cannotKeepMine": "Deine Änderung kann hier nicht mehr gesendet werden, weil sie eine wiederkehrende Aufgabe abhaken würde. Behalte den Stand des Anbieters und hake die Aufgabe dann ab.",
+    "removeAccount_one": "Dort ist noch 1 Änderung nicht angekommen. Aperio sendet sie dann nicht mehr; unter „Ausstehende Änderungen“ kannst du sie weiter nachlesen.",
+    "removeAccount_other": "Dort sind noch {{count}} Änderungen nicht angekommen. Aperio sendet sie dann nicht mehr; unter „Ausstehende Änderungen“ kannst du sie weiter nachlesen.",
+    "quitTitle": "Aperio trotzdem beenden?",
+    "quitMessage_one": "1 Änderung ist noch nicht fertig gesendet. Aperio macht damit erst weiter, wenn du es wieder startest.",
+    "quitMessage_other": "{{count}} Änderungen sind noch nicht fertig gesendet. Aperio macht damit erst weiter, wenn du es wieder startest.",
+    "quit": "Beenden",
+    "discardTitle": "Änderung verwerfen",
+    "discardMessage": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, und die Aufgabe zeigt wieder den Stand des Anbieters.",
+    "discardDeletionMessage": "„{{title}}“ wird nicht mehr gelöscht.",
+    "discardRefusedMessage": "Deine Änderung an „{{title}}“ geht verloren. Der Anbieter hat sie abgelehnt.",
+    "discardPartlyMessage": "Was der Anbieter von deiner Änderung an „{{title}}“ abgelehnt hat, geht verloren. Was schon gespeichert ist, bleibt.",
+    "discardUnsure": "Möglicherweise ist die Änderung aber schon angekommen.",
+    "discarded": "Änderung verworfen.",
+    "removed": "Aus der Liste entfernt.",
+    "decidedMine": "Deine Änderung wird gesendet.",
+    "decidedTheirs": "Der Stand des Anbieters bleibt.",
+    "taskGone": "Aperio findet diese Aufgabe nicht. Vielleicht ist sie gelöscht, oder ihr Konto ist gerade nicht verfügbar.",
+    "gone": "Diese Änderung steht nicht mehr aus.",
+    "failed": "Das hat nicht geklappt: {{reason}}",
+    "button_one": "Ausstehende Änderungen, 1 Änderung",
+    "button_other": "Ausstehende Änderungen, {{count}} Änderungen",
+    "buttonQuestions_one": ", 1 wartet auf deine Entscheidung",
+    "buttonQuestions_other": ", {{count}} warten auf deine Entscheidung",
+    "status": {
+      "waiting_one": "1 Änderung steht aus.",
+      "waiting_other": "{{count}} Änderungen stehen aus.",
+      "question_one": "1 Änderung wartet auf deine Entscheidung.",
+      "question_other": "{{count}} Änderungen warten auf deine Entscheidung."
+    }
   },
   "syncStatus": {
     "label": "Sync-Status",

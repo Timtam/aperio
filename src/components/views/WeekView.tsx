@@ -64,6 +64,7 @@ import { BacklogRail } from '../BacklogRail';
 import { dayDropSentence, withLandedAfter } from './dayDropSentence';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
+import { PendingGlyph } from '../PendingGlyph';
 import {
   deleteEventByUser,
   skipOccurrenceByUser,
@@ -98,6 +99,7 @@ import {
   multiDayInfo,
   occurrenceIsoOf,
   originalKeptSentence,
+  pendingSuffix,
   type PositionedSpan,
   priorityMarker,
   type PriorityScale,
@@ -2009,7 +2011,8 @@ export function WeekView() {
                                 ) +
                                 (task.recurrence
                                   ? t('views.tasks.recurringOccurrence')
-                                  : '')
+                                  : '') +
+                                pendingSuffix(t, task)
                               }
                               aria-selected={isFocusedItem}
                               style={
@@ -2095,6 +2098,7 @@ export function WeekView() {
                                   {task.parent_id ? '↳ ' : ''}
                                   {task.title}
                                 </span>
+                                <PendingGlyph task={task} />
                                 {priorityGlyph && (
                                   <span
                                     className="week-task__priority"
@@ -2655,7 +2659,8 @@ function WeekDayTasks({
                 }) +
                 subtaskParentSuffix(t, task, allTasks) +
                 effortSuffix(t, task.effort) +
-                (task.recurrence ? t('views.tasks.recurringOccurrence') : '')
+                (task.recurrence ? t('views.tasks.recurringOccurrence') : '') +
+                pendingSuffix(t, task)
               }
             >
               <span className="week-task__body">
@@ -2677,6 +2682,7 @@ function WeekDayTasks({
                   {task.parent_id ? '↳ ' : ''}
                   {task.title}
                 </span>
+                <PendingGlyph task={task} />
                 {priorityGlyph && (
                   <span className="week-task__priority" aria-hidden="true">
                     {priorityGlyph}

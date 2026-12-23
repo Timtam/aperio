@@ -13,6 +13,8 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { SFSymbol } from 'sf-symbols-typescript';
 
+import { pendingQuestions, settingsBadge } from '@aperio/shared';
+
 import calendarIcon from '../assets/tabs/calendar.png';
 import contactsIcon from '../assets/tabs/contacts.png';
 import settingsIcon from '../assets/tabs/settings.png';
@@ -48,6 +50,7 @@ import { useReminderTriggers } from './reminders/scheduler';
 import { useAppBadge } from './state/useAppBadge';
 import { useWidgetSnapshot } from './state/widgetSnapshot';
 import { useDayStartChecks } from './state/useDayStartChecks';
+import { usePendingValue, watchPendingChanges } from './state/pendingChanges';
 import { startRefreshErrorsWatcher } from './state/useRefreshErrors';
 import { useStoredLanguage } from './settings/language';
 import { useSyncStatus } from './state/useSyncStatus';
@@ -68,6 +71,7 @@ import { importRouteId, taskEditorRouteId } from './navigation/importRouteId';
 import EventEditorModal from './screens/EventEditorModal';
 import EventsScreen from './screens/EventsScreen';
 import GeneralSettingsScreen from './screens/GeneralSettingsScreen';
+import PendingChangesScreen from './screens/PendingChangesScreen';
 import ListEditorModal from './screens/ListEditorModal';
 import ListsScreen from './screens/ListsScreen';
 import LogsScreen from './screens/LogsScreen';
@@ -468,6 +472,11 @@ function SettingsStackNav() {
         options={{ title: t('dialogs.syncConflicts.title') }}
       />
       <SettingsStack.Screen
+        name="PendingChanges"
+        component={PendingChangesScreen}
+        options={{ title: t('pendingChanges.title') }}
+      />
+      <SettingsStack.Screen
         name="Reminders"
         component={RemindersScreen}
         options={{ title: t('dialogs.reminders.title') }}
@@ -644,6 +653,10 @@ function AppContent() {
   useEffect(() => {
     startRefreshErrorsWatcher();
   }, []);
+  // The pending changes, read once here and again whenever the core says so:
+  // the settings, their badge and the header button only subscribe.
+  useEffect(() => watchPendingChanges(), []);
+  const questions = usePendingValue(pendingQuestions);
   // App-wide sync status: a Settings-tab badge for sighted users + spoken
   // announcements of attention-class transitions (conflict / failure /
   // schema-too-old) for screen-reader users. The data is already bridged.
@@ -715,7 +728,7 @@ function AppContent() {
   // reconciliation resets the VoiceOver cursor mid-navigation. It rebuilds ONLY
   // when something the tabs actually render changes (language, the sync badge,
   // tab-bar visibility).
-  const tabBadge = sync.badge != null ? String(sync.badge) : undefined;
+  const tabBadge = settingsBadge(sync.badge, questions);
   const tabs = useMemo(
     () => (
       <Tab.Navigator
@@ -760,8 +773,8 @@ function AppContent() {
           options={{
             title: t('dialogs.settings.title'),
             tabBarIcon: () => tabIcon('settings', 'gearshape'),
-            // Flag sync issues on the Settings tab (Sync lives under it) with a
-            // badge. The native tab bar has no per-tab slot for an EXTRA custom
+            // Flag sync issues and changes that wait for a decision on the
+            // Settings tab (both live under it) with a badge. The native tab bar has no per-tab slot for an EXTRA custom
             // accessibility announcement (the tab's own title is announced, but
             // there's no hook to fold the sync state into it), so the spoken
             // sync state comes from useSyncStatus's live-region announcements of

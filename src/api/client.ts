@@ -42,6 +42,8 @@ import type {
   MemberRight,
   NewContact,
   NewEvent,
+  PendingChange,
+  PendingChanges,
   PluginArchivePreview,
   PluginInfo,
   RemotePluginAnnouncement,
@@ -633,6 +635,29 @@ export interface UpcomingReminder {
 
 export const listUpcomingReminders = () =>
   invoke<UpcomingReminder[]>('list_upcoming_reminders');
+
+// ── Pending changes ────────────────────────────────────────────────────────
+
+/** What has not reached its provider yet, what needs you, and the last changes
+ *  that are over. That it changed arrives as the `pending-changes` event. */
+export const pendingChanges = () => invoke<PendingChanges>('pending_changes');
+
+/** Send a change now, whatever holds it. The change as it stands then; `null`
+ *  where it is not there any more. */
+export const retryPendingChange = (id: string) =>
+  invoke<PendingChange | null>('retry_pending_change', { id });
+
+/** Drop a change. `false` where it is on its way or not there any more. */
+export const discardPendingChange = (id: string) =>
+  invoke<boolean>('discard_pending_change', { id });
+
+/** Decide about a change that needs you: yours, or what the provider has. */
+export const decidePendingChange = (id: string, keepMine: boolean) =>
+  invoke<boolean>('decide_pending_change', { id, keepMine });
+
+/** Stop sending the changes of an account, or go on. */
+export const pausePendingChanges = (accountId: string, paused: boolean) =>
+  invoke<void>('pause_pending_changes', { accountId, paused });
 
 // ── Accounts ───────────────────────────────────────────────────────────────
 
@@ -1238,6 +1263,14 @@ export const trayAvailable = () => invoke<boolean>('tray_available');
  *  and a tray exists, otherwise quits. Called by the title-bar X. */
 export const requestWindowClose = () =>
   invoke<void>('request_window_close');
+
+/** Whether the window can ask before Aperio quits with changes still to send:
+ *  while it can, the `quit-question` event holds the quitting back. */
+export const quitQuestionReady = (ready: boolean) =>
+  invoke<void>('quit_question_ready', { ready });
+
+/** Quit now, whatever still waits. */
+export const quitApp = () => invoke<void>('quit_app');
 
 /** Minimize the window — hides to the tray when `window.minimizeToTray` is
  *  on and a tray exists, otherwise minimizes normally. Called by the

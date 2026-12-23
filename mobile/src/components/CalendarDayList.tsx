@@ -82,6 +82,7 @@ import {
   minutesFromMidnight,
   multiDayInfo,
   parseDefaultDate,
+  pendingSuffix,
   prioritySuffix,
   recurringSeriesTaskId,
   sortSections,
@@ -120,6 +121,7 @@ import { skipNextPeriodAnnounce } from './periodAnnounce';
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import type { WeekStart } from '../settings/weekStart';
 import { GroupSuggestionNotice } from './GroupSuggestionNotice';
+import { PendingGlyph } from './PendingGlyph';
 import { useCacheReload } from '../state/cacheObserver';
 import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
@@ -1632,7 +1634,12 @@ export function CalendarDayList({
       }
       // Effort suffix appended unconditionally (regardless of the visual-sizing
       // toggle) so a screen reader always hears it; '' for medium.
-      return label + effortSuffix(tr, task.effort) + subtaskParentSuffix(tr, task, tasks);
+      return (
+        label +
+        effortSuffix(tr, task.effort) +
+        subtaskParentSuffix(tr, task, tasks) +
+        pendingSuffix(tr, task)
+      );
     },
     [fmtDateOnly, fmtTime, t, tasks, tr, priorityScale],
   );
@@ -2062,6 +2069,7 @@ export function CalendarDayList({
             importantForAccessibility="no"
             numberOfLines={grid ? 1 : undefined}
           >
+            <PendingGlyph task={task} />
             {task.parent_id ? '↳ ' : ''}
             {task.title}
           </Text>
