@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import type { StepWriteWait } from '@aperio/shared';
+import { useTranslation } from 'react-i18next';
+
+import { type ReadWait, type StepWriteWait, waitingWhenSlow } from '@aperio/shared';
 
 import { StepWriteWaitDialog, type WaitTexts } from './StepWriteWait';
 
@@ -23,13 +25,19 @@ function frame(): Promise<void> {
  * `hold` keeps it open across several writes — the copies a carry writes one
  * after the other —, so it opens at the first that needs it and says so once;
  * the release it returns closes it, again before it settles.
+ *
+ * `readWait` is the same dialog around the read before a question, with its
+ * own words, where that takes longer than a moment.
  */
 export function useStepWriteWait(texts?: WaitTexts): {
   waitDialog: ReactNode;
   wait: StepWriteWait;
+  readWait: ReadWait;
   hold: () => () => Promise<void>;
 } {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [reading, setReading] = useState(false);
   const opened = useRef(false);
   const held = useRef(0);
   const close = useCallback(async () => {
@@ -44,6 +52,7 @@ export function useStepWriteWait(texts?: WaitTexts): {
       if (!inSteps) return write();
       if (!opened.current) {
         opened.current = true;
+        setReading(false);
         setOpen(true);
       }
       if (held.current > 0) return write();
@@ -53,6 +62,20 @@ export function useStepWriteWait(texts?: WaitTexts): {
         await close();
       }
     },
+    [close],
+  );
+  const readWait = useCallback(
+    <T,>(read: () => Promise<T>): Promise<T> =>
+      waitingWhenSlow(read, {
+        show: () => {
+          if (opened.current) return false;
+          opened.current = true;
+          setReading(true);
+          setOpen(true);
+          return true;
+        },
+        hide: close,
+      }),
     [close],
   );
   const hold = useCallback(() => {
@@ -66,8 +89,11 @@ export function useStepWriteWait(texts?: WaitTexts): {
     };
   }, [close]);
   // `texts` by its strings: a caller builds the object anew on every render.
-  const title = texts?.title;
-  const body = texts?.body;
+  const words = reading
+    ? { title: t('dialogs.stepWrite.title'), body: t('dialogs.stepWrite.reading') }
+    : texts;
+  const title = words?.title;
+  const body = words?.body;
   const waitDialog = useMemo(
     () => (
       <StepWriteWaitDialog
@@ -77,5 +103,5 @@ export function useStepWriteWait(texts?: WaitTexts): {
     ),
     [open, title, body],
   );
-  return { waitDialog, wait, hold };
+  return { waitDialog, wait, readWait, hold };
 }

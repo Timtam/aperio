@@ -196,6 +196,21 @@ impl IcalAdapter {
         self
     }
 
+    /// Every event of the feed.
+    ///
+    /// A feed is read-only and offers no way to invite: attendees without an
+    /// ORGANIZER here are somebody else's data, not a meeting the user sends
+    /// as a file (DESIGN-invitation-file.md; review round 1, finding 6).
+    async fn feed_events(&self) -> Result<Vec<Event>> {
+        let body = self.fetch_body().await.map_err(to_core_error)?;
+        let mut events = mapping::parse_calendar_data(&body, &self.calendar_id())
+            .map_err(|e| Error::Protocol(format!("ical parse: {e}")))?;
+        for ev in &mut events {
+            ev.invites_by_file = false;
+        }
+        Ok(events)
+    }
+
     /// Fetch the feed, honouring HTTP caching. Returns the iCal text
     /// (whether freshly fetched or read from the in-memory cache
     /// after a 304 Not Modified).
@@ -412,9 +427,7 @@ impl CalendarFeature for IcalAdapter {
             );
             return Ok(Vec::new());
         }
-        let body = self.fetch_body().await.map_err(to_core_error)?;
-        let mut events = mapping::parse_calendar_data(&body, calendar_id)
-            .map_err(|e| Error::Protocol(format!("ical parse: {e}")))?;
+        let mut events = self.feed_events().await?;
         // Local range filter. iCal feeds aren't queryable, so the
         // server hands us the whole calendar — we trim here. Recurring
         // events stay regardless of range because the frontend expands
@@ -422,12 +435,15 @@ impl CalendarFeature for IcalAdapter {
         // the visible-range clip after expansion.
         let DateRange { start, end } = range;
         events.retain(|ev| ev.recurrence.is_some() || (ev.end > start && ev.start < end));
-        // A feed is read-only and offers no way to invite: attendees without an
-        // ORGANIZER here are somebody else's data, not a meeting the user sends
-        // as a file (DESIGN-invitation-file.md; review round 1, finding 6).
-        for ev in &mut events {
-            ev.invites_by_file = false;
-        }
+        Ok(events)
+    }
+
+    /// A copy of a feed's series is written from these rows, which a calendar
+    /// cache only holds as far as it was read.
+    async fn get_series_rows(&self, master: &Event) -> Result<Vec<Event>> {
+        let series = cal_core::series_master_id(&master.id);
+        let mut events = self.feed_events().await?;
+        events.retain(|ev| cal_core::series_master_id(&ev.id) == series);
         Ok(events)
     }
 
@@ -789,6 +805,54 @@ mod tests {
         let events = adapter.get_events(&cal_id, range).await.unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].title, "In range");
+    }
+
+    /// A copy of a feed's series knows its changed occurrences, wherever they
+    /// lie, and no other series' (the host reads them before it copies).
+    #[tokio::test]
+    async fn a_series_is_read_with_its_changed_occurrences_only() {
+        let mut server = mockito::Server::new_async().await;
+        let vevent = |lines: &str| format!("BEGIN:VEVENT\r\n{lines}END:VEVENT\r\n");
+        let body = [
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n".to_string(),
+            vevent(
+                "UID:one@example.com\r\nSUMMARY:Series\r\n\
+                 DTSTART:20260520T100000Z\r\nDTEND:20260520T110000Z\r\n\
+                 RRULE:FREQ=WEEKLY\r\n",
+            ),
+            vevent(
+                "UID:one@example.com\r\nRECURRENCE-ID:20270106T100000Z\r\n\
+                 SUMMARY:Changed\r\nATTENDEE:mailto:guest@example.com\r\n\
+                 DTSTART:20270106T120000Z\r\nDTEND:20270106T130000Z\r\n",
+            ),
+            vevent(
+                "UID:one@example.com.other\r\nSUMMARY:Another series\r\n\
+                 DTSTART:20260520T100000Z\r\nDTEND:20260520T110000Z\r\n\
+                 RRULE:FREQ=DAILY\r\n",
+            ),
+            "END:VCALENDAR\r\n".to_string(),
+        ]
+        .concat();
+        server
+            .mock("GET", "/cal.ics")
+            .with_status(200)
+            .with_body(body)
+            .create_async()
+            .await;
+        let adapter = IcalAdapter::new(cfg(&format!("{}/cal.ics", server.url()))).unwrap();
+        let day = |y, m, d| chrono::Utc.with_ymd_and_hms(y, m, d, 0, 0, 0).unwrap();
+        let range = DateRange::new(day(2026, 5, 1), day(2026, 6, 1));
+        let listed = adapter
+            .get_events(&adapter.calendar_id(), range)
+            .await
+            .unwrap();
+        let master = listed.iter().find(|e| e.title == "Series").unwrap();
+
+        let rows = adapter.get_series_rows(master).await.unwrap();
+
+        let titles: Vec<&str> = rows.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["Series", "Changed"]);
+        assert!(rows.iter().all(|e| !e.invites_by_file));
     }
 
     #[tokio::test]

@@ -54,6 +54,7 @@ import {
   eventGroupsForEvents,
   getEventById,
   getSeriesRows,
+  getWholeSeries,
   queryFreeBusy,
   setEventColor,
   setEventLocalReminders,
@@ -175,7 +176,15 @@ import {
   fieldsAt,
   savedSeries,
   remindersNotArriving,
+  newCalendarQuestion,
+  prepareSavedMove,
+  type Question,
   saveAnywayQuestion,
+  type SavedMove,
+  type SavedMoveForm,
+  savedMoveKey,
+  SeriesNotLoadedError,
+  withReadExceptions,
   oneQuestion,
   importConfirmation,
   occurrenceAsAnswered,
@@ -556,10 +565,12 @@ function switchedForm(
 type EditScope = 'series' | 'occurrence' | 'this_and_future';
 
 /** The answers a save carries into the submit it starts: the loss question's
- *  yes, and the yes to "Trotzdem speichern?". */
+ *  yes, and the yes to "Trotzdem speichern?", with the series it was asked
+ *  about — that is what is written. */
 interface SaveConsent {
   acceptsLoss?: boolean;
   savesAnyway?: boolean;
+  moved?: SavedMove<CalendarEvent>;
 }
 
 /** How each scope is named in the form, and in the dialog's title. */
@@ -1304,7 +1315,7 @@ export function EventDialog({
   } | null>(null);
   // The "please wait" dialog over the form while a series is created in
   // steps (decisions 227, 265).
-  const { waitDialog, wait } = useStepWriteWait();
+  const { waitDialog, wait, readWait } = useStepWriteWait();
   const splitNoticeRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (splitNotice) splitNoticeRef.current?.focus();
@@ -2830,11 +2841,17 @@ export function EventDialog({
       if (submitting) return; // re-entry guard while a slow PUT is in flight
       const acceptsLoss = consent.acceptsLoss === true;
       lastConsentRef.current = consent;
+      // Whether the user already said yes to "Trotzdem speichern?" for this save.
+      let answered = consent.savesAnyway === true;
       // What the calendar cannot store, asked once before anything is written
       // (Toni, 2026-11-30: "Erinnerung kommt nicht an", "Serie auf UTC"):
       // `true` where the question is now open and the save waits for it.
-      const askSaveAnyway = (utcClock: string | null, zoneWaits = false): boolean => {
-        if (consent.savesAnyway === true) return false;
+      const askSaveAnyway = (
+        utcClock: string | null,
+        zoneWaits = false,
+        moveQuestion: Question | null = null,
+      ): boolean => {
+        if (answered) return false;
         // An appointment from a file: someone else's invitation set aside,
         // one the calendar holds already, or a calendar that cannot tell —
         // asked in the same question (Toni, 2026-11-30).
@@ -2862,7 +2879,8 @@ export function EventDialog({
               oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
             });
         const question = oneQuestion(
-          importQuestion,
+          // Only a new appointment comes from a file, only a stored one moves.
+          importQuestion ?? moveQuestion,
           saveAnywayQuestion(
             {
               calendar: target?.name ?? '',
@@ -3156,9 +3174,75 @@ export function EventDialog({
           savedZones = step.saved;
           break;
       }
+      // Notify attendees: the rule the checkbox and the sentence show
+      // (`attendeeNotice`, decisions 70a, 74a and 76a).
+      const targetCal = calendars.find((c) => c.id === form.calendarId);
+      const sendInvitations = sendsInvitationsFor(
+        attendeeNotice({
+          calendar: targetCal,
+          attendees: form.attendees,
+          original: noticeOriginal,
+          byFile: invitesByFile,
+        }),
+        notifyAttendees,
+      );
+
+      // Into another calendar the appointment is written anew, and does not
+      // carry everything the old one has: read first, and asked with the rest
+      // (Toni, 2026-12-22). The series is read from its provider, whose
+      // original is deleted afterwards.
+      const move: SavedMoveForm | null =
+        event && form.calendarId !== event.calendar_id
+          ? {
+              scope: isOccurrence ? editScope : null,
+              occurrenceIso: isOccurrence ? occurrenceIsoOf(event) : null,
+              rrule: form.rrule,
+              ruleSetAt: ruleSetAtHere,
+              zoneAnswered: form.zoneAnswer !== null,
+              byFile: invitesByFile,
+              sendInvitations,
+              source: readCalendar,
+              target: targetCal,
+            }
+          : null;
+      // The yes answers the save it was asked about: the fields stay editable
+      // for a moment while the series is read.
+      let moved = consent.moved ?? null;
+      if (moved && (!move || moved.key !== savedMoveKey(move))) {
+        moved = null;
+        answered = false;
+      }
+      if (moved === null && event && move) {
+        setSubmitting(true);
+        try {
+          moved = await readWait(() =>
+            prepareSavedMove(event, move, { getEventById, getWholeSeries }),
+          );
+        } catch (err) {
+          // Nothing was written: the form stays.
+          setError(
+            err instanceof SeriesNotLoadedError
+              ? t('dialogs.event.seriesLoadFailed', { title: event.title })
+              : eventWriteErrorMessage(err, t),
+          );
+          return;
+        } finally {
+          setSubmitting(false);
+        }
+        // The dialog is gone: nothing asks there any more.
+        if (!shownRef.current) return;
+        lastConsentRef.current = { ...consent, moved };
+      }
+      const moveQuestion =
+        moved &&
+        newCalendarQuestion(
+          moved.loss,
+          { calendar: targetCal?.name ?? '', source: readCalendar },
+          t,
+        );
       // The start's picker may wait for the save (138a): then "Nein" does
       // not land on it, and the question says what helps (R3).
-      if (askSaveAnyway(view.calendarRefuses, view.start.wait !== null)) return;
+      if (askSaveAnyway(view.calendarRefuses, view.start.wait !== null, moveQuestion)) return;
 
       // The series keeps its exceptions; its zones are the ones the core
       // names (`SavedZones`): the stored ones as they are written while
@@ -3166,8 +3250,9 @@ export function EventDialog({
       // after its repeat is switched on or off (E6, H2). An imported
       // appointment keeps the file's gaps and zones, as an event edited here
       // keeps its own (136a, F4).
+      const opened = event && withReadExceptions(event, moved);
       const storedExceptions =
-        (isOccurrence ? event?.recurrence : (event?.recurrence ?? imported?.recurrence))
+        (isOccurrence ? opened?.recurrence : (opened?.recurrence ?? imported?.recurrence))
           ?.exceptions ?? [];
       // A rule that is no stored series' own — a file's included, whose end
       // was read once as a day (`importedRule`) — holds its end as the typed
@@ -3201,18 +3286,6 @@ export function EventDialog({
           ? []
           : attachedRows(form.reminders);
 
-        // Notify attendees: the rule the checkbox and the sentence show
-        // (`attendeeNotice`, decisions 70a, 74a and 76a).
-        const targetCal = calendars.find((c) => c.id === form.calendarId);
-        const sendInvitations = sendsInvitationsFor(
-          attendeeNotice({
-            calendar: targetCal,
-            attendees: form.attendees,
-            original: noticeOriginal,
-            byFile: invitesByFile,
-          }),
-          notifyAttendees,
-        );
         // The way taken here is the one the calendar's next meeting opens
         // with (E6).
         void rememberInvitationWay();
@@ -3553,7 +3626,8 @@ export function EventDialog({
             // Pass the owning calendar so an EXTERNAL master resolves via the SWR
             // cache. A null master (cold cache) is a hard error, never a silent
             // fall-through to a whole-series edit that would move every occurrence.
-            const master = await getEventById(seriesId, event.calendar_id);
+            const master =
+              moved?.whole?.series ?? (await getEventById(seriesId, event.calendar_id));
             if (!occIso || !master) {
               throw new Error(
                 t('dialogs.event.thisAndFutureLoadFailed', {
@@ -3576,7 +3650,8 @@ export function EventDialog({
             // With the rows the provider keeps for single occurrences: one
             // changed in Outlook is listed among the master's exceptions, and
             // only its own row says it is still there (decision 125).
-            const seriesRows = (await readSeriesRows(master, getSeriesRows)).rows;
+            const seriesRows =
+              moved?.whole?.rows ?? (await readSeriesRows(master, getSeriesRows)).rows;
             const plan = planSeriesSplit(master, occIso, seriesRows);
             // Nor is a split that cannot be planned: falling through to the
             // series edit moved every occurrence (see `planSeriesSplit`). The
@@ -3883,8 +3958,8 @@ export function EventDialog({
           const loadedSeries = wholeFromCut
             ? wholeFromCut.series
             : isOccurrence
-              ? await getEventById(seriesId, event.calendar_id)
-              : event;
+              ? (moved?.whole?.series ?? (await getEventById(seriesId, event.calendar_id)))
+              : opened;
           if (!loadedSeries) {
             throw new Error(
               t('dialogs.event.seriesLoadFailed', { title: event.title }),
@@ -3977,7 +4052,7 @@ export function EventDialog({
               : null;
           const storedRows =
             !wholeFromCut && series.recurrence?.rrule && (rewritesFromStart || movesCalendar)
-              ? (await readSeriesRows(series, getSeriesRows)).rows
+              ? (moved?.whole?.rows ?? (await readSeriesRows(series, getSeriesRows)).rows)
               : null;
           // The rows name their slots on the stored clock, the series stands
           // on the answered one ("Zone, dann Datum"): each changed occurrence
@@ -4456,6 +4531,7 @@ export function EventDialog({
       privateSeed.startsAt,
       dialogCalendarId,
       calendars,
+      readCalendar,
       notifyAttendees,
       invitesByFile,
       rememberInvitationWay,
@@ -4466,6 +4542,7 @@ export function EventDialog({
       offerToCarry,
       onClose,
       wait,
+      readWait,
       t,
       i18n.language,
     ],

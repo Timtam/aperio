@@ -24,7 +24,6 @@ import {
   localDateKey,
   occurrenceIsoOf,
   seriesIdOf,
-  shownInNotice,
   thisAndFutureDeletedKey,
   weekOpenings,
   withDeletionsNotRestored,
@@ -38,11 +37,7 @@ import { useEventGroups } from '../../state/useEventGroups';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import { DayCheckInButton } from '../DayCheckInButton';
-import {
-  duplicateEvent,
-  duplicatedSentence,
-  duplicateFailedSentence,
-} from '../duplicateActions';
+import { useDuplicateEvent } from '../useDuplicateEvent';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
@@ -72,9 +67,8 @@ export function AgendaView() {
   const announce = useAnnouncer();
   const { anchor, weekStartsOn, weekNumbers } = useViewState();
   const fmt = useDateFormat();
-  const { openEventDialog, openMoveCopy, invalidateData, stepWriteWait } = useDialogState();
-  // A Ctrl+D on its way (see the handler).
-  const duplicating = useRef(false);
+  const { openEventDialog, openMoveCopy, invalidateData } = useDialogState();
+  const { duplicate, duplicateDialog } = useDuplicateEvent();
 
   const range = useMemo(() => visibleRange('agenda', anchor), [anchor]);
   const { events: allEvents, calendarById, loading } = useEvents(range);
@@ -89,7 +83,7 @@ export function AgendaView() {
   const { openForEvent: openEventMenu } = useChipContextMenu({
     requestDelete: requestDeleteFromMenu,
   });
-  const { colorLabels, calendars } = useCalendarStore();
+  const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
   // The range as well as the events: with both in hand the hook can also
@@ -309,39 +303,7 @@ export function AgendaView() {
       if (e.ctrlKey || e.metaKey) {
         if (e.key.toLowerCase() === 'd' && !e.shiftKey && !e.altKey) {
           e.preventDefault();
-          if (ev) {
-            // A calendar Aperio cannot write to takes no copy of its own
-            // appointment either: said, and nothing written.
-            if (calendars.find((c) => c.id === ev.calendar_id)?.read_only === true) {
-              announce(t('views.readOnlyCalendar.duplicateRefused', { title: ev.title }));
-              return;
-            }
-            // One at a time: a second Ctrl+D while the first still reads or
-            // writes would write the series twice.
-            if (duplicating.current) return;
-            duplicating.current = true;
-            void duplicateEvent(ev, {
-              wait: stepWriteWait((err) => duplicateFailedSentence(err, ev.title, t)),
-              target: calendars.find((c) => c.id === ev.calendar_id),
-              source: calendars.find((c) => c.id === ev.calendar_id),
-            })
-              .then(
-                (source) => {
-                  // Written outside the view's own dialogs: re-read explicitly.
-                  invalidateData();
-                  announce(duplicatedSentence(source, t));
-                },
-                (err: unknown) => {
-                  // A failure may have written: what may stand shows on the next read.
-                  invalidateData();
-                  // Said in the dialog already where it waited (210).
-                  if (!shownInNotice(err)) announce(duplicateFailedSentence(err, ev.title, t));
-                },
-              )
-              .finally(() => {
-                duplicating.current = false;
-              });
-          }
+          if (ev) duplicate(ev);
         }
         return;
       }
@@ -405,16 +367,12 @@ export function AgendaView() {
     [
       occurrences,
       activeIndex,
-      invalidateData,
       openEventDialog,
       openMoveCopy,
-      announce,
-      t,
+      duplicate,
       requestDelete,
       openEventMenu,
       itemId,
-      stepWriteWait,
-      calendars,
     ],
   );
 
@@ -492,6 +450,7 @@ export function AgendaView() {
         )}
       </ul>
 
+      {duplicateDialog}
       <DeleteEventConfirm
         event={confirmTarget}
         onClose={() => setConfirmTarget(null)}

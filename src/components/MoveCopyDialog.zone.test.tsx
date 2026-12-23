@@ -24,8 +24,9 @@ const { invokeMock, announced, master } = vi.hoisted(() => {
     if (command === 'update_event') {
       return Promise.resolve((payload as { event: Record<string, unknown> }).event);
     }
-    if (command === 'get_series_rows') {
-      return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+    if (command === 'get_whole_series') {
+      const { event } = payload as { event: unknown };
+      return Promise.resolve({ series: event, rows: [] });
     }
     return Promise.resolve([]);
   });
@@ -207,19 +208,18 @@ describe('MoveCopyDialog → a calendar that cannot store the zone (K2)', () => 
   });
 });
 
-describe('MoveCopyDialog → a series whose zone changed between the check and the write', () => {
-  it('says it on the error line from the write, and stays open', async () => {
-    // The series read for the check stands in Berlin; read again for the
-    // write it stands in New York, as after a refresh in between.
+describe('MoveCopyDialog → a series whose zone its provider changed since the last refresh', () => {
+  it('says it on the error line, and stays open', async () => {
+    // The row Aperio holds stands in Berlin; read whole for the copy, the
+    // series stands in New York.
     const head = { ...NEW_YORK, id: 'ev-series', recurrence: { rrule: 'FREQ=WEEKLY' }, reminders: [] };
     const base = invokeMock.getMockImplementation()!;
-    let reads = 0;
     invokeMock.mockImplementation((command: string, payload?: unknown) => {
-      if (command !== 'get_event_by_id') return base(command, payload);
-      reads += 1;
-      return Promise.resolve(
-        reads === 1 ? { ...head, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } : head,
-      );
+      if (command === 'get_event_by_id') {
+        return Promise.resolve({ ...head, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+      }
+      if (command === 'get_whole_series') return Promise.resolve({ series: head, rows: [] });
+      return base(command, payload);
     });
     const onClose = vi.fn();
     try {
@@ -232,7 +232,6 @@ describe('MoveCopyDialog → a series whose zone changed between the check and t
       expect(line.textContent).toBe(
         'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
       );
-      expect(reads).toBe(2);
       expect(writes()).toHaveLength(0);
       expect(onClose).not.toHaveBeenCalled();
     } finally {

@@ -774,6 +774,128 @@ mod tests {
         );
     }
 
+    /// A registry whose one calendar is served by `adapter`.
+    fn served(adapter: Arc<dyn cal_core::CalendarFeature>) -> AdapterRegistry {
+        let reg = registry();
+        reg.register_host_adapter(ACC, Some(adapter), None);
+        reg.note_calendar_route(CAL, ACC);
+        reg
+    }
+
+    const SLOT: &str = "2026-06-08T09:00:00Z";
+
+    /// A series to be written anew, read for a move although the cache holds
+    /// all of it: the head as stored now, under the id the surface asked by,
+    /// and its occurrences under that id too. Its colour label and its sound
+    /// are Aperio's own.
+    #[tokio::test]
+    async fn a_series_to_move_is_read_from_the_provider_under_the_id_asked_by() {
+        let cache = setup();
+        let slot = |id: &str| format!("{id}::rid::{SLOT}");
+        cache
+            .replace_calendar_events(
+                ACC,
+                CAL,
+                unbounded_window(),
+                &[weekly("ev-1"), row(&slot("ev-1"), 2026, false)],
+            )
+            .unwrap();
+        let mut stored = weekly("ev-1-saved-since");
+        stored.title = "Planning, moved".into();
+        let deleted = "2026-06-15T09:00:00Z".parse().unwrap();
+        stored.recurrence.as_mut().unwrap().exceptions = vec![deleted];
+        let mut held = weekly("ev-1");
+        held.color_label = Some(cal_core::ColorLabelId("work".into()));
+        held.sound = Some(cal_core::SoundConfig {
+            source: cal_core::SoundSource::Silent,
+            volume: 50,
+        });
+        let whole = |adapter, event: Event, live| {
+            let (reg, cache) = (served(adapter), &cache);
+            async move { crate::series_read::whole_series(&reg, cache, event, live).await }
+        };
+
+        let provider = Arc::new(SeriesFromProvider(Some(vec![
+            stored,
+            row(&slot("ev-1-saved-since"), 2026, false),
+            row("ev-1-saved-since::rid::2026-06-22T09:00:00Z", 2026, true),
+        ])));
+        let read = whole(provider, held.clone(), true).await.unwrap();
+        assert_eq!(read.series.id, "ev-1");
+        assert_eq!(read.series.title, "Planning, moved");
+        assert_eq!(
+            read.series.recurrence.as_ref().unwrap().exceptions,
+            [deleted]
+        );
+        assert_eq!(read.series.color_label, held.color_label);
+        assert_eq!(read.series.sound, held.sound);
+        assert_eq!(
+            read.rows
+                .iter()
+                .map(|row| (row.id.as_str(), row.cancelled))
+                .collect::<Vec<_>>(),
+            [
+                (slot("ev-1").as_str(), false),
+                ("ev-1::rid::2026-06-22T09:00:00Z", true)
+            ]
+        );
+
+        // Offline nothing is moved, whatever the cache holds; a copy takes
+        // what the cache vouches for.
+        let offline = || Arc::new(SeriesFromProvider(None));
+        let err = whole(offline(), held.clone(), true).await.unwrap_err();
+        assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
+        let read = whole(offline(), held.clone(), false).await.unwrap();
+        assert_eq!(read.rows.len(), 1);
+        cache.invalidate(ACC, SyncScope::Events, CAL).unwrap();
+        let err = whole(offline(), held, false).await.unwrap_err();
+        assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
+    }
+
+    /// Exchange marks every changed occurrence of a cancelled series as
+    /// cancelled. The new series stands, so they are its changed occurrences,
+    /// not deletions.
+    #[tokio::test]
+    async fn a_cancelled_series_has_changed_occurrences_not_deleted_ones() {
+        for whole_cancelled in [true, false] {
+            let head = Event {
+                cancelled: whole_cancelled,
+                ..weekly("ev-1")
+            };
+            let changed = row(&format!("ev-1::rid::{SLOT}"), 2026, true);
+            let reg = served(Arc::new(SeriesFromProvider(Some(vec![
+                head.clone(),
+                changed,
+            ]))));
+            let read = crate::series_read::whole_series(&reg, &setup(), head, false)
+                .await
+                .unwrap();
+            assert_eq!(read.series.cancelled, whole_cancelled);
+            assert_eq!(read.rows[0].cancelled, !whole_cancelled);
+        }
+    }
+
+    /// An occurrence is refused, as "none changed" would be wrong; a series
+    /// in Aperio's own store has no such rows, and no provider to ask.
+    #[tokio::test]
+    async fn an_occurrence_is_no_whole_series_and_a_local_one_has_no_rows() {
+        let occurrence = row(&format!("ev-1::rid::{SLOT}"), 2026, false);
+        let err = crate::series_read::whole_series(&registry(), &setup(), occurrence, false)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, cal_core::Error::InvalidInput(_)), "{err:?}");
+        for routed in [false, true] {
+            let reg = registry();
+            if routed {
+                reg.note_calendar_route(CAL, LOCAL_ID);
+            }
+            let read = crate::series_read::whole_series(&reg, &setup(), weekly("ev-1"), true)
+                .await
+                .unwrap();
+            assert_eq!((read.series.id.as_str(), read.rows.len()), ("ev-1", 0));
+        }
+    }
+
     #[test]
     fn an_occurrence_is_not_a_series() {
         let registry = registry();

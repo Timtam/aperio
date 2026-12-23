@@ -478,20 +478,27 @@ there as a new series. It takes along the occurrences deleted from the old
 series, and nothing else:
 
 - An occurrence changed on its own, for example in Outlook, is back at its
-  usual time, with the series' title, place and time. After a move its own
-  change is gone with the old series; after a copy or a duplicate it stays in
-  the old one.
+  usual time, with the series' title, place and time. Aperio says how many
+  there are and asks before it writes anything. After a move their own changes
+  are gone with the old series; after a copy or a duplicate they stay in the
+  old one.
+- An occurrence that became an appointment of its own when you changed it in
+  Aperio stays in the old calendar: it is not part of the series any more.
+  Move it on its own.
 - Moved or copied into Exchange, Google or Microsoft 365, or duplicated in
   Exchange or Google, the new series keeps the deletions from today on:
   Exchange and Microsoft 365 take none when a series is created, and Google
   deletes an occurrence by cancelling it, so Aperio removes them one by one
   afterwards. The ones before today show again.
-- From a Google calendar, Aperio knows deleted occurrences from about three
-  months before today to a year after. One deleted further away is back in the
-  new series.
 
 What you can do: delete or change the occurrence that came back, in the new
 calendar.
+
+If Aperio says that the series could not be loaded, nothing was changed.
+Before a move it always reads the series from its calendar, as the old one is
+deleted afterwards. For a copy or a duplicate it does so where it does not
+hold the whole series, as from Google or a subscribed calendar. Try again once
+there is a connection.
 
 ## Aperio removed a new series again
 

@@ -38,13 +38,12 @@ import { useDialogState } from '../state/dialogStateContext';
 import {
   EVENT_DND_TYPE,
   moveEventToCalendar,
-  writtenByMove,
+  prepareWrite,
   moveTaskToList,
   readEventDrag,
   readTaskDrag,
   TASK_DND_TYPE,
   type TaskDragPayload,
-  SeriesNotLoadedError,
 } from '../state/moveActions';
 import {
   accountTriState,
@@ -84,6 +83,8 @@ import {
   shownInNotice,
   taskTimeLossQuestion,
   writeErrorMessage,
+  type PreparedAnew,
+  SeriesNotLoadedError,
 } from '@aperio/shared';
 import type { AccountRefreshErrors } from '../api/types';
 
@@ -1945,7 +1946,7 @@ function LeafRow({
 }: LeafRowProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { invalidateData, stepWriteWait } = useDialogState();
+  const { invalidateData, readWait, stepWriteWait } = useDialogState();
   const { calendars, taskLists } = useCalendarStore();
   const [dropActive, setDropActive] = useState(false);
   // A drop on its way: a second one while it reads or writes would move it
@@ -2016,18 +2017,32 @@ function LeafRow({
     },
     [invalidateData, announce, t, taskLists],
   );
-  // Someone else's meeting dropped here declines it for the organizer, and
-  // reminders this calendar does not keep would not arrive: asked first, as
-  // in the move dialog (Toni, 2026-11-30; review round 5).
+  // Someone else's meeting dropped here declines it for the organizer, a new
+  // appointment does not carry everything the old one has, and reminders this
+  // calendar does not keep would not arrive: asked first, as in the move dialog
+  // (Toni, 2026-11-30 and 2026-12-22; review round 5).
   const [dropAsk, setDropAsk] = useState<{
     event: CalendarEvent;
     calendarId: string;
+    /** What was asked about is what is written. */
+    prepared: PreparedAnew<CalendarEvent>;
     title: string;
     message: string;
     confirm: string;
   } | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const handleEventDrop = useCallback(
-    async (event: CalendarEvent, calendarId: string, confirmed = false) => {
+    async (
+      event: CalendarEvent,
+      calendarId: string,
+      asked: PreparedAnew<CalendarEvent> | null = null,
+    ) => {
       if (event.calendar_id === calendarId) return; // already on this calendar
       // A calendar Aperio cannot write to keeps its appointments: a move
       // would leave a copy behind and say the original could not go.
@@ -2047,42 +2062,7 @@ function LeafRow({
         return;
       }
       if (dropping.current) return;
-      if (!confirmed) {
-        // The reminders the move writes: the whole series' (a drop moves
-        // the series), not a changed occurrence's own (review round 6).
-        dropping.current = true;
-        let written: Awaited<ReturnType<typeof writtenByMove>>;
-        try {
-          written = await writtenByMove(event, 'series', destination);
-        } finally {
-          dropping.current = false;
-        }
-        // A zone the calendar dropped on cannot store is said before
-        // anything is asked, and nothing moves (K2).
-        const refused = intoCalendarRefusalText(written.refusal, 'copy', t);
-        if (refused) {
-          announce(refused);
-          return;
-        }
-        const ask = eventMoveQuestion(
-          {
-            target: destination,
-            reminders: written.reminders,
-            mode: 'move',
-            invitation: invitationMoveQuestion(
-              calendars.find((c) => c.id === event.calendar_id),
-              event,
-            ),
-          },
-          t,
-        );
-        if (ask) {
-          setDropAsk({ event, calendarId, ...ask });
-          return;
-        }
-      }
-      if (dropping.current) return;
-      dropping.current = true;
+      const origin = calendars.find((c) => c.id === event.calendar_id);
       // In words, a provider's refusal included; a new series that may stand
       // says so, and not to do it again (210). A move saved in part — its
       // edit after the move did not follow — says that in its own words: it
@@ -2094,11 +2074,56 @@ function LeafRow({
             (eventWriteLeftover(err)?.leftover === 'created-may-stand'
               ? t('actions.moveMayStand', { title: event.title })
               : eventWriteErrorMessage(err, t)));
+      let prepared = asked;
+      if (prepared === null) {
+        // The row the move writes, with what it loses: the whole series' (a
+        // drop moves the series), not a changed occurrence's own (review round
+        // 6).
+        dropping.current = true;
+        try {
+          prepared = await readWait(failure)(() =>
+            prepareWrite(event, { mode: 'move', source: origin, target: destination }),
+          );
+        } catch (err) {
+          // Said in the dialog already where it waited.
+          if (!shownInNotice(err)) announce(failure(err));
+          return;
+        } finally {
+          dropping.current = false;
+        }
+        // A zone the calendar dropped on cannot store is said before
+        // anything is asked, and nothing moves (K2).
+        const refused = intoCalendarRefusalText(prepared.refusal, 'copy', t);
+        if (refused) {
+          announce(refused);
+          return;
+        }
+        const ask = eventMoveQuestion(
+          {
+            target: destination,
+            source: origin,
+            reminders: prepared.row.reminders,
+            loss: prepared.loss,
+            mode: 'move',
+            invitation: invitationMoveQuestion(origin, event),
+          },
+          t,
+        );
+        if (ask) {
+          // The row may be gone by now, its section closed: nothing can ask
+          // there any more, so it is said.
+          if (shown.current) setDropAsk({ event, calendarId, prepared, ...ask });
+          else announce(t('actions.moveDropped', { title: event.title }));
+          return;
+        }
+      }
+      dropping.current = true;
       try {
         const moved = await moveEventToCalendar(event, calendarId, {
           wait: stepWriteWait(failure),
-          target: calendars.find((c) => c.id === calendarId),
-          source: calendars.find((c) => c.id === event.calendar_id),
+          target: destination,
+          source: origin,
+          prepared,
         });
         invalidateData();
         // An original the provider was too busy to delete is said (277).
@@ -2118,7 +2143,7 @@ function LeafRow({
         dropping.current = false;
       }
     },
-    [invalidateData, announce, t, stepWriteWait, calendars],
+    [invalidateData, announce, t, readWait, stepWriteWait, calendars],
   );
   // Only local task-list rows take part in reparent drag-and-drop.
   const dndEnabled = accountIsLocal && leaf.kind === 'tasks';
@@ -2312,9 +2337,13 @@ function LeafRow({
           isOpen
           onClose={() => setDropAsk(null)}
           onConfirm={() => {
-            const { event, calendarId } = dropAsk;
+            // Once the question has handed the focus back: a move may open
+            // "please wait".
+            const { event, calendarId, prepared } = dropAsk;
             setDropAsk(null);
-            void handleEventDrop(event, calendarId, true);
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => void handleEventDrop(event, calendarId, prepared)),
+            );
           }}
           title={dropAsk.title}
           message={dropAsk.message}

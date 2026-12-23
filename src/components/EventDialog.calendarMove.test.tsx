@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 
@@ -11,16 +11,21 @@ import { Facts, coreError } from '../testing/coreErrors';
  * A whole series saved into another calendar is written there as a NEW
  * series (decisions 224, 259): with its real deletions only. An occurrence
  * changed elsewhere — Exchange lists its slot among the exceptions and keeps
- * its row — comes back at its usual time instead of travelling as a deletion.
- * The same save in its own calendar leaves the exceptions as they are.
+ * its row — comes back at its usual time instead of travelling as a deletion,
+ * and that is asked before anything is written (Toni, 2026-12-22). The same
+ * save in its own calendar leaves the exceptions as they are.
  */
 
-const { invokeMock, rowsFail, rowsOnFile, onUpdate } = vi.hoisted(() => {
+const { invokeMock, rowsFail, rowsOnFile, wholeNow, wholeGate, onUpdate } = vi.hoisted(() => {
   const rowsFail = { current: false };
   /** How the update answers: held until a gate opens, or refused. */
   const onUpdate: { gate: Promise<void> | null; fails: unknown } = { gate: null, fails: null };
   /** The series' rows besides its master; the changed 16 November unless a test says otherwise. */
   const rowsOnFile: { current: unknown[] | null } = { current: null };
+  /** What the series has changed to at its provider since it was opened. */
+  const wholeNow: { current: object | null } = { current: null };
+  /** Holds the whole read until it opens. */
+  const wholeGate: { current: Promise<void> | null } = { current: null };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'update_event') {
       const event = (payload as { event: unknown }).event;
@@ -32,12 +37,25 @@ const { invokeMock, rowsFail, rowsOnFile, onUpdate } = vi.hoisted(() => {
       if (rowsFail.current) return Promise.reject({ code: 'network', message: 'offline' });
       return Promise.resolve({ rows: rowsOnFile.current ?? [CHANGED], reach: { kind: 'complete' } });
     }
+    if (command === 'get_whole_series') {
+      if (rowsFail.current) return Promise.reject({ code: 'network', message: 'offline' });
+      const event = (payload as { event: object }).event;
+      const whole = {
+        series: { ...event, ...wholeNow.current },
+        rows: rowsOnFile.current ?? [CHANGED],
+      };
+      return (wholeGate.current ?? Promise.resolve()).then(() => whole);
+    }
+    if (command === 'get_event_by_id') return Promise.resolve(SERIES);
+    if (command === 'create_event') {
+      return Promise.resolve({ ...(payload as { request: object }).request, id: 'M:new|CK' });
+    }
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, rowsFail, rowsOnFile, onUpdate };
+  return { invokeMock, rowsFail, rowsOnFile, wholeNow, wholeGate, onUpdate };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -108,6 +126,8 @@ afterEach(() => {
   invokeMock.mockClear();
   rowsFail.current = false;
   rowsOnFile.current = null;
+  wholeNow.current = null;
+  wholeGate.current = null;
   onUpdate.gate = null;
   onUpdate.fails = null;
   for (const calendar of CALENDARS) {
@@ -123,27 +143,230 @@ function updatesSent(): { event: CalendarEvent; previousCalendarId: string | nul
     .map((call) => call[1] as { event: CalendarEvent; previousCalendarId: string | null });
 }
 
-async function open() {
+async function open(event: CalendarEvent = SERIES) {
   const { EventDialog } = await import('./EventDialog');
   render(
     <StrictMode>
-      <EventDialog isOpen onClose={() => {}} event={SERIES} />
+      <EventDialog isOpen onClose={() => {}} event={event} />
     </StrictMode>,
   );
   return screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+}
+
+const wholeReads = () => invokeMock.mock.calls.filter((call) => call[0] === 'get_whole_series');
+const save = () =>
+  fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+/** Save, and answer the question about what is lost there with yes. */
+async function saveAnyway() {
+  save();
+  fireEvent.click(await screen.findByRole('button', { name: 'Trotzdem speichern' }));
 }
 
 describe('EventDialog → a whole series saved into another calendar (224, 259)', () => {
   it('carries the real deletions only: the changed occurrence comes back', async () => {
     const picker = await open();
     fireEvent.change(picker, { target: { value: 'cal-home' } });
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    await saveAnyway();
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
     const [{ event, previousCalendarId }] = updatesSent();
     expect(event.calendar_id).toBe('cal-home');
     expect(previousCalendarId).toBe('cal-work');
     expect(event.recurrence?.exceptions).toEqual(['2026-11-09T09:00:00.000Z']);
     expect(event.tzid).toBe('Europe/Berlin');
+  });
+
+  it('asks first how many changed occurrences come back, and writes nothing on No', async () => {
+    const picker = await open();
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    save();
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(question.textContent).toMatch(
+      /Ein einzeln geänderter Termin steht in „Privat“ wieder zu seiner üblichen Zeit/,
+    );
+    expect(updatesSent()).toHaveLength(0);
+    // From the provider: the original is deleted after the move.
+    expect(wholeReads().map((call) => (call[1] as { live: boolean }).live)).toEqual([true]);
+    fireEvent.click(within(question).getByRole('button', { name: /^(nein|abbrechen)$/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
+    );
+    expect(updatesSent()).toHaveLength(0);
+    // The form stays, and a second save asks from a fresh read.
+    save();
+    await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(wholeReads()).toHaveLength(2);
+  });
+
+  it('writes on Yes what was asked about, read once', async () => {
+    // Deleted elsewhere since the editor opened: it stays deleted.
+    wholeNow.current = {
+      recurrence: {
+        ...SERIES.recurrence,
+        exceptions: [...(SERIES.recurrence?.exceptions ?? []), '2026-11-23T09:00:00.000Z'],
+      },
+    };
+    const picker = await open();
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    await saveAnyway();
+    await waitFor(() => expect(updatesSent()).toHaveLength(1));
+    expect(updatesSent()[0].event.recurrence?.exceptions).toEqual([
+      '2026-11-09T09:00:00.000Z',
+      '2026-11-23T09:00:00.000Z',
+    ]);
+    expect(wholeReads()).toHaveLength(1);
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'get_series_rows')).toBe(false);
+  });
+
+  it('asks about a series that is cancelled, and nothing where nothing is lost', async () => {
+    wholeNow.current = { cancelled: true };
+    rowsOnFile.current = [];
+    const picker = await open();
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    save();
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(question.textContent).toMatch(/Diese Serie ist abgesagt/);
+    fireEvent.click(within(question).getByRole('button', { name: /^(nein|abbrechen)$/i }));
+    wholeNow.current = null;
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
+    );
+    save();
+    await waitFor(() => expect(updatesSent()).toHaveLength(1));
+  });
+
+  it('asks again where the form was changed while the series was read', async () => {
+    const third = { ...CALENDARS[1], id: 'cal-club', name: 'Verein' } as Calendar;
+    CALENDARS.push(third);
+    STORE.selectedCalendarIds.add(third.id);
+    let release = () => {};
+    wholeGate.current = new Promise<void>((resolve) => (release = resolve));
+    try {
+      const picker = await open();
+      fireEvent.change(picker, { target: { value: 'cal-home' } });
+      save();
+      await waitFor(() => expect(wholeReads()).toHaveLength(1));
+      fireEvent.change(picker, { target: { value: 'cal-club' } });
+      release();
+      const first = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+      expect(first.textContent).toMatch(/steht in „Privat“ wieder/);
+      fireEvent.click(within(first).getByRole('button', { name: 'Trotzdem speichern' }));
+      // The yes was for "Privat": the save into "Verein" asks for itself.
+      const second = await screen.findByText(/steht in „Verein“ wieder/);
+      expect(updatesSent()).toHaveLength(0);
+      expect(wholeReads()).toHaveLength(2);
+      fireEvent.click(
+        within(second.closest('[role="dialog"]') as HTMLElement).getByRole('button', {
+          name: 'Trotzdem speichern',
+        }),
+      );
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].event.calendar_id).toBe('cal-club');
+    } finally {
+      CALENDARS.splice(CALENDARS.indexOf(third), 1);
+      STORE.selectedCalendarIds.delete(third.id);
+    }
+  });
+
+  it('counts by the repeat as the form has it: switched off, no occurrence is missed', async () => {
+    const picker = await open();
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    const repeat = screen.getByRole('combobox', { name: /^wiederholung$/i });
+    fireEvent.change(repeat, { target: { value: 'NONE' } });
+    save();
+    await waitFor(() => expect(updatesSent()).toHaveLength(1));
+    expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
+    expect(updatesSent()[0].event.recurrence).toBeNull();
+  });
+
+  /** One occurrence as the views expand it, opened for it and all after it. */
+  async function openTail(slot: string) {
+    const picker = await open({
+      ...SERIES,
+      id: `${SERIES.id}@${slot}`,
+      series_id: SERIES.id,
+      occurrence_start: slot,
+      start: slot,
+      end: new Date(Date.parse(slot) + 3_600_000).toISOString(),
+    } as unknown as CalendarEvent);
+    fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    save();
+  }
+  const creates = () => invokeMock.mock.calls.filter((call) => call[0] === 'create_event');
+
+  it('asks nothing about "this and all following" from the middle of the series', async () => {
+    await openTail('2026-11-23T09:00:00.000Z');
+    await waitFor(() => expect(creates()).toHaveLength(1));
+    expect(creates()[0][1]).toMatchObject({ request: { calendar_id: 'cal-home' } });
+    expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
+  });
+
+  it('asks about "this and all following" from the first occurrence, which is the whole series', async () => {
+    await openTail('2026-11-02T09:00:00.000Z');
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(question.textContent).toMatch(/Ein einzeln geänderter Termin steht in „Privat“ wieder/);
+    expect(creates()).toHaveLength(0);
+    expect(updatesSent()).toHaveLength(0);
+  });
+
+  it('asks before the calendar cancels a meeting for its guests', async () => {
+    const work = CALENDARS[0] as unknown as Record<string, unknown>;
+    const before = { ...work };
+    Object.assign(work, {
+      supports_scheduling: true,
+      always_notifies_attendees: true,
+      notifier_name: 'iCloud',
+    });
+    try {
+      const meeting = {
+        ...SERIES,
+        id: 'M:single|CK',
+        recurrence: null,
+        attendees: ['ana@example.org'],
+      } as unknown as CalendarEvent;
+      const picker = await open(meeting);
+      fireEvent.change(picker, { target: { value: 'cal-home' } });
+      save();
+      const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+      expect(question.textContent).toMatch(
+        /iCloud sagt den Teilnehmern ab, und in „Privat“ wird niemand neu eingeladen/,
+      );
+      expect(updatesSent()).toHaveLength(0);
+    } finally {
+      for (const key of Object.keys(work)) delete work[key];
+      Object.assign(work, before);
+    }
+  });
+
+  it('asks nothing where the account moves the series itself', async () => {
+    const byFile = {
+      ...SERIES,
+      attendees: ['ana@example.org'],
+      invites_by_file: true,
+    } as unknown as CalendarEvent;
+    const [work, home] = CALENDARS as unknown as Record<string, unknown>[];
+    const before = [{ ...work }, { ...home }];
+    Object.assign(work, { moves_events: true, invites_by_file: true });
+    Object.assign(home, { account_id: 'acc-ews', invites_by_file: true });
+    try {
+      const { EventDialog } = await import('./EventDialog');
+      render(
+        <StrictMode>
+          <EventDialog isOpen onClose={() => {}} event={byFile} />
+        </StrictMode>,
+      );
+      const picker = await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+      fireEvent.change(picker, { target: { value: 'cal-home' } });
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
+      expect(wholeReads()).toHaveLength(0);
+    } finally {
+      for (const [n, row] of [work, home].entries()) {
+        for (const key of Object.keys(row)) delete row[key];
+        Object.assign(row, before[n]);
+      }
+    }
   });
 
   /** The start time an hour off what the form shows, on this machine's clock,
@@ -164,7 +387,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     const picker = await open();
     fireEvent.change(picker, { target: { value: 'cal-home' } });
     const moved = anHourOff();
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    await saveAnyway();
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
     const [{ event }] = updatesSent();
     expect(event.calendar_id).toBe('cal-home');
@@ -187,7 +410,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     const picker = await open();
     fireEvent.change(picker, { target: { value: 'cal-home' } });
     const moved = anHourOff();
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    await saveAnyway();
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
     const [{ event }] = updatesSent();
     expect(instants(event.recurrence?.exceptions)).toEqual([
@@ -195,16 +418,16 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     ]);
   });
 
-  it('writes nothing when the series rows cannot be read', async () => {
+  it('writes nothing and says so when the series cannot be read whole', async () => {
     rowsFail.current = true;
     const picker = await open();
     fireEvent.change(picker, { target: { value: 'cal-home' } });
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'get_series_rows')).toBe(true),
+    save();
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /Die Serie „Teamrunde" konnte nicht geladen werden; es wurde nichts geändert/,
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(updatesSent()).toHaveLength(0);
+    expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
   });
 
   it('leaves the exceptions as they are when the series stays in its calendar', async () => {
@@ -238,7 +461,7 @@ describe('EventDialog → a whole series into a calendar that creates it in step
     });
     const picker = await open();
     fireEvent.change(picker, { target: { value: 'cal-home' } });
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    await saveAnyway();
     await screen.findByRole('dialog', { name: /Vorgang läuft|please wait/i });
     release();
     await waitFor(() => expect(waiting()).toBeNull());
@@ -261,7 +484,7 @@ describe('EventDialog → a whole series into a calendar that creates it in step
     onUpdate.fails = coreError(Facts.createdMayStand('no-occurrence'));
     const picker = await open();
     fireEvent.change(picker, { target: { value: 'cal-home' } });
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    await saveAnyway();
     const said = await screen.findByText(/möglicherweise zusätzlich|may now stand there as well/);
     await waitFor(() => expect(document.activeElement).toBe(said));
     expect(screen.queryByRole('button', { name: /^speichern$|^save$/i })).toBeNull();

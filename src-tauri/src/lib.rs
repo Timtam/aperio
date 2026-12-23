@@ -469,6 +469,7 @@ pub fn run() {
             commands::delete_calendar,
             commands::get_events,
             commands::get_series_rows,
+            commands::get_whole_series,
             commands::create_event,
             commands::update_event,
             commands::delete_event,

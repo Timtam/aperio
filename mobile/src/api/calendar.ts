@@ -15,6 +15,7 @@ import {
   type NewEvent,
   type SeriesRows,
   type SeriesRowsRequest,
+  type WholeSeries,
 } from '@aperio/shared';
 import i18n from '../../i18n';
 import type {
@@ -100,6 +101,18 @@ export const getSeriesRows = async ({
   JSON.parse(
     await CalFfi.getEventsJson(JSON.stringify({ calendar_id, series_id })),
   ) as SeriesRows<CalendarEvent>;
+
+/** A series to be written anew — moved to another calendar or copied — with
+ *  every changed occurrence, under the id `event` has. `live` asks the provider
+ *  even where the cache is complete: for a move, whose original goes. Rejects
+ *  where the series cannot be read whole. The desktop's `get_whole_series`. */
+export const getWholeSeries = async (
+  event: CalendarEvent,
+  live: boolean,
+): Promise<WholeSeries<CalendarEvent>> =>
+  JSON.parse(
+    await CalFfi.wholeSeriesJson(JSON.stringify({ event, live })),
+  ) as WholeSeries<CalendarEvent>;
 
 /** One event by id; `null` when absent (the Host returns JSON `null`). Pass the
  *  owning `calendarId` so an EXTERNAL event resolves via the SWR cache — the

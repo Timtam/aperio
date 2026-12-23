@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SeriesNotLoadedError } from '@aperio/shared';
+
 import type { CalendarEvent, Task } from '../api/types';
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
@@ -18,7 +20,6 @@ import {
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-  SeriesNotLoadedError,
   InvitationLockedError,
   CalendarReadOnlyError,
 } from './moveActions';
@@ -247,8 +248,8 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
       start: '2026-06-01T09:00:00.000Z',
       end: '2026-06-01T09:30:00.000Z',
     }) as unknown as CalendarEvent;
-  /** The master `get_event_by_id` answers, and the series' rows besides it
-   *  `get_series_rows` answers, or a read that fails. */
+  /** The master `get_event_by_id` answers, and the whole series
+   *  `get_whole_series` answers with its rows, or a read that fails. */
   const serving = (
     series: CalendarEvent | null,
     rows: CalendarEvent[] = [],
@@ -256,10 +257,10 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
   ) =>
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === 'get_event_by_id') return Promise.resolve(series);
-      if (cmd === 'get_series_rows') {
+      if (cmd === 'get_whole_series') {
         return rowsFail
           ? Promise.reject({ code: 'network', message: 'offline' })
-          : Promise.resolve({ rows, reach: { kind: 'complete' } });
+          : Promise.resolve({ series, rows });
       }
       return Promise.resolve({});
     });
@@ -342,9 +343,11 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
     await moveOrCopyEvent(occurrence(), 'c2', 'move', 'series');
     const { event } = callsTo('update_event')[0][1];
     expect(event.recurrence.exceptions).toEqual(['2026-06-03T09:00:00Z']);
-    expect(callsTo('get_series_rows')[0][1].request).toMatchObject({
-      calendar_id: 'c1',
-      series_id: 'e1',
+    // From its provider: the original is deleted afterwards.
+    expect(callsTo('get_whole_series')).toHaveLength(1);
+    expect(callsTo('get_whole_series')[0][1]).toMatchObject({
+      event: { calendar_id: 'c1', id: 'e1' },
+      live: true,
     });
   });
 
@@ -365,7 +368,7 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
     expect(request.tzid).toBeNull();
   });
 
-  it('writes nothing when the series rows cannot be read', async () => {
+  it('writes nothing when the series cannot be read whole', async () => {
     serving(withDeletions(), [], true);
     await expect(moveOrCopyEvent(occurrence(), 'c2', 'move', 'series')).rejects.toBeInstanceOf(
       SeriesNotLoadedError,
@@ -1026,6 +1029,7 @@ describe('a legacy end at the blind spot moves as its calendar reads it', () => 
     invokeMock.mockImplementation((cmd: string, payload?: { event?: object }) => {
       if (cmd === 'get_event_by_id') return Promise.resolve(legacy);
       if (cmd === 'get_series_rows') return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+      if (cmd === 'get_whole_series') return Promise.resolve({ series: legacy, rows: [] });
       if (cmd === 'update_event') return Promise.resolve(payload?.event ?? {});
       return Promise.resolve({});
     });

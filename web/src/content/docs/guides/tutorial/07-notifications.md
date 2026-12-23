@@ -261,6 +261,9 @@ visible in the calendar (like Outlook); you can hide them under
 event is dimmed with its title struck through, and screen readers announce it
 with a trailing “cancelled”. Deleting a single occurrence of a recurring event
 removes that occurrence entirely — it does not linger as a cancelled row.
+When you move a cancelled event to another calendar, copy it or duplicate it,
+the new one stands there as a normal event, as if it took place, and reminds
+you again; Aperio asks before it does that.
 
 ## Reminders only you get
 

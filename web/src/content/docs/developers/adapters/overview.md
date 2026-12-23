@@ -266,11 +266,14 @@ when caching:
 > them. The host reads it before it sends the series to its guests as an
 > invitation file whenever its cache cannot vouch for every row: a cache
 > that holds only a window (Google), and any cache right after a write,
-> which still shows the series as it was before. CalDAV reads the series'
-> one resource, EWS the series head and each changed occurrence's own item,
-> Google the events with the series' `iCalUID` (`singleEvents=false`,
-> `showDeleted=true`). The default is `Unsupported`; the host then refuses
-> to send rather than send stale rows.
+> which still shows the series as it was before. It also reads it before a
+> move, a copy or a duplicate writes the series anew, for a move always from
+> the provider (`host_core::series_read::whole_series`). CalDAV reads the
+> series' one resource, EWS the series head and each changed occurrence's own
+> item, Google the events with the series' `iCalUID` (`singleEvents=false`,
+> `showDeleted=true`), an iCal feed its file. The default is `Unsupported`;
+> the host then refuses to send, or to write the series anew, rather than do
+> it from stale rows. So an adapter whose events carry a repeat rule needs it.
 
 > **Moving within one account** goes through `move_event(event_id,
 > from_calendar_id, to_calendar_id)`: the provider's own move, which keeps
@@ -288,6 +291,11 @@ when caching:
 > resource under the same UID, so creating at the target before deleting at
 > the source cannot keep it. The default is `Unsupported`, and the host then
 > creates at the target and deletes at the source, as for every other move.
+> An adapter that implements it also answers `moves_events()` with `true`:
+> the calendar rows carry that to the frontends, which ask before a move that
+> writes the event anew and loses something, and ask nothing where the
+> provider moves it. A plugin's shim answers it from the vtable: a filled
+> `move_event` slot is the yes.
 
 > **A guest's answer to an invitation sent as a file** goes through
 > `record_guest_answer(meeting, address, status, occurrence)`: the answer a

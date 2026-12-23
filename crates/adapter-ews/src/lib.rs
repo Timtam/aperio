@@ -1019,6 +1019,10 @@ impl CalendarFeature for EwsAdapter {
         Ok(rows)
     }
 
+    fn moves_events(&self) -> bool {
+        true
+    }
+
     async fn move_event(
         &self,
         event_id: &str,

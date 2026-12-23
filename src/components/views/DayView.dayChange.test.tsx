@@ -68,6 +68,7 @@ const h = vi.hoisted(() => {
     openCreateChooser: () => {},
     invalidateData: () => {},
     stepWriteWait: () => async <T,>(_inSteps: boolean, write: () => Promise<T>) => write(),
+    readWait: () => <T,>(read: () => Promise<T>) => read(),
     dataVersion: 0,
   };
   const noEvents = { events: [] as unknown[], calendarById: new Map(), loading: false };
@@ -315,5 +316,18 @@ describe('a day change in the day view', () => {
     await renderDay();
     await pageInList('forward');
     expect(activeName()).toMatch(/^Montag, 9\. November 2026, Termin: Wochenstart/);
+  });
+});
+
+describe('Ctrl+D in the day view on an appointment that loses something as a copy', () => {
+  it('asks in the view before it writes the copy', async () => {
+    const off = { ...MEETINGS[0], cancelled: true } as CalendarEvent;
+    h.events.current = { ...h.events.current, events: [off] };
+    await renderDay();
+    act(() => list().focus());
+    fireEvent.keyDown(list(), { key: 'd', ctrlKey: true });
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem duplizieren?' });
+    expect(question.textContent).toMatch(/Dieser Termin ist abgesagt/);
+    expect(h.announce).not.toHaveBeenCalled();
   });
 });

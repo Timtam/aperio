@@ -872,6 +872,12 @@ impl AdapterRegistry {
         out
     }
 
+    /// Whether this account moves an event between its calendars itself.
+    pub fn moves_events(&self, account_id: &str) -> bool {
+        self.calendar_adapter(account_id)
+            .is_some_and(|adapter| adapter.moves_events())
+    }
+
     pub fn calendar_adapter(&self, account_id: &str) -> Option<Arc<dyn CalendarFeature>> {
         self.external_cal
             .read()

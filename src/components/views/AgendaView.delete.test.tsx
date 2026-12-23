@@ -68,6 +68,7 @@ let waitSaysFailures = false;
 const DIALOG_STATE = {
   openEventDialog: () => {},
   openMoveCopy: () => {},
+  readWait: () => <T,>(read: () => Promise<T>) => read(),
   invalidateData: () => {
     invalidations += 1;
   },
@@ -152,6 +153,28 @@ describe('AgendaView → the Delete key in a calendar Aperio cannot write to', (
       expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
     } finally {
       (ICLOUD as unknown as { read_only: boolean }).read_only = before;
+    }
+  });
+});
+
+describe('AgendaView → Ctrl+D on an appointment that loses something as a copy', () => {
+  it('asks in the view, and duplicates on Yes', async () => {
+    const meeting = MEETING as unknown as { cancelled?: boolean };
+    meeting.cancelled = true;
+    try {
+      const { AgendaView } = await import('./AgendaView');
+      render(<AgendaView />);
+      const list = await screen.findByRole('listbox');
+      await screen.findByText(/Planung/);
+      fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
+      const question = await screen.findByRole('dialog', { name: 'Trotzdem duplizieren?' });
+      expect(question.textContent).toMatch(/Dieser Termin ist abgesagt/);
+      const created = () => invokeMock.mock.calls.filter(([command]) => command === 'create_event');
+      expect(created()).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Trotzdem duplizieren' }));
+      await waitFor(() => expect(created()).toHaveLength(1));
+    } finally {
+      delete meeting.cancelled;
     }
   });
 });

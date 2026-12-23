@@ -282,7 +282,10 @@ anzeigen** ausblenden. Wird ein abgesagter Termin angezeigt, ist er gedimmt und
 sein Titel durchgestrichen, und Screenreader kündigen ihn mit einem
 nachgestellten „abgesagt“ an. Löschst du eine einzelne Wiederholung eines
 Serientermins, verschwindet diese Wiederholung vollständig – sie bleibt nicht
-als abgesagte Zeile stehen.
+als abgesagte Zeile stehen. Verschiebst du einen abgesagten Termin in einen
+anderen Kalender, kopierst oder duplizierst du ihn, steht der neue dort als
+normaler Termin, als fände er statt, und erinnert dich wieder; Aperio fragt
+vorher.
 
 ## Erinnerungen, die nur du bekommst
 

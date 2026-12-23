@@ -1,0 +1,165 @@
+//! One series as its calendar holds it now: its head and every occurrence
+//! that was changed or cancelled on its own.
+//!
+//! [`crate::cache::series_rows`] answers from the cache and says how far that
+//! reaches. This read is for whoever must know every row: an invitation, whose
+//! file carries them, and a move, a copy or a duplicate, which writes the
+//! series anew and says beforehand what that loses. It asks the provider
+//! wherever the cache cannot vouch for the whole series, and fails rather than
+//! guess.
+
+use cal_core::{Event, OVERRIDE_ID_MARKER};
+use serde::Serialize;
+
+use crate::cache::{series_rows, CacheStore, SeriesReach};
+use crate::registry::{AdapterRegistry, LOCAL_ID};
+
+/// How fresh the answer has to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Trust {
+    /// The cache answers where it vouches for the whole calendar as read since
+    /// its last write ([`SeriesReach::Complete`]).
+    CompleteCache,
+    /// The provider answers. For a move: its original is deleted afterwards,
+    /// and a change made elsewhere since the last refresh would go with it.
+    Provider,
+}
+
+/// A series to be written anew somewhere else.
+///
+/// Only serialized, as [`crate::cache::SeriesRows`]: the surfaces declare it
+/// themselves, generic over their own event type.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WholeSeries {
+    /// The series' own row.
+    pub series: Event,
+    /// Its changed and cancelled occurrences.
+    pub rows: Vec<Event>,
+}
+
+/// The series `event` as stored: its head and its changed and cancelled
+/// occurrences, under the ids they have now. Anything but a series, and a
+/// calendar no account serves (a local one, whose changed occurrence is an
+/// appointment of its own), comes back as it is, with none.
+///
+/// Where the cache answers, its row also names the series by the id it has
+/// now (Exchange re-mints it on every save). Anywhere else — a cache that
+/// holds a window (Google), any cache right after a write, which still shows
+/// the rows as they were before it, and where `trust` asks for it — the series
+/// is read whole from the provider ([`cal_core::CalendarFeature::get_series_rows`]).
+/// Its head is then the one stored, not the copy the cache or the caller held.
+///
+/// A read that fails, and a provider that cannot read a series, is an error,
+/// never the cache's rows.
+pub(crate) async fn stored_series(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    event: Event,
+    trust: Trust,
+) -> cal_core::Result<(Event, Vec<Event>)> {
+    if event.recurrence.is_none() {
+        return Ok((event, Vec::new()));
+    }
+    let account = registry.account_for_calendar(&event.calendar_id);
+    let Some(account) = account.filter(|account| account != LOCAL_ID) else {
+        return Ok((event, Vec::new()));
+    };
+    let cached = cache
+        .read_event(&account, &event.calendar_id, &event.id)
+        .map_err(|err| cal_core::Error::internal(err.to_string()))?
+        .filter(|cached| cached.recurrence.is_some());
+    // The series under the id the cache knows it by now.
+    let probe = match &cached {
+        Some(row) => Event {
+            id: row.id.clone(),
+            ..event.clone()
+        },
+        None => event.clone(),
+    };
+    let rows = series_rows(registry, cache, &probe.calendar_id, &probe.id)?;
+    if trust == Trust::CompleteCache && rows.reach == SeriesReach::Complete {
+        return Ok((cached.unwrap_or(event), rows.rows));
+    }
+    let adapter = registry
+        .calendar_adapter(&account)
+        .ok_or_else(|| crate::registry::calendar_not_routable(&probe.calendar_id))?;
+    let read = adapter.get_series_rows(&probe).await?;
+    let (heads, occurrences): (Vec<Event>, Vec<Event>) = read
+        .into_iter()
+        .partition(|row| !row.id.contains(OVERRIDE_ID_MARKER));
+    let head = heads
+        .into_iter()
+        .find(|row| row.recurrence.is_some())
+        .ok_or_else(|| {
+            cal_core::Error::NotFound(format!("the series '{}' is not at the provider", probe.id))
+        })?;
+    Ok((head, occurrences))
+}
+
+/// The series `event`, to be written anew: moved to another calendar, copied,
+/// duplicated. `live` asks the provider even where the cache vouches for every
+/// row: for a move, whose original is deleted afterwards.
+///
+/// It comes back under the id it was asked by, its occurrences too. Exchange
+/// folds the version into the id, so a head read just now has another one than
+/// the row the surface holds, and occurrences that name another head would
+/// read as none: the count would be zero, and every slot Exchange lists among
+/// the exceptions a deletion.
+///
+/// Two facts Aperio keeps itself, the colour label and the sound, are taken
+/// from `event`: no provider's answer has them.
+///
+/// Under a cancelled series no occurrence is marked cancelled. Exchange marks
+/// each changed one so once the series is; read as deletions they would leave
+/// gaps in the new series, which stands as if it took place. A deleted one
+/// stays among the exceptions.
+///
+/// An occurrence names no series and is refused: it would answer "none
+/// changed".
+pub async fn whole_series(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    event: Event,
+    live: bool,
+) -> cal_core::Result<WholeSeries> {
+    if event.id.contains(OVERRIDE_ID_MARKER) {
+        return Err(cal_core::Error::invalid_input(format!(
+            "'{}' names an occurrence, not a series",
+            event.id
+        )));
+    }
+    let (asked, color_label, sound) = (
+        event.id.clone(),
+        event.color_label.clone(),
+        event.sound.clone(),
+    );
+    let trust = if live {
+        Trust::Provider
+    } else {
+        Trust::CompleteCache
+    };
+    let (series, rows) = stored_series(registry, cache, event, trust).await?;
+    let rows = rows
+        .into_iter()
+        .map(|row| {
+            let slot = row.id.split_once(OVERRIDE_ID_MARKER).map(|(_, slot)| slot);
+            Event {
+                id: slot.map_or_else(
+                    || row.id.clone(),
+                    |slot| format!("{asked}{OVERRIDE_ID_MARKER}{slot}"),
+                ),
+                cancelled: row.cancelled && !series.cancelled,
+                ..row
+            }
+        })
+        .collect();
+    Ok(WholeSeries {
+        series: Event {
+            id: asked,
+            color_label,
+            sound,
+            ..series
+        },
+        rows,
+    })
+}

@@ -34,7 +34,6 @@ import {
   TASK_DND_TYPE,
   type MoveCopyScope,
   OriginalKeptError,
-  SeriesNotLoadedError,
   SeriesShiftRefusedError,
   type ShiftRefusal,
 } from '../../state/moveActions';
@@ -112,6 +111,7 @@ import {
   type TimedSpan,
   withDeletionsNotRestored,
   writeErrorMessage,
+  SeriesNotLoadedError,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event chip gets at `eventBlockFactor === 1`

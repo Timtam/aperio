@@ -525,6 +525,15 @@ struct EventRangeRequest {
     series_id: Option<String>,
 }
 
+/// A series to be written anew — the desktop `get_whole_series` payload.
+#[derive(serde::Deserialize)]
+struct WholeSeriesRequest {
+    event: cal_core::Event,
+    /// Ask the provider even where the cache is complete: for a move, whose
+    /// original goes.
+    live: bool,
+}
+
 /// Free/busy lookup request — the desktop `query_free_busy` payload.
 /// `range_start`/`range_end` are RFC-3339 UTC instants.
 #[derive(serde::Deserialize)]
@@ -2741,6 +2750,7 @@ impl Host {
                     account_id,
                     RecurrenceCapabilities::default(),
                     ReminderCapabilities::default(),
+                    false,
                 ));
             }
             Ok::<_, StoreError>((calendars, accounts, birthday_rows))
@@ -2775,7 +2785,8 @@ impl Host {
                     &account,
                     &account_kinds,
                 );
-                CalendarRow::new(c, account, caps, reminders)
+                let moves_events = self.registry.moves_events(&account);
+                CalendarRow::new(c, account, caps, reminders, moves_events)
             })
             .collect();
         rows.extend(birthday_rows);
@@ -2808,6 +2819,7 @@ impl Host {
             LOCAL_ID.to_string(),
             RecurrenceCapabilities::default(),
             host_core::builtin_adapters::local_reminder_capabilities(),
+            false,
         ))
     }
 
@@ -6137,6 +6149,24 @@ impl Host {
             ))
             .map_err(map_store_err)?;
         to_json(&fb)
+    }
+
+    /// A series to be written anew — moved to another calendar or copied —
+    /// with every changed occurrence, from `{event, live}`; a JSON
+    /// `WholeSeries` (`{series, rows}`). A read that cannot vouch for every
+    /// occurrence is an error. Mirrors the desktop `get_whole_series`.
+    pub fn whole_series_json(&self, request_json: String) -> Result<String, StoreError> {
+        let req: WholeSeriesRequest = from_json("request", &request_json)?;
+        let series = self
+            .runtime
+            .block_on(host_core::series_read::whole_series(
+                &self.registry,
+                &self.cache,
+                req.event,
+                req.live,
+            ))
+            .map_err(map_store_err)?;
+        to_json(&series)
     }
 
     /// Write the invitation (or cancellation) for the request's event, each
@@ -12000,6 +12030,61 @@ mod tests {
             answer,
             serde_json::json!({ "rows": [], "reach": { "kind": "complete" } }),
         );
+    }
+
+    /// A series to be written anew comes with its changed occurrences. A copy
+    /// takes them from a cache that has them all; a move (`live`) asks the
+    /// account all the same, here one that reads no series, and gets no row.
+    #[test]
+    fn a_whole_series_comes_from_the_cache_only_where_nothing_is_moved() {
+        let (_dir, host, _kc) = open_host();
+        host.registry
+            .register_host_adapter("acc-ext", Some(Arc::new(MovesThrough)), None);
+        host.registry.note_calendar_route("cal-ext", "acc-ext");
+        host.db
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                     VALUES ('acc-ext', 'caldav', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                    [],
+                )
+            })
+            .unwrap();
+        let event = |id: &str, recurrence: serde_json::Value| -> Event {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "calendar_id": "cal-ext", "title": "Standup",
+                "description": null, "location": null,
+                "start": "2026-06-01T09:00:00Z", "end": "2026-06-01T10:00:00Z", "all_day": false,
+                "recurrence": recurrence, "color_label": null, "reminders": [], "sound": null,
+                "attendees": [], "created_at": "2026-05-01T00:00:00Z",
+                "updated_at": "2026-05-01T00:00:00Z", "etag": null
+            }))
+            .unwrap()
+        };
+        let series = event(
+            "ev-1",
+            serde_json::json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] }),
+        );
+        let changed = event("ev-1::rid::2026-06-08T09:00:00Z", serde_json::Value::Null);
+        host.cache
+            .replace_calendar_events(
+                "acc-ext",
+                "cal-ext",
+                host_core::cache::unbounded_window(),
+                &[series.clone(), changed],
+            )
+            .unwrap();
+        let read = |live: bool| {
+            let request = serde_json::json!({ "event": series, "live": live });
+            host.whole_series_json(request.to_string())
+        };
+
+        let answer: serde_json::Value = serde_json::from_str(&read(false).unwrap()).unwrap();
+        assert_eq!(answer["series"]["id"], "ev-1");
+        let rows = answer["rows"].as_array().expect("the changed occurrences");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], "ev-1::rid::2026-06-08T09:00:00Z");
+        assert_eq!(core_object(&read(true).unwrap_err()).0, "unsupported");
     }
 
     /// Only the series read goes without a range: an event read without one

@@ -349,18 +349,34 @@ Feld mit `Tab` erreichst.
 > Kalender, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten
 > Termine der alten mit, sonst nichts: Ein einzeln geänderter Termin, etwa in
 > Outlook, ist zu seiner üblichen Zeit mit den Angaben der Serie wieder da.
-> `Strg+D` auf einem Termin einer Serie dupliziert die ganze Serie ab ihrem
-> ersten Termin, im selben Kalender. Eine Kopie oder ein Duplikat behält die
-> Zeitzone der Serie. Kann der andere Kalender sie nicht speichern, sagt
-> Aperio das und schreibt nichts: Wähle einen anderen Kalender oder ändere
-> die Zeitzone in der Serie; ein Duplikat bleibt in seinem Kalender, dort
-> hilft nur die Zeitzone. Ein Kalender, der keine Zeitzonen speichert, nimmt
-> die Serie ohne. Nach Exchange, Google oder Microsoft 365 verschoben oder
-> kopiert, oder in Exchange oder Google dupliziert, behält die neue Serie die
-> Löschungen ab heute (siehe den nächsten Kasten). Aus einem Google-Kalender
-> kennt Aperio gelöschte Termine von etwa drei Monaten vor heute bis ein Jahr
-> danach (siehe
+> Hat die Serie zu dieser Zeit keinen Termin mehr, weil sie inzwischen früher
+> endet, fehlt er in der neuen. Aperio sagt, wie viele das sind, und fragt,
+> bevor es etwas schreibt. Ein Termin, der beim Ändern in Aperio zu einem
+> eigenen Termin wurde, gehört nicht mehr zur Serie: Er bleibt im alten
+> Kalender, und du verschiebst ihn einzeln. `Strg+D` auf einem Termin einer
+> Serie dupliziert die ganze Serie ab ihrem ersten Termin, im selben
+> Kalender. Eine Kopie oder ein Duplikat
+> behält die Zeitzone der Serie. Kann der andere Kalender sie nicht speichern,
+> sagt Aperio das und schreibt nichts: Wähle einen anderen Kalender oder
+> ändere die Zeitzone in der Serie; ein Duplikat bleibt in seinem Kalender,
+> dort hilft nur die Zeitzone. Ein Kalender, der keine Zeitzonen speichert,
+> nimmt die Serie ohne. Nach Exchange, Google oder Microsoft 365 verschoben
+> oder kopiert, oder in Exchange oder Google dupliziert, behält die neue Serie
+> die Löschungen ab heute (siehe den nächsten Kasten und
 > [Fehlersuche & Protokolle](/de/guides/troubleshooting/#nach-dem-verschieben-kopieren-oder-duplizieren-einer-serie-ist-ein-termin-wieder-da)).
+
+> **Was Aperio vor dem Verschieben, Kopieren und Duplizieren fragt:** Ein
+> neuer Termin hat nicht alles, was der alte hatte. Aperio fragt vorher, wenn
+> Termine der Serie einzeln geändert wurden, wenn der Termin oder die Serie
+> abgesagt ist (der neue steht dort, als fände er statt) und wenn du deine
+> eigene Besprechung aus einem Kalender verschiebst, der sie dann den Gästen
+> absagt, wie iCloud: Im anderen Kalender wird niemand neu eingeladen. Im
+> Editor kommt die Frage beim Speichern. Vor dem Verschieben liest Aperio
+> eine Serie aus ihrem Kalender; ohne Verbindung sagt es, dass die Serie
+> nicht geladen werden konnte, und ändert nichts. In einen Kalender auf
+> diesem Gerät kopierst du auch ohne Verbindung, wo Aperio die ganze Serie
+> kennt, etwa aus iCloud oder Exchange, nicht aber aus Google oder einem
+> abonnierten Kalender.
 
 > **Eine neue Serie bei Exchange, Google oder Microsoft 365, und das Warten:**
 > Exchange und Microsoft 365 nehmen eine neue Serie ohne ihre gelöschten

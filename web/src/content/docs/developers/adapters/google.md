@@ -291,9 +291,10 @@ waits, the proof and the take-back are `series_steps::Run`
   surfaces show a "please wait" dialog while such a series is created.
 - Aperio reads Google's cancelled occurrences only as far as its cache
   window reaches, about a year ahead (150): a deletion further ahead is
-  cancelled at Google too, but once Aperio reads the series afresh it no
-  longer sees it, and a later copy of the series shows that occurrence
-  again.
+  cancelled at Google too, but once Aperio reads the calendar afresh it no
+  longer sees it, and splitting the series later ("this and all following")
+  shows that occurrence again in the new part. A move, a copy and a duplicate
+  read the whole series from Google first and keep it deleted.
 
 ## A busy Google, and saves of several requests
 

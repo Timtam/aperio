@@ -413,6 +413,10 @@ impl CalendarFeature for FfiCalendarAdapter {
         call_then_decode(self.vtable.get_series_rows, self.handle_addr, &args).await
     }
 
+    fn moves_events(&self) -> bool {
+        self.vtable.move_event.is_some()
+    }
+
     async fn move_event(
         &self,
         event_id: &str,
@@ -862,7 +866,9 @@ mod tests {
         assert_eq!(moved.id, "ev-1@cal-a");
         assert_eq!(moved.calendar_id, "cal-b");
         assert_eq!(moved.event.expect("read back").title, "Jour fixe");
+        assert!(adapter.moves_events());
         let without = make_fake_adapter(Some(fake_list_calendars));
+        assert!(!without.moves_events());
         let err = without
             .move_event("ev-1", "cal-a", "cal-b")
             .await

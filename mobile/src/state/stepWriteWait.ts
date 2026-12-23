@@ -7,9 +7,10 @@
 // which appears above any sheet (Toni, 2026-12-01). Kept apart from the host
 // COMPONENT so that file only exports a component (Fast Refresh). Mirrors the
 // desktop's useStepWriteWait. The feedback send uses the same dialog with its
-// own words (`waitWithDialog`).
+// own words (`waitWithDialog`), and so does a series read before a question
+// (`waitForRead`).
 
-import type { StepWriteWait } from '@aperio/shared';
+import { type StepWriteWait, waitingWhenSlow } from '@aperio/shared';
 
 /** What a "please wait" dialog says, where it is not a series in steps. */
 export interface WaitTexts {
@@ -66,6 +67,32 @@ export const stepWriteWait: StepWriteWait = (inSteps, write) =>
  */
 export function waitWithDialog<T>(texts: WaitTexts, write: () => Promise<T>): Promise<T> {
   return withDialog(texts, write);
+}
+
+/** How long a read runs before the phone shows that it waits. Longer than on
+ *  the desktop: every read starts in a screen that is held meanwhile, and the
+ *  system's alert takes its time to come and go. */
+const SLOW_READ_MS = 1000;
+
+/**
+ * The same dialog around the read before a question (`waitingWhenSlow`), saying
+ * `texts`, where it takes longer than a moment.
+ */
+export function waitForRead<T>(texts: WaitTexts, read: () => Promise<T>): Promise<T> {
+  return waitingWhenSlow(
+    read,
+    {
+      show: () => {
+        const top = hosts[hosts.length - 1];
+        if (openIn != null || top == null) return false;
+        openIn = top;
+        top.open(texts);
+        return true;
+      },
+      hide: closeIfOpen,
+    },
+    SLOW_READ_MS,
+  );
 }
 
 async function withDialog<T>(texts: WaitTexts | undefined, write: () => Promise<T>): Promise<T> {

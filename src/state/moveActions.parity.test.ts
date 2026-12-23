@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  type AnewOptions,
+  type AnewWrite,
   IntoCalendarRefusedError,
   missingOf,
   movedRowsOf,
+  NOTHING_LOST,
+  type PreparedAnew,
+  SeriesNotLoadedError,
   type StepWriteOptions,
   type StepWriteWait,
   writeErrorOf,
@@ -17,7 +22,7 @@ const { invokeMock, phone } = vi.hoisted(() => ({
     addEventExdate: vi.fn(),
     createEvent: vi.fn(),
     getEventById: vi.fn(),
-    getSeriesRows: vi.fn(),
+    getWholeSeries: vi.fn(),
     updateEvent: vi.fn(),
     updateTask: vi.fn(),
   },
@@ -34,7 +39,7 @@ import {
   moveOrCopyEvent as desktopMoveOrCopy,
   moveTaskToList as desktopMoveTaskToList,
   OriginalKeptError,
-  writtenByMove as desktopWrittenByMove,
+  prepareWrite as desktopPrepareWrite,
 } from './moveActions';
 import { Facts, coreError } from '../testing/coreErrors';
 
@@ -51,7 +56,7 @@ type MoveOrCopy = (
   targetCalendarId: string,
   mode: 'move' | 'copy',
   scope: 'occurrence' | 'series',
-  steps?: StepWriteOptions,
+  steps?: AnewOptions<CalendarEvent>,
 ) => Promise<CalendarEvent | null>;
 async function phoneMoveOrCopy(...args: Parameters<MoveOrCopy>): Promise<CalendarEvent | null> {
   const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
@@ -136,11 +141,11 @@ const FROM = {
 function serve(master: CalendarEvent, rows: CalendarEvent[]) {
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === 'get_event_by_id') return Promise.resolve(master);
-    if (cmd === 'get_series_rows') return Promise.resolve({ rows, reach: { kind: 'complete' } });
+    if (cmd === 'get_whole_series') return Promise.resolve({ series: master, rows });
     return Promise.resolve({});
   });
   phone.getEventById.mockResolvedValue(master);
-  phone.getSeriesRows.mockResolvedValue({ rows, reach: { kind: 'complete' } });
+  phone.getWholeSeries.mockResolvedValue({ series: master, rows });
   phone.updateEvent.mockResolvedValue({});
   phone.createEvent.mockResolvedValue({});
 }
@@ -183,6 +188,31 @@ describe('a whole series moved or copied, on the desktop and the phone alike', (
         });
       }
     }
+  }
+});
+
+describe('a series made ready for the question, on the desktop and the phone alike', () => {
+  const reads = [phone.getEventById, phone.getWholeSeries];
+  for (const mode of ['move', 'copy'] as const) {
+    // Read again after the yes, it could be another series than the one that
+    // was counted.
+    it(`${mode}: is what is written, and nothing is read again`, async () => {
+      const shape = SHAPES.exchange;
+      serve(shape.master, shape.rows);
+      const counted = asEvent({ ...BASE, start: '2026-06-02T09:00:00.000Z', tzid: 'Europe/Berlin' });
+      const steps = { prepared: { row: counted, loss: NOTHING_LOST } };
+      const expected = {
+        start: counted.start,
+        recurrence: BASE.recurrence,
+        tzid: 'Europe/Berlin',
+      };
+      await desktopMoveOrCopy(shape.master, 'c2', mode, 'series', steps);
+      expect(desktopWrote(mode)).toMatchObject(expected);
+      expect(invokeMock.mock.calls.filter(([cmd]) => String(cmd).startsWith('get_'))).toEqual([]);
+      await phoneMoveOrCopy(shape.master, 'c2', mode, 'series', steps);
+      expect(phoneWrote(mode)).toMatchObject(expected);
+      for (const read of reads) expect(read).not.toHaveBeenCalled();
+    });
   }
 });
 
@@ -306,18 +336,19 @@ describe('an occurrence moved or copied keeps its zones, on the desktop and the 
  * (review round 6, K2): from a changed occurrence, the whole series' master's
  * reminders and zones; for only that occurrence, its own. Both surfaces.
  */
-describe('writtenByMove', () => {
-  type Written = (
-    event: CalendarEvent,
-    scope: 'occurrence' | 'series',
-    target?: StepWriteOptions['target'],
-  ) => Promise<unknown>;
-  async function phoneWrittenByMove(...args: Parameters<Written>) {
+describe('prepareWrite', () => {
+  type Prepare = (event: CalendarEvent, as: AnewWrite) => Promise<PreparedAnew<CalendarEvent>>;
+  async function phonePrepareWrite(...args: Parameters<Prepare>) {
     const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
-      writtenByMove: Written;
+      prepareWrite: Prepare;
     };
-    return phoneModule.writtenByMove(...args);
+    return phoneModule.prepareWrite(...args);
   }
+  const move = (scope: AnewWrite['scope'], target?: AnewWrite['target']): AnewWrite => ({
+    mode: 'move',
+    scope,
+    target,
+  });
   const after = [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }];
   const master = {
     id: 'ev-series',
@@ -341,38 +372,53 @@ describe('writtenByMove', () => {
   } as unknown as CalendarEvent;
   const berlinOnly = { time_zones: ['Europe/Berlin'], end_zone: true };
   const surfaces = [
-    ['desktop', desktopWrittenByMove as unknown as Written],
-    ['phone', phoneWrittenByMove],
+    ['desktop', desktopPrepareWrite as Prepare],
+    ['phone', phonePrepareWrite],
   ] as const;
+  const wholeReads = () =>
+    invokeMock.mock.calls.filter((c) => c[0] === 'get_whole_series').length +
+    phone.getWholeSeries.mock.calls.length;
 
-  beforeEach(() => {
-    invokeMock.mockImplementation((cmd: string) =>
-      Promise.resolve(cmd === 'get_event_by_id' ? master : null),
-    );
-    phone.getEventById.mockResolvedValue(master);
-  });
+  beforeEach(() => serve(master, [changed]));
 
-  it.each(surfaces)("%s: the whole series from a changed occurrence writes the master's", async (_n, written) => {
-    await expect(written(changed, 'series')).resolves.toEqual({ reminders: after });
-    // Judged on the master's zone, not the changed occurrence's (K2).
-    await expect(written(changed, 'series', berlinOnly)).resolves.toEqual({
-      reminders: after,
-      refusal: { reason: 'not_storable', edge: 'start', zone: 'America/New_York' },
+  it.each(surfaces)("%s: the whole series from a changed occurrence writes the master's", async (_n, prepare) => {
+    const ready = await prepare(changed, move('series'));
+    expect(ready.row.id).toBe('ev-series');
+    expect(ready.row.reminders).toEqual(after);
+    expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
+    expect(wholeReads()).toBe(1);
+    // Judged on the master's zone, not the changed occurrence's (K2), and
+    // before the series is read whole.
+    const refused = await prepare(changed, move('series', berlinOnly));
+    expect(refused.row.reminders).toEqual(after);
+    expect(refused.refusal).toEqual({
+      reason: 'not_storable',
+      edge: 'start',
+      zone: 'America/New_York',
     });
+    expect(wholeReads()).toBe(1);
   });
 
-  it.each(surfaces)('%s: only that occurrence writes its own', async (_n, written) => {
-    await expect(written(changed, 'occurrence', berlinOnly)).resolves.toEqual({ reminders: [] });
-    await expect(written(changed, 'occurrence', { time_zones: ['Asia/Tokyo'] })).resolves.toEqual({
-      reminders: [],
-      refusal: { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' },
+  it.each(surfaces)('%s: only that occurrence writes its own, and reads nothing', async (_n, prepare) => {
+    const ready = await prepare(changed, move('occurrence', berlinOnly));
+    expect(ready).toEqual({ row: changed, loss: NOTHING_LOST, refusal: undefined });
+    const refused = await prepare(changed, move('occurrence', { time_zones: ['Asia/Tokyo'] }));
+    expect(refused.refusal).toEqual({
+      reason: 'not_storable',
+      edge: 'start',
+      zone: 'Europe/Berlin',
     });
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(phone.getEventById).not.toHaveBeenCalled();
+    expect(wholeReads()).toBe(0);
   });
 
-  it.each(surfaces)("%s: a master that cannot be loaded gives the event's, and no refusal", async (_n, written) => {
+  it.each(surfaces)('%s: a master that cannot be loaded is an error before any question', async (_n, prepare) => {
     invokeMock.mockImplementation(() => Promise.resolve(null));
     phone.getEventById.mockResolvedValue(null);
-    await expect(written(changed, 'series', { time_zones: ['Asia/Tokyo'] })).resolves.toEqual({ reminders: [] });
+    await expect(
+      prepare(changed, move('series', { time_zones: ['Asia/Tokyo'] })),
+    ).rejects.toBeInstanceOf(SeriesNotLoadedError);
   });
 
   // Decision 138: said before the questions about a move, not after them. The
@@ -382,8 +428,11 @@ describe('writtenByMove', () => {
     const takesWeekly = {
       recurrence_capabilities: { deletions_in_steps: false, frequencies: ['weekly' as const] },
     };
-    const refused = async (...args: Parameters<Written>) =>
-      ((await phoneWrittenByMove(...args)) as { seriesRefused?: boolean }).seriesRefused ?? false;
+    const refused = async (
+      event: CalendarEvent,
+      scope: AnewWrite['scope'],
+      target: AnewWrite['target'],
+    ) => (await phonePrepareWrite(event, move(scope, target))).seriesRefused ?? false;
     expect(await refused(master, 'series', takesNone)).toBe(true);
     // Its master's rule goes, though a changed occurrence carries none.
     expect(await refused(changed, 'series', takesNone)).toBe(true);
@@ -414,7 +463,7 @@ describe('a move or copy into a calendar that cannot store its zones, on the des
   const steps = (target: StepWriteOptions['target']): StepWriteOptions => ({ target });
   const berlinOnly = { time_zones: ['Europe/Berlin'], end_zone: true };
   const desktopWrites = () =>
-    invokeMock.mock.calls.map((c) => c[0]).filter((cmd) => cmd !== 'get_event_by_id' && cmd !== 'get_series_rows');
+    invokeMock.mock.calls.map((c) => c[0]).filter((cmd) => cmd !== 'get_event_by_id' && cmd !== 'get_whole_series');
   const phoneWrites = () =>
     phone.updateEvent.mock.calls.length + phone.createEvent.mock.calls.length + phone.addEventExdate.mock.calls.length;
 

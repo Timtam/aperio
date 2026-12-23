@@ -21,11 +21,13 @@ import {
   type MovedRow,
   movedSentence,
   movedThenFailedSentence,
+  type PreparedAnew,
   readFailureSentence,
   selectableEventCalendars,
   selectableTaskLists,
   taskTimeLossQuestion,
   writeErrorMessage,
+  SeriesNotLoadedError,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -33,13 +35,12 @@ import {
   createSection as apiCreateSection,
   createTask as apiCreateTask,
 } from '../api/client';
-import type { Task } from '../api/types';
+import type { CalendarEvent, Task } from '../api/types';
 import {
   moveOrCopyEvent,
   moveTaskToList,
-  writtenByMove,
+  prepareWrite,
   type MoveCopyScope,
-  SeriesNotLoadedError,
 } from '../state/moveActions';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -92,7 +93,7 @@ export function MoveCopyDialog({
   const { invalidateData } = useDialogState();
   // The "please wait" dialog while a series is created in steps (decisions
   // 227, 265), and the sentence that a new series may stand (210).
-  const { waitDialog, wait } = useStepWriteWait();
+  const { waitDialog, wait, readWait } = useStepWriteWait();
   // What a move or a copy left that doing it again would write twice: a new
   // series that may stand (210), an item without one of its follow-up steps
   // (273), an original the provider was too busy to delete (277).
@@ -282,9 +283,10 @@ export function MoveCopyDialog({
   const itemTitle =
     target.kind === 'event' ? target.event.title : target.task.title;
 
-  // Moving someone else's meeting declines it for the organizer, and
-  // reminders the target calendar does not keep would not arrive there: one
-  // question on submit, before anything is written (Toni, 2026-11-30; review
+  // Moving someone else's meeting declines it for the organizer, a new
+  // appointment does not carry everything the old one has, and reminders the
+  // target calendar does not keep would not arrive there: one question on
+  // submit, before anything is written (Toni, 2026-11-30 and 2026-12-22; review
   // round 5: "gleich mit ins Paket").
   const [moveAsk, setMoveAsk] = useState<{
     title: string;
@@ -305,10 +307,14 @@ export function MoveCopyDialog({
      *  render's (review round 4). */
     run: () => Promise<void>;
   } | null>(null);
-  // The question's reminders being read: a second press waits for it.
+  // What is written being read for the question: a second press waits for it.
   const preparing = useRef(false);
   const onSubmit = useCallback(
-    async (e: FormEvent, confirmed = false, withoutTimes = false) => {
+    async (
+      e: FormEvent,
+      asked: PreparedAnew<CalendarEvent> | null = null,
+      withoutTimes = false,
+    ) => {
       e.preventDefault();
       // One write at a time: a second Enter while a copy is on its way would
       // write it twice.
@@ -329,25 +335,37 @@ export function MoveCopyDialog({
         return;
       }
 
-      if (!confirmed && target.kind === 'event') {
-        // The reminders the write sends: the whole series' from a changed
-        // occurrence, not its own (review round 6). Read once at a time, and
-        // held like a write: the dialog is not closed under a press that is
-        // still on its way (review round 7; decision 210).
+      const into = calendars.find((c) => c.id === targetContainerId);
+      const from = calendars.find((c) => c.id === initialContainerId);
+      let prepared = asked;
+      if (prepared === null && target.kind === 'event') {
+        // The row the write sends, with what it loses: the whole series' from a
+        // changed occurrence, not its own (review round 6). Read once at a
+        // time, and held like a write: the dialog is not closed under a press
+        // that is still on its way (review round 7; decision 210).
         if (preparing.current) return;
         preparing.current = true;
         setSubmitting(true);
-        const into = calendars.find((c) => c.id === targetContainerId);
-        let written: Awaited<ReturnType<typeof writtenByMove>>;
+        const { event } = target;
         try {
-          written = await writtenByMove(target.event, scope, into);
+          prepared = await readWait(() =>
+            prepareWrite(event, { mode, scope, source: from, target: into }),
+          );
+        } catch (err) {
+          // Nothing was written: the dialog stays open.
+          setError(
+            err instanceof SeriesNotLoadedError
+              ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
+              : eventWriteErrorMessage(err, t),
+          );
+          return;
         } finally {
           preparing.current = false;
           setSubmitting(false);
         }
         // A zone the target cannot store is said before anything is asked,
         // and the dialog stays open for another calendar (K2).
-        const refused = intoCalendarRefusalText(written.refusal, 'copy', t);
+        const refused = intoCalendarRefusalText(prepared.refusal, 'copy', t);
         if (refused) {
           setError(refused);
           return;
@@ -355,18 +373,17 @@ export function MoveCopyDialog({
         const ask = eventMoveQuestion(
           {
             target: into,
-            reminders: written.reminders,
+            source: from,
+            reminders: prepared.row.reminders,
+            loss: prepared.loss,
             mode,
-            invitation: invitationMoveQuestion(
-              calendars.find((c) => c.id === target.event.calendar_id),
-              target.event,
-              mode,
-            ),
+            invitation: invitationMoveQuestion(from, event, mode),
           },
           t,
         );
         if (ask) {
-          setMoveAsk({ ...ask, run: () => onSubmit(e, true) });
+          const counted = prepared;
+          setMoveAsk({ ...ask, run: () => onSubmit(e, counted) });
           return;
         }
       }
@@ -383,7 +400,7 @@ export function MoveCopyDialog({
           t,
         );
         if (ask) {
-          setTimeAsk({ ...ask, run: () => onSubmit(e, true, true) });
+          setTimeAsk({ ...ask, run: () => onSubmit(e, null, true) });
           return;
         }
       }
@@ -394,8 +411,10 @@ export function MoveCopyDialog({
         if (target.kind === 'event') {
           const row = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
             wait,
-            target: calendars.find((c) => c.id === targetContainerId),
-            source: calendars.find((c) => c.id === target.event.calendar_id),
+            target: into,
+            source: from,
+            // What was asked about is what is written.
+            prepared: prepared ?? undefined,
           });
           moved = row ? [row] : [];
         } else {
@@ -482,6 +501,7 @@ export function MoveCopyDialog({
       targetList,
       submitting,
       wait,
+      readWait,
       calendars,
       taskLists,
       invalidateData,

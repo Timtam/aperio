@@ -146,7 +146,9 @@ export function DialogHost() {
         <MoveCopyDialog isOpen onClose={close} target={mode.target} />
       );
     case 'stepWrite':
-      return <StepWriteDialog notice={mode.notice} onClose={close} />;
+      return (
+        <StepWriteDialog reading={mode.reading} notice={mode.notice} onClose={close} />
+      );
     case 'eventGroup':
       return (
         <EventGroupDialog

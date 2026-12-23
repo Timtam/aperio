@@ -60,6 +60,11 @@ pub struct CalendarRow {
     /// ([`crate::builtin_adapters::reminder_capabilities_for_account`]). A
     /// birthday calendar keeps everything: its reminders never leave Aperio.
     pub reminder_capabilities: ReminderCapabilities,
+    /// Whether the account moves an event to another of its calendars in one
+    /// step that keeps everything
+    /// ([`cal_core::CalendarFeature::moves_events`]). Elsewhere it is written
+    /// anew there, and the frontend asks where that loses something.
+    pub moves_events: bool,
     /// Set on a synthesised birthday calendar (DESIGN §10.3), and only there:
     /// which contact list it shows. The row's `name` is then that list's own
     /// name, and a frontend builds what it shows — "Geburtstage – Familie" —
@@ -76,6 +81,7 @@ impl CalendarRow {
         account_id: String,
         recurrence_capabilities: RecurrenceCapabilities,
         reminder_capabilities: ReminderCapabilities,
+        moves_events: bool,
     ) -> Self {
         let birthdays = birthday_layer(&inner);
         // A birthday calendar's reminders are Aperio's own (its defaults ring
@@ -97,6 +103,7 @@ impl CalendarRow {
             account_id,
             recurrence_capabilities,
             reminder_capabilities,
+            moves_events,
             birthdays,
         }
     }

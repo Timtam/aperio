@@ -248,6 +248,8 @@
       "status": "its done status"
     },
     "quotedTitle": "\"{{title}}\"",
+    "moveDropped": "“{{title}}” was not moved: Aperio had a question first, but the calendar list had already changed.",
+    "duplicateDropped": "“{{title}}” was not duplicated: Aperio had a question first, but the view had already changed.",
     "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}."
   },
   "toast": {
@@ -615,7 +617,8 @@
     "stepWrite": {
       "failedTitle": "Not completed",
       "title": "Working, please wait …",
-      "body": "Aperio is creating the series and removing its deleted occurrences there one by one. This can take up to half a minute."
+      "body": "Aperio is creating the series and removing its deleted occurrences there one by one. This can take up to half a minute.",
+      "reading": "Aperio is reading the series. It goes on here after that."
     },
     "firstLaunchWizard": {
       "title": "Welcome to Aperio",
@@ -2239,6 +2242,23 @@
         "titleCopy": "Copy anyway?",
         "askCopy": "Copy it like this anyway?",
         "yesCopy": "Copy anyway",
+        "titleDuplicate": "Duplicate anyway?",
+        "askDuplicate": "Duplicate it like this anyway?",
+        "yesDuplicate": "Duplicate anyway",
+        "changedMove_one": "One occurrence changed on its own is back at its usual time in “{{calendar}}”, with the series' details.",
+        "changedMove_other": "{{count}} occurrences changed on their own are back at their usual time in “{{calendar}}”, with the series' details.",
+        "changedCopy_one": "One occurrence changed on its own stands at its usual time in the copy, with the series' details.",
+        "changedCopy_other": "{{count}} occurrences changed on their own stand at their usual time in the copy, with the series' details.",
+        "outsideMove_one": "One occurrence changed on its own lies outside the series and does not come along to “{{calendar}}”.",
+        "outsideMove_other": "{{count}} occurrences changed on their own lie outside the series and do not come along to “{{calendar}}”.",
+        "outsideCopy_one": "One occurrence changed on its own lies outside the series and is missing from the copy.",
+        "outsideCopy_other": "{{count}} occurrences changed on their own lie outside the series and are missing from the copy.",
+        "cancelledMove": "This event is cancelled. In “{{calendar}}” it becomes a normal event, as if it took place.",
+        "cancelledSeriesMove": "This series is cancelled. In “{{calendar}}” it becomes a normal series, as if it took place.",
+        "cancelledCopy": "This event is cancelled. The copy is a normal event, as if it took place.",
+        "cancelledSeriesCopy": "This series is cancelled. The copy is a normal series, as if it took place.",
+        "guests": "The calendar server informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
+        "guestsNamed": "{{service}} informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
         "titleImport": "Import anyway?",
         "askImport": "Import like this anyway?",
         "yesImport": "Import anyway",
