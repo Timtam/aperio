@@ -10,6 +10,7 @@ use cal_core::operation::{Hold, OperationState};
 use tokio::time::Instant;
 
 use super::journal::{self, Lane, Operation};
+use super::runner::is_put_off;
 use super::Operations;
 use crate::account_gate::now_ms;
 use crate::cache::SyncScope;
@@ -117,7 +118,9 @@ impl Operations {
         };
         let needs_you = |op: &Operation| op.state == OperationState::Question || op.wants_sign_in();
         for op in &ops {
-            if !matches!(op.state, OperationState::Waiting | OperationState::Sending) {
+            if !matches!(op.state, OperationState::Waiting | OperationState::Sending)
+                || is_put_off(&ops, op)
+            {
                 continue;
             }
             let mut first = op;

@@ -1,6 +1,8 @@
 use super::*;
 use crate::task_diff::tests::{at, day, person, task, weekly};
-use crate::{BusyDetail, BusyReach, TaskPriority, TaskStatus, WriteRefusal, ASSIGNEES_STEP};
+use crate::{
+    BusyDetail, BusyReach, RecurrenceAnchor, TaskPriority, TaskStatus, WriteRefusal, ASSIGNEES_STEP,
+};
 
 fn busy() -> Error {
     Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account)
@@ -42,6 +44,12 @@ fn a_task_says_what_its_change_waits_for() {
     ];
     for (kind, state, mark) in said {
         assert_eq!(pending_mark(kind, state, false), mark, "{kind:?} {state:?}");
+    }
+    // A task beside it is to be created: this one was saved.
+    for kind in OperationKind::ALL.into_iter().filter(|kind| kind.creates()) {
+        for state in OperationState::ALL {
+            assert_eq!(pending_mark(kind, state, true), None, "{kind:?} {state:?}");
+        }
     }
     // A request that may have arrived: "not sent" would not be true.
     let unsure = |kind| pending_mark(kind, Waiting, true);
@@ -98,6 +106,75 @@ fn an_answer_says_what_becomes_of_the_change() {
     assert_eq!(step_outcome(DeleteTask, Err(&gone)), StepOutcome::Landed);
     assert_eq!(step_outcome(EditTask, Err(&gone)), StepOutcome::Refused);
     assert_eq!(step_outcome(EditTask, Ok(())), StepOutcome::Landed);
+    // What is to be created has no other version, and its list may be gone.
+    for kind in [OperationKind::NextTurn, OperationKind::TurnRecord] {
+        let conflict = Error::Conflict("409".into());
+        assert_eq!(step_outcome(kind, Err(&conflict)), StepOutcome::Refused);
+        assert_eq!(step_outcome(kind, Err(&gone)), StepOutcome::Refused);
+        let held = StepOutcome::Held(Hold::Busy);
+        assert_eq!(step_outcome(kind, Err(&busy())), held);
+    }
+}
+
+/// A turn that is over leaves the next one to create, or a record of itself.
+/// Either is told from an edit, and yours to keep without a copy to compare with.
+#[test]
+fn a_change_may_create_another_task() {
+    let open = weekly_task();
+    let check_off = edited(&open, |t| t.status = TaskStatus::Completed);
+    let over = check_off.completed_turn().unwrap();
+    assert_eq!((over.status, &over.id), (TaskStatus::Completed, &open.id));
+    let kinds = [
+        (TaskStatus::Open, OperationKind::NextTurn),
+        (TaskStatus::Completed, OperationKind::TurnRecord),
+    ];
+    for (status, kind) in kinds {
+        let created = Task { status, ..task("") };
+        let change = TaskChange::creation(over.clone(), created);
+        assert_eq!(change.kind(), kind);
+        assert!(change.kind().creates());
+        assert_eq!(change.insisted(None), Some(change.clone()));
+        assert_eq!(change.completed_turn(), None);
+        assert!(!change.reopens());
+    }
+    let renamed = edited(&open, |t| t.title = "Bins in".into());
+    assert_eq!(renamed.completed_turn(), None);
+    assert!(!renamed.kind().creates());
+    // An edit or a deletion of a task that is gone has nothing to change.
+    assert_eq!(renamed.insisted(None), None);
+    assert_eq!(TaskChange::deletion(open).insisted(None), None);
+}
+
+/// A task is opened again by an edit that says so, whatever else it says.
+#[test]
+fn a_change_may_open_a_task_again() {
+    let mut over = weekly_task();
+    over.status = TaskStatus::Completed;
+    for status in [TaskStatus::Open, TaskStatus::InProgress] {
+        let opened = edited(&over, |t| {
+            t.status = status;
+            t.title = "Bins in".into();
+        });
+        assert!(opened.reopens(), "{status:?}");
+    }
+    let renamed = edited(&over, |t| t.title = "Bins in".into());
+    let begun = edited(&weekly_task(), |t| t.status = TaskStatus::InProgress);
+    for other in [renamed, begun, TaskChange::deletion(over)] {
+        assert!(!other.reopens(), "{other:?}");
+    }
+}
+
+fn weekly_task() -> Task {
+    let mut repeats = task("t");
+    repeats.recurrence = Some(weekly());
+    repeats
+}
+
+fn planned_weekly() -> Task {
+    Task {
+        scheduled_date: day(7),
+        ..weekly_task()
+    }
 }
 
 #[test]
@@ -194,14 +271,6 @@ fn two_halves_that_do_not_fit_ask() {
         Remaining::Ask(vec![TaskField::ScheduledTime]),
         "the day went at the provider"
     );
-    let done = edited(&task("t"), |t| t.status = TaskStatus::Completed);
-    let mut repeats = task("t");
-    repeats.recurrence = Some(weekly());
-    assert_eq!(
-        done.remaining(Some(&repeats)),
-        Remaining::Ask(vec![TaskField::Status]),
-        "it repeats meanwhile"
-    );
 }
 
 /// A task taken off its day keeps its time, which the provider drops, and a
@@ -226,7 +295,7 @@ fn your_version_goes_over_theirs_where_you_insist() {
     row.title = "Theirs".into();
     row.priority = TaskPriority::High;
     assert!(matches!(change.remaining(Some(&row)), Remaining::Ask(_)));
-    let mine = change.insisted(row.clone()).unwrap();
+    let mine = change.insisted(Some(row.clone())).unwrap();
     let Remaining::Send(sent) = mine.remaining(Some(&row)) else {
         panic!("you decided");
     };
@@ -239,7 +308,7 @@ fn your_version_goes_over_theirs_where_you_insist() {
         "that one you have not seen"
     );
     let delete = TaskChange::deletion(task("t|1"));
-    let delete = delete.insisted(row.clone()).unwrap();
+    let delete = delete.insisted(Some(row.clone())).unwrap();
     assert_eq!(delete.remaining(Some(&row)), Remaining::Send(Box::new(row)));
 }
 
@@ -251,20 +320,20 @@ fn insisting_on_half_of_a_day_and_its_times_takes_both() {
     planned.deadline_date = day(9);
     let change = edited(&planned, |t| t.scheduled_time = at(9));
     let row = task("t");
-    let mine = change.insisted(row.clone()).unwrap();
+    let mine = change.insisted(Some(row.clone())).unwrap();
     let Remaining::Send(sent) = mine.remaining(Some(&row)) else {
         panic!("you decided");
     };
     assert_eq!((sent.scheduled_date, sent.scheduled_time), (day(3), at(9)));
     assert_eq!(sent.deadline_date, None, "of that you said nothing");
     let due = edited(&planned, |t| t.deadline_time = at(18));
-    let mine = due.insisted(row.clone()).unwrap().over(&row);
+    let mine = due.insisted(Some(row.clone())).unwrap().over(&row);
     assert_eq!((mine.deadline_date, mine.deadline_time), (day(9), at(18)));
     assert_eq!(mine.scheduled_date, None);
     let mut moved = planned;
     moved.scheduled_date = day(5);
     moved.deadline_date = None;
-    let mine = change.insisted(moved.clone()).unwrap();
+    let mine = change.insisted(Some(moved.clone())).unwrap();
     assert_eq!(mine.fields, [TaskField::ScheduledTime], "it fits their day");
     assert_eq!(mine.over(&moved).deadline_date, None);
 }
@@ -288,7 +357,7 @@ fn a_day_and_its_times_are_torn_each_by_themselves() {
     let Remaining::Ask(_) = change.remaining(Some(&row)) else {
         panic!("a time without its day would go out");
     };
-    let mine = change.insisted(row.clone()).unwrap();
+    let mine = change.insisted(Some(row.clone())).unwrap();
     let Remaining::Send(sent) = mine.remaining(Some(&row)) else {
         panic!("you decided");
     };
@@ -296,12 +365,138 @@ fn a_day_and_its_times_are_torn_each_by_themselves() {
     assert_eq!((sent.scheduled_date, sent.scheduled_time), (None, None));
 }
 
+/// A check-off is asked about where the task is on a day it cannot place. Yours
+/// completes the turn the task is on by then.
 #[test]
-fn a_turn_cannot_be_completed_by_insisting() {
+fn insisting_completes_the_turn_the_task_is_on() {
+    let open = planned_weekly();
+    let done = edited(&open, |t| t.status = TaskStatus::Completed);
+    let moved = Task {
+        scheduled_date: day(12),
+        ..open
+    };
+    let asks = Remaining::Ask(vec![TaskField::Status]);
+    assert_eq!(done.remaining(Some(&moved)), asks);
+    let mine = done.insisted(Some(moved.clone())).unwrap();
+    assert_eq!(mine.completed_turn().unwrap().scheduled_date, day(12));
+    let Remaining::Send(sent) = mine.remaining(Some(&moved)) else {
+        panic!("it is sent");
+    };
+    assert_eq!(sent.status, TaskStatus::Completed);
+    assert_eq!(sent.scheduled_date, day(12));
+}
+
+/// A provider that keeps the rule moves a completed task on to its next turn.
+/// There it is open, and what was sent, or somebody else did, is over.
+#[test]
+fn a_turn_is_over_once_the_task_is_on_a_later_one() {
+    let open = planned_weekly();
+    let on = |date| Task {
+        scheduled_date: date,
+        ..open.clone()
+    };
+    let done = edited(&open, |t| t.status = TaskStatus::Completed);
+    let cases = [
+        // (its day by now, a request went out, what became of the turn)
+        (day(7), false, Turn::Same),
+        (day(7), true, Turn::Same),
+        (day(14), false, Turn::Over),
+        (day(28), false, Turn::Over),
+        // Off the days of the rule: moved by hand, or by a provider that counts in
+        // another way.
+        (day(12), false, Turn::Unknown),
+        (day(12), true, Turn::Over),
+        (day(6), true, Turn::Unknown),
+        (None, true, Turn::Unknown),
+    ];
+    for (date, sent, turn) in cases {
+        let row = on(date);
+        assert_eq!(done.turn(&row, sent), turn, "{date:?} {sent}");
+        assert_eq!(done.is_past(&row, sent), turn == Turn::Over);
+        let asks = matches!(done.remaining(Some(&row)), Remaining::Ask(_));
+        assert_eq!(asks, date != day(7), "{date:?}");
+    }
+    // Moved and completed in one, it may stand on the new day already.
+    let moved = edited(&open, |t| {
+        t.scheduled_date = day(8);
+        t.status = TaskStatus::Completed;
+    });
+    assert_eq!(moved.turn(&on(day(8)), true), Turn::Same);
+    assert_eq!(moved.turn(&on(day(15)), false), Turn::Over);
+    // A deadline is as good a day.
+    let due = |date| Task {
+        deadline_date: date,
+        ..on(None)
+    };
+    let done = edited(&due(day(7)), |t| t.status = TaskStatus::Completed);
+    assert_eq!(done.turn(&due(day(14)), false), Turn::Over);
+}
+
+/// Where Aperio creates the next turn itself, the task stays where it is: another
+/// day is somebody's doing, and it is the same turn.
+#[test]
+fn a_task_nobody_moves_on_stays_on_its_turn() {
+    let mut open = planned_weekly();
+    open.recurrence.as_mut().unwrap().anchor = RecurrenceAnchor::FromCompletion;
+    let done = edited(&open, |t| t.status = TaskStatus::Completed);
+    let moved = Task {
+        scheduled_date: day(14),
+        ..open
+    };
+    assert_eq!(done.turn(&moved, true), Turn::Same);
+    assert!(matches!(done.remaining(Some(&moved)), Remaining::Send(_)));
+
+    // One that repeats only since then is completed for the turn it is on.
     let done = edited(&task("t"), |t| t.status = TaskStatus::Completed);
     let mut repeats = task("t");
     repeats.recurrence = Some(weekly());
-    assert_eq!(done.insisted(repeats), None);
+    assert!(matches!(done.remaining(Some(&repeats)), Remaining::Send(_)));
+    repeats.scheduled_date = day(14);
+    assert_eq!(done.turn(&repeats, false), Turn::Unknown);
+}
+
+/// What a check-off says besides the turn it completes is wanted all the same once
+/// that turn is over.
+#[test]
+fn what_is_not_of_the_turn_outlives_it() {
+    let open = planned_weekly();
+    let done = |t: &mut Task| {
+        t.status = TaskStatus::Completed;
+        t.scheduled_date = day(8);
+    };
+    assert_eq!(edited(&open, done).past_its_turn(), None);
+    let more = edited(&open, |t| {
+        done(t);
+        t.title = "Mine".into();
+    });
+    let left = more.past_its_turn().unwrap();
+    assert_eq!(left.fields, [TaskField::Title]);
+    assert!(!left.completes_a_turn());
+}
+
+/// Opened again while its check-off was on its way: the task goes back to the turn
+/// it was on, wherever its provider moved it.
+#[test]
+fn a_task_opened_again_goes_back_to_its_turn() {
+    let open = planned_weekly();
+    let done = edited(&open, |t| t.status = TaskStatus::Completed);
+    let shown = done.over(&open);
+    let again = edited(&shown, |t| t.status = TaskStatus::Open);
+    let next = Task {
+        scheduled_date: day(14),
+        ..open.clone()
+    };
+    let after = again.clone().once_landed(&done, &next);
+    let days = [TaskField::Status, TaskField::ScheduledDate];
+    assert_eq!(after.fields, days);
+    let Remaining::Send(sent) = after.remaining(Some(&next)) else {
+        panic!("it goes back");
+    };
+    assert_eq!((sent.status, sent.scheduled_date), (open.status, day(7)));
+    // Where the task stayed, it is only opened.
+    let after = again.once_landed(&done, &shown);
+    assert_eq!(after.fields, [TaskField::Status]);
+    assert!(after.reopens());
 }
 
 #[test]

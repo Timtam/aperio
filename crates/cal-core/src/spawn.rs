@@ -21,11 +21,11 @@
 //! trigger left the frequency walks. A VALID day past a month's length still
 //! clamps (Feb 30 → Feb 28), on both sides.
 
-use chrono::{Datelike, Days, Months, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate, TimeDelta};
 
 use crate::{
-    MonthDay, NewTask, RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement,
-    Task, TaskRecurrence, TaskStatus, Weekday,
+    recurrence_needs_extras, MonthDay, NewTask, RecurrenceAnchor, RecurrenceEnd,
+    RecurrenceFrequency, RecurrencePlacement, Task, TaskRecurrence, TaskStatus, Weekday,
 };
 
 /// The next instance to spawn when `template` (a recurring task) is completed,
@@ -60,7 +60,7 @@ pub fn next_recurrence_instance(template: &Task, completion_date: NaiveDate) -> 
 /// the provider can't repeat it and Aperio can't try to spawn from it. No
 /// section (let the provider file it in its done state) and no reminders (a
 /// finished task fires nothing).
-pub fn completion_record_for(completed: &Task) -> NewTask {
+fn completion_record_for(completed: &Task) -> NewTask {
     NewTask {
         keep_what_landed: false,
         title: completed.title.clone(),
@@ -84,6 +84,57 @@ pub fn completion_record_for(completed: &Task) -> NewTask {
         sound: None,
         assignees: completed.assignees.clone(),
     }
+}
+
+/// What is to be created at the provider of `completed`, a task that was just
+/// checked off there. `None` for one that does not repeat, or whose rule ended.
+///
+/// - The next turn, where the provider cannot hold the rule
+///   ([`recurrence_needs_extras`]): the task itself stays done.
+/// - A record of the turn, where the provider moves the task on to its next one
+///   and keeps no history ([`completion_record_for`]).
+///
+/// `completion_date` is the day it was completed on where the user is.
+pub fn follows_completion(completed: &Task, completion_date: NaiveDate) -> Option<NewTask> {
+    let rule = completed.recurrence.as_ref()?;
+    if recurrence_needs_extras(rule) {
+        next_recurrence_instance(completed, completion_date)
+    } else {
+        Some(completion_record_for(completed))
+    }
+}
+
+/// How far a provider's clock may be behind, and what it cuts off a time.
+const CLOCKS_APART: TimeDelta = TimeDelta::minutes(1);
+
+/// Whether `created`, what [`follows_completion`] asks for, stands among `rows`,
+/// the tasks of its list: another device was first, or the answer to its creation
+/// got lost. A series has one open turn at most, whatever became of that one
+/// since. A record is told by its title and its days, and one without a day by when
+/// it was completed: older ones are of the turns before.
+pub fn stands_already<'a>(created: &Task, rows: impl IntoIterator<Item = &'a Task>) -> bool {
+    let is_same = |row: &Task| {
+        row.title == created.title
+            && row.scheduled_date == created.scheduled_date
+            && row.deadline_date == created.deadline_date
+    };
+    let is_open = |row: &Task| matches!(row.status, TaskStatus::Open | TaskStatus::InProgress);
+    let is_record = created.status == TaskStatus::Completed;
+    let dated = created.scheduled_date.is_some() || created.deadline_date.is_some();
+    let of_this_turn = |row: &Task| {
+        let both = row.completed_at.zip(created.completed_at);
+        dated || both.is_none_or(|(row, turn)| row >= turn - CLOCKS_APART)
+    };
+    rows.into_iter().any(|row| match &created.series_id {
+        _ if is_record => {
+            row.status == TaskStatus::Completed
+                && row.recurrence.is_none()
+                && is_same(row)
+                && of_this_turn(row)
+        }
+        Some(_) => is_open(row) && row.series_id == created.series_id,
+        None => is_open(row) && is_same(row),
+    })
 }
 
 /// True when a date-ended rule (`OnDate`) has run past its boundary.
@@ -1045,5 +1096,147 @@ mod tests {
         );
         scheduled_on(&mut t, 2026, 1, 31);
         assert_eq!(spawn(&t).unwrap().scheduled_date, day(2026, 2, 28));
+    }
+
+    /// The provider keeps a plain rule itself and moves the task on: what is
+    /// missing is a record of the turn. Any other rule is Aperio's, and the next
+    /// turn is missing. Nothing is once the rule ended, or where there is none.
+    #[test]
+    fn what_follows_depends_on_who_keeps_the_rule() {
+        let day = NaiveDate::from_ymd_opt(2026, 5, 10).unwrap();
+        let plain = rule(
+            RecurrenceFrequency::Weekly,
+            1,
+            RecurrenceAnchor::FromDate,
+            RecurrencePlacement::Schedule,
+            None,
+        );
+        let mut over = template(plain, day);
+        over.scheduled_date = Some(day);
+        let record = follows_completion(&over, day).unwrap();
+        assert_eq!(record.status, TaskStatus::Completed);
+        assert_eq!(
+            (record.scheduled_date, record.recurrence),
+            (Some(day), None)
+        );
+
+        over.recurrence.as_mut().unwrap().anchor = RecurrenceAnchor::FromCompletion;
+        let next = follows_completion(&over, day).unwrap();
+        assert_eq!(next.status, TaskStatus::Open);
+        assert_eq!(next.scheduled_date, day.checked_add_days(Days::new(7)));
+
+        let ends = RecurrenceEnd::OnDate { date: day };
+        over.recurrence.as_mut().unwrap().end = Some(ends);
+        assert!(follows_completion(&over, day).is_none());
+        over.recurrence = None;
+        assert!(follows_completion(&over, day).is_none());
+    }
+
+    /// A next turn stands as soon as the series has an open one, on whatever day
+    /// and under whatever title. A record is told by both.
+    #[test]
+    fn what_follows_stands_already() {
+        let day = NaiveDate::from_ymd_opt(2026, 5, 10).unwrap();
+        let on_demand = rule(
+            RecurrenceFrequency::Weekly,
+            1,
+            RecurrenceAnchor::FromCompletion,
+            RecurrencePlacement::Schedule,
+            None,
+        );
+        let mut over = template(on_demand, day);
+        over.scheduled_date = Some(day);
+        let now = over.updated_at;
+        let task = |new: NewTask| new.not_yet_created("L", now);
+        let next = task(next_recurrence_instance(&over, day).unwrap());
+        let record = task(completion_record_for(&over));
+        assert_eq!(record.completed_at, Some(now));
+
+        // The turn that is over is neither.
+        for missing in [&next, &record] {
+            assert!(!stands_already(missing, [&over]));
+            assert!(stands_already(missing, [&over, missing]));
+        }
+        let mut moved = next.clone();
+        moved.title = "Another".into();
+        moved.scheduled_date = None;
+        moved.status = TaskStatus::InProgress;
+        assert!(stands_already(&next, [&moved]));
+        moved.status = TaskStatus::Cancelled;
+        assert!(!stands_already(&next, [&moved]));
+        moved.status = TaskStatus::Open;
+        moved.series_id = Some("series-2".into());
+        assert!(!stands_already(&next, [&moved]));
+
+        // Without a series there is only what it says.
+        let mut alone = next.clone();
+        alone.series_id = None;
+        assert!(stands_already(&alone, [&next]));
+        assert!(!stands_already(&alone, [&moved]));
+
+        for change in [
+            |t: &mut Task| t.title = "Another".into(),
+            |t: &mut Task| t.scheduled_date = None,
+            |t: &mut Task| t.deadline_date = t.scheduled_date,
+            |t: &mut Task| t.status = TaskStatus::Open,
+        ] {
+            let mut other = record.clone();
+            change(&mut other);
+            assert!(!stands_already(&record, [&other]), "{other:?}");
+        }
+
+        // With a day, whenever it was completed. Without one that alone says
+        // which turn it was, give or take a clock.
+        let mut before = record.clone();
+        before.completed_at = Some(now - TimeDelta::days(1));
+        assert!(stands_already(&record, [&before]));
+        let undated = |mut task: Task| {
+            task.scheduled_date = None;
+            task
+        };
+        let record = undated(record);
+        assert!(!stands_already(&record, [&undated(before.clone())]));
+        for since in [
+            Some(now - TimeDelta::seconds(1)),
+            Some(now + TimeDelta::days(1)),
+            None,
+        ] {
+            before.completed_at = since;
+            assert!(
+                stands_already(&record, [&undated(before.clone())]),
+                "{since:?}"
+            );
+        }
+    }
+
+    /// The copy of a task says all that the task does.
+    #[test]
+    fn a_copy_and_its_task_say_the_same() {
+        let day = NaiveDate::from_ymd_opt(2026, 5, 10).unwrap();
+        let mut full: Task = template(
+            rule(
+                RecurrenceFrequency::Monthly,
+                2,
+                RecurrenceAnchor::FromDate,
+                RecurrencePlacement::Backlog,
+                None,
+            ),
+            day,
+        );
+        full.description = Some("Behind the house".into());
+        full.section_id = Some("s".into());
+        full.parent_id = Some("p".into());
+        full.resurface_date = Some(day);
+        full.deadline_reminder_days = Some(3);
+        let copy = NewTask::copy_of(&full);
+        assert!(copy.keep_what_landed);
+        let task = copy.not_yet_created("L", full.created_at);
+        let there = Task {
+            id: String::new(),
+            updated_at: full.created_at,
+            completed_at: Some(full.created_at),
+            ..full
+        };
+        assert_eq!(task, there);
     }
 }

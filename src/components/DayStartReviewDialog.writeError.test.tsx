@@ -206,9 +206,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
     expect(sent()).toEqual(['t1', 't2', 't3']);
   });
 
-  it("holds back a repeating task's check-off at a busy provider, never another account's", async () => {
-    // A turn of a repeating task never waits (F11), so sending it would only
-    // keep the provider busy longer.
+  it("goes on with a repeating task's check-off at a busy provider: it waits too", async () => {
     const overdue = (id: string, title: string, list?: string, recurrence: unknown = null) =>
       ({
         ...slipped(id, title, list),
@@ -228,8 +226,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
     ]);
     fireEvent.click(await screen.findByRole('button', { name: 'Alle erledigt' }));
     await waitFor(() => expect(announce).toHaveBeenCalledWith(PARTLY));
-    // t2 shares t1's busy account, in another list; t4 is another account's.
-    expect(sent()).toEqual(['t1', 't3', 't4']);
+    expect(sent()).toEqual(['t1', 't2', 't3', 't4']);
   });
 
   it('says how many of a batch are only on this device yet', async () => {

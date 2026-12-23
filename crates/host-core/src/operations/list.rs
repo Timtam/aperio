@@ -274,8 +274,8 @@ impl Operations {
                 return Ok(None);
             }
             let row = task_row(tx, &op.account, &op.list, &op.item)?;
-            let mine = op.change.as_ref().zip(row);
-            let Some(mine) = mine.and_then(|(change, row)| change.insisted(row)) else {
+            let mine = op.change.as_ref();
+            let Some(mine) = mine.and_then(|change| change.insisted(row)) else {
                 return Ok(None);
             };
             op.set_change(mine);
@@ -360,9 +360,9 @@ impl Operations {
             && op.change.is_some()
             && op.made_for != self.account_state(c, &op.account)?;
         let task_id = row.as_ref().map(|row| row.id.clone());
-        let theirs = row.filter(|_| op.state == OperationState::Question);
+        let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
         let what = |change: TaskChange| {
-            let mine = theirs.clone().and_then(|row| change.insisted(row));
+            let mine = change.insisted(theirs.clone());
             let their_fields = theirs.as_ref();
             let their_fields = their_fields.map(|row| changed_task_fields(row, &change.base));
             PendingEdit {
@@ -405,16 +405,17 @@ impl Operations {
 
 /// The change `op`, which was turned away, waits again, in its place among those
 /// of the same task: after the one made before it, and before the one made
-/// after.
+/// after. What is to be created has no place among them.
 fn start_again(tx: &Connection, mut op: Operation, now: i64) -> DbResult<Operation> {
     let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
-    let at = ops.iter().position(|other| other.id == op.id);
-    let (before, after) = ops.split_at(at.unwrap_or(ops.len()));
-    let open = |other: &&Operation| other.state.is_open();
-    op.after = before.iter().rev().find(open).map(|op| op.id.clone());
-    if let Some(mut next) = after.iter().find(open).cloned() {
-        next.after = Some(op.id.clone());
-        journal::put(tx, &next)?;
+    if let Some(at) = ops.iter().position(|other| other.id == op.id) {
+        let (before, after) = ops.split_at(at);
+        let open = |other: &&Operation| other.state.is_open();
+        op.after = before.iter().rev().find(open).map(|op| op.id.clone());
+        if let Some(mut next) = after.iter().find(open).cloned() {
+            next.after = Some(op.id.clone());
+            journal::put(tx, &next)?;
+        }
     }
     op.start_over(now);
     journal::put(tx, &op)?;

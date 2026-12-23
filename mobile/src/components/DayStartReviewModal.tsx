@@ -764,9 +764,7 @@ export default function DayStartReviewModal({
             },
             { before: task, mayWait: true },
           ),
-        // A turn of a repeating task never waits (F11): a busy provider holds
-        // back the rest of those of its account (`writeAll`).
-        { laneOf, canWait: (task) => task.recurrence == null },
+        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,

@@ -540,7 +540,6 @@ fn write_host(app: &AppHandle) -> TaskWriteHost<'_> {
         registry: app.state::<Arc<AdapterRegistry>>().inner(),
         cache: app.state::<Arc<CacheStore>>().inner(),
         event_log: app.state::<Arc<EventLogWriter>>().inner(),
-        db: app.state::<DbHandle>().inner(),
         operations: app.state::<Arc<Operations>>().inner(),
         notice: &**app.state::<SchedulerHandle>().inner(),
     }

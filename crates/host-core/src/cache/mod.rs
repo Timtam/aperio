@@ -1423,7 +1423,7 @@ impl CacheStore {
     pub(crate) fn shown_tasks(&self, account: &str, list: &str) -> DbResult<Vec<Task>> {
         self.db.with_read_conn(|c| {
             let tx = c.unchecked_transaction()?;
-            let rows = rows_by_list(&tx, "cache_tasks", account, list)?;
+            let rows = task_rows(&tx, account, list)?;
             Ok(WaitingChanges::of(&tx, account, list)?.laid_over(rows))
         })
     }
@@ -2829,6 +2829,11 @@ fn rows_by_list<T: DeserializeOwned>(
     let mut stmt = c.prepare(&sql)?;
     let rows = stmt.query_map(params![account, list], |r| r.get::<_, String>(0))?;
     rows_to_structs(rows, table)
+}
+
+/// The provider's rows of a task list, but for those the store cannot read.
+pub(crate) fn task_rows(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Task>> {
+    rows_by_list(c, "cache_tasks", account, list)
 }
 
 /// The provider's row of the task `id` names, by its native id; `None` where the

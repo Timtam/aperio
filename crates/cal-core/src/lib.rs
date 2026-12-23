@@ -228,7 +228,7 @@ pub use signatures::{
     apply_signature, apply_signature_json, signature_in, signature_in_json, strip_signature,
     strip_signature_json, ApplySignatureInput, SignatureTextInput, SIGNATURE_MARKER,
 };
-pub use spawn::{advance, completion_record_for, next_recurrence_instance};
+pub use spawn::{advance, follows_completion, next_recurrence_instance, stands_already};
 pub use step_write::{
     all_day_deletion_day, busy_used_up, deletions_from_today, may_send, out_of_time_reason,
     take_back_wait, DeletionsFromToday, SettleBudget, INVITATION, INVITED, OUT_OF_TIME,

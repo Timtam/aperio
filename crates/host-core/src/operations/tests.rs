@@ -20,6 +20,8 @@ use crate::cache::CacheRefreshStatus;
 mod leave;
 #[path = "list_tests.rs"]
 mod list;
+#[path = "turns_tests.rs"]
+mod turns;
 
 /// Let `change` wait for a task of `list`, for the tests of what shows it.
 pub(crate) fn keep(db: &DbHandle, account: &str, list: &str, change: TaskChange) {
@@ -61,6 +63,8 @@ struct Board {
     slow: tokio::sync::Mutex<()>,
     /// This happens during the next read.
     when_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// It moves a repeating task on to its next turn once one is completed.
+    moves_on: AtomicBool,
 }
 
 impl Default for Board {
@@ -73,6 +77,7 @@ impl Default for Board {
             reads: Mutex::default(),
             slow: tokio::sync::Mutex::default(),
             when_read: Mutex::default(),
+            moves_on: AtomicBool::default(),
         }
     }
 }
@@ -118,6 +123,18 @@ fn next_version(row: &mut Task) {
     row.etag = Some((version + 1).to_string());
 }
 
+/// A provider that keeps the rule of a weekly task goes on to its next turn.
+fn move_on(row: &mut Task) {
+    let rule = row.recurrence.as_ref();
+    let keeps = rule.is_some_and(|rule| !recurrence_needs_extras(rule));
+    if keeps && row.status == TaskStatus::Completed {
+        row.status = TaskStatus::Open;
+        row.completed_at = None;
+        let next = |day: chrono::NaiveDate| day + chrono::Days::new(7);
+        row.scheduled_date = row.scheduled_date.map(next);
+    }
+}
+
 #[async_trait]
 impl TasksFeature for Board {
     async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
@@ -139,8 +156,21 @@ impl TasksFeature for Board {
         let rows = self.rows.lock().unwrap();
         Ok(rows.iter().filter(|t| t.list_id == list).cloned().collect())
     }
-    async fn create_task(&self, _: &str, _: cal_core::NewTask) -> cal_core::Result<Task> {
-        unreachable!("nothing that waits creates a task")
+    async fn create_task(&self, list: &str, new: cal_core::NewTask) -> cal_core::Result<Task> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(format!("create {}", new.title));
+        self.write(|| {
+            let mut rows = self.rows.lock().unwrap();
+            let row = Task {
+                id: format!("new{}", rows.len()),
+                etag: Some("1".into()),
+                ..new.not_yet_created(list, chrono::Utc::now())
+            };
+            rows.push(row.clone());
+            Ok(row)
+        })
     }
     async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
         let asked = format!("save {}", task.title);
@@ -163,6 +193,9 @@ impl TasksFeature for Board {
                 description: merged.or(task.description.clone()),
                 ..task
             };
+            if self.moves_on.load(Ordering::SeqCst) {
+                move_on(row);
+            }
             next_version(row);
             Ok(row.clone())
         });
@@ -324,20 +357,26 @@ impl Fixture {
         }
     }
 
-    /// Begin a save that cannot wait.
+    /// Begin a save the surface cannot show as waiting.
     fn outside(&self, task: &Task) -> OnItsWay {
-        match self.begin(task) {
-            Begun::Goes(sent @ OnItsWay::Outside(_)) => sent,
-            begun => panic!("it cannot wait: {begun:?}"),
-        }
+        self.outside_from(&self.opened(&task.id), task)
+    }
+
+    fn outside_from(&self, before: &Task, task: &Task) -> OnItsWay {
+        let next = Next::Edit(Box::new(task.clone()));
+        self.operations
+            .outside(ACC, LIST, &task.id, next, Some(before))
     }
 
     /// The save `sent` of `task` reaches the provider.
     async fn arrives(&self, task: Task, mut sent: OnItsWay) -> Task {
         let task = self.operations.brought_up(task, &mut sent).unwrap();
         let row = self.board.update_task(task).await.unwrap();
-        self.operations
-            .saved(ACC, LIST, native_id(&row.id), Some(&row), sent);
+        let id = native_id(&row.id);
+        let next = self.operations.saved(ACC, LIST, id, Some(&row), sent);
+        if let Some(next) = next {
+            self.operations.create(&*self.board, next).await;
+        }
         row
     }
 
@@ -731,18 +770,16 @@ async fn a_save_goes_on_without_the_one_that_was_turned_away() {
     assert_eq!(row.description.as_deref(), Some("more"));
 }
 
-/// Checking off a repeating task brings its next turn, so it is never kept
-/// (F11), not even where the account is held or another change waits.
+/// A save that cannot wait takes what was shown to wait along.
 #[tokio::test]
-async fn completing_a_repeating_task_never_waits() {
+async fn a_save_that_cannot_wait_takes_the_rest_along() {
     let f = Fixture::new().await;
     f.repeats("t1").await;
     f.hold();
-    f.outside(&f.edited("t1", done));
     f.save("t1", "Mine").await.unwrap();
     let done = f.edited("t1", done);
     let sent = f.outside(&done);
-    // It carried the title with it, so nothing is left waiting.
+    f.let_go();
     let row = f.arrives(done, sent).await;
     assert_eq!(row.title, "Mine");
     assert_eq!(f.journal(), []);
@@ -1288,6 +1325,7 @@ async fn a_save_outside_the_queue_ends_what_it_took() {
             let more = f.edited("t1", |t| t.description = Some("more".into()));
             assert!(matches!(f.begin(&more), Begun::Waits(_)));
         }
+        f.let_go();
         let row = f.arrives(turn, sent).await;
         assert_eq!(f.journal().len(), usize::from(later));
         let shown = f.shown("t1");
@@ -1298,7 +1336,6 @@ async fn a_save_outside_the_queue_ends_what_it_took() {
             continue;
         }
         assert_eq!(shown.description.as_deref(), Some("more"));
-        f.let_go();
         f.run().await;
         let row = f.board.row("t1");
         assert_eq!(row.description.as_deref(), Some("more"));
@@ -1807,10 +1844,10 @@ async fn a_save_outside_the_queue_leaves_a_question_open() {
         let turn = f.edited("t1", done);
         assert_eq!(turn.title, "Mine");
         let sent = f.outside(&turn);
+        f.let_go();
         let row = f.arrives(turn, sent).await;
         assert_eq!(row.status, TaskStatus::Completed);
         assert_eq!(row.title, "Theirs", "{looked}");
-        f.let_go();
         f.run().await;
         assert_eq!(f.states(), [OperationState::Question]);
         assert_eq!(f.shown("t1").title, "Mine");
@@ -2229,9 +2266,7 @@ async fn an_editor_from_before_a_waiting_change_does_not_take_it_back() {
     f.operations.failed(sent, &busy()).unwrap();
     let mut turn = opened.clone();
     done(&mut turn);
-    let Begun::Goes(sent) = f.begin_from(&opened, &turn) else {
-        panic!("a turn never waits");
-    };
+    let sent = f.outside_from(&opened, &turn);
     let row = f.arrives(turn, sent).await;
     assert_eq!(row.status, TaskStatus::Completed);
     assert_eq!(f.shown("t1").title, "Mine");

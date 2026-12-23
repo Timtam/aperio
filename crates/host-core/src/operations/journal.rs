@@ -199,13 +199,28 @@ fn shown_states() -> String {
     words(|state| state.is_open() || state == OperationState::Refused)
 }
 
-/// The states whose changes may still arrive.
+/// The states `wanted` names.
 fn words(wanted: impl Fn(OperationState) -> bool) -> String {
-    let words: Vec<String> = OperationState::ALL
-        .into_iter()
-        .filter(|state| wanted(*state))
-        .map(|state| format!("'{}'", state.word()))
-        .collect();
+    let states = OperationState::ALL.into_iter();
+    let states = states.filter(|state| wanted(*state));
+    quoted(states.map(OperationState::word))
+}
+
+/// Leaves out what is to be created: the task beside which it is shows nothing of
+/// that, and no change of it has to do with that.
+fn of_the_task() -> String {
+    format!("kind NOT IN {}", kinds(OperationKind::creates))
+}
+
+/// The kinds `wanted` names.
+fn kinds(wanted: impl Fn(OperationKind) -> bool) -> String {
+    let kinds = OperationKind::ALL.into_iter().filter(|kind| wanted(*kind));
+    quoted(kinds.map(OperationKind::word))
+}
+
+/// `words` as a list of SQL.
+fn quoted(words: impl Iterator<Item = &'static str>) -> String {
+    let words: Vec<String> = words.map(|word| format!("'{word}'")).collect();
     format!("({})", words.join(", "))
 }
 
@@ -254,8 +269,9 @@ pub(super) fn open_accounts(c: &Connection) -> DbResult<BTreeSet<String>> {
 /// What the tasks of a list show of their changes.
 pub(super) fn of_list(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Operation>> {
     let filter = format!(
-        "account_id = ?1 AND list_id = ?2 AND state IN {}",
-        shown_states()
+        "account_id = ?1 AND list_id = ?2 AND state IN {} AND {}",
+        shown_states(),
+        of_the_task()
     );
     select(c, &filter, params![account, list])
 }
@@ -271,7 +287,8 @@ pub(super) fn asks_about(c: &Connection, account: &str, list: Option<&str>) -> D
 
 /// [`of_list`] for every list.
 pub(super) fn of_every_list(c: &Connection) -> DbResult<Vec<Operation>> {
-    select(c, &format!("state IN {}", shown_states()), params![])
+    let filter = format!("state IN {} AND {}", shown_states(), of_the_task());
+    select(c, &filter, params![])
 }
 
 /// What one task shows of its changes.
@@ -282,8 +299,25 @@ pub(super) fn of_item(
     item: &str,
 ) -> DbResult<Vec<Operation>> {
     let filter = format!(
-        "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {}",
-        shown_states()
+        "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {} AND {}",
+        shown_states(),
+        of_the_task()
+    );
+    select(c, &filter, params![account, list, item])
+}
+
+/// What is still to be created since a turn of the task was completed, or was
+/// turned away.
+pub(super) fn to_create(
+    c: &Connection,
+    account: &str,
+    list: &str,
+    item: &str,
+) -> DbResult<Vec<Operation>> {
+    let filter = format!(
+        "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {} AND kind IN {}",
+        shown_states(),
+        kinds(OperationKind::creates)
     );
     select(c, &filter, params![account, list, item])
 }

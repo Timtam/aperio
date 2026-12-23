@@ -1110,7 +1110,6 @@ impl Host {
             registry: &self.registry,
             cache: &self.cache,
             event_log: &self.writer,
-            db: &self.db,
             operations: &self.operations,
             notice: &host_core::task_write::NoNotice,
         }

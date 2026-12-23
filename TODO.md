@@ -804,7 +804,7 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   was das Speichern nicht geändert hat, samt Id und Fassung. Den Weg für die
   mitgegebene Zeile gibt es dort schon (`TaskSave::before`), noch gibt sie keine
   Oberfläche mit. Beim Erledigen einer wiederkehrenden Aufgabe liest er die ganze
-  Liste (`record_external_recurrence_completion`).
+  Liste (`Operations::still_missing`).
   Jeder Adapter darf damit nur senden, was sich geändert hat.
   Vikunja spart so `PUT assignees/bulk` und den `GET /tasks/{id}` für
   `reconcile_parent`, wenn Zuweisungen und Eltern gleich bleiben: zwei
@@ -863,6 +863,16 @@ Vorschläge in Claude Code, die mit dem Screenreader kaum erreichbar sind und
 von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
+
+- [ ] **Beim Verschieben abgehakt: keine nächste Runde** (Nebenbefund aus
+      Stufe 5-1 der ausstehenden Änderungen, geprüft 2026-12-23): Hakst du im
+      Editor eine wiederkehrende Aufgabe ab und wählst im selben Speichern eine
+      andere Liste, und eine der beiden liegt bei einem Anbieter, kommt die
+      Aufgabe dort erledigt an, aber die nächste Runde oder der Eintrag unter
+      „Erledigt“ entsteht nicht (`move_across` in
+      crates/host-core/src/task_write.rs). Zwischen zwei lokalen Listen geht es.
+      Nach dem Anlegen der Kopie dasselbe anlegen wie nach einem Abhaken an Ort
+      und Stelle (`cal_core::follows_completion`).
 
 - [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
       Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft

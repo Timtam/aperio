@@ -13,6 +13,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
+use crate::db::DbHandle;
 
 const ACC: &str = "acc-x";
 
@@ -163,7 +164,6 @@ impl Fixture {
             registry: &self.registry,
             cache: &self.cache,
             event_log: &self.log,
-            db: &self.db,
             operations: &self.operations,
             notice: &self.heard,
         }
@@ -451,10 +451,14 @@ async fn the_phone_reminder_store_gets_no_recurrence_step() {
         let f = Fixture::new();
         let provider = Provider::fine();
         f.account(ACC, kind, provider.clone(), &["L1"]);
-        let mut done = completed(task("t-1", "L1"));
-        done.recurrence = Some(weekly());
+        let mut open = task("t-1", "L1");
+        open.recurrence = Some(weekly());
+        let rows = std::slice::from_ref(&open);
+        f.cache.replace_list_tasks(ACC, "L1", rows).unwrap();
 
-        update_task(&f.host(), done, None, false).await.unwrap();
+        update_task(&f.host(), completed(open), None, false)
+            .await
+            .unwrap();
 
         assert_eq!(provider.created.lock().unwrap().len(), records, "{kind}");
     }

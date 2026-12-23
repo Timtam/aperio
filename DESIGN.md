@@ -2848,7 +2848,7 @@ Bei `open→completed` einer Instanz mit Wiederholung wird die nächste Instanz 
   Ersten dieses Monats – einen Tag überfällig und sichtbar. Das kostet höchstens **einen**
   weiteren Haken, nie einen pro verstrichener Periode. `FromCompletion` zählt ohnehin ab
   dem Abschluss und ist davon nicht berührt.
-- **Läuft auch für externe Listen.** Bisher spawnt bei externen Aufgaben der Provider (über die RRULE); Bedarfs-/Backlog-Wiederholungen kennt kein Provider → **Aperio spawnt selbst**, für alle Listen.
+- **Läuft auch für externe Listen.** Bisher spawnt bei externen Aufgaben der Provider (über die RRULE); Bedarfs-/Backlog-Wiederholungen kennt kein Provider → **Aperio spawnt selbst**, für alle Listen. Kommt das Anlegen beim Provider nicht an, wartet es wie jede andere Änderung (`DESIGN-write-operations.md` §9.5, Stufe 5-1).
 
 ##### Idempotenz bei geteilten Listen
 

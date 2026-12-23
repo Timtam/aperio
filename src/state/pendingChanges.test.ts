@@ -7,6 +7,7 @@ import {
   pendingActions,
   pendingButtonName,
   pendingCannotKeep,
+  pendingChoices,
   pendingDiscardMessage,
   pendingEditorNote,
   pendingGlyph,
@@ -36,6 +37,7 @@ import { aChange, anEdit, aTask } from '../testing/pendingChanges';
 /** The words of the pending changes (`shared/pendingChanges.ts`), in German as
  *  both devices say them. */
 
+const KINDS = ['edit_task', 'delete_task', 'next_turn', 'turn_record'] as const;
 const t = i18n.getFixedT('de') as PendingWords['t'];
 const words: PendingWords = {
   t,
@@ -89,7 +91,7 @@ describe('a task with a pending change', () => {
 describe('the news of the changes that waited', () => {
   const news = (
     state: 'landed' | 'question' | 'refused' | 'given_up',
-    kind: 'edit_task' | 'delete_task' = 'edit_task',
+    kind: PendingNews['kind'] = 'edit_task',
     reason: PendingNews['reason'] = null,
   ) => ({ id: state, account_id: 'google', account_name: null, kind, state, title: 'Milch', reason });
   const said = (...of: ReturnType<typeof news>[]) => pendingNewsSentence(of, t);
@@ -146,11 +148,30 @@ describe('the news of the changes that waited', () => {
 
   it('has words for every state and kind in both languages', () => {
     for (const state of ['landed', 'question', 'refused', 'given_up'] as const) {
-      for (const kind of ['edit_task', 'delete_task', 'many']) {
+      for (const kind of [...KINDS, 'many']) {
         const key = `pendingChanges.news.${state}.${kind}`;
         for (const lng of ['de', 'en']) expect(i18n.exists(key, { lng }), key).toBe(true);
       }
     }
+    for (const kind of KINDS) {
+      for (const part of ['kind', 'news.refused.gone', 'keep.mine', 'keep.theirs', 'discardMessage']) {
+        const key = `pendingChanges.${part}.${kind}`;
+        for (const lng of ['de', 'en']) expect(i18n.exists(key, { lng }), key).toBe(true);
+      }
+    }
+  });
+
+  it('tells of a task that was to be created beside the one you completed', () => {
+    expect(said(news('landed', 'next_turn'))?.text).toBe(
+      'Die nächste Fälligkeit von „Milch“ ist beim Anbieter angelegt.',
+    );
+    expect(said(news('refused', 'turn_record'))?.text).toBe(
+      'Der Erledigt-Eintrag von „Milch“ ist nicht angelegt, weil der Anbieter es abgelehnt hat. ' +
+        WHERE,
+    );
+    expect(said(news('refused', 'next_turn', { class: 'not_found' }))?.text).toContain(
+      'weil Aperio die Liste beim Anbieter nicht mehr findet',
+    );
   });
 });
 
@@ -278,21 +299,25 @@ describe('where a change stands', () => {
     expect(ask({ account_changed: true })).toContain('Gehört diese Änderung noch dorthin?');
     // Before all else: nobody can decide about what cannot be read.
     expect(ask({ what: null, account_changed: true })).toContain('andere Version von Aperio');
+    // Of what is to be created there is never a copy to compare with.
+    for (const account_changed of [true, false]) {
+      expect(ask({ kind: 'next_turn', what: anEdit(), account_changed })).toContain(
+        'Gehört diese Änderung noch dorthin?',
+      );
+    }
     // The task is not there: neither "changed there" nor "delete it anyway".
     for (const kind of ['edit_task', 'delete_task'] as const) {
       expect(ask({ kind, what: anEdit() })).toMatch(/^Aperio findet diese Aufgabe beim Anbieter/);
     }
   });
 
-  it('says why yours cannot be kept, by what stands in its way', () => {
+  it('says why yours cannot be kept, unless the question does', () => {
     const why = (over: Partial<PendingChange>) =>
       pendingCannotKeep(aChange({ state: 'question', ...over }), t);
-    const repeats = anEdit({ theirs: aTask() });
-    expect(why({ what: repeats })).toContain('wiederkehrende Aufgabe');
-    // The question says it already.
     expect(why({ what: anEdit() })).toBeNull();
     expect(why({ what: anEdit(), account_changed: true })).toMatch(/^Aperio findet diese Aufgabe/);
-    expect(why({ what: { ...repeats, can_keep_mine: true } })).toBeNull();
+    const there = anEdit({ theirs: aTask(), can_keep_mine: true });
+    expect(why({ what: there, account_changed: true })).toBeNull();
     expect(why({ what: null })).toBeNull();
     expect(pendingCannotKeep(aChange(), t)).toBeNull();
   });
@@ -364,6 +389,9 @@ describe('an entry of the list', () => {
     expect(can({ state: 'sending' })).toEqual(['open']);
     expect(can({ state: 'landed' })).toEqual(['open']);
     expect(can({ state: 'landed', kind: 'delete_task' })).toEqual([]);
+    // The task it knows is the completed one, not what is created.
+    expect(can({ state: 'landed', kind: 'next_turn' })).toEqual([]);
+    expect(can({ state: 'refused', kind: 'turn_record' })).toEqual(['discard', 'retry']);
     expect(can({ state: 'given_up' })).toEqual(['remove']);
     expect(can({ state: 'refused' })).toEqual(['discard', 'open', 'retry']);
     // What this version cannot read it cannot send either.
@@ -546,6 +574,22 @@ describe('what a change changes', () => {
     expect(pendingParts(aChange({ kind: 'delete_task' }), words)).toEqual([]);
     expect(pendingParts(aChange({ what: null }), words)).toEqual([]);
   });
+
+  it('of a task to be created says its days', () => {
+    const creates = (over: Partial<Task>) => {
+      const what = anEdit({ after: aTask(over), fields: [] });
+      return pendingParts(aChange({ kind: 'next_turn', what }), words);
+    };
+    expect(creates({})).toEqual([]);
+    const days = { scheduled_date: '2026-12-24', scheduled_time: '09:30:00' };
+    expect(creates({ ...days, deadline_date: '2026-12-31' })).toEqual([
+      'Geplant für: Tag 2026-12-24, 09:30.',
+      'Spätestens bis: Tag 2026-12-31.',
+    ]);
+    expect(creates({ resurface_date: '2027-01-02' })).toEqual([
+      'Taucht wieder auf am: Tag 2027-01-02.',
+    ]);
+  });
 });
 
 describe('what the buttons say', () => {
@@ -559,6 +603,19 @@ describe('what the buttons say', () => {
     expect(costs({ state: 'refused' })).toBe(
       'Deine Änderung an „Milch kaufen“ geht verloren. Der Anbieter hat sie abgelehnt.',
     );
+    for (const state of ['waiting', 'refused'] as const) {
+      expect(costs({ kind: 'next_turn', state })).toBe(
+        'Die nächste Fälligkeit von „Milch kaufen“ wird nicht angelegt.',
+      );
+    }
+  });
+
+  it('names both answers to a question', () => {
+    const choices = (kind: PendingChange['kind']) => pendingChoices(aChange({ kind }), t);
+    const provider = 'Stand des Anbieters behalten';
+    expect(choices('edit_task')).toEqual({ mine: 'Meine Änderung senden', theirs: provider });
+    expect(choices('delete_task')).toEqual({ mine: 'Trotzdem löschen', theirs: provider });
+    expect(choices('next_turn')).toEqual({ mine: 'Trotzdem anlegen', theirs: 'Nicht anlegen' });
   });
 
   it('says where a change stands after you sent it, or that it is gone', () => {

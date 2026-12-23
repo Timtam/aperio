@@ -470,9 +470,21 @@ change at once, and its row says how things stand with it:
   The task shows again what the provider has.
 
 Editing, completing, rescheduling and deleting a task can wait like this, in
-the day start and with several tasks at once too. A new task, moving a task to
-another list and completing a repeating task cannot; Aperio then says that it
-did not work, and you try again later. The same goes for events and contacts.
+the day start and with several tasks at once too. A new task and moving a task
+to another list cannot; Aperio then says that it did not work, and you try again
+later. The same goes for events and contacts.
+
+While the check-off of a **repeating task** waits, the task shows as completed.
+Its next due date appears once the check-off has arrived. If you reopen the task
+before that, none is created. If somebody else has completed the same due date
+meanwhile, the next one stays open. If you delete the task before its check-off
+has arrived, a provider that moves it on to the next due date by itself deletes
+the whole repeating task.
+
+After the check-off Aperio creates something else at the provider: the next due
+date or, where the provider moves the task on by itself, an entry under
+**Done**. If only this second step does not arrive, it waits and has its own
+entry in the list.
 
 ### The list of pending changes
 

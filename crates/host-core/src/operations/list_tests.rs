@@ -708,22 +708,39 @@ async fn you_decide_where_both_changed_the_same() {
     assert!(!f.operations.decide("gone", true).unwrap());
 }
 
-/// Yours cannot be kept where it completes a turn the task has only there: its
-/// next turn would be missing.
+/// Somebody moved the repeating task you checked off to another day: you decide
+/// whether it is done there too. Yours completes the turn it is on by then, with
+/// what follows from that.
 #[tokio::test]
-async fn a_turn_is_not_completed_by_deciding() {
-    let f = Fixture::new().await;
-    f.hold();
-    let task = f.edited("t1", done);
-    assert!(f.begin(&task).waits().is_some());
-    f.repeats("t1").await;
-    f.let_go();
-    f.run().await;
-    let change = f.listed();
-    assert_eq!(change.state, OperationState::Question);
-    assert!(!change.what.unwrap().can_keep_mine);
-    assert!(!f.operations.decide(&change.id, true).unwrap());
-    assert_eq!(f.states(), [OperationState::Question]);
+async fn a_moved_turn_is_completed_by_deciding() {
+    let day = |day| chrono::NaiveDate::from_ymd_opt(2026, 8, day);
+    for keep in [true, false] {
+        let f = Fixture::new().await;
+        f.board.elsewhere("t1", |t| t.scheduled_date = day(3));
+        f.repeats("t1").await;
+        f.hold();
+        let task = f.edited("t1", done);
+        assert!(f.begin(&task).waits().is_some());
+        f.board.elsewhere("t1", |t| t.scheduled_date = day(5));
+        f.let_go();
+        f.run().await;
+        let change = f.listed();
+        assert_eq!(change.state, OperationState::Question);
+        let what = change.what.unwrap();
+        assert!(what.can_keep_mine);
+        assert_eq!(what.their_fields, [TaskField::ScheduledDate]);
+        f.board.asked();
+        assert!(f.operations.decide(&change.id, keep).unwrap());
+        f.run().await;
+        if keep {
+            let asked = ["read list-1", "save Task t1", "create Task t1"];
+            assert_eq!(f.board.asked(), asked);
+            assert_eq!(f.board.row("new2").scheduled_date, day(5));
+        } else {
+            assert_eq!(f.board.asked(), [""; 0]);
+            assert_eq!(f.shown("t1").status, TaskStatus::Open);
+        }
+    }
 }
 
 /// After other settings of the account the task may be another one: the list says

@@ -349,8 +349,8 @@ describe('a phone check-off that waits', () => {
   });
 
   it('keeps nothing above one of the family that did not follow', async () => {
-    // The parent repeats: its turn cannot wait. The one above it must not be
-    // done later while it still stands.
+    // The parent was turned away and nothing of it waits. The one above it
+    // must not be done later while it still stands.
     const top = task('top');
     const mid = { ...task('mid'), parent_id: 'top' } as unknown as Task;
     const low = { ...task('low'), parent_id: 'mid' } as unknown as Task;

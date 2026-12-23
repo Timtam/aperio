@@ -17,9 +17,7 @@ use cal_core::operation::{Next, Turns};
 use cal_core::{recurrence_needs_extras, Error, Landed, Task, TasksFeature};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
-use crate::accounts::AccountsRepo;
 use crate::cache::{CacheStore, SyncScope};
-use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::operations::{Begun, Operations, Stopped};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
@@ -53,7 +51,6 @@ pub struct TaskWriteHost<'a> {
     pub registry: &'a AdapterRegistry,
     pub cache: &'a CacheStore,
     pub event_log: &'a EventLogWriter,
-    pub db: &'a DbHandle,
     pub operations: &'a Operations,
     pub notice: &'a dyn TaskWriteNotice,
 }
@@ -73,18 +70,6 @@ impl TaskWriteHost<'_> {
         self.registry
             .task_adapter(account)
             .ok_or_else(|| crate::registry::task_list_not_routable(list_id))
-    }
-
-    /// Whether an account is the phone's own reminder store (iOS EventKit,
-    /// Android): the OS spawns a recurring reminder's next turn and keeps its
-    /// history itself, so Aperio's own recurrence step would write a second
-    /// one. An account list that cannot be read counts as not: the step then
-    /// runs, as it does for every other account.
-    fn is_device_account(&self, account: &str) -> bool {
-        matches!(
-            AccountsRepo::new(&self.db.shared()).get(account),
-            Ok(Some(a)) if a.adapter_kind == crate::builtin_adapters::device_calendar_kind()
-        )
     }
 
     /// A local change goes to the other devices through the sync log.
@@ -129,7 +114,7 @@ impl TaskWriteHost<'_> {
         before: Option<&Task>,
         may_wait: bool,
     ) -> Begun {
-        if may_wait && !self.is_device_account(account) {
+        if may_wait && !self.operations.is_device_account(account) {
             return self.operations.begin(account, list, id, next, before);
         }
         Begun::Goes(self.operations.outside(account, list, id, next, before))
@@ -416,13 +401,13 @@ async fn move_across(
     Ok(created)
 }
 
-/// An edit on an external list. The completion intent is kept before the
-/// write, for Aperio's recurrence step (DESIGN §9.12): the next turn of a rule
-/// the provider cannot hold, or a record of a turn the provider only advances.
-/// That step reads the cache as it was before the save, so it runs before the
-/// cache takes the result — after a failed save too, where the completion may
-/// have gone out with the fields (decision 277). Never for the phone's own
-/// reminder store, which recurs by itself.
+/// An edit on an external list. Where it completes a turn of a repeating task,
+/// what that leaves to create (DESIGN §9.12) is kept as the save arrives and
+/// created right after it: the next turn of a rule the provider cannot hold, or a
+/// record of a turn the provider only advances ([`crate::operations`]). After a
+/// failed save too, where the completion went out with the fields (decision 277);
+/// one that waits leaves it to create once it arrived (F11). Never for the phone's
+/// own reminder store, which recurs by itself.
 ///
 /// While it is on its way no other change of the same task is sent, by another
 /// save or by what waits. A check-off whose turn is over by then is not sent at
@@ -456,54 +441,31 @@ async fn update_external(
         }
         Err(Stopped::Fails(err)) => return Err(err),
     };
-    let completed = task.clone();
-    let recurs_here = !host.is_device_account(account);
-    // Read before the request: a refresh beside it may store what it did already.
-    let was_done = recurs_here && host.operations.is_done(account, &completed);
+    let (list, id) = (task.list_id.clone(), task.id.clone());
     match ext.update_task(task).await {
         Ok(updated) => {
-            if recurs_here {
-                crate::tasks::record_external_recurrence_completion(
-                    ext.as_ref(),
-                    host.cache,
-                    account,
-                    &completed,
-                    was_done,
-                )
-                .await;
-            }
             // The cache shows the edit at once (a check-off used to stay
             // open until the next refresh) and is marked stale, so a refresh
             // brings what else the provider changed.
-            host.operations.saved(
-                account,
-                &completed.list_id,
-                &completed.id,
-                Some(&updated),
-                sent,
-            );
-            host.notice.external_list_written(&completed.list_id);
+            let operations = host.operations;
+            if let Some(next) = operations.saved(account, &list, &id, Some(&updated), sent) {
+                operations.create(&*ext, next).await;
+            }
+            host.notice.external_list_written(&list);
             host.notice.changed();
             Ok(updated)
         }
         Err(err) => {
+            let next = host.operations.completed_all_the_same(&sent, &err);
             if let Some(shown) = host.operations.failed(sent, &err) {
-                host.waits(&completed.list_id);
+                host.waits(&list);
                 return Ok(shown);
             }
-            if recurs_here {
-                crate::tasks::after_failed_external_update(
-                    ext.as_ref(),
-                    host.cache,
-                    account,
-                    &completed,
-                    was_done,
-                    &err,
-                )
-                .await;
+            if let Some(next) = next {
+                host.operations.create(&*ext, next).await;
             }
             // A save that failed may have landed in part (decision 273).
-            host.read_again(account, &completed.list_id);
+            host.read_again(account, &list);
             host.notice.changed();
             Err(err)
         }

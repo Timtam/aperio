@@ -527,9 +527,21 @@ ihre Zeile sagt, wie es um sie steht:
 
 So warten kann das Bearbeiten, Abhaken, Umplanen und Löschen einer Aufgabe,
 auch im Tagesstart und bei mehreren auf einmal. Nicht warten können eine neue
-Aufgabe, das Verschieben in eine andere Liste und das Abhaken einer
-wiederkehrenden Aufgabe; dort sagt Aperio, dass es nicht ging, und du versuchst
-es später noch einmal. Ebenso bei Terminen und Kontakten.
+Aufgabe und das Verschieben in eine andere Liste; dort sagt Aperio, dass es
+nicht ging, und du versuchst es später noch einmal. Ebenso bei Terminen und
+Kontakten.
+
+Wartet das Abhaken einer **wiederkehrenden Aufgabe**, steht sie als erledigt da.
+Die nächste Fälligkeit erscheint, sobald das Abhaken angekommen ist. Öffnest du
+die Aufgabe vorher wieder, kommt keine. Hat inzwischen jemand anderes dieselbe
+Fälligkeit abgehakt, bleibt die nächste offen. Löschst du die Aufgabe, bevor ihr
+Abhaken angekommen ist, wird bei einem Anbieter, der sie selbst zur nächsten
+Fälligkeit weiterschiebt, die ganze Wiederholung gelöscht.
+
+Nach dem Abhaken legt Aperio beim Anbieter noch etwas an: die nächste Fälligkeit
+oder, wo der Anbieter die Aufgabe selbst weiterschiebt, einen Eintrag unter
+**Erledigt**. Kommt nur dieser zweite Schritt nicht an, wartet er und steht als
+eigener Eintrag in der Liste.
 
 ### Die Liste der ausstehenden Änderungen
 
