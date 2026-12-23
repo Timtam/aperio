@@ -18,8 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use cal_core::operation::{
-    can_wait, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, MadeFrom, Next,
-    OperationState, PendingMark, Remaining, StepOutcome, TaskChange, Turns,
+    can_wait, hold, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, Hold, MadeFrom,
+    Next, OperationState, PendingMark, Remaining, StepOutcome, TaskChange, Turns,
 };
 use cal_core::task_diff::{on_one_date, TaskField};
 use cal_core::{Error, Landed, Task, TaskStatus};
@@ -37,9 +37,11 @@ use crate::db::{DbHandle, DbResult};
 use crate::registry::AdapterRegistry;
 
 mod journal;
+mod list;
 mod runner;
 
 pub(crate) use journal::{clear_lane, give_up_account};
+pub use list::{PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews};
 pub use runner::Run;
 
 use journal::{pause_until, Operation};
@@ -62,6 +64,11 @@ pub struct Operations {
     flying: Noted,
     /// The changes a save sent outside the queue may take with it.
     carried: Noted,
+    /// The changes you asked to be sent now: their answer says what became of them.
+    asked: Noted,
+    /// What holds the accounts, as it was when the surfaces were told last. `None`
+    /// once one of them was shown something else.
+    told: Mutex<Option<Vec<PendingAccount>>>,
     /// How many saves by hand may have landed without their answer, by account
     /// and list: what a run read of the list before is no longer sure.
     unsettled: Mutex<HashMap<(String, String), u64>>,
@@ -349,7 +356,7 @@ impl Carried {
         ops.retain(|op| op.made_for == self.made_for);
         let takes = |op: &Operation| self.takes(op, row.is_none());
         let (mut taken, left): (Vec<_>, Vec<_>) = ops.into_iter().partition(takes);
-        for mut op in left.into_iter().filter(|op| op.state.is_open()) {
+        for mut op in left {
             if self.saw(&op) {
                 // It stays, but for what the save decided.
                 match op.change.take().map(|change| change.less(&self.own)) {
@@ -361,8 +368,9 @@ impl Carried {
                     None => {}
                 }
             }
-            if taken.iter().any(|gone| op.after.as_ref() == Some(&gone.id)) {
-                op.after = None;
+            let gone = |after: &String| taken.iter().find(|gone| gone.id == *after);
+            while let Some(gone) = op.after.as_ref().and_then(gone) {
+                op.after.clone_from(&gone.after);
             }
             if let (Some(landed), Some(row)) = (&self.change, row) {
                 op.starts_after(landed, row);
@@ -403,6 +411,8 @@ impl Operations {
             runs: Mutex::default(),
             flying: Noted::default(),
             carried: Noted::default(),
+            asked: Noted::default(),
+            told: Mutex::new(Some(Vec::new())),
             unsettled: Mutex::default(),
             done: Mutex::default(),
         }
@@ -491,6 +501,7 @@ impl Operations {
         match self.try_begin((account, list, id), &next, before, now_ms()) {
             Ok(begun) => {
                 if matches!(begun, Begun::Waits(_)) {
+                    self.list_changed();
                     self.wake.notify_one();
                 }
                 begun
@@ -805,6 +816,7 @@ impl Operations {
             Ok(Up::Goes(up))
         })?;
         if matches!(up, Up::Stopped(_)) {
+            self.list_changed();
             self.wake.notify_one();
         }
         Ok(up)
@@ -856,17 +868,24 @@ impl Operations {
                 }
                 clear_lane(tx, account)?;
             }
+            let waited = journal::of_item(tx, account, list, native_id(id))?;
+            let waited = waited.iter().any(|op| op.queued);
             match &sent {
                 OnItsWay::Kept(_) => match kept {
                     Some(op) => landed(tx, op, row, now),
                     None => Ok(()),
                 },
                 OnItsWay::Outside(carried) => carried.landed(tx, row),
-            }
+            }?;
+            Ok(waited)
         });
-        if let Err(err) = done {
-            tracing::warn!(account, %err, "a saved task could not be kept; its list is read again");
-            let _ = self.cache.invalidate(account, SyncScope::Tasks, list);
+        match done {
+            Ok(true) => self.list_changed(),
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(account, %err, "a saved task could not be kept; its list is read again");
+                let _ = self.cache.invalidate(account, SyncScope::Tasks, list);
+            }
         }
         self.wake.notify_one();
     }
@@ -916,6 +935,7 @@ impl Operations {
             tracing::warn!(err = %kept, "a failed save could not be kept; it says so");
             None
         });
+        self.list_changed();
         self.wake.notify_one();
         waits
     }
@@ -982,6 +1002,49 @@ impl Operations {
         let mut unsettled = self.unsettled.lock().expect("unsettled lists poison");
         let key = (account.to_owned(), list.to_owned());
         *unsettled.entry(key).or_default() += 1;
+    }
+
+    /// A change of a task of `list` stands somewhere else now.
+    fn changed(&self, account: &str, list: &str) {
+        self.list_changed();
+        self.tell(account, list);
+    }
+
+    /// The list of the pending changes shows something else now.
+    fn list_changed(&self) {
+        if let Some(holds) = self.holds() {
+            *self.told.lock().expect("told accounts poison") = Some(holds);
+        }
+        self.observer.pending_changed();
+    }
+
+    /// Tell the list where the accounts are held by something else than it was told
+    /// last. That comes about without a change having moved: another call met the
+    /// busy provider, or a read ended a pause.
+    fn tell_holds(&self) {
+        let holds = self.holds();
+        let told = self.told.lock().expect("told accounts poison").clone();
+        if holds.is_some() && holds != told {
+            self.list_changed();
+        }
+    }
+
+    /// An account is gone, and its changes with it: they were given up where its row
+    /// was deleted.
+    pub fn account_gone(&self) {
+        self.list_changed();
+        self.look_again();
+    }
+
+    /// What other devices did was brought in. An account may be gone with it,
+    /// whether this device had an adapter for it or not.
+    pub fn accounts_synced(&self) {
+        let given_up = |op: &Operation| op.state == OperationState::GivenUp;
+        match self.db.with_read_conn(journal::untold) {
+            Ok(untold) if !untold.iter().any(given_up) => self.tell_holds(),
+            Ok(_) => self.account_gone(),
+            Err(err) => tracing::warn!(%err, "whether changes were given up is unknown"),
+        }
     }
 
     /// The tasks of `list` show something else now.
@@ -1054,24 +1117,33 @@ fn own_versions(
 
 /// The change `op` arrived and left `row` at the provider (`None`: the task is
 /// gone). The one after it starts from there. One you saw waiting stays in the
-/// list, with the provider's answer; older refusals of the same fields are over.
+/// list, with the provider's answer. What it says something about is over in the
+/// older ones that were turned away.
 fn landed(tx: &Connection, mut op: Operation, row: Option<&Task>, now: i64) -> DbResult<()> {
     if let Some(mut next) = journal::follower(tx, &op.id)? {
-        next.after = None;
+        next.after.clone_from(&op.after);
         if let (Some(change), Some(row)) = (&op.change, row) {
             next.starts_after(change, row);
         }
         journal::put(tx, &next)?;
     }
-    for old in journal::of_item(tx, &op.account, &op.list, &op.item)? {
-        let covered = match (&op.change, &old.change) {
-            (Some(new), Some(old)) => new.covers(old),
-            (new, None) => new.as_ref().is_some_and(|new| new.target.is_none()),
-            (None, _) => false,
+    let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
+    let older = ops.into_iter().take_while(|old| old.id != op.id);
+    for mut old in older.filter(|old| old.state == OperationState::Refused) {
+        let left = match (&op.change, &old.change) {
+            (Some(new), _) if new.target.is_none() => None,
+            (Some(new), Some(old)) => old.clone().less(&new.fields),
+            _ => continue,
         };
-        if old.state == OperationState::Refused && old.id != op.id && covered {
+        let Some(left) = left else {
             journal::remove(tx, &old.id)?;
+            continue;
+        };
+        old.set_change(left);
+        if let (Some(change), Some(row)) = (&op.change, row) {
+            old.starts_after(change, row);
         }
+        journal::put(tx, &old)?;
     }
     if !op.queued {
         return journal::remove(tx, &op.id);
@@ -1089,17 +1161,18 @@ fn landed(tx: &Connection, mut op: Operation, row: Option<&Task>, now: i64) -> D
 
 /// `op` was turned away for good. The change after it goes on without it.
 fn refuse(tx: &Connection, op: &mut Operation, now: i64) -> DbResult<()> {
+    go_on_without(tx, op)?;
     op.turned_away(now);
-    go_on_without(tx, op)
+    Ok(())
 }
 
 /// `given_up` will not arrive any more: the change after it need not wait for
-/// it.
+/// it, but for what `given_up` itself waited for.
 fn go_on_without(tx: &Connection, given_up: &Operation) -> DbResult<()> {
     let Some(mut next) = journal::follower(tx, &given_up.id)? else {
         return Ok(());
     };
-    next.after = None;
+    next.after.clone_from(&given_up.after);
     if let (Some(change), Some(before)) = (next.change.clone(), &given_up.change) {
         next.set_change(change.without(before));
     }
@@ -1108,10 +1181,15 @@ fn go_on_without(tx: &Connection, given_up: &Operation) -> DbResult<()> {
 
 /// `err` met every change of the account: all of them wait, for the time the
 /// provider named (the account gate holds that) or for Aperio's own pause, which
-/// grows with every failure that did not fall into the last one.
+/// grows with every failure that did not fall into the last one. A pause for
+/// another reason is over: the provider that answers now is reached again.
 fn hold_lane(tx: &Connection, account: &str, err: &Error, now: i64) -> DbResult<()> {
     let mut lane = journal::lane(tx, account)?;
-    if !lane.pause.is_some_and(|pause| pause.at(now).holds(now)) {
+    let (before, reason) = (lane.hold(), hold(err));
+    if before != reason && before == Some(Hold::Offline) {
+        lane.failures = 0;
+    }
+    if before != reason || !lane.holds(now) {
         lane.failures = lane.failures.saturating_add(1);
         lane.pause = err
             .provider_wait()
@@ -1120,6 +1198,70 @@ fn hold_lane(tx: &Connection, account: &str, err: &Error, now: i64) -> DbResult<
     }
     lane.last_error = Some(kept_error(err));
     journal::put_lane(tx, account, &lane)
+}
+
+/// A call for the tasks of `account` that started at `started_ms` succeeded: a
+/// pause for want of a connection or a sign-in is over, where the call came
+/// after it. How often it failed so far still counts, until a change arrives.
+pub(crate) fn reached(db: &DbHandle, account: &str, started_ms: i64) -> DbResult<()> {
+    let over = |lane: &journal::Lane| {
+        matches!(lane.hold(), Some(Hold::Offline | Hold::SignIn))
+            && lane
+                .pause
+                .is_some_and(|pause| pause.anchored_at_ms <= started_ms)
+    };
+    // Nearly every call finds nothing: look on a reader first.
+    if !over(&db.with_read_conn(|c| journal::lane(c, account))?) {
+        return Ok(());
+    }
+    db.with_immediate_tx(|tx| {
+        let mut lane = journal::lane(tx, account)?;
+        if over(&lane) {
+            lane.pause = None;
+            journal::put_lane(tx, account, &lane)?;
+        }
+        Ok(())
+    })
+}
+
+/// The tasks of `list` were read by a call that started at `started_ms`: its
+/// changes that stand back because it wanted a sign-in need not any longer.
+/// Another list's do: that may be one you have no right to any more.
+pub(crate) fn list_was_read(
+    db: &DbHandle,
+    account: &str,
+    list: &str,
+    started_ms: i64,
+) -> DbResult<()> {
+    let over = |op: &Operation| {
+        op.state == OperationState::Waiting
+            && op.hold() == Some(Hold::SignIn)
+            && op
+                .pause
+                .is_some_and(|pause| pause.anchored_at_ms <= started_ms)
+    };
+    // As in [`reached`], nearly every call finds nothing.
+    if !db
+        .with_read_conn(|c| journal::of_list(c, account, list))?
+        .iter()
+        .any(over)
+    {
+        return Ok(());
+    }
+    db.with_immediate_tx(|tx| {
+        for mut op in journal::of_list(tx, account, list)? {
+            if over(&op) {
+                op.pause = None;
+                journal::put(tx, &op)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Whether you are asked about a task of `list`, or of any (`None`).
+pub(crate) fn asks_about(db: &DbHandle, account: &str, list: Option<&str>) -> DbResult<bool> {
+    db.with_read_conn(|c| journal::asks_about(c, account, list))
 }
 
 /// What the tasks of one list show of their changes.
@@ -1238,10 +1380,15 @@ impl Operation {
         self.outdated = false;
     }
 
-    /// No request of it is on its way any more.
+    /// No request of it is on its way any more. Of where it stands now you were
+    /// not told. Once it is over it waits for no other.
     fn rest(&mut self, state: OperationState, now: i64) {
         self.state = state;
+        if !state.is_open() {
+            self.after = None;
+        }
         self.sent_by = None;
+        self.announced = false;
         self.changed_at_ms = now;
     }
 

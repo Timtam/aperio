@@ -10,7 +10,7 @@
 
 use serde::Serialize;
 
-use super::{CacheUpdatedPayload, RefreshCause};
+use super::{CacheStore, CacheUpdatedPayload, RefreshCause, SyncScope};
 
 /// Host-supplied sink for cache-refresh notifications.
 ///
@@ -24,6 +24,36 @@ pub trait CacheObserver: Send + Sync {
 
     /// A warm pass changed its running/last-completed state.
     fn refresh_status(&self, status: &CacheRefreshStatus);
+
+    /// The list of the pending changes, or something in it, is another one
+    /// now ([`crate::operations::Operations::list`]).
+    fn pending_changed(&self);
+}
+
+/// Tell that a refresh wrote something else for one container. The list of the
+/// pending changes shows the provider's copy beside a change you decide about, so
+/// it is another one too where such a task is in the container, or may be in a list
+/// that is not there any more.
+pub(crate) fn tell_refreshed(
+    observer: &dyn CacheObserver,
+    cache: &CacheStore,
+    scope: SyncScope,
+    account: &str,
+    container: &str,
+) {
+    observer.cache_updated(&CacheUpdatedPayload {
+        scope: scope.as_str().to_owned(),
+        account_id: account.to_owned(),
+        container_id: container.to_owned(),
+    });
+    let asks = match scope {
+        SyncScope::Tasks => cache.asks_about(account, Some(container)),
+        SyncScope::TaskLists => cache.asks_about(account, None),
+        _ => false,
+    };
+    if asks {
+        observer.pending_changed();
+    }
 }
 
 /// A warm pass's state, for the indicators and for the sentence that ends a

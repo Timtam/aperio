@@ -15,7 +15,8 @@ pub use crate::cache::{refresh_contacts, sections_unless_held, spawn_item_refres
 
 /// Desktop [`CacheObserver`]: forwards cache-refresh notifications to the
 /// Tauri `cache-updated` / `cache-refresh-status` events the frontend
-/// listens on (`CacheSyncListener.tsx` / `useCacheRefresh.ts`).
+/// listens on (`CacheSyncListener.tsx` / `useCacheRefresh.ts`), and to
+/// `pending-changes` for the list of the pending changes.
 pub struct TauriCacheObserver<R: Runtime> {
     pub app: AppHandle<R>,
 }
@@ -35,5 +36,9 @@ impl<R: Runtime> CacheObserver for TauriCacheObserver<R> {
 
     fn refresh_status(&self, status: &CacheRefreshStatus) {
         let _ = self.app.emit("cache-refresh-status", status);
+    }
+
+    fn pending_changed(&self) {
+        let _ = self.app.emit("pending-changes", ());
     }
 }

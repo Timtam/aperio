@@ -164,6 +164,15 @@ class CalFfiModule : Module() {
     remindersDispatcher + SupervisorJob() + CoroutineName("calffi.reminders"),
   )
 
+  // A pending change you ask to be sent now, `retryPendingChangeJson`. It waits
+  // for the provider: on `writeScope` every other change would wait with it.
+  // Side by side: the changes of one account do not wait for another's.
+  // Mirrors `pendingQueue`.
+  private val pendingDispatcher = ownThreads("calffi.pending", 4)
+  private val pendingScope = CoroutineScope(
+    pendingDispatcher + SupervisorJob() + CoroutineName("calffi.pending"),
+  )
+
   /** A dispatcher on `count` threads of its own, named for the logs; OnDestroy closes it. */
   private fun ownThreads(name: String, count: Int = 1) =
     Executors.newFixedThreadPool(count) { r -> Thread(r, name) }.asCoroutineDispatcher()
@@ -219,6 +228,8 @@ class CalFfiModule : Module() {
     // Host registers any persisted device-calendar account against it. Mirrors
     // the iOS module's IosDeviceEventStore injection.
     opened.setDeviceEventStore(AndroidDeviceCalendar(context))
+    // The changes that wait for their provider go from now on.
+    opened.startPendingChanges()
     return opened
   }
 
@@ -231,6 +242,10 @@ class CalFfiModule : Module() {
 
     override fun refreshStatus(statusJson: String) {
       this@CalFfiModule.sendEvent("onCacheRefreshStatus", mapOf("status" to statusJson))
+    }
+
+    override fun pendingChanged() {
+      this@CalFfiModule.sendEvent("onPendingChanges", emptyMap<String, Any>())
     }
   }
 
@@ -312,8 +327,9 @@ class CalFfiModule : Module() {
     // External-cache push events (the mobile analogue of the desktop's Tauri
     // cache-updated / cache-refresh-status events). onCacheUpdated carries
     // { payload: "<CacheUpdatedPayload JSON>" }; onCacheRefreshStatus carries
-    // { status: "<CacheRefreshStatus JSON>" }.
-    Events("onCacheUpdated", "onCacheRefreshStatus", "onContactsSynced")
+    // { status: "<CacheRefreshStatus JSON>" }. onPendingChanges carries nothing:
+    // the list of the pending changes is read again.
+    Events("onCacheUpdated", "onCacheRefreshStatus", "onContactsSynced", "onPendingChanges")
 
     // Eager engine open: the expensive Host construction (DB open +
     // migrations + plugin registrations + tokio runtime + orchestrator
@@ -348,6 +364,8 @@ class CalFfiModule : Module() {
       lookupDispatcher.close()
       remindersScope.cancel()
       remindersDispatcher.close()
+      pendingScope.cancel()
+      pendingDispatcher.close()
     }
 
     // Calls the Rust `cal_ffi::parse_attendee` through the UniFFI-generated
@@ -372,6 +390,8 @@ class CalFfiModule : Module() {
     fileImportFunctions()
 
     syncFunctions()
+
+    pendingFunctions()
 
     // ─── Reminders ────────────────────────────────────────────────────────────
     // Upcoming reminder triggers (local + external) within a horizon, for the JS
@@ -1677,6 +1697,45 @@ class CalFfiModule : Module() {
         host.resolveSyncConflict(id.toLong(), choice)
       }
     }.runOnQueue(writeScope)
+  }
+
+  /** The list of the pending changes (DESIGN-write-operations.md §9.4.7). */
+  private fun ModuleDefinitionBuilder.pendingFunctions() {
+    AsyncFunction("pendingChangesJson") {
+      hostCoded {
+        host.pendingChangesJson()
+      }
+    }.runOnQueue(readScope)
+
+    AsyncFunction("retryPendingChangeJson") { id: String ->
+      hostCoded {
+        host.retryPendingChangeJson(id)
+      }
+    }.runOnQueue(pendingScope)
+
+    AsyncFunction("discardPendingChange") { id: String ->
+      hostCoded {
+        host.discardPendingChange(id)
+      }
+    }
+
+    AsyncFunction("decidePendingChange") { id: String, keepMine: Boolean ->
+      hostCoded {
+        host.decidePendingChange(id, keepMine)
+      }
+    }
+
+    AsyncFunction("pausePendingChanges") { accountId: String, paused: Boolean ->
+      hostCoded {
+        host.pausePendingChanges(accountId, paused)
+      }
+    }
+
+    AsyncFunction("pendingNewsJson") {
+      hostCoded {
+        host.pendingNewsJson()
+      }
+    }
   }
 
   /** Lifted out of `definition()` — see the note there. */

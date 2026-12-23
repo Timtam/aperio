@@ -2,7 +2,7 @@
 //! the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use cal_core::account_gate::GateEntry;
 use cal_core::operation::{hold, Hold, OperationKind, OperationState, TaskChange};
@@ -19,7 +19,7 @@ use crate::db::{DbError, DbResult};
 const VERSION: u32 = 1;
 
 /// How many changes that arrived stay in the list.
-const ARRIVED_KEPT: i64 = 50;
+pub(super) const ARRIVED_KEPT: i64 = 50;
 
 /// A change that waits, is on its way, or is over and still in the list.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +56,8 @@ pub struct Operation {
     pub last_error: Option<WriteError>,
     /// What the account was when the change was made ([`account_state`]).
     pub made_for: Option<String>,
+    /// You were told that it is over, or needs you.
+    pub announced: bool,
     /// The account's name, once that is gone.
     pub account_name: Option<String>,
     pub created_at_ms: i64,
@@ -83,6 +85,7 @@ impl Operation {
             sent_by: None,
             last_error: None,
             made_for: None,
+            announced: false,
             account_name: None,
             created_at_ms: now,
             changed_at_ms: now,
@@ -94,9 +97,13 @@ impl Operation {
     /// Give it another change, from the start.
     pub(super) fn set_change(&mut self, change: TaskChange) {
         self.kind = change.kind();
-        let named = change.target.as_ref().unwrap_or(&change.base);
-        self.title.clone_from(&named.title);
+        self.title = change.over(&change.base).title;
         self.change = Some(change);
+    }
+
+    /// What the last failure of its own would have it wait for.
+    pub(super) fn hold(&self) -> Option<Hold> {
+        hold(&Error::from(self.last_error.clone()?))
     }
 
     /// Whether the running Aperio `holder` waits for the answer to it.
@@ -154,7 +161,8 @@ fn entry(not_before_ms: i64, anchored_at_ms: i64) -> GateEntry {
 
 const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, version, base_json,
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
-    anchored_at_ms, sent_by, last_error, made_for, account_name, created_at_ms, changed_at_ms";
+    anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
+    changed_at_ms";
 
 /// The changes that match `filter`, the oldest first.
 fn select(
@@ -175,10 +183,6 @@ fn shown_states() -> String {
 }
 
 /// The states whose changes may still arrive.
-fn open_states() -> String {
-    words(OperationState::is_open)
-}
-
 fn words(wanted: impl Fn(OperationState) -> bool) -> String {
     let words: Vec<String> = OperationState::ALL
         .into_iter()
@@ -188,6 +192,42 @@ fn words(wanted: impl Fn(OperationState) -> bool) -> String {
     format!("({})", words.join(", "))
 }
 
+/// Every change the list shows. A save still waiting for its first answer is
+/// none.
+pub(super) fn every(c: &Connection) -> DbResult<Vec<Operation>> {
+    select(c, "queued = 1", params![])
+}
+
+/// The changes that need you, or are over, and of which you were not told. One
+/// this build cannot read needs you, whatever its row says.
+pub(super) fn untold(c: &Connection) -> DbResult<Vec<Operation>> {
+    let mut ops = select(c, "queued = 1 AND announced = 0", params![])?;
+    ops.retain(|op| op.state.is_news());
+    Ok(ops)
+}
+
+/// You were told of the change `id` as it stands now. Nothing else of its row is
+/// touched, as another build may know more of it.
+pub(super) fn told(c: &Connection, id: &str) -> DbResult<()> {
+    c.execute(
+        "UPDATE write_operations SET announced = 1 WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// The accounts with a change in the list that may still arrive.
+pub(super) fn open_accounts(c: &Connection) -> DbResult<BTreeSet<String>> {
+    // What this build cannot read is open ([`read`]).
+    let sql = format!(
+        "SELECT DISTINCT account_id FROM write_operations WHERE queued = 1 AND state NOT IN {}",
+        words(|state| !state.is_open())
+    );
+    let mut stmt = c.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// What the tasks of a list show of their changes.
 pub(super) fn of_list(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Operation>> {
     let filter = format!(
@@ -195,6 +235,15 @@ pub(super) fn of_list(c: &Connection, account: &str, list: &str) -> DbResult<Vec
         shown_states()
     );
     select(c, &filter, params![account, list])
+}
+
+/// Whether you are asked about a task of the list, or of any (`None`).
+pub(super) fn asks_about(c: &Connection, account: &str, list: Option<&str>) -> DbResult<bool> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM write_operations
+                              WHERE account_id = ?1 AND list_id = COALESCE(?2, list_id)
+                                AND state = ?3)";
+    let question = OperationState::Question.word();
+    Ok(c.query_row(sql, params![account, list, question], |r| r.get(0))?)
 }
 
 /// [`of_list`] for every list.
@@ -233,7 +282,8 @@ pub(super) fn arrived_of(
 
 /// The changes of an account that may still arrive.
 pub(super) fn open_of(c: &Connection, account: &str) -> DbResult<Vec<Operation>> {
-    let filter = format!("account_id = ?1 AND state IN {}", open_states());
+    let open = words(OperationState::is_open);
+    let filter = format!("account_id = ?1 AND state IN {open}");
     select(c, &filter, params![account])
 }
 
@@ -277,7 +327,7 @@ pub(super) fn get(c: &Connection, id: &str) -> DbResult<Option<Operation>> {
     Ok(select(c, "id = ?1", params![id])?.into_iter().next())
 }
 
-/// The change that waits for `id` to arrive.
+/// The change that waits for `id` to arrive. One that is over waits for none.
 pub(super) fn follower(c: &Connection, id: &str) -> DbResult<Option<Operation>> {
     Ok(select(c, "after_id = ?1", params![id])?.into_iter().next())
 }
@@ -290,7 +340,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
         "UPDATE write_operations SET
             state = ?2, queued = ?3, unsure = ?4, outdated = ?5, after_id = ?6, failures = ?7,
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
-            made_for = ?12, changed_at_ms = ?13
+            made_for = ?12, changed_at_ms = ?13, announced = ?14
           WHERE id = ?1",
         params![
             op.id,
@@ -306,6 +356,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.last_error.as_ref().map(json).transpose()?,
             op.made_for,
             op.changed_at_ms,
+            op.announced,
         ],
     )?;
     let Some(change) = &op.change else {
@@ -339,9 +390,9 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             (id, account_id, list_id, item_id, kind, state, title, version, base_json,
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
-             changed_at_ms)
+             changed_at_ms, announced)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
         params![
             op.id,
             op.account,
@@ -366,6 +417,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.made_for,
             op.created_at_ms,
             op.changed_at_ms,
+            op.announced,
         ],
     )?;
     Ok(())
@@ -376,34 +428,39 @@ pub(super) fn remove(c: &Connection, id: &str) -> DbResult<()> {
     Ok(())
 }
 
-/// Keep only the newest changes that arrived.
+/// Keep only the newest changes that arrived, and those you were not told of.
 pub(super) fn trim_arrived(c: &Connection) -> DbResult<()> {
     c.execute(
         "DELETE FROM write_operations WHERE seq IN (
-            SELECT seq FROM write_operations WHERE state = ?1
+            SELECT seq FROM write_operations WHERE state = ?1 AND announced = 1
              ORDER BY changed_at_ms DESC, seq DESC LIMIT -1 OFFSET ?2)",
         params![OperationState::Landed.word(), ARRIVED_KEPT],
     )?;
     Ok(())
 }
 
+const LANE: &str = "paused, failures, not_before_ms, anchored_at_ms, last_error";
+
+fn read_lane(r: &Row<'_>) -> rusqlite::Result<Lane> {
+    Ok(Lane {
+        paused: r.get(0)?,
+        failures: r.get(1)?,
+        pause: pause_of(r, 2, 3)?,
+        last_error: error_of(r, 4)?,
+    })
+}
+
 pub(super) fn lane(c: &Connection, account: &str) -> DbResult<Lane> {
-    let lane = c
-        .query_row(
-            "SELECT paused, failures, not_before_ms, anchored_at_ms, last_error
-               FROM write_lanes WHERE account_id = ?1",
-            [account],
-            |r| {
-                Ok(Lane {
-                    paused: r.get(0)?,
-                    failures: r.get(1)?,
-                    pause: pause_of(r, 2, 3)?,
-                    last_error: error_of(r, 4)?,
-                })
-            },
-        )
-        .optional()?;
+    let sql = format!("SELECT {LANE} FROM write_lanes WHERE account_id = ?1");
+    let lane = c.query_row(&sql, [account], read_lane).optional()?;
     Ok(lane.unwrap_or_default())
+}
+
+/// What holds the accounts, by account; one nothing holds may be missing.
+pub(super) fn lanes(c: &Connection) -> DbResult<BTreeMap<String, Lane>> {
+    let mut stmt = c.prepare_cached(&format!("SELECT {LANE}, account_id FROM write_lanes"))?;
+    let rows = stmt.query_map([], |r| Ok((r.get(5)?, read_lane(r)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub(super) fn put_lane(c: &Connection, account: &str, lane: &Lane) -> DbResult<()> {
@@ -550,7 +607,8 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
         [account],
     )?;
     let sql = format!(
-        "UPDATE write_operations SET state = ?2, sent_by = NULL, after_id = NULL
+        "UPDATE write_operations
+            SET state = ?2, sent_by = NULL, after_id = NULL, announced = 0
           WHERE account_id = ?1 AND state IN {}",
         shown_states()
     );
@@ -605,8 +663,9 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Operation> {
         last_error: error_of(r, 19)?,
         made_for: r.get(20)?,
         account_name: r.get(21)?,
-        created_at_ms: r.get(22)?,
-        changed_at_ms: r.get(23)?,
+        announced: r.get(22)?,
+        created_at_ms: r.get(23)?,
+        changed_at_ms: r.get(24)?,
     })
 }
 

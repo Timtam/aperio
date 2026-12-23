@@ -230,6 +230,7 @@ pub fn drop_unserved_caches(
     Ok(dropped)
 }
 
+pub(crate) use observer::tell_refreshed;
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};
 pub(crate) use own_identity::own_person_asked;
 pub use own_identity::{own_address, own_person, Lookup};
@@ -2215,6 +2216,15 @@ impl CacheStore {
     /// so.
     pub fn held(&self, account: &str, scope: SyncScope) -> Option<(GateScope, GateEntry)> {
         self.held_family(account, family_of(scope))
+    }
+
+    /// Whether you are asked about a task of `list`, or of any (`None`;
+    /// [`crate::operations::Operations::list`]).
+    pub(crate) fn asks_about(&self, account: &str, list: Option<&str>) -> bool {
+        crate::operations::asks_about(&self.db, account, list).unwrap_or_else(|err| {
+            tracing::warn!(target: "aperio::cache", %err, "the pending changes could not be read");
+            false
+        })
     }
 
     /// [`Self::held`] for a family.

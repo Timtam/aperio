@@ -51,6 +51,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use host_core::operations::Operations;
 use serde::Serialize;
 use sync_core::SyncResult;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -374,6 +375,10 @@ impl SyncScheduler {
                 self.registry.unregister_removed(&repo),
             )
         };
+        // An account that never opened here may be gone too, and its changes with it.
+        if let Some(operations) = app.try_state::<Arc<Operations>>() {
+            operations.accounts_synced();
+        }
         if registered == 0 && removed == 0 {
             return;
         }

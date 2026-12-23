@@ -23,6 +23,7 @@
 //! several providers do not even keep.
 
 use chrono::NaiveTime;
+use serde::Serialize;
 
 use crate::event_diff::same_reminders;
 use crate::signatures::js_trim;
@@ -31,8 +32,11 @@ use crate::{
     Weekday,
 };
 
-/// A field of a task an edit can change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A field of a task an edit can change. It is written as its
+/// [`token`](Self::token).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum TaskField {
     Title,
     Description,
@@ -80,6 +84,11 @@ impl TaskField {
         Self::Sound,
         Self::Assignees,
     ];
+
+    /// The fields of [`unfit_times`], in its two halves.
+    const PLANNED: [Self; 3] = [Self::ScheduledDate, Self::ScheduledTime, Self::ScheduledEnd];
+
+    const DUE: [Self; 2] = [Self::DeadlineDate, Self::DeadlineTime];
 
     /// The word a stored change names it by.
     pub const fn token(self) -> &'static str {
@@ -223,16 +232,24 @@ pub fn on_one_date(mut task: Task) -> Task {
     task
 }
 
-/// Whether the day and times of a task fit together: a time needs its day, and
-/// a block an end after its start. A change laid over another copy may break
-/// that where each side changed one half.
-pub fn times_fit(task: &Task) -> bool {
-    let scheduled = task.scheduled_date.is_some() || task.scheduled_time.is_none();
-    let deadline = task.deadline_date.is_some() || task.deadline_time.is_none();
+/// The day and times of `task` that do not fit together: those it is planned for,
+/// those it is due, or both. Each of the two stands for itself. A time needs its
+/// day, and a block an end after its start. A change laid over another copy may
+/// break that where each side changed one half.
+pub(crate) fn unfit_times(task: &Task) -> Vec<TaskField> {
+    let planned = task.scheduled_date.is_some() || task.scheduled_time.is_none();
     let block = task
         .scheduled_end_time
         .is_none_or(|end| task.scheduled_time.is_some_and(|start| start < end));
-    scheduled && deadline && block
+    let due = task.deadline_date.is_some() || task.deadline_time.is_none();
+    let mut unfit = Vec::new();
+    if !(planned && block) {
+        unfit.extend(TaskField::PLANNED);
+    }
+    if !due {
+        unfit.extend(TaskField::DUE);
+    }
+    unfit
 }
 
 /// Whether saving `edit` over `before` completes a turn of a repeating task:
@@ -506,6 +523,7 @@ pub(crate) mod tests {
     fn each_word_names_its_field() {
         for field in TaskField::ALL {
             assert_eq!(TaskField::from_token(field.token()), Some(field));
+            assert_eq!(serde_json::json!(field), field.token());
         }
         assert_eq!(TaskField::from_token("colour"), None);
     }
@@ -628,6 +646,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_time_needs_its_day_and_a_block_its_start() {
+        let times_fit = |row: &Task| unfit_times(row).is_empty();
         let mut row = task("t");
         assert!(times_fit(&row));
         row.scheduled_time = at(9);

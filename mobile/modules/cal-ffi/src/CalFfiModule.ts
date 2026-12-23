@@ -9,6 +9,8 @@ export type CalFfiModuleEvents = {
   onCacheRefreshStatus: (event: { status: string }) => void;
   /** A contact-sync pass finished; `payload` is a `ContactsSyncedPayload` JSON. */
   onContactsSynced: (event: { payload: string }) => void;
+  /** The list of the pending changes changed; it is read again. */
+  onPendingChanges: () => void;
 };
 
 declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
@@ -491,6 +493,21 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Run a compaction round now (snapshot + GC old logs); resolves to a JSON
    *  `CompactionReport`. Rejects when no sync target is configured. */
   compactNowJson(): Promise<string>;
+  /** The list of the pending changes as a JSON `PendingChanges`. */
+  pendingChangesJson(): Promise<string>;
+  /** Send a change now, whatever holds it. A JSON `PendingChange` as it stands
+   *  then; `null` where it is not there any more. */
+  retryPendingChangeJson(id: string): Promise<string>;
+  /** Drop a change. `false` where it is on its way or not there any more. */
+  discardPendingChange(id: string): Promise<boolean>;
+  /** Decide about a change that needs you: yours, or what the provider has.
+   *  `false` where it is no question any more, or yours cannot be kept. */
+  decidePendingChange(id: string, keepMine: boolean): Promise<boolean>;
+  /** Stop sending the changes of an account, or go on. */
+  pausePendingChanges(accountId: string, paused: boolean): Promise<void>;
+  /** What is over, or needs you, since this was last asked, as a JSON
+   *  `PendingNews[]`: each change once. */
+  pendingNewsJson(): Promise<string>;
   /** Kick an immediate warm pass over every external account's containers +
    *  in-window events (the manual "refresh now"). Fire-and-forget. */
   refreshExternalCache(): Promise<void>;

@@ -16,12 +16,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
 use crate::task_diff::{
-    brought_times, changed_task_fields, completes_a_turn, times_fit, with_task_fields, TaskField,
+    brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
 };
 use crate::{Error, ErrorClass, Landed, Task, TaskStatus, WriteError};
 
 /// What a waiting change does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum OperationKind {
     EditTask,
     DeleteTask,
@@ -47,7 +49,9 @@ impl OperationKind {
 }
 
 /// Where a change stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum OperationState {
     /// To be sent, or sent and to be looked up.
     Waiting,
@@ -98,6 +102,18 @@ impl OperationState {
     /// it anew: its task shows what you want, not what the provider holds.
     pub const fn is_open(self) -> bool {
         matches!(self, Self::Waiting | Self::Sending | Self::Question)
+    }
+
+    /// Whether you are told once a change stands here: it needs you, or it is
+    /// over.
+    pub const fn is_news(self) -> bool {
+        !matches!(self, Self::Waiting | Self::Sending)
+    }
+
+    /// Whether you can discard a change that stands here. One on its way may be
+    /// arriving, and one that arrived cannot be taken back.
+    pub const fn can_discard(self) -> bool {
+        !matches!(self, Self::Sending | Self::Landed)
     }
 }
 
@@ -395,10 +411,15 @@ impl TaskChange {
     }
 
     /// This change once the one before it was given up without arriving: what
-    /// both touched is compared with what the provider held before either.
+    /// that wanted and this one was made over is compared with what the provider
+    /// held before either. One turned away and tried anew stands before changes
+    /// that were never made over it.
     #[must_use]
     pub fn without(self, given_up: &TaskChange) -> Self {
-        let base = with_task_fields(&self.base, &given_up.base, &given_up.fields);
+        let wanted = given_up.target.as_ref();
+        let over = |field: &TaskField| wanted.is_some_and(|task| field.same(&self.base, task));
+        let fields: Vec<_> = given_up.fields.iter().copied().filter(over).collect();
+        let base = with_task_fields(&self.base, &given_up.base, &fields);
         Self { base, ..self }
     }
 
@@ -445,10 +466,32 @@ impl TaskChange {
         // would have to come with it, F11). Times that do not fit on one side
         // alone are nobody's clash: a task taken off its day keeps its time, and
         // the provider drops that.
-        if tears(target, row, &merged) || completes_a_turn(&merged, row) {
+        if !torn(target, row, &merged).is_empty() || completes_a_turn(&merged, row) {
             return Remaining::Ask(self.fields.clone());
         }
         Remaining::Send(Box::new(merged))
+    }
+
+    /// This change sent after all over `row`, the provider's copy you were asked
+    /// about: yours counts, whatever somebody else said in the same fields.
+    /// Where the day is yours and its time theirs, or the other way round, and
+    /// the two do not fit, both are yours; the deadline and the day it is planned
+    /// for do not touch each other. `None` where it would complete a turn of a
+    /// repeating task, whose next turn would have to come with it (F11).
+    #[must_use]
+    pub fn insisted(&self, row: Task) -> Option<Self> {
+        let mut change = self.clone().made_from(row);
+        let Some(target) = &change.target else {
+            return Some(change);
+        };
+        let merged = change.over(&change.base);
+        let torn = torn(target, &change.base, &merged);
+        if !torn.is_empty() {
+            let yours = |field: &TaskField| change.fields.contains(field) || torn.contains(field);
+            change.fields = TaskField::ALL.into_iter().filter(yours).collect();
+        }
+        let merged = change.over(&change.base);
+        (!completes_a_turn(&merged, &change.base)).then_some(change)
     }
 }
 
@@ -638,7 +681,7 @@ impl MadeFrom {
             .iter()
             .any(|field| theirs(field) && self.differs(*field, task, current));
         let merged = with_task_fields(current, task, &own);
-        (!clash && !tears(task, current, &merged)).then_some(merged)
+        (!clash && torn(task, current, &merged).is_empty()).then_some(merged)
     }
 
     /// The save `task` as it goes out now: what it changes itself, and all else
@@ -683,7 +726,7 @@ impl MadeFrom {
                 Turn::Unknown => return BroughtUp::TurnUnknown,
             }
         }
-        if tears(task, current, &up) {
+        if !torn(task, current, &up).is_empty() {
             return BroughtUp::AsMade;
         }
         if moves || !self.clashes(task, current) {
@@ -708,10 +751,13 @@ impl MadeFrom {
     }
 }
 
-/// Whether days and times fit together in `a` and in `b`, but not in what was
-/// `merged` of the two.
-fn tears(a: &Task, b: &Task, merged: &Task) -> bool {
-    times_fit(a) && times_fit(b) && !times_fit(merged)
+/// The day and times that fit together in `a` and in `b`, but not in what was
+/// `merged` of the two: those it is planned for, those it is due, or both.
+fn torn(a: &Task, b: &Task, merged: &Task) -> Vec<TaskField> {
+    let before = [unfit_times(a), unfit_times(b)].concat();
+    let mut torn = unfit_times(merged);
+    torn.retain(|field| !before.contains(field));
+    torn
 }
 
 /// A change of a task, before anything is decided about it.

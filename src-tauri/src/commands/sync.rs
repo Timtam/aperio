@@ -42,6 +42,7 @@ use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use host_core::operations::Operations;
 use plugin_core::shim::FfiSyncAdapter;
 use plugin_core::PluginManager;
 use serde::{Deserialize, Serialize};
@@ -933,6 +934,10 @@ fn register_onboarded_accounts<R: tauri::Runtime>(
             reminders.accounts_changed();
         }
         crate::event_log::scheduler::broadcast_account_listings(app);
+    }
+    // An account that never opened here may be gone too, and its changes with it.
+    if let Some(operations) = tauri::Manager::try_state::<Arc<Operations>>(app) {
+        operations.accounts_synced();
     }
     // UN-forced, matching the mobile path: the restored accounts' first
     // warm is automatic bookkeeping, so a network blip during it must be

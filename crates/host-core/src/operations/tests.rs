@@ -2,6 +2,7 @@
 //! tasks and answers as the test says.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -12,8 +13,11 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::accounts::AccountsRepo;
-use crate::cache::tests::{setup_in, task, ACC, LIST};
+use crate::cache::tests::{setup_in, task, task_list, ACC, LIST};
 use crate::cache::CacheRefreshStatus;
+
+#[path = "list_tests.rs"]
+mod list;
 
 /// Let `change` wait for a task of `list`, for the tests of what shows it.
 pub(crate) fn keep(db: &DbHandle, account: &str, list: &str, change: TaskChange) {
@@ -43,9 +47,9 @@ enum Answer {
 
 /// A provider that keeps tasks, each with a version tag a stale save conflicts
 /// with.
-#[derive(Default)]
 struct Board {
     rows: Mutex<Vec<Task>>,
+    lists: Mutex<Vec<String>>,
     asked: Mutex<Vec<String>>,
     /// The answers to the next writes; none left, a write goes through.
     writes: Mutex<VecDeque<Answer>>,
@@ -55,6 +59,20 @@ struct Board {
     slow: tokio::sync::Mutex<()>,
     /// This happens during the next read.
     when_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Self {
+            rows: Mutex::default(),
+            lists: Mutex::new(vec![LIST.to_owned()]),
+            asked: Mutex::default(),
+            writes: Mutex::default(),
+            reads: Mutex::default(),
+            slow: tokio::sync::Mutex::default(),
+            when_read: Mutex::default(),
+        }
+    }
 }
 
 impl Board {
@@ -101,7 +119,8 @@ fn next_version(row: &mut Task) {
 #[async_trait]
 impl TasksFeature for Board {
     async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
-        Ok(Vec::new())
+        let lists = self.lists.lock().unwrap();
+        Ok(lists.iter().map(|id| task_list(id)).collect())
     }
     async fn get_tasks(&self, list: &str) -> cal_core::Result<Vec<Task>> {
         self.asked.lock().unwrap().push(format!("read {list}"));
@@ -129,7 +148,7 @@ impl TasksFeature for Board {
         }
         let merged = matches!(self.writes.lock().unwrap().front(), Some(Answer::Merged));
         let merged = merged.then(|| "theirs".to_owned());
-        self.write(|| {
+        let answer = self.write(|| {
             let mut rows = self.rows.lock().unwrap();
             let Some(row) = rows.iter_mut().find(|row| row.id == task.id) else {
                 return Err(Error::NotFound(task.id.clone()));
@@ -144,7 +163,10 @@ impl TasksFeature for Board {
             };
             next_version(row);
             Ok(row.clone())
-        })
+        });
+        // Whoever began something meanwhile gets as far as it can before the answer.
+        tokio::task::yield_now().await;
+        answer
     }
     async fn delete_task(&self, id: &str) -> cal_core::Result<()> {
         self.asked.lock().unwrap().push(format!("delete {id}"));
@@ -163,16 +185,38 @@ impl TasksFeature for Board {
     }
 }
 
-/// Which lists the views were told to read again.
+/// Which lists the views were told to read again, and whether the list of the
+/// pending changes was.
 #[derive(Default)]
-struct Told(Mutex<Vec<String>>);
+struct Told(Mutex<Vec<String>>, AtomicBool);
+
+impl Told {
+    /// Whether the list of the pending changes changed since this was last asked.
+    fn list_changed(&self) -> bool {
+        self.1.swap(false, Ordering::SeqCst)
+    }
+}
 
 impl CacheObserver for Told {
     fn cache_updated(&self, update: &CacheUpdatedPayload) {
-        assert_eq!(update.scope, "tasks");
-        self.0.lock().unwrap().push(update.container_id.clone());
+        if update.scope == "tasks" {
+            self.0.lock().unwrap().push(update.container_id.clone());
+        }
     }
     fn refresh_status(&self, _: &CacheRefreshStatus) {}
+    fn pending_changed(&self) {
+        self.1.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Begun {
+    /// The task as it is shown, where the save waits.
+    fn waits(self) -> Option<Task> {
+        match self {
+            Self::Waits(shown) => Some(*shown),
+            Self::Goes(_) => None,
+        }
+    }
 }
 
 struct Fixture {
@@ -379,6 +423,12 @@ impl Fixture {
 
     fn states(&self) -> Vec<OperationState> {
         self.journal().into_iter().map(|op| op.state).collect()
+    }
+
+    /// Wait until every change stands at `state`.
+    async fn stands(&self, state: OperationState) {
+        self.until(|f| f.states().iter().all(|now| *now == state))
+            .await;
     }
 
     fn lane(&self) -> journal::Lane {
@@ -1626,21 +1676,6 @@ async fn another_server_takes_the_rows_of_the_one_before_along() {
     }
 }
 
-/// The list keeps the last fifty changes that arrived.
-#[tokio::test]
-async fn only_the_last_changes_that_arrived_stay() {
-    let f = Fixture::new().await;
-    for n in 0..52 {
-        f.hold();
-        f.save("t1", &format!("Title {n}")).await.unwrap();
-        f.let_go();
-        f.run().await;
-    }
-    let left = f.journal();
-    assert_eq!(left.len(), 50);
-    assert_eq!(left[0].title, "Title 2");
-}
-
 /// The runner sends by itself: when a save waits, and when what held the
 /// account is over.
 #[tokio::test]
@@ -1653,7 +1688,7 @@ async fn the_runner_goes_on_by_itself() {
     assert_eq!(f.board.asked(), [""; 0], "held");
     f.let_go();
     f.operations.look_again();
-    f.until(|f| f.states() == [OperationState::Landed]).await;
+    f.stands(OperationState::Landed).await;
     runner.abort();
     assert_eq!(f.board.asked(), ["read list-1", "save Mine"]);
 }
@@ -1699,12 +1734,7 @@ async fn a_slow_account_holds_nobody_up() {
     assert_eq!(f.board.asked(), ["read list-1", "read slow"]);
     f.save("t1", "Again").await.unwrap();
     drop(slow);
-    f.until(|f| {
-        f.states()
-            .iter()
-            .all(|state| *state == OperationState::Landed)
-    })
-    .await;
+    f.stands(OperationState::Landed).await;
     runner.abort();
     assert_eq!(f.board.asked(), ["save Slow", "read list-1", "save Again"]);
 }
@@ -1799,6 +1829,9 @@ async fn the_runner_sleeps_until_something_is_due() {
     assert_eq!(sleep(anchor + 40_000), 60);
     f.hold();
     assert_eq!(sleep(anchor), 60);
+    f.sql("UPDATE write_operations SET state = 'question'");
+    assert_eq!(sleep(now_ms()), 60, "the list says what holds the account");
+    f.sql("UPDATE write_operations SET state = 'waiting'");
     f.sql("UPDATE write_lanes SET paused = 1");
     assert_eq!(sleep(now_ms()), 600, "yours to go on");
     // A request on its way may get lost.

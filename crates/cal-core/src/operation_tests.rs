@@ -216,6 +216,109 @@ fn times_that_fit_on_no_side_are_not_asked_about() {
 }
 
 #[test]
+fn your_version_goes_over_theirs_where_you_insist() {
+    let change = edited(&task("t|1"), |t| t.title = "Mine".into());
+    let mut row = task("t|2");
+    row.title = "Theirs".into();
+    row.priority = TaskPriority::High;
+    assert!(matches!(change.remaining(Some(&row)), Remaining::Ask(_)));
+    let mine = change.insisted(row.clone()).unwrap();
+    let Remaining::Send(sent) = mine.remaining(Some(&row)) else {
+        panic!("you decided");
+    };
+    assert_eq!(sent.title, "Mine");
+    assert_eq!(sent.priority, TaskPriority::High, "you never touched it");
+    assert_eq!(sent.id, "t|2");
+    row.title = "Theirs again".into();
+    assert!(
+        matches!(mine.remaining(Some(&row)), Remaining::Ask(_)),
+        "that one you have not seen"
+    );
+    let delete = TaskChange::deletion(task("t|1"));
+    let delete = delete.insisted(row.clone()).unwrap();
+    assert_eq!(delete.remaining(Some(&row)), Remaining::Send(Box::new(row)));
+}
+
+/// Your time without its day is no time: with it goes the day you saw.
+#[test]
+fn insisting_on_half_of_a_day_and_its_times_takes_both() {
+    let mut planned = task("t");
+    planned.scheduled_date = day(3);
+    planned.deadline_date = day(9);
+    let change = edited(&planned, |t| t.scheduled_time = at(9));
+    let row = task("t");
+    let mine = change.insisted(row.clone()).unwrap();
+    let Remaining::Send(sent) = mine.remaining(Some(&row)) else {
+        panic!("you decided");
+    };
+    assert_eq!((sent.scheduled_date, sent.scheduled_time), (day(3), at(9)));
+    assert_eq!(sent.deadline_date, None, "of that you said nothing");
+    let due = edited(&planned, |t| t.deadline_time = at(18));
+    let mine = due.insisted(row.clone()).unwrap().over(&row);
+    assert_eq!((mine.deadline_date, mine.deadline_time), (day(9), at(18)));
+    assert_eq!(mine.scheduled_date, None);
+    let mut moved = planned;
+    moved.scheduled_date = day(5);
+    moved.deadline_date = None;
+    let mine = change.insisted(moved.clone()).unwrap();
+    assert_eq!(mine.fields, [TaskField::ScheduledTime], "it fits their day");
+    assert_eq!(mine.over(&moved).deadline_date, None);
+}
+
+/// What it is planned for not fitting by itself hides nothing about when it is
+/// due.
+#[test]
+fn a_day_and_its_times_are_torn_each_by_themselves() {
+    let mut planned = task("t");
+    planned.scheduled_date = day(3);
+    planned.scheduled_time = at(9);
+    planned.scheduled_end_time = at(10);
+    planned.deadline_date = day(9);
+    let change = edited(&planned, |t| {
+        t.scheduled_date = None;
+        t.scheduled_time = None;
+        t.deadline_time = at(18);
+    });
+    let mut row = planned.clone();
+    row.deadline_date = None;
+    let Remaining::Ask(_) = change.remaining(Some(&row)) else {
+        panic!("a time without its day would go out");
+    };
+    let mine = change.insisted(row.clone()).unwrap();
+    let Remaining::Send(sent) = mine.remaining(Some(&row)) else {
+        panic!("you decided");
+    };
+    assert_eq!((sent.deadline_date, sent.deadline_time), (day(9), at(18)));
+    assert_eq!((sent.scheduled_date, sent.scheduled_time), (None, None));
+}
+
+#[test]
+fn a_turn_cannot_be_completed_by_insisting() {
+    let done = edited(&task("t"), |t| t.status = TaskStatus::Completed);
+    let mut repeats = task("t");
+    repeats.recurrence = Some(weekly());
+    assert_eq!(done.insisted(repeats), None);
+}
+
+#[test]
+fn what_you_are_told_and_can_discard() {
+    use OperationState::{GivenUp, Landed, Question, Refused, Sending, Waiting};
+    let which = |wanted: fn(OperationState) -> bool| -> Vec<_> {
+        let all = OperationState::ALL.into_iter();
+        all.filter(|state| wanted(*state)).collect()
+    };
+    assert_eq!(
+        which(OperationState::is_news),
+        [Question, Refused, GivenUp, Landed]
+    );
+    assert_eq!(
+        which(OperationState::can_discard),
+        [Waiting, Question, Refused, GivenUp]
+    );
+    assert_eq!(which(OperationState::is_open), [Waiting, Sending, Question]);
+}
+
+#[test]
 fn a_task_that_is_gone() {
     let edit = edited(&task("t"), |t| t.title = "Mine".into());
     assert_eq!(edit.remaining(None), Remaining::Gone);
@@ -325,6 +428,25 @@ fn a_later_change_goes_on_without_one_that_was_given_up() {
     };
     assert_eq!(row.title, "Second");
     assert_eq!(row.priority, task("t").priority);
+}
+
+/// Tried anew, a change that was turned away stands before one that was made
+/// without it. Given up, it takes nothing of that back.
+#[test]
+fn giving_up_a_change_leaves_one_not_made_over_it() {
+    let first = edited(&task("t"), |t| {
+        t.title = "First".into();
+        t.priority = TaskPriority::High;
+    });
+    let mut row = task("t");
+    row.title = "Theirs".into();
+    row.priority = TaskPriority::High;
+    let second = edited(&row, |t| t.title = "Second".into());
+    let left = second.clone().without(&first);
+    assert_eq!(left.base.title, "Theirs");
+    assert!(matches!(left.remaining(Some(&row)), Remaining::Send(_)));
+    let gone = TaskChange::deletion(task("t"));
+    assert_eq!(second.clone().without(&gone), second);
 }
 
 /// What somebody else changed before the first one arrived is not the second

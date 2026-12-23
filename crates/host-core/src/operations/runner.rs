@@ -21,7 +21,9 @@ use rusqlite::Connection;
 
 use super::{clear_lane, hold_lane, landed, refuse, Operation, Operations};
 use crate::account_gate::now_ms;
-use crate::cache::{drop_task, put_task, reread_tasks, task_row, SyncScope};
+use crate::cache::{
+    drop_task, put_task, reread_tasks, task_row, tell_refreshed, Forcing, SyncScope,
+};
 use crate::db::DbResult;
 use crate::operations::journal;
 
@@ -180,6 +182,7 @@ impl Operations {
         let mut looked = (now_ms(), Instant::now());
         let mut again = self.send_off(&Run::Due, None, &mut lanes);
         loop {
+            self.tell_holds();
             // From when every account was looked at: one that came due since is
             // due now.
             let sleep = self.next_sleep(looked.0);
@@ -206,6 +209,20 @@ impl Operations {
     /// Look again: what held an account may be over.
     pub fn look_again(&self) {
         self.wake.notify_one();
+    }
+
+    /// The accounts are read, those `forcing` names because you asked or changed
+    /// them: what waits for these goes now, whatever held it (E10, G5, G13).
+    pub(crate) fn go_along(self: &Arc<Self>, forcing: &Forcing) {
+        let runs: Vec<Run> = match forcing {
+            Forcing::None => return,
+            Forcing::All => vec![Run::Everything],
+            Forcing::Accounts(accounts) => accounts.iter().cloned().map(Run::Account).collect(),
+        };
+        for run in runs {
+            let operations = Arc::clone(self);
+            tokio::spawn(async move { operations.run(run).await });
+        }
     }
 
     /// Send what waits now. Does nothing while another running Aperio on this
@@ -291,7 +308,7 @@ impl Operations {
         match freed {
             Ok(lists) => {
                 for (account, list) in lists {
-                    self.tell(&account, &list);
+                    self.changed(&account, &list);
                 }
             }
             Err(err) => tracing::warn!(%err, "lost requests could not be looked for"),
@@ -359,6 +376,7 @@ impl Operations {
                         if let Err(err) = cleared {
                             tracing::warn!(account, %err, "an account is held although it answers");
                         }
+                        self.tell_holds();
                     }
                     return;
                 }
@@ -377,7 +395,7 @@ impl Operations {
             if !known {
                 match self.ask_for_another(&op) {
                     Ok(true) => {
-                        self.tell(account, &op.list);
+                        self.changed(account, &op.list);
                         continue;
                     }
                     Ok(false) => {}
@@ -393,7 +411,7 @@ impl Operations {
                     Err(err) => {
                         went.unread.insert(op.list.clone());
                         let ends = self.look_failed(account, &op.list, &err);
-                        self.tell(account, &op.list);
+                        self.changed(account, &op.list);
                         if ends {
                             return;
                         }
@@ -408,6 +426,7 @@ impl Operations {
             match self.begin_step(&op, run) {
                 Ok(Ready::Send(kind, row)) => {
                     *went.tries.entry(op.id.clone()).or_default() += 1;
+                    self.list_changed();
                     let answer = send(&*ext, kind, *row).await;
                     if answer.is_err() {
                         went.read.remove(&op.list);
@@ -416,7 +435,7 @@ impl Operations {
                         return;
                     }
                 }
-                Ok(Ready::Settled) => self.tell(account, &op.list),
+                Ok(Ready::Settled) => self.changed(account, &op.list),
                 // Not sent, and not to be asked for again in this run.
                 Ok(Ready::Left) => {
                     went.tries.insert(op.id.clone(), TRIES);
@@ -472,7 +491,7 @@ impl Operations {
 
     /// Read a list from the provider and keep it. `false` where the account got
     /// another adapter meanwhile: what this one reads is not kept.
-    async fn look(
+    pub(super) async fn look(
         &self,
         ext: &Arc<dyn TasksFeature>,
         account: &str,
@@ -487,7 +506,8 @@ impl Operations {
             match read? {
                 Ok(Some(changed)) => {
                     if changed {
-                        self.tell(account, list);
+                        let (observer, scope) = (&*self.observer, SyncScope::Tasks);
+                        tell_refreshed(observer, &self.cache, scope, account, list);
                     }
                     return Ok(true);
                 }
@@ -513,16 +533,19 @@ impl Operations {
             if all {
                 return hold_lane(tx, account, err, now);
             }
-            for mut op in journal::open_of(tx, account)? {
-                if op.list != list || op.state != OperationState::Waiting {
+            for op in journal::open_of(tx, account)? {
+                // The one before it may have changed it since.
+                let waits = |op: &Operation| op.state == OperationState::Waiting;
+                let Some(mut op) = journal::get(tx, &op.id)?.filter(waits) else {
+                    continue;
+                };
+                if op.list != list || (op.after.is_some() && !gone) {
                     continue;
                 }
+                op.last_error = Some(kept_error(err));
                 if gone {
-                    op.after = None;
-                    op.last_error = Some(kept_error(err));
-                    op.turned_away(now);
-                } else if op.after.is_none() {
-                    op.last_error = Some(kept_error(err));
+                    refuse(tx, &mut op, now)?;
+                } else {
                     op.stand_back(now);
                 }
                 journal::put(tx, &op)?;
@@ -576,11 +599,12 @@ impl Operations {
             if op.state != OperationState::Waiting || op.after.is_some() || failed_since {
                 return Ok(Ready::Left);
             }
-            self.decide(tx, op, now)
+            self.what_is_left(tx, op, now)
         })
     }
 
-    fn decide(&self, tx: &Connection, mut op: Operation, now: i64) -> DbResult<Ready> {
+    /// [`Self::begin_step`] for `op`, which nothing speaks against.
+    fn what_is_left(&self, tx: &Connection, mut op: Operation, now: i64) -> DbResult<Ready> {
         let row = task_row(tx, &op.account, &op.list, &op.item)?;
         let Some(change) = op.change.clone() else {
             return Ok(Ready::Left);
@@ -686,7 +710,7 @@ impl Operations {
                 true
             }
         };
-        self.tell(account, list);
+        self.changed(account, list);
         ends
     }
 
@@ -700,7 +724,7 @@ impl Operations {
 
     fn soonest(&self, now: i64) -> DbResult<Duration> {
         let mut soonest: Option<Duration> = None;
-        let accounts = self.db.with_read_conn(journal::waiting_accounts)?;
+        let accounts = self.db.with_read_conn(journal::open_accounts)?;
         for account in accounts {
             let gate = self
                 .cache
@@ -717,8 +741,12 @@ impl Operations {
                     .filter(|op| op.state == OperationState::Waiting && op.after.is_none())
                     .map(|op| op.pause.and_then(|pause| pause.at(now).left(now)))
                     .min();
+                // Nothing goes, but the list says what holds the account.
+                let Some(own) = own else {
+                    return Ok(Some(LONGEST_SLEEP));
+                };
                 let lane = lane.pause.and_then(|pause| pause.at(now).left(now));
-                Ok(own.map(|own| own.max(lane).unwrap_or_default()))
+                Ok(Some(own.max(lane).unwrap_or_default()))
             });
             if let Some(due) = due? {
                 let due = due.max(gate.unwrap_or_default());
