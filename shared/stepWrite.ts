@@ -1,9 +1,9 @@
 // A series created in steps (decisions 202-213, 227, 265).
 //
-// Some calendars take a new series without its deleted occurrences, or Aperio
-// does not trust how they take them; the adapter then removes them again one
-// by one and checks the result — which can take up to half a minute. The
-// calendar says so on its row
+// Some calendars take a new series without its deleted and changed
+// occurrences, or Aperio does not trust how they take them; the adapter then
+// removes and changes them again one by one and checks the result — which can
+// take up to a minute. The calendar says so on its row
 // (`recurrence_capabilities.deletions_in_steps`, from the adapter's manifest),
 // and every surface that creates such a series shows a "please wait" dialog
 // while it runs: decided here, once.
@@ -38,10 +38,11 @@ export interface StepWriteRecurrence {
 
 /**
  * Whether CREATING this series in that calendar runs in steps that can take up
- * to half a minute: the calendar's adapter deletes a new series' deleted
- * occurrences one by one, and the series carries some. Asked only where a
- * series is created — a split's new part, a move, a copy, a duplicate, the
- * editor's calendar change —, never for a save in place (265).
+ * to a minute: the calendar's adapter writes a new series' deleted and changed
+ * occurrences one by one, and the series carries some. `changed` are the
+ * changed ones that go along (`carriedOccurrences`). Asked only where a series
+ * is created — a split's new part, a move, a copy, a duplicate, the editor's
+ * calendar change —, never for a save in place (265).
  *
  * Deletions before today are not written again (263), and the adapter decides
  * which those are; a series whose deletions all lie in the past still shows
@@ -50,11 +51,12 @@ export interface StepWriteRecurrence {
 export function createsInSteps(
   target: StepWriteTarget | null | undefined,
   recurrence: StepWriteRecurrence | null | undefined,
+  changed: readonly unknown[] = [],
 ): boolean {
   return Boolean(
     target?.recurrence_capabilities?.deletions_in_steps &&
       recurrence?.rrule &&
-      (recurrence.exceptions?.length ?? 0) > 0,
+      (recurrence.exceptions?.length ?? 0) + changed.length > 0,
   );
 }
 

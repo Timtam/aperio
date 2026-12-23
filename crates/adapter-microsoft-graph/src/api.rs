@@ -585,21 +585,18 @@ pub async fn create_event(
     // and they are deleted one by one (decisions 202-213, 225, 263-269). With
     // every one of them in the past (263) it is created as any series is, and
     // shows them again.
-    if new
-        .recurrence
-        .as_ref()
-        .is_some_and(|r| !r.rrule.trim().is_empty() && !r.exceptions.is_empty())
-    {
-        let deletions =
-            series_steps::Deletions::from_today(&new, chrono::Utc::now(), &chrono::Local);
-        if !deletions.is_empty() {
-            return crate::series_create::create_keeping_deletions(
+    if new.settles_in_steps() {
+        let budget = new.settle_budget();
+        let adjustments =
+            series_steps::Adjustments::from_today(&new, chrono::Utc::now(), &chrono::Local);
+        if !adjustments.is_empty() {
+            return crate::series_create::create_in_steps(
                 state,
                 calendar_id,
                 new,
-                &deletions,
+                &adjustments,
                 &chrono::Local,
-                cal_core::SERIES_WITH_DELETIONS,
+                budget,
                 series_steps::Pacing::DOUBLING,
                 uuid::Uuid::new_v4().to_string(),
             )
@@ -607,7 +604,7 @@ pub async fn create_event(
         }
         tracing::info!(
             target: "adapter_microsoft_graph::write",
-            past = deletions.past(),
+            past = adjustments.past(),
             "a series whose deleted occurrences all lie in the past shows them again"
         );
     }

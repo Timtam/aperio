@@ -4,6 +4,7 @@ import {
   type AnewEvent,
   anewLoss,
   type AnewReads,
+  movesInSteps,
   movesWithProvider,
   NOTHING_LOST,
   prepareAnew,
@@ -91,6 +92,17 @@ describe('movesWithProvider', () => {
     expect(movesWithProvider(true, { account_id: 'acc-1' }, { account_id: 'acc-1' })).toBe(false);
     expect(movesWithProvider(true, { moves_events: true }, {})).toBe(false);
     expect(movesWithProvider(true, null, null)).toBe(false);
+  });
+
+  it('creates nothing in steps, whatever the series brings', () => {
+    const steps = { recurrence_capabilities: { deletions_in_steps: true } };
+    const byFile = { ...SERIES, invites_by_file: true };
+    expect(movesInSteps(byFile, from, { ...steps, account_id: 'acc-1' })).toBe(false);
+    expect(movesInSteps(byFile, from, { ...steps, account_id: 'acc-2' })).toBe(true);
+    expect(movesInSteps(SERIES, from, { ...steps, account_id: 'acc-1' })).toBe(true);
+    const bare = { ...SERIES, recurrence: { rrule: 'FREQ=WEEKLY' } };
+    expect(movesInSteps(bare, from, steps)).toBe(false);
+    expect(movesInSteps(bare, from, steps, [CHANGED])).toBe(true);
   });
 });
 
@@ -215,6 +227,46 @@ describe('the changed occurrences a calendar takes with a new series', () => {
     }
   });
 
+  describe('one by one, as Exchange and Google do', () => {
+    const STEPS = {
+      account_id: 'acc-2',
+      recurrence_capabilities: { deletions_in_steps: true, takes_changed_occurrences: true },
+    };
+    const on = (day: string, over: Partial<AnewEvent> = {}) =>
+      ({ ...CHANGED, id: `e1::rid::${day}T09:00:00Z`, ...over }) as AnewEvent;
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('go along where they are not over before today', async () => {
+      vi.useFakeTimers({ now: new Date(2026, 5, 22, 15, 0) });
+      const from = (day: string) => ({ start: `${day}T10:00:00.000Z`, end: `${day}T11:00:00.000Z` });
+      const rows = [
+        // Over.
+        on('2026-06-08', from('2026-06-08')),
+        // Moved from the past to a day to come, and the other way round.
+        on('2026-06-15', from('2026-07-01')),
+        on('2026-07-06', from('2026-06-17')),
+        // Today, though its hour has passed.
+        on('2026-06-22', from('2026-06-22')),
+      ];
+      reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows });
+      const ready = await prepareAnew(SERIES, { mode: 'copy', target: STEPS }, reads);
+      expect(ready.changed.map((row) => row.id)).toEqual(
+        ['2026-06-15', '2026-07-06', '2026-06-22'].map((day) => `e1::rid::${day}T09:00:00Z`),
+      );
+      expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
+    });
+
+    it('stay behind where the new series has no occurrence for them', async () => {
+      vi.useFakeTimers({ now: new Date(2026, 4, 1) });
+      reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, BEHIND] });
+      const ready = await prepareAnew(SERIES, { mode: 'copy', target: STEPS }, reads);
+      expect(ready.changed.map((row) => row.id)).toEqual([CHANGED.id]);
+      expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, outside: 1 });
+    });
+  });
+
   it('are counted where the calendar takes none, or cannot store the one', async () => {
     const lost = { ...NOTHING_LOST, series: true, changed: 1 };
     const other = { account_id: 'acc-2', recurrence_capabilities: { deletions_in_steps: false } };
@@ -229,9 +281,16 @@ describe('the changed occurrences a calendar takes with a new series', () => {
     // It stands on a zone the calendar does not store; the series does not.
     const abroad = { ...CHANGED, tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } as AnewEvent;
     reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [abroad] });
-    const berlin = { ...TAKES, time_zones: ['Europe/Berlin'] };
+    const berlin = { ...TAKES, time_zones: ['Europe/Berlin'], occurrence_zone: true };
     const foreign = await prepareAnew(SERIES, { mode: 'copy', target: berlin }, reads);
     expect(foreign).toMatchObject({ changed: [], loss: lost, refusal: undefined });
+    // One that keeps no zone of an occurrence's own has it in the series'.
+    const exchange = { ...berlin, occurrence_zone: false };
+    const held = await prepareAnew(SERIES, { mode: 'copy', target: exchange }, reads);
+    expect(held.changed).toMatchObject([
+      { start: CHANGED.start, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
+    ]);
+    expect(held.loss).toEqual({ ...NOTHING_LOST, series: true });
   });
 
   it('keep their own zones, each edge its own, as the calendar stores them', async () => {

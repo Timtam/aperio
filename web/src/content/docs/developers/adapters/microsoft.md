@@ -167,9 +167,13 @@ with deletions — a split's new part, a move, a copy, the editor's calendar
 change — goes through `series_create` (decisions 202-213, 225, 263-269). The
 order of the steps, the waits, the proof and the take-back are
 `series_steps::Run` (`crates/series-steps`), shared with Google and described
-on [its page](/developers/adapters/google/#a-new-series-keeps-its-deleted-occurrences).
+on [its
+page](/developers/adapters/google/#a-new-series-keeps-its-deleted-and-changed-occurrences).
 What is Microsoft's own:
 
+- **Changed occurrences stay behind.** The manifest does not name
+  `takes_changed_occurrences`, so the surfaces ask before a move or a copy
+  loses them.
 - **All of this is built from the documentation.** No Microsoft account has
   seen it. Where Microsoft documents nothing, the adapter follows what other
   clients report and reads what stands. TODO.md lists what to measure.

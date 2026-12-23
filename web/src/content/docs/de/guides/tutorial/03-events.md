@@ -348,25 +348,29 @@ Feld mit `Tab` erreichst.
 > duplizierst du sie mit `Strg+D` oder gibst ihr im Editor einen anderen
 > Kalender, schreibt Aperio sie dort als neue Serie. Sie nimmt die gelöschten
 > Termine der alten mit. Einzeln geänderte Termine, etwa in Outlook, kommen
-> unverändert mit, wenn die neue Serie in iCloud oder einem anderen
-> CalDAV-Kalender steht. In jedem anderen Kalender ist ein solcher Termin zu
-> seiner üblichen Zeit mit den Angaben der Serie wieder da, und auch in iCloud,
-> wenn du im selben Schritt im Editor die Zeiten oder die Zeitzone der Serie
-> änderst. Hat die Serie zu dieser Zeit keinen Termin mehr, weil sie inzwischen
-> früher endet, fehlt er in der neuen. Aperio sagt, wie viele nicht mitkommen,
-> und fragt, bevor es etwas schreibt. Ein Termin, der beim Ändern in Aperio zu einem
-> eigenen Termin wurde, gehört nicht mehr zur Serie: Er bleibt im alten
-> Kalender, und du verschiebst ihn einzeln. `Strg+D` auf einem Termin einer
-> Serie dupliziert die ganze Serie ab ihrem ersten Termin, im selben
-> Kalender. Eine Kopie oder ein Duplikat
-> behält die Zeitzone der Serie. Kann der andere Kalender sie nicht speichern,
-> sagt Aperio das und schreibt nichts: Wähle einen anderen Kalender oder
-> ändere die Zeitzone in der Serie; ein Duplikat bleibt in seinem Kalender,
-> dort hilft nur die Zeitzone. Ein Kalender, der keine Zeitzonen speichert,
-> nimmt die Serie ohne. Nach Exchange, Google oder Microsoft 365 verschoben
-> oder kopiert, oder in Exchange oder Google dupliziert, behält die neue Serie
-> die Löschungen ab heute (siehe den nächsten Kasten und
-> [Fehlersuche & Protokolle](/de/guides/troubleshooting/#nach-dem-verschieben-kopieren-oder-duplizieren-einer-serie-ist-ein-termin-wieder-da)).
+> unverändert mit, wenn die neue Serie in iCloud, einem anderen
+> CalDAV-Kalender, Exchange oder Google steht; bei Exchange und Google die,
+> die nicht schon vor heute vorbei waren. In jedem anderen Kalender ist ein
+> solcher Termin zu seiner üblichen Zeit mit den Angaben der Serie wieder da,
+> und überall, wenn du im selben Schritt im Editor die Zeiten oder die
+> Zeitzone der Serie änderst. Hat die Serie zu dieser Zeit keinen Termin mehr,
+> weil sie inzwischen früher endet, fehlt er in der neuen. Aperio sagt, wie
+> viele nicht mitkommen, und fragt, bevor es etwas schreibt. Exchange lässt
+> keinen Termin auf oder über einem anderen seiner Serie stehen und keinen in
+> den nächsten hineinragen; einer, der im alten Kalender so lag, wird zu einem
+> eigenen Termin. Ein Termin, der beim Ändern in Aperio zu einem eigenen
+> Termin wurde, gehört nicht mehr zur Serie: Er bleibt im alten Kalender, und
+> du verschiebst ihn einzeln. `Strg+D` auf einem Termin einer Serie dupliziert
+> die ganze Serie ab ihrem ersten Termin, im selben Kalender. Eine Kopie oder
+> ein Duplikat behält die Zeitzone der Serie. Kann der andere Kalender sie
+> nicht speichern, sagt Aperio das und schreibt nichts: Wähle einen anderen
+> Kalender oder ändere die Zeitzone in der Serie; ein Duplikat bleibt in
+> seinem Kalender, dort hilft nur die Zeitzone. Ein Kalender, der keine
+> Zeitzonen speichert, nimmt die Serie ohne. Nach Exchange, Google oder
+> Microsoft 365 verschoben oder kopiert, oder in Exchange oder Google
+> dupliziert, behält die neue Serie die Löschungen ab heute (siehe den
+> nächsten Kasten und [Fehlersuche &
+> Protokolle](/de/guides/troubleshooting/#nach-dem-verschieben-kopieren-oder-duplizieren-einer-serie-ist-ein-termin-wieder-da)).
 
 > **Was Aperio vor dem Verschieben, Kopieren und Duplizieren fragt:** Ein
 > neuer Termin hat nicht alles, was der alte hatte. Aperio fragt vorher, wenn
@@ -386,18 +390,21 @@ Feld mit `Tab` erreichst.
 > Exchange und Microsoft 365 nehmen eine neue Serie ohne ihre gelöschten
 > Termine an, und Google löscht einen Termin, indem es ihn absagt. Deshalb
 > legt Aperio die Serie zuerst an, entfernt die gelöschten Termine dort danach
-> einzeln, ab heute, und prüft das Ergebnis. Bei Exchange und Microsoft 365
-> lädt es erst nach dieser Prüfung ein; bei Google bekommen die Eingeladenen
-> ihre Einladung mit der Serie und, wenn du sie benachrichtigst, für jeden
+> einzeln, ab heute, und prüft das Ergebnis. Verschiebst, kopierst oder
+> duplizierst du eine Serie, schreibt es bei Exchange und Google auch die
+> einzeln geänderten Termine dort einzeln. Bei Exchange und Microsoft 365 lädt
+> es erst nach dieser Prüfung ein; bei Google bekommen die Eingeladenen ihre
+> Einladung mit der Serie und, wenn du sie benachrichtigst, für jeden
 > gelöschten Termin ab heute eine Absage. Das kann bis zu einer halben Minute
-> dauern. Solange zeigt Aperio den Dialog **Vorgang läuft, bitte warten …**,
-> am Desktop wie in der Handy-App, ohne Knopf; `Escape` und die Zurück-Taste
-> schließen ihn nicht, er schließt sich selbst, wenn die Arbeit getan ist.
-> Lassen sich nicht alle Löschungen machen, entfernt Aperio die neue Serie
-> wieder und sagt, dass nichts geändert wurde. Gelingt auch das nicht, sagt
-> es, dass die neue Serie jetzt möglicherweise zusätzlich im Kalender steht;
-> diese Meldung lässt sich nur schließen, damit du den Kalender prüfst, statt
-> noch einmal zu speichern (siehe [Fehlersuche &
+> dauern, mit vielen geänderten Terminen bis zu einer Minute. Solange zeigt
+> Aperio den Dialog **Vorgang läuft, bitte warten …**, am Desktop wie in der
+> Handy-App, ohne Knopf; `Escape` und die Zurück-Taste schließen ihn nicht, er
+> schließt sich selbst, wenn die Arbeit getan ist. Lässt sich einer dieser
+> Termine nicht schreiben, entfernt Aperio die neue Serie wieder und sagt,
+> dass nichts geändert wurde. Gelingt auch das nicht, sagt es, dass die neue
+> Serie jetzt möglicherweise zusätzlich im Kalender steht; diese Meldung lässt
+> sich nur schließen, damit du den Kalender prüfst, statt noch einmal zu
+> speichern (siehe [Fehlersuche &
 > Protokolle](/de/guides/troubleshooting/#eine-neue-serie-steht-möglicherweise-zusätzlich-im-kalender)).
 
 > **Einen schon geänderten Termin wieder ändern:** Ein Termin einer Serie, der
@@ -406,9 +413,10 @@ Feld mit `Tab` erreichst.
 > verschiebst: im Termin-Dialog am Desktop wie in der Handy-App und per Ziehen am
 > Desktop. Einen Termin, den du in Aperio für sich geändert hast, hat Aperio
 > schon zu einem eigenen Termin gemacht. Eine Ausnahme macht Exchange: Dort darf
-> so ein Termin nicht auf oder über einen anderen Termin derselben Serie rücken.
-> Aperio macht ihn dann zu einem eigenen Termin zur neuen Zeit, so wie jeden
-> anderen Termin, den du einzeln verschiebst.
+> so ein Termin nicht auf oder über einen anderen Termin derselben Serie rücken
+> und nicht in den nächsten hineinragen. Aperio macht ihn dann zu einem eigenen
+> Termin zur neuen Zeit, so wie jeden anderen Termin, den du einzeln
+> verschiebst.
 
 > **Tipp:** Wiederkehrende Termine aus externen Kalendern (z. B. iCloud)
 > werden in allen Ansichten korrekt aufgeklappt – auch dann, wenn die erste

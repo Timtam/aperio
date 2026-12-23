@@ -52,10 +52,10 @@ export async function duplicateEvent(
       target: steps.target,
     }));
   const zones = zonesWrittenInto(source, steps.target);
-  // A series whose calendar writes a new series' deletions in steps is
-  // waited for (decisions 227, 265).
+  // A series whose calendar writes a new series' deleted and changed
+  // occurrences in steps is waited for (decisions 227, 265).
   await (steps.wait ?? writeWithoutWaiting)(
-    createsInSteps(steps.target, source.recurrence),
+    createsInSteps(steps.target, source.recurrence, changed),
     () =>
       apiCreateEvent(
         {

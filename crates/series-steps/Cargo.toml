@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "A new series that keeps its deleted occurrences, written in steps — the run a REST adapter takes on top of cal-core's step rules (Google's and Microsoft 365's)."
+description = "A new series that keeps its deleted and changed occurrences, written in steps — the run a REST adapter takes on top of cal-core's step rules (Google's and Microsoft 365's)."
 
 [dependencies]
 # What the steps may take, which deletions are written again and how the

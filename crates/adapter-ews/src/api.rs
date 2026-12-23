@@ -727,10 +727,10 @@ async fn enrich_occurrence_details(
 /// in), so we mint the resulting `Event` locally from the request
 /// payload and only pull the freshly assigned ItemId from the
 /// response. That's one round-trip instead of two. A series with
-/// deleted occurrences from the device's today on goes through
-/// `series_create` instead: several requests, and the ChangeKey it
-/// returns is the one of its last read of the series. One whose
-/// deletions all lie in the past is this same single `CreateItem`.
+/// deleted occurrences from the device's today on, or with changed
+/// ones, goes through `series_create` instead: several requests, and
+/// the ChangeKey it returns is the one of its last read of the series.
+/// One with none of either is this same single `CreateItem`.
 pub async fn create_event(
     client: &EwsClient,
     calendar_id: &str,
@@ -753,35 +753,22 @@ pub async fn create_event(
     // A meeting whose invitations the user sends as a file needs its UID at
     // once, for the first file: Exchange keeps one given on create (ICS-6)
     // and hands back none of its own until the next read.
-    let mut event = event;
-    if event.invites_by_file
-        && !event.attendees.is_empty()
-        && event
-            .uid_to_keep
-            .as_deref()
-            .is_none_or(|uid| uid.trim().is_empty())
-    {
-        event.uid_to_keep = Some(format!("{}@aperio", uuid::Uuid::new_v4()));
-    }
-    // Exchange takes a series' rule but not its deleted occurrences: such a
-    // series is created bare and they are deleted again one by one (decisions
-    // 202-213, 225, 263-266).
-    // A rule and deletions both, as the surfaces' wait asks
-    // (`createRunsInSteps`: an invitation kept went in above, its deletions
-    // with its request).
-    if event
-        .recurrence
-        .as_ref()
-        .is_some_and(|r| !r.rrule.trim().is_empty() && !r.exceptions.is_empty())
-    {
-        return crate::series_create::create_keeping_deletions(
+    let event = with_uid_for_files(event);
+    // Exchange takes a series' rule but not its deleted and changed
+    // occurrences: such a series is created bare and they are deleted and
+    // written again one by one (decisions 202-213, 225, 263-266). The surfaces
+    // wait for it (`createRunsInSteps`: an invitation kept went in above, its
+    // deletions with its request).
+    if event.settles_in_steps() {
+        let budget = event.settle_budget();
+        return crate::series_create::create_in_steps(
             client,
             calendar_id,
             event,
             server_zones,
             &chrono::Local,
             Utc::now(),
-            cal_core::SERIES_WITH_DELETIONS,
+            budget,
             crate::series_create::Pacing::EXCHANGE,
         )
         .await;
@@ -815,6 +802,21 @@ pub async fn create_event(
     Ok(created)
 }
 
+/// `event` with a UID of its own where it is a meeting whose invitations the
+/// user sends as a file and it names none.
+fn with_uid_for_files(mut event: NewEvent) -> NewEvent {
+    if event.invites_by_file
+        && !event.attendees.is_empty()
+        && event
+            .uid_to_keep
+            .as_deref()
+            .is_none_or(|uid| uid.trim().is_empty())
+    {
+        event.uid_to_keep = Some(format!("{}@aperio", uuid::Uuid::new_v4()));
+    }
+    event
+}
+
 /// The mailbox's own SMTP address, as far as the account says it.
 ///
 /// EWS has no cheap "who am I" call (Autodiscover/GetUserSettings is
@@ -842,7 +844,8 @@ pub fn own_address(client: &EwsClient) -> Option<String> {
 /// occurrence goes through `add_event_exdate`.
 ///
 /// Exchange will not move an exception onto or past a neighbouring occurrence
-/// of its series (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule).
+/// of its series (`ErrorOccurrenceCrossingBoundary`; Outlook has the same
+/// rule), nor let its time overlap one (`ErrorOccurrenceTimeSpanTooBig`).
 /// Such an exception is detached instead, see [`detach_exception`], the way
 /// Aperio moves every unchanged occurrence on its own.
 /// The kind of id an updated item comes back under: what the update left it,
@@ -1101,7 +1104,7 @@ pub async fn update_event(
     let response = match client.post_soap(envelope).await {
         Err(EwsError::Soap { code, .. })
             if target.kind == EventIdKind::Exception
-                && code == "ErrorOccurrenceCrossingBoundary" =>
+                && crate::series_create::crosses_a_neighbour(&code) =>
         {
             // The detached single is CREATED, and a create writes everything
             // it has. What the user did not touch is the occurrence's own, not
@@ -1454,30 +1457,9 @@ async fn current_change_key(client: &EwsClient, item_id: &str) -> EwsResult<Opti
         .and_then(|it| it.change_key))
 }
 
-/// Move an exception Exchange will not move: create `event` as a single
-/// appointment of its own, then delete the exception from its series.
-///
-/// This is how Aperio moves any unchanged occurrence "only this one": out of
-/// its series and on its own. It is reached only after Exchange refused the
-/// in-place move with `ErrorOccurrenceCrossingBoundary`, and that refusal
-/// wrote nothing, so the exception is still as it was.
-///
-/// Created first, so a failure halfway leaves a duplicate rather than a gap.
-/// The delete sends no cancellation: the appointment still exists, it only
-/// moved. A delete that fails is logged and the move stands, as for a move to
-/// another calendar; the event that comes back is the new single. One turned
-/// away by a busy server is said: the change stands in part (decision 277).
-///
-/// The single is created in the zones `event` carries, each edge its own: a
-/// changed occurrence's row reads its series' (DESIGN-event-time-zone.md, E6;
-/// step 4e). One the server cannot store falls away from it (F3, 41a), as
-/// from any single; a series' zone is never looked up in its place.
-async fn detach_exception(
-    client: &EwsClient,
-    event: &Event,
-    exception: &WriteTarget,
-    server_zones: Option<&ServerTimeZones>,
-) -> EwsResult<Event> {
+/// The appointment of its own a changed occurrence becomes where Exchange does
+/// not keep it in its series.
+pub(crate) fn single_of(event: &Event) -> NewEvent {
     let mut single = NewEvent {
         // The exception's own organizer and who organizes it, so the rule
         // below can keep the organizer out of the invitees (decision 72a).
@@ -1505,6 +1487,36 @@ async fn detach_exception(
         changed_occurrences: Vec::new(),
     };
     cal_core::attendee::guard_create(&mut single);
+    with_uid_for_files(single)
+}
+
+/// Take an exception out of its series where Exchange will not have it at its
+/// new time: create `event` as a single appointment of its own, then delete the
+/// exception.
+///
+/// This is how Aperio moves any unchanged occurrence "only this one": out of
+/// its series and on its own. It is reached only after Exchange refused the
+/// write in place because of a neighbour
+/// ([`crate::series_create::crosses_a_neighbour`]), and that refusal wrote
+/// nothing, so the exception is still as it was.
+///
+/// Created first, so a failure halfway leaves a duplicate rather than a gap.
+/// The delete sends no cancellation: the appointment still exists, it only
+/// moved. A delete that fails is logged and the move stands, as for a move to
+/// another calendar; the event that comes back is the new single. One turned
+/// away by a busy server is said: the change stands in part (decision 277).
+///
+/// The single is created in the zones `event` carries, each edge its own: a
+/// changed occurrence's row reads its series' (DESIGN-event-time-zone.md, E6;
+/// step 4e). One the server cannot store falls away from it (F3, 41a), as
+/// from any single; a series' zone is never looked up in its place.
+async fn detach_exception(
+    client: &EwsClient,
+    event: &Event,
+    exception: &WriteTarget,
+    server_zones: Option<&ServerTimeZones>,
+) -> EwsResult<Event> {
+    let single = single_of(event);
     let created = create_event(client, &event.calendar_id, single, server_zones).await?;
     let envelope = delete_calendar_item(&exception.item_id, exception.change_key.as_deref(), false);
     if let Err(err) = client.post_soap(envelope).await {
@@ -1943,7 +1955,7 @@ async fn resolve_write_target(
             kind: decoded.kind,
             item_id: decoded.item_id.clone(),
             change_key: decoded.change_key.clone(),
-            series_zone: None,
+            series_zones: None,
         });
     }
     let envelope = get_recurring_master(&decoded.item_id, decoded.change_key.as_deref());
@@ -1953,7 +1965,7 @@ async fn resolve_write_target(
         kind: EventIdKind::RecurringMaster,
         item_id: master.id,
         change_key: master.change_key,
-        series_zone: None,
+        series_zones: None,
     })
 }
 
@@ -1995,12 +2007,7 @@ async fn resolve_override_target(
             kind: EventIdKind::Exception,
             item_id: ov.item_id.clone(),
             change_key: ov.change_key.clone(),
-            series_zone: Some(SeriesZone {
-                start_id: master.start_time_zone.clone(),
-                end_id: master.end_time_zone.clone(),
-                start_definition: master.start_zone_definition.clone(),
-                end_definition: master.end_zone_definition.clone(),
-            }),
+            series_zones: Some(crate::mapping::SeriesZones::of(master)),
         }),
         // Refused, not widened. The occurrence is gone from the series — someone
         // deleted it, or the series was rewritten — and the only other thing
@@ -2056,13 +2063,8 @@ async fn read_before(
     // the exception shape asks for no zone of its own: read here without one,
     // an all-day day the series' zone names otherwise would count as moved,
     // and a title-only edit would write the slot back (decision 217).
-    if let Some(series) = &target.series_zone {
-        if item.start_time_zone.is_none() && item.end_time_zone.is_none() {
-            item.start_time_zone = series.start_id.clone();
-            item.end_time_zone = series.end_id.clone();
-            item.start_zone_definition = series.start_definition.clone();
-            item.end_zone_definition = series.end_definition.clone();
-        }
+    if let Some(series) = &target.series_zones {
+        item.take_series_zones(series);
     }
     let zones = crate::mapping::StoredZones::of(&item);
     let series = match (&item.recurrence, item.start) {
@@ -2108,16 +2110,6 @@ fn keeps_its_own_error(err: &EwsError) -> bool {
     crate::names_sign_in_or_gone(err) || crate::busy_detail(err).is_some()
 }
 
-/// A series head's zones, as its exception is read and written in them: the
-/// exception shape asks for no zone of its own.
-#[derive(Debug, Clone, Default)]
-struct SeriesZone {
-    start_id: Option<String>,
-    end_id: Option<String>,
-    start_definition: Option<crate::zone_definition::ZoneDefinition>,
-    end_definition: Option<crate::zone_definition::ZoneDefinition>,
-}
-
 /// Helper: the resolved (id, change_key) pair plus the kind we
 /// believe we're writing against.
 #[derive(Debug, Clone)]
@@ -2128,7 +2120,7 @@ struct WriteTarget {
     /// For an exception, its series' StartTimeZone and EndTimeZone, ids and
     /// definitions: the zones its all-day day is read and written in, as its
     /// row is read (`override_event`).
-    series_zone: Option<SeriesZone>,
+    series_zones: Option<crate::mapping::SeriesZones>,
 }
 
 /// Rename a calendar folder via `UpdateFolder` + `folder:DisplayName`.
@@ -4355,14 +4347,22 @@ mod tests {
     }
 
     /// Exchange will not move an exception past a neighbouring occurrence
-    /// (decision 64a). The exception is detached instead, as an unchanged
+    /// (decision 64a), nor into the time of one. The exception is detached instead, as an unchanged
     /// occurrence always is: a single at the new time, the exception gone
     /// from its series without a cancellation.
     #[tokio::test]
     async fn an_exception_exchange_will_not_move_is_detached() {
+        for code in [
+            "ErrorOccurrenceCrossingBoundary",
+            "ErrorOccurrenceTimeSpanTooBig",
+        ] {
+            is_detached_for(code).await;
+        }
+    }
+
+    async fn is_detached_for(code: &'static str) {
         let mut server = Server::new_async().await;
-        let requests =
-            refuse_exception_update(&mut server, "ErrorOccurrenceCrossingBoundary").await;
+        let requests = refuse_exception_update(&mut server, code).await;
 
         let updated = update_event(&client_for(&server), &exception_moved_to_thursday(), None)
             .await

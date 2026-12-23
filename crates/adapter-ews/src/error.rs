@@ -99,8 +99,8 @@ pub enum EwsError {
     #[error("Autodiscover did not find an EWS endpoint for {0}")]
     DiscoveryFailed(String),
 
-    /// A new series was created, its deleted occurrences could not all be
-    /// deleted again (decisions 202, 203), and it was deleted again
+    /// A new series was created, its deleted and changed occurrences could
+    /// not all be written (decisions 202, 203), and it was deleted again
     /// (`undone`) or could not be (`!undone`, it may stand). `why` is the
     /// step's reason, `invited` whether invitations may have gone out,
     /// `wait` what is left of the wait Exchange named that ends last, if
@@ -108,7 +108,7 @@ pub enum EwsError {
     /// holds as far as it reached. Mapped to a refusal or a leftover, never
     /// to an error a caller reads as "never landed" when something may
     /// stand.
-    #[error("the new series kept not its deleted occurrences ({why})")]
+    #[error("the new series did not take its deleted or changed occurrences ({why})")]
     NotKept {
         undone: bool,
         why: String,

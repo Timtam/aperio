@@ -1,19 +1,20 @@
-//! A new series that keeps its deleted occurrences (decisions 202-213, 225,
-//! 263-266).
+//! A new series that keeps its deleted and its changed occurrences (decisions
+//! 202-213, 225, 263-266).
 //!
-//! Exchange's `CreateItem` takes a series' rule but not its deleted
-//! occurrences — `DeletedOccurrences` is read-only (decision 140) —, so a
-//! series created with deletions showed every one of them again. The adapter
-//! now creates the series bare and silently, deletes each deleted occurrence
-//! again by its slot, proves the result with a read of the series, and only
-//! then invites (225). Where a step fails it deletes the new series again
+//! Exchange's `CreateItem` takes a series' rule but not its deleted and
+//! changed occurrences — `DeletedOccurrences` is read-only (decision 140) —,
+//! so a series created with deletions showed every one of them again. The
+//! adapter now creates the series bare and silently, deletes each deleted
+//! occurrence again by its slot, writes each changed one there, proves the
+//! result with a read of the series, and only then invites (225). Where a step
+//! fails it deletes the new series again
 //! (203): nothing stands and the old series is untouched. Where even that
 //! fails, it says the series may stand (210). Only a last read that brings no
 //! answer, once the invitation is out, takes nothing back: the series stays,
 //! and the event says why nobody looked ([`cal_core::Event::last_look_error`]).
 //!
 //! What the steps may take, which deletions are written again and how the
-//! outcome is told are cal-core's ([`cal_core::SERIES_WITH_DELETIONS`],
+//! outcome is told are cal-core's ([`NewEvent::settle_budget`],
 //! [`cal_core::deletions_from_today`], [`cal_core::Error::deletions_not_kept`],
 //! [`cal_core::Error::created_may_stand`]); the clock, the pacing and the
 //! requests are the adapter's.
@@ -24,7 +25,13 @@
 //! says where it stands. A slot Exchange's stored rule makes no occurrence at
 //! — before the series' start, after its end, or off its pattern — has nothing
 //! to delete and is skipped (207, 266); one it does make, but where no live
-//! occurrence is found, takes everything back.
+//! occurrence is found, takes everything back. So does a changed occurrence
+//! without a place: skipped, its change would be lost.
+//!
+//! Exchange keeps no occurrence that stands on or past a neighbour, or
+//! reaches into the next one ([`crosses_a_neighbour`]). One the series held
+//! elsewhere becomes an appointment of its own, as one moved there later does
+//! ([`crate::api::update_event`]).
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -104,6 +111,19 @@ fn server_failed(code: &str) -> bool {
     SERVER_FAILED_CODES.contains(&code) || !code.starts_with("Error")
 }
 
+/// The codes with which Exchange turns down an occurrence its neighbours leave
+/// no room for: one on or past a neighbour, and one whose time overlaps
+/// another's. The second is documented, and measured only for a series whose
+/// occurrences would overlap.
+const NEIGHBOUR_CODES: &[&str] = &[
+    "ErrorOccurrenceCrossingBoundary",
+    "ErrorOccurrenceTimeSpanTooBig",
+];
+
+pub(crate) fn crosses_a_neighbour(code: &str) -> bool {
+    NEIGHBOUR_CODES.contains(&bare_code(code))
+}
+
 /// The codes with which Exchange turns down a write to an item whose
 /// ChangeKey moved on: each occurrence delete changes the series' key, and
 /// the deletes send none, which Exchange accepted (live round 7); should it
@@ -115,13 +135,14 @@ const CHANGE_KEY_CODES: &[&str] = &[
     "ErrorIrresolvableConflict",
 ];
 
-/// Create `event` — a series with deleted occurrences — as Exchange can: bare,
-/// then each deletion from today on again, proved, then invited. See the
-/// module documentation. `device`, `now`, `budget` and `pacing` are seams for
-/// the tests; [`crate::api::create_event`] passes the device's clock,
-/// [`cal_core::SERIES_WITH_DELETIONS`] and [`Pacing::EXCHANGE`].
+/// Create `event` — a series with deleted or changed occurrences — as Exchange
+/// can: bare, then each deletion from today on and each changed occurrence
+/// again, proved, then invited. See the module documentation. `device`, `now`,
+/// `budget` and `pacing` are seams for the tests; [`crate::api::create_event`]
+/// passes the device's clock, [`NewEvent::settle_budget`] and
+/// [`Pacing::EXCHANGE`].
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn create_keeping_deletions<M, D>(
+pub(crate) async fn create_in_steps<M, D>(
     mailbox: &M,
     calendar_id: &str,
     event: NewEvent,
@@ -141,27 +162,39 @@ where
         .map(|r| r.exceptions.clone())
         .unwrap_or_default();
     let parted = cal_core::deletions_from_today(&asked, event.all_day, now, device);
+    let at = |asked: DateTime<Utc>, row| {
+        let day = event
+            .all_day
+            .then(|| cal_core::all_day_deletion_day(asked, device));
+        Wanted {
+            asked,
+            slot: day
+                .and_then(|day| crate::mapping::local_midnight_in(day, device))
+                .unwrap_or(asked),
+            day,
+            row,
+        }
+    };
+    let changed = event.changed_occurrences.iter().filter_map(|row| {
+        // The host refuses a create whose rows name no slot.
+        let (_, slot) = cal_core::split_override_id(&row.id).ok().flatten()?;
+        Some(at(slot, Some(row)))
+    });
     // One slot per day or instant, in order, as the series' occurrences come.
-    let mut wanted: Vec<Wanted> = parted
-        .kept
-        .iter()
-        .map(|&asked| {
-            let day = event
-                .all_day
-                .then(|| cal_core::all_day_deletion_day(asked, device));
-            Wanted {
-                asked,
-                slot: day
-                    .and_then(|day| crate::mapping::local_midnight_in(day, device))
-                    .unwrap_or(asked),
-                day,
-            }
-        })
-        .collect();
+    let deleted = parted.kept.iter().map(|&asked| at(asked, None));
+    let mut wanted: Vec<Wanted> = deleted.chain(changed).collect();
     wanted.sort_by_key(|w| w.slot);
-    wanted.dedup_by_key(|w| w.slot);
+    // The same deletion spelled twice is one; a changed occurrence is never
+    // dropped for another.
+    wanted.dedup_by(|b, a| a.slot == b.slot && a.row.is_none() && b.row.is_none());
 
     let (folder_id, folder_change_key) = crate::mapping::split_calendar_id(calendar_id);
+    let folder = Folder {
+        calendar_id,
+        id: folder_id,
+        change_key: folder_change_key,
+        server_zones,
+    };
     let item_xml = crate::mapping::new_event_to_calendar_item_xml_in(&event, server_zones, device)?;
     // The zones it wrote, for the row it returns (3d): the other edge's where
     // an end took the start's on a server without `UTC`.
@@ -175,14 +208,7 @@ where
     if wanted.is_empty() {
         // Every deletion lies in the past (263): the series is created as
         // every series is, invitations with it, and shows them again.
-        let created = plain_create(
-            mailbox,
-            &folder_id,
-            folder_change_key.as_deref(),
-            &item_xml,
-            invite,
-        )
-        .await?;
+        let created = plain_create(mailbox, &folder, &item_xml, invite).await?;
         tracing::info!(
             target: "adapter_ews::write",
             past = parted.past.len(),
@@ -207,11 +233,9 @@ where
         budget,
         pacing,
     );
-    let created = run
-        .create(&folder_id, folder_change_key.as_deref(), &item_xml)
-        .await?;
+    let created = run.create(&folder, &item_xml).await?;
     run.master = created.id.clone();
-    match run.complete(device, &attendees_xml).await {
+    match run.complete(device, &folder, &attendees_xml).await {
         Ok(finished) => {
             run.log_success();
             let written = run
@@ -234,15 +258,73 @@ where
     }
 }
 
-/// A deletion the series is to keep: as the request spelled it, and the slot
-/// it is compared by — for an all-day series the device's midnight of the day
-/// it names, whichever zone's midnight spelled it.
+/// The calendar the series is created in.
+struct Folder<'a> {
+    calendar_id: &'a str,
+    id: String,
+    change_key: Option<String>,
+    server_zones: Option<&'a ServerTimeZones>,
+}
+
+/// An occurrence the series is to keep deleted or changed: its slot as the
+/// request spelled it, and the one it is compared by — for an all-day series
+/// the device's midnight of the day it names, whichever zone's midnight
+/// spelled it.
 #[derive(Debug, Clone, Copy)]
-struct Wanted {
+struct Wanted<'a> {
     asked: DateTime<Utc>,
     slot: DateTime<Utc>,
-    /// The day an all-day deletion names on the device; `None` for a timed one.
+    /// The day an all-day one names on the device; `None` for a timed one.
     day: Option<chrono::NaiveDate>,
+    /// What the occurrence there becomes; `None` where it is deleted.
+    row: Option<&'a Event>,
+}
+
+/// A changed occurrence whose place in the new series is found.
+#[derive(Clone, Copy)]
+struct Placed<'a> {
+    index: u32,
+    stood: DateTime<Utc>,
+    wanted: &'a Wanted<'a>,
+    row: &'a Event,
+}
+
+impl Placed<'_> {
+    /// Whether an occurrence at `at`, as long as the series' own (`length`),
+    /// stood in this one's way: on its way, or in the time it takes up at the
+    /// end of it. Only once such a one has left may this one fit. Exchange
+    /// compares days, so a day more on either side is no miss.
+    fn passes(&self, at: DateTime<Utc>, length: chrono::Duration) -> bool {
+        let day = chrono::Duration::days(1);
+        let from = self.stood.min(self.row.start) - length - day;
+        let to = self.stood.max(self.row.start).max(self.row.end) + day;
+        (from..=to).contains(&at)
+    }
+
+    fn way(&self) -> chrono::Duration {
+        (self.row.start - self.stood).abs()
+    }
+}
+
+/// Which of the blocked ones is to become an appointment of its own: the one
+/// in the way of the most others, so that few have to; among equals the one
+/// with the longest way.
+fn to_leave(blocked: &[Placed<'_>], length: chrono::Duration) -> Option<usize> {
+    let rank = |one: &Placed<'_>| {
+        let hindered = blocked
+            .iter()
+            .filter(|other| other.passes(one.stood, length));
+        (hindered.count(), one.way())
+    };
+    (0..blocked.len()).max_by_key(|&at| rank(&blocked[at]))
+}
+
+/// What a write of a changed occurrence came to.
+enum Changed {
+    /// It stands as asked; whether this run wrote anything for it.
+    Stands { written: bool },
+    /// Exchange keeps no occurrence there ([`crosses_a_neighbour`]).
+    CrossesANeighbour,
 }
 
 /// An occurrence this run deleted: where it was asked for, and where Exchange
@@ -463,9 +545,9 @@ fn garbled(answer: &EwsResult<String>) -> bool {
     !fault && !xml.contains("ResponseClass=")
 }
 
-/// Whether an occurrence delete that failed so may have been made: its answer
-/// was lost, or the server failed at it.
-fn delete_may_be_made(err: &EwsError) -> bool {
+/// Whether a write that failed so may have been made: its answer was lost, or
+/// the server failed at it.
+fn write_may_be_made(err: &EwsError) -> bool {
     match err {
         EwsError::Network(_) | EwsError::Http { .. } => true,
         EwsError::Soap { code, .. } => server_failed(code),
@@ -482,15 +564,14 @@ struct Created {
 /// A create without deletions to write: exactly today's single `CreateItem`.
 async fn plain_create<M: Mailbox + Sync>(
     mailbox: &M,
-    folder_id: &str,
-    folder_change_key: Option<&str>,
+    folder: &Folder<'_>,
     item_xml: &str,
     invite: bool,
 ) -> EwsResult<Created> {
     let response = mailbox
         .post(crate::soap::create_calendar_item(
-            folder_id,
-            folder_change_key,
+            &folder.id,
+            folder.change_key.as_deref(),
             item_xml,
             invite,
         ))
@@ -530,11 +611,11 @@ fn created_event(
     )
 }
 
-/// One create with deletions, from its first request to its outcome.
+/// One create in steps, from its first request to its outcome.
 struct Run<'a, M> {
     mailbox: &'a M,
     event: &'a NewEvent,
-    wanted: &'a [Wanted],
+    wanted: &'a [Wanted<'a>],
     past: &'a [DateTime<Utc>],
     invite: bool,
     budget: SettleBudget,
@@ -545,6 +626,16 @@ struct Run<'a, M> {
     started: Instant,
     /// The occurrences deleted, by index.
     deleted: BTreeMap<u32, Deleted>,
+    /// How many occurrences stand changed in place.
+    changed: usize,
+    /// The slots of those this run wrote, for the proof.
+    written: Vec<DateTime<Utc>>,
+    /// The changed occurrences that became appointments of their own: their
+    /// ids, for the take-back.
+    singles: Vec<String>,
+    /// The answer to creating one was lost: it may stand, and nothing can take
+    /// it back.
+    single_lost: bool,
     /// The answers read, by index, in this run.
     answers: BTreeMap<u32, Answer>,
     skipped: usize,
@@ -567,7 +658,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     fn new(
         mailbox: &'a M,
         event: &'a NewEvent,
-        wanted: &'a [Wanted],
+        wanted: &'a [Wanted<'a>],
         past: &'a [DateTime<Utc>],
         invite: bool,
         budget: SettleBudget,
@@ -585,6 +676,10 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             confirmed: None,
             started: Instant::now(),
             deleted: BTreeMap::new(),
+            changed: 0,
+            written: Vec::new(),
+            singles: Vec::new(),
+            single_lost: false,
             answers: BTreeMap::new(),
             skipped: 0,
             requests: 0,
@@ -626,18 +721,13 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
     /// Turned down before anything was saved, it is that error; where the
     /// series may have been saved but its id never arrived, nothing can be
     /// taken back and it may stand.
-    async fn create(
-        &mut self,
-        folder_id: &str,
-        folder_change_key: Option<&str>,
-        item_xml: &str,
-    ) -> EwsResult<Created> {
+    async fn create(&mut self, folder: &Folder<'_>, item_xml: &str) -> EwsResult<Created> {
         self.requests += 1;
         let answer = self
             .mailbox
             .post(crate::soap::create_calendar_item(
-                folder_id,
-                folder_change_key,
+                &folder.id,
+                folder.change_key.as_deref(),
                 item_xml,
                 false,
             ))
@@ -718,10 +808,11 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         self.confirmed.unwrap_or(self.started) + self.budget.settle
     }
 
-    /// Delete, prove, invite, prove.
+    /// Delete, change, prove, invite, prove.
     async fn complete<D: TimeZone + Sync>(
         &mut self,
         device: &D,
+        folder: &Folder<'_>,
         attendees_xml: &str,
     ) -> Result<Finished, Failure> {
         let settle_until = self.settle_until();
@@ -745,10 +836,11 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             None => at,
         };
         let first_slot = slot_of(first);
+        let mut changes = Vec::new();
         for wanted in self.wanted {
             // Before the series' first occurrence: nothing to delete (207).
             if wanted.slot < first_slot - SLOT_TOLERANCE {
-                self.skip(wanted, "before-start");
+                self.skip(wanted, "before-start")?;
                 continue;
             }
             let candidate =
@@ -757,18 +849,67 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 .find(candidate, wanted.slot, &slot_of, settle_until)
                 .await?
             {
-                Found::At(index, stood) => {
-                    self.delete(index, wanted, stood, &slot_of, settle_until)
-                        .await?
-                }
-                Found::NotMade(where_) => self.skip(wanted, where_),
+                Found::At(index, stood) => match wanted.row {
+                    Some(row) => changes.push(Placed {
+                        index,
+                        stood,
+                        wanted,
+                        row,
+                    }),
+                    None => {
+                        self.delete(index, wanted, stood, &slot_of, settle_until)
+                            .await?
+                    }
+                },
+                Found::NotMade(where_) => self.skip(wanted, where_)?,
                 // A slot this close to one deleted already: the same
                 // occurrence, spelled apart.
+                Found::Already if wanted.row.is_some() => self.skip(wanted, "deleted")?,
                 Found::Already => {}
             }
         }
+        // After the deletions, so that a deleted neighbour is in nobody's way.
+        // One a neighbour blocks is tried again once that one has left. Where
+        // none leaves any more, one becomes an appointment of its own
+        // ([`to_leave`]), which may make room for the others.
+        let length = self.event.end - self.event.start;
+        let mut blocked = Vec::new();
+        loop {
+            let mut left = Vec::new();
+            for placed in std::mem::take(&mut changes) {
+                match self
+                    .change(&placed, &stored, folder, device, settle_until)
+                    .await?
+                {
+                    Changed::Stands { written } => {
+                        self.changed += 1;
+                        if written {
+                            self.written.push(slot_of(placed.stood));
+                        }
+                        if !placed.way().is_zero() {
+                            left.push(placed.stood);
+                        }
+                    }
+                    Changed::CrossesANeighbour => blocked.push(placed),
+                }
+            }
+            if left.is_empty() {
+                let Some(at) = to_leave(&blocked, length) else {
+                    break;
+                };
+                let out = blocked.remove(at);
+                self.detach(out.row, folder, device, settle_until).await?;
+                self.delete(out.index, out.wanted, out.stood, &slot_of, settle_until)
+                    .await?;
+                left.push(out.stood);
+            }
+            (changes, blocked) = blocked
+                .into_iter()
+                .partition(|placed| left.iter().any(|&at| placed.passes(at, length)));
+        }
         // The proof (208, 230): the series' deletions are exactly the ones
-        // this run made. Silent when invitations follow, so a mismatch is
+        // this run made, and every occurrence it wrote is a changed one of
+        // the series. Silent when invitations follow, so a mismatch is
         // taken back before anyone hears of the series (225).
         let proof_until = settle_until + self.pacing.proof_borrow;
         let proved = self.read_master(proof_until, "after-control").await?;
@@ -817,7 +958,18 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         }
     }
 
-    fn skip(&mut self, wanted: &Wanted, where_: &str) {
+    /// Skip a deleted occurrence the series has none for (207, 266). A changed
+    /// one is never skipped: the run stops.
+    fn skip(&mut self, wanted: &Wanted<'_>, where_: &str) -> Result<(), Failure> {
+        if wanted.row.is_some() {
+            tracing::warn!(
+                target: "adapter_ews::write",
+                slot = %describe_slot(wanted),
+                r#where = where_,
+                "a changed occurrence has no place in the series",
+            );
+            return Err(Failure::new("change", "no-occurrence"));
+        }
         self.skipped += 1;
         tracing::info!(
             target: "adapter_ews::write",
@@ -825,6 +977,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             r#where = where_,
             "a deleted occurrence the stored rule makes no occurrence at is skipped",
         );
+        Ok(())
     }
 
     /// Post one request inside the time left until `until`, waiting out busy
@@ -1060,11 +1213,171 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         })
     }
 
+    /// The occurrence `row` stands in for, as the new series made it, and what
+    /// is left to write for it to be `row`: the update, `None` where nothing.
+    async fn plan_change<D: TimeZone + Sync>(
+        &mut self,
+        placed: &Placed<'_>,
+        series: &ParsedItem,
+        folder: &Folder<'_>,
+        device: &D,
+        until: Instant,
+    ) -> Result<Option<String>, Failure> {
+        let step = "change";
+        let body = crate::soap::get_occurrence_content(&self.master, placed.index);
+        let failed = |err: EwsError| Failure::new(step, why_of(&err));
+        let xml = self
+            .send(Soap::Read(&body), until, step, false)
+            .await?
+            .map_err(failed)?;
+        crate::soap::check_for_fault(&xml).map_err(failed)?;
+        let mut item = crate::mapping::parse_get_calendar_items_response(&xml)
+            .ok()
+            .and_then(|items| items.into_iter().next())
+            .ok_or_else(|| Failure::new(step, "unreadable"))?;
+        // Read and written in its series' zone, as every occurrence is.
+        item.take_series_zones(&crate::mapping::SeriesZones::of(series));
+        let zones = crate::mapping::StoredZones::of(&item);
+        let (id, change_key) = (item.item_id.clone(), item.change_key.clone());
+        let holds = crate::mapping::to_event(item, folder.calendar_id).map_err(failed)?;
+        // The one reminder Exchange keeps: only another one is a change.
+        let reminder = crate::mapping::kept_reminder;
+        let reminders = if reminder(&placed.row.reminders) == reminder(&holds.reminders) {
+            // The update below never sees the others, so they are named here.
+            crate::mapping::name_reminders_left_out(&placed.row.reminders);
+            holds.reminders.clone()
+        } else {
+            placed.row.reminders.clone()
+        };
+        let row = Event {
+            // The whole row is written, not an edit of it; the guests only
+            // where they are others.
+            keep_fields: Vec::new(),
+            reminders,
+            keep_attendees: cal_core::attendee::same_invitees(
+                &placed.row.attendees,
+                &holds.attendees,
+            ),
+            clear_attendees: placed.row.attendees.is_empty() && !holds.attendees.is_empty(),
+            recurrence: None,
+            ..placed.row.clone()
+        };
+        let mut plan = crate::mapping::plan_update_in(
+            &row,
+            Some(&holds),
+            &zones,
+            folder.server_zones,
+            EventIdKind::Exception,
+            device,
+        )
+        .map_err(failed)?;
+        // An update never takes a description away; the series' own is not
+        // this occurrence's.
+        let blank = |text: &Option<String>| text.as_deref().is_none_or(|t| t.trim().is_empty());
+        if blank(&row.description) && !blank(&holds.description) {
+            crate::mapping::push_set_body(&mut plan.set, "");
+        }
+        if plan.set.is_empty() && plan.del.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(crate::soap::update_calendar_item(
+            &id,
+            change_key.as_deref(),
+            &plan.set,
+            &plan.del,
+            false,
+        )))
+    }
+
+    /// Make one occurrence what the request has it as, silently (225). It is
+    /// read before each write, so one whose answer was lost is only sent again
+    /// where it was not made.
+    async fn change<D: TimeZone + Sync>(
+        &mut self,
+        placed: &Placed<'_>,
+        series: &ParsedItem,
+        folder: &Folder<'_>,
+        device: &D,
+        until: Instant,
+    ) -> Result<Changed, Failure> {
+        let step = "change";
+        let mut unsure = String::new();
+        for sent in 0..3 {
+            let Some(body) = self
+                .plan_change(placed, series, folder, device, until)
+                .await?
+            else {
+                return Ok(Changed::Stands { written: sent > 0 });
+            };
+            let answer = self.send(Soap::Write(&body), until, step, false).await?;
+            match write_outcome(answer) {
+                Ok(()) => return Ok(Changed::Stands { written: true }),
+                Err(EwsError::Soap { code, .. }) if crosses_a_neighbour(&code) => {
+                    return Ok(Changed::CrossesANeighbour)
+                }
+                Err(err) => {
+                    let key_moved = matches!(&err, EwsError::Soap { code, .. }
+                        if CHANGE_KEY_CODES.contains(&bare_code(code)));
+                    if !key_moved && !write_may_be_made(&err) {
+                        return Err(Failure::new(step, why_of(&err)));
+                    }
+                    self.retries += 1;
+                    unsure = why_of(&err);
+                }
+            }
+        }
+        Err(Failure::new(step, unsure))
+    }
+
+    /// Create a changed occurrence as an appointment of its own, silently: the
+    /// series cannot hold it where it stands.
+    async fn detach<D: TimeZone + Sync>(
+        &mut self,
+        row: &Event,
+        folder: &Folder<'_>,
+        device: &D,
+        until: Instant,
+    ) -> Result<(), Failure> {
+        let step = "detach";
+        let failed = |err: &EwsError| Failure::new(step, why_of(err));
+        let single = crate::api::single_of(row);
+        let item_xml =
+            crate::mapping::new_event_to_calendar_item_xml_in(&single, folder.server_zones, device)
+                .map_err(|err| failed(&err))?;
+        let body = crate::soap::create_calendar_item(
+            &folder.id,
+            folder.change_key.as_deref(),
+            &item_xml,
+            false,
+        );
+        let answer = self.send(Soap::Write(&body), until, step, false).await?;
+        let made = answer.and_then(|xml| {
+            crate::soap::check_for_fault(&xml)?;
+            crate::mapping::parse_first_item_id(&xml)
+        });
+        match made {
+            Ok(item) => {
+                tracing::info!(
+                    target: "adapter_ews::write",
+                    "a changed occurrence its neighbours left no room for became an appointment of its own",
+                );
+                self.singles.push(item.id);
+                Ok(())
+            }
+            Err(err) => {
+                let refused = crate::turned_down_whole(&err) || crate::names_sign_in_or_gone(&err);
+                self.single_lost =
+                    !refused && (write_may_be_made(&err) || matches!(err, EwsError::Protocol(_)));
+                Err(failed(&err))
+            }
+        }
+    }
+
     /// Delete the occurrence at `index` again, silently (225).
     async fn delete(
         &mut self,
         index: u32,
-        wanted: &Wanted,
+        wanted: &Wanted<'_>,
         stood: DateTime<Utc>,
         slot_of: &impl Fn(DateTime<Utc>) -> DateTime<Utc>,
         until: Instant,
@@ -1092,7 +1405,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                     let master = self.read_master(until, "delete").await?;
                     change_key = master.change_key;
                 }
-                Err(err) if delete_may_be_made(&err) => {
+                Err(err) if write_may_be_made(&err) => {
                     // The answer may be lost after the delete was made: the
                     // occurrence itself says.
                     self.answers.remove(&index);
@@ -1122,7 +1435,9 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
 
     /// The series' deletions are exactly the ones this run made, slot for
     /// slot: no more (a wrong date deleted, one someone else made) and no
-    /// fewer (a delete Exchange answered but did not make).
+    /// fewer (a delete Exchange answered but did not make). And every
+    /// occurrence this run wrote is among its changed ones; what each says is
+    /// not read again.
     fn prove(
         &self,
         master: &ParsedItem,
@@ -1137,19 +1452,23 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             .collect();
         made.sort();
         held.sort();
-        let same = made.len() == held.len()
-            && made
-                .iter()
-                .zip(&held)
-                .all(|(a, b)| (*a - *b).abs() <= SLOT_TOLERANCE);
-        if same {
+        let near = |a: DateTime<Utc>, b: DateTime<Utc>| (a - b).abs() <= SLOT_TOLERANCE;
+        let same = made.len() == held.len() && made.iter().zip(&held).all(|(a, b)| near(*a, *b));
+        let changed = |slot: DateTime<Utc>| {
+            let mut stand = master.modified_occurrences.iter();
+            stand.any(|one| near(slot_of(one.original_start), slot))
+        };
+        let missing = self.written.iter().filter(|&&slot| !changed(slot)).count();
+        if same && missing == 0 {
             Ok(())
         } else {
             tracing::warn!(
                 target: "adapter_ews::write",
                 made = made.len(),
                 held = held.len(),
-                "the series' deleted occurrences are not the ones deleted",
+                written = self.written.len(),
+                missing,
+                "the series' deleted and changed occurrences are not the ones written",
             );
             Err(Failure::new("control", "after-control"))
         }
@@ -1262,11 +1581,31 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
                 }
             }
         }
+        undone &= !self.single_lost;
+        for single in std::mem::take(&mut self.singles) {
+            let body = crate::soap::delete_calendar_item(&single, None, false);
+            let mut gone = false;
+            // Sent once more where the answer was lost: one deleted already
+            // is answered as not found.
+            for _ in 0..2 {
+                let sent = self.send(Soap::Write(&body), until, "take-back", false);
+                let Ok(answer) = sent.await else { break };
+                gone = match write_outcome(answer) {
+                    Ok(()) => true,
+                    Err(err) => says_gone(&err),
+                };
+                if gone {
+                    break;
+                }
+            }
+            undone &= gone;
+        }
         tracing::warn!(
             target: "adapter_ews::write",
             asked = self.wanted.len(),
             past = self.past.len(),
             deleted = self.deleted.len(),
+            changed = self.changed,
             skipped = self.skipped,
             step = failure.step,
             why = %failure.why,
@@ -1276,7 +1615,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             retries = self.retries,
             waited_ms = self.waited.as_millis() as u64,
             elapsed_ms = self.started.elapsed().as_millis() as u64,
-            "exchange series taken back: a deletion was not kept",
+            "exchange series taken back: a step failed",
         );
         EwsError::NotKept {
             undone,
@@ -1310,11 +1649,13 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             .iter()
             .map(|w| {
                 let done = self.deleted.values().any(|d| d.asked == w.asked);
-                format!(
-                    "{} {}",
-                    describe_slot(w),
-                    if done { "deleted" } else { "skipped" }
-                )
+                let what = match w.row {
+                    Some(_) if done => "detached",
+                    Some(_) => "changed",
+                    None if done => "deleted",
+                    None => "skipped",
+                };
+                format!("{} {what}", describe_slot(w))
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -1323,6 +1664,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             asked = self.wanted.len(),
             past = self.past.len(),
             deleted = self.deleted.len(),
+            changed = self.changed,
             skipped = self.skipped,
             notify = self.invite,
             all_day = self.event.all_day,
@@ -1331,7 +1673,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             waited_ms = self.waited.as_millis() as u64,
             elapsed_ms = self.started.elapsed().as_millis() as u64,
             %slots,
-            "exchange series created; deletions removed one by one",
+            "exchange series created; its deleted and changed occurrences written one by one",
         );
     }
 }
@@ -1531,7 +1873,7 @@ mod tests {
         SlowHttp(u16, Duration),
         /// Answer only after this long.
         Slow(Duration),
-        /// Answer success, but delete nothing.
+        /// Answer success, but delete or change nothing.
         Pretend,
         /// Answer HTTP 200 with an empty body, without making the change: a
         /// body lost on the way.
@@ -1549,19 +1891,37 @@ mod tests {
         Read,
         Probe,
         DeleteOccurrence,
+        /// Reads what an occurrence holds, before it is changed.
+        Content,
+        Change,
+        /// Creates an appointment of its own.
+        Single,
+        DeleteSingle,
         Invite,
         DeleteSeries,
     }
 
     fn kind_of(body: &str) -> Kind {
         if body.contains("<m:CreateItem") {
-            Kind::Create
+            if body.contains("<t:Recurrence>") {
+                Kind::Create
+            } else {
+                Kind::Single
+            }
         } else if body.contains("<m:UpdateItem") {
-            Kind::Invite
+            if body.contains("Id=\"OCC") {
+                Kind::Change
+            } else {
+                Kind::Invite
+            }
         } else if body.contains("<m:DeleteItem") && body.contains("OccurrenceItemId") {
             Kind::DeleteOccurrence
+        } else if body.contains("<m:DeleteItem") && body.contains("Id=\"SINGLE") {
+            Kind::DeleteSingle
         } else if body.contains("<m:DeleteItem") {
             Kind::DeleteSeries
+        } else if body.contains("OccurrenceItemId") && body.contains("item:Body") {
+            Kind::Content
         } else if body.contains("OccurrenceItemId") {
             Kind::Probe
         } else {
@@ -1603,6 +1963,11 @@ mod tests {
 
     fn at(s: &str) -> DateTime<Utc> {
         s.parse().unwrap()
+    }
+
+    fn between(body: &str, from: &str, to: &str) -> Option<String> {
+        let start = body.find(from)? + from.len();
+        Some(body[start..].split(to).next()?.to_owned())
     }
 
     fn zulu(at: DateTime<Utc>) -> String {
@@ -1675,6 +2040,13 @@ mod tests {
         /// Bumped by every change, as Exchange bumps the ChangeKey.
         version: u32,
         deleted: BTreeSet<u32>,
+        /// The occurrences changed, by index: title, description, start, end.
+        /// The series lists them as `ModifiedOccurrences`.
+        changed: BTreeMap<u32, (String, String, DateTime<Utc>, DateTime<Utc>)>,
+        /// How many appointments of their own stand, and were ever created.
+        singles: (u32, u32),
+        /// The guests the series was created with, as sent.
+        guests: Option<String>,
         faults: Vec<(Kind, usize, Fault)>,
         seen: Vec<(Kind, String)>,
         /// When each request went out, in order.
@@ -1693,6 +2065,9 @@ mod tests {
                     exists: false,
                     version: 0,
                     deleted: BTreeSet::new(),
+                    changed: BTreeMap::new(),
+                    singles: (0, 0),
+                    guests: None,
                     faults,
                     seen: Vec::new(),
                     sent: Vec::new(),
@@ -1732,6 +2107,50 @@ mod tests {
             self.state.lock().unwrap().deleted.iter().copied().collect()
         }
 
+        /// The titles and starts of the changed occurrences, by index.
+        fn changed(&self) -> Vec<(u32, String, DateTime<Utc>)> {
+            let state = self.state.lock().unwrap();
+            let changed = state.changed.iter();
+            changed
+                .map(|(index, (title, _, start, _))| (*index, title.clone(), *start))
+                .collect()
+        }
+
+        /// What an occurrence holds: its own, or what the series gave it.
+        fn held(state: &State, index: u32) -> (String, String, DateTime<Utc>, DateTime<Utc>) {
+            let slot = state.shape.slots[index as usize - 1];
+            state.changed.get(&index).cloned().unwrap_or_else(|| {
+                let end = slot + state.shape.length;
+                ("Weekly".into(), "Agenda".into(), slot, end)
+            })
+        }
+
+        /// The code that turns down an occurrence from `start` to `end`: on the
+        /// day of the one before or after it or past it, or overlapping one.
+        fn crosses(
+            state: &State,
+            index: u32,
+            start: DateTime<Utc>,
+            end: DateTime<Utc>,
+        ) -> Option<&'static str> {
+            let others: Vec<_> = (1..=state.shape.slots.len() as u32)
+                .filter(|at| *at != index && !state.deleted.contains(at))
+                .map(|at| (at, Self::held(state, at)))
+                .collect();
+            let past = others.iter().any(|(at, other)| match *at < index {
+                true => other.2.date_naive() >= start.date_naive(),
+                false => other.2.date_naive() <= start.date_naive(),
+            });
+            let overlaps = others
+                .iter()
+                .any(|(_, other)| other.2 < end && start < other.3);
+            match (past, overlaps) {
+                (true, _) => Some("ErrorOccurrenceCrossingBoundary"),
+                (false, true) => Some("ErrorOccurrenceTimeSpanTooBig"),
+                (false, false) => None,
+            }
+        }
+
         /// The ChangeKey the series has now.
         fn key(&self) -> String {
             format!("CK{}", self.state.lock().unwrap().version)
@@ -1758,6 +2177,25 @@ mod tests {
                 String::new()
             } else {
                 format!("<t:DeletedOccurrences>{deleted}</t:DeletedOccurrences>")
+            };
+            let changed: String = state
+                .changed
+                .iter()
+                .filter(|(index, _)| !state.deleted.contains(index))
+                .map(|(index, (_, _, start, end))| {
+                    format!(
+                        r#"<t:Occurrence><t:ItemId Id="OCC{index}" ChangeKey="OCK"/><t:Start>{}</t:Start><t:End>{}</t:End><t:OriginalStart>{}</t:OriginalStart></t:Occurrence>"#,
+                        zulu(*start),
+                        zulu(*end),
+                        zulu(shape.slots[*index as usize - 1]),
+                    )
+                })
+                .collect();
+            let deleted = match changed.is_empty() {
+                true => deleted,
+                false => {
+                    format!("<t:ModifiedOccurrences>{changed}</t:ModifiedOccurrences>{deleted}")
+                }
             };
             success(
                 "GetItemResponse",
@@ -1801,6 +2239,7 @@ mod tests {
         ) -> String {
             match kind {
                 Kind::Create => {
+                    state.guests = between(body, "<t:RequiredAttendees>", "</t:RequiredAttendees>");
                     state.exists = true;
                     state.version += 1;
                     success(
@@ -1811,7 +2250,9 @@ mod tests {
                         ),
                     )
                 }
-                _ if !state.exists => item_error("GetItemResponse", "ErrorItemNotFound"),
+                _ if !state.exists && kind != Kind::DeleteSingle => {
+                    item_error("GetItemResponse", "ErrorItemNotFound")
+                }
                 Kind::Read => Self::master(state),
                 Kind::Probe => {
                     let index = Self::index_of(body);
@@ -1842,6 +2283,71 @@ mod tests {
                             ),
                         )
                     }
+                }
+                Kind::Content => {
+                    let index = Self::index_of(body);
+                    let (title, text, start, end) = Self::held(state, index);
+                    success(
+                        "GetItemResponse",
+                        &format!(
+                            r#"<m:Items><t:CalendarItem>
+        <t:ItemId Id="OCC{index}" ChangeKey="OCK"/>
+        <t:Subject>{title}</t:Subject>
+        <t:Body BodyType="Text">{text}</t:Body>
+        <t:Start>{}</t:Start>
+        <t:End>{}</t:End>
+        <t:IsAllDayEvent>{}</t:IsAllDayEvent>
+        <t:CalendarItemType>Exception</t:CalendarItemType>
+        <t:RequiredAttendees>{}</t:RequiredAttendees>
+      </t:CalendarItem></m:Items>"#,
+                            zulu(start),
+                            zulu(end),
+                            state.shape.all_day,
+                            state.guests.as_deref().unwrap_or_default(),
+                        ),
+                    )
+                }
+                Kind::Change => {
+                    let index = between(body, "Id=\"OCC", "\"").unwrap().parse().unwrap();
+                    let mut held = Self::held(state, index);
+                    if let Some(title) = between(body, "<t:Subject>", "<") {
+                        held.0 = title;
+                    }
+                    if let Some(text) = between(body, "<t:Body BodyType=\"Text\">", "<") {
+                        held.1 = text;
+                    }
+                    let time = |tag: &str| {
+                        let text = between(body, tag, "<")?;
+                        Some(text.parse::<DateTime<Utc>>().unwrap())
+                    };
+                    held.2 = time("<t:Start>").unwrap_or(held.2);
+                    held.3 = time("<t:End>").unwrap_or(held.3);
+                    if let Some(code) = Self::crosses(state, index, held.2, held.3) {
+                        return item_error("UpdateItemResponse", code);
+                    }
+                    if !pretend {
+                        state.changed.insert(index, held);
+                        state.version += 1;
+                    }
+                    success("UpdateItemResponse", "")
+                }
+                Kind::Single => {
+                    state.singles.0 += 1;
+                    state.singles.1 += 1;
+                    success(
+                        "CreateItemResponse",
+                        &format!(
+                            r#"<m:Items><t:CalendarItem><t:ItemId Id="SINGLE{}" ChangeKey="SCK"/></t:CalendarItem></m:Items>"#,
+                            state.singles.1
+                        ),
+                    )
+                }
+                Kind::DeleteSingle if state.singles.0 == 0 => {
+                    item_error("DeleteItemResponse", "ErrorItemNotFound")
+                }
+                Kind::DeleteSingle => {
+                    state.singles.0 -= 1;
+                    success("DeleteItemResponse", "")
                 }
                 Kind::DeleteOccurrence => {
                     let index = other.unwrap_or_else(|| Self::index_of(body));
@@ -2023,6 +2529,36 @@ mod tests {
         }
     }
 
+    /// The occurrence at `slot` as the old series held it: its own title, and
+    /// moved to `start`.
+    fn changed(slot: DateTime<Utc>, title: &str, start: DateTime<Utc>) -> Event {
+        serde_json::from_value(serde_json::json!({
+            "id": format!("old::rid::{}", zulu(slot)),
+            "calendar_id": "old",
+            "title": title,
+            "description": "Agenda",
+            "start": zulu(start),
+            "end": zulu(start + chrono::Duration::hours(1)),
+            "all_day": false,
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "reminders": [],
+            "attendees": [],
+            "created_at": "2026-10-01T00:00:00Z",
+            "updated_at": "2026-10-01T00:00:00Z",
+        }))
+        .unwrap()
+    }
+
+    /// [`series`] with these changed occurrences.
+    fn with_changed(deleted: Vec<DateTime<Utc>>, rows: Vec<Event>) -> NewEvent {
+        NewEvent {
+            description: Some("Agenda".into()),
+            changed_occurrences: rows,
+            ..series(deleted, false)
+        }
+    }
+
     fn invited(mut event: NewEvent) -> NewEvent {
         event.attendees = vec!["Bob <bob@example.org>".into()];
         event.send_invitations = true;
@@ -2036,7 +2572,7 @@ mod tests {
         now: DateTime<Utc>,
         budget: SettleBudget,
     ) -> EwsResult<Event> {
-        create_keeping_deletions(fake, "FOLDER|FCK", event, None, device, now, budget, PACING).await
+        create_in_steps(fake, "FOLDER|FCK", event, None, device, now, budget, PACING).await
     }
 
     async fn run_paced(
@@ -2046,7 +2582,7 @@ mod tests {
         pacing: Pacing,
     ) -> EwsResult<Event> {
         let folder = "FOLDER|FCK";
-        create_keeping_deletions(fake, folder, event, None, &Utc, today(), budget, pacing).await
+        create_in_steps(fake, folder, event, None, &Utc, today(), budget, pacing).await
     }
 
     async fn run(fake: &Fake, event: NewEvent) -> EwsResult<Event> {
@@ -2106,6 +2642,404 @@ mod tests {
         // What Exchange now holds, and the key the proof read.
         assert_eq!(created.recurrence.unwrap().exceptions, vec![second, fourth]);
         assert_eq!(created.etag.as_deref(), Some("CK3"));
+    }
+
+    /// Each changed occurrence is written at its slot once the deletions are
+    /// made: what it says otherwise, and nothing else.
+    #[tokio::test]
+    async fn a_changed_occurrence_is_written_at_its_slot() {
+        let shape = mondays();
+        let slots = shape.slots.clone();
+        let day = chrono::Duration::days(1);
+        let fake = Fake::new(shape, Vec::new());
+        let rows = vec![
+            changed(slots[4], "Weekly", slots[4] + day),
+            Event {
+                description: None,
+                ..changed(slots[1], "Review", slots[1])
+            },
+        ];
+        let created = run(&fake, with_changed(vec![slots[2]], rows))
+            .await
+            .unwrap();
+        assert_eq!(
+            fake.kinds(),
+            vec![
+                Create,
+                Read,
+                Probe,
+                Probe,
+                DeleteOccurrence,
+                Probe,
+                Content,
+                Change,
+                Content,
+                Change,
+                Read
+            ],
+        );
+        assert_eq!(
+            fake.changed(),
+            vec![
+                (2, "Review".into(), slots[1]),
+                (5, "Weekly".into(), slots[4] + day)
+            ],
+        );
+        let bodies = fake.bodies(Change);
+        for body in &bodies {
+            assert!(
+                body.contains(r#"SendMeetingInvitationsOrCancellations="SendToNone""#),
+                "{body}"
+            );
+        }
+        // Renamed, and without the series' description: no time is written.
+        assert!(!bodies[0].contains("<t:Start>"), "{}", bodies[0]);
+        assert!(bodies[0].contains("item:Body"), "{}", bodies[0]);
+        // Moved: neither a title nor a description.
+        assert!(!bodies[1].contains("<t:Subject>"), "{}", bodies[1]);
+        assert!(!bodies[1].contains("item:Body"), "{}", bodies[1]);
+        assert_eq!(fake.deleted(), vec![3]);
+        // A changed occurrence is no deletion.
+        assert_eq!(created.recurrence.unwrap().exceptions, vec![slots[2]]);
+    }
+
+    /// An occurrence names no zone of its own: it is read and written in the
+    /// one its series is stored in, wherever the device stands.
+    #[tokio::test]
+    async fn an_all_day_occurrence_is_changed_in_its_series_zone() {
+        /// The second one renamed, the fourth a day on, as `device` has them.
+        async fn changes<D: TimeZone + Sync>(device: &D) -> Fake {
+            let midnight = |day: &str| {
+                crate::mapping::local_midnight_in(day.parse().unwrap(), device).unwrap()
+            };
+            let on = |slot: &str, title: &str, day: &str, next: &str| Event {
+                end: midnight(next),
+                all_day: true,
+                tzid: None,
+                end_tzid: None,
+                ..changed(midnight(slot), title, midnight(day))
+            };
+            let event = NewEvent {
+                description: Some("Agenda".into()),
+                changed_occurrences: vec![
+                    on("2026-11-09", "Review", "2026-11-09", "2026-11-10"),
+                    on("2026-11-23", "Weekly", "2026-11-24", "2026-11-25"),
+                ],
+                ..series(Vec::new(), true)
+            };
+            let fake = Fake::new(
+                Shape {
+                    slots: weekly(at("2026-11-02T00:00:00Z"), 6),
+                    length: chrono::Duration::days(1),
+                    all_day: true,
+                    start_zone: "Greenwich Standard Time",
+                    end_zone: "tzone://Microsoft/Utc",
+                    ..mondays()
+                },
+                Vec::new(),
+            );
+            run_on(&fake, event, device, today(), BUDGET).await.unwrap();
+            assert_eq!(
+                fake.changed(),
+                vec![
+                    (2, "Review".into(), at("2026-11-09T00:00:00Z")),
+                    (4, "Weekly".into(), at("2026-11-24T00:00:00Z")),
+                ],
+            );
+            fake
+        }
+        for hours in [-11, -5, 1, 9, 14] {
+            changes(&chrono::FixedOffset::east_opt(hours * 3600).unwrap()).await;
+        }
+        // Read on the device that writes it, one only renamed keeps its day:
+        // no time is written.
+        let renamed = &changes(&chrono::Local).await.bodies(Change)[0];
+        assert!(!renamed.contains("<t:Start>"), "{renamed}");
+    }
+
+    /// One the stored rule makes no occurrence for is never dropped: the
+    /// series goes again.
+    #[tokio::test]
+    async fn a_changed_occurrence_without_a_place_takes_the_series_back() {
+        let shape = mondays();
+        let last = *shape.slots.last().unwrap();
+        for slot in [
+            last + chrono::Duration::weeks(1),
+            last - chrono::Duration::days(3),
+            shape.slots[0] - chrono::Duration::weeks(1),
+        ] {
+            let fake = Fake::new(shape.clone(), Vec::new());
+            let rows = vec![changed(slot, "Review", slot)];
+            let (undone, err) = not_kept(run(&fake, with_changed(Vec::new(), rows)).await);
+            assert!(undone);
+            assert!(err.to_string().contains("no-occurrence"), "{err}");
+            assert!(!fake.exists());
+            assert!(fake.bodies(Change).is_empty());
+        }
+    }
+
+    /// A change whose answer was lost is read, and sent again only where it
+    /// was not made.
+    #[tokio::test]
+    async fn a_lost_answer_to_a_change_is_decided_by_the_occurrence() {
+        for (fault, sent) in [
+            (Fault::LostAfter, 1),
+            (Fault::Http(502), 2),
+            (Fault::Soap("ErrorIrresolvableConflict"), 2),
+            (Fault::Busy(None), 2),
+        ] {
+            let shape = mondays();
+            let slot = shape.slots[1];
+            let fake = Fake::new(shape, vec![(Change, 0, fault.clone())]);
+            let rows = vec![changed(slot, "Review", slot)];
+            run(&fake, with_changed(Vec::new(), rows)).await.unwrap();
+            assert_eq!(fake.bodies(Change).len(), sent, "{fault:?}");
+            assert_eq!(fake.changed(), vec![(2, "Review".into(), slot)]);
+        }
+        // Turned down: the series goes again.
+        let shape = mondays();
+        let slot = shape.slots[1];
+        let fake = Fake::new(shape, vec![(Change, 0, Fault::Soap("ErrorAccessDenied"))]);
+        let rows = vec![changed(slot, "Review", slot)];
+        let (undone, err) = not_kept(run(&fake, with_changed(Vec::new(), rows)).await);
+        assert!(undone && !fake.exists());
+        assert!(err.to_string().contains("ews-ErrorAccessDenied"), "{err}");
+    }
+
+    /// The guests are written only where they are others, so an occurrence
+    /// that stands is not written again for them.
+    #[tokio::test]
+    async fn the_guests_of_an_occurrence_are_written_only_where_they_differ() {
+        for (guest, others, sent) in [("bob", false, 1), ("eva", true, 1)] {
+            let shape = mondays();
+            let slot = shape.slots[1];
+            let faults = match others {
+                true => Vec::new(),
+                false => vec![(Change, 0, Fault::LostAfter)],
+            };
+            let fake = Fake::new(shape, faults);
+            let row = Event {
+                attendees: vec![format!("{guest}@example.org")],
+                ..changed(slot, "Review", slot)
+            };
+            let event = NewEvent {
+                attendees: vec!["Bob <bob@example.org>".into()],
+                ..with_changed(Vec::new(), vec![row])
+            };
+            run(&fake, event).await.unwrap();
+            let bodies = fake.bodies(Change);
+            assert_eq!(bodies.len(), sent, "{guest}");
+            assert_eq!(bodies[0].contains("RequiredAttendees"), others, "{guest}");
+        }
+    }
+
+    /// A change Exchange answered but did not make is no change of the series:
+    /// it goes again.
+    #[tokio::test]
+    async fn a_change_that_does_not_stand_takes_the_series_back() {
+        let shape = mondays();
+        let slot = shape.slots[1];
+        let fake = Fake::new(shape, vec![(Change, 0, Fault::Pretend)]);
+        let rows = vec![changed(slot, "Review", slot)];
+        let (undone, err) = not_kept(run(&fake, with_changed(Vec::new(), rows)).await);
+        assert!(undone && !fake.exists());
+        assert!(err.to_string().contains("after-control"), "{err}");
+    }
+
+    /// Two in each other's way: only the one that hinders the other leaves the
+    /// series, whichever has the longer way.
+    #[tokio::test]
+    async fn only_as_many_leave_the_series_as_have_to() {
+        let shape = mondays();
+        let slots = shape.slots.clone();
+        let day = chrono::Duration::days(1);
+        let fake = Fake::new(shape, Vec::new());
+        // The second onto the third's day, the third past the two after it.
+        let rows = vec![
+            changed(slots[1], "Review", slots[2]),
+            changed(slots[2], "Planning", slots[4] + day),
+        ];
+        run(&fake, with_changed(Vec::new(), rows)).await.unwrap();
+        let singles = fake.bodies(Single);
+        assert_eq!(singles.len(), 1);
+        assert!(singles[0].contains("<t:Subject>Planning</t:Subject>"));
+        assert_eq!(fake.deleted(), vec![3]);
+        assert_eq!(fake.changed(), vec![(2, "Review".into(), slots[2])]);
+
+        // The first between the second and the third, the second onto the
+        // third, which stays: without the second the first fits.
+        let fake = Fake::new(mondays(), Vec::new());
+        let rows = vec![
+            changed(slots[0], "Review", slots[1] + day * 3),
+            changed(slots[1], "Planning", slots[2]),
+        ];
+        run(&fake, with_changed(Vec::new(), rows)).await.unwrap();
+        let singles = fake.bodies(Single);
+        assert_eq!(singles.len(), 1);
+        assert!(singles[0].contains("<t:Subject>Planning</t:Subject>"));
+        assert_eq!(fake.deleted(), vec![2]);
+        let first = (1, "Review".into(), slots[1] + day * 3);
+        assert_eq!(fake.changed(), vec![first]);
+    }
+
+    /// One whose time reaches into the next stands in the series only where
+    /// that one makes room. Otherwise it is an appointment of its own.
+    #[tokio::test]
+    async fn an_occurrence_that_reaches_into_the_next_waits_for_room() {
+        let shape = Shape {
+            slots: (2..8)
+                .map(|day| at(&format!("2026-11-{day:02}T18:00:00Z")))
+                .collect(),
+            length: chrono::Duration::hours(14),
+            pattern: "<t:DailyRecurrence><t:Interval>1</t:Interval></t:DailyRecurrence>",
+            ..mondays()
+        };
+        let slots = shape.slots.clone();
+        let hours = chrono::Duration::hours;
+        let lasting = |slot: DateTime<Utc>, from: i64, to: i64| Event {
+            end: slot + hours(to),
+            ..changed(slot, "Shift", slot + hours(from))
+        };
+        // The third until 20:00 the next day, into the fourth's first hours.
+        let long = lasting(slots[2], 0, 26);
+        // The third until 08:00 three days on, into the fifth.
+        let longer = lasting(slots[2], 0, 62);
+        for (deleted, long, next, alone) in [
+            (vec![], &long, None, true),
+            // Only renamed: it stays where it is.
+            (vec![], &long, Some(lasting(slots[3], 0, 14)), true),
+            (vec![], &long, Some(lasting(slots[3], 3, 14)), false),
+            (
+                vec![slots[3], slots[5]],
+                &longer,
+                Some(lasting(slots[4], 15, 20)),
+                false,
+            ),
+        ] {
+            let fake = Fake::new(shape.clone(), Vec::new());
+            let rows = [Some(long.clone()), next.clone()];
+            let event = NewEvent {
+                start: slots[0],
+                end: slots[0] + hours(14),
+                recurrence: Some(EventRecurrence {
+                    rrule: "FREQ=DAILY;COUNT=6".into(),
+                    exceptions: deleted.clone(),
+                }),
+                ..with_changed(deleted, rows.into_iter().flatten().collect())
+            };
+            run(&fake, event).await.unwrap();
+            assert_eq!(fake.bodies(Single).len(), usize::from(alone), "{next:?}");
+            assert_eq!(fake.deleted().contains(&3), alone, "{next:?}");
+            let kept = fake.changed().iter().any(|(index, ..)| *index == 3);
+            assert_eq!(kept, !alone, "{next:?}");
+        }
+    }
+
+    /// Exchange keeps one reminder, so an occurrence whose others alone are
+    /// more is as asked already, and nothing is written for it.
+    #[tokio::test]
+    async fn reminders_exchange_cannot_keep_are_no_change() {
+        let shape = mondays();
+        let slot = shape.slots[1];
+        let minutes = |minutes_before| cal_core::Reminder {
+            kind: cal_core::ReminderKind::Relative { minutes_before },
+            sound: None,
+        };
+        for (reminders, writes) in [
+            (vec![minutes(-10)], 0),
+            (vec![minutes(-10), minutes(15)], 1),
+        ] {
+            let fake = Fake::new(shape.clone(), Vec::new());
+            let row = Event {
+                reminders,
+                ..changed(slot, "Weekly", slot)
+            };
+            run(&fake, with_changed(Vec::new(), vec![row]))
+                .await
+                .unwrap();
+            assert_eq!(fake.bodies(Change).len(), writes);
+        }
+    }
+
+    /// Exchange keeps no occurrence on or past a neighbour. Where that one
+    /// moves out of the way later, it is only tried again.
+    #[tokio::test]
+    async fn a_blocked_occurrence_fits_once_its_neighbour_has_moved() {
+        let shape = mondays();
+        let slots = shape.slots.clone();
+        let day = chrono::Duration::days(1);
+        let fake = Fake::new(shape, Vec::new());
+        // The second one onto the third's day, the third a day on.
+        let rows = vec![
+            changed(slots[1], "Weekly", slots[2]),
+            changed(slots[2], "Weekly", slots[2] + day),
+        ];
+        run(&fake, with_changed(Vec::new(), rows)).await.unwrap();
+        assert_eq!(fake.bodies(Change).len(), 3);
+        assert_eq!(
+            fake.changed(),
+            vec![
+                (2, "Weekly".into(), slots[2]),
+                (3, "Weekly".into(), slots[2] + day)
+            ],
+        );
+        assert!(fake.bodies(Single).is_empty());
+        assert!(fake.deleted().is_empty());
+    }
+
+    /// Where none moves out of the way, it becomes an appointment of its own
+    /// and leaves the series, silently.
+    #[tokio::test]
+    async fn an_occurrence_past_its_neighbour_becomes_an_appointment_of_its_own() {
+        let shape = mondays();
+        let slots = shape.slots.clone();
+        let past = slots[2] + chrono::Duration::days(1);
+        let rows = || {
+            vec![
+                changed(slots[1], "Review", past),
+                changed(slots[4], "Planning", slots[4]),
+            ]
+        };
+        let fake = Fake::new(shape.clone(), Vec::new());
+        let created = run(&fake, with_changed(Vec::new(), rows())).await.unwrap();
+        let single = &fake.bodies(Single)[0];
+        assert!(single.contains("<t:Subject>Review</t:Subject>"), "{single}");
+        assert!(single.contains(r#"SendMeetingInvitations="SendToNone""#));
+        assert_eq!(fake.deleted(), vec![2]);
+        assert_eq!(fake.changed(), vec![(5, "Planning".into(), slots[4])]);
+        assert_eq!(created.recurrence.unwrap().exceptions, vec![slots[1]]);
+
+        // Taken back, the series takes that appointment with it.
+        let faults = vec![(DeleteOccurrence, 0, Fault::Soap("ErrorAccessDenied"))];
+        let fake = Fake::new(shape.clone(), faults);
+        let (undone, _) = not_kept(run(&fake, with_changed(Vec::new(), rows())).await);
+        assert!(undone && !fake.exists());
+        assert_eq!(fake.state.lock().unwrap().singles, (0, 1));
+
+        // Also where the answer to deleting it was lost.
+        let faults = vec![
+            (DeleteOccurrence, 0, Fault::Soap("ErrorAccessDenied")),
+            (DeleteSingle, 0, Fault::LostAfter),
+        ];
+        let fake = Fake::new(shape.clone(), faults);
+        let (undone, _) = not_kept(run(&fake, with_changed(Vec::new(), rows())).await);
+        assert!(undone && !fake.exists());
+        assert_eq!(fake.state.lock().unwrap().singles, (0, 1));
+
+        // Where the answer to creating it was lost, nothing can be proven
+        // gone; turned down, there is nothing.
+        for (fault, gone) in [
+            (Fault::LostAfter, false),
+            (Fault::Http(400), true),
+            (Fault::Http(403), true),
+            (Fault::SoapIn500("ErrorSchemaValidation"), true),
+        ] {
+            let fake = Fake::new(shape.clone(), vec![(Single, 0, fault.clone())]);
+            let (undone, _) = not_kept(run(&fake, with_changed(Vec::new(), rows())).await);
+            assert_eq!(undone, gone, "{fault:?}");
+            assert!(!fake.exists());
+            assert_eq!(fake.bodies(Single).len(), 1);
+        }
     }
 
     #[tokio::test]
@@ -2401,7 +3335,7 @@ mod tests {
         let mut event = series(vec![second], false);
         event.end_tzid = None;
         let without_utc = ServerTimeZones::new(["W. Europe Standard Time"]);
-        let created = create_keeping_deletions(
+        let created = create_in_steps(
             &fake,
             "FOLDER|FCK",
             event,
@@ -3262,6 +4196,7 @@ mod tests {
                 asked: timed,
                 slot: timed,
                 day: None,
+                row: None,
             }),
             "2026-11-09T09:00:00Z"
         );
@@ -3274,6 +4209,7 @@ mod tests {
                 asked,
                 slot: asked,
                 day: Some(day),
+                row: None,
             }),
             "2026-11-09"
         );

@@ -86,11 +86,14 @@ when caching:
 > `{series}::rid::{slot}`; the slot counts, the series in front of it is the
 > old one. Only an adapter whose manifest says
 > `recurrence.takes_changed_occurrences` gets any, and it writes all of them
-> with the series or fails the create: the user was told that none is lost. The
-> host refuses rows an adapter does not take, rows without a series, and a row
-> for a deleted occurrence (`host_core::event_write::guard_changed_occurrences`).
-> Their people follow the series: invitations go out for them only where they
-> do for the series, under its organizer.
+> with the series or fails the create: the user was told that none is lost. An
+> adapter that writes a series in steps (`NewEvent::settles_in_steps`) writes
+> them there too and takes the series back where one fails; what the steps may
+> take grows with them (`NewEvent::settle_budget`). The host refuses rows an
+> adapter does not take, rows without a series, and a row for a deleted
+> occurrence (`host_core::event_write::guard_changed_occurrences`). Their
+> people follow the series: invitations go out for them only where they do for
+> the series, under its organizer.
 
 > **Attendee scheduling is server-side, never client SMTP.** When the user
 > opts to notify, the adapter asks the *provider* to email attendees:

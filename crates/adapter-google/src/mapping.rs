@@ -1023,7 +1023,8 @@ pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
 /// log line (decision F3), where Google would refuse the whole create; a
 /// series keeps it at its start as before, its zone refused in the editor
 /// (E4), and its end goes out on the start's zone ([`new_event_to_body`]).
-/// Only a create: an update writes the names Google gave, as read.
+/// Only a create, with the changed occurrences it brings: an update writes the
+/// names Google gave, as read.
 fn created_zone<'a>(
     stored: Option<&'a str>,
     all_day: bool,
@@ -1059,6 +1060,50 @@ pub(crate) fn bare_series_body(new: &NewEvent, id: Option<&str>) -> EventWriteBo
         id: id.map(str::to_string),
         ..new_event_to_body(&bare)
     }
+}
+
+/// The PATCH body that puts `row` in the place of one occurrence of the
+/// series `series` just created: everything `row` says, and JSON `null`,
+/// Google's way to delete a field, where it says nothing and the series does.
+/// Left out, the occurrence would keep the series' own: its description, its
+/// place, its invitees. The same for the unused way to spell an edge, which
+/// the occurrence holds from the series where one is all-day and the other
+/// timed.
+pub(crate) fn changed_occurrence_body(
+    row: &Event,
+    series: &NewEvent,
+) -> serde_json::Result<serde_json::Value> {
+    use serde_json::Value;
+    let zone = |stored: &Option<String>, edge| {
+        created_zone(stored.as_deref(), row.all_day, false, edge).map(str::to_owned)
+    };
+    let whole = Event {
+        // The whole row is written, not an edit of it.
+        keep_fields: Vec::new(),
+        keep_attendees: false,
+        clear_attendees: attendees_to_write(&row.attendees).is_empty() && written_attendees(series),
+        recurrence: None,
+        // As a create names them: Google may refuse a name it does not know,
+        // and the series would go again with it.
+        tzid: zone(&row.tzid, "start"),
+        end_tzid: zone(&row.end_tzid, "end"),
+        ..row.clone()
+    };
+    let mut body = serde_json::to_value(event_to_body(&whole))?;
+    let written = |text: &Option<String>| text.as_ref().is_some_and(|text| !text.is_empty());
+    if !written(&row.description) && written(&series.description) {
+        body["description"] = Value::Null;
+    }
+    if !written(&row.location) && written(&series.location) {
+        body["location"] = Value::Null;
+    }
+    if row.all_day != series.all_day {
+        let unused = if row.all_day { "dateTime" } else { "date" };
+        for edge in ["start", "end"] {
+            body[edge][unused] = Value::Null;
+        }
+    }
+    Ok(body)
 }
 
 /// An id Google takes for a new event (base32hex, 5 to 1024 characters):
@@ -2185,6 +2230,90 @@ mod tests {
         // Without an id of Aperio's, Google chooses it.
         let plain = serde_json::to_value(bare_series_body(&series_new(false), None)).unwrap();
         assert!(plain.get("id").is_none());
+    }
+
+    /// What a changed occurrence lacks and its series has is deleted from it
+    /// (JSON `null`): left out, it would keep the series'.
+    #[test]
+    fn a_changed_occurrence_is_written_whole() {
+        let text = |value: &str| Some(value.to_string());
+        let body = |series: &NewEvent, over: serde_json::Value| {
+            let mut row = serde_json::json!({
+                "id": "old::rid::2026-11-09T09:00:00Z",
+                "calendar_id": "old",
+                "title": "Rueckblick",
+                "start": "2026-11-10T09:00:00Z",
+                "end": "2026-11-10T10:00:00Z",
+                "all_day": series.all_day,
+                "tzid": "Europe/Berlin",
+                "end_tzid": "Europe/Berlin",
+                "reminders": [],
+                "attendees": [],
+                "created_at": "2026-10-01T00:00:00Z",
+                "updated_at": "2026-10-01T00:00:00Z",
+                "keep_fields": ["title", "start"],
+                "keep_attendees": true,
+            });
+            let row_fields = row.as_object_mut().unwrap();
+            row_fields.extend(over.as_object().unwrap().clone());
+            let row: Event = serde_json::from_value(row).unwrap();
+            changed_occurrence_body(&row, series).unwrap()
+        };
+        let series = NewEvent {
+            description: text("Agenda"),
+            location: text("Raum 1"),
+            ..series_new(false)
+        };
+        let bare = body(&series, serde_json::json!({ "location": "" }));
+        assert_eq!(bare["summary"], "Rueckblick");
+        for gone in ["description", "location"] {
+            assert_eq!(bare.get(gone), Some(&serde_json::Value::Null), "{bare}");
+        }
+        assert_eq!(bare["attendees"], serde_json::json!([]));
+        // Its start and end go out though the row names them as kept.
+        assert_eq!(bare["start"]["timeZone"], "Europe/Berlin");
+        assert!(bare["start"].get("date").is_none(), "{bare}");
+        assert!(bare.get("recurrence").is_none(), "{bare}");
+
+        // What it says itself is written.
+        let own = body(
+            &series,
+            serde_json::json!({
+                "description": "Zahlen",
+                "location": "Raum 2",
+                "attendees": ["Lea <lea@example.com>"],
+            }),
+        );
+        assert_eq!(own["description"], "Zahlen");
+        assert_eq!(own["location"], "Raum 2");
+        assert_eq!(own["attendees"][0]["email"], "lea@example.com");
+
+        // Its zones are named as a create names them.
+        let odd = serde_json::json!({ "tzid": "europe/berlin", "end_tzid": "Kundenzone" });
+        let odd = body(&series, odd);
+        assert_eq!(odd["start"]["timeZone"], "Europe/Berlin");
+        assert_eq!(odd["end"]["timeZone"], "Etc/UTC");
+
+        // Nothing is deleted that the series has not.
+        let plain = NewEvent {
+            attendees: Vec::new(),
+            ..series_new(false)
+        };
+        let plain = body(&plain, serde_json::json!({}));
+        for unsaid in ["description", "location", "attendees"] {
+            assert!(plain.get(unsaid).is_none(), "{plain}");
+        }
+
+        // An all-day one of a timed series, and the other way round.
+        let day = body(&series, serde_json::json!({ "all_day": true }));
+        let timed = body(&series_new(true), serde_json::json!({ "all_day": false }));
+        for (body, set, unset) in [(day, "date", "dateTime"), (timed, "dateTime", "date")] {
+            for edge in ["start", "end"] {
+                assert!(body[edge][set].is_string(), "{body}");
+                let unset = body[edge].get(unset);
+                assert_eq!(unset, Some(&serde_json::Value::Null), "{body}");
+            }
+        }
     }
 
     #[test]

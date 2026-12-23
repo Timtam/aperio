@@ -315,29 +315,32 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > deletes again itself afterwards.
 
 > **A series in another calendar, copied or duplicated:** When you move a
-> whole series to another calendar, copy it, duplicate it with `Ctrl+D` or give
-> it another calendar in the editor, Aperio writes it there as a new series. It
-> takes along the occurrences deleted from the old one. Occurrences changed on
-> their own, for example in Outlook, come along as they are when the new series
-> is written into iCloud or another CalDAV calendar. In every other calendar
-> such an occurrence is back at its usual time with the series' details, and so
-> it is in iCloud when you change the times or the time zone of the series in
-> the editor in the same step. Where the series has no occurrence at that
-> time any more, because it ends earlier by now, it is missing in the new one.
-> Aperio says how many do not come along and asks before it writes anything. An
-> occurrence that became an appointment of its own when you changed it in
-> Aperio is not part of the series any more: it stays in the old calendar,
-> and you move it on its own. `Ctrl+D` on any appointment of a series
-> duplicates the whole series from its first appointment, in the same
-> calendar.
-> A copy or a duplicate keeps the series' time zone. Where the other calendar
-> cannot store it, Aperio says so and writes nothing: choose another calendar
-> or change the time zone in the series; a duplicate stays in its calendar,
-> so there only the time zone helps. A calendar that stores no time zones
-> takes the series without one. Moved or copied into Exchange, Google or
-> Microsoft 365, or duplicated in Exchange or Google, the new series keeps the
-> deletions from today on (see the next box, and
-> [Troubleshooting & Logs](/guides/troubleshooting/#an-occurrence-is-back-after-a-series-was-moved-copied-or-duplicated)).
+> whole series to another calendar, copy it, duplicate it with `Ctrl+D` or
+> give it another calendar in the editor, Aperio writes it there as a new
+> series. It takes along the occurrences deleted from the old one. Occurrences
+> changed on their own, for example in Outlook, come along as they are when
+> the new series is written into iCloud, another CalDAV calendar, Exchange or
+> Google; on Exchange and Google those that are not over before today. In
+> every other calendar such an occurrence is back at its usual time with the
+> series' details, and so it is everywhere when you change the times or the
+> time zone of the series in the editor in the same step. Where the series has
+> no occurrence at that time any more, because it ends earlier by now, it is
+> missing in the new one. Aperio says how many do not come along and asks
+> before it writes anything. Exchange lets no occurrence stand on or past
+> another one of its series, or reach into the next; one the old calendar had
+> like that becomes an appointment of its own. An occurrence that became an
+> appointment of its own when you changed it in Aperio is not part of the
+> series any more: it stays in the old calendar, and you move it on its own.
+> `Ctrl+D` on any appointment of a series duplicates the whole series from its
+> first appointment, in the same calendar. A copy or a duplicate keeps the
+> series' time zone. Where the other calendar cannot store it, Aperio says so
+> and writes nothing: choose another calendar or change the time zone in the
+> series; a duplicate stays in its calendar, so there only the time zone
+> helps. A calendar that stores no time zones takes the series without one.
+> Moved or copied into Exchange, Google or Microsoft 365, or duplicated in
+> Exchange or Google, the new series keeps the deletions from today on (see
+> the next box, and [Troubleshooting &
+> Logs](/guides/troubleshooting/#an-occurrence-is-back-after-a-series-was-moved-copied-or-duplicated)).
 
 > **What Aperio asks before a move, a copy or a duplicate:** A new
 > appointment does not carry everything the old one had. Aperio asks first
@@ -357,17 +360,20 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > Exchange and Microsoft 365 take a new series without its deleted
 > occurrences, and Google deletes an occurrence by cancelling it, so Aperio
 > creates the series first and then removes them there one by one, from today
-> on, and checks the result. On Exchange and Microsoft 365 it invites only
-> after that check; on Google the invitees get their invitation with the
-> series and, when you notify them, a cancellation for each deleted occurrence
-> from today on. That can take up to half a minute. Meanwhile Aperio shows the
-> dialog **Working, please wait …**, on the desktop and in the mobile app,
-> with no button; `Escape` and the back button do not close it, and it closes
-> by itself when the work is done. If the deletions cannot all be made, Aperio
-> removes the new series again and says nothing was changed. If even that
-> fails, it says the new series may now stand in the calendar as well; that
-> message only closes, so that you check the calendar instead of saving once
-> more (see [Troubleshooting &
+> on, and checks the result. When you move, copy or duplicate a series, it
+> also writes the occurrences changed on their own one by one on Exchange and
+> Google. On Exchange and Microsoft 365 it invites only after that check; on
+> Google the invitees get their invitation with the series and, when you
+> notify them, a cancellation for each deleted occurrence from today on. That
+> can take up to half a minute, and up to a minute with many changed
+> occurrences. Meanwhile Aperio shows the dialog **Working, please wait …**,
+> on the desktop and in the mobile app, with no button; `Escape` and the back
+> button do not close it, and it closes by itself when the work is done. If
+> one of these occurrences cannot be written, Aperio removes the new series
+> again and says nothing was changed. If even that fails, it says the new
+> series may now stand in the calendar as well; that message only closes, so
+> that you check the calendar instead of saving once more (see
+> [Troubleshooting &
 > Logs](/guides/troubleshooting/#a-new-series-may-stand-in-the-calendar-as-well)).
 
 > **Changing an occurrence that was already changed:** An occurrence changed
@@ -375,10 +381,10 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > its series when you change or move only this occurrence again: in the event
 > dialog on the desktop and in the mobile app, and by dragging it on the
 > desktop. An occurrence you changed on its own in Aperio already is an
-> appointment of its own. Exchange is the exception: there such an occurrence may not move onto or
-> past another occurrence of the same series. Aperio then makes it an
-> appointment of its own at the new time, as it does with any other occurrence
-> you move on its own.
+> appointment of its own. Exchange is the exception: there such an occurrence
+> may not move onto or past another occurrence of the same series, or reach
+> into the next one. Aperio then makes it an appointment of its own at the new
+> time, as it does with any other occurrence you move on its own.
 
 > **Tip:** Recurring events from external calendars (e.g. iCloud) expand
 > correctly in every view – even when the first occurrence lies in the past.

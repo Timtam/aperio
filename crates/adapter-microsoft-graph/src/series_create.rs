@@ -27,7 +27,7 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use reqwest::Method;
 use serde::Deserialize;
 use series_steps::{
-    Answer, Cause, Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider,
+    Adjustments, Answer, Cause, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider,
     Request, Run, Slot,
 };
 
@@ -63,13 +63,13 @@ impl Mailbox for ApiState {
 /// the module documentation. `transaction` names this create to Graph and is
 /// never used again; it, `device`, `budget` and `pacing` are seams for the
 /// tests ([`crate::api::create_event`] passes a fresh UUID, the device's clock,
-/// [`cal_core::SERIES_WITH_DELETIONS`] and [`Pacing::DOUBLING`]).
+/// [`NewEvent::settle_budget`] and [`Pacing::DOUBLING`]).
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn create_keeping_deletions<M, D>(
+pub(crate) async fn create_in_steps<M, D>(
     mailbox: &M,
     calendar_id: &str,
     event: NewEvent,
-    deletions: &Deletions,
+    adjustments: &Adjustments,
     device: &D,
     budget: SettleBudget,
     pacing: Pacing,
@@ -89,7 +89,7 @@ where
         transaction,
         invitation: invitation_body(&event),
     };
-    let mut run = Run::new(&graph, &event, deletions, budget, pacing);
+    let mut run = Run::new(&graph, &event, adjustments, budget, pacing);
     let mut created = graph.create(body, &mut run, pacing).await?;
     let last_look_error = match run.complete().await {
         Ok(last_look_error) => last_look_error,
@@ -1308,12 +1308,12 @@ mod tests {
         device: &D,
         pacing: Pacing,
     ) -> GraphResult<Event> {
-        let deletions = Deletions::from_today(&event, at(NOW), device);
-        create_keeping_deletions(
+        let adjustments = Adjustments::from_today(&event, at(NOW), device);
+        create_in_steps(
             fake,
             "cal@example.com",
             event,
-            &deletions,
+            &adjustments,
             device,
             budget(),
             pacing,

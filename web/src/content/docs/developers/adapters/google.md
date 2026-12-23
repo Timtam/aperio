@@ -192,21 +192,21 @@ Colours: Google calendars expose a `backgroundColor` hex, taken directly.
   Aperio's data. Where Google's data has no gap there, or another one,
   Google reads it an hour later, and the deletion meets no occurrence.
 
-## A new series keeps its deleted occurrences
+## A new series keeps its deleted and changed occurrences
 
-Google takes `EXDATE` lines with a new series, but whether it heeds them
-was never measured (decision 137), and Google itself deletes an occurrence
-as a cancelled instance. So a series created with deletions — a split's new
-part, a move, a copy, a duplicate, the editor's calendar change — goes
-through `series_create` (decisions 202-213, 263-269). It makes the create,
-spells Google's requests and reads its answers; the order of the steps, the
-waits, the proof and the take-back are `series_steps::Run`
-(`crates/series-steps`), which an adapter reaches through
-`series_steps::Provider`:
+Google takes `EXDATE` lines with a new series, but whether it heeds them was
+never measured (decision 137), and Google itself deletes an occurrence as a
+cancelled instance. A changed occurrence it takes only once the series stands.
+So a series created with either — a split's new part, a move, a copy, a
+duplicate, the editor's calendar change — goes through `series_create`
+(decisions 202-213, 263-269). It makes the create, spells Google's requests
+and reads its answers; the order of the steps, the waits, the proof and the
+take-back are `series_steps::Run` (`crates/series-steps`), which an adapter
+reaches through `series_steps::Provider`:
 
 - Deletions before the device's day are not written again
-  (`cal_core::deletions_from_today`); with none left it is one create of
-  the series, without a deletion line.
+  (`cal_core::deletions_from_today`); with none left and no changed
+  occurrence it is one create of the series, without a deletion line.
 - The series is created without a deletion line, under an id Aperio gives
   it (32 lowercase hex digits, within Google's base32hex), and the create
   follows the notify switch (`sendUpdates`): the invitees get their
@@ -222,29 +222,41 @@ waits, the proof and the take-back are `series_steps::Run`
   create-answer-lost`).
 - The series Google stored must carry its one rule and no deletion line of
   its own.
-- From the confirmed create there are 15 s (`cal_core::SERIES_WITH_DELETIONS`),
-  however long the create took.
-  The occurrences in the deletions' window are listed
-  (`events/{id}/instances?showDeleted=true`, every page), and each deletion
-  is matched to the occurrence starting there, else to one at most an hour
-  off and never past half the way to its neighbours — the hour an outdated
-  zone table can put between Aperio's slot and Google's (see Zone data). An
-  all-day deletion is matched by the day it names on the device. A deletion
-  without a match is listed for once more; still without one, Google's rule
-  makes no occurrence there, and it is skipped and logged (207, 266, 269).
+- From the confirmed create there are 15 s
+  (`cal_core::SERIES_WITH_DELETIONS`), however long the create took, and one
+  more for each changed occurrence, at most 30 (`NewEvent::settle_budget`).
+  The occurrences in the window of these slots are listed
+  (`events/{id}/instances?showDeleted=true`, every page), and each deletion is
+  matched to the occurrence starting there, else to one at most an hour off
+  and never past half the way to its neighbours — the hour an outdated zone
+  table can put between Aperio's slot and Google's (see Zone data). An all-day
+  deletion is matched by the day it names on the device. A deletion without a
+  match is listed for once more; still without one, Google's rule makes no
+  occurrence there, and it is skipped and logged (207, 266, 269). A changed
+  occurrence without a match is never skipped: the series is deleted again
+  before anything else is written.
 - Each match is cancelled with `PATCH {"status":"cancelled"}` on the id
   Google listed, `sendUpdates` as the switch says (204). Its answer is the
   proof (208): this occurrence, cancelled, of this series, at this slot,
   where the answer names them. A lost answer is decided by reading the
   occurrence, and one not cancelled is cancelled once more.
+- Each changed occurrence is a PATCH on the id Google listed with everything
+  its row says (`mapping::changed_occurrence_body`), its zones named as a
+  create names them. What the series has and the row lacks goes out as JSON
+  `null` (an empty list for the invitees), as the occurrence would keep the
+  series' own; so does the unused `date` or `dateTime` where one is all-day
+  and the other timed. The answer is the proof, as for a cancel, and one that
+  was lost is sent once more: it says the same each time. Not measured live
+  yet (TODO).
 - The occurrences are listed again: each one that stood before and was not
-  cancelled here still stands, and each one cancelled here is cancelled or
+  cancelled here still stands — one changed here may have left the window, and
+  only must not be cancelled —, and each one cancelled here is cancelled or
   gone. Someone else's cancel takes everything back.
 - A read changes nothing, so it goes out while any time is left, and is sent
   again after a 5xx, a lost answer or one that is no JSON; one that hangs is
   cut off at half the time left (not before 5 s), so that another one fits. A
-  sign-in that was refused is not asked for again. The listing that checks
-  the result may borrow a few seconds past the 15 s.
+  sign-in that was refused is not asked for again. The listing that checks the
+  result may borrow a few seconds past the steps' time.
 - A rate limit is waited out by `Retry-After`, or 1 s, 2 s, 4 s, while it
   fits: for a write the slowest request so far has to fit after it, too
   (`cal_core::may_send`), for a read only the wait. A quota used up for the

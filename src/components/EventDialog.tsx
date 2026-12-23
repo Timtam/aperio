@@ -120,6 +120,7 @@ import {
 import {
   createRunsInSteps,
   createsInSteps,
+  movesInSteps,
   eventWriteLeftover,
   originalKeptSentence,
   writeNeverLanded,
@@ -176,7 +177,7 @@ import {
   fieldInstant,
   fieldsAt,
   savedSeries,
-  remindersNotArriving,
+  remindersLostIn,
   newCalendarQuestion,
   prepareSavedMove,
   type Question,
@@ -2851,6 +2852,7 @@ export function EventDialog({
         utcClock: string | null,
         zoneWaits = false,
         moveQuestion: Question | null = null,
+        changed: readonly CalendarEvent[] = [],
       ): boolean => {
         if (answered) return false;
         // An appointment from a file: someone else's invitation set aside,
@@ -2872,13 +2874,10 @@ export function EventDialog({
             : null;
         const target = calendars.find((c) => c.id === form.calendarId);
         const rows = keepRemindersAsDefault ? [] : attachedRows(form.reminders);
+        // The changed occurrences a move brings lose theirs as well.
         const lost = viewOnly
-          ? { afterStart: 0, fromEnd: 0, beyondFirst: 0 }
-          : remindersNotArriving(rows, {
-              afterStart: target?.reminder_capabilities?.after_start ?? false,
-              beforeEnd: target?.reminder_capabilities?.before_end ?? false,
-              oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
-            });
+          ? remindersLostIn(target, [])
+          : remindersLostIn(target, [{ reminders: rows }], changed);
         const question = oneQuestion(
           // Only a new appointment comes from a file, only a stored one moves.
           importQuestion ?? moveQuestion,
@@ -3250,7 +3249,8 @@ export function EventDialog({
         );
       // The start's picker may wait for the save (138a): then "Nein" does
       // not land on it, and the question says what helps (R3).
-      if (askSaveAnyway(view.calendarRefuses, view.start.wait !== null, moveQuestion)) return;
+      const waits = view.start.wait !== null;
+      if (askSaveAnyway(view.calendarRefuses, waits, moveQuestion, moved?.changed)) return;
 
       // The series keeps its exceptions; its zones are the ones the core
       // names (`SavedZones`): the stored ones as they are written while
@@ -4219,7 +4219,8 @@ export function EventDialog({
           sentSave = JSON.stringify(updated);
           consentSent = acceptsLoss && sentSave === askedSaveRef.current;
           // Another calendar creates the series anew there: in steps where the
-          // target writes its deletions so (decisions 227, 265).
+          // target writes its deleted and changed occurrences so (decisions
+          // 227, 265).
           // The zone answers' shift rides this one write too, for a series
           // timed before and after, written in place (95a): CalDAV moves its
           // changed occurrences by it. A date moved after the answer is not in
@@ -4234,9 +4235,16 @@ export function EventDialog({
               : {};
           const saved = await wait(
             form.calendarId !== event.calendar_id &&
-              createsInSteps(
+              movesInSteps(
+                // One stored as invited by file moves with its account, even
+                // where this save switches it back.
+                {
+                  recurrence: updated.recurrence,
+                  invites_by_file: updated.invites_by_file || loadedSeries.invites_by_file,
+                },
+                calendars.find((c) => c.id === event.calendar_id),
                 calendars.find((c) => c.id === form.calendarId),
-                updated.recurrence,
+                moved?.changed,
               ),
             () =>
               apiUpdateEvent(

@@ -4,8 +4,8 @@ import { createRunsInSteps, createsInSteps, writeWithoutWaiting } from '@aperio/
 
 /**
  * Where a series is created in steps (decisions 227, 265): the target
- * calendar's adapter deletes a new series' deleted occurrences one by one, and
- * the series carries some.
+ * calendar's adapter writes a new series' deleted and changed occurrences one
+ * by one, and the series carries some.
  */
 describe('createsInSteps', () => {
   const exchange = { recurrence_capabilities: { deletions_in_steps: true } };
@@ -14,6 +14,13 @@ describe('createsInSteps', () => {
 
   it('holds for a series with deletions in a calendar that writes them in steps', () => {
     expect(createsInSteps(exchange, withDeletions)).toBe(true);
+  });
+
+  it('holds for one that brings changed occurrences alone', () => {
+    const weekly = { rrule: 'FREQ=WEEKLY', exceptions: [] };
+    expect(createsInSteps(exchange, weekly, [{}])).toBe(true);
+    expect(createsInSteps(caldav, weekly, [{}])).toBe(false);
+    expect(createsInSteps(exchange, null, [{}])).toBe(false);
   });
 
   it('never for a calendar that takes them with the series, an unknown one, or none', () => {

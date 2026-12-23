@@ -1,7 +1,7 @@
 // Imperative bridge for the "please wait" dialog while a series is created in
 // steps (decisions 227, 265): the calendar takes a new series without its
-// deleted occurrences, and the adapter removes them again one by one, which can
-// take up to half a minute. The editor, the carry, Move/Copy and the file
+// deleted and changed occurrences, and the adapter writes them one by one,
+// which can take up to a minute. The editor, the carry, Move/Copy and the file
 // import call `stepWriteWait` around such a write; the one
 // <StepWriteWaitHost /> at the app root shows it as the system's own alert,
 // which appears above any sheet (Toni, 2026-12-01). Kept apart from the host

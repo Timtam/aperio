@@ -1,15 +1,17 @@
-//! A new series that keeps its deleted occurrences (decisions 202-213,
-//! 263-269), in Google's words.
+//! A new series that keeps its deleted and its changed occurrences (decisions
+//! 202-213, 263-269), in Google's words.
 //!
 //! Google takes deletion lines with a new series, but whether it heeds them
-//! was never measured (137); its own deletions are cancelled occurrences. So
-//! the adapter creates the series without a deletion line, under an id of its
-//! own (268), and the shared steps ([`series_steps::Run`]) cancel each deleted
-//! occurrence, check the result and take the series back where one fails. This
-//! module makes the create, spells the steps' requests and reads Google's
-//! answers. The invitees hear of each step as the notify switch says (204,
-//! 267): the invitation with the series, a cancellation with each occurrence.
-//! So the check after the cancels is the last look at an invited series: where
+//! was never measured (137); its own deletions are cancelled occurrences. A
+//! changed occurrence it takes only once the series stands. So the adapter
+//! creates the series without a deletion line, under an id of its own (268),
+//! and the shared steps ([`series_steps::Run`]) cancel each deleted
+//! occurrence, write each changed one, check the result and take the series
+//! back where one fails. This module makes the create, spells the steps'
+//! requests and reads Google's answers. The invitees hear of each step as the
+//! notify switch says (204, 267): the invitation with the series, a
+//! cancellation or a change with each occurrence. So the check after the
+//! writes is the last look at an invited series: where
 //! it brings no answer, the series stays and the event says why
 //! ([`cal_core::Event::last_look_error`]).
 
@@ -19,14 +21,15 @@ use cal_core::{Event, NewEvent, SettleBudget};
 use chrono::{DateTime, TimeZone, Utc};
 use reqwest::Method;
 use series_steps::{
-    Cause, Deletions, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request, Run,
-    Slot,
+    Adjustments, Cause, Failure, NoAnswer, NotKept, Occurrence, Pacing, Page, Provider, Request,
+    Run, Slot,
 };
 
 use crate::api::{error_reason, urlencoding, Answer, ApiState};
 use crate::error::{GoogleError, GoogleResult};
 use crate::mapping::{
-    bare_series_body, map_event, written_attendees, EventEntry, EventListResponse,
+    bare_series_body, changed_occurrence_body, map_event, written_attendees, EventEntry,
+    EventListResponse,
 };
 
 /// How the adapter sends its requests. [`ApiState`] sends them to Google; the
@@ -52,13 +55,14 @@ impl Calendar for ApiState {
     }
 }
 
-/// Create `event` — a series with deleted occurrences — as Google can: bare,
-/// under `id`, then each deletion from today on cancelled. See the module
-/// documentation. `device`, `now`, `budget`, `pacing` and `id` are seams for
-/// the tests; [`crate::api::create_event`] passes the device's clock,
-/// [`cal_core::SERIES_WITH_DELETIONS`], [`Pacing::DOUBLING`] and a fresh id.
+/// Create `event` — a series with deleted or changed occurrences — as Google
+/// can: bare, under `id`, then each deletion from today on cancelled and each
+/// changed occurrence written. See the module documentation. `device`, `now`,
+/// `budget`, `pacing` and `id` are seams for the tests;
+/// [`crate::api::create_event`] passes the device's clock,
+/// [`NewEvent::settle_budget`], [`Pacing::DOUBLING`] and a fresh id.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn create_keeping_deletions<C, D>(
+pub(crate) async fn create_in_steps<C, D>(
     cal: &C,
     calendar_id: &str,
     event: NewEvent,
@@ -72,7 +76,7 @@ where
     C: Calendar + Sync,
     D: TimeZone + Sync,
 {
-    let deletions = Deletions::from_today(&event, now, device);
+    let adjustments = Adjustments::from_today(&event, now, device);
     let google = Google {
         cal,
         calendar_id,
@@ -81,14 +85,14 @@ where
         // Never where the user sends the invitations as a file.
         invite: event.send_invitations && written_attendees(&event) && !event.invites_by_file,
     };
-    let mut run = Run::new(&google, &event, &deletions, budget, pacing);
-    if deletions.is_empty() {
+    let mut run = Run::new(&google, &event, &adjustments, budget, pacing);
+    if adjustments.is_empty() {
         // Every deletion lies in the past (263): the series is created as
         // every series is, invitations with it, and shows them again.
         let created = google.create_plain(&event, &mut run).await?;
         tracing::info!(
             target: "adapter_google::write",
-            past = deletions.past(),
+            past = adjustments.past(),
             "google series created; its deleted occurrences all lie in the past and show again"
         );
         return Ok(created);
@@ -141,6 +145,21 @@ impl<C: Calendar + Sync> Google<'_, C> {
             self.calendar,
             send_updates(self.invite)
         )
+    }
+
+    /// Whether an answer to a write is this occurrence of this series, at this
+    /// slot, where it names them.
+    fn names(&self, entry: &EventEntry, series: &str, occurrence: &Occurrence) -> bool {
+        let same_series = entry
+            .recurring_event_id
+            .as_deref()
+            .is_none_or(|of| of == series);
+        let same_slot = entry
+            .original_start_time
+            .as_ref()
+            .and_then(|at| slot_of(at, self.all_day))
+            .is_none_or(|slot| slot == occurrence.slot);
+        entry.id == occurrence.id && same_series && same_slot
     }
 
     /// A series with no deletion left to cancel: one create, as any.
@@ -377,16 +396,24 @@ impl<C: Calendar + Sync> Provider for Google<'_, C> {
 
     fn proves_deleted(&self, body: &str, series: &str, occurrence: &Occurrence) -> Option<bool> {
         let entry: EventEntry = serde_json::from_str(body).ok()?;
-        let same_series = entry
-            .recurring_event_id
-            .as_deref()
-            .is_none_or(|of| of == series);
-        let same_slot = entry
-            .original_start_time
-            .as_ref()
-            .and_then(|at| slot_of(at, self.all_day))
-            .is_none_or(|slot| slot == occurrence.slot);
-        Some(entry.id == occurrence.id && is_cancelled(&entry) && same_series && same_slot)
+        Some(self.names(&entry, series, occurrence) && is_cancelled(&entry))
+    }
+
+    fn change_occurrence(&self, id: &str, row: &Event, series: &NewEvent) -> Option<Request> {
+        Some(Request {
+            method: Method::PATCH,
+            path: format!(
+                "{}?sendUpdates={}",
+                self.event_path(id),
+                send_updates(self.invite)
+            ),
+            body: Some(changed_occurrence_body(row, series).ok()?),
+        })
+    }
+
+    fn proves_changed(&self, body: &str, series: &str, occurrence: &Occurrence) -> Option<bool> {
+        let entry: EventEntry = serde_json::from_str(body).ok()?;
+        Some(self.names(&entry, series, occurrence) && !is_cancelled(&entry))
     }
 
     fn read_occurrence(&self, id: &str) -> Request {
@@ -533,6 +560,8 @@ mod tests {
         Insert,
         List,
         Cancel,
+        /// Writes a changed occurrence.
+        Change,
         GetSeries,
         GetOccurrence,
         Delete,
@@ -573,6 +602,8 @@ mod tests {
         OtherSlot,
         /// A cancel answered with the id and the status only.
         Bare,
+        /// A change done, and answered with the occurrence cancelled.
+        Cancelled,
         /// A create under Aperio's id refused for its id.
         RefuseId,
         /// The sign-in could not be renewed.
@@ -591,6 +622,8 @@ mod tests {
         id: String,
         slot: Slot,
         cancelled: bool,
+        /// Where it stands once it was changed.
+        moved: Option<DateTime<Utc>>,
     }
 
     #[derive(Debug, Clone)]
@@ -760,7 +793,7 @@ mod tests {
     }
 
     impl Fake {
-        fn kind_of(&self, method: &Method, path: &str) -> Kind {
+        fn kind_of(&self, method: &Method, path: &str, body: Option<&serde_json::Value>) -> Kind {
             let bare = path.split('?').next().unwrap();
             let segments: Vec<&str> = bare.split('/').collect();
             // ["", "calendars", cal, "events", id?, "instances"?]
@@ -782,7 +815,8 @@ mod tests {
                         GetOccurrence
                     }
                 }
-                (Method::PATCH, 5) => Cancel,
+                (Method::PATCH, 5) if body.unwrap()["status"] == "cancelled" => Cancel,
+                (Method::PATCH, 5) => Change,
                 (Method::DELETE, 5) => Delete,
                 other => panic!("unexpected request {other:?} {path}"),
             }
@@ -821,6 +855,7 @@ mod tests {
                             id: occurrence_id(&id, slot),
                             slot,
                             cancelled: false,
+                            moved: None,
                         })
                         .collect();
                     let stored = serde_json::json!({
@@ -859,8 +894,10 @@ mod tests {
                     let listed: Vec<&Occ> = occurrences
                         .iter()
                         .filter(|o| !(state.hide_cancelled && o.cancelled))
-                        .filter(|o| from.is_none_or(|from| instant(o.slot) >= from))
-                        .filter(|o| to.is_none_or(|to| instant(o.slot) < to))
+                        .map(|o| (o.moved.unwrap_or(instant(o.slot)), o))
+                        .filter(|(start, _)| from.is_none_or(|from| *start >= from))
+                        .filter(|(start, _)| to.is_none_or(|to| *start < to))
+                        .map(|(_, o)| o)
                         .collect();
                     let offset: usize = query(path, "pageToken")
                         .map(|t| decoded(t).parse().unwrap())
@@ -937,6 +974,28 @@ mod tests {
                         }),
                     )
                 }
+                Change => {
+                    let id = decoded(path.split('?').next().unwrap().rsplit('/').next().unwrap());
+                    let found = state.series.as_mut().and_then(|s| {
+                        let series = s.id.clone();
+                        let occurrence = s.occurrences.iter_mut().find(|o| o.id == id)?;
+                        Some((series, occurrence))
+                    });
+                    let Some((series, occurrence)) = found else {
+                        return refused(404, "notFound");
+                    };
+                    let start = body.unwrap()["start"]["dateTime"].as_str().map(at);
+                    occurrence.moved = start;
+                    answer(
+                        200,
+                        serde_json::json!({
+                            "id": id,
+                            "status": "confirmed",
+                            "recurringEventId": series,
+                            "originalStartTime": slot_json(occurrence.slot),
+                        }),
+                    )
+                }
                 Delete => match state.series.as_mut() {
                     Some(series) if !series.deleted => {
                         series.deleted = true;
@@ -960,7 +1019,7 @@ mod tests {
             path: String,
             body: Option<serde_json::Value>,
         ) -> GoogleResult<Answer> {
-            let kind = self.kind_of(&method, &path);
+            let kind = self.kind_of(&method, &path, body.as_ref());
             let fault = {
                 let mut state = self.state.lock().unwrap();
                 state.log.push((kind, path.clone(), body.clone()));
@@ -1009,12 +1068,15 @@ mod tests {
                     tokio::time::sleep(delay).await;
                     self.handle(kind, &path, body.as_ref())
                 }
-                // A cancel's own faults; any other request goes as asked.
-                Some(Fault::Pretend | Fault::OtherSeries | Fault::OtherSlot | Fault::Bare)
-                    if kind != Cancel =>
-                {
-                    self.handle(kind, &path, body.as_ref())
-                }
+                // The faults of a cancel or a change; any other request goes
+                // as asked.
+                Some(
+                    Fault::Pretend
+                    | Fault::OtherSeries
+                    | Fault::OtherSlot
+                    | Fault::Bare
+                    | Fault::Cancelled,
+                ) if !matches!(kind, Cancel | Change) => self.handle(kind, &path, body.as_ref()),
                 Some(Fault::Pretend) => {
                     let id = decoded(path.split('?').next().unwrap().rsplit('/').next().unwrap());
                     answer(200, serde_json::json!({ "id": id, "status": "cancelled" }))
@@ -1048,7 +1110,7 @@ mod tests {
                         self.handle(kind, &path, body.as_ref())
                     }
                 }
-                Some(Fault::OtherSeries) | Some(Fault::OtherSlot) | Some(Fault::Bare) => {
+                Some(Fault::OtherSeries | Fault::OtherSlot | Fault::Bare | Fault::Cancelled) => {
                     let done = self.handle(kind, &path, body.as_ref())?;
                     let mut value: serde_json::Value = serde_json::from_str(&done.body).unwrap();
                     match fault {
@@ -1059,6 +1121,7 @@ mod tests {
                             value["originalStartTime"] =
                                 serde_json::json!({ "dateTime": "2030-01-01T00:00:00Z" })
                         }
+                        Some(Fault::Cancelled) => value["status"] = "cancelled".into(),
                         _ => {
                             let id = value["id"].clone();
                             value = serde_json::json!({ "id": id, "status": "cancelled" });
@@ -1133,6 +1196,33 @@ mod tests {
         }
     }
 
+    /// The occurrence at `slot` as the old series held it, moved to `start`.
+    fn changed(slot: DateTime<Utc>, title: &str, start: DateTime<Utc>) -> Event {
+        serde_json::from_value(serde_json::json!({
+            "id": format!("old::rid::{}", slot.format("%Y-%m-%dT%H:%M:%SZ")),
+            "calendar_id": "old",
+            "title": title,
+            "start": start,
+            "end": start + chrono::Duration::hours(1),
+            "all_day": false,
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "reminders": [],
+            "attendees": [],
+            "created_at": "2026-10-01T00:00:00Z",
+            "updated_at": "2026-10-01T00:00:00Z",
+        }))
+        .unwrap()
+    }
+
+    /// [`series`], silent, with these changed occurrences.
+    fn with_changed(deleted: Vec<DateTime<Utc>>, rows: Vec<Event>) -> NewEvent {
+        NewEvent {
+            changed_occurrences: rows,
+            ..series(deleted, false)
+        }
+    }
+
     const NOW: &str = "2026-10-18T10:00:00Z";
     const OWN_ID: &str = "0123456789abcdef0123456789abcdef";
 
@@ -1161,7 +1251,7 @@ mod tests {
         event: NewEvent,
         device: &D,
     ) -> GoogleResult<Event> {
-        create_keeping_deletions(
+        create_in_steps(
             fake,
             "cal@example.com",
             event,
@@ -1222,6 +1312,127 @@ mod tests {
     }
 
     // ── success ─────────────────────────────────────────────────────────
+
+    /// Each changed occurrence is written at its slot; one moved out of the
+    /// window its series is listed in is still no foreign deletion.
+    #[tokio::test]
+    async fn a_changed_occurrence_is_written_at_its_slot() {
+        let shape = mondays();
+        let (second, third, fourth) = (slot_at(&shape, 1), slot_at(&shape, 2), slot_at(&shape, 3));
+        let away = second + chrono::Duration::days(90);
+        let rows = vec![
+            changed(fourth, "Rueckblick", fourth),
+            changed(second, "Teamrunde", away),
+        ];
+        let fake = Fake::new(shape, vec![]);
+        let created = run(&fake, with_changed(vec![third], rows)).await.unwrap();
+        assert_eq!(
+            fake.kinds(),
+            vec![Insert, List, Change, Cancel, Change, List]
+        );
+        let sent = fake.requests(Change);
+        for (path, _) in &sent {
+            assert!(path.ends_with("?sendUpdates=none"), "{path}");
+        }
+        let body = |nth: usize| sent[nth].1.clone().unwrap();
+        assert!(sent[0].0.contains("20261109T090000Z"), "{}", sent[0].0);
+        assert_eq!(
+            body(0)["start"]["dateTime"].as_str().map(at),
+            Some(away),
+            "{}",
+            body(0)
+        );
+        assert_eq!(body(1)["summary"], "Rueckblick");
+        assert!(body(1).get("recurrence").is_none());
+        assert_eq!(fake.cancelled_slots(), vec![Slot::At(third)]);
+        assert_eq!(created.recurrence.unwrap().exceptions, vec![third]);
+    }
+
+    /// One the series makes no occurrence for is never dropped: nothing more
+    /// is written, and the series goes again.
+    #[tokio::test]
+    async fn a_changed_occurrence_without_a_place_takes_the_series_back() {
+        let shape = mondays();
+        let (second, behind) = (
+            slot_at(&shape, 1),
+            slot_at(&shape, 5) + chrono::Duration::weeks(1),
+        );
+        for off in [behind, second + chrono::Duration::days(2)] {
+            let fake = Fake::new(shape.clone(), vec![]);
+            let rows = vec![changed(off, "Rueckblick", off)];
+            let (undone, told) = not_kept(run(&fake, with_changed(vec![second], rows)).await);
+            assert!(undone && fake.standing().is_none());
+            assert_eq!(told.why, "no-occurrence");
+            assert!(fake.requests(Change).is_empty() && fake.requests(Cancel).is_empty());
+        }
+    }
+
+    /// A change says the same each time, so one whose answer was lost is sent
+    /// again; one turned down, or answered for another occurrence, takes the
+    /// series back.
+    #[tokio::test]
+    async fn a_change_is_proved_by_its_answer() {
+        let shape = mondays();
+        let slot = slot_at(&shape, 1);
+        let rows = || vec![changed(slot, "Rueckblick", slot)];
+        for fault in [
+            Fault::LostAfter,
+            Fault::LostBefore,
+            Fault::Http(503),
+            Fault::Garbled,
+            Fault::Busy429(None),
+        ] {
+            let fake = Fake::new(shape.clone(), vec![(Change, 0, fault.clone())]);
+            run(&fake, with_changed(vec![], rows()))
+                .await
+                .unwrap_or_else(|err| panic!("{fault:?}: {err:?}"));
+            assert_eq!(fake.requests(Change).len(), 2, "{fault:?}");
+        }
+        for (fault, why) in [
+            (Fault::Busy403("forbidden"), "forbidden"),
+            (Fault::OtherSlot, "control"),
+            (Fault::OtherSeries, "control"),
+            (Fault::Cancelled, "control"),
+        ] {
+            let fake = Fake::new(shape.clone(), vec![(Change, 0, fault.clone())]);
+            let (undone, told) = not_kept(run(&fake, with_changed(vec![], rows())).await);
+            assert!(undone && fake.standing().is_none(), "{fault:?}");
+            assert!(told.why.contains(why), "{fault:?}: {}", told.why);
+            assert_eq!(fake.requests(Change).len(), 1, "{fault:?}");
+        }
+    }
+
+    /// The guests hear of a changed occurrence only where the create tells
+    /// them of the series.
+    #[tokio::test]
+    async fn a_change_tells_the_guests_as_the_create_does() {
+        for (notify, su) in [(true, "?sendUpdates=all"), (false, "?sendUpdates=none")] {
+            let shape = mondays();
+            let slot = slot_at(&shape, 1);
+            let fake = Fake::new(shape, vec![]);
+            let event = NewEvent {
+                changed_occurrences: vec![changed(slot, "Rueckblick", slot)],
+                ..series(vec![], notify)
+            };
+            run(&fake, event).await.unwrap();
+            let sent = fake.requests(Change);
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0].0.ends_with(su), "{}", sent[0].0);
+        }
+    }
+
+    /// An occurrence changed here that someone else deletes meanwhile is a
+    /// foreign deletion as any other.
+    #[tokio::test]
+    async fn a_changed_occurrence_deleted_by_another_takes_the_series_back() {
+        let shape = mondays();
+        let slot = slot_at(&shape, 1);
+        let fake = Fake::new(shape, vec![(List, 1, Fault::Foreign(1))]);
+        let rows = vec![changed(slot, "Rueckblick", slot)];
+        let (undone, told) = not_kept(run(&fake, with_changed(vec![], rows)).await);
+        assert!(undone);
+        assert_eq!(told.why, "foreign-deletion");
+    }
 
     #[tokio::test]
     async fn the_series_is_created_bare_then_its_deletions_cancelled() {
@@ -1516,7 +1727,7 @@ mod tests {
             undo: Duration::from_millis(800),
         };
         let event = series(vec![slot_at(&shape, 2)], true);
-        let result = create_keeping_deletions(
+        let result = create_in_steps(
             &fake,
             "cal@example.com",
             event,
@@ -1561,7 +1772,7 @@ mod tests {
             undo: Duration::from_millis(350),
         };
         let event = series(vec![slot_at(&shape, 2)], true);
-        let result = create_keeping_deletions(
+        let result = create_in_steps(
             &fake,
             "cal@example.com",
             event,

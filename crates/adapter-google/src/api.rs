@@ -846,24 +846,23 @@ pub async fn create_event(
             return import_invitation(state, calendar_id, &new, &organizer, own.as_deref()).await;
         }
     }
-    // A series with deleted occurrences is created bare and they are
-    // cancelled one by one (decisions 202-213, 263-269): whether Google heeds
-    // a deletion line with a new series was never measured. The surfaces wait
-    // for it (`createRunsInSteps`), never for an import above.
-    if new
-        .recurrence
-        .as_ref()
-        .is_some_and(|r| !r.rrule.trim().is_empty() && !r.exceptions.is_empty())
-    {
+    // A series with deleted or changed occurrences is created bare and they
+    // are cancelled or written one by one (decisions 202-213, 263-269):
+    // whether Google heeds a deletion line with a new series was never
+    // measured, and a changed occurrence it takes only once the series
+    // stands. The surfaces wait for it (`createRunsInSteps`), never for an
+    // import above.
+    if new.settles_in_steps() {
+        let budget = new.settle_budget();
         // Drawn before the steps: the generator is not to be held across them.
         let id = crate::mapping::fresh_event_id(&mut rand::thread_rng());
-        return crate::series_create::create_keeping_deletions(
+        return crate::series_create::create_in_steps(
             state,
             calendar_id,
             new,
             &chrono::Local,
             Utc::now(),
-            cal_core::SERIES_WITH_DELETIONS,
+            budget,
             series_steps::Pacing::DOUBLING,
             id,
         )

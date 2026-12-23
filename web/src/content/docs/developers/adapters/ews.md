@@ -101,7 +101,8 @@ The endpoint is discovered or user-supplied.
   keeps the override id.
 - **An exception cannot pass its neighbours.** Exchange refuses to move an
   exception onto or past a neighbouring occurrence of its series
-  (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule). The adapter
+  (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule), and one whose
+  time would overlap another (`ErrorOccurrenceTimeSpanTooBig`). The adapter
   then detaches it the way Aperio moves any unchanged occurrence on its own:
   it creates a single at the new time and deletes the exception's item
   without a cancellation. The event that comes back is the new single. If the
@@ -177,14 +178,16 @@ The endpoint is discovered or user-supplied.
   It matches an exception by its `OriginalStart`, the slot it fills, not by
   its `Start`, which moves when the exception is moved. A new series' deletions
   are found the same way (next item).
-- **A new series takes its deletions one occurrence at a time.** `CreateItem`
-  takes a series' rule but not its deleted occurrences (`DeletedOccurrences`
-  is read-only), so a series created with deletions — a split's new part, a
-  move, a copy, a duplicate, the editor's calendar change — goes through
-  `series_create` (decisions 202-213, 225, 263-266):
+- **A new series takes its deletions and its changed occurrences one at a
+  time.** `CreateItem` takes a series' rule but not its deleted or changed
+  occurrences (`DeletedOccurrences` and `ModifiedOccurrences` are read-only),
+  so a series created with either — a split's new part, a move, a copy, a
+  duplicate, the editor's calendar change — goes through `series_create`
+  (decisions 202-213, 225, 263-266):
   - Deletions before the device's day are not written again
-    (`cal_core::deletions_from_today`); with none left it is the single
-    `CreateItem` of any series, invitations included.
+    (`cal_core::deletions_from_today`); with none left and no changed
+    occurrence it is the single `CreateItem` of any series, invitations
+    included.
   - The series is created with `SendToNone`. A `CreateItem` turned down whole
     is that error; a lost or unreadable answer (or `ErrorInternalServerError`
     and its kin) may have saved it (`created-may-stand: create-answer-lost`);
@@ -192,23 +195,43 @@ The endpoint is discovered or user-supplied.
     a request never sent (`Error::unreached`), and one that could not be
     built (`EwsError::NotBuilt`) a plain network error; nothing stands
     after either.
-  - From the confirmed create there are 15 s (`cal_core::SERIES_WITH_DELETIONS`):
-    the master is read, then each deletion is deleted again with `SendToNone`
-    and no ChangeKey, found by its slot. The `InstanceIndex` the rule's UTC
-    expansion guesses (`nominal_occurrence_index`) is only where the search
-    starts: the occurrences Exchange answers bound it, the spacing of those
-    read picks the next index, and a bound past the series' end is approached
-    by halving, at most 64 reads a slot. When the nearest occurrence before
-    the slot and the next one after it are neighbours, or the series ends
-    before it, the stored rule makes none there, so it is skipped (207, 266).
-    A UTC expansion is a whole day off for a Monday 00:30 in Berlin; judged by
-    it, every deletion would have been skipped. An all-day slot is compared by
-    the day it names.
+  - From the confirmed create there are 15 s
+    (`cal_core::SERIES_WITH_DELETIONS`) and one more for each changed
+    occurrence, at most 30 (`NewEvent::settle_budget`): the master is read,
+    then each deletion is deleted again with `SendToNone` and no ChangeKey,
+    found by its slot. The `InstanceIndex` the rule's UTC expansion guesses
+    (`nominal_occurrence_index`) is only where the search starts: the
+    occurrences Exchange answers bound it, the spacing of those read picks the
+    next index, and a bound past the series' end is approached by halving, at
+    most 64 reads a slot. When the nearest occurrence before the slot and the
+    next one after it are neighbours, or the series ends before it, the stored
+    rule makes none there, so it is skipped (207, 266). A UTC expansion is a
+    whole day off for a Monday 00:30 in Berlin; judged by it, every deletion
+    would have been skipped. An all-day slot is compared by the day it names. A
+    changed occurrence without a place is never skipped: the series is deleted
+    again.
+  - Once the deletions are made, each changed occurrence is read at its index
+    (`get_occurrence_content`), compared with its row and updated by its own
+    ItemId, with `SendToNone` and only in what differs (`plan_update_in`),
+    read and written in the series' zones, as Exchange keeps none of an
+    occurrence's own; a description the series has and the row lacks is
+    emptied. A lost answer is decided by reading it again.
+    `ErrorOccurrenceCrossingBoundary` — it would stand on or past a neighbour
+    — and `ErrorOccurrenceTimeSpanTooBig` — its time would overlap one — put
+    it back until one that was in its way has left. Where none leaves any
+    more, the one in the way of the most others (among equals the one with the
+    longest way) is created as a single appointment, silently, and deleted
+    from the series, as a changed occurrence moved there later is
+    (`api::detach_exception`), and the others are tried again. A take-back
+    deletes those singles too; where the answer to creating one was lost, that
+    single may stand, and it is reported as `created-may-stand`. Not measured
+    live yet (TODO).
   - The master is read again: its `DeletedOccurrences` must be exactly the
-    ones deleted. With invitees, one `UpdateItem` then re-sets only
-    `calendar:RequiredAttendees` with `SendToAllAndSaveCopy` — the invitation —,
-    and a second read proves it kept the deletions (a new start, end, zone or
-    pattern would have dropped them). Measured live (round 11, 2026-10-18):
+    ones deleted, and its `ModifiedOccurrences` must hold every one written.
+    With invitees, one `UpdateItem` then re-sets only
+    `calendar:RequiredAttendees` with `SendToAllAndSaveCopy` — the invitation
+    —, and a second read proves it kept the deletions (a new start, end, zone
+    or pattern would have dropped them). Measured live (round 11, 2026-10-18):
     the invitation's iCalendar carries the deletions as `EXDATE`, and the
     invitee gets exactly one invitation; 60 deletions took 10.7 s in 123
     requests.
@@ -237,11 +260,11 @@ The endpoint is discovered or user-supplied.
     A lost delete answer, or a delete the server failed at, is decided by
     probing the occurrence; a ChangeKey refusal reads the master's key and sends once
     more.
-  - The invitation is sent only inside the 15 s; the reads that prove the
-    result may borrow a few seconds past them, no write does. Every read goes
-    out while any time is left, and is sent again where its answer was lost,
-    says nothing, or the server failed at it; one that hangs is cut off at
-    half the time left (not before 5 s), so that another one fits.
+  - The invitation is sent only inside the steps' time; the reads that prove
+    the result may borrow a few seconds past it, no write does. Every read
+    goes out while any time is left, and is sent again where its answer was
+    lost, says nothing, or the server failed at it; one that hangs is cut off
+    at half the time left (not before 5 s), so that another one fits.
   - Where the read after the invitation brings no answer, the series is kept:
     its deletions were proven before anyone was invited, and taking it back
     would mail everyone a cancellation for a look that was missed. The event

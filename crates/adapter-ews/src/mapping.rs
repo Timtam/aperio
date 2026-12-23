@@ -3314,22 +3314,33 @@ fn rrule_has_until(rrule: &str) -> bool {
 /// named in the log, as decided 2026-11-07 (TODO B7 222). The next relative
 /// reminder takes the slot.
 fn first_relative_reminder_minutes(reminders: &[Reminder]) -> Option<i64> {
-    reminders.iter().find_map(|r| match &r.kind {
-        ReminderKind::Relative { minutes_before } if *minutes_before < 0 => {
-            tracing::warn!(
+    name_reminders_left_out(reminders);
+    kept_reminder(reminders)
+}
+
+/// Name in the log the reminders Exchange cannot keep.
+pub(crate) fn name_reminders_left_out(reminders: &[Reminder]) {
+    let kept = |reminder: &&Reminder| kept_reminder(std::slice::from_ref(*reminder)).is_some();
+    for left_out in reminders.iter().take_while(|reminder| !kept(reminder)) {
+        match &left_out.kind {
+            ReminderKind::Relative { minutes_before } => tracing::warn!(
                 minutes_after_start = -*minutes_before,
                 "reminder after the start left out: Exchange keeps only reminders before it"
-            );
-            None
-        }
-        ReminderKind::Relative { minutes_before } => Some(*minutes_before),
-        ReminderKind::RelativeToEnd { minutes_before } => {
-            tracing::warn!(
+            ),
+            ReminderKind::RelativeToEnd { minutes_before } => tracing::warn!(
                 minutes_before_end = *minutes_before,
                 "reminder relative to the end left out: Exchange counts only from the start"
-            );
-            None
+            ),
+            _ => {}
         }
+    }
+}
+
+/// The one of these reminders Exchange keeps: the first that is not after the
+/// start, in minutes before it.
+pub(crate) fn kept_reminder(reminders: &[Reminder]) -> Option<i64> {
+    reminders.iter().find_map(|reminder| match reminder.kind {
+        ReminderKind::Relative { minutes_before } if minutes_before >= 0 => Some(minutes_before),
         _ => None,
     })
 }
@@ -3787,6 +3798,40 @@ fn end_borrows_the_start(item: &ParsedItem) -> bool {
         && item.end_zone_definition.is_none()
 }
 
+/// A series head's zones, ids and definitions, as its changed occurrences are
+/// read and written in them: the shape they are read with asks for no zone of
+/// its own.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SeriesZones {
+    start_id: Option<String>,
+    end_id: Option<String>,
+    start_definition: Option<crate::zone_definition::ZoneDefinition>,
+    end_definition: Option<crate::zone_definition::ZoneDefinition>,
+}
+
+impl SeriesZones {
+    pub(crate) fn of(master: &ParsedItem) -> Self {
+        Self {
+            start_id: master.start_time_zone.clone(),
+            end_id: master.end_time_zone.clone(),
+            start_definition: master.start_zone_definition.clone(),
+            end_definition: master.end_zone_definition.clone(),
+        }
+    }
+}
+
+impl ParsedItem {
+    /// Read this occurrence in its series' zones where it names none itself.
+    pub(crate) fn take_series_zones(&mut self, series: &SeriesZones) {
+        if self.start_time_zone.is_none() && self.end_time_zone.is_none() {
+            self.start_time_zone = series.start_id.clone();
+            self.end_time_zone = series.end_id.clone();
+            self.start_zone_definition = series.start_definition.clone();
+            self.end_zone_definition = series.end_definition.clone();
+        }
+    }
+}
+
 /// The zones Exchange stores an item's two boundaries in, read with its copy
 /// at write time (`api::read_before`): [`all_day_zone`] and
 /// [`all_day_end_zone`]. `None` where Exchange names none Aperio can read, or
@@ -3936,7 +3981,7 @@ fn push_set_datetime(out: &mut String, field_uri: &str, tag: &str, value: DateTi
     push_set_raw(out, field_uri, tag, &raw);
 }
 
-fn push_set_body(out: &mut String, value: &str) {
+pub(crate) fn push_set_body(out: &mut String, value: &str) {
     out.push_str(&format!(
         "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"item:Body\"/>\n              <t:CalendarItem>\n                <t:Body BodyType=\"Text\">{value}</t:Body>\n              </t:CalendarItem>\n            </t:SetItemField>\n",
         value = escape_xml(value),
