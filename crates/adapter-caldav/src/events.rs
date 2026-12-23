@@ -31,10 +31,10 @@ use crate::ical_raw::{
 };
 use crate::identity::OwnIdentity;
 use crate::mapping::{
-    decode_event_id, dtstart_form, event_to_ical_preserving, format_utc_compact,
-    mint_recurrence_id, new_event_to_ical, override_recurrence_id, override_to_vevent,
-    parse_calendar_data_as, parse_calendar_data_on, same_calendar_user, series_years,
-    strip_mailto_scheme, with_definitions_spanning, PriorAlarms, SlotForm, SlotRefusal,
+    decode_event_id, event_to_ical_preserving, format_utc_compact, mint_recurrence_id,
+    new_event_to_ical, override_recurrence_id, override_to_vevent, parse_calendar_data_as,
+    parse_calendar_data_on, same_calendar_user, series_years, strip_mailto_scheme,
+    with_definitions_spanning, PriorAlarms, SlotRefusal,
 };
 use crate::scheduling::{
     apply_to_block, attendee_copy, attendee_line, invitees_of, plan_block,
@@ -432,10 +432,10 @@ fn new_event_body(id: &str, event: &NewEvent, ctx: &WriteCtx) -> CaldavResult<Ne
 /// lines from `people`; unchanged when it brings none. `id` is the new event's
 /// own.
 ///
-/// Each names its occurrence as [`mint_override`] does for one changed later,
-/// in the form of the series' own DTSTART. One that form cannot name refuses
-/// the create before anything is sent: left out, it would be back at its
-/// usual time, and the surface asked about none.
+/// Each names its occurrence in the form of the series' own DTSTART
+/// ([`recurrence_id_at`]). One that cannot be named refuses the create before
+/// anything is sent: left out, it would be back at its usual time, and the
+/// surface asked about none.
 fn with_changed_occurrences(
     series: String,
     id: &str,
@@ -470,7 +470,7 @@ fn with_changed_occurrences(
             .flatten()
             .map(|(_, slot)| slot)
             .ok_or_else(|| refused("no-slot"))?;
-        let recurrence_id = mint_recurrence_id(&series[master.clone()], slot, ending, &zones)
+        let recurrence_id = recurrence_id_at(&series[master.clone()], slot, ending, &zones)
             .map_err(|why| refused(slot_refusal(&why)))?;
         let rendered = override_to_vevent(
             row,
@@ -1507,31 +1507,27 @@ fn override_slot_moves(
         .collect()
 }
 
-/// The `RECURRENCE-ID` line for an override moved to `slot` (95a), in the
-/// form the new master's `DTSTART` uses, folded with `ending`. Where that
+/// The `RECURRENCE-ID` line for an override written with its series: one a
+/// move of the series carries to `slot` (95a), or one a new series brings. In
+/// the form the master's `DTSTART` uses, folded with `ending`. Where that
 /// form is a zone and `slot` falls in the hour the zone repeats (the autumn
 /// overlap), its wall time would name two instants: the line then names the
 /// slot in UTC, which RFC 5545 allows beside a zoned `DTSTART` and which
-/// reads back exactly. `None` where the slot cannot be named at all (no
-/// start, a zone neither this build nor `zones`, the new master's own
+/// reads back exactly. Refused where the slot cannot be named at all (no
+/// start, a zone neither this build nor `zones`, the master's own
 /// definitions, define in full).
-fn moved_recurrence_id(
+fn recurrence_id_at(
     master_block: &str,
     slot: DateTime<Utc>,
     ending: &str,
     zones: &ZoneDefinitions,
-) -> Option<String> {
+) -> Result<String, SlotRefusal> {
     match mint_recurrence_id(master_block, slot, ending, zones) {
-        Ok(line) => Some(line),
-        Err(SlotRefusal::AmbiguousLocalTime)
-            if matches!(dtstart_form(master_block), Some(SlotForm::Zoned(_))) =>
-        {
-            Some(fold(
-                &format!("RECURRENCE-ID:{}", format_utc_compact(slot)),
-                ending,
-            ))
-        }
-        Err(_) => None,
+        Err(SlotRefusal::AmbiguousLocalTime) => Ok(fold(
+            &format!("RECURRENCE-ID:{}", format_utc_compact(slot)),
+            ending,
+        )),
+        minted => minted,
     }
 }
 
@@ -1555,7 +1551,7 @@ enum MergeRefusal {
 ///
 /// An override whose slot `rekey` maps to another (its series moved onto a
 /// new clock, 95a) gets a new `RECURRENCE-ID` line naming that slot in the
-/// new master's form (see [`moved_recurrence_id`]); its own `DTSTART` and
+/// new master's form (see [`recurrence_id_at`]); its own `DTSTART` and
 /// `DTEND` keep their instants. `keep` sees the slot as the server has it.
 ///
 /// Overrides are identified from the MAPPED events (so a `TZID`/all-day
@@ -1604,8 +1600,8 @@ fn merge_with_overrides(
             Some(slot) => {
                 let lines = recurrence_id_range(raw).ok_or(MergeRefusal::OverrideSlot)?;
                 let master_block = new_master.ok_or(MergeRefusal::OverrideSlot)?;
-                let line = moved_recurrence_id(master_block, slot, line_ending(raw), &master_zones)
-                    .ok_or(MergeRefusal::OverrideSlot)?;
+                let line = recurrence_id_at(master_block, slot, line_ending(raw), &master_zones)
+                    .map_err(|_| MergeRefusal::OverrideSlot)?;
                 slots.push(slot);
                 moved_any = true;
                 format!("{}{}{}", &raw[..lines.start], line, &raw[lines.end..])
@@ -3175,9 +3171,26 @@ END:VCALENDAR</c:calendar-data>
         assert_eq!(body.matches("\r\nUID:outlook/1|2\r\n").count(), 2, "{body}");
     }
 
-    /// An occurrence the series' start cannot name (02:30 of the night the
-    /// clocks go back is there twice) refuses the create before anything is
-    /// sent: written without it, it would be back at its usual time.
+    /// 02:30 on the day the clocks go back is there twice: an occurrence at
+    /// either is named by its instant, and reads back as that one.
+    #[test]
+    fn a_brought_occurrence_in_the_repeated_hour_is_named_by_its_instant() {
+        for hour in [0, 1] {
+            let slot = Utc.with_ymd_and_hms(2026, 10, 25, hour, 30, 0).unwrap();
+            let row = changed(slot, "Moved", june(19, 12), "Europe/Berlin");
+            let body = new_event_body("uid-1", &series_with(vec![row]), &WriteCtx::default())
+                .unwrap()
+                .body;
+            let named = format!("RECURRENCE-ID:20261025T0{hour}3000Z\r\n");
+            assert!(body.contains(&named), "{body}");
+            let read = read_back(&body);
+            let (_, back) = cal_core::split_override_id(&read[1].id).unwrap().unwrap();
+            assert_eq!(back, slot, "{body}");
+        }
+    }
+
+    /// An occurrence that cannot be named refuses the create before anything
+    /// is sent: written without it, it would be back at its usual time.
     #[tokio::test]
     async fn an_occurrence_that_cannot_be_named_refuses_the_create() {
         let mut server = Server::new_async().await;
@@ -3187,30 +3200,21 @@ END:VCALENDAR</c:calendar-data>
             .create_async()
             .await;
         let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-        let twice = Utc.with_ymd_and_hms(2026, 10, 25, 1, 30, 0).unwrap();
         let nameless = Event {
             id: "old@x".into(),
             ..changed(june(15, 7), "Moved", june(19, 12), "Europe/Berlin")
         };
-        for (row, why) in [
-            (
-                changed(twice, "Moved", june(19, 12), "Europe/Berlin"),
-                "ambiguous-local-time",
-            ),
-            (nameless, "no-slot"),
-        ] {
-            let err = create_event(
-                &client(),
-                &cal_url,
-                series_with(vec![row]),
-                &creds(&server.url()),
-                &WriteCtx::default(),
-            )
-            .await
-            .unwrap_err();
-            let token = WriteRefusal::OccurrenceNotWritable.token();
-            assert_eq!(said(err), ("forbidden", format!("{token}: {why}")));
-        }
+        let err = create_event(
+            &client(),
+            &cal_url,
+            series_with(vec![nameless]),
+            &creds(&server.url()),
+            &WriteCtx::default(),
+        )
+        .await
+        .unwrap_err();
+        let token = WriteRefusal::OccurrenceNotWritable.token();
+        assert_eq!(said(err), ("forbidden", format!("{token}: no-slot")));
         put.assert_async().await;
     }
 
