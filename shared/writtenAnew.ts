@@ -382,9 +382,6 @@ export interface SavedMoveForm {
   /** The save leaves the start, the end and their zones as they were opened
    *  (`timesStand`): the series' occurrences stay where they are. */
   timesStand: boolean;
-  /** The save writes the start and the end from the series as it is read here,
-   *  not from the row that was opened: the desktop's, of an occurrence. */
-  timesFromRead?: boolean;
   /** The invitations go as a file, as stored or as the save has it. */
   byFile: boolean;
   /** The save lets the provider invite, where it creates an appointment. */
@@ -488,10 +485,10 @@ export async function prepareSavedMove<E extends AnewEvent>(
     const plan = planSeriesSplit(whole.series, form.occurrenceIso, whole.rows);
     if (plan?.kind !== 'whole') return nothing;
   }
-  // The save writes the times the editor holds, which are the provider's only
-  // where nobody moved the series since: the rows name places of its own.
-  const { start, end } = form.timesFromRead ? whole.series : stored;
-  const stands = form.timesStand && timesStand({ ...stored, start, end }, whole.series);
+  // The rows name places of the series as the provider has it. The save writes
+  // the times the editor holds, or a cut of the series at them: they fit only
+  // where nobody moved the series since.
+  const stands = form.timesStand && timesStand(stored, whole.series);
   return { key, ...lossOf(whole.series, whole.rows, stands), whole };
 }
 

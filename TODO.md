@@ -854,6 +854,18 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
+- [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
+      Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft
+      2026-12-23): Die Rückfrage liest die Serie frisch vom Anbieter, das
+      Speichern rechnet zum Teil mit dem Stand, den der Editor geöffnet hat.
+      Zwei seltene Folgen (`prepareSavedMove` in shared/writtenAnew.ts):
+      Wurde die Serie woanders auf eine frühere Zeit verschoben und du wählst
+      auf ihrem ersten Termin „Diesen und alle folgenden“, geht die ganze
+      Serie ohne Rückfrage hinüber, und ihre einzeln geänderten Termine
+      fehlen. Bekam sie woanders eine andere Regel, zählt die Rückfrage am
+      Desktop nach der alten. Beide Male das Speichern und die Rückfrage aus
+      derselben gelesenen Serie rechnen lassen.
+
 - [ ] **Ganztägige Serie, die an einem Tag ohne Mitternacht beginnt**
       (Prüfrunde 2 von #356, geprüft 2026-12-23): In Kairo oder Santiago
       überspringt die Uhr an einem Tag im Jahr die Mitternacht; so ein Tag
