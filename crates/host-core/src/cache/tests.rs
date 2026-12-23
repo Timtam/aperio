@@ -5233,7 +5233,8 @@ fn only_these_read_rows() {
             if path.is_dir() {
                 folders.push(path);
             } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
-                let code = std::fs::read_to_string(&path).unwrap();
+                // A checkout on Windows may end its lines with CRLF.
+                let code = std::fs::read_to_string(&path).unwrap().replace('\r', "");
                 let code = code.split("#[cfg(test)]\nmod tests {").next().unwrap();
                 let in_a_name = |c: char| c.is_alphanumeric() || c == '_';
                 let reads = |call: &&str| {
