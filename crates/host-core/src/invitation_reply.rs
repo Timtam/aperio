@@ -1696,6 +1696,7 @@ mod tests {
                 attendees: vec!["lea@example.org".into()],
                 send_invitations: false,
                 uid_to_keep: None,
+                key: None,
                 keeps_invitation: false,
                 invites_by_file: true,
                 changed_occurrences: Vec::new(),

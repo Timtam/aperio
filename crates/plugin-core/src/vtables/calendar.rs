@@ -26,8 +26,10 @@
 //!     "from_calendar_id", "to_calendar_id" }`.
 //!   - `record_guest_answer` → `bool`; args `{ "meeting": Event,
 //!     "address", "status", "occurrence"? }`.
-//!   - `respond_to_occurrence` → `null`; args `{ "series_id",
+//!   - `respond_to_occurrence` → `null`; args `{ "series": ItemRef,
 //!     "occurrence", "status", "send_response" }`.
+//!   - `created_event_id` → `string | null`; args `{ "calendar_id",
+//!     "event": NewEvent }`.
 //!
 //! See `crates/cal-core/src/adapter.rs` for the trait surface
 //! these mirror.
@@ -113,11 +115,16 @@ pub struct CalendarVtable {
     /// it, silently. `None` ⇒ the trait default (`Unsupported`), and the host
     /// keeps the answer itself.
     pub record_guest_answer: Option<VtableMethodFn>,
-    /// `respond_to_occurrence(series_id, occurrence, status, send_response)`:
+    /// `respond_to_occurrence(series, occurrence, status, send_response)`:
     /// RSVP to one occurrence of a series, by its slot. `None` ⇒ the trait
     /// default (`Unsupported`): the answer is refused, never sent to the
     /// whole series.
     pub respond_to_occurrence: Option<VtableMethodFn>,
+    /// `created_event_id(calendar_id, event) -> Option<String>`: the id an
+    /// earlier `create_event` of `event` made, found by its `key`. `None` ⇒ the
+    /// trait default (`Unsupported`): a create whose answer was lost is never
+    /// sent again by itself.
+    pub created_event_id: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -151,6 +158,7 @@ impl CalendarVtable {
             move_event: None,
             record_guest_answer: None,
             respond_to_occurrence: None,
+            created_event_id: None,
         }
     }
 
@@ -187,6 +195,7 @@ mod tests {
         assert!(v.move_event.is_none());
         assert!(v.record_guest_answer.is_none());
         assert!(v.respond_to_occurrence.is_none());
+        assert!(v.created_event_id.is_none());
         assert_eq!(v.vtable_version, crate::ABI_VERSION);
     }
 

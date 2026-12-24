@@ -573,6 +573,11 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
   - **7-1 (gebaut 2026-12-24): Ein Weg für neue Aufgaben und Termine.** Bisher legten Desktop und Handy jeweils selbst an. Jetzt tun es `task_write::create_task` und `event_save::create_event` für beide, wie es bei Kontakten schon war.
     - **Eine neue wiederkehrende Aufgabe** in einer Liste, deren nächsten Termin Aperio selbst anlegt, bekommt jetzt auch am Handy ihre Serien-Kennung.
     - **Nach einem Fehler** wird die Liste oder der Kalender wie bisher neu gelesen: Ob die Anlage angekommen ist, weiß dann niemand.
+  - **7-4a (gebaut 2026-12-24): Neue Termine haben einen festen Schlüssel.** Der Kern zieht für jede Anlage eine UUID (`NewEvent::key`), der Adapter gibt sie dem Anbieter mit: CalDAV als UID und Name der Ressource, Google als Kennung des Termins, Graph als `transactionId`, Exchange in einer eigenen benannten Eigenschaft.
+    - **Geht die Antwort verloren**, sucht der Adapter den Termin über den Schlüssel, statt einen Fehler zu melden. Eine Einladung geht dadurch nicht zweimal hinaus, weil du den Termin noch einmal anlegst.
+    - **`created_event_id`** sagt dem Kern, ob ein früherer Versuch den Termin angelegt hat. Konnte der Adapter nicht nachsehen, ist das ein Fehler und nie „gibt es nicht“. Die wartenden Anlagen (7-4b) fragen damit nach, bevor sie noch einmal senden.
+    - **Plugin-ABI 7 bleibt:** ein Feld mehr in `create_event`, ein Platz mehr am Ende der Kalender-Tabelle.
+    - **Ungemessen:** ob Exchange nach einer eigenen benannten Eigenschaft im Kalender sucht, und Microsofts `transactionId` (kein Konto).
 - **Stufe 8, zusammengesetzte Abläufe in den Kern (O3/O9/O10, 4-6 PRs):** Verschieben und Kopieren mit ganzer Familie, übrig gebliebenes Original, Gruppen-Übertrag, Teilen, Herauslösen.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).

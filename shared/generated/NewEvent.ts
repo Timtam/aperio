@@ -82,4 +82,15 @@ invites_by_file?: boolean,
  * (`recurrence.takes_changed_occurrences` in the adapter's manifest): the
  * host refuses the create elsewhere, so none is dropped in silence.
  */
-changed_occurrences?: Array<CalendarEvent>, };
+changed_occurrences?: Array<CalendarEvent>, 
+/**
+ * The name of this creation: a UUID the host draws once and hands in again with
+ * every further try to send it, never one a surface gives. The adapter writes it
+ * with the event, in the word its provider has for one (Google the event's id,
+ * Microsoft Graph its `transactionId`, CalDAV the UID, Exchange a property of its
+ * own), so a try whose answer was lost makes no second event and
+ * [`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id)
+ * can say whether it stands. `None` where nobody asks later: the adapter draws one
+ * for itself where it needs one.
+ */
+key?: string | null, };

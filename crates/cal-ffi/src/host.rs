@@ -14265,6 +14265,7 @@ mod tests {
                         organizer: None,
                         organized_elsewhere: false,
                         uid_to_keep: None,
+                        key: None,
                         keeps_invitation: false,
                         invites_by_file: false,
                         changed_occurrences: Vec::new(),

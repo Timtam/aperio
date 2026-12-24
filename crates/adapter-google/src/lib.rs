@@ -324,6 +324,16 @@ impl CalendarFeature for GoogleAdapter {
             .map_err(to_write_error)
     }
 
+    async fn created_event_id(
+        &self,
+        calendar_id: &str,
+        event: &NewEvent,
+    ) -> CoreResult<Option<String>> {
+        api::created_event_id(&self.state, calendar_id, event.key_to_look_by()?)
+            .await
+            .map_err(to_core_error)
+    }
+
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
         api::update_event(&self.state, &event)
             .await
@@ -2001,6 +2011,7 @@ mod delta_tests {
             organizer: None,
             organized_elsewhere: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2113,6 +2124,7 @@ mod delta_tests {
         let past = chrono::Utc.with_ymd_and_hms(2020, 1, 6, 9, 0, 0).unwrap();
         // No deletion, one in the past, and one ahead without a rule: no
         // series to write in steps, as the surfaces' wait says too.
+        let key = "018f3c2a-5d6e-7f80-91a2-b3c4d5e6f708";
         for (deleted, rule) in [(vec![], true), (vec![past], true), (vec![ahead], false)] {
             let mut server = Server::new_async().await;
             let sent = std::sync::Arc::new(std::sync::Mutex::new(serde_json::Value::Null));
@@ -2143,6 +2155,7 @@ mod delta_tests {
                 .create_async()
                 .await;
             let mut event = weekly_from_2030(deleted.clone());
+            event.key = Some(key.into());
             if !rule {
                 event.recurrence.as_mut().unwrap().rrule = String::new();
             }
@@ -2153,12 +2166,47 @@ mod delta_tests {
             insert.assert_async().await;
             elsewhere.assert_async().await;
             let sent = sent.lock().unwrap().clone();
-            assert!(sent.get("id").is_none(), "{sent}");
+            assert_eq!(sent["id"], "018f3c2a5d6e7f8091a2b3c4d5e6f708");
             if rule {
                 assert!(!sent.to_string().contains("EXDATE"), "{sent}");
             }
             assert_eq!(created.id, "plain1");
         }
+    }
+
+    /// Whether an earlier try made the event, by the id its key gives it. One
+    /// deleted since was made as well; no key, nothing to look by.
+    #[tokio::test]
+    async fn an_event_an_earlier_try_made_is_found_by_its_key() {
+        const ID: &str = "018f3c2a5d6e7f8091a2b3c4d5e6f708";
+        let mut event = weekly_from_2030(vec![]);
+        event.key = Some("018f3c2a-5d6e-7f80-91a2-b3c4d5e6f708".into());
+        for (status, body, found) in [
+            (200, r#"{"id":"x","status":"confirmed"}"#, Some(Some(ID))),
+            (200, r#"{"id":"x","status":"cancelled"}"#, Some(Some(ID))),
+            (410, "{}", Some(Some(ID))),
+            (404, "{}", Some(None)),
+            (403, "{}", None),
+        ] {
+            let mut server = Server::new_async().await;
+            let asked = server
+                .mock("GET", format!("/calendars/cal/events/{ID}").as_str())
+                .with_status(status)
+                .with_body(body)
+                .expect(1)
+                .create_async()
+                .await;
+            let answer = adapter_for(&server).created_event_id("cal", &event).await;
+            asked.assert_async().await;
+            match found {
+                Some(found) => assert_eq!(answer.unwrap().as_deref(), found, "{status}"),
+                None => assert!(answer.is_err(), "{status}"),
+            }
+        }
+        event.key = None;
+        let server = Server::new_async().await;
+        let answer = adapter_for(&server).created_event_id("cal", &event).await;
+        assert!(matches!(answer, Err(CoreError::Unsupported(_))));
     }
 
     fn range() -> DateRange {

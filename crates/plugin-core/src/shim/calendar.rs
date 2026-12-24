@@ -77,6 +77,7 @@ struct VtableSnapshot {
     move_event: Option<crate::vtables::VtableMethodFn>,
     record_guest_answer: Option<crate::vtables::VtableMethodFn>,
     respond_to_occurrence: Option<crate::vtables::VtableMethodFn>,
+    created_event_id: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiCalendarAdapter {
@@ -158,6 +159,7 @@ impl FfiCalendarAdapter {
             move_event: vtable_ref.move_event,
             record_guest_answer: vtable_ref.record_guest_answer,
             respond_to_occurrence: vtable_ref.respond_to_occurrence,
+            created_event_id: vtable_ref.created_event_id,
         };
 
         let handle_addr = instance.handle() as usize;
@@ -226,6 +228,12 @@ struct GetEventsDeltaArgs<'a> {
 struct CreateEventArgs<'a> {
     calendar_id: &'a str,
     event: NewEvent,
+}
+
+#[derive(Serialize)]
+struct CreatedEventIdArgs<'a> {
+    calendar_id: &'a str,
+    event: &'a NewEvent,
 }
 
 #[derive(Serialize)]
@@ -475,6 +483,18 @@ impl CalendarFeature for FfiCalendarAdapter {
         };
         call_for_unit(self.vtable.respond_to_occurrence, self.handle_addr, &args).await
     }
+
+    async fn created_event_id(
+        &self,
+        calendar_id: &str,
+        event: &NewEvent,
+    ) -> Result<Option<String>> {
+        // Null slot → Unsupported via `call_method`: whether the event stands
+        // stays open, and it is not sent again by itself.
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        let args = CreatedEventIdArgs { calendar_id, event };
+        call_then_decode(self.vtable.created_event_id, self.handle_addr, &args).await
+    }
 }
 
 #[cfg(test)]
@@ -694,6 +714,37 @@ mod tests {
             };
         }
         PluginCallResult::ok_empty()
+    }
+
+    // Finds an event by calendar and key, so both have to arrive as JSON for
+    // it to be there.
+    extern "C" fn fake_created_event_id(
+        _instance: *mut c_void,
+        args_ptr: *const u8,
+        args_len: usize,
+    ) -> PluginCallResult {
+        // SAFETY: the shim hands over its own JSON buffer for the call.
+        let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
+        let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
+        let is_there = value["calendar_id"] == "primary" && value["event"]["key"] == "key-1";
+        let json = serde_json::to_vec(&is_there.then_some("ev-1")).expect("serialise");
+        let mut boxed = json.into_boxed_slice();
+        let data = boxed.as_mut_ptr();
+        let len = boxed.len();
+        std::mem::forget(boxed);
+        unsafe extern "C" fn free_boxed(data: *mut u8, len: usize) {
+            if !data.is_null() {
+                let _ = Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len));
+            }
+        }
+        PluginCallResult {
+            status: PLUGIN_CALL_OK,
+            payload: PluginBytes {
+                data,
+                len,
+                free: Some(free_boxed),
+            },
+        }
     }
 
     // Keeps the answer only for one guest, one occurrence and one status, so
@@ -956,6 +1007,40 @@ mod tests {
         let without = make_fake_adapter(Some(fake_list_calendars));
         let err = without
             .respond_to_occurrence(&series, slot, AttendeeStatus::Declined, true)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
+    }
+
+    /// Whether a new event stands crosses the plugin boundary by calendar and
+    /// key; a plugin without the slot answers `Unsupported`, never "not there".
+    #[tokio::test]
+    async fn what_became_of_a_new_event_round_trips_through_ffi() {
+        let new = |key: &str| -> NewEvent {
+            serde_json::from_value(serde_json::json!({
+                "title": "Jour fixe",
+                "start": "2026-06-01T07:00:00Z",
+                "end": "2026-06-01T08:00:00Z",
+                "all_day": false,
+                "reminders": [],
+                "attendees": [],
+                "key": key
+            }))
+            .expect("a minimal new event")
+        };
+        let adapter = make_adapter_from(CalendarVtable {
+            list_calendars: Some(fake_list_calendars),
+            created_event_id: Some(fake_created_event_id),
+            ..CalendarVtable::empty()
+        });
+        let is = |id: &str| Some(id.to_owned());
+        let found = adapter.created_event_id("primary", &new("key-1")).await;
+        assert_eq!(found.expect("ok"), is("ev-1"));
+        let other = adapter.created_event_id("primary", &new("key-2")).await;
+        assert_eq!(other.expect("ok"), None);
+        let without = make_fake_adapter(Some(fake_list_calendars));
+        let err = without
+            .created_event_id("primary", &new("key-1"))
             .await
             .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");

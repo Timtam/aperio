@@ -22,14 +22,14 @@ use reqwest::header::{HeaderValue, CONTENT_TYPE};
 use crate::auth::{basic_auth_header, BasicCredentials};
 use crate::error::{EwsError, EwsResult};
 use crate::mapping::{
-    decode_event_id, encode_event_id, new_event_to_calendar_item_xml_on,
-    parse_find_folder_response, parse_first_item_id, parse_get_user_availability,
-    parse_server_time_zones, parse_sync_folder_items_counts, parse_sync_folder_items_response,
-    split_calendar_id, to_calendar, DecodedEventId, EventIdKind, ParsedItem, SyncChange,
+    decode_event_id, encode_event_id, parse_find_folder_response, parse_first_item_id,
+    parse_get_user_availability, parse_server_time_zones, parse_sync_folder_items_counts,
+    parse_sync_folder_items_response, split_calendar_id, to_calendar, DecodedEventId, EventIdKind,
+    ParsedItem, SyncChange,
 };
 use crate::soap::{
-    check_for_fault, create_calendar_item, delete_calendar_item, delete_occurrence_item,
-    find_calendar_folders, get_occurrence_item, get_recurring_master, get_server_time_zones,
+    check_for_fault, delete_calendar_item, delete_occurrence_item, find_calendar_folders,
+    find_item_by_key, get_occurrence_item, get_recurring_master, get_server_time_zones,
     get_user_availability, respond_to_meeting, sync_folder_items, sync_folder_items_idonly,
     update_calendar_item, update_folder_displayname,
 };
@@ -728,13 +728,12 @@ async fn enrich_occurrence_details(
 /// payload and only pull the freshly assigned ItemId from the
 /// response. That's one round-trip instead of two. A series with
 /// deleted occurrences from the device's today on, or with changed
-/// ones, goes through `series_create` instead: several requests, and
-/// the ChangeKey it returns is the one of its last read of the series.
-/// One with none of either is this same single `CreateItem`.
+/// ones, takes several requests, and the ChangeKey it returns is the
+/// one of its last read of the series (`series_create`).
 pub async fn create_event(
     client: &EwsClient,
     calendar_id: &str,
-    event: NewEvent,
+    mut event: NewEvent,
     server_zones: Option<&ServerTimeZones>,
 ) -> EwsResult<Event> {
     // Someone else's meeting from a file goes in the way Exchange takes one:
@@ -750,6 +749,9 @@ pub async fn create_event(
         )
         .await;
     }
+    event
+        .key
+        .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
     // A meeting whose invitations the user sends as a file needs its UID at
     // once, for the first file: Exchange keeps one given on create (ICS-6)
     // and hands back none of its own until the next read.
@@ -759,47 +761,34 @@ pub async fn create_event(
     // written again one by one (decisions 202-213, 225, 263-266). The surfaces
     // wait for it (`createRunsInSteps`: an invitation kept went in above, its
     // deletions with its request).
-    if event.settles_in_steps() {
-        let budget = event.settle_budget();
-        return crate::series_create::create_in_steps(
-            client,
-            calendar_id,
-            event,
-            server_zones,
-            &chrono::Local,
-            Utc::now(),
-            budget,
-            crate::series_create::Pacing::EXCHANGE,
-        )
-        .await;
-    }
-    let (folder_id, folder_change_key) = split_calendar_id(calendar_id);
-    let item_xml = new_event_to_calendar_item_xml_on(&event, server_zones)?;
-    // The zones it wrote, for the row it returns: none where one fell away
-    // from a single (F3), the other edge's where an edge took it.
-    let zones = crate::mapping::created_zones(&event, server_zones)?;
-    // Only ask Exchange to send when the user opted in AND there are
-    // attendees to notify — `SendToAllAndSaveCopy` on an attendee-less item
-    // would still drop a stray copy into Sent Items for nothing. Never for a
-    // meeting whose invitations the user sends as a file: `SendToNone` keeps
-    // it silent (X1).
-    let notify = event.send_invitations && !event.attendees.is_empty() && !event.invites_by_file;
-    let envelope =
-        create_calendar_item(&folder_id, folder_change_key.as_deref(), &item_xml, notify);
+    let budget = event.settle_budget();
+    crate::series_create::create(
+        client,
+        calendar_id,
+        event,
+        server_zones,
+        &chrono::Local,
+        Utc::now(),
+        budget,
+        crate::series_create::Pacing::EXCHANGE,
+    )
+    .await
+}
+
+/// The id of the event `create_event` made of `event` under `key`, `None`
+/// where the calendar holds none.
+pub async fn created_event_id(
+    client: &EwsClient,
+    calendar_id: &str,
+    event: &NewEvent,
+    key: &str,
+) -> EwsResult<Option<String>> {
+    let (folder_id, change_key) = split_calendar_id(calendar_id);
+    let envelope = find_item_by_key(&folder_id, change_key.as_deref(), key);
     let response = client.post_soap(envelope).await?;
-    let item_ref = parse_first_item_id(&response)?;
-    // A freshly created item is a RecurringMaster when it has a
-    // recurrence rule (CreateItem on a recurring CalendarItem produces
-    // the series template), otherwise a Single.
-    let kind = if event.recurrence.is_some() {
-        EventIdKind::RecurringMaster
-    } else {
-        EventIdKind::Single
-    };
-    let mut created =
-        build_event_from_new(&event, calendar_id, kind, &item_ref.id, item_ref.change_key);
-    (created.tzid, created.end_tzid) = (zones.tzid, zones.end_tzid);
-    Ok(created)
+    let found = crate::series_create::found_item(&response)?;
+    let kind = crate::series_create::created_kind(event);
+    Ok(found.map(|item| encode_event_id(kind, &item.id, item.change_key.as_deref())))
 }
 
 /// `event` with a UID of its own where it is a meeting whose invitations the
@@ -812,7 +801,9 @@ fn with_uid_for_files(mut event: NewEvent) -> NewEvent {
             .as_deref()
             .is_none_or(|uid| uid.trim().is_empty())
     {
-        event.uid_to_keep = Some(format!("{}@aperio", uuid::Uuid::new_v4()));
+        let own = || uuid::Uuid::new_v4().to_string();
+        let key = event.key.clone().unwrap_or_else(own);
+        event.uid_to_keep = Some(format!("{key}@aperio"));
     }
     event
 }
@@ -1488,6 +1479,7 @@ pub(crate) fn single_of(event: &Event) -> NewEvent {
         attendees: event.attendees.clone(),
         send_invitations: event.send_invitations,
         uid_to_keep: None,
+        key: None,
         keeps_invitation: false,
         // Who invites stays the user's choice for the detached single.
         invites_by_file: event.invites_by_file,
@@ -2983,6 +2975,7 @@ mod tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -3135,6 +3128,116 @@ mod tests {
             .unwrap();
         silent.assert_async().await;
         assert!(created.invites_by_file);
+    }
+
+    /// A create whose answer nobody can read is looked for under the key it was
+    /// sent with, one drawn here where the caller gave none.
+    #[tokio::test]
+    async fn an_event_whose_answer_is_unreadable_is_looked_for_by_its_key() {
+        let mut server = Server::new_async().await;
+        let sent: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let created = {
+            let sent = sent.clone();
+            server
+                .mock("POST", "/")
+                .match_body(mockito::Matcher::Regex("<m:CreateItem ".into()))
+                .with_status(200)
+                .with_body_from_request(move |request| {
+                    let body = request.utf8_lossy_body().unwrap().into_owned();
+                    sent.lock().unwrap().push(body);
+                    "<html>gateway</head>".into()
+                })
+                .expect(1)
+                .create_async()
+                .await
+        };
+        let looked = {
+            let sent = sent.clone();
+            server
+                .mock("POST", "/")
+                .match_body(mockito::Matcher::Regex("<m:FindItem ".into()))
+                .with_status(200)
+                .with_body_from_request(move |request| {
+                    let body = request.utf8_lossy_body().unwrap().into_owned();
+                    sent.lock().unwrap().push(body);
+                    found_item_body("FOUND").into()
+                })
+                .expect(1)
+                .create_async()
+                .await
+        };
+        let event = create_event(&client_for(&server), "FOLDER-ID|FCK", new_event("X"), None)
+            .await
+            .unwrap();
+        assert_eq!(event.id, "S:FOUND|FOUND-CK");
+        created.assert_async().await;
+        looked.assert_async().await;
+        let sent = sent.lock().unwrap();
+        let after = |body: &str, from: &str| {
+            let at = body.find(from).unwrap() + from.len();
+            body[at..at + 36].to_owned()
+        };
+        let key = after(&sent[0], r#"AperioKey" PropertyType="String"/><t:Value>"#);
+        assert!(uuid::Uuid::parse_str(&key).is_ok(), "{key}");
+        assert_eq!(after(&sent[1], r#"<t:Constant Value=""#), key);
+    }
+
+    fn found_item_body(id: &str) -> String {
+        let item = match id {
+            "" => String::new(),
+            _ => format!(
+                r#"<t:CalendarItem><t:ItemId Id="{id}" ChangeKey="{id}-CK"/></t:CalendarItem>"#
+            ),
+        };
+        format!(
+            r#"<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><s:Body>
+  <m:FindItemResponse><m:ResponseMessages><m:FindItemResponseMessage ResponseClass="Success">
+    <m:ResponseCode>NoError</m:ResponseCode>
+    <m:RootFolder TotalItemsInView="{count}" IncludesLastItemInRange="true"><t:Items>{item}</t:Items></m:RootFolder>
+  </m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse></s:Body></s:Envelope>"#,
+            count = u8::from(!id.is_empty()),
+        )
+    }
+
+    /// The id a lookup answers with is the one the create gives.
+    #[tokio::test]
+    async fn created_event_id_names_what_stands_under_the_key() {
+        let series = NewEvent {
+            recurrence: Some(cal_core::EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+            }),
+            ..new_event("Weekly")
+        };
+        for (event, body, expected) in [
+            (new_event("X"), found_item_body("A"), Some("S:A|A-CK")),
+            (series, found_item_body("B"), Some("M:B|B-CK")),
+            (new_event("X"), found_item_body(""), None),
+        ] {
+            let mut server = Server::new_async().await;
+            let _m = server
+                .mock("POST", "/")
+                .match_body(mockito::Matcher::AllOf(vec![
+                    mockito::Matcher::Regex(r#"FolderId Id="FOLDER-ID" ChangeKey="FCK""#.into()),
+                    mockito::Matcher::Regex(r#"Constant Value="key-7""#.into()),
+                ]))
+                .with_status(200)
+                .with_body(body)
+                .create_async()
+                .await;
+            let client = client_for(&server);
+            let id = created_event_id(&client, "FOLDER-ID|FCK", &event, "key-7").await;
+            assert_eq!(id.unwrap().as_deref(), expected);
+        }
+        // Never looked, never "none".
+        let mut server = Server::new_async().await;
+        let _m = server.mock("POST", "/").with_status(200).create_async();
+        let _m = _m.await;
+        let client = client_for(&server);
+        let unread = created_event_id(&client, "FOLDER-ID|FCK", &new_event("X"), "k").await;
+        assert!(unread.is_err());
     }
 
     #[tokio::test]

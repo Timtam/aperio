@@ -322,6 +322,20 @@ unsafe extern "C" fn ffi_create_event(h: *mut c_void, a: *const u8, l: usize) ->
     })
 }
 
+unsafe extern "C" fn ffi_created_event_id(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: CreateEventArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(h, move |p| async move {
+        p.created_event_id(&args.calendar_id, &args.event).await
+    })
+}
+
 unsafe extern "C" fn ffi_update_event(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
     let event: plugin_sdk::cal_core::Event = match decode_args(a, l) {
         Ok(v) => v,
@@ -780,6 +794,7 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     respond_to_event: Some(ffi_respond_to_event),
     respond_to_occurrence: Some(ffi_respond_to_occurrence),
     get_series_rows: Some(ffi_get_series_rows),
+    created_event_id: Some(ffi_created_event_id),
     ..CalendarVtable::empty()
 };
 

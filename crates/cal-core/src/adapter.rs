@@ -307,6 +307,30 @@ pub trait CalendarFeature: Send + Sync {
             "record_guest_answer is not supported on this adapter".into(),
         ))
     }
+
+    /// Under which id the event stands that an earlier [`Self::create_event`] of `event`
+    /// may have made in `calendar_id`, found by its [`NewEvent::key`] alone: by its
+    /// title and time it could be another. `None`: there is none, so the same
+    /// create, with the same key, may be sent again.
+    ///
+    /// The host asks where the answer to a create was lost. `Some` says that the event
+    /// was made, not that the create came to its end: a series whose deletions and
+    /// changed occurrences are written after it may stand without them, and its guests
+    /// may have no invitation. An event deleted since, by the user or by a create that
+    /// took it back, counts as made where the provider still says so. One moved to
+    /// another calendar or, where the provider can only be asked about a span of time,
+    /// to another day is not found.
+    ///
+    /// Default `Unsupported`: the host then does not send the create again by itself.
+    async fn created_event_id(
+        &self,
+        _calendar_id: &str,
+        _event: &NewEvent,
+    ) -> Result<Option<String>> {
+        Err(Error::Unsupported(
+            "created_event_id is not supported on this adapter".into(),
+        ))
+    }
 }
 
 /// Where [`CalendarFeature::move_event`] put an event: the id and calendar it

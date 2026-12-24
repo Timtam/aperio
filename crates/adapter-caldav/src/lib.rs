@@ -1252,6 +1252,19 @@ impl CalendarFeature for CaldavAdapter {
             .map_err(to_write_error)
     }
 
+    async fn created_event_id(
+        &self,
+        calendar_id: &str,
+        event: &NewEvent,
+    ) -> CoreResult<Option<String>> {
+        let cal_url =
+            Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let key = event.key_to_look_by()?;
+        events::created_event_id(&self.http, &cal_url, key, &self.credentials)
+            .await
+            .map_err(to_core_error)
+    }
+
     fn moves_events(&self) -> bool {
         true
     }

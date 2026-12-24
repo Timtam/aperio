@@ -1,5 +1,11 @@
-//! A new series that keeps its deleted and its changed occurrences (decisions
-//! 202-213, 225, 263-266).
+//! Every new event, and a new series that keeps its deleted and its changed
+//! occurrences (decisions 202-213, 225, 263-266).
+//!
+//! An event nothing follows for is one `CreateItem`, its invitations with it.
+//! Where the answer to a create tells nothing, the event is looked for by the
+//! key it was created under ([`NewEvent::key`], a named property of the item,
+//! [`crate::soap::find_item_by_key`]): found, it is that event, and no second
+//! one is made. A create is never sent twice.
 //!
 //! Exchange's `CreateItem` takes a series' rule but not its deleted and
 //! changed occurrences — `DeletedOccurrences` is read-only (decision 140) —,
@@ -94,8 +100,10 @@ const SLOT_TOLERANCE: chrono::Duration = chrono::Duration::hours(6);
 /// The SOAP codes that say the server failed, inside the store. A silent
 /// `CreateItem` answered so may have saved the series, and a read may be
 /// answered the next time. Any other code is Exchange turning the request
-/// down, a create before it saved anything — a `SendToNone` create has no send
-/// stage that could fail after the save.
+/// down, a create before it saved anything. A `SendToNone` create has no send
+/// stage that could fail after the save; whether one that invites can be turned
+/// down there, with its event saved, is unmeasured. It is told as the refusal
+/// it is, and an event that stands after all comes with the next read.
 const SERVER_FAILED_CODES: &[&str] = &[
     "ErrorInternalServerError",
     "ErrorInternalServerTransientError",
@@ -135,14 +143,14 @@ const CHANGE_KEY_CODES: &[&str] = &[
     "ErrorIrresolvableConflict",
 ];
 
-/// Create `event` — a series with deleted or changed occurrences — as Exchange
+/// Create `event`. A series with deleted or changed occurrences as Exchange
 /// can: bare, then each deletion from today on and each changed occurrence
 /// again, proved, then invited. See the module documentation. `device`, `now`,
 /// `budget` and `pacing` are seams for the tests; [`crate::api::create_event`]
 /// passes the device's clock, [`NewEvent::settle_budget`] and
 /// [`Pacing::EXCHANGE`].
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn create_in_steps<M, D>(
+pub(crate) async fn create<M, D>(
     mailbox: &M,
     calendar_id: &str,
     event: NewEvent,
@@ -205,15 +213,25 @@ where
     // Never where the user sends the invitations as a file (X1).
     let invite = event.send_invitations && !attendees_xml.is_empty() && !event.invites_by_file;
 
+    let mut run = Run::new(
+        mailbox,
+        &event,
+        &wanted,
+        &parted.past,
+        invite,
+        budget,
+        pacing,
+    );
     if wanted.is_empty() {
-        // Every deletion lies in the past (263): the series is created as
-        // every series is, invitations with it, and shows them again.
-        let created = plain_create(mailbox, &folder, &item_xml, invite).await?;
-        tracing::info!(
-            target: "adapter_ews::write",
-            past = parted.past.len(),
-            "exchange series created; its deleted occurrences all lie in the past and show again"
-        );
+        let created = run.create_at_once(&folder, &item_xml).await?;
+        if !parted.past.is_empty() {
+            // Every deletion lies in the past (263): they show again.
+            tracing::info!(
+                target: "adapter_ews::write",
+                past = parted.past.len(),
+                "exchange series created; its deleted occurrences all lie in the past and show again"
+            );
+        }
         return Ok(created_event(
             &event,
             &zones,
@@ -224,15 +242,6 @@ where
         ));
     }
 
-    let mut run = Run::new(
-        mailbox,
-        &event,
-        &wanted,
-        &parted.past,
-        invite,
-        budget,
-        pacing,
-    );
     let created = run.create(&folder, &item_xml).await?;
     run.master = created.id.clone();
     match run.complete(device, &folder, &attendees_xml).await {
@@ -258,7 +267,7 @@ where
     }
 }
 
-/// The calendar the series is created in.
+/// The calendar the event is created in.
 struct Folder<'a> {
     calendar_id: &'a str,
     id: String,
@@ -557,33 +566,76 @@ fn write_may_be_made(err: &EwsError) -> bool {
     }
 }
 
-/// The created series: its id and key.
+/// The created event: its id and key.
 struct Created {
     id: String,
     change_key: Option<String>,
 }
 
-/// A create without deletions to write: exactly today's single `CreateItem`.
-async fn plain_create<M: Mailbox + Sync>(
-    mailbox: &M,
-    folder: &Folder<'_>,
-    item_xml: &str,
-    invite: bool,
-) -> EwsResult<Created> {
-    let response = mailbox
-        .post(crate::soap::create_calendar_item(
-            &folder.id,
-            folder.change_key.as_deref(),
-            item_xml,
-            invite,
-        ))
-        .await?;
-    crate::soap::check_for_fault(&response)?;
-    let item = crate::mapping::parse_first_item_id(&response)?;
-    Ok(Created {
-        id: item.id,
-        change_key: item.change_key,
-    })
+impl From<crate::mapping::ItemRef> for Created {
+    fn from(item: crate::mapping::ItemRef) -> Self {
+        Self {
+            id: item.id,
+            change_key: item.change_key,
+        }
+    }
+}
+
+/// What the answer to a create says.
+enum Told {
+    Made(Created),
+    /// Nothing was saved.
+    NotMade(EwsError),
+    /// It may have been saved.
+    Unsure(EwsError),
+}
+
+fn told(answer: EwsResult<String>) -> Told {
+    let item = answer.and_then(|xml| {
+        crate::soap::check_for_fault(&xml)?;
+        crate::mapping::parse_first_item_id(&xml)
+    });
+    match item {
+        Ok(item) => Told::Made(item.into()),
+        Err(err) if made_nothing(&err) => Told::NotMade(err),
+        Err(err) => Told::Unsure(err),
+    }
+}
+
+/// Whether a create that failed so saved nothing: it never reached the server,
+/// was turned away busy or down whole, or the sign-in or the folder failed.
+fn made_nothing(err: &EwsError) -> bool {
+    match err {
+        EwsError::Unreached(_)
+        | EwsError::NotBuilt(_)
+        | EwsError::Busy { .. }
+        | EwsError::Config(_) => true,
+        EwsError::Http { status: 500, .. } => {
+            matches!(fault_in(err), Some(EwsError::Soap { code, .. }) if !server_failed(&code))
+        }
+        EwsError::Http { status, .. } => {
+            cal_core::WriteRefusal::turned_down_by_status(*status).is_some()
+                || matches!(status, 401 | 404)
+        }
+        EwsError::Soap { code, .. } => !server_failed(code),
+        _ => false,
+    }
+}
+
+/// The fault an HTTP 500 carries as its body.
+fn fault_in(err: &EwsError) -> Option<EwsError> {
+    let EwsError::Http { message, .. } = err else {
+        return None;
+    };
+    crate::soap::check_for_fault(message)
+        .err()
+        .filter(|fault| matches!(fault, EwsError::Soap { .. }))
+}
+
+/// [`crate::soap::find_item_by_key`]'s answer: the event made under that key.
+pub(crate) fn found_item(xml: &str) -> EwsResult<Option<crate::mapping::ItemRef>> {
+    crate::soap::check_for_fault(xml)?;
+    crate::mapping::parse_found_item(xml)
 }
 
 /// The event a create returns, minted from the request (as
@@ -607,13 +659,21 @@ fn created_event(
     crate::api::build_event_from_new(
         &written_event,
         calendar_id,
-        EventIdKind::RecurringMaster,
+        created_kind(event),
         item_id,
         change_key,
     )
 }
 
-/// One create in steps, from its first request to its outcome.
+/// What Exchange makes of a new event: the series' own item where it repeats.
+pub(crate) fn created_kind(event: &NewEvent) -> EventIdKind {
+    match event.recurrence {
+        Some(_) => EventIdKind::RecurringMaster,
+        None => EventIdKind::Single,
+    }
+}
+
+/// One create, from its first request to its outcome.
 struct Run<'a, M> {
     mailbox: &'a M,
     event: &'a NewEvent,
@@ -719,90 +779,85 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
         }
     }
 
-    /// The silent `CreateItem` (225), never cut short by the clock (226).
-    /// Turned down before anything was saved, it is that error; where the
-    /// series may have been saved but its id never arrived, nothing can be
-    /// taken back and it may stand.
+    /// The one `CreateItem` of an event nothing follows for, its invitations
+    /// with it. Where its answer tells nothing and the event is not found, that
+    /// is the error.
+    async fn create_at_once(&mut self, folder: &Folder<'_>, item_xml: &str) -> EwsResult<Created> {
+        match self.send_create(folder, item_xml, self.invite).await {
+            Told::Made(created) => Ok(created),
+            Told::NotMade(err) => Err(err),
+            Told::Unsure(err) => self.look_for(folder).await.ok_or(err),
+        }
+    }
+
+    /// The silent `CreateItem` of a series whose steps follow (225), never cut
+    /// short by the clock (226). Turned down before anything was saved, it is
+    /// that error; where the series may have been saved and cannot be found,
+    /// nothing can be taken back and it may stand.
     async fn create(&mut self, folder: &Folder<'_>, item_xml: &str) -> EwsResult<Created> {
-        self.requests += 1;
-        let answer = self
-            .mailbox
-            .post(crate::soap::create_calendar_item(
-                &folder.id,
-                folder.change_key.as_deref(),
-                item_xml,
-                false,
-            ))
-            .await;
-        let lost = |why: &str| EwsError::NotKept {
-            undone: false,
-            why: why.to_owned(),
-            invited: false,
-            wait: None,
-            answer: None,
-        };
-        let response = match answer {
-            Ok(response) => response,
-            // Nothing reached the server, or it was turned away busy.
-            Err(err @ (EwsError::Unreached(_) | EwsError::NotBuilt(_) | EwsError::Busy { .. })) => {
-                return Err(err)
-            }
-            // Turned down whole — a busy server or a refusal —, or the sign-in
-            // or the folder failed: nothing was saved.
-            Err(err @ EwsError::Http { status, .. })
-                if cal_core::WriteRefusal::turned_down_by_status(status).is_some()
-                    || matches!(status, 401 | 404) =>
-            {
-                return Err(err)
-            }
-            Err(EwsError::Http {
-                status: 500,
-                message,
-            }) => match crate::soap::check_for_fault(&message) {
-                Err(EwsError::Soap { code, .. }) if !server_failed(&code) => {
-                    return Err(EwsError::Http {
-                        status: 500,
-                        message,
-                    })
-                }
-                fault => {
-                    let why = match fault {
-                        Err(err @ EwsError::Soap { .. }) => why_of(&err),
-                        _ => "http-500".to_string(),
-                    };
-                    self.log_lost(&why);
-                    return Err(lost("create-answer-lost"));
+        let created = match self.send_create(folder, item_xml, false).await {
+            Told::Made(created) => created,
+            Told::NotMade(err) => return Err(err),
+            Told::Unsure(err) => match self.look_for(folder).await {
+                Some(created) => created,
+                None => {
+                    self.log_lost(&why_of(&fault_in(&err).unwrap_or(err)));
+                    return Err(EwsError::NotKept {
+                        undone: false,
+                        why: "create-answer-lost".to_owned(),
+                        invited: false,
+                        wait: self.wait_left(),
+                        answer: self.named.answer(),
+                    });
                 }
             },
-            Err(err) => {
-                self.log_lost(&why_of(&err));
-                return Err(lost("create-answer-lost"));
-            }
-        };
-        if let Err(err) = crate::soap::check_for_fault(&response) {
-            return match &err {
-                EwsError::Soap { code, .. } if server_failed(code) => {
-                    self.log_lost(&why_of(&err));
-                    Err(lost("create-answer-lost"))
-                }
-                // An answer that came but cannot be read: its id never
-                // arrived, and the series may have been saved.
-                EwsError::Protocol(_) => {
-                    self.log_lost("unreadable");
-                    Err(lost("create-answer-lost"))
-                }
-                _ => Err(err),
-            };
-        }
-        let Ok(item) = crate::mapping::parse_first_item_id(&response) else {
-            self.log_lost("unreadable");
-            return Err(lost("create-answer-lost"));
         };
         self.confirmed = Some(Instant::now());
-        Ok(Created {
-            id: item.id,
-            change_key: item.change_key,
-        })
+        Ok(created)
+    }
+
+    async fn send_create(&mut self, folder: &Folder<'_>, item_xml: &str, invite: bool) -> Told {
+        self.requests += 1;
+        let request = crate::soap::create_calendar_item(
+            &folder.id,
+            folder.change_key.as_deref(),
+            item_xml,
+            invite,
+        );
+        told(self.mailbox.post(request).await)
+    }
+
+    /// The event whose create told nothing, by the key it was sent under:
+    /// looked for at once and once more after a wait, as the server may still
+    /// be at it.
+    async fn look_for(&mut self, folder: &Folder<'_>) -> Option<Created> {
+        let key = self.event.key.as_deref()?;
+        let mut pause = Duration::ZERO;
+        for _ in 0..2 {
+            if pause > self.pacing.max_wait {
+                break;
+            }
+            self.waited += pause;
+            tokio::time::sleep(pause).await;
+            self.requests += 1;
+            let request =
+                crate::soap::find_item_by_key(&folder.id, folder.change_key.as_deref(), key);
+            let answer = self.mailbox.post(request).await;
+            pause = self.pacing.first_wait;
+            if let Some((busy, Some(asked))) = busy_of(&answer) {
+                self.note_wait(asked, busy);
+                pause = asked;
+            }
+            if let Ok(Some(item)) = answer.and_then(|xml| found_item(&xml)) {
+                tracing::info!(
+                    target: "adapter_ews::write",
+                    requests = self.requests,
+                    "exchange event found after the answer to its creation was lost",
+                );
+                return Some(item.into());
+            }
+        }
+        None
     }
 
     /// When the steps must be done: the budget from the confirmed create.
@@ -1901,10 +1956,14 @@ mod tests {
         DeleteSingle,
         Invite,
         DeleteSeries,
+        /// Looks for what was created under a key.
+        Find,
     }
 
     fn kind_of(body: &str) -> Kind {
-        if body.contains("<m:CreateItem") {
+        if body.contains("<m:FindItem") {
+            Kind::Find
+        } else if body.contains("<m:CreateItem") {
             if body.contains("<t:Recurrence>") {
                 Kind::Create
             } else {
@@ -2049,6 +2108,8 @@ mod tests {
         singles: (u32, u32),
         /// The guests the series was created with, as sent.
         guests: Option<String>,
+        /// What was created under a key: the key, the item's id and ChangeKey.
+        keyed: Option<(String, String, String)>,
         faults: Vec<(Kind, usize, Fault)>,
         seen: Vec<(Kind, String)>,
         /// When each request went out, in order.
@@ -2070,6 +2131,7 @@ mod tests {
                     changed: BTreeMap::new(),
                     singles: (0, 0),
                     guests: None,
+                    keyed: None,
                     faults,
                     seen: Vec::new(),
                     sent: Vec::new(),
@@ -2226,6 +2288,14 @@ mod tests {
             )
         }
 
+        /// Keep the key an item is created under, where it has one.
+        fn note_key(state: &mut State, body: &str, id: &str, change_key: &str) {
+            let value = r#"AperioKey" PropertyType="String"/><t:Value>"#;
+            if let Some(key) = between(body, value, "<") {
+                state.keyed = Some((key, id.to_owned(), change_key.to_owned()));
+            }
+        }
+
         fn index_of(body: &str) -> u32 {
             let at = body.find("InstanceIndex=\"").unwrap() + "InstanceIndex=\"".len();
             body[at..].split('"').next().unwrap().parse().unwrap()
@@ -2244,6 +2314,8 @@ mod tests {
                     state.guests = between(body, "<t:RequiredAttendees>", "</t:RequiredAttendees>");
                     state.exists = true;
                     state.version += 1;
+                    let change_key = format!("CK{}", state.version);
+                    Self::note_key(state, body, "NEW", &change_key);
                     success(
                         "CreateItemResponse",
                         &format!(
@@ -2252,7 +2324,24 @@ mod tests {
                         ),
                     )
                 }
-                _ if !state.exists && kind != Kind::DeleteSingle => {
+                Kind::Find => {
+                    let asked = between(body, r#"<t:Constant Value=""#, "\"");
+                    let found = state
+                        .keyed
+                        .as_ref()
+                        .filter(|(key, ..)| Some(key) == asked.as_ref());
+                    let (count, item) = found.map_or((0, String::new()), |(_, id, change_key)| {
+                        let id = format!(r#"<t:ItemId Id="{id}" ChangeKey="{change_key}"/>"#);
+                        (1, format!("<t:CalendarItem>{id}</t:CalendarItem>"))
+                    });
+                    success(
+                        "FindItemResponse",
+                        &format!(
+                            r#"<m:RootFolder TotalItemsInView="{count}" IncludesLastItemInRange="true"><t:Items>{item}</t:Items></m:RootFolder>"#
+                        ),
+                    )
+                }
+                _ if !state.exists && !matches!(kind, Kind::Single | Kind::DeleteSingle) => {
                     item_error("GetItemResponse", "ErrorItemNotFound")
                 }
                 Kind::Read => Self::master(state),
@@ -2336,6 +2425,8 @@ mod tests {
                 Kind::Single => {
                     state.singles.0 += 1;
                     state.singles.1 += 1;
+                    let id = format!("SINGLE{}", state.singles.1);
+                    Self::note_key(state, body, &id, "SCK");
                     success(
                         "CreateItemResponse",
                         &format!(
@@ -2525,6 +2616,7 @@ mod tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: Some("key-1".into()),
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2574,7 +2666,7 @@ mod tests {
         now: DateTime<Utc>,
         budget: SettleBudget,
     ) -> EwsResult<Event> {
-        create_in_steps(fake, "FOLDER|FCK", event, None, device, now, budget, PACING).await
+        create(fake, "FOLDER|FCK", event, None, device, now, budget, PACING).await
     }
 
     async fn run_paced(
@@ -2584,7 +2676,7 @@ mod tests {
         pacing: Pacing,
     ) -> EwsResult<Event> {
         let folder = "FOLDER|FCK";
-        create_in_steps(fake, folder, event, None, &Utc, today(), budget, pacing).await
+        create(fake, folder, event, None, &Utc, today(), budget, pacing).await
     }
 
     async fn run(fake: &Fake, event: NewEvent) -> EwsResult<Event> {
@@ -3337,7 +3429,7 @@ mod tests {
         let mut event = series(vec![second], false);
         event.end_tzid = None;
         let without_utc = ServerTimeZones::new(["W. Europe Standard Time"]);
-        let created = create_in_steps(
+        let created = create(
             &fake,
             "FOLDER|FCK",
             event,
@@ -3701,14 +3793,112 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_series_whose_create_answer_was_lost_is_found_and_completed() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        for fault in [Fault::LostAfter, Fault::Garbled] {
+            let fake = Fake::new(shape.clone(), vec![(Create, 0, fault.clone())]);
+            let created = run(&fake, series(vec![second], false)).await.unwrap();
+            assert!(created.id.contains("NEW|"), "{fault:?}: {}", created.id);
+            assert_eq!(
+                fake.kinds(),
+                vec![Create, Find, Read, Probe, DeleteOccurrence, Read],
+                "{fault:?}"
+            );
+            assert_eq!(fake.deleted(), vec![2]);
+        }
+    }
+
+    /// An event nothing follows for: a single one or a series, its invitations
+    /// with the create.
+    #[tokio::test]
+    async fn an_event_whose_create_answer_was_lost_is_found_by_its_key() {
+        let single = || NewEvent {
+            recurrence: None,
+            ..invited(series(Vec::new(), false))
+        };
+        for (kind, event, id) in [
+            (Single, single(), "S:SINGLE1|SCK"),
+            (Create, invited(series(Vec::new(), false)), "M:NEW|CK1"),
+        ] {
+            for fault in [Fault::LostAfter, Fault::Garbled] {
+                let fake = Fake::new(mondays(), vec![(kind, 0, fault.clone())]);
+                let created = run(&fake, event.clone()).await.unwrap();
+                assert_eq!(created.id, id, "{fault:?}");
+                assert_eq!(fake.kinds(), vec![kind, Find], "{fault:?}");
+                assert!(fake.bodies(kind)[0].contains(r#""SendToAllAndSaveCopy""#));
+            }
+            // Found by the second look only, after a busy server's own wait.
+            let faults = vec![(kind, 0, Fault::LostAfter), (Find, 0, Fault::Busy(Some(3)))];
+            let fake = Fake::new(mondays(), faults);
+            assert_eq!(run(&fake, event.clone()).await.unwrap().id, id);
+            assert_eq!(fake.kinds(), vec![kind, Find, Find]);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_event_that_is_not_found_is_the_error_its_create_ended_with() {
+        let plain = || series(Vec::new(), false);
+        // Not there after two looks, or after one where the server asks for a
+        // longer wait than a create may take, or never read.
+        for (second_look, finds) in [
+            (None, 2),
+            (Some(Fault::Busy(Some(60_000))), 1),
+            (Some(Fault::Soap("ErrorAccessDenied")), 2),
+            (Some(Fault::Empty), 2),
+        ] {
+            let mut faults = vec![(Create, 0, Fault::Http(502))];
+            faults.extend(second_look.clone().map(|fault| (Find, 0, fault)));
+            let fake = Fake::new(mondays(), faults);
+            let err = run(&fake, plain()).await.unwrap_err();
+            assert!(
+                matches!(err, EwsError::Http { status: 502, .. }),
+                "{second_look:?}: {err:?}"
+            );
+            assert_eq!(fake.bodies(Create).len(), 1);
+            assert_eq!(fake.bodies(Find).len(), finds, "{second_look:?}");
+        }
+        // Another event's key is not this one's, and without one nothing is
+        // looked for.
+        let fake = Fake::new(mondays(), vec![(Create, 1, Fault::Http(502))]);
+        run(&fake, plain()).await.unwrap();
+        let other = NewEvent {
+            key: Some("key-2".into()),
+            ..plain()
+        };
+        run(&fake, other).await.unwrap_err();
+        assert_eq!(fake.kinds(), vec![Create, Create, Find, Find]);
+        let fake = Fake::new(mondays(), vec![(Create, 0, Fault::LostAfter)]);
+        let unkeyed = NewEvent {
+            key: None,
+            ..plain()
+        };
+        run(&fake, unkeyed).await.unwrap_err();
+        assert_eq!(fake.kinds(), vec![Create]);
+        // Turned down before anything was saved: nothing to look for.
+        for fault in [
+            Fault::Unreached,
+            Fault::NotBuilt,
+            Fault::TooMany(Some(5)),
+            Fault::Http(422),
+            Fault::Soap("ErrorAccessDenied"),
+            Fault::SoapIn500("ErrorSchemaValidation"),
+        ] {
+            let fake = Fake::new(mondays(), vec![(Create, 0, fault.clone())]);
+            run(&fake, plain()).await.unwrap_err();
+            assert_eq!(fake.kinds(), vec![Create], "{fault:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_create_is_never_sent_twice_and_a_lost_answer_may_stand() {
         let shape = mondays();
         let second = shape.slots[1];
         for fault in [
-            Fault::LostAfter,
             Fault::Http(502),
             Fault::Soap("ErrorInternalServerError"),
-            Fault::Garbled,
+            Fault::SoapIn500("ErrorInternalServerError"),
+            Fault::Empty,
         ] {
             let fake = Fake::new(shape.clone(), vec![(Create, 0, fault.clone())]);
             let (undone, core) = not_kept(run(&fake, series(vec![second], false)).await);
@@ -3718,7 +3908,7 @@ mod tests {
                 "created-may-stand: create-answer-lost",
                 "{fault:?}"
             );
-            assert_eq!(fake.kinds(), vec![Create], "{fault:?}");
+            assert_eq!(fake.kinds(), vec![Create, Find, Find], "{fault:?}");
         }
         // Never sent, or turned down before saving: that error, nothing stands.
         for fault in [

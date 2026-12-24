@@ -192,6 +192,17 @@ Colours: Google calendars expose a `backgroundColor` hex, taken directly.
   Aperio's data. Where Google's data has no gap there, or another one,
   Google reads it an hour later, and the deletion meets no occurrence.
 
+## A new event goes out under an id Aperio knows
+
+Google lets the client choose an event's id. Every create names one, the
+event's key (`NewEvent::key`) as 32 lowercase hex digits, within Google's
+base32hex. Where the answer was lost — none came, a 5xx, one no reader takes —
+or Google answers 409, the event is read back by that id and never sent again;
+not found, the create ends as what went wrong. `created_event_id` reads the
+event by the id; one deleted since still answers as cancelled and counts as
+made, and so does a series Aperio took back itself. An event keeps its id for
+good, so every creation has a key of its own.
+
 ## A new series keeps its deleted and changed occurrences
 
 Google takes `EXDATE` lines with a new series, but whether it heeds them was
@@ -214,8 +225,7 @@ reaches through `series_steps::Provider`:
   is that error. One asked to slow down (429, or 403 `rateLimitExceeded` or
   `userRateLimitExceeded`) made nothing and is sent again, a few times, and
   then says the provider is busy; asked to wait longer than 4 s, it says so
-  at once. One refused with 400 is sent once more
-  without Aperio's id. A create whose
+  at once. A create whose
   answer was lost — none came, a 5xx, one no reader takes — is read back by
   its id and never sent again, as Google does not promise to catch the
   duplicate; not found, it may stand (`created-may-stand:

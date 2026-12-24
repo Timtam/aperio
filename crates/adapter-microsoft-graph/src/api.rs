@@ -17,7 +17,7 @@ use url::Url;
 use crate::auth::{self, TokenSet};
 use crate::error::{GraphError, GraphResult};
 use crate::mapping::{
-    event_to_body, map_calendar, map_event, new_event_to_body, CalendarListResponse, EventBodyRead,
+    event_to_body, map_calendar, map_event, CalendarListResponse, EventBodyRead,
     EventDeltaResponse, EventEntry, EventListResponse, EventWriteBody, GraphDateTime,
 };
 
@@ -605,35 +605,56 @@ pub async fn create_event(
     // and they are deleted one by one (decisions 202-213, 225, 263-269). With
     // every one of them in the past (263) it is created as any series is, and
     // shows them again.
-    if new.settles_in_steps() {
-        let budget = new.settle_budget();
-        let adjustments =
-            series_steps::Adjustments::from_today(&new, chrono::Utc::now(), &chrono::Local);
-        if !adjustments.is_empty() {
-            return crate::series_create::create_in_steps(
-                state,
-                calendar_id,
-                new,
-                &adjustments,
-                &chrono::Local,
-                budget,
-                series_steps::Pacing::DOUBLING,
-                uuid::Uuid::new_v4().to_string(),
-            )
-            .await;
-        }
+    let adjustments = if new.settles_in_steps() {
+        series_steps::Adjustments::from_today(&new, chrono::Utc::now(), &chrono::Local)
+    } else {
+        series_steps::Adjustments::default()
+    };
+    if adjustments.is_empty() && adjustments.past() > 0 {
         tracing::info!(
             target: "adapter_microsoft_graph::write",
             past = adjustments.past(),
             "a series whose deleted occurrences all lie in the past shows them again"
         );
     }
-    let cal_enc = urlencoding(calendar_id);
-    let path = format!("/me/calendars/{cal_enc}/events");
-    let body = new_event_to_body(&new)?;
-    let entry: EventEntry = state.post_json(&path, &body).await?;
-    map_event(entry, calendar_id)?
-        .ok_or_else(|| GraphError::Protocol("create returned cancelled event".into()))
+    let budget = new.settle_budget();
+    let transaction = new
+        .key
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    crate::series_create::create(
+        state,
+        calendar_id,
+        new,
+        &adjustments,
+        &chrono::Local,
+        budget,
+        series_steps::Pacing::DOUBLING,
+        transaction,
+    )
+    .await
+}
+
+/// The id of the event a create of `event` under `key` made in the calendar,
+/// `None` where it holds none
+/// ([`cal_core::CalendarFeature::created_event_id`]). Looked for around its
+/// start: one somebody moved farther since is not found, and Graph itself then
+/// knows the key of a create sent again.
+pub async fn created_event_id(
+    state: &ApiState,
+    calendar_id: &str,
+    event: &NewEvent,
+    key: &str,
+) -> GraphResult<Option<String>> {
+    let mut next = Some(crate::series_create::search_path(calendar_id, event.start));
+    while let Some(path) = next {
+        let page: crate::series_create::FoundPage = state.get_json(&path).await?;
+        if let Some(id) = page.made_by(key) {
+            return Ok(Some(id.to_owned()));
+        }
+        next = page.next_link;
+    }
+    Ok(None)
 }
 
 /// The event `event_id` as it is now, mapped as the calendar's read maps it.
@@ -1553,6 +1574,7 @@ mod tests {
             attendees: vec!["Lea <lea@example.com>".into()],
             send_invitations: true,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -1695,7 +1717,7 @@ mod tests {
             .match_request(|request| {
                 let body: serde_json::Value =
                     serde_json::from_slice(request.body().unwrap()).unwrap();
-                body.get("attendees").is_some() && body.get("transactionId").is_none()
+                body.get("attendees").is_some() && body["transactionId"] == "the-key"
             })
             .with_status(201)
             .with_body(series_row(first))
@@ -1703,9 +1725,9 @@ mod tests {
             .create_async()
             .await;
         let state = fixture_state(&server.url());
-        let stored = create_event(&state, "cal-1", three_weeks(first))
-            .await
-            .unwrap();
+        let mut new = three_weeks(first);
+        new.key = Some("the-key".into());
+        let stored = create_event(&state, "cal-1", new).await.unwrap();
         created.assert_async().await;
         assert_eq!(stored.id, "s1");
     }
@@ -1715,7 +1737,10 @@ mod tests {
         let mut server = mockito::Server::new_async().await;
         let m = server
             .mock("POST", "/me/calendars/cal-1/events")
-            .match_body(mockito::Matcher::Regex("\"subject\":\"Standup\"".into()))
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("\"subject\":\"Standup\"".into()),
+                mockito::Matcher::Regex("\"transactionId\":\"[0-9a-f-]{36}\"".into()),
+            ]))
             .with_status(200)
             .with_body(
                 r##"{
@@ -1751,6 +1776,7 @@ mod tests {
             attendees: vec![],
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -1758,6 +1784,62 @@ mod tests {
         let ev = create_event(&state, "cal-1", new).await.unwrap();
         assert_eq!(ev.id, "ev1");
         m.assert_async().await;
+    }
+
+    /// Whether an earlier try made the event: every page of the calendar's
+    /// events around its start, each compared by the key it was made under.
+    #[tokio::test]
+    async fn an_event_an_earlier_try_made_is_found_by_its_key() {
+        let first = nine_o_clock(3);
+        let mut event = three_weeks(first);
+        event.key = Some("the-key".into());
+        for (second, found) in [
+            (
+                r#"{"value":[{"id":"mine","transactionId":"the-key"}]}"#,
+                Some("mine"),
+            ),
+            (
+                r#"{"value":[{"id":"theirs","transactionId":"another"}]}"#,
+                None,
+            ),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            let more = format!("{}/more", server.url());
+            let page = serde_json::json!({
+                "value": [{ "id": "other" }],
+                "@odata.nextLink": more,
+            });
+            let searched = server
+                .mock("GET", "/me/calendars/cal-1/events")
+                .match_query(mockito::Matcher::Any)
+                .with_body(page.to_string())
+                .expect(1)
+                .create_async()
+                .await;
+            let next = server
+                .mock("GET", "/more")
+                .with_body(second)
+                .expect(1)
+                .create_async()
+                .await;
+            let state = fixture_state(&server.url());
+            let id = created_event_id(&state, "cal-1", &event, "the-key").await;
+            searched.assert_async().await;
+            next.assert_async().await;
+            assert_eq!(id.unwrap().as_deref(), found);
+        }
+        // A calendar that could not be read says nothing.
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/me/calendars/cal-1/events")
+            .match_query(mockito::Matcher::Any)
+            .with_status(503)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        assert!(created_event_id(&state, "cal-1", &event, "the-key")
+            .await
+            .is_err());
     }
 
     #[tokio::test]

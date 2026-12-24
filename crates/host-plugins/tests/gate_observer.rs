@@ -62,7 +62,8 @@ const LIFTS_NOTHING: [&str; 17] = [
 /// The calls that always ask and change nothing (`Answer::Provider`). What is
 /// in neither table changes something at the provider (`Answer::Write`): it lifts
 /// the gate as these do, and goes before them where you wait for it (stage 4-4).
-const READS: [&str; 6] = [
+const READS: [&str; 7] = [
+    "created_event_id",
     "get_contacts_delta",
     "get_events",
     "get_events_delta",

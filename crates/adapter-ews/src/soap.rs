@@ -755,6 +755,38 @@ pub fn create_calendar_item(
     wrap(&body)
 }
 
+/// SOAP body for `FindItem`: the event of a calendar that was created under
+/// `key` ([`cal_core::NewEvent::key`]). Read by
+/// [`crate::mapping::parse_found_item`].
+pub fn find_item_by_key(folder_id: &str, change_key: Option<&str>, key: &str) -> String {
+    let change_key = change_key
+        .map(|ck| format!(r#" ChangeKey="{}""#, escape_xml(ck)))
+        .unwrap_or_default();
+    let body = format!(
+        r#"    <m:FindItem Traversal="Shallow">
+      <m:ItemShape>
+        <t:BaseShape>IdOnly</t:BaseShape>
+      </m:ItemShape>
+      <m:IndexedPageItemView MaxEntriesReturned="1" Offset="0" BasePoint="Beginning"/>
+      <m:Restriction>
+        <t:IsEqualTo>
+          {property}
+          <t:FieldURIOrConstant>
+            <t:Constant Value="{key}"/>
+          </t:FieldURIOrConstant>
+        </t:IsEqualTo>
+      </m:Restriction>
+      <m:ParentFolderIds>
+        <t:FolderId Id="{folder}"{change_key}/>
+      </m:ParentFolderIds>
+    </m:FindItem>"#,
+        property = crate::mapping::created_under_field_uri(),
+        key = escape_xml(key),
+        folder = escape_xml(folder_id),
+    );
+    wrap(&body)
+}
+
 /// SOAP body for `UpdateItem` against an existing calendar item.
 /// `set_fields_xml` is the pre-rendered list of `<t:SetItemField>`
 /// blocks the mapper builds for each field the caller wants changed.
@@ -1276,6 +1308,17 @@ mod tests {
         assert!(body.contains(r#"Id="FOLDER-ID""#));
         assert!(body.contains(r#"ChangeKey="FK""#));
         assert!(body.contains("<t:Subject>Lunch</t:Subject>"));
+    }
+
+    #[test]
+    fn an_item_is_looked_for_by_its_key_in_its_own_folder() {
+        let body = find_item_by_key("FOLDER-ID", Some("FK"), "k&1");
+        assert!(body.contains(r#"<m:FindItem Traversal="Shallow">"#));
+        assert!(body.contains("<t:BaseShape>IdOnly</t:BaseShape>"));
+        assert!(body.contains(r#"PropertyName="AperioKey""#));
+        assert!(body.contains(r#"<t:Constant Value="k&amp;1"/>"#));
+        assert!(body.contains(r#"<t:FolderId Id="FOLDER-ID" ChangeKey="FK"/>"#));
+        assert!(!find_item_by_key("FOLDER-ID", None, "k").contains("ChangeKey"));
     }
 
     #[test]

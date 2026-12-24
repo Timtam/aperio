@@ -331,7 +331,8 @@ pub async fn create_event(
     Ok(created)
 }
 
-/// Create `new` in `calendar`. One that failed may still have written: a new series
+/// Create `new` in `calendar`, under a key of its own: a provider that keeps it finds
+/// the event by it where the answer got lost. One that failed may still have written: a new series
 /// taken back again, or one that may stand (decisions 203, 210). So the calendar is
 /// read again either way, and a refresh that read it halfway does not land. What a
 /// refresh proved about its other rows stands (decision 106), or the truncate that
@@ -341,12 +342,13 @@ async fn create_in(
     host: &EventWriteHost<'_>,
     account: &str,
     calendar: &str,
-    new: NewEvent,
+    mut new: NewEvent,
 ) -> cal_core::Result<Event> {
     if account == LOCAL_ID {
         return host.local.create_event(calendar, new).await;
     }
     let ext = host.external(account, calendar)?;
+    new.key = Some(uuid::Uuid::new_v4().to_string());
     let created = ext.create_event(calendar, new).await;
     let _ = host.cache.invalidate_after_create(account, calendar);
     if created.is_err() {

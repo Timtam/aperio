@@ -558,6 +558,25 @@ async fn a_new_event_is_told_or_read_again() {
     }
 }
 
+/// Each new event goes to its provider under a key of its own, whatever key it came with.
+#[tokio::test]
+async fn a_new_event_has_a_key_of_its_own() {
+    let (store, provider) = served_by(Provider::default());
+    for key in [None, Some("a copied one".to_string())] {
+        let event = NewEvent {
+            key,
+            ..new_event("Theirs")
+        };
+        create(&store, "cal-a", event).await.unwrap();
+    }
+    let made = provider.made.lock().unwrap();
+    let keys: Vec<uuid::Uuid> = made
+        .iter()
+        .map(|new| new.key.as_ref().unwrap().parse().unwrap())
+        .collect();
+    assert_ne!(keys[0], keys[1]);
+}
+
 /// What a new event may bring along. The organizer is no guest of their own meeting,
 /// nobody hears of one that somebody else organizes, and changed occurrences go only into
 /// a calendar that takes them.

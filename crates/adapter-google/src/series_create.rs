@@ -1,5 +1,8 @@
-//! A new series that keeps its deleted and its changed occurrences (decisions
-//! 202-213, 263-269), in Google's words.
+//! A new event in Google's words, sent under an id Aperio knows before the
+//! answer comes (268, stage 7-4): so one whose answer was lost is read back
+//! instead of reported as failed, and the same creation sent again makes no
+//! second event. And a new series that keeps its deleted and its changed
+//! occurrences (decisions 202-213, 263-269).
 //!
 //! Google takes deletion lines with a new series, but whether it heeds them
 //! was never measured (137); its own deletions are cancelled occurrences. A
@@ -55,14 +58,15 @@ impl Calendar for ApiState {
     }
 }
 
-/// Create `event` — a series with deleted or changed occurrences — as Google
-/// can: bare, under `id`, then each deletion from today on cancelled and each
+/// Create `event` under `id`. A series with deleted or changed occurrences as
+/// Google can: bare, then each deletion from today on cancelled and each
 /// changed occurrence written. See the module documentation. `device`, `now`,
 /// `budget`, `pacing` and `id` are seams for the tests;
 /// [`crate::api::create_event`] passes the device's clock,
-/// [`NewEvent::settle_budget`], [`Pacing::DOUBLING`] and a fresh id.
+/// [`NewEvent::settle_budget`], [`Pacing::DOUBLING`] and the id of the
+/// event's key.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn create_in_steps<C, D>(
+pub(crate) async fn create<C, D>(
     cal: &C,
     calendar_id: &str,
     event: NewEvent,
@@ -76,7 +80,11 @@ where
     C: Calendar + Sync,
     D: TimeZone + Sync,
 {
-    let adjustments = Adjustments::from_today(&event, now, device);
+    let adjustments = if event.settles_in_steps() {
+        Adjustments::from_today(&event, now, device)
+    } else {
+        Adjustments::default()
+    };
     let google = Google {
         cal,
         calendar_id,
@@ -87,14 +95,16 @@ where
     };
     let mut run = Run::new(&google, &event, &adjustments, budget, pacing);
     if adjustments.is_empty() {
-        // Every deletion lies in the past (263): the series is created as
-        // every series is, invitations with it, and shows them again.
-        let created = google.create_plain(&event, &mut run).await?;
-        tracing::info!(
-            target: "adapter_google::write",
-            past = adjustments.past(),
-            "google series created; its deleted occurrences all lie in the past and show again"
-        );
+        let created = google.create_plain(&event, id, &mut run, pacing).await?;
+        if adjustments.past() > 0 {
+            // Every deletion lies in the past (263): the series is created as
+            // every series is, invitations with it, and shows them again.
+            tracing::info!(
+                target: "adapter_google::write",
+                past = adjustments.past(),
+                "google series created; its deleted occurrences all lie in the past and show again"
+            );
+        }
         return Ok(created);
     }
     let mut created = google.create(&event, id, &mut run, pacing).await?;
@@ -162,30 +172,26 @@ impl<C: Calendar + Sync> Google<'_, C> {
         entry.id == occurrence.id && same_series && same_slot
     }
 
-    /// A series with no deletion left to cancel: one create, as any.
-    async fn create_plain(&self, event: &NewEvent, run: &mut Run<'_, Self>) -> GoogleResult<Event> {
-        let body = serde_json::to_value(bare_series_body(event, None))?;
-        run.note_request();
-        let answer = self
-            .cal
-            .send(Method::POST, self.create_path(), Some(body))
-            .await?;
-        run.heard("create", &Method::POST, &answer);
-        if !answer.is_success() {
-            return Err(answer_error(&answer));
+    /// A new event with nothing left to write after it: one create. A busy
+    /// Google is that error at once: sending it again is the caller's.
+    async fn create_plain(
+        &self,
+        event: &NewEvent,
+        id: String,
+        run: &mut Run<'_, Self>,
+        pacing: Pacing,
+    ) -> GoogleResult<Event> {
+        match self.make(event, &id, run, pacing, false).await {
+            Ok(entry) => map_event(entry, self.calendar_id)?
+                .ok_or_else(|| GoogleError::Protocol("create returned cancelled event".into())),
+            Err(NotMade::Refused(err) | NotMade::Unsure(err)) => Err(err),
         }
-        let entry: EventEntry = serde_json::from_str(&answer.body)
-            .map_err(|e| GoogleError::Protocol(format!("json: {e}")))?;
-        map_event(entry, self.calendar_id)?
-            .ok_or_else(|| GoogleError::Protocol("create returned cancelled event".into()))
     }
 
-    /// The create, under `id` (268), never cut short by the clock (226).
-    /// Turned down whole, it is that error; where its answer was lost, the
-    /// series is read back by its id, and where it cannot be found it may
-    /// stand. Google refusing the id itself is answered by one create under
-    /// an id of Google's. A create asked to slow down made nothing and is
-    /// sent again after a wait, a few times.
+    /// The create of a series whose steps follow, never cut short by the
+    /// clock (226). Where nobody knows whether it was made, it may stand. A
+    /// create asked to slow down made nothing and is sent again after a wait,
+    /// a few times.
     async fn create(
         &self,
         event: &NewEvent,
@@ -193,59 +199,14 @@ impl<C: Calendar + Sync> Google<'_, C> {
         run: &mut Run<'_, Self>,
         pacing: Pacing,
     ) -> GoogleResult<Event> {
-        let mut own = Some(id);
-        let entry = loop {
-            let body = serde_json::to_value(bare_series_body(event, own.as_deref()))?;
-            run.note_request();
-            let answer = self
-                .cal
-                .send(Method::POST, self.create_path(), Some(body))
-                .await;
-            let answer = match answer {
-                Ok(answer) => answer,
-                // Sent, and its answer lost: it may have been made.
-                Err(GoogleError::Network(_)) => {
-                    break self.read_back(own.as_deref(), run, pacing).await?
-                }
-                // Never left, or the sign-in was refused: nothing was made.
-                Err(err) => return Err(err),
-            };
-            if answer.is_success() {
-                match serde_json::from_str::<EventEntry>(&answer.body) {
-                    Ok(entry) if !is_cancelled(&entry) => break entry,
-                    // An answer that says nothing readable: it may have been made.
-                    _ => break self.read_back(own.as_deref(), run, pacing).await?,
-                }
-            }
-            if run.heard("create", &Method::POST, &answer)
-                && run.wait_to_create_again(&answer).await
-            {
-                continue;
-            }
-            if answer.status == 400 && own.is_some() {
-                // Google refusing the id Aperio chose: once more under its own.
-                tracing::info!(
-                    target: "adapter_google::write",
-                    "google refused the series' id; creating it under one of google's"
-                );
-                own = None;
-                continue;
-            }
-            if answer.status >= 500 {
-                // The server failed, maybe after making it.
-                break self.read_back(own.as_deref(), run, pacing).await?;
-            }
-            return Err(answer_error(&answer));
+        let entry = match self.make(event, &id, run, pacing, true).await {
+            Ok(entry) => entry,
+            Err(NotMade::Refused(err)) => return Err(err),
+            Err(NotMade::Unsure(_)) => return Err(run.create_lost().into()),
         };
         run.confirm(&entry.id);
         if self.invite {
             run.note_invited();
-        }
-        if own.as_deref().is_some_and(|own| own != entry.id) {
-            tracing::info!(
-                target: "adapter_google::write",
-                "google created the series under an id of its own"
-            );
         }
         // The series as Google stored it carries its rule and no deletion: a
         // line of its own would be taken for what the steps are to make.
@@ -265,51 +226,123 @@ impl<C: Calendar + Sync> Google<'_, C> {
         }
     }
 
-    /// The series a create whose answer was lost may have made, read by the
+    /// Send the create under `id` (268), and again where Google was busy and
+    /// `again` says so. Where its answer was lost, or Google holds an event
+    /// under `id` already — an earlier try of the same creation made it —,
+    /// the event is read back by its id.
+    async fn make(
+        &self,
+        event: &NewEvent,
+        id: &str,
+        run: &mut Run<'_, Self>,
+        pacing: Pacing,
+        again: bool,
+    ) -> Result<EventEntry, NotMade> {
+        let lost = loop {
+            let body = serde_json::to_value(bare_series_body(event, id))
+                .map_err(|err| NotMade::Refused(err.into()))?;
+            run.note_request();
+            let answer = self
+                .cal
+                .send(Method::POST, self.create_path(), Some(body))
+                .await;
+            let answer = match answer {
+                Ok(answer) => answer,
+                // Sent, and its answer lost: it may have been made.
+                Err(err @ GoogleError::Network(_)) => break err,
+                // Never left, or the sign-in was refused: nothing was made.
+                Err(err) => return Err(NotMade::Refused(err)),
+            };
+            if answer.is_success() {
+                match serde_json::from_str::<EventEntry>(&answer.body) {
+                    Ok(entry) if !is_cancelled(&entry) => {
+                        if id != entry.id {
+                            tracing::info!(
+                                target: "adapter_google::write",
+                                "google created the event under an id of its own"
+                            );
+                        }
+                        return Ok(entry);
+                    }
+                    // An answer that says nothing readable: it may have been made.
+                    Ok(_) => break GoogleError::Protocol("create returned cancelled event".into()),
+                    Err(err) => break GoogleError::Protocol(format!("json: {err}")),
+                }
+            }
+            if run.heard("create", &Method::POST, &answer)
+                && again
+                && run.wait_to_create_again(&answer).await
+            {
+                continue;
+            }
+            match answer.status {
+                // Under this very id one was made: no refusal of this event.
+                409 => {
+                    break GoogleError::Network(
+                        "create: google knows the event's id already".into(),
+                    )
+                }
+                // The server failed, maybe after making it.
+                500.. => break answer_error(&answer),
+                _ => return Err(NotMade::Refused(answer_error(&answer))),
+            }
+        };
+        match self.read_back(id, run, pacing).await {
+            Some(entry) => Ok(entry),
+            None => Err(NotMade::Unsure(lost)),
+        }
+    }
+
+    /// The event a create nobody knows the end of may have made, read by the
     /// id Aperio gave it: there, it was made; not found, it may still stand.
     /// An answer asking to slow down is waited out before the second read
     /// while its wait is short; a longer one is not read through (§9.4.5a).
     async fn read_back(
         &self,
-        id: Option<&str>,
+        id: &str,
         run: &mut Run<'_, Self>,
         pacing: Pacing,
-    ) -> GoogleResult<EventEntry> {
+    ) -> Option<EventEntry> {
         if self.invite {
             // The invitees may have heard of it: the create was sent.
             run.note_invited();
         }
-        if let Some(id) = id {
-            let path = self.event_path(id);
-            let mut pause = pacing.first_wait;
-            for attempt in 0..2 {
-                if attempt > 0 {
-                    tokio::time::sleep(pause).await;
+        let path = self.event_path(id);
+        let mut pause = pacing.first_wait;
+        for attempt in 0..2 {
+            if attempt > 0 {
+                tokio::time::sleep(pause).await;
+            }
+            run.note_request();
+            let asked = match self.cal.send(Method::GET, path.clone(), None).await {
+                Ok(answer) if answer.is_success() => {
+                    match serde_json::from_str::<EventEntry>(&answer.body) {
+                        Ok(entry) if !is_cancelled(&entry) => return Some(entry),
+                        _ => continue,
+                    }
                 }
-                run.note_request();
-                let asked = match self.cal.send(Method::GET, path.clone(), None).await {
-                    Ok(answer) if answer.is_success() => {
-                        match serde_json::from_str::<EventEntry>(&answer.body) {
-                            Ok(entry) if !is_cancelled(&entry) => return Ok(entry),
-                            _ => continue,
-                        }
-                    }
-                    Ok(answer) if run.heard("read-back", &Method::GET, &answer) => {
-                        answer.retry_after
-                    }
-                    Ok(_) => continue,
-                    Err(err) => run.named_on_the_way(&no_answer(&err)),
-                };
-                if let Some(asked) = asked {
-                    if asked > pacing.max_wait {
-                        break;
-                    }
-                    pause = asked;
+                Ok(answer) if run.heard("read-back", &Method::GET, &answer) => answer.retry_after,
+                Ok(_) => continue,
+                Err(err) => run.named_on_the_way(&no_answer(&err)),
+            };
+            if let Some(asked) = asked {
+                if asked > pacing.max_wait {
+                    break;
                 }
+                pause = asked;
             }
         }
-        Err(run.create_lost().into())
+        None
     }
+}
+
+/// How a create ended that brought no event.
+enum NotMade {
+    /// Google turned it down, or it never left: there is none.
+    Refused(GoogleError),
+    /// Nobody knows, and its id names none: it may stand. With what went
+    /// wrong.
+    Unsure(GoogleError),
 }
 
 impl<C: Calendar + Sync> Provider for Google<'_, C> {
@@ -604,8 +637,8 @@ mod tests {
         Bare,
         /// A change done, and answered with the occurrence cancelled.
         Cancelled,
-        /// A create under Aperio's id refused for its id.
-        RefuseId,
+        /// A create under an id Google holds an event by already.
+        KnownId,
         /// The sign-in could not be renewed.
         RefreshRefused,
         /// The token endpoint busy while renewing the sign-in, with what it
@@ -833,11 +866,7 @@ mod tests {
             match kind {
                 Insert => {
                     let body = body.unwrap();
-                    let id = body
-                        .get("id")
-                        .and_then(|id| id.as_str())
-                        .unwrap_or("googlechosen1")
-                        .to_string();
+                    let id = body["id"].as_str().unwrap().to_string();
                     let mut lines: Vec<String> = body["recurrence"]
                         .as_array()
                         .map(|a| a.iter().map(|l| l.as_str().unwrap().to_string()).collect())
@@ -1129,12 +1158,9 @@ mod tests {
                     }
                     answer(done.status, value)
                 }
-                Some(Fault::RefuseId) => {
-                    if body.as_ref().is_some_and(|b| b.get("id").is_some()) {
-                        refused(400, "invalid")
-                    } else {
-                        self.handle(kind, &path, body.as_ref())
-                    }
+                Some(Fault::KnownId) => {
+                    let _ = self.handle(kind, &path, body.as_ref());
+                    refused(409, "duplicate")
                 }
                 Some(Fault::RefreshRefused) => Err(GoogleError::Http {
                     status: 401,
@@ -1190,6 +1216,7 @@ mod tests {
             organizer: None,
             organized_elsewhere: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -1251,7 +1278,7 @@ mod tests {
         event: NewEvent,
         device: &D,
     ) -> GoogleResult<Event> {
-        create_in_steps(
+        create(
             fake,
             "cal@example.com",
             event,
@@ -1565,10 +1592,73 @@ mod tests {
         assert_eq!(fake.kinds(), [Insert]);
         let (path, body) = &fake.requests(Insert)[0];
         let body = body.as_ref().unwrap();
-        assert!(body.get("id").is_none());
+        assert_eq!(body["id"], OWN_ID);
         assert!(!body.to_string().contains("EXDATE"));
         assert!(path.ends_with("sendUpdates=all"));
         assert!(created.recurrence.unwrap().exceptions.is_empty());
+    }
+
+    /// A single appointment, nothing to write after its create.
+    fn single() -> NewEvent {
+        let mut event = series(vec![], false);
+        event.recurrence = None;
+        event
+    }
+
+    /// Nobody heard the end of the create, or Google says it holds the id
+    /// already: the event is read back by its id, and its create counts.
+    #[tokio::test]
+    async fn a_plain_create_whose_end_is_unknown_is_read_back() {
+        for fault in [Fault::LostAfter, Fault::Garbled, Fault::KnownId] {
+            for event in [single(), series(vec![], false)] {
+                let fake = Fake::new(mondays(), vec![(Insert, 0, fault.clone())]);
+                let created = run(&fake, event).await.unwrap();
+                assert_eq!(fake.kinds(), [Insert, GetSeries], "{fault:?}");
+                assert_eq!(created.id, OWN_ID, "{fault:?}");
+            }
+        }
+    }
+
+    /// Not found by its id, the create ends as what went wrong: it may still
+    /// stand, and nothing says it does.
+    #[tokio::test]
+    async fn a_plain_create_not_found_again_is_what_went_wrong() {
+        for (fault, unsure) in [
+            (Fault::LostBefore, true),
+            (Fault::Http(503), false),
+            (Fault::Http(409), true),
+        ] {
+            let fake = Fake::new(mondays(), vec![(Insert, 0, fault.clone())]);
+            let err = run(&fake, single()).await.unwrap_err();
+            assert_eq!(
+                fake.kinds(),
+                [Insert, GetOccurrence, GetOccurrence],
+                "{fault:?}"
+            );
+            match err {
+                GoogleError::Network(_) => assert!(unsure, "{fault:?}"),
+                GoogleError::Http { status: 503, .. } => assert!(!unsure, "{fault:?}"),
+                other => panic!("{fault:?}: {other:?}"),
+            }
+        }
+    }
+
+    /// Refused, never left or busy: nothing was made, nothing is read back,
+    /// and a plain create does not wait for a busy Google.
+    #[tokio::test]
+    async fn a_plain_create_that_made_nothing_asks_nothing() {
+        let after = Some(Duration::from_millis(1));
+        for fault in [
+            Fault::Http(403),
+            Fault::Unreached,
+            Fault::NotBuilt,
+            Fault::Busy429(after),
+            Fault::TokenBusy(after),
+        ] {
+            let fake = Fake::new(mondays(), vec![(Insert, 0, fault.clone())]);
+            run(&fake, single()).await.unwrap_err();
+            assert_eq!(fake.kinds(), [Insert], "{fault:?}");
+        }
     }
 
     #[tokio::test]
@@ -1727,7 +1817,7 @@ mod tests {
             undo: Duration::from_millis(800),
         };
         let event = series(vec![slot_at(&shape, 2)], true);
-        let result = create_in_steps(
+        let result = create(
             &fake,
             "cal@example.com",
             event,
@@ -1772,7 +1862,7 @@ mod tests {
             undo: Duration::from_millis(350),
         };
         let event = series(vec![slot_at(&shape, 2)], true);
-        let result = create_in_steps(
+        let result = create(
             &fake,
             "cal@example.com",
             event,
@@ -2179,20 +2269,6 @@ mod tests {
         run(&fake, series(vec![slot_at(&shape, 2)], false))
             .await
             .unwrap();
-        assert_eq!(fake.cancelled_slots(), [shape[2]]);
-    }
-
-    #[tokio::test]
-    async fn an_id_google_refuses_is_left_to_google() {
-        let shape = mondays();
-        let fake = Fake::new(shape.clone(), vec![(Insert, 0, Fault::RefuseId)]);
-        run(&fake, series(vec![slot_at(&shape, 2)], false))
-            .await
-            .unwrap();
-        let inserts = fake.requests(Insert);
-        assert_eq!(inserts.len(), 2);
-        assert!(inserts[1].1.as_ref().unwrap().get("id").is_none());
-        assert_eq!(fake.standing().unwrap().id, "googlechosen1");
         assert_eq!(fake.cancelled_slots(), [shape[2]]);
     }
 

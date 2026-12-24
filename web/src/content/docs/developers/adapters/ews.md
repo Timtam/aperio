@@ -193,6 +193,14 @@ The endpoint is discovered or user-supplied.
   It matches an exception by its `OriginalStart`, the slot it fills, not by
   its `Start`, which moves when the exception is moved. A new series' deletions
   are found the same way (next item).
+- **A new event carries its key.** `CreateItem` knows no request twice, so
+  every create writes the event's key (`NewEvent::key`) into a named property
+  of the item (`AperioKey`, `created_under_field_uri`). Where the answer was
+  lost, cannot be read or is a failure of the server
+  (`ErrorInternalServerError` and its kin), `FindItem` looks for the item with
+  that key in the calendar, at once and once more after a wait. Found, it is
+  the event; the create is never sent twice. `created_event_id` looks for the
+  same key, once. Built from the documentation, unmeasured.
 - **A new series takes its deletions and its changed occurrences one at a
   time.** `CreateItem` takes a series' rule but not its deleted or changed
   occurrences (`DeletedOccurrences` and `ModifiedOccurrences` are read-only),
@@ -204,8 +212,8 @@ The endpoint is discovered or user-supplied.
     occurrence it is the single `CreateItem` of any series, invitations
     included.
   - The series is created with `SendToNone`. A `CreateItem` turned down whole
-    is that error; a lost or unreadable answer (or `ErrorInternalServerError`
-    and its kin) may have saved it (`created-may-stand: create-answer-lost`);
+    is that error; where the answer was lost and the series is not found by
+    its key, it may stand (`created-may-stand: create-answer-lost`);
     a request that never left (`EwsError::Unreached`, a connect failure) is
     a request never sent (`Error::unreached`), and one that could not be
     built (`EwsError::NotBuilt`) a plain network error; nothing stands
@@ -299,7 +307,7 @@ The endpoint is discovered or user-supplied.
     slot; on success one INFO line with the counts, the time and every slot;
     on failure a WARN where the proof found other deletions, and one WARN
     with the counts, the time, the step that failed and why. A lost create
-    answer, which leaves nothing to take back, has that WARN too.
+    answer whose series is not found has that WARN too.
   - The manifest declares it (`recurrence.deletions_in_steps`), and the
     surfaces show a "please wait" dialog while such a series is created.
 - **A write turned down whole is a refusal.** Every write maps through
