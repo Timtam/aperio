@@ -107,7 +107,9 @@ pub(crate) async fn stored_series(
 /// the exceptions a deletion.
 ///
 /// Two facts Aperio keeps itself, the colour label and the sound, are taken
-/// from `event`: no provider's answer has them.
+/// from `event`: no provider's answer has them. The label stays behind where
+/// the provider's colour is another than the caller read:
+/// [`crate::reads::ReadHost::whole_series`] names the one it has now.
 ///
 /// Under a cancelled series no occurrence is marked cancelled. Exchange marks
 /// each changed one so once the series is; read as deletions they would leave
@@ -116,7 +118,7 @@ pub(crate) async fn stored_series(
 ///
 /// An occurrence names no series and is refused: it would answer "none
 /// changed".
-pub async fn whole_series(
+pub(crate) async fn whole_series(
     registry: &AdapterRegistry,
     cache: &CacheStore,
     event: Event,
@@ -128,11 +130,8 @@ pub async fn whole_series(
             event.id
         )));
     }
-    let (asked, color_label, sound) = (
-        event.id.clone(),
-        event.color_label.clone(),
-        event.sound.clone(),
-    );
+    let (asked, sound) = (event.id.clone(), event.sound.clone());
+    let (color_label, colour_read) = (event.color_label.clone(), event.color_hex.clone());
     let trust = if live {
         Trust::Provider
     } else {
@@ -156,7 +155,7 @@ pub async fn whole_series(
     Ok(WholeSeries {
         series: Event {
             id: asked,
-            color_label,
+            color_label: color_label.filter(|_| series.color_hex == colour_read),
             sound,
             ..series
         },

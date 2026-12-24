@@ -6,7 +6,7 @@
 //! module queries the cache mirrors from migration 0027
 //! (`cache_events_fts` / `cache_tasks_fts`) so items living on external
 //! providers (iCloud, Google, EWS, Vikunja, Todoist, …) are findable
-//! too. The host `search` command merges both result sets.
+//! too. [`crate::reads::ReadHost::search`] merges both result sets.
 //!
 //! Both halves consume the SAME prepared MATCH string
 //! ([`adapter_local::prepare_fts_query`]) and the same
@@ -27,7 +27,7 @@ impl CacheStore {
     /// prepared MATCH string; an empty string yields no hits. Rows whose
     /// payload no longer decodes are skipped with a warning — a stale
     /// cache row must not sink the whole search.
-    pub fn search_events_fts(
+    pub(crate) fn search_events_fts(
         &self,
         fts_query: &str,
         filters: &SearchFilters,
@@ -105,7 +105,7 @@ impl CacheStore {
     /// the local task search: the date window matches the scheduled or
     /// deadline date, and tasks without any date are excluded while a
     /// window is active.
-    pub fn search_tasks_fts(
+    pub(crate) fn search_tasks_fts(
         &self,
         fts_query: &str,
         filters: &SearchFilters,

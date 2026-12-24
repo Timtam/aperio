@@ -155,7 +155,7 @@ const JULY = occurrenceAt('2026-07-06T07:00:00.000Z', '2026-07-06T08:00:00.000Z'
 
 const STORE = {
   calendars: CALENDARS as Calendar[],
-  colorLabels: [],
+  colorLabels: [] as object[],
   selectedCalendarIds: new Set(['cal-work']),
 };
 const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
@@ -212,6 +212,7 @@ afterEach(() => {
   onFile.createFails = null;
   onFile.createGate = null;
   onFile.savedId = null;
+  STORE.colorLabels = [];
   delete (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities;
   delete (CALENDARS[0] as { time_zones?: unknown }).time_zones;
   openEventGroupCarry.mockClear();
@@ -286,6 +287,35 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     expect(sent.tzid ?? null).toBe(SERIES.tzid ?? null);
     expect(sent.truncate_tail_overrides).toBeUndefined();
     await waitFor(() => expect(announced.some((m) => WHOLE.test(m))).toBe(true));
+  });
+
+  it.each([
+    { part: 'the series', occurrence: FIRST, command: 'update_event', sent: 'event' },
+    { part: 'its new part', occurrence: JULY, command: 'create_event', sent: 'request' },
+  ])('keeps a colour no label here has, for $part', async ({ occurrence, command, sent }) => {
+    const colour = { color_label: null, color_hex: '#123456' };
+    onFile.series = { ...SERIES, ...colour } as CalendarEvent;
+    await open({ ...occurrence, ...colour } as CalendarEvent);
+    save();
+    await waitFor(() => expect(calls(command)).toHaveLength(1));
+    expect(calls(command)[0][1]).toMatchObject({ [sent]: colour });
+  });
+
+  // The host keeps a colour that comes without a label, so both have to go.
+  it.each([
+    { part: 'the series', occurrence: FIRST, command: 'update_event', sent: 'event' },
+    { part: 'its new part', occurrence: JULY, command: 'create_event', sent: 'request' },
+  ])('takes a colour away once "none" is chosen, for $part', async ({ occurrence, command, sent }) => {
+    STORE.colorLabels = [{ id: 'blue', name: 'Blau', hex: '#0000ff' }];
+    const colour = { color_label: 'blue', color_hex: '#0000ff' };
+    onFile.series = { ...SERIES, ...colour } as CalendarEvent;
+    await open({ ...occurrence, ...colour } as CalendarEvent);
+    fireEvent.change(screen.getByLabelText(/^(farbe|farb-label|colou?r)/i, { selector: 'select' }), {
+      target: { value: '' },
+    });
+    save();
+    await waitFor(() => expect(calls(command)).toHaveLength(1));
+    expect(calls(command)[0][1]).toMatchObject({ [sent]: { color_label: null, color_hex: null } });
   });
 
   it('moves the rule of a series rewritten whole to the start it writes (189)', async () => {

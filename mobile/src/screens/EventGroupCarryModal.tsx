@@ -38,6 +38,7 @@ import {
   seriesMaybeShownTwice,
   seriesTailMayStand,
   createsInSteps,
+  colourOf,
   writeSeriesSplit,
   textFields,
   calendarZoneFacts,
@@ -486,7 +487,7 @@ export default function EventGroupCarryModal({
                 recurrence: null,
                 // The zones of the occurrence it stands for (E6, T9).
                 ...carried.zones,
-                color_label: current.color_label,
+                ...colourOf(current),
                 reminders: current.reminders,
                 sound: null,
                 attendees: current.attendees,
@@ -734,7 +735,7 @@ export default function EventGroupCarryModal({
                           end_tzid: row.end_tzid,
                           // The copy keeps its own: what travels is what the
                           // appointment IS.
-                          color_label: current.color_label,
+                          ...colourOf(current),
                           reminders: current.reminders,
                           sound: null,
                           attendees: current.attendees,

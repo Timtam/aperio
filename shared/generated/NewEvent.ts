@@ -20,7 +20,8 @@ end_tzid: string | null, color_label: ColorLabelId | null,
 /**
  * Native per-event color as `#RRGGBB` for this create — see
  * [`Event::color_hex`]. The host fills it from `color_label` for a
- * color-capable target; `None` otherwise.
+ * color-capable target, keeps the source's where no label is named, and
+ * drops it for any other target.
  */
 color_hex?: string | null, reminders: Array<Reminder>, sound: SoundConfig | null, attendees: Array<string>, 
 /**

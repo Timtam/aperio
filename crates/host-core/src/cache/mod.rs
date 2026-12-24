@@ -17,8 +17,13 @@
 //!     surfaced as columns. A cache-shape change is a drop+rewarm, never
 //!     a data migration.
 //!
-//! CACHE-0 ships the store + primitives only; wiring into the command
-//! read path is CACHE-1.
+//! What a view, a search or a split shows of an external account comes out of
+//! the reads here, and a host gets at them only through the core
+//! ([`crate::reads`]): a change that waits will be laid over them
+//! (DESIGN-write-operations.md §9.5, stage 3). A reminder is not among them: it
+//! rings from what the provider answers, and from here only where that fails
+//! (`crate::reminders`). Who reads rows inside the core, and what for, stands
+//! in the test `only_these_read_rows`.
 
 use std::collections::HashMap;
 
@@ -781,7 +786,7 @@ impl CacheStore {
     // ── Events ───────────────────────────────────────────────────────
 
     /// Read cached events for `calendar` overlapping `range` (half-open).
-    pub fn read_events(
+    pub(crate) fn read_events(
         &self,
         account: &str,
         calendar: &str,
@@ -824,7 +829,7 @@ impl CacheStore {
     /// is `uid`: what a guest's answer from a reply file finds its meeting by
     /// (DESIGN-invitation-file.md, stage 6). Only what the cache holds — a
     /// meeting outside every window read so far is not found.
-    pub fn read_events_by_uid(&self, uid: &str) -> DbResult<Vec<Event>> {
+    pub(crate) fn read_events_by_uid(&self, uid: &str) -> DbResult<Vec<Event>> {
         self.db.with_read_conn(|c| {
             let mut stmt = c.prepare(
                 "SELECT payload FROM cache_events
@@ -842,7 +847,7 @@ impl CacheStore {
     /// e.g. CalDAV multiget skips): their rows would otherwise be
     /// dropped by the wholesale replace even though nothing suggests
     /// they were deleted.
-    pub fn read_events_by_native(
+    pub(crate) fn read_events_by_native(
         &self,
         account: &str,
         calendar: &str,
@@ -1363,7 +1368,7 @@ impl CacheStore {
 
     // ── Tasks ────────────────────────────────────────────────────────
 
-    pub fn read_tasks(&self, account: &str, list: &str) -> DbResult<Vec<Task>> {
+    pub(crate) fn read_tasks(&self, account: &str, list: &str) -> DbResult<Vec<Task>> {
         self.read_by_list("cache_tasks", account, list)
     }
 
@@ -1389,7 +1394,7 @@ impl CacheStore {
     // provider delta path (`TasksFeature::list_sections` returns the full
     // set), so only the full-replace + read are cached — no delta apply.
 
-    pub fn read_sections(&self, account: &str, list: &str) -> DbResult<Vec<Section>> {
+    pub(crate) fn read_sections(&self, account: &str, list: &str) -> DbResult<Vec<Section>> {
         self.read_by_list("cache_sections", account, list)
     }
 
@@ -1470,7 +1475,7 @@ impl CacheStore {
 
     // ── Contacts ─────────────────────────────────────────────────────
 
-    pub fn read_contacts(&self, account: &str, list: &str) -> DbResult<Vec<Contact>> {
+    pub(crate) fn read_contacts(&self, account: &str, list: &str) -> DbResult<Vec<Contact>> {
         self.read_by_list("cache_contacts", account, list)
     }
 
@@ -1508,7 +1513,7 @@ impl CacheStore {
 
     // ── Container listings ───────────────────────────────────────────
 
-    pub fn read_calendars(&self, account: &str) -> DbResult<Vec<Calendar>> {
+    pub(crate) fn read_calendars(&self, account: &str) -> DbResult<Vec<Calendar>> {
         self.read_listing("cache_calendars", account)
     }
 
@@ -1523,7 +1528,7 @@ impl CacheStore {
         )
     }
 
-    pub fn read_task_lists(&self, account: &str) -> DbResult<Vec<TaskList>> {
+    pub(crate) fn read_task_lists(&self, account: &str) -> DbResult<Vec<TaskList>> {
         self.read_listing("cache_task_lists", account)
     }
 
@@ -1538,7 +1543,7 @@ impl CacheStore {
         )
     }
 
-    pub fn read_contact_lists(&self, account: &str) -> DbResult<Vec<ContactList>> {
+    pub(crate) fn read_contact_lists(&self, account: &str) -> DbResult<Vec<ContactList>> {
         self.read_listing("cache_contact_lists", account)
     }
 
@@ -1567,7 +1572,12 @@ impl CacheStore {
     /// opened before such a change still holds the old id. So when the exact
     /// id is missing, the one row of the same native item and the same
     /// occurrence slot counts: the same id without its ChangeKey.
-    pub fn read_event(&self, account: &str, calendar: &str, id: &str) -> DbResult<Option<Event>> {
+    pub(crate) fn read_event(
+        &self,
+        account: &str,
+        calendar: &str,
+        id: &str,
+    ) -> DbResult<Option<Event>> {
         let events: Vec<Event> = self.db.with_read_conn(|c| {
             let mut stmt = c.prepare(
                 "SELECT payload FROM cache_events
@@ -1603,7 +1613,7 @@ impl CacheStore {
     /// found nothing, and "remove meeting" right after "create meeting"
     /// deleted the meeting but left its link in the event (review of the
     /// group fix, 2026-11-28).
-    pub fn pick_event(
+    pub(crate) fn pick_event(
         &self,
         account: &str,
         calendar: &str,

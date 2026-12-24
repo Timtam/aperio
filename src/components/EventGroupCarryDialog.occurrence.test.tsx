@@ -103,6 +103,7 @@ const COPY = {
   recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] },
   tzid: null,
   color_label: 'blue',
+  color_hex: '#0000ff',
   reminders: [],
   attendees: [],
 };
@@ -207,6 +208,22 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(order).toEqual(['create_event', 'add_event_exdate']);
   });
 
+  it.each([
+    ['a label', { color_label: 'blue', color_hex: '#0000ff' }],
+    ['a colour no label here has', { color_label: null, color_hex: '#123456' }],
+  ])("gives the standalone the copy's own colour: %s", async (_, colour) => {
+    const stood = { color_label: COPY.color_label, color_hex: COPY.color_hex };
+    Object.assign(COPY, colour);
+    try {
+      await carry();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+      expect(request).toMatchObject(colour);
+    } finally {
+      Object.assign(COPY, stood);
+    }
+  });
+
   it("gives the standalone the zones of the copy's series (E6, T9)", async () => {
     const stood = { tzid: COPY.tzid, end_tzid: (COPY as { end_tzid?: string | null }).end_tzid };
     Object.assign(COPY, { tzid: 'America/New_York', end_tzid: 'Europe/London' });
@@ -284,7 +301,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(event.recurrence).toBeNull();
     expect(event.send_invitations).toBe(false);
     expect(event.start).toBe(MOVED.start);
-    expect(event.color_label).toBe('blue');
+    expect(event).toMatchObject({ color_label: 'blue', color_hex: '#0000ff' });
     expect(calls('create_event')).toHaveLength(0);
     expect(calls('add_event_exdate')).toHaveLength(0);
     // Its id names its series: it joins no new group. A clean pass closes.

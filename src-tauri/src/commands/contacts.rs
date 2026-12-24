@@ -12,10 +12,6 @@
 //!     come in 10b+) sit behind the `AdapterRegistry`. Routes
 //!     are filled lazily during `list_contact_lists` and
 //!     re-resolved per command from the `list_id`.
-//!   - `search_contacts` fans out across local + every external
-//!     adapter and concatenates the hits — matches how the
-//!     attendees picker (§10.4) will consume the surface in
-//!     10a-3.
 
 use adapter_local::LocalAdapter;
 use cal_core::{Contact, ContactPhoto, ContactsFeature, NewContact};
@@ -56,23 +52,13 @@ pub async fn get_contacts(app: AppHandle, list_id: String) -> CommandResult<Vec<
     Ok(read_host(&app).contacts(&list_id).await?)
 }
 
-/// Cross-account contacts search. Local hits land first, external
-/// hits follow. The local adapter caps its own result at 50 rows;
-/// each external adapter does whatever it does (the trait
-/// contract leaves the cap up to the implementer). The picker UI
-/// expects a "reasonable handful" — if a sync ever ships thousands
-/// of contacts per account the command can grow paging later.
+/// Contacts of every account that match a query
+/// (`host_core::reads::ReadHost::search_contacts`, the phone's
+/// `search_contacts_json`). The local store caps its own hits at 50; each
+/// provider does what it does.
 #[tauri::command]
-pub async fn search_contacts(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    query: String,
-) -> CommandResult<Vec<Contact>> {
-    let local = adapter.search_contacts(&query).await?;
-    let mut external = registry.search_external_contacts(&query).await;
-    let mut out = local;
-    out.append(&mut external);
-    Ok(out)
+pub async fn search_contacts(app: AppHandle, query: String) -> CommandResult<Vec<Contact>> {
+    Ok(read_host(&app).search_contacts(&query).await?)
 }
 
 #[derive(Debug, Deserialize)]

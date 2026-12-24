@@ -410,11 +410,20 @@ Siehe DESIGN §4.2.
       Serie bei Exchange (auch einer, der auf einen Nachbarn fiele) und das
       `null` bei Google für eine Beschreibung oder einen Ort, den nur die
       Serie hat.
-    - [ ] **Was ein verschobener Termin still verliert**: Die Farbe, die
-      Aperio selbst zu einem Termin führt (Kalender ohne eigene Farben), und
-      der gemerkte Videokonferenz-Link gehen beim Verschieben über Dialog
-      oder Ziehen nicht mit; der Editor nimmt beides mit. Gefunden bei der
-      Planung von PR 10a.
+    - [ ] **Was ein verschobener oder kopierter Termin still verliert**: Die
+      Farbe, die Aperio selbst zu einem Termin führt (Kalender ohne eigene
+      Farben: Google, Exchange, Microsoft 365, iCloud), und der gemerkte
+      Videokonferenz-Link gehen beim Verschieben über Dialog oder Ziehen
+      nicht mit; der Editor nimmt beides mit. Gefunden bei der Planung von
+      PR 10a. Die Farbe fehlt ebenso nach Duplizieren und Kopieren und nach
+      dem Übertragen auf eine Gruppe, wo dabei ein neuer Termin entsteht
+      (Prüfrunde zu Stufe 3-2). Statt in jeder Oberfläche `setEventColor`
+      nachzurufen, soll der Host sie nach einem gelungenen Anlegen oder
+      Verschieben selbst dem neuen Termin geben (`calendar_facts::give_colour`
+      in beiden `create_event`); die Nachrufe der Editoren fallen dann weg.
+      Dazu die eigene Farbe eines geänderten Vorkommens: Zieht seine Serie in
+      einen Kalender, der Farben speichert, kommt es ohne sie an
+      (`ReadHost::whole_series` färbt nur den Kopf).
     - [ ] **Ein Vorkommen, das der CalDAV-Leser nicht versteht**, steht nur im
       Protokoll: Die Rückfrage zählt es nicht, und die neue Serie hat dort
       den üblichen Termin.

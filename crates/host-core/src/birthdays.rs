@@ -25,6 +25,7 @@ use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use serde::Serialize;
 
 use crate::cache::CacheStore;
+use crate::reads::rows_or_logged_empty;
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 
 /// Prefix every synthesised birthday calendar id carries. The `aperio-` prefix
@@ -292,11 +293,10 @@ pub async fn list_birthday_calendars(
 
     // External contact accounts — read the cached lists + contacts only.
     for (account_id, _adapter) in registry.snapshot_contact_adapters() {
-        let lists = cache.read_contact_lists(&account_id).unwrap_or_default();
-        for list in lists {
-            let contacts = cache
-                .read_contacts(&account_id, &list.id)
-                .unwrap_or_default();
+        let lists = cache.read_contact_lists(&account_id);
+        for list in rows_or_logged_empty(lists, "contact lists", &account_id) {
+            let contacts = cache.read_contacts(&account_id, &list.id);
+            let contacts = rows_or_logged_empty(contacts, "contacts", &list.id);
             if contacts.iter().any(|c| c.birthday.is_some()) {
                 out.push((
                     synthesise_calendar(&list.id, &list.name),
@@ -343,9 +343,8 @@ pub async fn synthesise_birthday_events(
                 .collect()
         });
     for account_id in accounts {
-        let contacts = cache
-            .read_contacts(&account_id, list_id)
-            .unwrap_or_default();
+        let contacts = cache.read_contacts(&account_id, list_id);
+        let contacts = rows_or_logged_empty(contacts, "contacts", list_id);
         if !contacts.is_empty() {
             return Some(events_for_contacts(
                 contacts,

@@ -1,9 +1,7 @@
 //! Calendar and event commands.
 
 use adapter_local::LocalAdapter;
-use cal_core::{
-    AttendeeStatus, CalendarFeature, ColorLabelId, DateRange, Event, FreeBusy, NewEvent,
-};
+use cal_core::{AttendeeStatus, CalendarFeature, DateRange, Event, FreeBusy, NewEvent};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -13,14 +11,14 @@ use tauri::{AppHandle, State};
 use crate::cache::{own_address, CacheStore, Lookup, SeriesRows, SyncScope};
 
 use host_core::builtin_adapters::{local_reminder_capabilities, takes_changed_occurrences};
+use host_core::calendar_facts;
 use plugin_core::{PluginManager, RecurrenceCapabilities};
 
 use super::reads::read_host;
 use super::{CommandError, CommandResult};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
-use crate::overrides::OverridesRepo;
-use host_core::series_read::{whole_series, WholeSeries};
+use host_core::series_read::WholeSeries;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
 use host_core::wire::CalendarRow;
@@ -109,40 +107,6 @@ pub struct EventRangeRequest {
     pub end: DateTime<Utc>,
 }
 
-/// Whether the external calendar `calendar_id` (owned by `account`) stores a
-/// per-event color natively (RFC 7986 `COLOR`). Read from the cached calendar
-/// listing — which the sidebar populates before any event edit. An unknown /
-/// uncached id degrades to `false` (the safe default: the color stays a
-/// host-local override, matching Stage 1).
-fn calendar_supports_event_color(cache: &CacheStore, account: &str, calendar_id: &str) -> bool {
-    cache
-        .read_calendars(account)
-        .ok()
-        .into_iter()
-        .flatten()
-        .find(|c| c.id == calendar_id)
-        .map(|c| c.supports_event_color)
-        .unwrap_or(false)
-}
-
-/// Resolve an event's `color_label` to the `#rrggbb` a color-capable provider
-/// stores in `COLOR`. `None` (no label, or the label was deleted) clears the
-/// provider color on the next write.
-///
-/// The lookup is a real query, and its result is written straight to the
-/// provider — so a failed read must not degrade to `None`. That would clear a
-/// colour the user never touched, on the remote, and propagate the loss to
-/// every device. Failing the whole save leaves the event as it was.
-fn resolve_color_hex(
-    adapter: &LocalAdapter,
-    label: Option<&ColorLabelId>,
-) -> cal_core::Result<Option<String>> {
-    let Some(label) = label else {
-        return Ok(None);
-    };
-    adapter.resolve_label_to_hex(label.as_str())
-}
-
 /// The events of one calendar in a range
 /// (`host_core::reads::ReadHost::events`, the phone's `get_events_json`).
 #[tauri::command]
@@ -181,19 +145,16 @@ pub async fn get_series_rows(
 }
 
 /// A series to be written anew — moved to another calendar, copied or
-/// duplicated — with every changed occurrence, or nothing: a read that cannot
-/// vouch for them is an error (`host_core::series_read`). `live` asks the
-/// provider even where the cache is complete: for a move, whose original goes.
-///
-/// The phone's `whole_series_json` answers the same question.
+/// duplicated — with every changed occurrence
+/// (`host_core::reads::ReadHost::whole_series`, the phone's
+/// `whole_series_json`).
 #[tauri::command]
 pub async fn get_whole_series(
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
+    app: AppHandle,
     event: Event,
     live: bool,
 ) -> CommandResult<WholeSeries> {
-    Ok(whole_series(&registry, &cache, event, live).await?)
+    Ok(read_host(&app).whole_series(event, live).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,29 +194,21 @@ pub async fn create_event(
     // The organizer is never an invitee, and only an event the account
     // organizes may notify (decisions 67a, 72a).
     host_core::event_write::guard_create(&mut new_event);
-    // An imported invitation keeps its organizer and invitees only where the
-    // calendar keeps invitations quietly (DESIGN-file-import.md, I6). A
-    // meeting invited by file only where the calendar offers it, with its
-    // UID from the start (DESIGN-invitation-file.md).
-    if new_event.keeps_invitation || new_event.invites_by_file {
-        let calendars = if is_local {
-            adapter.list_calendars().await?
-        } else {
-            cache.read_calendars(&account).unwrap_or_default()
-        };
-        if new_event.keeps_invitation {
-            host_core::event_write::guard_invitation_import(
-                &mut new_event,
-                &calendars,
-                &request.calendar_id,
-            );
-        }
-        host_core::event_write::guard_invites_by_file(
-            &mut new_event,
-            &calendars,
-            &request.calendar_id,
-        );
-    }
+    calendar_facts::guard_invitations(
+        &mut new_event,
+        &adapter,
+        &registry,
+        &cache,
+        &request.calendar_id,
+    )?;
+    calendar_facts::send_colour(
+        &adapter,
+        &registry,
+        &cache,
+        &request.calendar_id,
+        new_event.color_label.as_ref(),
+        &mut new_event.color_hex,
+    )?;
     // A calendar whose default reminders are set to "attach" writes them into
     // a brand-new appointment the editor left without any — the caller says
     // whether the reminders were a choice or merely unset.
@@ -275,12 +228,6 @@ pub async fn create_event(
                 host_core::registry::calendar_not_routable(&request.calendar_id),
             ));
         };
-        // Color-capable provider: resolve the label to a hex so the adapter
-        // writes a native RFC 7986 COLOR. Non-capable providers keep the
-        // color as a host-local override (set separately via set_event_color).
-        if calendar_supports_event_color(&cache, &account, &request.calendar_id) {
-            new_event.color_hex = resolve_color_hex(&adapter, new_event.color_label.as_ref())?;
-        }
         let created = ext.create_event(&request.calendar_id, new_event).await;
         if created.is_err() {
             // A create that failed may still have written: a new series taken
@@ -392,6 +339,14 @@ pub(crate) async fn save_event(
     // refresh has read it again (decision 106).
     let write =
         host_core::event_write::guard_update(&cache, &read_account, &read_calendar, &mut event);
+    let stores_colour = calendar_facts::send_colour(
+        &adapter,
+        &registry,
+        &cache,
+        &event.calendar_id,
+        event.color_label.as_ref(),
+        &mut event.color_hex,
+    )?;
 
     // Cross-calendar move detection. When the frontend captured the
     // event's *original* calendar_id on dialog open and passes it
@@ -463,20 +418,6 @@ pub(crate) async fn save_event(
         // 2026-11-29). A provider that cannot move goes the way below.
         if source_account == target_account && source_account != LOCAL_ID {
             if let Some(ext) = registry.calendar_adapter(&source_account) {
-                let mut event = event.clone();
-                let stored_by_file = cache
-                    .read_event(&source_account, &previous, &event.id)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|stored| stored.invites_by_file);
-                let capable =
-                    calendar_supports_event_color(&cache, &target_account, &event.calendar_id);
-                if capable {
-                    // As an in-place save does: the label as the provider's
-                    // COLOR, so the edit after the move writes a changed one
-                    // (review round 3, finding 5).
-                    event.color_hex = resolve_color_hex(&adapter, event.color_label.as_ref())?;
-                }
                 let written = |calendar: &str| {
                     let _ = cache.invalidate(&source_account, SyncScope::Events, calendar);
                     scheduler.external_calendar_written(calendar);
@@ -485,7 +426,7 @@ pub(crate) async fn save_event(
                     ext.as_ref(),
                     &event,
                     &previous,
-                    stored_by_file,
+                    write.stored_by_file(),
                 )
                 .await
                 {
@@ -586,14 +527,8 @@ pub(crate) async fn save_event(
                             &saved.id,
                         );
                     }
-                    if capable {
-                        // The provider's COLOR is authoritative now, as after
-                        // an in-place save.
-                        let shared = db.shared();
-                        let repo = OverridesRepo::new(&shared);
-                        if let Err(err) = repo.clear_event_color_label(&saved.id) {
-                            tracing::warn!(?err, event_id = %saved.id, "clearing stale event color override failed; non-fatal");
-                        }
+                    if stores_colour {
+                        calendar_facts::forget_colour(&db.shared(), &saved.id);
                     }
                     return Ok(saved);
                 }
@@ -614,30 +549,16 @@ pub(crate) async fn save_event(
             source_account != target_account,
         );
         host_core::event_write::guard_create(&mut new_payload);
-        // Only where the target offers that way.
-        if new_payload.invites_by_file {
-            let target_calendars = if target_account == LOCAL_ID {
-                adapter.list_calendars().await?
-            } else {
-                cache.read_calendars(&target_account).unwrap_or_default()
-            };
-            host_core::event_write::guard_invites_by_file(
-                &mut new_payload,
-                &target_calendars,
-                &event.calendar_id,
-            );
-        }
+        calendar_facts::guard_invitations(
+            &mut new_payload,
+            &adapter,
+            &registry,
+            &cache,
+            &event.calendar_id,
+        )?;
         // A copy in another calendar of somebody else's meeting invites
         // nobody (81b).
         cal_core::attendee::invitees_of_moved_copy(&mut new_payload);
-        // Preserve the color when moving INTO a color-capable provider:
-        // resolve the label to a hex so the target stores it natively (the
-        // incoming event carries `color_label`, not `color_hex`).
-        if target_account != LOCAL_ID
-            && calendar_supports_event_color(&cache, &target_account, &event.calendar_id)
-        {
-            new_payload.color_hex = resolve_color_hex(&adapter, new_payload.color_label.as_ref())?;
-        }
 
         let mut created = if target_account == LOCAL_ID {
             adapter
@@ -798,13 +719,6 @@ pub(crate) async fn save_event(
                 &event.calendar_id,
             ));
         };
-        let capable = calendar_supports_event_color(&cache, &target_account, &event.calendar_id);
-        let mut event = event;
-        if capable {
-            // Color-capable provider: resolve the label to a hex so the
-            // adapter writes (or clears) the native RFC 7986 COLOR.
-            event.color_hex = resolve_color_hex(&adapter, event.color_label.as_ref())?;
-        }
         let calendar_id = event.calendar_id.clone();
         let updated = match ext.update_event(event).await {
             Ok(updated) => updated,
@@ -818,15 +732,8 @@ pub(crate) async fn save_event(
                 return Err(err);
             }
         };
-        if capable {
-            // The provider's COLOR is now authoritative — drop any host-local
-            // override left over from Stage 1 (when this calendar was treated
-            // as non-capable) so it can't shadow the native color on read.
-            let shared = db.shared();
-            let repo = OverridesRepo::new(&shared);
-            if let Err(err) = repo.clear_event_color_label(&updated.id) {
-                tracing::warn!(?err, event_id = %updated.id, "clearing stale event color override failed; non-fatal");
-            }
+        if stores_colour {
+            calendar_facts::forget_colour(&db.shared(), &updated.id);
         }
         updated
     };

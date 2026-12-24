@@ -281,6 +281,7 @@ import {
   type ZoneMove,
   createRunsInSteps,
   createsInSteps,
+  colourSent,
   movesInSteps,
   eventWriteLeftover,
   writeNeverLanded,
@@ -2599,8 +2600,7 @@ export default function EventEditorModal({
     // LOCAL event it rides its row; for a colour-CAPABLE external calendar the
     // provider stores it as native COLOR; a non-capable provider ignores it,
     // and the colour lives as a host-local override (set after the save below).
-    const isLocalCal = cal?.account_id === 'local';
-    const colorCapable = isLocalCal || (cal?.supports_event_color ?? false);
+    const colorCapable = cal?.account_id === 'local' || cal?.supports_event_color === true;
     const colorToSend = colorLabel || null;
     // The way taken here is the one the calendar's next meeting opens with
     // (E6).
@@ -2677,7 +2677,7 @@ export default function EventEditorModal({
           // its own on an exception (T9), else the ones picked.
           recurrence: null,
           ...occurrenceZones,
-          color_label: colorToSend,
+          ...colourSent(original, colorToSend),
           reminders: remindersForWire,
           attendees,
           send_invitations: sendInvitations,
@@ -2692,8 +2692,8 @@ export default function EventEditorModal({
         const updated = await updateEvent(overrideRow, original.calendar_id);
         // The occurrence stays in its series: the series keeps its key.
         await savePrivate(overrideRow, { oldKeyLivesOn: true });
-        if (!isLocalCal) {
-          await setEventColor(updated.id, calId, colorCapable ? null : colorToSend);
+        if (!colorCapable) {
+          await setEventColor(updated.id, calId, colorToSend);
           if (updated.id !== overrideRow.id) {
             // The override's id names nothing any more.
             await setEventColor(overrideRow.id, calId, null).catch(() => undefined);
@@ -2761,7 +2761,7 @@ export default function EventEditorModal({
           // the ones picked: the core's (E6, T9).
           tzid: savedZones.tzid,
           end_tzid: savedZones.end_tzid,
-          color_label: colorToSend,
+          ...colourSent(original, colorToSend),
           reminders: remindersForWire,
           sound: null,
           attendees,
@@ -2786,8 +2786,8 @@ export default function EventEditorModal({
         // provider is busy: it keeps its key, and the event that stands gets
         // what Aperio keeps for it either way.
         await savePrivate(created, { oldKeyLivesOn: true });
-        if (!isLocalCal) {
-          await setEventColor(created.id, calId, colorCapable ? null : colorToSend);
+        if (!colorCapable) {
+          await setEventColor(created.id, calId, colorToSend);
         }
         if (!removed) {
           throw new CloseOnlyNotice(
@@ -3067,7 +3067,7 @@ export default function EventEditorModal({
                       end,
                       all_day: allDay,
                       ...tailSeries,
-                      color_label: colorToSend,
+                      ...colourSent(original, colorToSend),
                       reminders: remindersForWire,
                       sound: null,
                       attendees,
@@ -3163,8 +3163,8 @@ export default function EventEditorModal({
           // series key: it still has every occurrence before the change. Mirrors
           // the desktop EventDialog.
           await savePrivate(created, { oldKeyLivesOn: true });
-          if (!isLocalCal) {
-            await setEventColor(created.id, calId, colorCapable ? null : colorToSend);
+          if (!colorCapable) {
+            await setEventColor(created.id, calId, colorToSend);
           }
           // The other copies have a series each, so carrying this means splitting
           // theirs at the same point — not updating a row. A tail moved onto a
@@ -3479,7 +3479,7 @@ export default function EventEditorModal({
           end: times.end,
           location: location.trim() || null,
           description: description.trim() || null,
-          color_label: colorToSend,
+          ...colourSent(base, colorToSend),
           reminders: remindersForWire,
           ...seriesWrite,
           attendees,
@@ -3533,11 +3533,8 @@ export default function EventEditorModal({
         );
         lossAskable = false;
         await savePrivate(updated);
-        // External calendar: a capable provider now stores the colour natively
-        // (clear any stale override so the native value wins); a non-capable one
-        // ignores it, so keep it as a host-local override. Local rides the row.
-        if (!isLocalCal) {
-          await setEventColor(updated.id, calId, colorCapable ? null : colorToSend);
+        if (!colorCapable) {
+          await setEventColor(updated.id, calId, colorToSend);
         }
         // The appointment may exist several times over. Ask — after the save,
         // so the user's own change is never at stake — whether the other
@@ -3669,8 +3666,8 @@ export default function EventEditorModal({
           () => createEvent(request),
         );
         await savePrivate(created);
-        if (!isLocalCal) {
-          await setEventColor(created.id, calId, colorCapable ? null : colorToSend);
+        if (!colorCapable) {
+          await setEventColor(created.id, calId, colorToSend);
         }
         // Remember the calendar for the next new-event open. CREATES only:
         // an edit shouldn't bias future picks, since the user might have just

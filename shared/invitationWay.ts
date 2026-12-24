@@ -197,7 +197,7 @@ export function switchConfirmation(
  * What a create derived from `source` — a copy, a duplicate, an occurrence
  * carved out or moved, a carried copy, a split's tail — keeps of its way of
  * inviting: the file's stays the file's. The host drops it where the target
- * calendar does not offer that way (`guard_invites_by_file`). Spread next to
+ * calendar does not offer that way (`calendar_facts`). Spread next to
  * `organizerOf(source)`, so no derived create forgets it (review round 1,
  * finding 15).
  */

@@ -50,7 +50,10 @@ fn remove_event(store: &CacheStore, acc: &str, cal: &str, id: &str) {
 }
 
 fn setup() -> CacheStore {
-    let db = DbHandle::open_in_memory().unwrap();
+    setup_in(DbHandle::open_in_memory().unwrap())
+}
+
+pub(crate) fn setup_in(db: DbHandle) -> CacheStore {
     let store = CacheStore::new(db);
     // Cache rows FK onto an account, so seed an external one.
     store
@@ -161,7 +164,7 @@ pub(crate) fn task(id: &str) -> Task {
     }
 }
 
-fn section(id: &str, order: u32) -> Section {
+pub(crate) fn section(id: &str, order: u32) -> Section {
     Section {
         id: id.into(),
         list_id: LIST.into(),
@@ -1653,6 +1656,17 @@ fn the_write_guard_compares_with_the_cached_read() {
     let mut moved = read.clone();
     let _ = crate::event_write::guard_update(&store, ACC, "other-cal", &mut moved);
     assert!(!moved.keep_attendees);
+
+    // What the row said about its way of inviting, whatever the save says.
+    let by_file = |edit: &mut Event| {
+        crate::event_write::guard_update(&store, ACC, CAL, edit).stored_by_file()
+    };
+    assert!(!by_file(&mut read.clone()));
+    read.invites_by_file = true;
+    upsert_event(&store, ACC, CAL, &read);
+    let mut back = read.clone();
+    back.invites_by_file = false;
+    assert!(by_file(&mut back));
 }
 
 /// Decision 280: the guard tells the adapter to take a repeat away only when
@@ -4986,4 +5000,82 @@ fn the_noted_identity_outlives_a_restart_not_an_edit() {
         })
         .unwrap();
     assert_eq!(rows, 0, "gone with its account");
+}
+
+/// Every file that reads rows out of the cache, and what for. A change that
+/// waits will be laid over what is SHOWN (DESIGN-write-operations.md §9.5), and
+/// never over what a write is compared with, written from or stored again: a
+/// new reader says here which of them it is.
+const READS_ROWS: [(&str, &str); 13] = [
+    ("reads.rs", "shows them"),
+    ("birthdays.rs", "shows them"),
+    (
+        "reminders.rs",
+        "shows them, where the provider does not answer",
+    ),
+    (
+        "cache/series.rs",
+        "a series' rows: shown for a split, and written anew by series_read.rs",
+    ),
+    ("cache/mod.rs", "the store itself"),
+    ("cache/search.rs", "the store itself"),
+    (
+        "cache/swr.rs",
+        "stores again what a refresh could not fetch, and shows sections",
+    ),
+    ("calendar_facts.rs", "asks what a calendar can do"),
+    (
+        "event_write.rs",
+        "compares a write with what the provider had",
+    ),
+    ("invitation_mail.rs", "asks whether the provider may cancel"),
+    ("invitation_reply.rs", "finds the meeting a reply is for"),
+    ("series_read.rs", "writes the series anew, or sends it"),
+    ("tasks.rs", "compares a write with what the provider had"),
+];
+
+#[test]
+fn only_these_read_rows() {
+    let calls = [
+        "read_calendars",
+        "read_task_lists",
+        "read_contact_lists",
+        "read_events",
+        "read_events_by_uid",
+        "read_events_by_native",
+        "read_event",
+        "pick_event",
+        "read_tasks",
+        "read_sections",
+        "read_contacts",
+        "read_series_rows",
+        "search_events_fts",
+        "search_tasks_fts",
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = std::collections::BTreeSet::new();
+    let mut folders = vec![root.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(&root).unwrap().to_str().unwrap();
+            let name = name.replace('\\', "/");
+            if path.is_dir() {
+                folders.push(path);
+            } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
+                let code = std::fs::read_to_string(&path).unwrap();
+                let code = code.split("#[cfg(test)]\nmod tests {").next().unwrap();
+                let reads = |call: &&str| {
+                    code.contains(&format!(".{call}("))
+                        || code.contains(&format!("CacheStore::{call}"))
+                        || code.contains(&format!("fn {call}("))
+                };
+                if calls.iter().any(reads) {
+                    found.insert(name);
+                }
+            }
+        }
+    }
+    let listed = READS_ROWS.map(|(file, _)| file.to_owned());
+    assert_eq!(found, listed.into_iter().collect());
 }

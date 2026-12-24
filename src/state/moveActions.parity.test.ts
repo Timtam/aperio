@@ -238,6 +238,35 @@ describe('the changed occurrences of a series, on the desktop and the phone alik
   });
 });
 
+describe('a colour no label here has, on the desktop and the phone alike', () => {
+  const colour = { color_label: null, color_hex: '#123456' };
+  const shape = { ...SHAPES.exchange, master: asEvent({ ...SHAPES.exchange.master, ...colour }) };
+  for (const scope of ['series', 'occurrence'] as const) {
+    for (const mode of ['move', 'copy'] as const) {
+      it(`goes along: ${mode} of the ${scope}`, async () => {
+        serve(shape.master, shape.rows);
+        const source = scope === 'series' ? shape.master : FROM.occurrence(shape);
+        await desktopMoveOrCopy(source, 'c2', mode, scope);
+        await phoneMoveOrCopy(source, 'c2', mode, scope);
+        const updates = mode === 'move' && scope === 'series';
+        const written = invokeMock.mock.calls.find(
+          ([cmd]) => cmd === (updates ? 'update_event' : 'create_event'),
+        )?.[1];
+        expect(updates ? written.event : written.request).toMatchObject(colour);
+        const onPhone = updates ? phone.updateEvent : phone.createEvent;
+        expect(onPhone.mock.calls[0][0]).toMatchObject(colour);
+      });
+    }
+  }
+
+  it('goes along to another day', async () => {
+    invokeMock.mockResolvedValue({});
+    await moveEventToDay(FROM.occurrence(shape), '2026-06-10', 'occurrence', null);
+    const created = invokeMock.mock.calls.find(([cmd]) => cmd === 'create_event');
+    expect(created?.[1].request).toMatchObject(colour);
+  });
+});
+
 describe('a series made ready for the question, on the desktop and the phone alike', () => {
   const reads = [phone.getEventById, phone.getWholeSeries];
   for (const mode of ['move', 'copy'] as const) {

@@ -107,6 +107,13 @@ describe('duplicateEvent', () => {
     expect(callsTo('get_whole_series').map((call) => call[1].live)).toEqual([false]);
   });
 
+  it('keeps a colour no label here has', async () => {
+    const colour = { color_label: null, color_hex: '#123456' };
+    serving({ ...MASTER, ...colour } as CalendarEvent);
+    await duplicateEvent(OCCURRENCE);
+    expect(callsTo('create_event')[0][1].request).toMatchObject(colour);
+  });
+
   it('brings the changed occurrence where the calendar takes it with a new series', async () => {
     serving(MASTER);
     const takes = { deletions_in_steps: false, takes_changed_occurrences: true };

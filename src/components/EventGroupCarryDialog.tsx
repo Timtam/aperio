@@ -19,6 +19,7 @@ import {
   seriesMaybeShownTwice,
   seriesTailMayStand,
   createsInSteps,
+  colourOf,
   writeSeriesSplit,
   type CarryableFields,
   type CarryScope,
@@ -578,7 +579,7 @@ export function EventGroupCarryDialog({
                 ...carried.zones,
                 // The copy keeps its own: what travels is what the
                 // appointment IS.
-                color_label: current.color_label,
+                ...colourOf(current),
                 reminders: current.reminders,
                 sound: null,
                 attendees: current.attendees,
@@ -833,7 +834,7 @@ export function EventGroupCarryDialog({
                           end_tzid: row.end_tzid,
                           // The copy keeps its own: what travels is what the
                           // appointment IS.
-                          color_label: current.color_label,
+                          ...colourOf(current),
                           reminders: current.reminders,
                           sound: null,
                           attendees: current.attendees,
