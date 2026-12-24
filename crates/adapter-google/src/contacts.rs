@@ -1352,19 +1352,22 @@ fn person_body_from_fields(
     if let Some(etag) = etag {
         body.insert("etag".into(), serde_json::Value::String(etag.to_string()));
     }
-    // `names` is an array per the spec; we only ever set one. We
-    // emit displayName so consumers that read it directly (i.e.
-    // not split by given/family) see the right thing.
-    body.insert(
-        "names".into(),
-        serde_json::json!([{
-            "displayName": display_name,
-            "givenName": given_name.unwrap_or(""),
-            "familyName": family_name.unwrap_or(""),
-            "honorificPrefix": name_prefix.unwrap_or(""),
-            "honorificSuffix": name_suffix.unwrap_or(""),
-        }]),
-    );
+    // `names` is an array per the spec; we only ever set one. It has no `displayName`:
+    // Google takes that from no request and makes it from what is written here.
+    let parts = [
+        ("givenName", given_name),
+        ("familyName", family_name),
+        ("honorificPrefix", name_prefix),
+        ("honorificSuffix", name_suffix),
+    ];
+    let names = if parts.iter().all(|(_, part)| is_blank(*part)) {
+        let name = name_without_parts(display_name, organization, emails);
+        name.map(|name| serde_json::json!({ "unstructuredName": name }))
+    } else {
+        let parts = parts.map(|(key, part)| (key.to_owned(), part.unwrap_or("").into()));
+        Some(serde_json::Value::Object(parts.into_iter().collect()))
+    };
+    body.insert("names".into(), names.into_iter().collect());
     // Company, job title and department are one `organizations` entry on
     // Google's side, so any of the three present means the entry gets written.
     if organization.is_some() || job_title.is_some() || department.is_some() {
@@ -1462,6 +1465,30 @@ fn person_body_from_fields(
     serde_json::Value::Object(body)
 }
 
+fn is_blank(text: Option<&str>) -> bool {
+    text.is_none_or(|text| text.trim().is_empty())
+}
+
+/// The name of a person of whom only that is known, and none of its parts: Google makes
+/// those from it. `None` where Aperio shows something else because there is no name
+/// ([`best_display_name`]): an edit of the number must not make a name of that.
+fn name_without_parts<'a>(
+    display_name: &'a str,
+    organization: Option<&str>,
+    emails: &[cal_core::ContactValue],
+) -> Option<&'a str> {
+    let name = display_name.trim();
+    let mut instead = emails.iter().map(|email| email.value.as_str());
+    let shown_instead = name == UNNAMED
+        || organization.is_some_and(|organization| organization.trim() == name)
+        || instead.any(|email| email.trim() == name);
+    (!name.is_empty() && !shown_instead).then_some(name)
+}
+
+/// What a person without a name, an organization and an address is shown as; the EWS
+/// adapter says the same.
+const UNNAMED: &str = "(unnamed)";
+
 fn best_display_name(person: &Person) -> String {
     if let Some(names) = person.names.as_deref() {
         if let Some(name) = names.first() {
@@ -1482,16 +1509,14 @@ fn best_display_name(person: &Person) -> String {
             }
         }
     }
-    // Fall back to the first email address so the picker has
-    // something to render. If even that's missing, the contact
-    // shows as "(unnamed)" — same convention the EWS adapter
-    // uses.
-    person
-        .email_addresses
-        .as_deref()
-        .and_then(|es| es.first())
-        .and_then(|e| e.value.clone())
-        .unwrap_or_else(|| "(unnamed)".to_string())
+    // A company has no name of a person. Then the first email address, so that the
+    // picker has something to render.
+    let organizations = person.organizations.as_deref().unwrap_or_default();
+    let organization = organizations.first().and_then(|one| one.name.clone());
+    let emails = person.email_addresses.as_deref().unwrap_or_default();
+    let email = || emails.first().and_then(|one| one.value.clone());
+    let named = organization.filter(|name| !name.trim().is_empty());
+    named.or_else(email).unwrap_or_else(|| UNNAMED.to_owned())
 }
 
 fn primary_email(person: &Person) -> Option<String> {
@@ -1977,10 +2002,12 @@ mod tests {
             names[0].given_name = None;
             names[0].family_name = None;
         }
-        let c = person_to_contact(p, GOOGLE_CONTACT_LIST_ID);
-        // First email becomes the display name when names give us
-        // nothing usable.
-        assert_eq!(c.display_name, "anna@example.com");
+        let shown = |p: &Person| person_to_contact(p.clone(), GOOGLE_CONTACT_LIST_ID).display_name;
+        // A company's name, or the first email address, becomes the display name when
+        // names give us nothing usable.
+        assert_eq!(shown(&p), "Example GmbH");
+        p.organizations = None;
+        assert_eq!(shown(&p), "anna@example.com");
     }
 
     #[test]
@@ -2088,7 +2115,8 @@ mod tests {
             photo: None,
         });
         let s = serde_json::to_string(&body).unwrap();
-        assert!(s.contains("\"displayName\":\"Max Mustermann\""));
+        // Google makes the name shown from these, and takes it from nobody.
+        assert!(!s.contains("displayName") && !s.contains("unstructuredName"));
         assert!(s.contains("\"givenName\":\"Max\""));
         assert!(s.contains("\"familyName\":\"Mustermann\""));
         assert!(s.contains("\"honorificPrefix\":\"Prof. Dr.\""));
@@ -2102,6 +2130,25 @@ mod tests {
         // on create but emitting it would still look odd to a
         // human reading the trace).
         assert!(!s.contains("\"etag\""));
+    }
+
+    /// A contact whose name was typed in one piece arrives with it. What Aperio shows
+    /// because there is no name never becomes one.
+    #[test]
+    fn a_name_without_parts_is_sent_in_one_piece() {
+        let names = |shown: &str| {
+            let mut contact = person_to_contact(person_fixture(), GOOGLE_CONTACT_LIST_ID);
+            contact.display_name = shown.into();
+            contact.given_name = None;
+            contact.family_name = Some(" ".into());
+            contact.name_prefix = None;
+            contact_to_person_body(&contact, &[])["names"].clone()
+        };
+        let whole = serde_json::json!([{ "unstructuredName": "Oma Erna" }]);
+        assert_eq!(names(" Oma Erna"), whole);
+        for shown in ["Example GmbH", "anna@example.com", "(unnamed)", ""] {
+            assert_eq!(names(shown), serde_json::json!([]), "{shown}");
+        }
     }
 
     #[test]

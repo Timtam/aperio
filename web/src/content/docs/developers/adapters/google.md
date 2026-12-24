@@ -386,6 +386,11 @@ reaches through `series_steps::Provider`:
   - A contact edit reads the contact's other dates first, as the PATCH
     replaces the whole list. Where that fails nothing is written, and the edit
     waits or is refused as the read was.
+  - Google makes `displayName` from the parts of the name and takes it from no
+    request. A contact of which only the whole name is known is sent with
+    `unstructuredName`, which Google splits into parts itself. What Aperio
+    shows in place of a missing name (the company, the first address,
+    "(unnamed)") is never sent as one.
   - A new contact with a photo is created first, then gets its photo. A
     photo turned away, by a busy provider too, leaves the contact without
     one, and the create succeeds: the editors cannot yet stay on a created
