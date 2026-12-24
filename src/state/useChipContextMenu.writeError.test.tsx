@@ -207,7 +207,7 @@ describe('the colour menu on one occurrence', () => {
     ]);
   });
 
-  it('lets the colour of a series wait, but not with a changed occurrence behind it', async () => {
+  it('lets the colour of a series wait, and that of a changed occurrence behind it', async () => {
     const rule = { rrule: 'FREQ=WEEKLY', exceptions: [] };
     const master = { ...EVENT, id: 'series-1', calendar_id: 'home', recurrence: rule };
     const moved = { ...master, id: 'series-1::rid::2026-06-15T08:00:00Z', recurrence: null };
@@ -223,15 +223,17 @@ describe('the colour menu on one occurrence', () => {
       const writes = invokeMock.mock.calls.filter(([command]) => command === 'update_event');
       return writes.map((call) => (call as unknown[])[1] as { before?: unknown; mayWait?: boolean });
     };
+    const isKept = /^Farbe für „Planung" gesetzt\. Auf diesem Gerät gespeichert\. /;
     const [write] = await pick(master);
     expect(write).toMatchObject({ before: master, mayWait: true });
-    expect(announced).toEqual([
-      expect.stringMatching(/^Farbe für „Planung" gesetzt\. Auf diesem Gerät gespeichert\. /),
-    ]);
-    // Its own colour is written right behind, against what the first one left.
+    expect(announced).toEqual([expect.stringMatching(isKept)]);
+    // Its own colour is written right behind, against what the first one left. Said once.
     const both = await pick(moved);
-    expect(both.map(({ mayWait }) => mayWait)).toEqual([undefined, undefined]);
-    expect(both[0]).toMatchObject({ before: master });
+    expect(both).toMatchObject([
+      { before: master, mayWait: true },
+      { before: moved, mayWait: true },
+    ]);
+    expect(announced.slice(1)).toEqual([expect.stringMatching(isKept)]);
   });
 
   it('takes away a colour no label here matches', async () => {

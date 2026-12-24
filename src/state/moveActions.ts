@@ -562,7 +562,9 @@ export async function moveEventToSlot(
     };
     const landed = await apiUpdateEvent(moved, event.calendar_id, {
       before: openedCopy(event),
+      mayWait: true,
     });
+    options.onSaved?.(landed);
     // It stands from here on, whatever a later step does (277).
     options.onLanded?.(newStart);
     // Exchange will not move an exception past a neighbouring occurrence and

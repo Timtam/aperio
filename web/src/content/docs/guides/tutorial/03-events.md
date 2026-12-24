@@ -953,28 +953,32 @@ no named time zone runs that clock, the series still repeats in UTC.
 If the provider takes nothing at the moment, because it is busy, there is no
 connection or it wants you to sign in again, your change to an existing event
 stays on this device, and Aperio sends it by itself as soon as it can. This
-goes for a single event and for a whole series, and for deleting them too. The
-event shows your change at once. Until it arrives, every view and the search say
-what is pending, such as “not sent yet” or “being deleted”, and the editor says
-it in a sentence. If you save an event that is being deleted, it stays.
+goes for a single event, for a whole series and for one occurrence of it, and
+for deleting them too. The event shows your change at once. Until it arrives,
+every view and the search say what is pending, such as “not sent yet” or “being
+deleted”, and the editor says it in a sentence. If you save an event that is
+being deleted, it stays. If you change one occurrence of a series that is being
+deleted, the whole series stays.
 
 Under **Settings → Pending changes** you see what it is waiting for, and you can
 try it now or discard it. It is the same list as for tasks, described in
-[chapter 04](/guides/tutorial/04-tasks/). If somebody else changed the same
-thing meanwhile, Aperio asks there which one should count. It also asks if the
-event has attendees by then: your change might send them mail.
+[chapter 04](/guides/tutorial/04-tasks/). One occurrence of a series has its day
+beside its name there. If somebody else changed the same thing meanwhile, Aperio
+asks there which one should count. It also asks if the event has attendees by
+then: your change might send them mail.
 
 These do not wait. Aperio says at once that they did not work:
 
 - a new event;
 - an event with attendees;
-- a single occurrence of a series, and **This and all following**;
+- **This and all following** for a series;
 - another time or repeat for a series that has changed or deleted occurrences;
 - a move to another calendar;
 - an edit in the editor if the event belongs to a group.
 
-If something is already pending for the same event, Aperio sends that first. If
-it does not arrive, the new change is not sent either, and Aperio says so.
+If something is already pending for the same event or its series, Aperio sends
+that first. If it does not arrive, the new change is not sent either, and Aperio
+says so.
 
 ## Time steps
 

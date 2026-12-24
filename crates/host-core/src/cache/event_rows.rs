@@ -6,8 +6,11 @@
 //! the changes laid over: an event may leave the range, and one from outside may come
 //! into it.
 
-use cal_core::operation::is_leaving;
+use std::collections::{HashMap, HashSet};
+
+use cal_core::operation::{is_leaving, PendingMark};
 use cal_core::{DateRange, Event};
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
 use super::series::prefix_end;
@@ -16,6 +19,7 @@ use super::{
 };
 use crate::db::DbResult;
 use crate::operations::WaitingChanges;
+use crate::reminders::{occurrence_at, same_slot};
 
 /// The key of one event of one native resource, whatever version of it and whatever
 /// kind (Exchange: a single that became a series) its id was minted from. A key is its
@@ -27,11 +31,32 @@ pub(crate) fn event_key(id: &str) -> String {
     }
 }
 
-/// The [`event_key`] of the series an occurrence with a row of its own belongs to;
-/// `None` for any other event.
-fn series_of(id: &str) -> Option<&str> {
+/// The [`event_key`] of the series an occurrence belongs to; `None` for any other event.
+pub(crate) fn series_of(id: &str) -> Option<&str> {
     let at = id.find(cal_core::OVERRIDE_ID_MARKER)?;
     Some(native_id(&id[..at]))
+}
+
+/// Whether two ids name the same event, whatever version of it. An occurrence of a
+/// series of whole days (`by_day`) goes by the day its slot names, which every writer
+/// spells as an instant of its own.
+pub(crate) fn names_the_same(one: &str, other: &str, by_day: bool) -> bool {
+    if event_key(one) == event_key(other) {
+        return true;
+    }
+    let slot = |id| cal_core::split_override_id(id).ok().flatten();
+    match (slot(one), slot(other)) {
+        (Some((a, at)), Some((b, there))) => {
+            native_id(a) == native_id(b) && same_slot(at, there, by_day)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `rows`, those of one resource, are of a series of whole days.
+fn is_of_days(rows: &[Event]) -> bool {
+    rows.iter()
+        .any(|row| row.all_day && series_of(&row.id).is_none())
 }
 
 /// The events of the resource `id` names: the event itself, and for a series the
@@ -54,16 +79,33 @@ fn group(c: &Connection, account: &str, calendar: &str, id: &str) -> DbResult<Ve
     rows_to_structs(rows, "cache_events")
 }
 
-/// The provider's copy of the event `id` in the store.
+/// The provider's copy of the event `id` in the store. An occurrence without a row of
+/// its own stands as its series has it, under no version. `series_now` says how the
+/// series stands for that, once the changes made to it before are in.
+///
+/// `None` for an occurrence that does not take place.
 pub(crate) fn event_row(
     c: &Connection,
     account: &str,
     calendar: &str,
     id: &str,
+    series_now: impl FnOnce(Event) -> DbResult<Event>,
 ) -> DbResult<Option<Event>> {
-    let key = event_key(id);
-    let rows = group(c, account, calendar, id)?;
-    Ok(rows.into_iter().find(|row| event_key(&row.id) == key))
+    let mut rows = group(c, account, calendar, id)?;
+    let by_day = is_of_days(&rows);
+    let own = rows
+        .iter()
+        .position(|row| names_the_same(&row.id, id, by_day));
+    let own = own.map(|at| rows.swap_remove(at));
+    let Ok(Some((_, slot))) = cal_core::split_override_id(id) else {
+        return Ok(own);
+    };
+    if own.is_some() {
+        return Ok(own.filter(|row| !row.cancelled));
+    }
+    let series = rows.into_iter().find(|row| series_of(&row.id).is_none());
+    let series = series.map(series_now).transpose()?;
+    Ok(series.and_then(|series| occurrence_at(&series, slot)))
 }
 
 /// Whether the series `id` has occurrences with rows of their own.
@@ -73,6 +115,9 @@ pub(crate) fn has_occurrences_apart(
     calendar: &str,
     id: &str,
 ) -> DbResult<bool> {
+    if series_of(id).is_some() {
+        return Ok(false);
+    }
     let rows = group(c, account, calendar, id)?;
     Ok(rows.iter().any(|row| series_of(&row.id).is_some()))
 }
@@ -83,6 +128,12 @@ fn delete(c: &Connection, account: &str, calendar: &str, id: &str) -> DbResult<(
         params![account, calendar, id],
     )?;
     Ok(())
+}
+
+fn has_event(c: &Connection, account: &str, calendar: &str, id: &str) -> DbResult<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM cache_events
+                WHERE account_id = ?1 AND calendar_id = ?2 AND id = ?3)";
+    Ok(c.query_row(sql, params![account, calendar, id], |r| r.get(0))?)
 }
 
 /// Put `event`, as its provider answered a save of it, in the place of the copy the
@@ -108,8 +159,10 @@ pub(crate) fn put_event(
     let event = event.as_read();
     let now = now_ts();
     let key = event_key(&event.id);
-    for row in group(c, account, calendar, &event.id)? {
-        if event_key(&row.id) == key {
+    let rows = group(c, account, calendar, &event.id)?;
+    let by_day = is_of_days(&rows);
+    for row in rows {
+        if names_the_same(&row.id, &event.id, by_day) {
             delete(c, account, calendar, &row.id)?;
         } else if series_of(&row.id) == Some(key.as_str()) {
             delete(c, account, calendar, &row.id)?;
@@ -123,15 +176,74 @@ pub(crate) fn put_event(
     insert_event(c, account, calendar, &event, &now)
 }
 
-/// The event `id` is gone at its provider, and with a series its occurrences.
+/// The event `id` is gone at its provider, and with a series its occurrences. Of an
+/// occurrence its series knows from here on.
 pub(crate) fn drop_event(c: &Connection, account: &str, calendar: &str, id: &str) -> DbResult<()> {
     let key = event_key(id);
-    for row in group(c, account, calendar, id)? {
-        if event_key(&row.id) == key || series_of(&row.id) == Some(key.as_str()) {
+    let slot = cal_core::split_override_id(id).ok().flatten();
+    let rows = group(c, account, calendar, id)?;
+    let by_day = is_of_days(&rows);
+    for mut row in rows {
+        let series = series_of(&row.id);
+        if names_the_same(&row.id, id, by_day) || series == Some(key.as_str()) {
             delete(c, account, calendar, &row.id)?;
+        } else if let (None, Some((_, slot))) = (series, slot) {
+            let repeat = row.recurrence.as_mut();
+            let Some(repeat) = repeat.filter(|repeat| !repeat.exceptions.contains(&slot)) else {
+                continue;
+            };
+            repeat.exceptions.push(slot);
+            insert_event(c, account, calendar, &row, &now_ts())?;
         }
     }
     Ok(())
+}
+
+/// Put every event of the store as `anew` spells it in its place. `anew` is told whether an
+/// occurrence belongs to a series of whole days, as far as the store knows that. Where the
+/// store has one under that name already, that was read since and counts. The calendars,
+/// each with its account, where one is another now.
+pub(crate) fn respell_events(
+    c: &Connection,
+    anew: impl Fn(&Event, Option<bool>) -> Event,
+) -> DbResult<HashSet<(String, String)>> {
+    let mut of_days = HashMap::new();
+    let mut rows = Vec::new();
+    let sql = "SELECT account_id, calendar_id, payload, cached_at FROM cache_events";
+    let mut stmt = c.prepare(sql)?;
+    let mut all = stmt.query([])?;
+    while let Some(row) = all.next()? {
+        let json: String = row.get(2)?;
+        let Ok(event) = serde_json::from_str::<Event>(&json) else {
+            continue;
+        };
+        let place: (String, String) = (row.get(0)?, row.get(1)?);
+        if event.recurrence.is_some() {
+            of_days.insert((place.clone(), event_key(&event.id)), event.all_day);
+        }
+        if event.all_day || series_of(&event.id).is_some() {
+            rows.push((place, event, row.get::<_, String>(3)?));
+        }
+    }
+    let others = rows.into_iter().filter_map(|(place, row, at)| {
+        let series = series_of(&row.id).map(|series| (place.clone(), series.to_owned()));
+        let event = anew(
+            &row,
+            series.and_then(|series| of_days.get(&series).copied()),
+        );
+        (event != row).then_some((place, row.id, event, at))
+    });
+    let others: Vec<_> = others.collect();
+    // All of them first: one may take the id another had.
+    for ((account, calendar), id, ..) in &others {
+        delete(c, account, calendar, id)?;
+    }
+    for ((account, calendar), _, event, at) in &others {
+        if !has_event(c, account, calendar, &event.id)? {
+            insert_event(c, account, calendar, event, at)?;
+        }
+    }
+    Ok(others.into_iter().map(|(place, ..)| place).collect())
 }
 
 /// Whether an event may show something in `range`, as the store's own read asks.
@@ -208,18 +320,147 @@ impl CacheStore {
         }
     }
 
-    /// `event` as it is shown.
+    /// `event`, its provider's copy, as it is shown.
     pub(crate) fn shown_event(&self, account: &str, event: Event) -> DbResult<Event> {
         self.db.with_read_conn(|c| {
             let waiting = WaitingChanges::of(c, account, &event.calendar_id)?;
             Ok(over(&waiting, event))
         })
     }
+
+    /// The event `id` as its provider has it, and as it is shown. The provider's copy of
+    /// an occurrence without a row of its own is the one its series gives, with what
+    /// waits of that.
+    pub(crate) fn held_and_shown(
+        &self,
+        account: &str,
+        calendar: &str,
+        id: &str,
+    ) -> DbResult<Option<(Event, Event)>> {
+        self.db.with_read_conn(|c| {
+            let tx = c.unchecked_transaction()?;
+            let waiting = WaitingChanges::of(&tx, account, calendar)?;
+            let now = |series| Ok(waiting.laid_over_one(series));
+            let row = event_row(&tx, account, calendar, id, now)?;
+            Ok(row.map(|row| (row.clone(), over(&waiting, row))))
+        })
+    }
+
+    /// `series` and its changed occurrences `rows`, as the provider has them, with what
+    /// waits of all of them. An occurrence you deleted is among the exceptions, one you
+    /// changed among the rows.
+    pub(crate) fn shown_series(
+        &self,
+        account: &str,
+        series: Event,
+        rows: Vec<Event>,
+    ) -> DbResult<(Event, Vec<Event>)> {
+        let calendar = series.calendar_id.clone();
+        let waiting = self
+            .db
+            .with_read_conn(|c| WaitingChanges::of(c, account, &calendar))?;
+        let series = waiting.laid_over_one(series);
+        let mut all = occurrences_shown(&waiting, &series, rows);
+        all.retain(|row| row.pending != Some(PendingMark::Deleting));
+        Ok((without_deleted(&waiting, series), all))
+    }
+
+    /// `rows`, the provider's changed and cancelled occurrences of the series `id`, with
+    /// what waits of its occurrences: one you deleted is a cancelled one, and one you
+    /// changed is among them.
+    pub(crate) fn shown_occurrences(
+        &self,
+        account: &str,
+        calendar: &str,
+        id: &str,
+        rows: Vec<Event>,
+    ) -> DbResult<Vec<Event>> {
+        self.db.with_read_conn(|c| {
+            let tx = c.unchecked_transaction()?;
+            let waiting = WaitingChanges::of(&tx, account, calendar)?;
+            let series = match waiting.is_empty() {
+                true => None,
+                false => event_row(&tx, account, calendar, id, Ok)?,
+            };
+            let Some(series) = series else {
+                return Ok(rows);
+            };
+            let rows = occurrences_shown(&waiting, &waiting.laid_over_one(series), rows);
+            let skipped = |row: Event| match row.pending {
+                Some(PendingMark::Deleting) => left_empty(&row).unwrap_or(row),
+                _ => row,
+            };
+            Ok(rows.into_iter().map(skipped).collect())
+        })
+    }
+}
+
+/// `rows`, the provider's occurrences of `series`, with what waits of them, and those
+/// that a change that waits makes.
+fn occurrences_shown(
+    waiting: &WaitingChanges<Event>,
+    series: &Event,
+    rows: Vec<Event>,
+) -> Vec<Event> {
+    let laid = rows.into_iter().map(|row| waiting.laid_over_one(row));
+    let mut rows: Vec<Event> = laid.collect();
+    let known = rows.len();
+    for (item, mark, slot) in waiting_of(waiting, series) {
+        let is_known = |row: &Event| names_the_same(item, &row.id, series.all_day);
+        // One that was turned away stands as its series has it, and so does one you are
+        // asked about before it is deleted.
+        let as_ever = matches!(mark, PendingMark::NotSaved | PendingMark::DeletionQuestion);
+        if as_ever || rows[..known].iter().any(is_known) {
+            continue;
+        }
+        let made = occurrence_at(series, slot).map(|row| waiting.laid_over_one(row));
+        rows.extend(made);
+    }
+    rows
+}
+
+/// The occurrences of `series` that say something of their changes: the key of each, what
+/// it says, and its slot.
+fn waiting_of<'a>(
+    waiting: &'a WaitingChanges<Event>,
+    series: &Event,
+) -> Vec<(&'a str, PendingMark, DateTime<Utc>)> {
+    let key = event_key(&series.id);
+    let of_series = |item: &&str| series_of(item) == Some(key.as_str());
+    let items = waiting.items().into_iter().filter(of_series);
+    let marked = items.filter_map(|item| {
+        let (_, slot) = cal_core::split_override_id(item).ok()??;
+        Some((item, waiting.mark(item)?, slot))
+    });
+    let mut marked: Vec<_> = marked.collect();
+    marked.sort_by_key(|(_, _, slot)| *slot);
+    marked
+}
+
+/// `series` as it is shown, skipping the occurrences you deleted. What is made from it, a
+/// part of it say, must not bring one back before its deletion arrived. One you are still
+/// asked about stands. Any other event as it is.
+fn without_deleted(waiting: &WaitingChanges<Event>, mut series: Event) -> Event {
+    let by_day = series.all_day;
+    let deleted: Vec<_> = match &series.recurrence {
+        Some(_) => waiting_of(waiting, &series),
+        None => return series,
+    };
+    if let Some(repeat) = &mut series.recurrence {
+        for (_, mark, slot) in deleted {
+            let known = |at: &DateTime<Utc>| same_slot(*at, slot, by_day);
+            if mark == PendingMark::Deleting && !repeat.exceptions.iter().any(known) {
+                repeat.exceptions.push(slot);
+            }
+        }
+    }
+    series
 }
 
 /// `row` with its changes laid over.
 fn over(waiting: &WaitingChanges<Event>, row: Event) -> Event {
-    with_mark_of_series(waiting, waiting.laid_over_one(row))
+    let row = with_mark_of_series(waiting, waiting.laid_over_one(row));
+    without_deleted(waiting, row)
 }
 
 /// `event`; an occurrence with a row of its own says what its series says of its
@@ -265,19 +506,63 @@ fn shown_among(
     for row in rows {
         let changed = elsewhere.remove(event_key(&row.id).as_str());
         let row = over(waiting, row.clone());
-        if !changed || is_in(&row, range) {
-            shown.push(row);
+        match !changed || is_in(&row, range) {
+            true => shown.push(row),
+            false => shown.extend(left_empty(&row)),
         }
     }
     for key in elsewhere {
-        let row = match event_row(c, account, calendar, key)? {
+        let now = |series| Ok(waiting.laid_over_one(series));
+        let row = match event_row(c, account, calendar, key, now)? {
             Some(row) => Some(row),
             None => waiting.made_from(key),
         };
-        let row = row.map(|row| over(waiting, row));
-        shown.extend(row.filter(|row| is_in(row, range)));
+        let Some(row) = row.map(|row| beside(rows, over(waiting, row))) else {
+            continue;
+        };
+        // One whose slot its provider spells in its own way.
+        shown.retain(|other| other.id != row.id);
+        match is_in(&row, range) {
+            true => shown.push(row),
+            false => shown.extend(left_empty(&row)),
+        }
     }
     Ok(shown)
+}
+
+/// `row`, made from what the store has, as one of `rows`: an occurrence is named by the
+/// series among them, which may be a newer version of it (Exchange has that in its ids).
+/// By that name the series is known to have it apart, and its own row to be the same: its
+/// slot stays as its provider spells it.
+fn beside(rows: &[Event], row: Event) -> Event {
+    let series = cal_core::series_master_id(&row.id);
+    let slot = &row.id[series.len()..];
+    if slot.is_empty() {
+        return row;
+    }
+    let is_series =
+        |other: &&Event| other.recurrence.is_some() && native_id(&other.id) == native_id(series);
+    match rows.iter().find(is_series) {
+        Some(series) => Event {
+            id: format!("{}{slot}", series.id),
+            ..row
+        },
+        None => row,
+    }
+}
+
+/// What stands for an occurrence that a change that waits takes out of the range: its
+/// series would show it in its old place there, as it does not know of the change. It is
+/// the row a deleted one has. `None` for any other event.
+fn left_empty(row: &Event) -> Option<Event> {
+    let (_, slot) = cal_core::split_override_id(&row.id).ok()??;
+    Some(Event {
+        cancelled: true,
+        start: slot,
+        end: slot,
+        pending: None,
+        ..row.clone()
+    })
 }
 
 #[cfg(test)]

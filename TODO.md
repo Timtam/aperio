@@ -367,9 +367,9 @@ Siehe DESIGN §4.2.
         Schritten nach dem Abhaken (#358 bis #369, gemergt 2026-12-24).
       - [~] Stufe 6: Termine und Kontakte ändern und löschen. Gebaut:
         ein Schreibweg für beide Geräte (6-1), Vorbedingungen (6-2),
-        Kontakte warten (6-3), Termine ohne Gäste warten (6-4). Offen (6-5):
-        einzelne Vorkommen, alles mit Mail nach Zustimmung, Antworten auf
-        Einladungen.
+        Kontakte warten (6-3), Termine ohne Gäste warten (6-4), einzelne
+        Vorkommen warten (6-5a). Offen: alles mit Mail nach Zustimmung (6-5b),
+        Antworten auf Einladungen (6-5c).
       - [ ] Stufen 7 bis 10: Anlagen, zusammengesetzte Abläufe im Kern,
         Schrittläufe der Plugins, Meetings und Markierungen.
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
@@ -947,7 +947,12 @@ Vorschläge sind nicht aufgenommen.
       CalDAV abgelehnt (`mint_recurrence_id` in
       crates/ical-mapping/src/mapping.rs verlangt den Anfang des Tages).
       Ganztägige Serien von der Mitternacht der Uhr aus ausrollen, in den
-      Ansichten und bei den Erinnerungen.
+      Ansichten und bei den Erinnerungen. Bei Google und Microsoft 365 steht
+      ein ganztägiger Termin an so einem Tag außerdem am Tag davor:
+      `local_midnight` (crates/adapter-google/src/mapping.rs) und
+      `to_all_day_boundary` (crates/adapter-microsoft-graph/src/mapping.rs)
+      nehmen dort die Mitternacht von UTC, statt wie die anderen
+      `WallPolicy::EarlierElseHourLater`.
 
 - [ ] **Selbstzuweisung: die Familie einer Aufgabe am Desktop ohne, am Handy
       mit** (Prüfrunde 4 von #347, geprüft 2026-12-21): Änderst du im

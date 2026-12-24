@@ -2697,9 +2697,11 @@ export default function EventEditorModal({
         // past a neighbouring occurrence, so the colour and the carry follow
         // the row that came back. The private reminders stay on the series,
         // where an override's belong: keyed by the single, the save would
-        // empty the series' own row. Mirrors the desktop EventDialog.
+        // empty the series' own row. It can wait for its provider as a whole event
+        // does. Mirrors the desktop EventDialog.
         const updated = await updateEvent(overrideRow, original.calendar_id, {
           before: openedWithLink(original, linkedRef.current),
+          mayWait: await isUngrouped(original, eventGroupsForEvents),
         });
         // The occurrence stays in its series: the series keeps its key.
         await savePrivate(overrideRow, { oldKeyLivesOn: true });
@@ -2710,9 +2712,8 @@ export default function EventEditorModal({
             await setEventColor(overrideRow.id, calId, null).catch(() => undefined);
           }
         }
-        AccessibilityInfo.announceForAccessibility(
-          t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
-        );
+        const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
+        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [updated], t));
         // The other copies have a series each, so carrying this means carving
         // the same occurrence out of them — not updating a row. The "before"
         // is the OCCURRENCE, and the slot the one `occurrenceWrite` resolved:

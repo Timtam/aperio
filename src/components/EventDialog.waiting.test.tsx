@@ -65,6 +65,10 @@ beforeEach(() => {
       }
       case 'delete_event':
         return Promise.resolve(args?.mayWait ? { ...anEvent(), pending: 'deleting' } : null);
+      case 'get_event_by_id':
+        return Promise.resolve(series());
+      case 'add_event_exdate':
+        return Promise.resolve(args?.mayWait ? { ...occurrence(), pending: 'deleting' } : null);
       case 'calendar_current_user_email':
       case 'get_user_pref':
         return Promise.resolve(null);
@@ -76,6 +80,18 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = '';
 });
+
+const series = () =>
+  anEvent({ recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] } as CalendarEvent['recurrence'] });
+/** The occurrence a week later, with a row of its own: an hour later than the others. */
+function occurrence(): CalendarEvent {
+  const slot = new Date(2026, 11, 31, 9, 30).toISOString().replace('.000Z', 'Z');
+  return anEvent({
+    id: `event-1::rid::${slot}`,
+    start: new Date(2026, 11, 31, 10, 30).toISOString(),
+    end: new Date(2026, 11, 31, 11, 30).toISOString(),
+  });
+}
 
 async function open(event: CalendarEvent) {
   const onClose = vi.fn();
@@ -145,6 +161,26 @@ describe('an event with a pending change in its editor', () => {
     expect(sent.event.calendar_id).toBe('cal-2');
     expect(sent).not.toHaveProperty('mayWait');
     expect(h.announced[0]).not.toContain('Auf diesem Gerät');
+  });
+
+  it('saves one occurrence of a series on this device as well', async () => {
+    const event = occurrence();
+    h.changes = [aChange({ kind: 'edit_event', item_id: event.id })];
+    const onClose = await open(event);
+    const sent = await save(onClose);
+    expect(sent).toMatchObject({ event: { id: event.id, title: 'Kieferorthopäde' }, before: event });
+    expect(sent.mayWait).toBe(true);
+    expect(h.announced).toEqual([expect.stringMatching(/ Auf diesem Gerät gespeichert\. /)]);
+  });
+
+  it('says of the deletion of one occurrence that only this one goes', async () => {
+    h.changes = [aChange({ kind: 'delete_event', item_id: occurrence().id })];
+    const onClose = await open(occurrence());
+    fireEvent.click(screen.getByRole('button', { name: /löschen$/i }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(h.announced).toEqual([
+      'Dieser Einzeltermin von „Zahnarzt“ wird gelöscht, sobald Google antwortet.',
+    ]);
   });
 
   it('says of a deletion that waits when it goes', async () => {

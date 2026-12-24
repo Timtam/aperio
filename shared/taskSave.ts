@@ -11,6 +11,7 @@ import type {
 } from './types';
 
 import { withDeletionsNotRestored } from './exceptionsLoss';
+import { isProviderOverride } from './recurrence';
 import { type FollowingDeleted, thisAndFutureDeletedKey } from './seriesSplit';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -175,7 +176,9 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
       const title = titleOf(shown);
       if (!isLeaving(shown)) return t('pendingChanges.saved.keptAfterAll', { title });
       const { until: when } = until(t, [shown], await factsOf(read));
-      return t('pendingChanges.saved.deletion', { title, until: when });
+      const one = 'all_day' in shown && isProviderOverride(shown);
+      const key = one ? 'occurrenceDeletion' : 'deletion';
+      return t(`pendingChanges.saved.${key}`, { title, until: when });
     },
 
     /**

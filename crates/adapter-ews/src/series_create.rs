@@ -400,7 +400,7 @@ pub(crate) fn probe_answer(xml: &str) -> Answer {
         });
     match start {
         Some(start) => Answer::At(start),
-        None if xml.contains("ErrorCalendarOccurrenceIsDeletedFromRecurrence") => Answer::Deleted,
+        None if xml.contains(crate::api::DELETED_OCCURRENCE) => Answer::Deleted,
         None if xml.contains("ErrorCalendarOccurrenceIndexIsOutOfRecurrenceRange") => {
             Answer::PastEnd
         }
@@ -483,6 +483,7 @@ fn why_of(err: &EwsError) -> String {
         | EwsError::ZoneNotStorable { .. } => "unreadable".to_string(),
         EwsError::Config(_) | EwsError::DiscoveryFailed(_) => "config".to_string(),
         EwsError::Conflict(_) => "changed".to_string(),
+        EwsError::Gone(_) => "gone".to_string(),
         EwsError::NotKept { .. } => "not-kept".to_string(),
         EwsError::PartlySaved { step, .. } => format!("partly-saved-{step}"),
         EwsError::TakenBack { step, .. } => format!("taken-back-{step}"),

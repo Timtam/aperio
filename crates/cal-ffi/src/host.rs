@@ -3025,7 +3025,8 @@ impl Host {
     /// expansion engine skips it — the "delete / edit THIS occurrence only" flow
     /// (the master row's start/title/… are untouched). `occurrence` is the
     /// occurrence's RFC-3339 instant; `calendar_id` routes (a calendar no
-    /// account claims is local). The desktop's `add_event_exdate`; both go
+    /// account claims is local). `may_wait` and what comes back as for
+    /// [`Self::delete_event_json`]. The desktop's `add_event_exdate`; both go
     /// through `host_core::event_save::skip_occurrence`.
     pub fn add_event_exdate_json(
         &self,
@@ -3033,7 +3034,8 @@ impl Host {
         occurrence: String,
         calendar_id: String,
         send_cancellations: bool,
-    ) -> Result<(), StoreError> {
+        may_wait: bool,
+    ) -> Result<Option<String>, StoreError> {
         let occ = chrono::DateTime::parse_from_rfc3339(occurrence.trim())
             .map_err(|e| StoreError::InvalidField {
                 field: "occurrence".to_string(),
@@ -3046,8 +3048,10 @@ impl Host {
             occ,
             &calendar_id,
             send_cancellations,
+            may_wait,
         ));
-        skipped.map_err(map_store_err)
+        let shown = skipped.map_err(map_store_err)?;
+        shown.as_ref().map(to_json).transpose()
     }
 
     // ── Tasks / lists / sections (JSON bridge, sync-logged) ───────────────────
@@ -9001,6 +9005,7 @@ mod tests {
             "2026-06-02T09:00:00Z".to_string(),
             cal_id.clone(),
             false,
+            false,
         )
         .unwrap();
 
@@ -9017,7 +9022,7 @@ mod tests {
 
         // A non-RFC-3339 occurrence is rejected.
         assert!(matches!(
-            host.add_event_exdate_json("x".to_string(), "nope".to_string(), cal_id, false)
+            host.add_event_exdate_json("x".to_string(), "nope".to_string(), cal_id, false, false)
                 .unwrap_err(),
             StoreError::InvalidField { ref field, .. } if field == "occurrence"
         ));
@@ -10099,6 +10104,7 @@ mod tests {
                 "ev-1".into(),
                 "2026-06-15T08:00:00Z".into(),
                 "cal-x".into(),
+                false,
                 false,
             )
             .is_err());

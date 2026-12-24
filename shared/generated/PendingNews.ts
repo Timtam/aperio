@@ -12,6 +12,10 @@ export type PendingNews = { id: string, account_id: string,
  */
 account_name: string | null, kind: OperationKind, state: OperationState, title: string, 
 /**
+ * As [`PendingChange::occurrence`].
+ */
+occurrence: string | null, 
+/**
  * Why it is not saved, or not all of it.
  */
 reason: WriteError | null, };

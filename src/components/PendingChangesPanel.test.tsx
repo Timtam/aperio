@@ -365,6 +365,24 @@ describe('PendingChangesPanel', () => {
     expect(openTaskDialog).not.toHaveBeenCalled();
   });
 
+  it('names one occurrence by its day, beside its siblings of the same name', async () => {
+    const on = (day: number) => new Date(2026, 11, day, 9, 30).toISOString();
+    host.list = listOf(
+      aChange({ kind: 'delete_event', id: 'a', occurrence: on(31) }),
+      aChange({ kind: 'delete_event', id: 'b', occurrence: on(24) }),
+    );
+    render(<PendingChangesPanel />);
+    const options = within(await listbox()).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      expect.stringContaining('Zahnarzt am 24. Dezember 2026'),
+      expect.stringContaining('Zahnarzt am 31. Dezember 2026'),
+    ]);
+    await press('Termin öffnen');
+    expect(announce).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^Aperio findet „Zahnarzt am 24\. Dezember 2026“ nicht\./),
+    );
+  });
+
   it('keeps the focus in the page when the entry in use goes by itself', async () => {
     host.list = listOf(aChange());
     render(<PendingChangesPanel />);

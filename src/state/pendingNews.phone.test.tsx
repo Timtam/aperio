@@ -85,6 +85,7 @@ const news = (state: string, title: string) => ({
   kind: 'edit_task',
   state,
   title,
+  occurrence: null,
   reason: null,
 });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));

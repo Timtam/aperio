@@ -232,7 +232,10 @@ pub fn drop_unserved_caches(
     Ok(dropped)
 }
 
-pub(crate) use event_rows::{drop_event, event_key, event_row, has_occurrences_apart, put_event};
+pub(crate) use event_rows::{
+    drop_event, event_key, event_row, has_occurrences_apart, names_the_same, put_event,
+    respell_events, series_of,
+};
 pub(crate) use observer::tell_refreshed;
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};
 pub(crate) use own_identity::own_person_asked;
@@ -240,6 +243,8 @@ use own_identity::LastLookup;
 pub use own_identity::{own_address, own_person, Lookup};
 pub(crate) use own_saves::{same_event, OwnCopy};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
+pub(crate) use series::kept_series_rows;
+pub(crate) use series::prefix_end;
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub use swr::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,

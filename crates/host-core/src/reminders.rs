@@ -730,7 +730,12 @@ fn events_that_ring(
     events: Vec<Event>,
 ) -> Vec<Event> {
     let mut events = cache.shown_over_events(account, calendar, range, events);
-    events.retain(|event| !is_leaving(event.pending));
+    events.retain_mut(|event| {
+        let leaves = is_leaving(event.pending);
+        // Its series would ring in its place: it stands there as a deleted one does.
+        event.cancelled |= leaves;
+        !leaves || !matches!(cal_core::split_override_id(&event.id), Ok(None))
+    });
     events
 }
 

@@ -19,6 +19,11 @@ account_name: string | null, list_id: string,
  */
 item_id: string | null, kind: OperationKind, state: OperationState, title: string, 
 /**
+ * Of one occurrence of a series: when it took place as you changed it, which
+ * tells it from its siblings of the same name.
+ */
+occurrence: string | null, 
+/**
  * What it changes; `None` where another version of Aperio wrote it in a
  * form this one does not know. Such a change can only be discarded.
  */

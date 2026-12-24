@@ -34,13 +34,14 @@ use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::task_capabilities_for_account;
 use crate::cache::{
     contact_row, drop_contact, drop_task, event_key, family_of, native_id, put_contact, put_task,
-    reread_contacts, reread_tasks, task_row, CacheObserver, CacheStore, CacheUpdatedPayload,
-    SyncScope,
+    reread_contacts, reread_tasks, series_of, task_row, CacheObserver, CacheStore,
+    CacheUpdatedPayload, SyncScope,
 };
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::event_log::EventLogWriter;
 use crate::registry::AdapterRegistry;
 
+mod days;
 mod events;
 mod items;
 mod journal;
@@ -82,6 +83,16 @@ fn key_of(subject: Subject, id: &str) -> String {
     }
 }
 
+/// The item of `subject` that `item` is a part of: the series of an occurrence. What
+/// waits of it arrives first, as it says where the part stands. `None` for one that
+/// stands on its own.
+fn whole_of(subject: Subject, item: &str) -> Option<&str> {
+    match subject {
+        Subject::Task | Subject::Contact => None,
+        Subject::Event => series_of(item),
+    }
+}
+
 /// The family `subject` belongs to: one busy answer may hold all of it.
 fn family(subject: Subject) -> Family {
     family_of(scope_of(subject))
@@ -112,6 +123,16 @@ use whatever;
 
 /// Something whose changes wait here, and what of the queue differs with it.
 pub(crate) trait Waits: KeptItem {
+    /// The key the changes of the item `id` are kept under.
+    fn key(_c: &Connection, _place: (&str, &str), id: &str) -> DbResult<String> {
+        Ok(key_of(Self::SUBJECT, id))
+    }
+
+    /// Whether the item kept under `key` is this one, though its own key is another.
+    fn is_named(&self, _key: &str) -> bool {
+        false
+    }
+
     /// The provider's copy in the store.
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>>;
 
@@ -257,6 +278,22 @@ pub(crate) trait Waits: KeptItem {
     /// `op` arrived, and the change after it knows.
     fn passed(_tx: &Connection, _op: &Operation<Change<Self>>) -> DbResult<()> {
         Ok(())
+    }
+
+    /// The changes made to the parts of `item` ([`whole_of`]).
+    fn of_parts(
+        _c: &Connection,
+        _account: &str,
+        _list: &str,
+        _item: &str,
+    ) -> DbResult<Vec<Operation<Change<Self>>>> {
+        Ok(Vec::new())
+    }
+
+    /// Whether more was read of its provider for a change of this item than an answer to
+    /// that says again ([`Operation::read_with`]).
+    fn is_one_of_more(&self) -> bool {
+        false
     }
 }
 
@@ -896,7 +933,9 @@ impl Operations {
         let turn = {
             let mut turns = self.turns.lock().expect("task turns poison");
             turns.retain(|_, turn| Arc::strong_count(turn) > 1);
-            let key = (subject, account.to_owned(), key_of(subject, id));
+            let item = key_of(subject, id);
+            let item = whole_of(subject, &item).map_or(item.clone(), str::to_owned);
+            let key = (subject, account.to_owned(), item);
             turns.entry(key).or_default().clone()
         };
         turn.lock_owned().await
@@ -1696,14 +1735,21 @@ fn landed<T: Waits>(
     if !op.kind.creates() {
         others_go_on(tx, &op, row)?;
     }
-    if !op.queued {
-        return journal::remove(tx, &op.id);
+    let change = op.change.clone();
+    let (account, list, item) = (op.account.clone(), op.list.clone(), op.item.clone());
+    if op.queued {
+        op.rest(OperationState::Landed, now);
+        op.announced = op.kind.creates();
+        op.last_error = None;
+        journal::put(tx, &op)?;
+        journal::trim_arrived(tx)?;
+    } else {
+        journal::remove(tx, &op.id)?;
     }
-    op.rest(OperationState::Landed, now);
-    op.announced = op.kind.creates();
-    op.last_error = None;
-    journal::put(tx, &op)?;
-    journal::trim_arrived(tx)
+    match change {
+        Some(change) => parts_go_on(tx, (&account, &list, &item), &change),
+        None => Ok(()),
+    }
 }
 
 /// The change `op` arrived and left `row` at the provider: the one after it starts
@@ -1725,6 +1771,28 @@ fn others_go_on<T: Waits>(
         older_end(tx, op, change, row)?;
     }
     T::passed(tx, op)
+}
+
+/// `landed`, a change of `item`, arrived: the changes of its parts start from what those
+/// are now, and with the item they are over.
+fn parts_go_on<T: Waits>(
+    tx: &Connection,
+    (account, list, item): (&str, &str, &str),
+    landed: &Change<T>,
+) -> DbResult<()> {
+    let mut parts = T::of_parts(tx, account, list, item)?;
+    parts.retain(|part| part.state != OperationState::Landed);
+    for mut part in parts {
+        if landed.target.is_none() {
+            journal::remove(tx, &part.id)?;
+        } else if part.state.is_open() {
+            if let Some(row) = T::row(tx, account, list, &part.item)? {
+                part.starts_after(landed, &row);
+                journal::put(tx, &part)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Of the change `op`, `new` arrived and left `row` at the provider: what that says
@@ -1839,16 +1907,21 @@ fn refuse<T: Waits>(tx: &Connection, op: &mut Operation<Change<T>>, now: i64) ->
 }
 
 /// `given_up` will not arrive any more: the change after it need not wait for
-/// it, but for what `given_up` itself waited for.
+/// it, but for what `given_up` itself waited for. Nor do those of its item's parts.
 fn go_on_without<T: Waits>(tx: &Connection, given_up: &Operation<Change<T>>) -> DbResult<()> {
-    let Some(mut next) = journal::follower::<Change<T>>(tx, &given_up.id)? else {
-        return Ok(());
-    };
-    next.after.clone_from(&given_up.after);
-    if let (Some(change), Some(before)) = (next.change.clone(), &given_up.change) {
-        next.set_change(change.without(before));
+    let mut others = T::of_parts(tx, &given_up.account, &given_up.list, &given_up.item)?;
+    others.retain(|part| part.state.is_open());
+    if let Some(mut next) = journal::follower::<Change<T>>(tx, &given_up.id)? {
+        next.after.clone_from(&given_up.after);
+        others.push(next);
     }
-    journal::put(tx, &next)
+    for mut other in others {
+        if let (Some(change), Some(before)) = (other.change.clone(), &given_up.change) {
+            other.set_change(change.without(before));
+        }
+        journal::put(tx, &other)?;
+    }
+    Ok(())
 }
 
 /// You keep the item after all: the deletions among its changes `open` are taken
@@ -2008,7 +2081,14 @@ impl<T: Waits> WaitingChanges<T> {
 
     /// [`Self::laid_over`] for one of them.
     pub(crate) fn laid_over_one(&self, row: T) -> T {
-        match self.0.get(&key_of(T::SUBJECT, row.id())) {
+        let mut others = self.0.iter();
+        let ops = match self.0.get(&key_of(T::SUBJECT, row.id())) {
+            Some(ops) => Some(ops),
+            None => others
+                .find(|(key, _)| row.is_named(key))
+                .map(|(_, ops)| ops),
+        };
+        match ops {
             Some(ops) => shown(row, ops),
             None => row,
         }

@@ -1035,31 +1035,35 @@ wiederholt sich die Serie weiter in UTC.
 Nimmt der Anbieter gerade nichts an, weil er ausgelastet ist, die Verbindung
 fehlt oder er eine neue Anmeldung verlangt, bleibt deine Änderung an einem
 bestehenden Termin auf diesem Gerät, und Aperio schickt sie von selbst weiter,
-sobald es geht. Das gilt für einen einzelnen Termin wie für eine ganze Serie,
-auch beim Löschen. Der Termin zeigt deine Änderung sofort. Bis sie ankommt,
-steht in jeder Ansicht und in der Suche dabei, was aussteht, etwa „noch nicht
-gesendet“ oder „wird gelöscht“, und der Editor sagt es in einem Satz.
-Speicherst du einen Termin, der gerade gelöscht wird, bleibt er bestehen.
+sobald es geht. Das gilt für einen einzelnen Termin, für eine ganze Serie und
+für einen Termin daraus, auch beim Löschen. Der Termin zeigt deine Änderung
+sofort. Bis sie ankommt, steht in jeder Ansicht und in der Suche dabei, was
+aussteht, etwa „noch nicht gesendet“ oder „wird gelöscht“, und der Editor sagt
+es in einem Satz. Speicherst du einen Termin, der gerade gelöscht wird, bleibt
+er bestehen. Änderst du einen Termin aus einer Serie, die gerade gelöscht wird,
+bleibt die ganze Serie bestehen.
 
 Unter **Einstellungen → Ausstehende Änderungen** siehst du, worauf es wartet,
 und kannst es sofort versuchen oder verwerfen. Es ist dieselbe Liste wie bei
-den Aufgaben, beschrieben in [Kapitel 04](/de/guides/tutorial/04-tasks/). Hat
-jemand anderes inzwischen dasselbe geändert, fragt Aperio dort, was gelten soll.
-Es fragt auch, wenn der Termin inzwischen Teilnehmer hat: Sie könnten durch
-deine Änderung Post bekommen.
+den Aufgaben, beschrieben in [Kapitel 04](/de/guides/tutorial/04-tasks/). Bei
+einem Termin aus einer Serie steht dort sein Tag mit im Namen. Hat jemand
+anderes inzwischen dasselbe geändert, fragt Aperio dort, was gelten soll. Es
+fragt auch, wenn der Termin inzwischen Teilnehmer hat: Sie könnten durch deine
+Änderung Post bekommen.
 
 Das hier wartet nicht, sondern sagt gleich, dass es nicht ging:
 
 - ein neuer Termin;
 - ein Termin mit Teilnehmern;
-- ein einzelner Termin einer Serie und **Diesen und alle folgenden**;
+- **Diesen und alle folgenden** bei einer Serie;
 - eine andere Zeit oder Wiederholung für eine Serie, aus der einzelne Termine
   geändert oder gelöscht sind;
 - ein Wechsel in einen anderen Kalender;
 - das Bearbeiten im Editor, wenn der Termin zu einer Gruppe gehört.
 
-Steht an demselben Termin schon etwas aus, schickt Aperio das vorher. Kommt es
-nicht an, wird auch das Neue nicht gesendet, und Aperio sagt das dazu.
+Steht an demselben Termin oder seiner Serie schon etwas aus, schickt Aperio das
+vorher. Kommt es nicht an, wird auch das Neue nicht gesendet, und Aperio sagt
+das dazu.
 
 ## Zeitschritte
 

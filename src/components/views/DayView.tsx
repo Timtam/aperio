@@ -1098,21 +1098,21 @@ export function DayView() {
       try {
         const occIso = occurrenceIsoOf(ev);
         if (scope === 'occurrence' && occIso) {
-          await skipOccurrenceByUser(
+          const kept = await skipOccurrenceByUser(
             seriesIdOf(ev),
             occIso,
             ev.calendar_id,
             sendCancellations,
             ev,
+            { mayWait: true },
           );
-          announce(
-            t(
-              sendCancellations
-                ? 'dialogs.event.occurrenceCancelled'
-                : 'dialogs.event.occurrenceDeleted',
-              { title: ev.title },
-            ),
+          const said = t(
+            sendCancellations
+              ? 'dialogs.event.occurrenceCancelled'
+              : 'dialogs.event.occurrenceDeleted',
+            { title: ev.title },
           );
+          announce(await deletedOrWaiting(said, kept, t));
         } else if (scope === 'this_and_future' && occIso) {
           const done = await deleteThisAndFuture(ev, occIso, sendCancellations);
           announce(

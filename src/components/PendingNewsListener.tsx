@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
-import { pendingNewsSentence } from '@aperio/shared';
+import { parseDayKey, pendingNewsSentence } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { pendingNews } from '../api/client';
+import { useDateFormat } from '../intl/dateFormat';
 import { applyStoredLanguage } from '../intl/language';
 import { useToast } from '../state/toastContext';
 
@@ -20,6 +21,7 @@ const SETTLE_MS = 1_500;
  */
 export function PendingNewsListener() {
   const { t } = useTranslation();
+  const fmt = useDateFormat();
   const announce = useAnnouncer();
   const { showToast } = useToast();
   // The listeners stay for the life of the window; what they say with is read
@@ -27,7 +29,11 @@ export function PendingNewsListener() {
   const say = useRef<() => Promise<void>>(async () => {});
   say.current = async () => {
     await applyStoredLanguage().catch(() => undefined);
-    const said = pendingNewsSentence(await pendingNews(), t);
+    const day = (key: string) => {
+      const at = parseDayKey(key);
+      return at ? fmt.format(at, 'PPP') : key;
+    };
+    const said = pendingNewsSentence(await pendingNews(), { t, day });
     if (said == null) return;
     announce(said.text, said.urgent ? 'assertive' : 'polite');
     showToast({ message: said.text, announced: true });

@@ -92,7 +92,7 @@ pub(super) fn reach_of(
 /// The first id past every id that starts with `prefix`, in the database's
 /// binary order: the prefix with its last character raised by one. Rows whose
 /// id starts with the prefix are exactly those in `[prefix, prefix_end)`.
-pub(super) fn prefix_end(prefix: &str) -> String {
+pub(crate) fn prefix_end(prefix: &str) -> String {
     let mut end = prefix.to_string();
     let last = end.pop().expect("the override marker is never empty");
     // The marker ends the prefix, and it is ASCII, so the next character is too.
@@ -100,13 +100,32 @@ pub(super) fn prefix_end(prefix: &str) -> String {
     end
 }
 
-/// The rows of `series_id` in `calendar_id`, and how far they reach.
+/// The occurrences of `series_id` in `calendar_id` that are apart from it, as they are
+/// shown: with the changes that wait, one you deleted as a cancelled one. And how far
+/// they reach.
+pub fn series_rows(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    calendar_id: &str,
+    series_id: &str,
+) -> cal_core::Result<SeriesRows> {
+    let SeriesRows { mut rows, reach } = kept_series_rows(registry, cache, calendar_id, series_id)?;
+    if let Some(account) = registry.account_for_calendar(calendar_id) {
+        rows = cache
+            .shown_occurrences(&account, calendar_id, series_id, rows)
+            .map_err(|err| cal_core::Error::internal(err.to_string()))?;
+    }
+    Ok(SeriesRows { rows, reach })
+}
+
+/// The rows of `series_id` in `calendar_id` as its provider has them, and how far they
+/// reach.
 ///
 /// A local calendar keeps no occurrence rows, nor does a birthday calendar, so
 /// both answer with none and nothing missing. An external calendar without an
 /// adapter is an error, as it is for `get_events`: the frontend must not plan a
 /// split on rows it could not read.
-pub fn series_rows(
+pub(crate) fn kept_series_rows(
     registry: &AdapterRegistry,
     cache: &CacheStore,
     calendar_id: &str,

@@ -20,6 +20,7 @@ use crate::event_save::{
     delete_event, settle_event, skip_occurrence, update_event, EventSave, EventWriteHost,
 };
 use crate::operations::{PendingChange, Run};
+use crate::reminders::occurrence_at;
 use crate::write_fixture::{event, Store};
 
 const ACC: &str = "acc-x";
@@ -79,7 +80,10 @@ impl Diary {
             return Err(err);
         }
         let mut rows = self.rows.lock().unwrap();
-        let Some(at) = rows.iter().position(|row| row.id == id) else {
+        let Some(at) = rows
+            .iter()
+            .position(|row| names_the_same(&row.id, id, false))
+        else {
             return Err(Error::NotFound(id.to_owned()));
         };
         if version.is_some() && version != rows[at].etag.as_ref() {
@@ -90,6 +94,22 @@ impl Diary {
             Some(Answer::Lost(err)) => Err(err),
             _ => Ok(done),
         }
+    }
+}
+
+/// An occurrence gets a row of its own with its first change, where its series takes
+/// place then, and under the version of that.
+fn first_row(rows: &mut Vec<Event>, id: &str) {
+    let Ok(Some((series, slot))) = cal_core::split_override_id(id) else {
+        return;
+    };
+    let series = rows.iter().find(|row| row.id == series);
+    let made = series.and_then(|series| {
+        let etag = series.etag.clone();
+        occurrence_at(series, slot).map(|made| Event { etag, ..made })
+    });
+    if !rows.iter().any(|row| names_the_same(&row.id, id, false)) {
+        rows.extend(made);
     }
 }
 
@@ -128,6 +148,10 @@ impl CalendarFeature for Diary {
         self.ask(format!("save {}{with}", event.title));
         assert_eq!(event.pending, None, "never sent");
         let (id, version) = (event.id.clone(), event.etag.clone());
+        let fails = matches!(self.writes.lock().unwrap().front(), Some(Answer::Fails(_)));
+        if !fails {
+            first_row(&mut self.rows.lock().unwrap(), &id);
+        }
         self.write(&id, version.as_ref(), |rows, at| {
             let etag = rows[at].etag.clone();
             let mut saved = Event {
@@ -146,9 +170,14 @@ impl CalendarFeature for Diary {
         assert!(!tell, "nobody else is in it");
         self.ask(format!("delete {} in {}", event.id, event.container_id));
         self.write(&event.id, event.version.as_ref(), |rows, at| {
-            let series = format!("{}::", rows[at].id);
-            rows.remove(at);
-            rows.retain(|row| !row.id.starts_with(&series));
+            let id = rows.remove(at).id;
+            match cal_core::split_override_id(&id).unwrap() {
+                Some((series, slot)) => {
+                    let mut rows = rows.iter_mut();
+                    skip(rows.find(|row| row.id == series).unwrap(), slot);
+                }
+                None => rows.retain(|row| !row.id.starts_with(&format!("{id}::"))),
+            }
         })
     }
     async fn add_event_exdate(
@@ -159,14 +188,17 @@ impl CalendarFeature for Diary {
     ) -> cal_core::Result<()> {
         self.ask(format!("skip {} on {}", series.id, at.date_naive()));
         self.write(&series.id, None, |rows, row| {
-            let repeat = rows[row].recurrence.as_mut().unwrap();
-            repeat.exceptions.push(at);
-            next_version(&mut rows[row]);
+            skip(&mut rows[row], at);
         })
     }
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         Ok(Vec::new())
     }
+}
+
+fn skip(series: &mut Event, slot: DateTime<Utc>) {
+    series.recurrence.as_mut().unwrap().exceptions.push(slot);
+    next_version(series);
 }
 
 /// Which calendars the views were told to read again.
@@ -636,7 +668,7 @@ async fn a_meeting_goes_out_after_what_waits() {
     assert_eq!(f.states(), [OperationState::Landed]);
 }
 
-/// Where what waits cannot go out, neither does what was made over it.
+/// Where what waits cannot go out, neither does what was made over it and cannot wait.
 #[tokio::test]
 async fn nothing_overtakes_what_waits() {
     let f = Fixture::with(Diary::default(), &[moved_occurrence()]);
@@ -652,9 +684,15 @@ async fn nothing_overtakes_what_waits() {
         f.diary.asked();
         let failed = match write {
             "guest" => f.saves("Call", guest).await.map(drop),
-            "occurrence" => f.saves(&occurrence, title("Once")).await.map(drop),
-            "deletes one" => f.deletes(&occurrence).await.map(drop),
-            _ => skip_occurrence(&host, "Standup", slot, CAL, false).await,
+            "occurrence" => f.saves(&occurrence, guest).await.map(drop),
+            "deletes one" => {
+                let gone = delete_event(&host, &occurrence, Some(CAL), false, false);
+                gone.await.map(drop)
+            }
+            _ => {
+                let gone = skip_occurrence(&host, "Standup", slot, CAL, false, false);
+                gone.await.map(drop)
+            }
         };
         assert_eq!(failed.unwrap_err().landed(), Landed::Never, "{write}");
         let asked = f.diary.asked();
@@ -691,8 +729,8 @@ async fn a_meeting_saved_after_its_deletion_stays() {
     }
 }
 
-/// An occurrence taken out of a series whose deletion waits: that one is sent, and
-/// nothing is left to take out.
+/// An occurrence taken out by hand of a series whose deletion waits: that one is sent,
+/// and nothing is left to take out.
 #[tokio::test]
 async fn an_occurrence_goes_with_its_deleted_series() {
     for skips in [false, true] {
@@ -700,13 +738,14 @@ async fn an_occurrence_goes_with_its_deleted_series() {
         f.offline();
         f.deletes("Standup").await.unwrap();
         f.diary.asked();
-        if skips {
-            let host = f.host();
-            let gone = skip_occurrence(&host, "Standup", at("17T08:00"), CAL, false).await;
-            gone.unwrap();
+        let host = f.host();
+        let gone = if skips {
+            skip_occurrence(&host, "Standup", at("17T08:00"), CAL, false, false).await
         } else {
-            assert_eq!(f.deletes(&moved_occurrence().id).await.unwrap(), None);
-        }
+            let id = moved_occurrence().id;
+            delete_event(&host, &id, Some(CAL), false, false).await
+        };
+        assert_eq!(gone.unwrap(), None);
         assert_eq!(f.diary.asked(), ["read Standup", "delete Standup in cal-a"]);
         assert_eq!(f.states(), [OperationState::Landed]);
     }
@@ -737,9 +776,8 @@ async fn an_occurrence_goes_out_after_its_series() {
     f.diary.asked();
     let slot = at("11T10:00");
     let host = f.host();
-    skip_occurrence(&host, "Standup", slot, CAL, false)
-        .await
-        .unwrap();
+    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false).await;
+    assert_eq!(skipped.unwrap(), None);
     let asked = ["read Standup", "save Standup", "skip Standup on 2026-08-11"];
     assert_eq!(f.diary.asked(), asked);
 
@@ -749,7 +787,7 @@ async fn an_occurrence_goes_out_after_its_series() {
     f.diary.elsewhere("Standup", from("05T10:00"));
     f.diary.asked();
     let (host, slot) = (f.host(), at("10T08:00"));
-    let failed = skip_occurrence(&host, "Standup", slot, CAL, false).await;
+    let failed = skip_occurrence(&host, "Standup", slot, CAL, false, false).await;
     assert!(matches!(failed, Err(Error::Conflict(_))), "{failed:?}");
     assert_eq!(f.diary.asked(), ["read Standup", "save Daily"]);
 
@@ -760,7 +798,7 @@ async fn an_occurrence_goes_out_after_its_series() {
     let deleted = weekly(&["10T08:00"]);
     f.diary.elsewhere("Standup", |row| row.recurrence = deleted);
     let (host, slot) = (f.host(), at("17T08:00"));
-    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false).await;
+    let skipped = skip_occurrence(&host, "Standup", slot, CAL, false, false).await;
     skipped.unwrap();
     let row = f.diary.row("Standup").unwrap();
     assert_eq!(row.recurrence, weekly(&["10T08:00", "17T08:00"]));
@@ -1146,3 +1184,6 @@ async fn a_save_without_an_answer_is_looked_up() {
         assert_eq!(f.shown("Call").unwrap().title, "Mine");
     }
 }
+
+#[path = "occurrences_tests.rs"]
+mod occurrences;

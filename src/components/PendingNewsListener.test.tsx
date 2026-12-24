@@ -42,6 +42,7 @@ const news = (state: PendingNews['state'], title: string): PendingNews => ({
   kind: 'edit_task',
   state,
   title,
+  occurrence: null,
   reason: null,
 });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -86,6 +87,17 @@ describe('the news of the changes that waited', () => {
     expect(host.announce).toHaveBeenCalledWith(
       expect.stringContaining('wartet auf deine Entscheidung'),
       'assertive',
+    );
+  });
+
+  it('names one occurrence by its day', async () => {
+    const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
+    host.news.push({ ...news('landed', 'Yoga'), kind: 'delete_event', occurrence });
+    render(<PendingNewsListener />);
+    await pass(2_000);
+    expect(host.announce).toHaveBeenCalledWith(
+      '„Yoga am 24. Dezember 2026“ ist jetzt auch beim Anbieter gelöscht.',
+      'polite',
     );
   });
 

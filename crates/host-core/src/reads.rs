@@ -412,20 +412,23 @@ impl ReadHost<'_> {
         let mut read = whole_series(self.registry, self.cache, event, live).await?;
         let account = owner(self.registry.account_for_calendar(&read.series.calendar_id));
         if account != LOCAL_ID {
-            let shown = self.cache.shown_event(&account, read.series.clone());
-            let shown = shown.map_err(|err| cal_core::Error::internal(err.to_string()))?;
+            let (series, rows) = (read.series.clone(), read.rows.clone());
+            let shown = self.cache.shown_series(&account, series, rows);
+            let (series, rows) = shown.map_err(|err| cal_core::Error::internal(err.to_string()))?;
             // A change that moves the series was made while none of its occurrences was
             // changed or deleted.
             let apart = !read.rows.is_empty();
-            if keeps_occurrences(&read.series, apart) && !takes_place_alike(&shown, &read.series) {
+            if keeps_occurrences(&read.series, apart) && !takes_place_alike(&series, &read.series) {
                 return Err(cal_core::Error::Conflict(
                     "occurrences of the series were changed since you moved it".into(),
                 ));
             }
-            read.series = Event {
-                pending: None,
-                ..shown
-            };
+            read.series = series;
+            read.rows = rows;
+            // Written anew, they wait for nothing.
+            for event in read.rows.iter_mut().chain([&mut read.series]) {
+                event.pending = None;
+            }
         }
         let series = std::slice::from_mut(&mut read.series);
         self.colour(&OverridesRepo::new(&self.db.shared()), series);

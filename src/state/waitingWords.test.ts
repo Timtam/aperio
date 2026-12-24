@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { waitingWords, type Task, type WaitingFacts } from '@aperio/shared';
 import i18n from '../i18n';
-import { aChange, aContact, aTask } from '../testing/pendingChanges';
+import { aChange, aContact, anEvent, aTask } from '../testing/pendingChanges';
 
 /** What an action says once a save of it waits (`shared/taskSave.ts`), in
  *  German as both devices say it. */
@@ -138,6 +138,16 @@ describe('what an action says of a save that waits', () => {
     const gone = (pending?: 'deleting') => deletedOrWaiting('Weg.', aContact({ pending }), t);
     expect(await gone('deleting')).toBe('„Ada Lovelace“ wird gelöscht, sobald Google antwortet.');
     expect(await gone()).toContain('Du hast „Ada Lovelace“ inzwischen wieder gespeichert.');
+  });
+
+  it('says of one occurrence that only this one goes', async () => {
+    const id = 'event-1::rid::2026-12-24T08:30:00Z';
+    const of = { kind: 'delete_event', item_id: id, list_id: 'cal-1' } as const;
+    const { deletedOrWaiting } = words({ changes: [change(of)] });
+    const shown = anEvent({ id, title: 'Yoga', pending: 'deleting' });
+    expect(await deletedOrWaiting('Weg.', shown, t)).toBe(
+      'Dieser Einzeltermin von „Yoga“ wird gelöscht, sobald Google antwortet.',
+    );
   });
 
   it('says of a deletion that asks that it waits for you', async () => {

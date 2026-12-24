@@ -36,6 +36,21 @@ export type OccurrenceWrite =
    *  that means the series itself. */
   | { kind: 'series' };
 
+/** What a row says of a change of it that has not arrived, and its version. */
+interface Unarrived {
+  etag?: string | null;
+  pending?: unknown;
+}
+
+/**
+ * Whether `row` stands for an occurrence its provider has no row of: Aperio shows it as
+ * one of its own while a change of it waits, a deletion say, or was turned away. The
+ * provider names no version of it.
+ */
+function isOnlyHere(row: Unarrived): boolean {
+  return row.pending != null && row.etag == null;
+}
+
 /** The one capability this rule reads (`host_core::wire::CalendarRow`). */
 export interface ExceptionCalendar {
   stores_occurrence_exceptions?: boolean;
@@ -82,7 +97,7 @@ export function openedWithLink<E extends LinkedTexts>(opened: E, linked: LinkedT
  * can never be an exception: the series is not going with it, and an exception
  * only exists inside its series' own resource.
  */
-export function occurrenceWrite<E extends RecurringEventLike>(input: {
+export function occurrenceWrite<E extends RecurringEventLike & Unarrived>(input: {
   row: E;
   occurrence?: string | null;
   calendar: ExceptionCalendar | null | undefined;
@@ -101,8 +116,9 @@ export function occurrenceWrite<E extends RecurringEventLike>(input: {
   }
   // The row IS the exception already: write it through its own id, whatever a
   // listing says the calendar can do. A stale capability must not turn a write
-  // that works today into a carve-out.
-  if (isProviderOverride(row)) {
+  // that works today into a carve-out. Not where the provider holds none
+  // (`isOnlyHere`): on such a calendar it cannot be written through that id.
+  if (isProviderOverride(row) && !isOnlyHere(row)) {
     return { kind: 'in-place', id: row.id, occurrence };
   }
   if (calendar?.stores_occurrence_exceptions === true) {

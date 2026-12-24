@@ -146,8 +146,8 @@ fn gone(id: &str) -> Error {
 /// was shown as the series has it ([`first_change`]), whether or not it has got a row
 /// of its own since.
 ///
-/// Without a version the edit is written as it is, and without a copy a changed
-/// event is refused. Where the provider turns away the very version it names
+/// Without a version the edit is written as it is, but for an occurrence, and without a
+/// copy a changed event is refused. Where the provider turns away the very version it names
 /// itself (a weak ETag no `If-Match` meets), it is asked without one.
 pub(crate) async fn save(
     adapter: &dyn CalendarFeature,
@@ -166,8 +166,18 @@ pub(crate) async fn save(
         .find(|row| version.is_some() && row.etag == version)
         .cloned();
     let as_its_series = copies.is_empty() || (opened.is_none() && !others.is_empty());
-    if as_its_series && !matches!(cal_core::split_override_id(&event.id), Ok(None)) {
-        return first_change(adapter, cache, account, event, others, series).await;
+    let unversioned = version.is_none();
+    if (as_its_series || unversioned) && !matches!(cal_core::split_override_id(&event.id), Ok(None))
+    {
+        // Without a version it may be shown with a change of yours that waited: from that
+        // one the edit was made then.
+        let as_shown = copies.into_iter().next().filter(|_| unversioned);
+        let seen = Seen {
+            opened: None,
+            shown: as_shown,
+            series,
+        };
+        return first_change(adapter, cache, account, event, others, seen).await;
     }
     let shown = opened.clone();
     // Made from a copy this app has replaced since: over what it left then.
@@ -192,18 +202,22 @@ pub(crate) async fn save(
 /// Save an occurrence its provider holds no row of, as far as this app knows. The
 /// version `event` names is its series', and says nothing of the occurrence:
 /// somebody may have given it a row of its own since. So it is read first, and the
-/// edit is laid over what stands there, from the occurrence as the series among
-/// `copies`, or else the cached one, had it. Where neither is known, or the
-/// provider reads no single event, it goes out without a version. `as_seen`: its
-/// series as it was shown from ([`series_shown`]).
+/// edit is laid over what stands there, from the occurrence as the user saw it
+/// (`seen`), or as the series among `copies`, or else the cached one, had it. Where
+/// none is known, or the provider reads no single event, it goes out without a version.
 async fn first_change(
     adapter: &dyn CalendarFeature,
     cache: &CacheStore,
     account: &str,
     event: Event,
     copies: Vec<Event>,
-    as_seen: Option<Event>,
+    seen: Seen,
 ) -> cal_core::Result<Event> {
+    let Seen {
+        shown: own,
+        series: mut as_seen,
+        ..
+    } = seen;
     let mut event = Event {
         etag: None,
         ..event
@@ -214,19 +228,21 @@ async fn first_change(
     let calendar = event.calendar_id.clone();
     let shown = copies.into_iter().find(|row| same_event(&row.id, series));
     let shown = shown.or_else(|| cached(cache, account, &calendar, series));
-    let Some(shown) = shown else {
+    // The version of the series it was shown from. One shown by itself names none.
+    let of = shown.as_ref().filter(|_| own.is_none());
+    let of = of.and_then(|series| series.etag.clone());
+    let from_series = |series: &Event| cal_core::occurrence_of(series, slot);
+    let Some(as_shown) = own.or_else(|| shown.as_ref().map(from_series)) else {
         return send(adapter, cache, account, event, Seen::default()).await;
     };
-    let as_shown = cal_core::occurrence_of(&shown, slot);
     let mut seen = as_shown.clone();
-    let mut as_seen = as_seen;
     let changed = || Error::Conflict("the occurrence was changed".into());
-    let own = cache.own_save(account, &calendar, &event.id, None);
+    let own = cache.own_save_of_shown(account, &calendar, &seen);
     let (now, others) = match own {
         Some(own) => (Now::Standing(Box::new(own.saved)), Some(own.others)),
         None => {
             // This app may have saved the whole series since it was shown.
-            let own = cache.own_save_over(account, &calendar, series, shown.etag.as_deref());
+            let own = cache.own_save_over(account, &calendar, series, of.as_deref());
             if let Some((replaced, OwnCopy { saved, others })) = own {
                 as_seen.get_or_insert(replaced);
                 let left = cal_core::occurrence_of(&saved, slot);
@@ -346,6 +362,26 @@ pub(crate) async fn is_as_opened(
     Ok(!others.iter().any(unseen) && (same || is_as_seen(&now, seen)))
 }
 
+/// Delete what `item` names at its provider: an event, or one occurrence, which its
+/// series skips from then on. One without a row of its own (`has_row`) is named by its
+/// slot.
+pub(crate) async fn remove(
+    adapter: &dyn CalendarFeature,
+    item: &ItemRef,
+    has_row: bool,
+    send_cancellations: bool,
+) -> cal_core::Result<()> {
+    match cal_core::split_override_id(&item.id)?.filter(|_| !has_row) {
+        Some((series, slot)) => {
+            let series = item.sibling(series);
+            adapter
+                .add_event_exdate(&series, slot, send_cancellations)
+                .await
+        }
+        None => adapter.delete_event(item, send_cancellations).await,
+    }
+}
+
 /// Delete the event `id` of `calendar` at its provider, as the user saw it: as the
 /// cache holds it, or as this app last saved it. What is gone already is deleted.
 pub(crate) async fn delete(
@@ -357,15 +393,12 @@ pub(crate) async fn delete(
     send_cancellations: bool,
 ) -> cal_core::Result<()> {
     let mut item = ItemRef::new(calendar, id);
-    let occurrence = !matches!(cal_core::split_override_id(id), Ok(None));
-    let shown = match occurrence {
-        true => None,
-        false => cached(cache, account, calendar, id),
-    };
-    let own = match occurrence {
-        true => None,
-        false => cache.own_save(account, calendar, id, shown.as_ref()),
-    };
+    let shown = cached(cache, account, calendar, id);
+    if !matches!(cal_core::split_override_id(id), Ok(None)) {
+        // It names no version: the slot is what goes, whatever stands there by now.
+        return remove(adapter, &item, shown.is_some(), send_cancellations).await;
+    }
+    let own = cache.own_save(account, calendar, id, shown.as_ref());
     if let (Some(own), Some(shown)) = (&own, &shown) {
         // The save took along what somebody else had changed. Nobody has seen that.
         if (own.others.iter()).any(|field| makes_another(*field, &own.saved, shown)) {

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { pendingNewsSentence } from '@aperio/shared';
+import { parseDayKey, pendingNewsSentence } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import CalFfi from '../../modules/cal-ffi';
 import { sayWhole } from '../a11y/speechHold';
 import { pendingNews } from '../api/pendingChanges';
+import { formatLongDate } from '../intl/dateFormat';
 import { applyLanguageChoice, readLanguageChoice } from '../settings/language';
 import { useAppLockLocked } from './appLockContext';
 
@@ -34,7 +35,11 @@ export function usePendingNews(): void {
     const say = async () => {
       await readLanguageChoice().then(applyLanguageChoice, () => undefined);
       if (!heard()) return;
-      const said = pendingNewsSentence(await pendingNews(), i18n.t);
+      const day = (key: string) => {
+        const at = parseDayKey(key);
+        return at ? formatLongDate(at, i18n.language) : key;
+      };
+      const said = pendingNewsSentence(await pendingNews(), { t: i18n.t, day });
       if (said != null) await sayWhole(said.text);
     };
     look.current = () => {

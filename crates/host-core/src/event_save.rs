@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
 use cal_core::event_change::past_the_others;
-use cal_core::event_diff::{is_as_seen, laid_over_in_store, takes_place_alike};
+use cal_core::event_diff::{is_as_seen, laid_over_in_store};
 use cal_core::operation::{Next, PendingMark, Subject};
 use cal_core::{CalendarFeature, Error, Event, ItemRef, Landed};
 use chrono::{DateTime, Utc};
@@ -49,17 +49,20 @@ pub struct EventWriteHost<'a> {
     pub notice: &'a dyn WriteNotice,
 }
 
-/// The id of the series an occurrence with a row of its own belongs to; that of any
-/// other event itself.
-fn whole(id: &str) -> &str {
-    id.split(cal_core::OVERRIDE_ID_MARKER).next().unwrap_or(id)
-}
-
 /// `event` without what only the views say of it.
 fn as_kept(event: Event) -> Event {
     Event {
         pending: None,
         ..event
+    }
+}
+
+/// `copy`, from which an edit of the event `id` was made, as that event: where a surface
+/// shows an occurrence from its series, it hands in the copy of the series.
+fn as_named(copy: Event, id: &str) -> Event {
+    match cal_core::split_override_id(id) {
+        Ok(Some((_, slot))) if copy.recurrence.is_some() => cal_core::occurrence_of(&copy, slot),
+        _ => copy,
     }
 }
 
@@ -123,11 +126,7 @@ impl<'a> EventWriteHost<'a> {
         if account == LOCAL_ID {
             return None;
         }
-        let turn = self
-            .operations
-            .turn_of(Subject::Event, account, whole(id))
-            .await;
-        Some(turn)
+        Some(self.operations.turn_of(Subject::Event, account, id).await)
     }
 
     /// Whether the save `next` of the event `id` waits, is sent now and may wait where
@@ -151,10 +150,11 @@ impl<'a> EventWriteHost<'a> {
         })
     }
 
-    /// Whether changes of the event or series `id` wait.
+    /// Whether changes wait that a write to the event `id` was made over: its own, for an
+    /// occurrence those of its series, and for a series those of its occurrences.
     fn waits(&self, account: &str, calendar: &str, id: &str) -> bool {
         let operations = self.operations;
-        operations.has_waiting::<Event>(account, calendar, whole(id))
+        operations.has_waiting::<Event>(account, calendar, id)
     }
 
     /// What the event or series `id` says about its changes that have not arrived.
@@ -164,18 +164,36 @@ impl<'a> EventWriteHost<'a> {
         calendar: &str,
         id: &str,
     ) -> cal_core::Result<Option<PendingMark>> {
-        let row = self.cache.read_event(account, calendar, whole(id));
-        let Some(row) = row.map_err(unread)? else {
-            return Ok(None);
-        };
-        let shown = self.cache.shown_event(account, row);
-        Ok(shown.map_err(unread)?.pending)
+        let kept = self.cache.held_and_shown(account, calendar, id);
+        Ok(kept.map_err(unread)?.and_then(|(_, shown)| shown.pending))
     }
 
-    /// Send what waits of the event or series `id` now, before a write that cannot
-    /// wait. With `keeps`, a save, its deletion is taken back instead. The event as it
-    /// was shown until then, and as its provider has it now. Whoever asks does not hold
-    /// its turn.
+    /// Why the event `id` is not in the store. An occurrence nobody deleted may take place
+    /// at another time by now.
+    fn missing(&self, account: &str, calendar: &str, id: &str) -> Error {
+        let row = |id: &str| self.cache.read_event(account, calendar, id).ok().flatten();
+        let moved = match cal_core::split_override_id(id) {
+            Ok(Some((series, slot))) => {
+                let skips = |series: &Event| {
+                    let repeat = series.recurrence.as_ref();
+                    repeat.is_some_and(|repeat| repeat.exceptions.contains(&slot))
+                };
+                row(id).is_none() && row(series).is_some_and(|series| !skips(&series))
+            }
+            _ => false,
+        };
+        match moved {
+            true => {
+                Error::Conflict("the series has other occurrences than it was shown with".into())
+            }
+            false => Error::NotFound(format!("the event '{id}' is gone")),
+        }
+    }
+
+    /// Send what waits ([`Self::waits`]) now, before a write to the event `id` that
+    /// cannot wait. With `keeps`, a save, its deletion is taken back instead. The event
+    /// as it was shown until then, and as its provider has it now. Whoever asks does not
+    /// hold its turn.
     async fn send_first(
         &self,
         account: &str,
@@ -183,40 +201,17 @@ impl<'a> EventWriteHost<'a> {
         id: &str,
         keeps: bool,
     ) -> cal_core::Result<(Event, Event)> {
-        let id = whole(id);
-        let row = || {
-            let row = self.cache.read_event(account, calendar, id);
-            let gone = || Error::NotFound(format!("the event '{id}' is gone"));
-            row.map_err(unread)?.ok_or_else(gone)
+        let copies = || {
+            let copies = self.cache.held_and_shown(account, calendar, id);
+            let missing = || self.missing(account, calendar, id);
+            copies.map_err(unread)?.ok_or_else(missing)
         };
-        let shown = self.cache.shown_event(account, row()?).map_err(unread)?;
+        let (_, shown) = copies()?;
         let operations = self.operations;
         operations
             .send_first::<Event>(account, calendar, id, keeps)
             .await?;
-        Ok((shown, row()?))
-    }
-
-    /// Before a write to an occurrence of the series `id` alone: what waits of the
-    /// series is sent, as it may say where its occurrences are. `keeps` as for
-    /// [`Self::send_first`].
-    async fn series_first(
-        &self,
-        account: &str,
-        calendar: &str,
-        id: &str,
-        keeps: bool,
-    ) -> cal_core::Result<()> {
-        if !self.waits(account, calendar, id) {
-            return Ok(());
-        }
-        let (shown, now) = self.send_first(account, calendar, id, keeps).await?;
-        match takes_place_alike(&shown, &now) {
-            true => Ok(()),
-            false => Err(Error::Conflict(
-                "the series has other occurrences than it was shown with".into(),
-            )),
-        }
+        Ok((shown, copies()?.0))
     }
 
     /// A change of an event of `calendar` waits: the event shows it from here on, so
@@ -394,6 +389,15 @@ async fn save_locally(host: &EventWriteHost<'_>, event: Event) -> cal_core::Resu
     Ok(updated)
 }
 
+/// `event` skips the occurrences that `kept`, its copy in the journal, does. It was shown
+/// skipping those whose deletion waits as well (`CacheStore::held_and_shown`): they go out
+/// with that, and not with a save of their series.
+fn skips_as_kept(event: &mut Event, kept: &Event) {
+    if let (Some(repeat), Some(kept)) = (&mut event.recurrence, &kept.recurrence) {
+        repeat.exceptions.clone_from(&kept.exceptions);
+    }
+}
+
 /// A save that leaves an external event in its calendar.
 async fn save_at_provider(
     host: &EventWriteHost<'_>,
@@ -414,30 +418,38 @@ async fn save_at_provider(
     let (calendar, id) = (event.calendar_id.clone(), event.id.clone());
     let mut turn = host.turn(account, &id).await;
     let next = Next::Edit(Box::new(event.clone()));
-    let begun = host.begin(account, (&calendar, &id), next, before.as_ref(), may_wait)?;
+    let seen = before.clone().map(|before| as_named(before, &id));
+    let begun = host.begin(account, (&calendar, &id), next, seen.as_ref(), may_wait)?;
     let sent = match begun {
         ItemBegun::Waits(shown) => {
             host.kept(&calendar);
             return Ok(*shown);
         }
-        ItemBegun::Goes { sent, .. } => sent,
+        ItemBegun::Goes { sent, edit } => {
+            if let Some((made, row)) = edit.map(|edit| *edit) {
+                skips_as_kept(&mut event, &made);
+                if let Some(before) = &mut before {
+                    skips_as_kept(before, &row);
+                }
+            }
+            sent
+        }
     };
     if !sent.is_kept() && host.waits(account, &calendar, &id) {
         drop(turn);
-        if whole(&id) == id {
-            // A cut takes back no deletion: what is left of the series would stay.
-            let keeps = !event.truncate_tail_overrides;
-            let (shown, now) = host.send_first(account, &calendar, &id, keeps).await?;
-            let is_shown = event.etag.is_some() && event.etag == shown.etag;
-            if let Some(seen) = before.take().or(is_shown.then_some(shown)) {
-                let over = past_the_others(event, &seen, &now);
-                event = over.ok_or_else(|| {
-                    Error::Conflict("what you change was changed since you opened it".into())
-                })?;
+        // A cut takes back no deletion: what is left of the series would stay.
+        let keeps = !event.truncate_tail_overrides;
+        let (shown, now) = host.send_first(account, &calendar, &id, keeps).await?;
+        let is_shown = event.etag.is_some() && event.etag == shown.etag;
+        let changed = || Error::Conflict("what you change was changed since you opened it".into());
+        match seen.or_else(|| is_shown.then(|| shown.clone())) {
+            Some(seen) => {
+                event = past_the_others(event, &seen, &now).ok_or_else(changed)?;
                 before = Some(now);
             }
-        } else {
-            host.series_first(account, &calendar, &id, true).await?;
+            // Nobody knows what it was made from.
+            None if !is_as_seen(&now, &shown) => return Err(changed()),
+            None => {}
         }
         turn = host.turn(account, &id).await;
     }
@@ -665,11 +677,12 @@ pub async fn delete_event(
                 }
                 ItemBegun::Goes { sent, .. } => sent,
             };
-            if whole(id) != id && host.waits(&account, calendar, id) {
+            let occurrence = cal_core::series_master_id(id) != id;
+            if occurrence && !sent.is_kept() && host.waits(&account, calendar, id) {
                 drop(turn);
-                match host.series_first(&account, calendar, id, false).await {
-                    Ok(()) => {}
-                    // The deletion of its series arrived.
+                match host.send_first(&account, calendar, id, false).await {
+                    Ok(_) => {}
+                    // Its deletion arrived, or that of its series.
                     Err(Error::NotFound(_)) => return Ok(None),
                     Err(err) => return Err(err),
                 }
@@ -748,43 +761,29 @@ pub async fn settle_event(
 }
 
 /// Take one occurrence out of a series ("only this one"): its slot joins the
-/// series' exceptions, the series itself stays as it is. `send_cancellations`
-/// as for [`delete_event`]. It names no version: nothing of what somebody else
-/// changed goes with it.
+/// series' exceptions, the series itself stays as it is. `send_cancellations`,
+/// `may_wait` and what comes back as for [`delete_event`]. It names no version: nothing
+/// of what somebody else changed goes with it.
 pub async fn skip_occurrence(
     host: &EventWriteHost<'_>,
     id: &str,
     occurrence: DateTime<Utc>,
     calendar_id: &str,
     send_cancellations: bool,
-) -> cal_core::Result<()> {
-    let account = host.account_of(calendar_id);
-    if account == LOCAL_ID {
-        host.local.add_event_exdate(id, occurrence)?;
-        // The exception rewrote the series: the other devices are told the row
-        // as it now is.
-        if let Ok(Some(series)) = host.local.get_event_by_id(id) {
-            host.log_updated(&series);
-        }
-        host.notice.changed();
-        return Ok(());
+    may_wait: bool,
+) -> cal_core::Result<Option<Event>> {
+    if host.account_of(calendar_id) != LOCAL_ID {
+        let id = cal_core::override_id(id, occurrence);
+        return delete_event(host, &id, Some(calendar_id), send_cancellations, may_wait).await;
     }
-    let ext = host.external(&account, calendar_id)?;
-    match host.series_first(&account, calendar_id, id, false).await {
-        Ok(()) => {}
-        // The deletion of the series arrived, and the occurrence went with it.
-        Err(Error::NotFound(_)) => return Ok(()),
-        Err(err) => return Err(err),
+    host.local.add_event_exdate(id, occurrence)?;
+    // The exception rewrote the series: the other devices are told the row as it
+    // now is.
+    if let Ok(Some(series)) = host.local.get_event_by_id(id) {
+        host.log_updated(&series);
     }
-    let _turn = host.turn(&account, id).await;
-    let tell = provider_may_cancel(host.cache, &account, calendar_id, id, send_cancellations);
-    let series = ItemRef::new(calendar_id, id);
-    let skipped = ext.add_event_exdate(&series, occurrence, tell).await;
-    // Failed or not: a skip whose answer was lost may have landed (decision
-    // 277).
-    host.read_again(&account, calendar_id);
     host.notice.changed();
-    skipped
+    Ok(None)
 }
 
 #[cfg(test)]
