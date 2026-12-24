@@ -36,6 +36,7 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     lastLook: unknown;
     deleteFails: unknown;
     createFails: unknown;
+    settleFails: unknown;
     createGate: Promise<void> | null;
     /** The id an update comes back under, where it is a new one. */
     savedId: string | null;
@@ -47,6 +48,7 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     lastLook: null,
     deleteFails: null,
     createFails: null,
+    settleFails: null,
     createGate: null,
     savedId: null,
   };
@@ -75,8 +77,11 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     if (command === 'get_event_by_id') {
       return Promise.resolve(onFile.series);
     }
-    if (command === 'delete_event' && onFile.deleteFails != null) {
-      return Promise.reject(onFile.deleteFails);
+    if (command === 'settle_event' && onFile.settleFails != null) {
+      return Promise.reject(onFile.settleFails);
+    }
+    if (command === 'delete_event') {
+      return onFile.deleteFails != null ? Promise.reject(onFile.deleteFails) : Promise.resolve(null);
     }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
@@ -210,6 +215,7 @@ afterEach(() => {
   onFile.lastLook = null;
   onFile.deleteFails = null;
   onFile.createFails = null;
+  onFile.settleFails = null;
   onFile.createGate = null;
   onFile.savedId = null;
   STORE.colorLabels = [];
@@ -583,9 +589,29 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
 
     const order = invokeMock.mock.calls
       .map((call) => call[0])
-      .filter((command) => command === 'create_event' || command === 'update_event');
-    expect(order).toEqual(['create_event', 'update_event']);
+      .filter((command) => /^(settle|create|update)_event$/.test(command));
+    // What waits of the series arrives before either of them.
+    expect(order).toEqual(['settle_event', 'create_event', 'update_event']);
+    expect(calls('settle_event')[0][1]).toEqual({
+      id: 'ev-series',
+      calendarId: 'cal-work',
+      // Its new part is made from this copy: somebody may have changed it since.
+      opened: SERIES,
+    });
+    // Settled, it has another version: the cut says from which copy it was made.
+    expect(calls('update_event')[0][1]).toMatchObject({ before: SERIES });
     expect(calls('delete_event')).toHaveLength(0);
+  });
+
+  it('writes neither where something still waits of the series', async () => {
+    deviceInBerlin();
+    onFile.series = SERIES;
+    onFile.settleFails = coreError(Facts.refused('earlier-change-waits', 'question', 'conflict'));
+    await open(JULY);
+    save();
+    await screen.findByText(/frühere Änderung|earlier change/i);
+    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('update_event')).toHaveLength(0);
   });
 
   it('deletes the new series again when cutting the old one was refused', async () => {

@@ -345,10 +345,10 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
               <Pressable
                 key={`e-${eventInstanceKey(ev)}`}
                 accessibilityRole="button"
-                accessibilityLabel={t('dialogs.search.eventAria', {
-                  title: ev.title,
-                  secondary,
-                })}
+                accessibilityLabel={
+                  t('dialogs.search.eventAria', { title: ev.title, secondary }) +
+                  pendingSuffix(t, ev)
+                }
                 // A search hit has no row actions — it only opens the editor.
                 accessibilityHint={t('mobile.openHint')}
                 // As the calendar opens a row: an occurrence the provider
@@ -371,6 +371,7 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
                 style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               >
                 <Text style={styles.rowTitle} importantForAccessibility="no">
+                  <PendingGlyph item={ev} />
                   {ev.title}
                 </Text>
                 <Text style={styles.rowSecondary} importantForAccessibility="no">

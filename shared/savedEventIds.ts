@@ -46,6 +46,10 @@ export interface EventSaveOptions<E> {
   changed?: readonly E[];
   /** The event as the surface opened it, where it held it for a while. */
   before?: E;
+  /** The surface can show a save that waits: where the provider cannot take it
+   *  now, it is kept on this device and the event comes back with `pending`.
+   *  Without it such a save fails, as it must where a later step needs it. */
+  mayWait?: boolean;
 }
 
 /**
@@ -203,4 +207,22 @@ export function groupHolding(
     if (group) return { group, anchor: key };
   }
   return null;
+}
+
+/**
+ * Whether an editor's save of `event` can wait for its provider: not where a
+ * group holds the event, since the other copies are asked about right after the
+ * save, which must have arrived then. Nor where the group cannot be read
+ * (`read` is the API's `eventGroupsForEvents`).
+ */
+export async function isUngrouped(
+  event: { id: string; calendar_id: string; series_id?: unknown },
+  read: (keys: SeriesKey[]) => Promise<readonly EventGroup[]>,
+): Promise<boolean> {
+  const keys = savedSeriesKeys(event, []);
+  try {
+    return groupHolding(await read(keys), keys) === null;
+  } catch {
+    return false;
+  }
 }

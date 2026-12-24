@@ -166,6 +166,7 @@ fn host(store: &Store) -> EventWriteHost<'_> {
         db: &store.db,
         plugins: &PLUGINS,
         event_log: &store.log,
+        operations: &store.operations,
         notice: &store.heard,
     }
 }
@@ -184,6 +185,7 @@ async fn save(store: &Store, event: Event, previous: Option<&str>) -> cal_core::
         previous_calendar_id: previous.map(str::to_string),
         before: None,
         changed_occurrences: Vec::new(),
+        may_wait: false,
     };
     update_event(&host(store), save).await
 }
@@ -294,6 +296,7 @@ async fn a_save_is_compared_with_the_copy_the_editor_opened() {
             previous_calendar_id: Some("cal-a".into()),
             before,
             changed_occurrences: Vec::new(),
+            may_wait: false,
         };
         let saved = update_event(&host(&store), save).await;
         if known {
@@ -323,6 +326,7 @@ async fn a_local_save_keeps_what_another_device_changed() {
         previous_calendar_id: Some(home.clone()),
         before: Some(opened.clone()),
         changed_occurrences: Vec::new(),
+        may_wait: false,
     };
     for to in [&home, &work] {
         let opened = local_event(&store, &home).await;
@@ -371,6 +375,7 @@ async fn a_local_save_over_an_unchanged_event_stands_as_it_is() {
         previous_calendar_id: None,
         before: Some(opened),
         changed_occurrences: Vec::new(),
+        may_wait: false,
     };
     let saved = update_event(&host(&store), save).await.unwrap();
     assert_eq!(saved.title, edit.title);
@@ -450,7 +455,9 @@ async fn a_failed_write_reads_the_calendar_again() {
         let host = host(&store);
         let failed = match *write {
             "update" => save(&store, event("ev-1", "cal-a"), None).await.map(drop),
-            "delete" => delete_event(&host, "ev-1", Some("cal-a"), false).await,
+            "delete" => delete_event(&host, "ev-1", Some("cal-a"), false, false)
+                .await
+                .map(drop),
             _ => skip_occurrence(&host, "ev-1", at, "cal-a", false).await,
         };
         assert!(matches!(failed, Err(Error::Network(_))), "{write}");
@@ -466,7 +473,9 @@ async fn a_failed_write_reads_the_calendar_again() {
         save(&store, event("ev-1", "cal-gone"), None)
             .await
             .map(drop),
-        delete_event(&host, "ev-1", Some("cal-gone"), false).await,
+        delete_event(&host, "ev-1", Some("cal-gone"), false, false)
+            .await
+            .map(drop),
         skip_occurrence(&host, "ev-1", at, "cal-gone", false).await,
     ] {
         assert!(matches!(refused, Err(Error::NotFound(_))), "{refused:?}");
@@ -522,7 +531,7 @@ async fn a_move_across_creates_first_and_then_deletes() {
         assert_eq!(*provider.tied_then.lock().unwrap(), both("cal-b made"));
         let heard = ["written cal-b", "written cal-a", "changed"];
         assert_eq!(store.heard.take(), heard);
-        delete_event(&host(&store), "made", Some("cal-b"), false)
+        delete_event(&host(&store), "made", Some("cal-b"), false, false)
             .await
             .unwrap();
         provider.asked();
@@ -707,6 +716,7 @@ async fn a_move_brings_the_changed_occurrences_where_they_are_taken() {
                 .into(),
             ..event("ev-1::rid::2026-08-10T08:00:00Z", "cal-a")
         }],
+        may_wait: false,
     };
     let refused = update_event(&host(&store), moved("cal-g", false)).await;
     assert!(
@@ -828,7 +838,7 @@ async fn a_deletion_ends_what_hangs_on_the_event() {
     }
     assert_eq!(tied(&store), both("cal-a ev-1"));
     for id in ["ev-1", "ev-2"] {
-        let deleted = delete_event(&host, id, Some("cal-a"), true).await;
+        let deleted = delete_event(&host, id, Some("cal-a"), true, false).await;
         deleted.unwrap();
         assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
     }
@@ -862,7 +872,7 @@ async fn a_local_deletion_and_a_skip_are_told() {
     skip_occurrence(&host, &id, at, &home, false).await.unwrap();
     let there = store.local.get_event_by_id(&id).unwrap().unwrap();
     assert_eq!(there.recurrence.unwrap().exceptions, [at]);
-    delete_event(&host, &id, None, false).await.unwrap();
+    delete_event(&host, &id, None, false, false).await.unwrap();
     assert!(store.local.get_event_by_id(&id).unwrap().is_none());
     let told = [format!("event.updated {id}"), format!("event.deleted {id}")];
     assert_eq!(store.told().await, told);
@@ -871,7 +881,7 @@ async fn a_local_deletion_and_a_skip_are_told() {
     assert!(text.contains("2026-08-10"), "the skipped day is told");
 
     // Nothing was written, so nobody hears of it.
-    let gone = delete_event(&host, &id, None, false).await;
+    let gone = delete_event(&host, &id, None, false, false).await;
     assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
     assert_eq!(store.heard.take(), [] as [String; 0]);
 }

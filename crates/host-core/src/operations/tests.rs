@@ -23,9 +23,9 @@ mod list;
 #[path = "turns_tests.rs"]
 mod turns;
 
-/// Let `change` wait for a task of `list`, for the tests of what shows it.
-pub(crate) fn keep(db: &DbHandle, account: &str, list: &str, change: TaskChange) {
-    let item = native_id(&change.base.id).to_owned();
+/// Let `change` wait for an item of `list`, for the tests of what shows it.
+pub(crate) fn keep<T: Waits>(db: &DbHandle, account: &str, list: &str, change: Change<T>) {
+    let item = key_of(T::SUBJECT, change.base.id());
     let mut op = Operation::new(account, list, &item, change, now_ms());
     let plugins = plugin_core::PluginManager::new("0.1.0");
     db.with_conn(|c| {
@@ -257,6 +257,7 @@ impl PendingWhat {
         match self {
             Self::Task(edit) => *edit,
             Self::Contact(edit) => panic!("a contact: {edit:?}"),
+            Self::Event(edit) => panic!("an event: {edit:?}"),
         }
     }
 }
@@ -272,7 +273,7 @@ impl Begun {
 }
 
 struct Fixture {
-    _tmp: TempDir,
+    tmp: TempDir,
     db: DbHandle,
     cache: Arc<CacheStore>,
     board: Arc<Board>,
@@ -296,13 +297,13 @@ impl Fixture {
             })
             .to_vec();
         let told = Arc::new(Told::default());
-        let operations = running(&db, &cache, &board, &told);
+        let operations = running(&tmp, &db, &cache, &board, &told);
         crate::cache::refresh_tasks(&cache, &*board, ACC, LIST)
             .await
             .unwrap();
         board.asked();
         Self {
-            _tmp: tmp,
+            tmp,
             db,
             cache,
             board,
@@ -314,7 +315,7 @@ impl Fixture {
 
     /// Another Aperio on the same database.
     fn another(&self) -> Arc<Operations> {
-        running(&self.db, &self.cache, &self.board, &self.told)
+        running(&self.tmp, &self.db, &self.cache, &self.board, &self.told)
     }
 
     fn shown(&self, id: &str) -> Task {
@@ -507,6 +508,7 @@ impl Fixture {
 }
 
 fn running(
+    tmp: &TempDir,
     db: &DbHandle,
     cache: &Arc<CacheStore>,
     board: &Arc<Board>,
@@ -528,6 +530,7 @@ fn running(
         Arc::new(registry),
         Arc::clone(cache),
         db.clone(),
+        crate::write_fixture::event_log(tmp.path()),
         observer,
     ))
 }

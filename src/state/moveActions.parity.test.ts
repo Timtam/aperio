@@ -23,6 +23,7 @@ const { invokeMock, phone } = vi.hoisted(() => ({
     createEvent: vi.fn(),
     getEventById: vi.fn(),
     getWholeSeries: vi.fn(),
+    settleEvent: vi.fn(),
     updateEvent: vi.fn(),
     updateTask: vi.fn(),
   },
@@ -312,7 +313,11 @@ describe('an occurrence moved: a busy cancel after its copy landed keeps the ori
     await expect(desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).resolves.toEqual(
       expect.objectContaining({ id: 'copy', original_left_in: 'c1' }),
     );
-    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['create_event', 'add_event_exdate']);
+    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual([
+      'settle_event',
+      'create_event',
+      'add_event_exdate',
+    ]);
   });
 
   it('phone: the copy names where the original stayed', async () => {
@@ -321,6 +326,7 @@ describe('an occurrence moved: a busy cancel after its copy landed keeps the ori
     await expect(phoneMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).resolves.toEqual(
       expect.objectContaining({ id: 'copy', original_left_in: 'c1' }),
     );
+    expect(phone.settleEvent).toHaveBeenCalledWith('e1', 'c1');
     expect(phone.createEvent).toHaveBeenCalledTimes(1);
   });
 
@@ -344,7 +350,11 @@ describe('an occurrence moved: a busy cancel after its copy landed keeps the ori
     await expect(moveEventToDay(occurrence, '2026-06-10', 'occurrence', null)).rejects.toBeInstanceOf(
       OriginalKeptError,
     );
-    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['create_event', 'add_event_exdate']);
+    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual([
+      'settle_event',
+      'create_event',
+      'add_event_exdate',
+    ]);
   });
 });
 

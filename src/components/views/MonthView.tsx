@@ -44,8 +44,6 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  thisAndFutureDeletedKey,
-  withDeletionsNotRestored,
   writeErrorMessage,
   SeriesNotLoadedError,
 } from '@aperio/shared';
@@ -73,7 +71,11 @@ import { useEvents } from '../../state/useEvents';
 import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTasks } from '../../state/useTasks';
-import { withWaiting } from '../../state/waitingWords';
+import {
+  deletedOrWaiting,
+  followingDeletedOrWaiting,
+  withWaiting,
+} from '../../state/waitingWords';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useViewState } from '../../state/viewStateContext';
@@ -484,34 +486,22 @@ export function MonthView() {
             ),
           );
         } else if (scope === 'this_and_future' && occIso) {
-          // At the first occurrence there is nothing to keep, and the whole
-          // series goes; the sentence says which (decision 118).
-          // Its cut can bring deleted occurrences back too (253): any that
-          // could not be deleted again are said with it.
-          const cut: { back?: readonly string[] } = {};
-          const outcome = await deleteThisAndFuture(ev, occIso, sendCancellations, (saved) => {
-            cut.back = saved.deletions_not_restored;
-          });
+          const done = await deleteThisAndFuture(ev, occIso, sendCancellations);
           announce(
-            withDeletionsNotRestored(
-              t(thisAndFutureDeletedKey(outcome, sendCancellations), {
-                title: ev.title,
-              }),
-              cut.back,
-              i18n.language,
-              t,
-            ),
+            await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
           );
         } else {
-          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
-          announce(
-            t(
-              sendCancellations
-                ? 'dialogs.event.meetingCancelled'
-                : 'dialogs.event.deleted',
-              { title: ev.title },
-            ),
+          const kept = await deleteEventByUser(
+            seriesIdOf(ev),
+            ev.calendar_id,
+            sendCancellations,
+            { mayWait: true },
           );
+          const said = t(
+            sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
+            { title: ev.title },
+          );
+          announce(await deletedOrWaiting(said, kept, t));
         }
         // Local view-state dialogs don't go through DialogState.close(),
         // so the dataVersion bump has to be explicit here.
@@ -586,15 +576,15 @@ export function MonthView() {
       // Where the dragged row's start landed, for the sentences below (K1).
       let landed: string | undefined;
       try {
-        let back: string[] | undefined;
+        let saved: CalendarEvent | undefined;
         const moved = await moveEventToDay(
           ev,
           dayKey,
           scope,
           calendarById.get(ev.calendar_id),
           {
-            onSeriesSaved: (saved) => {
-              back = saved.deletions_not_restored;
+            onSaved: (event) => {
+              saved = event;
             },
             onLanded: (start) => {
               landed = start;
@@ -608,12 +598,13 @@ export function MonthView() {
         // deleted again (decision 253) are said in place of the plain move;
         // a time of day that moved on this device is named either way (K1,
         // K6).
+        const back = saved?.deletions_not_restored;
         const back253 = deletionsNotRestoredSentence(back, ev.title, i18n.language, t);
-        announce(
+        const said =
           back253 === null
             ? dayDropSentence(ev, dayKey, landed, fmt, t)
-            : withLandedAfter(back253, ev, dayKey, landed, fmt, t),
-        );
+            : withLandedAfter(back253, ev, dayKey, landed, fmt, t);
+        announce(await withWaiting(said, [saved], t));
         invalidateData();
       } catch (err) {
         if (err instanceof CalendarReadOnlyError) {
@@ -1105,6 +1096,7 @@ export function MonthView() {
                           <span className="month-allday-bar__title">
                             {bar.event.title}
                           </span>
+                          <PendingGlyph item={bar.event} />
                           {bar.continuesAfter && (
                             <span
                               className="month-allday-bar__chevron"
@@ -1446,7 +1438,8 @@ export function MonthView() {
                               })
                             : ariaBase) +
                           groupSuffix +
-                          (ev.cancelled ? t('views.eventCancelledSuffix') : '');
+                          (ev.cancelled ? t('views.eventCancelledSuffix') : '') +
+                          pendingSuffix(t, ev);
                         return (
                           <span
                             key={eventInstanceKey(ev)}
@@ -1495,6 +1488,9 @@ export function MonthView() {
                                 : undefined
                             }
                           >
+                            {/* Before the title: a long one is cut off, and
+                                the mark behind it with it. */}
+                            <PendingGlyph item={ev} />
                             {ev.title}
                             {span && (
                               <span className="month-event__span">

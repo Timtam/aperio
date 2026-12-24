@@ -49,6 +49,7 @@ import {
   getEventById,
   getWholeSeries,
   setEventColor,
+  settleEvent,
   updateEvent as apiUpdateEvent,
   updateTask,
 } from '../api/client';
@@ -356,6 +357,9 @@ export async function moveOrCopyEvent(
   // becomes, on the zones it stood on (E6, T9); a series with the zones it
   // repeats on (T1).
   const zones = zonesWrittenInto(source, steps.target, asOccurrence);
+  if (mode === 'move') {
+    await settleEvent(seriesIdOf(event), event.calendar_id);
+  }
   const created = await (steps.wait ?? writeWithoutWaiting)(
     !asOccurrence && createsInSteps(steps.target, source.recurrence, changed),
     () =>
@@ -434,10 +438,11 @@ export async function moveEventToDay(
 
 /** How a move of a whole series goes out, and what the caller hears back. */
 export interface MoveOptions {
-  /** The series as the provider saved it, when the whole series moved: it
-   *  names deleted occurrences that came back and could not be deleted again
-   *  (decision 253), for the caller to say. */
-  onSeriesSaved?: (saved: CalendarEvent) => void;
+  /** A single event or a whole series as its save gave it back, for the caller
+   *  to say: a series names deleted occurrences that came back and could not
+   *  be deleted again (decision 253), and either can wait for its provider
+   *  (`pending`). */
+  onSaved?: (saved: CalendarEvent) => void;
   /** The user's yes to the question a refused move asked (decision 250): the
    *  whole series' write goes out with `accepts_exception_loss`, on that one
    *  write only. */
@@ -573,6 +578,7 @@ export async function moveEventToSlot(
   }
 
   if (write.kind === 'carve-out') {
+    await settleEvent(write.seriesId, event.calendar_id);
     const created = await apiCreateEvent({
       calendar_id: event.calendar_id,
       title: event.title,
@@ -610,12 +616,17 @@ export async function moveEventToSlot(
   }
 
   if (!isSeriesOccurrence(event) && !event.recurrence?.rrule) {
-    await apiUpdateEvent({
-      ...event,
-      id: seriesIdOf(event),
-      start: newStart,
-      end: newEnd,
-    });
+    const saved = await apiUpdateEvent(
+      {
+        ...event,
+        id: seriesIdOf(event),
+        start: newStart,
+        end: newEnd,
+      },
+      undefined,
+      { before: event, mayWait: true },
+    );
+    options.onSaved?.(saved);
     options.onLanded?.(newStart);
     return true;
   }
@@ -707,7 +718,7 @@ async function moveSeries(
   dropped: string,
   delta: number,
   minute: number | null,
-  { onSeriesSaved, acceptsLoss, calendar, onLanded }: MoveOptions,
+  { onSaved, acceptsLoss, calendar, onLanded }: MoveOptions,
 ): Promise<boolean> {
   const seriesId = seriesIdOf(event);
   const master =
@@ -768,7 +779,7 @@ async function moveSeries(
   if (answer.outcome === 'refused') {
     throw new SeriesShiftRefusedError(answer.reason);
   }
-  const saved = await apiUpdateEvent({
+  const moved: CalendarEvent = {
     ...master,
     start,
     end,
@@ -790,8 +801,9 @@ async function moveSeries(
     },
     // The consent the question gave rides this one write (decision 250).
     ...(acceptsLoss ? { accepts_exception_loss: true } : {}),
-  });
-  onSeriesSaved?.(saved);
+  };
+  const saved = await apiUpdateEvent(moved, undefined, { before: master, mayWait: true });
+  onSaved?.(saved);
   // The dragged row moved as each occurrence did.
   onLanded?.(
     allDay

@@ -859,10 +859,19 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("deleteEvent") { (id: String, calendarId: String?, sendCancellations: Bool?) in
+    AsyncFunction("deleteEventJson") { (id: String, calendarId: String?, sendCancellations: Bool?, mayWait: Bool) -> String? in
+      try self.inBackgroundTask("aperio.deleteEvent") {
+        try self.hostCoded {
+          try self.host.deleteEventJson(
+            id: id, calendarId: calendarId, sendCancellations: sendCancellations,
+            mayWait: mayWait)
+        }
+      }
+    }.runOnQueue(writeQueue)
+
+    AsyncFunction("settleEvent") { (id: String, calendarId: String, openedJson: String?) in
       try self.hostCoded {
-        try self.host.deleteEvent(
-          id: id, calendarId: calendarId, sendCancellations: sendCancellations)
+        try self.host.settleEvent(id: id, calendarId: calendarId, openedJson: openedJson)
       }
     }.runOnQueue(writeQueue)
 

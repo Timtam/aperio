@@ -1,7 +1,7 @@
 // Fixtures of the pending changes, for the tests of their words and of the page
 // that shows them.
 
-import type { Contact, PendingChange, PendingWhat, Task } from '@aperio/shared';
+import type { CalendarEvent, Contact, PendingChange, PendingWhat, Task } from '@aperio/shared';
 
 type EditOf<S extends PendingWhat['of']> = Extract<PendingWhat, { of: S }>;
 
@@ -65,6 +65,45 @@ export function aContact(over: Partial<Contact> = {}): Contact {
   };
 }
 
+/** An hour on 24 December, on this device's clock. */
+export function anEvent(over: Partial<CalendarEvent> = {}): CalendarEvent {
+  return {
+    id: 'event-1',
+    calendar_id: 'cal-1',
+    title: 'Zahnarzt',
+    description: null,
+    location: null,
+    start: new Date(2026, 11, 24, 9, 30).toISOString(),
+    end: new Date(2026, 11, 24, 10, 30).toISOString(),
+    all_day: false,
+    recurrence: null,
+    tzid: null,
+    end_tzid: null,
+    color_label: null,
+    reminders: [],
+    sound: null,
+    attendees: [],
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    etag: null,
+    ...over,
+  };
+}
+
+/** An edit that names a place, as the list says it. */
+export function anEventEdit(over: Partial<EditOf<'event'>> = {}): EditOf<'event'> {
+  return {
+    of: 'event',
+    before: anEvent(),
+    after: anEvent({ location: 'Praxis' }),
+    fields: ['location'],
+    theirs: null,
+    their_fields: [],
+    can_keep_mine: false,
+    ...over,
+  };
+}
+
 /** An edit that adds a note, as the list says it. */
 export function aContactEdit(over: Partial<EditOf<'contact'>> = {}): EditOf<'contact'> {
   return {
@@ -100,6 +139,12 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     const gone = kind === 'delete_contact' ? { after: null, fields: [] } : {};
     const of = { list_id: 'book-1', item_id: 'contact-1', title: 'Ada Lovelace' };
     return { ...aChange({ ...of, what: aContactEdit(gone), ...rest }), kind };
+  }
+  if (over.kind === 'edit_event' || over.kind === 'delete_event') {
+    const { kind, ...rest } = over;
+    const gone = kind === 'delete_event' ? { after: null, fields: [] } : {};
+    const of = { list_id: 'cal-1', item_id: 'event-1', title: 'Zahnarzt' };
+    return { ...aChange({ ...of, what: anEventEdit(gone), ...rest }), kind };
   }
   const edit = over.kind === 'delete_task' ? anEdit({ after: null, fields: [] }) : anEdit();
   return {

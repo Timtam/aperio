@@ -46,7 +46,11 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
-import { withWaiting } from '../../state/waitingWords';
+import {
+  deletedOrWaiting,
+  followingDeletedOrWaiting,
+  withWaiting,
+} from '../../state/waitingWords';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import {
@@ -109,9 +113,7 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  thisAndFutureDeletedKey,
   type TimedSpan,
-  withDeletionsNotRestored,
   writeErrorMessage,
   SeriesNotLoadedError,
 } from '@aperio/shared';
@@ -180,7 +182,7 @@ function slotStyle(
  *  Mirrors DayView's OutsideBandEntry. */
 interface OutsideBandEntry {
   key: string;
-  title: string;
+  item: CalendarEvent | Task;
   /** Localised start time, e.g. "06:00" — so the bar reads "06:00 Title". */
   time: string;
   colorHex?: string;
@@ -223,7 +225,8 @@ function WeekOutsideBand({
           onClick={e.onOpen}
         >
           {e.time && <span className="week-grid__outside-time">{e.time}</span>}
-          <span className="week-grid__outside-title">{e.title}</span>
+          <span className="week-grid__outside-title">{e.item.title}</span>
+          <PendingGlyph item={e.item} />
         </button>
       ))}
     </div>
@@ -614,7 +617,7 @@ export function WeekView() {
             : fmt.format(new Date(ev.start), 'p');
           entry = {
             key: `ev-${ev.id}`,
-            title: ev.title,
+            item: ev,
             time: startStr,
             colorHex:
               resolveEventColor(ev, calendarById, labelById).hex ?? undefined,
@@ -625,7 +628,7 @@ export function WeekView() {
           const t0 = item.entry.time;
           entry = {
             key: `task-${task.id}`,
-            title: task.title,
+            item: task,
             time: t0 ? fmt.format(new Date(`${dayKey}T${t0}`), 'p') : '',
             colorHex:
               resolveTaskColor(task, taskListById, labelById, sectionColorById)
@@ -958,7 +961,7 @@ export function WeekView() {
       // Where the dragged row's start landed, for the sentences below (K1).
       let landed: string | undefined;
       try {
-        let back: string[] | undefined;
+        let saved: CalendarEvent | undefined;
         const moved = await moveEventToSlot(
           ev,
           dayKey,
@@ -966,8 +969,8 @@ export function WeekView() {
           scope,
           calendarById.get(ev.calendar_id),
           {
-            onSeriesSaved: (saved) => {
-              back = saved.deletions_not_restored;
+            onSaved: (event) => {
+              saved = event;
             },
             onLanded: (start) => {
               landed = start;
@@ -979,6 +982,7 @@ export function WeekView() {
         if (!moved) return; // nothing changed — nothing to announce
         // Deleted occurrences of the series that came back and could not be
         // deleted again (decision 253) are said in place of the plain move.
+        const back = saved?.deletions_not_restored;
         const backSentence = deletionsNotRestoredSentence(back, ev.title, i18n.language, t);
         // A drop on a day names a time of day that moved on this device
         // (K1, K6), also after the deleted occurrences that came back; a
@@ -991,13 +995,13 @@ export function WeekView() {
                 date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
                 time: clockAt(minute, dayKey),
               });
-        announce(
+        const said =
           backSentence === null
             ? movedSentence
             : minute === null
               ? withLandedAfter(backSentence, ev, dayKey, landed, fmt, t)
-              : backSentence,
-        );
+              : backSentence;
+        announce(await withWaiting(said, [saved], t));
         invalidateData();
       } catch (err) {
         if (err instanceof CalendarReadOnlyError) {
@@ -1152,35 +1156,23 @@ export function WeekView() {
           );
         } else if (scope === 'this_and_future' && occIso) {
           // Truncate the series so it ends just before this occurrence.
-          // At the first occurrence there is nothing to keep, and the whole
-          // series goes; the sentence says which (decision 118).
-          // Its cut can bring deleted occurrences back too (253): any that
-          // could not be deleted again are said with it.
-          const cut: { back?: readonly string[] } = {};
-          const outcome = await deleteThisAndFuture(ev, occIso, sendCancellations, (saved) => {
-            cut.back = saved.deletions_not_restored;
-          });
+          const done = await deleteThisAndFuture(ev, occIso, sendCancellations);
           announce(
-            withDeletionsNotRestored(
-              t(thisAndFutureDeletedKey(outcome, sendCancellations), {
-                title: ev.title,
-              }),
-              cut.back,
-              i18n.language,
-              t,
-            ),
+            await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
           );
         } else {
           // Series deletes always target the master row.
-          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
-          announce(
-            t(
-              sendCancellations
-                ? 'dialogs.event.meetingCancelled'
-                : 'dialogs.event.deleted',
-              { title: ev.title },
-            ),
+          const kept = await deleteEventByUser(
+            seriesIdOf(ev),
+            ev.calendar_id,
+            sendCancellations,
+            { mayWait: true },
           );
+          const said = t(
+            sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
+            { title: ev.title },
+          );
+          announce(await deletedOrWaiting(said, kept, t));
         }
         // Local view-state dialogs don't go through DialogState.close(),
         // so the dataVersion bump has to be explicit here.
@@ -1658,6 +1650,7 @@ export function WeekView() {
                     <span className="week-allday-bar__title">
                       {bar.event.title}
                     </span>
+                    <PendingGlyph item={bar.event} />
                     {bar.continuesAfter && (
                       <span className="week-allday-bar__chevron" aria-hidden="true">
                         ›
@@ -2169,7 +2162,8 @@ export function WeekView() {
                             })
                           : ariaBase) +
                         groupSuffix +
-                        (ev.cancelled ? t('views.eventCancelledSuffix') : '');
+                        (ev.cancelled ? t('views.eventCancelledSuffix') : '') +
+                        pendingSuffix(t, ev);
                       // All-day events are visualised by the lane above in BOTH
                       // modes; their per-day chip stays in the listbox as the
                       // aria-activedescendant target but is clipped out of the
@@ -2289,6 +2283,7 @@ export function WeekView() {
                               </span>
                             )}
                             <span className="week-event__title">{ev.title}</span>
+                            <PendingGlyph item={ev} />
                             {span && (
                               <span className="week-event__span">
                                 {t('views.multiDayCompact', {

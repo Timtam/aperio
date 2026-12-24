@@ -1015,10 +1015,29 @@ describe('thisAndFutureDeletedKey', () => {
 describe('writeSeriesSplit', () => {
   /** A host error, as both surfaces hand it over. */
   const coded = (code: string, message: string) => ({ code, message });
+  /** Nothing waits of the series. */
+  const settle = async () => undefined;
+
+  it('writes nothing where something still waits of the series', async () => {
+    const waits = coreError(Facts.refused('earlier-change-waits', 'question', 'conflict'));
+    const io = {
+      settle: vi.fn(async () => {
+        throw waits;
+      }),
+      createTail: vi.fn(async () => ({ id: 'tail' })),
+      truncate: vi.fn(async () => undefined),
+      removeTail: vi.fn(async () => undefined),
+    };
+    await expect(writeSeriesSplit(io, plan)).rejects.toBe(waits);
+    expect(io.createTail).not.toHaveBeenCalled();
+    expect(io.truncate).not.toHaveBeenCalled();
+    expect(io.removeTail).not.toHaveBeenCalled();
+  });
 
   it('refuses a series with nothing before the cutoff, and writes nothing', async () => {
     // The type refuses it already; this is the plan that got past it.
     const io = {
+      settle: vi.fn(async () => undefined),
       createTail: vi.fn(async () => ({ id: 'tail' })),
       truncate: vi.fn(async () => undefined),
       removeTail: vi.fn(async () => undefined),
@@ -1049,6 +1068,7 @@ describe('writeSeriesSplit', () => {
     try {
       written = await writeSeriesSplit(
         {
+          settle,
           createTail: async () => ({ id: 'tail' }),
           truncate: async () => {
             throw failure;
@@ -1070,6 +1090,7 @@ describe('writeSeriesSplit', () => {
     const order: string[] = [];
     const created = await writeSeriesSplit(
       {
+        settle,
         createTail: async (rec) => {
           order.push(`create:${rec.rrule}`);
           return { id: 'tail' };
@@ -1097,6 +1118,7 @@ describe('writeSeriesSplit', () => {
     try {
       await writeSeriesSplit(
         {
+          settle,
           createTail: async () => {
             throw new Error('the server said no');
           },
@@ -1193,6 +1215,7 @@ describe('writeSeriesSplit', () => {
     try {
       await writeSeriesSplit(
         {
+          settle,
           createTail: async () => {
             throw leftover;
           },
@@ -1220,6 +1243,7 @@ describe('writeSeriesSplit', () => {
     try {
       await writeSeriesSplit(
         {
+          settle,
           createTail: async () => {
             throw takenBack;
           },
@@ -1379,6 +1403,7 @@ describe('carrying a future edit to another copy', () => {
     let tailRule: string | null = null;
     await writeSeriesSplit(
       {
+        settle: async () => undefined,
         truncate: async (rule) => {
           headRule = rule;
         },

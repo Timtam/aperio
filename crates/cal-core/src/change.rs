@@ -1,8 +1,8 @@
 //! A change of something a provider keeps, as it waits for that provider: what was
 //! there when it was made, what you want, and what is still to be sent once
 //! somebody else changed the same thing meanwhile. The part of
-//! [`crate::operation`] that is the same for a task and a contact; what only one
-//! of them knows, its [`Item`] says.
+//! [`crate::operation`] that is the same for a task, a contact and an event; what
+//! only one of them knows, its [`Item`] says.
 
 use std::fmt::Debug;
 
@@ -33,6 +33,12 @@ pub trait Item: Clone + PartialEq {
     /// than the order of a list.
     fn alike(field: Self::Field, a: &Self, b: &Self) -> bool {
         Self::same(field, a, b)
+    }
+
+    /// Whether nobody changed `field` since the copy `seen`, given the one the
+    /// provider has `now`.
+    fn untouched(field: Self::Field, now: &Self, seen: &Self) -> bool {
+        Self::same(field, now, seen)
     }
 
     /// `row` with what `from` says in `fields`; everything else, the id and the
@@ -274,8 +280,9 @@ impl<T: Item> Change<T> {
         {
             return Remaining::Nothing;
         }
-        let theirs =
-            |field: &T::Field| !T::same(*field, row, target) && !T::same(*field, row, &self.base);
+        let theirs = |field: &T::Field| {
+            !T::same(*field, row, target) && !T::untouched(*field, row, &self.base)
+        };
         let theirs: Vec<_> = self.fields.iter().copied().filter(theirs).collect();
         if !theirs.is_empty() {
             return Remaining::Ask(theirs);

@@ -40,6 +40,7 @@ use crate::db::{DbError, DbHandle, DbResult};
 use crate::operations::WaitingChanges;
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 
+mod event_rows;
 mod observer;
 mod own_identity;
 mod own_saves;
@@ -231,6 +232,7 @@ pub fn drop_unserved_caches(
     Ok(dropped)
 }
 
+pub(crate) use event_rows::{drop_event, event_key, event_row, has_occurrences_apart, put_event};
 pub(crate) use observer::tell_refreshed;
 pub use observer::{CacheObserver, CacheRefreshStatus, FailingAccount, PassOutcome};
 pub(crate) use own_identity::own_person_asked;
@@ -1817,9 +1819,9 @@ impl CacheStore {
     /// ChangeKey).
     ///
     /// An editor, a group dialog or a meeting command still holding the id
-    /// from before a save or a refresh re-minted it finds its event: the
-    /// write-through of a renamed series replaces the old row at once
-    /// ([`Self::write_through_renamed_series`]), so an exact match alone
+    /// from before a save or a refresh re-minted it finds its event: a saved
+    /// event takes the place of the old row at once
+    /// ([`event_rows::put_event`]), so an exact match alone
     /// found nothing, and "remove meeting" right after "create meeting"
     /// deleted the meeting but left its link in the event (review of the
     /// group fix, 2026-11-28).
@@ -1844,103 +1846,6 @@ impl CacheStore {
         rows.into_iter()
             .find(|ev| ev.id == resolved_id)
             .or(Some(resolved))
-    }
-
-    /// Write a saved series (or single) through under the id its provider
-    /// handed back.
-    ///
-    /// A save in place can mint the event a new id: Exchange folds the item's
-    /// ChangeKey into it, and into the ids of the series' occurrences it keeps
-    /// apart (`M:item|ck::rid::…`). The snapshot still held the series under
-    /// the old id, so the next read served it under an id that no longer
-    /// existed, and the healing that keeps group members on their event took
-    /// the member back to it (Toni's manual round, 2026-11-28). The saved row
-    /// replaces the series' own, and the occurrences kept apart move under the
-    /// new id unchanged, so none of them stands next to the series as an
-    /// orphan. The next refresh brings what the provider holds; freshness
-    /// and window stay as they were.
-    ///
-    /// `sent_id` is the id the save was sent under, `held_id` the id of the
-    /// row the cache held for it when the write began (the write ticket's
-    /// [`crate::event_write::EventWriteTicket::held_id`]): an editor opened
-    /// before a refresh re-minted the id still sends the old one, and the
-    /// series then stands in the cache under the newer, which would otherwise
-    /// stay next to the saved row and show the series twice. Nothing happens
-    /// for a save that kept its id, or for one occurrence saved or detached:
-    /// the series' own row is not what came back. Rows of any other series
-    /// are left alone; a snapshot that never held the series gets the saved
-    /// row.
-    ///
-    /// The saved row is stored as a read carries it ([`Event::as_read`]): it
-    /// is the event as sent, and a later write built from it must not carry
-    /// this one's signals on. Where the save took the repeat away, the
-    /// occurrences kept apart go with it instead of standing as orphans.
-    pub fn write_through_renamed_series(
-        &self,
-        account: &str,
-        calendar: &str,
-        sent_id: &str,
-        held_id: Option<&str>,
-        saved: &Event,
-    ) -> DbResult<()> {
-        let marker = cal_core::OVERRIDE_ID_MARKER;
-        if sent_id == saved.id || sent_id.contains(marker) || saved.id.contains(marker) {
-            return Ok(());
-        }
-        let mut series = vec![sent_id];
-        if let Some(held) = held_id.filter(|held| !held.contains(marker) && *held != sent_id) {
-            series.push(held);
-        }
-        let saved = saved.as_read();
-        let repeats = saved.recurrence.is_some();
-        let now = now_ts();
-        self.db.with_tx(|tx| {
-            let mut rows: Vec<(String, String)> = Vec::new();
-            for native in series.iter().map(|id| native_id(id)) {
-                let mut stmt = tx.prepare(
-                    "SELECT id, payload FROM cache_events
-                      WHERE account_id = ?1 AND calendar_id = ?2 AND native_id = ?3",
-                )?;
-                let found = stmt.query_map(params![account, calendar, native], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                })?;
-                for row in found {
-                    let row = row?;
-                    if !rows.iter().any(|(id, _)| *id == row.0) {
-                        rows.push(row);
-                    }
-                }
-            }
-            for (id, payload) in rows {
-                let slot = if series.contains(&id.as_str()) {
-                    None
-                } else if let Some(slot) = series.iter().find_map(|s| {
-                    id.strip_prefix(*s)
-                        .and_then(|rest| rest.strip_prefix(marker))
-                }) {
-                    Some(slot.to_string())
-                } else {
-                    continue;
-                };
-                tx.execute(
-                    "DELETE FROM cache_events
-                      WHERE account_id = ?1 AND calendar_id = ?2 AND id = ?3",
-                    params![account, calendar, id],
-                )?;
-                let Some(slot) = slot.filter(|_| repeats) else {
-                    continue;
-                };
-                // An occurrence whose payload will not read is dropped with
-                // the old id rather than kept under it; the refresh brings it.
-                let Ok(mut occurrence) = serde_json::from_str::<Event>(&payload) else {
-                    continue;
-                };
-                occurrence.id = format!("{}{marker}{slot}", saved.id);
-                insert_event(tx, account, calendar, &occurrence, &now)?;
-            }
-            insert_event(tx, account, calendar, &saved, &now)?;
-            Ok(())
-        })
     }
 
     fn upsert_by_list<T: Serialize>(
@@ -3000,6 +2905,15 @@ fn put_row<T: Serialize>(
         return Ok(());
     }
     drop_row(c, table, account, list, id)?;
+    insert_row(c, table, (account, list, id), item)
+}
+
+fn insert_row<T: Serialize>(
+    c: &Connection,
+    table: &str,
+    (account, list, id): (&str, &str, &str),
+    item: &T,
+) -> DbResult<()> {
     c.execute(
         &format!(
             "INSERT INTO {table} (account_id, list_id, id, native_id, payload, cached_at)

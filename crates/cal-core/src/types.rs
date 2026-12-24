@@ -521,6 +521,10 @@ pub struct Event {
     /// ([`Calendar::invites_by_file`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub invites_by_file: bool,
+    /// Transient read-only: a change of this event has not reached its provider, as
+    /// [`Task::pending`]. On a series it goes for every occurrence shown of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<crate::operation::PendingMark>,
 }
 
 /// An attendee's RSVP status — RFC 5545 `PARTSTAT`, normalised across
@@ -660,7 +664,7 @@ impl Event {
     /// The event as a read carries it: every transient signal of a write
     /// (`send_invitations`, `keep_fields`, …) and every result of one
     /// (`deletions_not_restored`, `original_left_in`, `last_look_error`) back at
-    /// its empty value.
+    /// its empty value, and what a host says of a change that waits.
     ///
     /// What an adapter's update returns is the event as SENT with the
     /// provider's new id and tag, not a read. A store that keeps such a row
@@ -685,6 +689,7 @@ impl Event {
             clear_end_zone: false,
             zone_changed: false,
             end_zone_changed: false,
+            pending: None,
             ..self.clone()
         }
     }

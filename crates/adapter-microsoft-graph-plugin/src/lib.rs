@@ -177,6 +177,26 @@ unsafe extern "C" fn ffi_update_event(h: *mut c_void, a: *const u8, l: usize) ->
 }
 
 #[derive(Debug, Deserialize)]
+struct GetSeriesRowsArgs {
+    master: plugin_sdk::cal_core::Event,
+}
+
+unsafe extern "C" fn ffi_get_series_rows(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: GetSeriesRowsArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(
+        h,
+        move |p| async move { p.get_series_rows(&args.master).await },
+    )
+}
+
+#[derive(Debug, Deserialize)]
 struct DeleteEventArgs {
     event: ItemRef,
     #[serde(default)]
@@ -470,6 +490,7 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     get_events_delta: Some(ffi_get_events_delta),
     current_user_email: Some(ffi_current_user_email),
     respond_to_event: Some(ffi_respond_to_event),
+    get_series_rows: Some(ffi_get_series_rows),
     ..CalendarVtable::empty()
 };
 
@@ -763,6 +784,12 @@ mod tests {
         let schema = manifest().account.unwrap();
         assert_eq!(schema.oauth.as_ref().unwrap().client_secret_field, None);
         assert!(schema.fields.iter().all(|f| !f.is_secret()));
+    }
+
+    /// A changed event that waits is read again before it goes out.
+    #[test]
+    fn the_calendar_vtable_reads_an_event_again() {
+        assert!(crate::CALENDAR_VTABLE.get_series_rows.is_some());
     }
 
     #[test]

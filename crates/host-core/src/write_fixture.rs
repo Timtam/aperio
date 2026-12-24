@@ -1,6 +1,7 @@
 //! What the tests of the shared write paths stand on: the real local store,
 //! cache and sync log, and a notice that records what it hears.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use adapter_local::LocalAdapter;
@@ -8,9 +9,10 @@ use cal_core::{CalendarFeature, ContactsFeature, Event, TasksFeature};
 use sync_core::DeviceId;
 use tempfile::TempDir;
 
-use crate::cache::CacheStore;
+use crate::cache::{CacheObserver, CacheRefreshStatus, CacheStore, CacheUpdatedPayload};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
+use crate::operations::Operations;
 use crate::registry::AdapterRegistry;
 use crate::write_notice::WriteNotice;
 
@@ -44,6 +46,20 @@ impl WriteNotice for Heard {
     }
 }
 
+/// Nobody shows anything here.
+struct NoViews;
+
+impl CacheObserver for NoViews {
+    fn cache_updated(&self, _: &CacheUpdatedPayload) {}
+    fn refresh_status(&self, _: &CacheRefreshStatus) {}
+    fn pending_changed(&self) {}
+}
+
+/// The sync log of a device whose data lies in `dir`.
+pub fn event_log(dir: &Path) -> Arc<EventLogWriter> {
+    EventLogWriter::spawn(dir.to_path_buf(), DeviceId::from_string("device-a".into()))
+}
+
 pub struct Store {
     pub tmp: TempDir,
     pub db: DbHandle,
@@ -51,6 +67,8 @@ pub struct Store {
     pub registry: Arc<AdapterRegistry>,
     pub cache: Arc<CacheStore>,
     pub log: Arc<EventLogWriter>,
+    /// The changes that wait, where no view hears of them.
+    pub operations: Arc<Operations>,
     pub heard: Heard,
 }
 
@@ -59,21 +77,28 @@ impl Store {
     pub fn new() -> Self {
         let tmp = TempDir::new().unwrap();
         let db = DbHandle::open(tmp.path().join("test.sqlite")).unwrap();
-        let log = EventLogWriter::spawn(
-            tmp.path().to_path_buf(),
-            DeviceId::from_string("device-a".into()),
-        );
+        let log = event_log(tmp.path());
+        let registry = Arc::new(AdapterRegistry::new(
+            Arc::new(plugin_core::PluginManager::new("0.1.0")),
+            Arc::new(sync_engine::test_support::FakeSecrets::default()),
+        ));
+        let cache = Arc::new(CacheStore::new(db.clone()));
+        let operations = Arc::new(Operations::new(
+            registry.clone(),
+            cache.clone(),
+            db.clone(),
+            log.clone(),
+            Arc::new(NoViews),
+        ));
         Self {
             local: LocalAdapter::new(db.shared()),
-            registry: Arc::new(AdapterRegistry::new(
-                Arc::new(plugin_core::PluginManager::new("0.1.0")),
-                Arc::new(sync_engine::test_support::FakeSecrets::default()),
-            )),
-            cache: Arc::new(CacheStore::new(db.clone())),
             heard: Heard::default(),
             tmp,
             db,
+            registry,
+            cache,
             log,
+            operations,
         }
     }
 

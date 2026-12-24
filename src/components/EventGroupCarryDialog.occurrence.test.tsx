@@ -204,8 +204,8 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     const order = invokeMock.mock.calls
       .map((call) => call[0])
-      .filter((command) => command === 'create_event' || command === 'add_event_exdate');
-    expect(order).toEqual(['create_event', 'add_event_exdate']);
+      .filter((command) => /^(settle_event|create_event|add_event_exdate)$/.test(command));
+    expect(order).toEqual(['settle_event', 'create_event', 'add_event_exdate']);
   });
 
   it.each([

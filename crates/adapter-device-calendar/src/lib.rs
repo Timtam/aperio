@@ -512,6 +512,7 @@ fn map_event(d: DeviceEvent) -> Result<Event> {
         clear_end_zone: false,
         zone_changed: false,
         end_zone_changed: false,
+        pending: None,
         zones_read_only: false,
         organized_elsewhere: false,
         id: d.id,

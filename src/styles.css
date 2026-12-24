@@ -4849,6 +4849,11 @@ button[aria-disabled='true'] {
   font-weight: 700;
 }
 
+.month-event > .pending-glyph {
+  margin-right: var(--space-1);
+  margin-left: 0;
+}
+
 /* Inside a filled week/day task chip the priority glyph follows the chip's
  * own text colour (accent-fg); the subtasks/missed-tasks panels keep the
  * muted treatment above. */

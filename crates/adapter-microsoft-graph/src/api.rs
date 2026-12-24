@@ -333,6 +333,31 @@ fn not_renewed(err: GraphError) -> GraphError {
     }
 }
 
+/// `err`, met by a read that a write waits for, as the answer to the write.
+/// Graph did not turn the change down, which never got there: a 403 is a
+/// sign-in failure, as for every read, and is said as a 401, since a write's
+/// own 403 is the server's refusal (F7, DESIGN-write-operations.md §10). Any
+/// other status a write reads as one is an answer Aperio did not expect. Where
+/// the read's own answer was lost, the change was never sent.
+fn read_before_write(err: GraphError) -> GraphError {
+    match err {
+        GraphError::Network(message) => GraphError::Unreached(message),
+        GraphError::Http {
+            status: 403,
+            message,
+        } => GraphError::Http {
+            status: 401,
+            message,
+        },
+        GraphError::Http { status, message }
+            if cal_core::WriteRefusal::turned_down_by_status(status).is_some() =>
+        {
+            GraphError::Protocol(format!("HTTP {status}: {message}"))
+        }
+        other => other,
+    }
+}
+
 /// How a status asks to slow down (decision 270): 429, which did nothing, and
 /// 503 with a `Retry-After` header on a request that `writes` nothing — a write
 /// answered 503 may have been carried out, so it stays unsure (critique P23).
@@ -611,6 +636,16 @@ pub async fn create_event(
         .ok_or_else(|| GraphError::Protocol("create returned cancelled event".into()))
 }
 
+/// The event `event_id` as it is now, mapped as the calendar's read maps it.
+pub async fn event_now(
+    state: &ApiState,
+    calendar_id: &str,
+    event_id: &str,
+) -> GraphResult<Option<Event>> {
+    let path = format!("/me/events/{}", urlencoding(event_id));
+    map_event(state.get_json(&path).await?, calendar_id)
+}
+
 pub async fn update_event(state: &ApiState, ev: &Event) -> GraphResult<Event> {
     // Graph's PATCH endpoint is mounted at `/me/events/{id}` —
     // there's no per-calendar variant. The event id is globally
@@ -629,25 +664,11 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GraphResult<Event> {
     // property untouched.
     //
     // The extra GET costs one round-trip per update and is worth it: the
-    // alternative is silent, irreversible, server-side data loss. If it fails
-    // we send the body anyway — the user asked to save, and a failed save is
-    // worse than a flattened description.
-    let current = match state.get_json::<EventEntry>(&path).await {
-        Ok(current) => Some(current),
-        // A busy Graph does nothing now: nothing is sent, and the save says so
-        // (decision 270), rather than flattening the description for it.
-        Err(err @ GraphError::Busy { .. }) => return Err(err),
-        Err(err) => {
-            tracing::warn!(
-                ?err,
-                event_id = %ev.id,
-                "could not read the current event before update; sending the body as \
-                 plain text, which flattens an HTML description"
-            );
-            None
-        }
-    };
-    let body = body_for_update(current.as_ref(), ev)?;
+    // alternative is silent, irreversible, server-side data loss. For the same
+    // reason nothing is sent where it fails: the save says so, and waits if it
+    // can.
+    let current: EventEntry = state.get_json(&path).await.map_err(read_before_write)?;
+    let body = body_for_update(&current, ev)?;
 
     let entry: EventEntry = state.patch_json(&path, &body).await?;
     map_event(entry, &ev.calendar_id)?
@@ -677,24 +698,21 @@ fn description_matches(server: Option<&str>, outgoing: Option<&str>) -> bool {
 /// decision is unit-testable without an HTTP round-trip — it is the part that
 /// prevents server-side data loss, so it deserves a direct test rather than one
 /// that infers it from a serialised request.
-fn body_for_update(current: Option<&EventEntry>, ev: &Event) -> GraphResult<EventWriteBody> {
+fn body_for_update(current: &EventEntry, ev: &Event) -> GraphResult<EventWriteBody> {
     let mut body = event_to_body(ev)?;
-    if let Some(current) = current {
-        // Nothing to take away where the server holds no pattern: an
-        // occurrence, or a series some other client made single already
-        // (decision 280).
-        if matches!(body.recurrence, Some(None)) && current.recurrence.is_none() {
-            body.recurrence = None;
-        }
-        let server_text = current
-            .body
-            .as_ref()
-            .and_then(EventBodyRead::as_plain_text)
-            .filter(|s| !s.is_empty())
-            .or_else(|| current.body_preview.clone());
-        if description_matches(server_text.as_deref(), ev.description.as_deref()) {
-            body.body = None;
-        }
+    // Nothing to take away where the server holds no pattern: an occurrence,
+    // or a series some other client made single already (decision 280).
+    if matches!(body.recurrence, Some(None)) && current.recurrence.is_none() {
+        body.recurrence = None;
+    }
+    let server_text = current
+        .body
+        .as_ref()
+        .and_then(EventBodyRead::as_plain_text)
+        .filter(|s| !s.is_empty())
+        .or_else(|| current.body_preview.clone());
+    if description_matches(server_text.as_deref(), ev.description.as_deref()) {
+        body.body = None;
     }
     Ok(body)
 }
@@ -1132,7 +1150,7 @@ mod tests {
         let current: EventEntry = serde_json::from_str(SERVER_EVENT_HTML).expect("entry");
         // What the editor round-trips back: the flattened text it was shown.
         let ev = event_fixture(Some("Join the meeting\nCode 1234"));
-        let body = body_for_update(Some(&current), &ev).expect("body");
+        let body = body_for_update(&current, &ev).expect("body");
         assert!(
             body.body.is_none(),
             "an untouched description must not be written back"
@@ -1162,22 +1180,13 @@ mod tests {
             "end":   {"dateTime": "2026-05-25T10:30:00", "timeZone": "UTC"},
         }))
         .expect("entry");
-        let body = body_for_update(Some(&current), &event_fixture(None)).expect("body");
+        let body = body_for_update(&current, &event_fixture(None)).expect("body");
         assert!(body.body.is_none());
-    }
-
-    #[test]
-    fn update_sends_the_body_when_there_is_nothing_to_compare_against() {
-        // The pre-read failed, so we cannot know — send it. A failed save would
-        // be worse than a flattened description.
-        let body = body_for_update(None, &event_fixture(Some("whatever"))).expect("body");
-        assert_eq!(body.body.map(|b| b.content).as_deref(), Some("whatever"));
     }
 
     /// Decision 280: the pattern goes with `null` while the server still holds
     /// one; where it holds none (an occurrence, or a series another client
-    /// made single already) there is nothing to take away. A failed read
-    /// sends it, as the host said so.
+    /// made single already) there is nothing to take away.
     #[test]
     fn update_takes_a_pattern_away_only_where_the_server_has_one() {
         let single: EventEntry = serde_json::from_str(SERVER_EVENT_HTML).expect("entry");
@@ -1204,13 +1213,10 @@ mod tests {
                 .get("recurrence")
                 == Some(&serde_json::Value::Null)
         };
-        assert!(null(
-            &body_for_update(Some(&series), &made_single).expect("body")
-        ));
-        assert!(null(&body_for_update(None, &made_single).expect("body")));
-        let body = body_for_update(Some(&single), &made_single).expect("body");
+        assert!(null(&body_for_update(&series, &made_single).expect("body")));
+        let body = body_for_update(&single, &made_single).expect("body");
         assert!(body.recurrence.is_none(), "nothing to take away");
-        let body = body_for_update(Some(&series), &event_fixture(None)).expect("body");
+        let body = body_for_update(&series, &event_fixture(None)).expect("body");
         assert!(body.recurrence.is_none(), "no signal, no delete");
     }
 
@@ -1241,31 +1247,53 @@ mod tests {
         patch.assert_async().await;
     }
 
+    /// Without the read nobody knows whether the description on the server is the
+    /// one the user saw, with its formatting: nothing is sent.
     #[tokio::test]
-    async fn update_still_saves_when_the_pre_read_fails() {
-        // A failed save is worse than a flattened description: the user asked
-        // to save, so a GET that 500s must not block the PATCH.
-        let mut server = mockito::Server::new_async().await;
-        let get = server
-            .mock("GET", "/me/events/ev1")
-            .with_status(500)
-            .with_body("{}")
-            .create_async()
-            .await;
-        let patch = server
-            .mock("PATCH", "/me/events/ev1")
-            .with_status(200)
-            .with_body(SERVER_EVENT_HTML)
-            .create_async()
-            .await;
+    async fn a_failed_read_before_an_update_sends_nothing() {
+        for status in [500, 404] {
+            let mut server = mockito::Server::new_async().await;
+            let _get = server
+                .mock("GET", "/me/events/ev1")
+                .with_status(status)
+                .with_body("{}")
+                .create_async()
+                .await;
+            let patch = server
+                .mock("PATCH", "/me/events/ev1")
+                .expect(0)
+                .create_async()
+                .await;
+            let state = fixture_state(&server.url());
+            let err = update_event(&state, &event_fixture(Some("anything"))).await;
+            let as_answered = matches!(
+                err, Err(GraphError::Http { status: said, .. }) if usize::from(said) == status
+            );
+            assert!(as_answered, "{status}: {err:?}");
+            patch.assert_async().await;
+        }
+    }
 
-        let state = fixture_state(&server.url());
-        update_event(&state, &event_fixture(Some("anything")))
-            .await
-            .unwrap();
-
-        get.assert_async().await;
-        patch.assert_async().await;
+    /// What the read before a write met is not Graph's answer to the write.
+    #[test]
+    fn a_read_before_a_write_turned_nothing_down() {
+        let answered = |status| {
+            read_before_write(GraphError::Http {
+                status,
+                message: "no".into(),
+            })
+        };
+        assert!(matches!(
+            answered(403),
+            GraphError::Http { status: 401, .. }
+        ));
+        assert!(matches!(answered(400), GraphError::Protocol(_)));
+        assert!(matches!(
+            answered(404),
+            GraphError::Http { status: 404, .. }
+        ));
+        let lost = read_before_write(GraphError::Network("timed out".into()));
+        assert!(matches!(&lost, GraphError::Unreached(m) if m == "timed out"));
     }
 
     /// A single in Berlin is PATCHed in Berlin, at its wall time, and an

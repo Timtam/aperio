@@ -123,6 +123,7 @@ impl Fixture {
             store.registry.clone(),
             store.cache.clone(),
             store.db.clone(),
+            store.log.clone(),
             views.clone(),
         );
         Self {

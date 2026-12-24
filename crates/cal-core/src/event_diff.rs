@@ -338,20 +338,30 @@ pub fn takes_place_alike(one: &Event, other: &Event) -> bool {
 /// `now` is no change: a host may have read it from a row of its own.
 pub fn changed_since(now: &Event, seen: &Event) -> Vec<EventField> {
     let mut changed = changed_fields(now, seen);
-    let same_repeat = match (&now.recurrence, &seen.recurrence) {
-        (Some(now), Some(seen)) => {
-            now.rrule == seen.rrule
-                && now
-                    .exceptions
-                    .iter()
-                    .all(|slot| seen.exceptions.contains(slot))
-        }
-        (now, seen) => now.is_none() && seen.is_none(),
-    };
-    if same_repeat {
+    if no_other_repeat(now, seen) {
         changed.retain(|field| *field != EventField::Recurrence);
     }
     changed
+}
+
+/// Whether nothing of an event but its colour changed since `seen` was read, given that
+/// it stands as `now` ([`changed_since`]).
+pub fn is_as_seen(now: &Event, seen: &Event) -> bool {
+    let changed = changed_since(now, seen);
+    changed.iter().all(|field| *field == EventField::ColorHex)
+}
+
+/// Whether nobody changed how an event repeats since `seen` was read, given that it
+/// stands as `now`. An occurrence that is among the exceptions of `seen` and not of
+/// `now` is no change ([`changed_since`]).
+pub(crate) fn no_other_repeat(now: &Event, seen: &Event) -> bool {
+    match (&now.recurrence, &seen.recurrence) {
+        (Some(now), Some(seen)) => {
+            let known = |slot| seen.exceptions.contains(slot);
+            now.rrule == seen.rrule && now.exceptions.iter().all(known)
+        }
+        (now, seen) => now.is_none() && seen.is_none(),
+    }
 }
 
 /// Who changed the event the provider holds now, since the copy an edit was made
@@ -597,6 +607,7 @@ mod tests {
             clear_end_zone: false,
             zone_changed: false,
             end_zone_changed: false,
+            pending: None,
             zones_read_only: false,
             organized_elsewhere: false,
             id: "ev".into(),

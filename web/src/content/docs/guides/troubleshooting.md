@@ -571,10 +571,12 @@ Move/Copy says so; a section you create there still shows in it. Aperio
 does not say how long the provider asks to wait; the log does. Until then,
 Aperio asks nothing of the account by itself.
 
-When you change or delete an existing task, Aperio keeps that and sends it
-later by itself, as soon as the provider answers; see
-[Changes that have not arrived yet](/guides/tutorial/04-tasks/#changes-that-have-not-arrived-yet).
-It also says what cannot wait.
+When you change or delete something that exists already, Aperio mostly keeps
+that and sends it later by itself, as soon as the provider answers. What can
+wait and what cannot is said for each of them:
+[tasks](/guides/tutorial/04-tasks/#changes-that-have-not-arrived-yet),
+[events](/guides/tutorial/03-events/#changes-that-have-not-arrived-yet),
+[contacts](/guides/tutorial/05-contacts/#changes-that-have-not-arrived-yet).
 
 What you can do otherwise: wait a moment and try again.
 

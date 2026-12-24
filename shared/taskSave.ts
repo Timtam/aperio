@@ -1,7 +1,17 @@
 /** A task's save as a surface hands it on, and what it says of a save or a
  *  deletion that waits (`DESIGN-write-operations.md` §9.4.7). */
 
-import type { Contact, PendingChange, PendingChanges, SavedBy, Task } from './types';
+import type {
+  CalendarEvent,
+  Contact,
+  PendingChange,
+  PendingChanges,
+  SavedBy,
+  Task,
+} from './types';
+
+import { withDeletionsNotRestored } from './exceptionsLoss';
+import { type FollowingDeleted, thisAndFutureDeletedKey } from './seriesSplit';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -29,8 +39,8 @@ export interface WaitingFacts {
   accounts: readonly { id: string; display_name: string }[];
 }
 
-/** What can wait; both name their container `list_id`. */
-type Item = Task | Contact;
+/** What can wait. */
+type Item = Task | Contact | CalendarEvent;
 type Saved = Item | null | undefined;
 
 /** Whether `item` is on its way out, its deletion still to arrive or to be
@@ -45,13 +55,15 @@ const waits = (item: Saved): item is Item =>
   item?.pending != null && item.pending !== 'not_saved';
 
 const titleOf = (item: Item): string => ('title' in item ? item.title : item.display_name);
+const containerOf = (item: Item): string => ('list_id' in item ? item.list_id : item.calendar_id);
 
 /** The open changes of `item`. */
 function openOf(item: Item, facts: WaitingFacts | null): PendingChange[] {
   const open: PendingChange['state'][] = ['waiting', 'sending', 'question'];
+  const container = containerOf(item);
   const changes = facts?.list.changes.filter(
     (change) =>
-      change.item_id === item.id && change.list_id === item.list_id && open.includes(change.state),
+      change.item_id === item.id && change.list_id === container && open.includes(change.state),
   );
   return changes ?? [];
 }
@@ -131,7 +143,7 @@ async function factsOf(read: () => Promise<WaitingFacts>): Promise<WaitingFacts 
 /** The sentences of a surface that reads the {@link WaitingFacts} with `read`:
  *  only where something waits. */
 export function waitingWords(read: () => Promise<WaitingFacts>) {
-  return {
+  const words = {
     /**
      * `sentence`, what an action says once its saves are through, with what
      * waits of them: nothing more where every one arrived. `saved` are the
@@ -165,5 +177,23 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
       const { until: when } = until(t, [shown], await factsOf(read));
       return t('pendingChanges.saved.deletion', { title, until: when });
     },
+
+    /**
+     * What "delete this and all following" says of the series `title`: whether it
+     * ends or is gone (118), or that its deletion waits, and which deleted
+     * occurrences came back (253). `notified`: its guests were told.
+     */
+    async followingDeletedOrWaiting(
+      done: FollowingDeleted<Item>,
+      title: string,
+      notified: boolean,
+      t: Translate,
+      language: string,
+    ): Promise<string> {
+      const sentence = t(thisAndFutureDeletedKey(done.outcome, notified), { title });
+      const said = await words.deletedOrWaiting(sentence, done.shown, t);
+      return withDeletionsNotRestored(said, done.back, language, t);
+    },
   };
+  return words;
 }

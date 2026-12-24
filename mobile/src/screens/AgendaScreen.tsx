@@ -28,6 +28,7 @@ import {
   indexEventGroups,
   localDateKey,
   memberFromEvent,
+  pendingSuffix,
   seriesIdOf,
   withoutDuplicateMeetings,
   calendarWeekLabel,
@@ -55,6 +56,7 @@ import { CalendarPager } from '../components/CalendarPager';
 import { useCalendarPagerOwnsHeading } from '../components/useCalendarPagerOwnsHeading';
 import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { JumpToDateButton } from '../components/JumpToDateButton';
+import { PendingGlyph } from '../components/PendingGlyph';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { joinAction, openConference } from '../intl/conferencing';
@@ -539,7 +541,7 @@ export default function AgendaScreen({
       if (colour.labelName) {
         label += t('mobile.colorLabelSuffix', { name: colour.labelName });
       }
-      return label;
+      return label + pendingSuffix(t, ev);
     },
     [calendarsById, fmtFullDate, groupRows, labelsById, t, timeLabel],
   );
@@ -798,6 +800,7 @@ export default function AgendaScreen({
             style={styles.rowText}
           >
             <Text style={titleStyle} importantForAccessibility="no">
+              <PendingGlyph item={ev} />
               {ev.title}
               {badge}
               {group != null && (
@@ -872,6 +875,7 @@ export default function AgendaScreen({
           style={styles.rowText}
         >
           <Text style={titleStyle} importantForAccessibility="no">
+            <PendingGlyph item={ev} />
             {ev.title}
             {badge}
             {group != null && (

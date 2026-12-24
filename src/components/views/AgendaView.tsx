@@ -23,10 +23,9 @@ import {
   isSeriesOccurrence,
   localDateKey,
   occurrenceIsoOf,
+  pendingSuffix,
   seriesIdOf,
-  thisAndFutureDeletedKey,
   weekOpenings,
-  withDeletionsNotRestored,
 } from '@aperio/shared';
 import { type DayOccurrence } from '../../intl/multiDay';
 import { useCalendarStore } from '../../state/calendarStoreContext';
@@ -40,11 +39,16 @@ import { DayCheckInButton } from '../DayCheckInButton';
 import { useDuplicateEvent } from '../useDuplicateEvent';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
+import { PendingGlyph } from '../PendingGlyph';
 import {
   deleteEventByUser,
   skipOccurrenceByUser,
 } from '../../state/invitationSendOffers';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
+import {
+  deletedOrWaiting,
+  followingDeletedOrWaiting,
+} from '../../state/waitingWords';
 
 /**
  * Agenda — flat, chronologically ordered listbox of events with visual
@@ -231,34 +235,22 @@ export function AgendaView() {
             ),
           );
         } else if (scope === 'this_and_future' && occIso) {
-          // At the first occurrence there is nothing to keep, and the whole
-          // series goes; the sentence says which (decision 118).
-          // Its cut can bring deleted occurrences back too (253): any that
-          // could not be deleted again are said with it.
-          const cut: { back?: readonly string[] } = {};
-          const outcome = await deleteThisAndFuture(ev, occIso, sendCancellations, (saved) => {
-            cut.back = saved.deletions_not_restored;
-          });
+          const done = await deleteThisAndFuture(ev, occIso, sendCancellations);
           announce(
-            withDeletionsNotRestored(
-              t(thisAndFutureDeletedKey(outcome, sendCancellations), {
-                title: ev.title,
-              }),
-              cut.back,
-              i18n.language,
-              t,
-            ),
+            await followingDeletedOrWaiting(done, ev.title, sendCancellations, t, i18n.language),
           );
         } else {
-          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
-          announce(
-            t(
-              sendCancellations
-                ? 'dialogs.event.meetingCancelled'
-                : 'dialogs.event.deleted',
-              { title: ev.title },
-            ),
+          const kept = await deleteEventByUser(
+            seriesIdOf(ev),
+            ev.calendar_id,
+            sendCancellations,
+            { mayWait: true },
           );
+          const said = t(
+            sendCancellations ? 'dialogs.event.meetingCancelled' : 'dialogs.event.deleted',
+            { title: ev.title },
+          );
+          announce(await deletedOrWaiting(said, kept, t));
         }
         // Local view-state dialogs don't go through DialogState.close(),
         // so the dataVersion bump has to be explicit here.
@@ -565,7 +557,8 @@ function renderOccurrences(
           })
         : ariaBase) +
       groupSuffix +
-      (ev.cancelled ? ctx.t('views.eventCancelledSuffix') : '');
+      (ev.cancelled ? ctx.t('views.eventCancelledSuffix') : '') +
+      pendingSuffix(ctx.t, ev);
     const focused = i === focusIndex;
 
     out.push(
@@ -627,6 +620,7 @@ function renderOccurrences(
               {badge}
             </span>
           )}
+          <PendingGlyph item={ev} />
         </span>
         {cal && <span className="agenda-list__cal">{cal.name}</span>}
       </li>,

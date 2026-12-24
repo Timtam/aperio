@@ -739,6 +739,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
         clear_end_zone: false,
         zone_changed: false,
         end_zone_changed: false,
+        pending: None,
         zones_read_only: occurrence,
         organized_elsewhere: people.organized_elsewhere,
         send_invitations: false,

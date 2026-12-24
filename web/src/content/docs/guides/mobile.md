@@ -161,9 +161,9 @@ the line out.
 
 ## Pending changes while Aperio is not open
 
-A change to a task or contact that cannot reach its provider right now waits on
-the phone (see [Tasks](/guides/tutorial/04-tasks/)). When you leave Aperio, this
-happens:
+A change to a task, event or contact that cannot reach its provider right now
+waits on the phone (see [Tasks](/guides/tutorial/04-tasks/)). When you leave
+Aperio, this happens:
 
 - **iPhone:** Aperio keeps sending what it can for about 20 seconds. If
   something is left, a notification tells you. After that, iOS lets Aperio run

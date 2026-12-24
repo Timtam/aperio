@@ -15,7 +15,8 @@
 //! its first change it is therefore read, and laid over in the same way.
 
 use cal_core::event_diff::{
-    changed_fields, laid_over, makes_another, still_the_one_to_delete, takes_place_alike, ChangedBy,
+    changed_fields, changed_since, is_as_seen, laid_over, makes_another, still_the_one_to_delete,
+    takes_place_alike, ChangedBy, EventField,
 };
 use cal_core::{CalendarFeature, Error, Event, ItemRef};
 use chrono::{DateTime, Utc};
@@ -311,6 +312,38 @@ async fn send(
         }
     }
     unreachable!("the last try returns")
+}
+
+/// Whether nobody else has changed the event since the copy `opened` of it was read, as
+/// its provider holds it now, or else the cache. A save this app remembers
+/// ([`CacheStore::note_own_save`]) is no such change. Nor is anything else under a
+/// version it knows: a provider need not keep all that it was sent, nor as it was
+/// written, and what came back from a save is the event as sent.
+pub(crate) async fn is_as_opened(
+    adapter: &dyn CalendarFeature,
+    cache: &CacheStore,
+    account: &str,
+    opened: &Event,
+) -> cal_core::Result<bool> {
+    let (calendar, id) = (&opened.calendar_id, &opened.id);
+    let now = match as_it_is_now(adapter, opened, None).await? {
+        Now::Standing(now) => Some(*now),
+        Now::Gone => return Err(gone(id)),
+        Now::Unknown => cached(cache, account, calendar, id),
+    };
+    let Some(now) = now else {
+        return Ok(true);
+    };
+    let own = cache.own_save_over(account, calendar, id, opened.etag.as_deref());
+    let (seen, others) = match &own {
+        Some((_, own)) => (&own.saved, own.others.as_slice()),
+        None => (opened, [].as_slice()),
+    };
+    // Of what somebody else changed before such a save, `opened` may say something already.
+    let since = changed_since(seen, opened);
+    let unseen = |field: &EventField| *field != EventField::ColorHex && since.contains(field);
+    let same = now.etag.is_some() && now.etag == seen.etag;
+    Ok(!others.iter().any(unseen) && (same || is_as_seen(&now, seen)))
 }
 
 /// Delete the event `id` of `calendar` at its provider, as the user saw it: as the

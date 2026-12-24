@@ -137,7 +137,7 @@ reist nicht, sonst überstimmte sie ein Auflösen, das ein anderes Gerät gerade
 gemacht hat. Die anderen Geräte heilen nach ihrem eigenen Abruf. Der
 Zwischenspeicher bekommt die gespeicherte Zeile sofort unter der neuen
 Kennung, samt den einzeln gehaltenen Vorkommen
-(`CacheStore::write_through_renamed_series`). Sonst lieferte das nächste
+(`put_event` in `cache/event_rows.rs`). Sonst lieferte das nächste
 Lesen den alten Stand, und die Heilung hängte das Mitglied auf die alte
 Kennung zurück. Die Zeile wird so abgelegt, wie ein Lesen sie liefert
 (`Event::as_read`): ohne die Schreibsignale des Speicherns, sonst schickte ein

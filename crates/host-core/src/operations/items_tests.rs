@@ -186,6 +186,7 @@ impl Fixture {
             store.registry.clone(),
             store.cache.clone(),
             store.db.clone(),
+            store.log.clone(),
             views.clone(),
         ));
         refresh_contacts(&store.cache, &*people, ACC, BOOK)
@@ -716,7 +717,7 @@ async fn a_provider_busy_with_the_contacts_still_gets_the_tasks() {
 /// and an account nothing serves with the one still sends the other.
 #[tokio::test]
 async fn tasks_and_contacts_do_not_wait_for_each_other() {
-    for held in Subject::ALL {
+    for held in [Subject::Task, Subject::Contact] {
         for unserved in [false, true] {
             let f = Fixture::new().await;
             let lists = Arc::new(Lists(Mutex::default()));
@@ -740,7 +741,7 @@ async fn tasks_and_contacts_do_not_wait_for_each_other() {
             if !unserved {
                 f.holds(Some(match held {
                     Subject::Task => Family::Tasks,
-                    Subject::Contact => Family::Contacts,
+                    _ => Family::Contacts,
                 }));
             }
             f.pauses_over();

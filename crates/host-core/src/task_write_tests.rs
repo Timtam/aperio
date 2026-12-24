@@ -10,7 +10,6 @@ use cal_core::{
 };
 
 use super::*;
-use crate::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
 use crate::write_fixture::Store;
 
 const ACC: &str = "acc-x";
@@ -92,7 +91,6 @@ impl TasksFeature for Provider {
 
 struct Fixture {
     store: Store,
-    operations: Operations,
 }
 
 impl std::ops::Deref for Fixture {
@@ -102,26 +100,12 @@ impl std::ops::Deref for Fixture {
     }
 }
 
-/// Nobody shows a list here.
-struct NoViews;
-
-impl CacheObserver for NoViews {
-    fn cache_updated(&self, _: &CacheUpdatedPayload) {}
-    fn refresh_status(&self, _: &CacheRefreshStatus) {}
-    fn pending_changed(&self) {}
-}
-
 impl Fixture {
     /// Must run inside a Tokio runtime ([`Store::new`]).
     fn new() -> Self {
-        let store = Store::new();
-        let operations = Operations::new(
-            Arc::clone(&store.registry),
-            Arc::clone(&store.cache),
-            store.db.clone(),
-            Arc::new(NoViews),
-        );
-        Self { store, operations }
+        Self {
+            store: Store::new(),
+        }
     }
 
     fn host(&self) -> TaskWriteHost<'_> {

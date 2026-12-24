@@ -1,11 +1,11 @@
 import type { CalendarEvent } from '../api/types';
 import { getEventById, getSeriesRows, invitationSeriesRows, updateEvent } from '../api/client';
 import {
+  type FollowingDeleted,
   goneFields,
   planSeriesSplit,
   readGoneOccurrences,
   readSeriesRows,
-  type SeriesDeleteOutcome,
   seriesIdOf,
 } from '@aperio/shared';
 import { deleteEventByUser, offerInvitationSend } from './invitationSendOffers';
@@ -52,8 +52,7 @@ export async function deleteThisAndFuture(
   ev: CalendarEvent,
   occurrenceIso: string,
   sendCancellations: boolean,
-  onSeriesSaved?: (saved: CalendarEvent) => void,
-): Promise<SeriesDeleteOutcome> {
+): Promise<FollowingDeleted<CalendarEvent>> {
   const seriesId = seriesIdOf(ev);
   const master = await getEventById(seriesId, ev.calendar_id);
   if (master == null) {
@@ -62,10 +61,15 @@ export async function deleteThisAndFuture(
         'no changes were made.',
     );
   }
-  if (!master.recurrence?.rrule) {
-    await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
-    return 'deleted';
-  }
+  const deleteWhole = async (): Promise<FollowingDeleted<CalendarEvent>> => ({
+    outcome: 'deleted',
+    shown: await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations, {
+      mayWait: true,
+    }),
+  });
+  // Where the whole series is to be deleted already, a cut would keep its start. One
+  // whose deletion you are asked about is not decided here: the host refuses the cut.
+  if (!master.recurrence?.rrule || master.pending === 'deleting') return deleteWhole();
   // With the rows the provider keeps for single occurrences: an occurrence
   // changed in Outlook is listed among the master's exceptions, and only its
   // own row says it is still there (decision 125).
@@ -77,10 +81,7 @@ export async function deleteThisAndFuture(
         'no changes were made.',
     );
   }
-  if (plan.kind === 'whole') {
-    await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
-    return 'deleted';
-  }
+  if (plan.kind === 'whole') return deleteWhole();
   // A series invited by file: the changed occurrences the cut takes, read
   // before it as a send reads them (review round 1), for their own guests.
   const byFile = master.invites_by_file === true && master.attendees.length > 0;
@@ -102,9 +103,6 @@ export async function deleteThisAndFuture(
     // (CalDAV/iCloud + Google) so it doesn't survive as a ghost occurrence.
     truncate_tail_overrides: true,
   });
-  // The cut as the provider saved it: deleted occurrences it brought back and
-  // could not delete again ride on it (decision 253), for the caller to say.
-  onSeriesSaved?.(saved);
   // A series invited by file: the guests hear of the shorter series by an
   // update, whose file ends it where it now ends (stage 7); the guests of a
   // changed occurrence the cut took, who never had the series' file, get
@@ -112,5 +110,5 @@ export async function deleteThisAndFuture(
   if (gone) {
     offerInvitationSend({ event: saved, offer: 'update', ...goneFields(gone) });
   }
-  return 'truncated';
+  return { outcome: 'truncated', shown: null, back: saved.deletions_not_restored };
 }

@@ -494,6 +494,7 @@ mod tests {
                 clear_end_zone: false,
                 zone_changed: false,
                 end_zone_changed: false,
+                pending: None,
                 zones_read_only: false,
                 created_at: at,
                 updated_at: at,

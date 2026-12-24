@@ -12,6 +12,7 @@ import type { CalendarEvent } from '../api/types';
 const calls = vi.hoisted(() => [] as string[]);
 const stored = vi.hoisted(() => ({
   event: null as unknown,
+  deletionWaits: false,
   deleteFails: false,
   rows: [] as unknown[],
   rowsFail: false,
@@ -31,6 +32,9 @@ const invokeMock = vi.hoisted(() =>
     if (command === 'delete_event' && stored.deleteFails) {
       return Promise.reject({ code: 'network', message: 'offline' });
     }
+    if (command === 'delete_event' && stored.deletionWaits) {
+      return Promise.resolve({ ...(stored.event as CalendarEvent), pending: 'deleting' });
+    }
     return Promise.resolve(null);
   }),
 );
@@ -39,6 +43,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 afterEach(() => {
   calls.length = 0;
   stored.event = null;
+  stored.deletionWaits = false;
   stored.deleteFails = false;
   stored.rows = [];
   stored.rowsFail = false;
@@ -60,7 +65,7 @@ const meeting = (extra: Partial<CalendarEvent> = {}): CalendarEvent =>
     ...extra,
   }) as CalendarEvent;
 
-async function offersOf(run: (m: typeof import('./invitationSendOffers')) => Promise<void>) {
+async function offersOf(run: (m: typeof import('./invitationSendOffers')) => Promise<unknown>) {
   const offers = await import('./invitationSendOffers');
   const seen: unknown[] = [];
   const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
@@ -114,6 +119,19 @@ describe('deleteEventByUser', () => {
     stored.event = meeting();
     stored.deleteFails = true;
     expect(await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false))).toEqual([]);
+  });
+
+  it('hands back an event whose deletion waits, and offers nothing for it', async () => {
+    stored.event = meeting();
+    stored.deletionWaits = true;
+    let kept: CalendarEvent | null = null;
+    const seen = await offersOf(async (m) => {
+      kept = await m.deleteEventByUser('series-1', 'cal-1', false, { mayWait: true });
+    });
+    expect(kept).toMatchObject({ id: 'series-1', pending: 'deleting' });
+    expect(seen).toEqual([]);
+    const sent = invokeMock.mock.calls.find(([command]) => command === 'delete_event');
+    expect((sent as unknown[])[1]).toMatchObject({ id: 'series-1', mayWait: true });
   });
 });
 

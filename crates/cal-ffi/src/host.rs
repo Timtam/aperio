@@ -625,8 +625,8 @@ struct CreateEventRequest {
 
 /// Update-event request: the event as saved and beside it the event as the editor
 /// opened it, where one did, and, where the save moves a series into a calendar
-/// that takes them with it, its changed occurrences (the desktop `update_event`
-/// takes both as arguments of their own).
+/// that takes them with it, its changed occurrences. `may_wait` as in [`EventSave`]
+/// (the desktop `update_event` takes all three as arguments of their own).
 #[derive(serde::Deserialize)]
 struct UpdateEventRequest {
     #[serde(flatten)]
@@ -635,6 +635,8 @@ struct UpdateEventRequest {
     before: Option<Event>,
     #[serde(default)]
     changed_occurrences: Vec<Event>,
+    #[serde(default)]
+    may_wait: bool,
 }
 
 /// The JSON body of [`Host::update_contact_json`]: the edited contact, with the
@@ -1122,6 +1124,7 @@ impl Host {
             db: &self.db,
             plugins: &self.plugin_manager,
             event_log: &self.writer,
+            operations: &self.operations,
             notice: &NoNotice,
         }
     }
@@ -2111,6 +2114,7 @@ impl Host {
             Arc::clone(&registry),
             Arc::clone(&cache),
             db.clone(),
+            Arc::clone(&graph.writer),
             Arc::clone(&cache_observer) as Arc<dyn CacheObserver>,
         ));
         cache_refresher.set_operations(Arc::clone(&operations));
@@ -2948,8 +2952,9 @@ impl Host {
 
     /// Save an edited event; `previous_calendar_id` (the calendar the editor
     /// loaded it FROM) says that the save is a move where it differs from the
-    /// event's. Returns the resulting `Event` as JSON. The desktop's
-    /// `update_event`; both go through `host_core::event_save::update_event`.
+    /// event's. Returns the resulting `Event` as JSON, which says so where the save
+    /// waits. The desktop's `update_event`; both go through
+    /// `host_core::event_save::update_event`.
     pub fn update_event_json(
         &self,
         event_json: String,
@@ -2959,12 +2964,14 @@ impl Host {
             event,
             before,
             changed_occurrences,
+            may_wait,
         } = from_json("event", &event_json)?;
         let save = EventSave {
             event,
             previous_calendar_id,
             before,
             changed_occurrences,
+            may_wait,
         };
         let saved = self
             .runtime
@@ -2974,21 +2981,44 @@ impl Host {
 
     /// Delete an event; `calendar_id` omitted → local (desktop back-compat).
     /// `send_cancellations` is the organizer's choice to tell the guests, off
-    /// where it is omitted. The desktop's `delete_event`; both go through
+    /// where it is omitted. Where the deletion `may_wait` and its provider cannot
+    /// take it now, the event as JSON: it is shown so until the deletion arrives.
+    /// `None` once it is gone. The desktop's `delete_event`; both go through
     /// `host_core::event_save::delete_event`.
-    pub fn delete_event(
+    pub fn delete_event_json(
         &self,
         id: String,
         calendar_id: Option<String>,
         send_cancellations: Option<bool>,
-    ) -> Result<(), StoreError> {
-        let deleted = self.runtime.block_on(event_save::delete_event(
+        may_wait: bool,
+    ) -> Result<Option<String>, StoreError> {
+        let shown = self.runtime.block_on(event_save::delete_event(
             &self.event_writes(),
             &id,
             calendar_id.as_deref(),
             send_cancellations.unwrap_or(false),
+            may_wait,
         ));
-        deleted.map_err(map_store_err)
+        let shown = shown.map_err(map_store_err)?;
+        shown.as_ref().map(to_json).transpose()
+    }
+
+    /// What waits of an event or series arrives now, before the first of several writes
+    /// that build on one another
+    /// ([`host_core::event_save::settle_event`], the desktop's `settle_event`).
+    /// `opened_json` is the series as the editor opened it, where its parts are made
+    /// from that.
+    pub fn settle_event(
+        &self,
+        id: String,
+        calendar_id: String,
+        opened_json: Option<String>,
+    ) -> Result<(), StoreError> {
+        let opened = opened_json.map(|json| from_json("event", &json));
+        let opened = opened.transpose()?;
+        let host = self.event_writes();
+        let settled = event_save::settle_event(&host, &id, &calendar_id, opened);
+        self.runtime.block_on(settled).map_err(map_store_err)
     }
 
     /// Append one occurrence's date to a recurring event's EXDATE list so the
@@ -7623,6 +7653,7 @@ impl Host {
             previous_calendar_id: None,
             before: None,
             changed_occurrences: Vec::new(),
+            may_wait: false,
         };
         self.runtime
             .block_on(event_save::update_event(&self.event_writes(), save))
@@ -10056,7 +10087,7 @@ mod tests {
         };
         let before = generation();
         assert!(host
-            .delete_event("ev-1".into(), Some("cal-x".into()), None)
+            .delete_event_json("ev-1".into(), Some("cal-x".into()), None, false)
             .is_err());
         assert!(
             generation() > before,
@@ -10739,6 +10770,7 @@ mod tests {
                 clear_end_zone: false,
                 zone_changed: false,
                 end_zone_changed: false,
+                pending: None,
                 zones_read_only: false,
                 organized_elsewhere: false,
                 id: id.to_string(),
@@ -10795,7 +10827,8 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        host.delete_event(id.clone(), Some(cal), None).unwrap();
+        host.delete_event_json(id.clone(), Some(cal), None, false)
+            .unwrap();
         // get_event_by_id → JSON null after deletion.
         assert_eq!(host.get_event_by_id_json(id, None).unwrap().trim(), "null");
     }
@@ -10809,7 +10842,8 @@ mod tests {
             .unwrap();
         let event: serde_json::Value = serde_json::from_str(&created).unwrap();
         let id = event["id"].as_str().unwrap().to_string();
-        host.delete_event(id.clone(), Some(cal), None).unwrap();
+        host.delete_event_json(id.clone(), Some(cal), None, false)
+            .unwrap();
         let err = host.update_event_json(event.to_string(), None).unwrap_err();
         assert_eq!(
             core_object(&err),
@@ -11362,7 +11396,7 @@ mod tests {
         );
 
         host_a
-            .delete_event(event_id.clone(), Some(cal.clone()), None)
+            .delete_event_json(event_id.clone(), Some(cal.clone()), None, false)
             .unwrap();
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
@@ -13986,7 +14020,7 @@ mod tests {
             r#"{"events":"denied","reminders":"denied"}"#,
         )));
         host.registry.note_calendar_route("device-cal", &account);
-        match host.delete_event("ev-1".into(), Some("device-cal".into()), None) {
+        match host.delete_event_json("ev-1".into(), Some("device-cal".into()), None, false) {
             Err(err) => assert_eq!(
                 core_object(&err),
                 (

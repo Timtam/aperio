@@ -66,6 +66,7 @@ import {
   getEventById,
   getSeriesRows,
   groupEvents,
+  settleEvent,
   ungroupEvent,
   updateEvent,
   type NewGroupMember,
@@ -564,6 +565,7 @@ export function EventGroupCarryDialog({
               // The standalone first, then the skip, as the move and the
               // editors do: a create that fails leaves the copy whole, and a
               // skip that fails after it is a later step (decision 277).
+              await settleEvent(carried.seriesId, target.calendar_id);
               carvedAt = carried.slot;
               standaloneSent = true;
               const standalone = await createEvent({
@@ -818,6 +820,7 @@ export function EventGroupCarryDialog({
                 ),
                 () => writeSeriesSplit(
                   {
+                    settle: () => settleEvent(current.id, target.calendar_id, current),
                     createTail: async () => {
                       tailSent = true;
                       const made = await createEvent(
@@ -861,6 +864,7 @@ export function EventGroupCarryDialog({
                           truncate_tail_overrides: true,
                         },
                         target.calendar_id,
+                        { before: current },
                       );
                       noteBack(cut, target.calendar_id);
                     },

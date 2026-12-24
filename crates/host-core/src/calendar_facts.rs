@@ -56,7 +56,11 @@ pub fn can_invite(registry: &AdapterRegistry, cache: &CacheStore, calendar: &str
 
 /// Whether an external calendar stores an event's colour itself (RFC 7986
 /// `COLOR`).
-fn stores_colours(registry: &AdapterRegistry, cache: &CacheStore, calendar: &str) -> bool {
+pub(crate) fn stores_colours(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    calendar: &str,
+) -> bool {
     external(registry, calendar)
         .and_then(|account| listed(cache, &account, calendar))
         .is_some_and(|c| c.supports_event_color)

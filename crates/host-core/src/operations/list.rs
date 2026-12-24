@@ -8,9 +8,10 @@ use std::time::Duration;
 
 use cal_core::account_gate::GateEntry;
 use cal_core::contact_diff::ContactField;
+use cal_core::event_change::EventPart;
 use cal_core::operation::{changed, Change, Hold, OperationKind, OperationState, Subject};
 use cal_core::task_diff::TaskField;
-use cal_core::{Contact, Task, WriteError};
+use cal_core::{Contact, Event, Task, WriteError};
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -55,8 +56,8 @@ pub struct PendingChange {
     /// The account's name once it is gone.
     pub account_name: Option<String>,
     pub list_id: String,
-    /// The task or contact as the views know it; `None` where the provider has none
-    /// any more.
+    /// The task, contact or event as the views know it; `None` where the provider has
+    /// none any more.
     pub item_id: Option<String>,
     pub kind: OperationKind,
     pub state: OperationState,
@@ -102,6 +103,7 @@ impl PendingChange {
 pub enum PendingWhat {
     Task(Box<PendingEdit<Task, TaskField>>),
     Contact(Box<PendingEdit<Contact, ContactField>>),
+    Event(Box<PendingEdit<Event, EventPart>>),
 }
 
 /// What a change does to its item.

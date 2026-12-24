@@ -13,22 +13,26 @@
 //! [`SearchFilters`], so query semantics (prefix match, AND-combined
 //! terms, filter behaviour) stay in lock-step with the local search.
 
+use std::collections::HashSet;
+
 use adapter_local::{EventTypeFilter, SearchFilters, SearchKind};
 use cal_core::{Event, Task};
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 
-use super::{native_id, to_json, CacheStore};
+use super::event_rows::said_by_series;
+use super::{insert_event, insert_row, CacheStore};
 use crate::db::DbResult;
-use crate::operations::changed_tasks;
+use crate::operations::{changed_items, Waits};
 
 /// Same cap as the local search — beyond this the user should refine.
 const LIMIT: usize = 200;
 
 impl CacheStore {
-    /// FTS search over cached EXTERNAL events. `fts_query` is the
-    /// prepared MATCH string; an empty string yields no hits. Rows whose
-    /// payload no longer decodes are skipped with a warning — a stale
-    /// cache row must not sink the whole search.
+    /// FTS search over cached EXTERNAL events, as they are shown: one with a
+    /// change that waits is found by what you saved, not by what the provider
+    /// still holds. `fts_query` is the prepared MATCH string; an empty string
+    /// yields no hits. Rows whose payload no longer decodes are skipped with a
+    /// warning — a stale cache row must not sink the whole search.
     pub(crate) fn search_events_fts(
         &self,
         fts_query: &str,
@@ -37,77 +41,34 @@ impl CacheStore {
         if fts_query.is_empty() || filters.kind == SearchKind::Tasks {
             return Ok(Vec::new());
         }
-        let mut clauses = Vec::<String>::new();
-        let mut binds: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(fts_query.to_string())];
-
-        if !filters.calendar_ids.is_empty() {
-            clauses.push(in_placeholders("e.calendar_id", filters.calendar_ids.len()));
-            for id in &filters.calendar_ids {
-                binds.push(Box::new(id.clone()));
-            }
-        }
+        let mut search = Search::of(fts_query);
+        search.one_of("e.calendar_id", &filters.calendar_ids);
         if let Some(since) = &filters.since {
-            clauses.push(" AND e.start_utc >= ?".into());
-            binds.push(Box::new(since.clone()));
+            search.add(" AND e.start_utc >= ?", since.clone());
         }
         if let Some(until) = &filters.until {
-            clauses.push(" AND e.start_utc <= ?".into());
-            binds.push(Box::new(until.clone()));
+            search.add(" AND e.start_utc <= ?", until.clone());
         }
-        match filters.event_type {
-            EventTypeFilter::Any => {}
-            // `json_extract` maps JSON true/false onto 1/0, so the
-            // comparisons below work for the serialized booleans.
-            EventTypeFilter::Single => clauses.push(
+        // `json_extract` maps JSON true/false onto 1/0, so the
+        // comparisons below work for the serialized booleans.
+        search.filters.push_str(match filters.event_type {
+            EventTypeFilter::Any => "",
+            EventTypeFilter::Single => {
                 " AND json_extract(e.payload, '$.recurrence') IS NULL \
                   AND json_extract(e.payload, '$.all_day') = 0"
-                    .into(),
-            ),
+            }
             EventTypeFilter::Recurring => {
-                clauses.push(" AND json_extract(e.payload, '$.recurrence') IS NOT NULL".into())
+                " AND json_extract(e.payload, '$.recurrence') IS NOT NULL"
             }
-            EventTypeFilter::AllDay => {
-                clauses.push(" AND json_extract(e.payload, '$.all_day') = 1".into())
-            }
-        }
-
-        let where_extra = clauses.concat();
-        let sql = format!(
-            "SELECT e.payload
-               FROM cache_events_fts f
-               JOIN cache_events e
-                 ON e.account_id = f.account_id
-                AND e.calendar_id = f.calendar_id
-                AND e.id = f.id
-              WHERE cache_events_fts MATCH ?{where_extra}
-              ORDER BY rank
-              LIMIT {LIMIT}"
-        );
-        self.db.with_conn(|c| {
-            let mut stmt = c.prepare(&sql)?;
-            let refs: Vec<&dyn rusqlite::ToSql> = binds.iter().map(|b| b.as_ref()).collect();
-            let rows = stmt.query_map(rusqlite::params_from_iter(refs), |row| {
-                row.get::<_, String>(0)
-            })?;
-            let mut out = Vec::new();
-            for row in rows {
-                let payload = row?;
-                match serde_json::from_str::<Event>(&payload) {
-                    Ok(ev) => out.push(ev),
-                    Err(err) => {
-                        tracing::warn!(?err, "cache search: skipping undecodable event payload")
-                    }
-                }
-            }
-            Ok(out)
-        })
+            EventTypeFilter::AllDay => " AND json_extract(e.payload, '$.all_day') = 1",
+        });
+        self.db.with_conn(|c| search.shown(c))
     }
 
-    /// FTS search over cached EXTERNAL tasks, as they are shown: one with a
-    /// change that waits is found by what you saved, not by what the provider
-    /// still holds. Filter semantics mirror the local task search: the date
-    /// window matches the scheduled or deadline date, and tasks without any
-    /// date are excluded while a window is active.
+    /// FTS search over cached EXTERNAL tasks, as they are shown
+    /// ([`Self::search_events_fts`]). Filter semantics mirror the local task
+    /// search: the date window matches the scheduled or deadline date, and tasks
+    /// without any date are excluded while a window is active.
     pub(crate) fn search_tasks_fts(
         &self,
         fts_query: &str,
@@ -116,97 +77,144 @@ impl CacheStore {
         if fts_query.is_empty() || filters.kind == SearchKind::Events {
             return Ok(Vec::new());
         }
-        let mut clauses = Vec::<String>::new();
-        let mut binds: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(fts_query.to_string())];
-
-        if !filters.list_ids.is_empty() {
-            clauses.push(in_placeholders("e.list_id", filters.list_ids.len()));
-            for id in &filters.list_ids {
-                binds.push(Box::new(id.clone()));
-            }
-        }
+        let mut search = Search::of(fts_query);
+        search.one_of("e.list_id", &filters.list_ids);
         if let Some(since) = &filters.since {
-            clauses.push(
+            search.add(
                 " AND COALESCE(json_extract(e.payload, '$.scheduled_date'), \
-                               json_extract(e.payload, '$.deadline_date')) >= ?"
-                    .into(),
+                               json_extract(e.payload, '$.deadline_date')) >= ?",
+                iso_date_part(since),
             );
-            binds.push(Box::new(iso_date_part(since)));
         }
         if let Some(until) = &filters.until {
-            clauses.push(
+            search.add(
                 " AND COALESCE(json_extract(e.payload, '$.scheduled_date'), \
-                               json_extract(e.payload, '$.deadline_date')) <= ?"
-                    .into(),
+                               json_extract(e.payload, '$.deadline_date')) <= ?",
+                iso_date_part(until),
             );
-            binds.push(Box::new(iso_date_part(until)));
         }
-        if !filters.task_statuses.is_empty() {
-            clauses.push(in_placeholders(
-                "json_extract(e.payload, '$.status')",
-                filters.task_statuses.len(),
-            ));
-            for s in &filters.task_statuses {
-                binds.push(Box::new(s.clone()));
-            }
-        }
-
-        let search = TaskSearch {
-            filters: clauses.concat(),
-            binds,
-        };
-        self.db.with_conn(|c| {
-            let hits = search.hits(c)?;
-            let changed = changed_tasks(c)?;
-            let same = |(account, task): &(String, Task), (by, hit): &(String, Task)| {
-                account == by && task.list_id == hit.list_id && task.id == hit.id
-            };
-            let mut found: Vec<Task> = hits
-                .into_iter()
-                .filter(|hit| !changed.iter().any(|task| same(task, hit)))
-                .map(|(_, task)| task)
-                .collect();
-            if !changed.is_empty() {
-                let shown = search.hits(&beside(c, &changed)?)?;
-                found.extend(shown.into_iter().map(|(_, task)| task));
-            }
-            Ok(found)
-        })
+        let status = "json_extract(e.payload, '$.status')";
+        search.one_of(status, &filters.task_statuses);
+        self.db.with_conn(|c| search.shown(c))
     }
 }
 
-/// One search of `cache_tasks`: its filters, and the words and values they
-/// bind.
-struct TaskSearch {
-    filters: String,
-    binds: Vec<Box<dyn rusqlite::ToSql>>,
+/// What the store is searched for.
+trait Searched: Waits {
+    /// Its table; the index and what fills it are named after it.
+    const TABLE: &'static str;
+    /// The column that names the container.
+    const CONTAINER: &'static str;
+
+    /// Put it into the table of the store `c`.
+    fn insert(&self, c: &Connection, account: &str, container: &str) -> DbResult<()>;
+
+    /// It with what changes of something else say about it.
+    fn in_its_series(self, _: &Connection, _: &str, _: &str) -> DbResult<Self> {
+        Ok(self)
+    }
 }
 
-impl TaskSearch {
-    /// The tasks it finds in the store `c`, each with its account.
-    fn hits(&self, c: &Connection) -> DbResult<Vec<(String, Task)>> {
-        let sql = format!(
-            "SELECT e.account_id, e.payload
-               FROM cache_tasks_fts f
-               JOIN cache_tasks e
-                 ON e.account_id = f.account_id
-                AND e.list_id = f.list_id
-                AND e.id = f.id
-              WHERE cache_tasks_fts MATCH ?{}
-              ORDER BY rank
-              LIMIT {LIMIT}",
+impl Searched for Event {
+    const TABLE: &'static str = "cache_events";
+    const CONTAINER: &'static str = "calendar_id";
+
+    fn insert(&self, c: &Connection, account: &str, container: &str) -> DbResult<()> {
+        insert_event(c, account, container, self, "")
+    }
+
+    fn in_its_series(self, c: &Connection, account: &str, container: &str) -> DbResult<Self> {
+        said_by_series(c, account, container, self)
+    }
+}
+
+impl Searched for Task {
+    const TABLE: &'static str = "cache_tasks";
+    const CONTAINER: &'static str = "list_id";
+
+    fn insert(&self, c: &Connection, account: &str, container: &str) -> DbResult<()> {
+        insert_row(c, Self::TABLE, (account, container, &self.id), self)
+    }
+}
+
+/// One item with its account and its container.
+type Placed<T> = (String, String, T);
+
+/// One search of a table: its filters, and the words and values they bind.
+struct Search {
+    filters: String,
+    binds: Vec<String>,
+}
+
+impl Search {
+    fn of(words: &str) -> Self {
+        Self {
+            filters: String::new(),
+            binds: vec![words.to_owned()],
+        }
+    }
+
+    /// A filter with the one value it binds.
+    fn add(&mut self, filter: &str, value: String) {
+        self.filters.push_str(filter);
+        self.binds.push(value);
+    }
+
+    /// `column` says one of `values`, where there are any.
+    fn one_of(&mut self, column: &str, values: &[String]) {
+        if !values.is_empty() {
             self.filters
+                .push_str(&in_placeholders(column, values.len()));
+            self.binds.extend_from_slice(values);
+        }
+    }
+
+    /// What it finds in the store `c`, as it is shown.
+    fn shown<T: Searched>(&self, c: &Connection) -> DbResult<Vec<T>> {
+        let hits: Vec<Placed<T>> = self.hits(c)?;
+        let changed: Vec<Placed<T>> = changed_items(c)?;
+        let place = |(account, container, item): &Placed<T>| {
+            (account.clone(), container.clone(), item.id().to_owned())
+        };
+        let elsewhere: HashSet<_> = changed.iter().map(place).collect();
+        if changed.is_empty() {
+            return Ok(hits.into_iter().map(|(_, _, item)| item).collect());
+        }
+        let shown: Vec<Placed<T>> = self.hits(&beside(c, &changed)?)?;
+        let hits = hits
+            .into_iter()
+            .filter(|hit| !elsewhere.contains(&place(hit)));
+        hits.chain(shown)
+            .map(|(account, container, item)| item.in_its_series(c, &account, &container))
+            .collect()
+    }
+
+    /// What it finds among the rows of the store `c`.
+    fn hits<T: Searched>(&self, c: &Connection) -> DbResult<Vec<Placed<T>>> {
+        let (table, container, filters) = (T::TABLE, T::CONTAINER, &self.filters);
+        let sql = format!(
+            "SELECT e.account_id, e.{container}, e.payload
+               FROM {table}_fts f
+               JOIN {table} e
+                 ON e.account_id = f.account_id
+                AND e.{container} = f.{container}
+                AND e.id = f.id
+              WHERE {table}_fts MATCH ?{filters}
+              ORDER BY rank
+              LIMIT {LIMIT}"
         );
         let mut stmt = c.prepare(&sql)?;
-        let binds = rusqlite::params_from_iter(self.binds.iter().map(|bind| bind.as_ref()));
-        let rows = stmt.query_map(binds, |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let binds = rusqlite::params_from_iter(&self.binds);
+        let rows = stmt.query_map(binds, |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?))
+        })?;
         let mut hits = Vec::new();
         for row in rows {
-            let (account, payload) = row?;
-            match serde_json::from_str::<Task>(&payload) {
-                Ok(task) => hits.push((account, task)),
+            let (account, container, payload) = row?;
+            match serde_json::from_str::<T>(&payload) {
+                Ok(item) => hits.push((account, container, item)),
                 Err(err) => {
-                    tracing::warn!(?err, "cache search: skipping undecodable task payload")
+                    tracing::warn!(table, ?err, "cache search: skipping an undecodable payload")
                 }
             }
         }
@@ -214,13 +222,14 @@ impl TaskSearch {
     }
 }
 
-/// A store beside `c` with only these tasks in it, indexed as `c` indexes its
+/// A store beside `c` with only these items in it, indexed as `c` indexes its
 /// own, so that the same search reads their words the same way.
-fn beside(c: &Connection, tasks: &[(String, Task)]) -> DbResult<Connection> {
+fn beside<T: Searched>(c: &Connection, items: &[Placed<T>]) -> DbResult<Connection> {
     let beside = Connection::open_in_memory()?;
-    // Only the tasks are there, not their accounts.
+    // Only the items are there, not their accounts.
     beside.pragma_update(None, "foreign_keys", false)?;
-    for name in ["cache_tasks", "cache_tasks_fts", "cache_tasks_fts_ai"] {
+    let table = T::TABLE;
+    for name in [table, &format!("{table}_fts"), &format!("{table}_fts_ai")] {
         let sql: String = c.query_row(
             "SELECT sql FROM sqlite_master WHERE name = ?1",
             [name],
@@ -228,18 +237,8 @@ fn beside(c: &Connection, tasks: &[(String, Task)]) -> DbResult<Connection> {
         )?;
         beside.execute_batch(&sql)?;
     }
-    for (account, task) in tasks {
-        beside.execute(
-            "INSERT INTO cache_tasks (account_id, list_id, id, native_id, payload, cached_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, '')",
-            params![
-                account,
-                task.list_id,
-                task.id,
-                native_id(&task.id),
-                to_json(task, "cache_tasks")?
-            ],
-        )?;
+    for (account, container, item) in items {
+        item.insert(&beside, account, container)?;
     }
     Ok(beside)
 }

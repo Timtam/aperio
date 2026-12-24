@@ -1,5 +1,5 @@
 /**
- * The pending changes in words: what the row of a task or contact says of its
+ * The pending changes in words: what the row of a task, contact or event says of its
  * change, and what the list of the pending changes says of each
  * (`DESIGN-write-operations.md` §9.4.7). The rules, what may be done with a
  * change and when it goes, are the host's; both surfaces read its answer with
@@ -7,15 +7,21 @@
  */
 
 import { channelLabelText, toContactValues } from './contactChannels';
+import { localDateKey } from './dateKey';
 import { eventWriteFailureReason } from './eventWriteError';
 import { weekdayName } from './intlNames';
 import { joinNames } from './listWords';
+import { daysCoveredKeys } from './multiDay';
+import { lastOccurrenceDayKey, seriesDayKey, seriesZoneOf } from './recurrence';
+import { describeRecurrence, recurrenceSummaryText } from './recurrenceSummary';
 import { reminderPhrase } from './reminderPhrase';
 import { isImportantPriority, statusI18nKey, type PriorityScale } from './taskStatus';
 import type {
+  CalendarEvent,
   Contact,
   ContactAddress,
   ContactField,
+  EventPart,
   OperationKind,
   PendingAccount,
   PendingChange,
@@ -24,6 +30,7 @@ import type {
   PendingMark,
   PendingNews,
   PendingWhat,
+  Reminder,
   Task,
   TaskField,
   TaskRecurrence,
@@ -64,6 +71,8 @@ const KINDS = {
   turn_record: { of: 'task', word: 'turn_record' },
   edit_contact: { of: 'contact', word: 'edit' },
   delete_contact: { of: 'contact', word: 'delete' },
+  edit_event: { of: 'event', word: 'edit' },
+  delete_event: { of: 'event', word: 'delete' },
 } as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
 
 type Kinded = Pick<PendingChange, 'kind'>;
@@ -75,7 +84,7 @@ const deletes = (change: Kinded): boolean => wordOf(change) === 'delete';
 const createsTask = (change: Kinded): boolean =>
   wordOf(change) === 'next_turn' || wordOf(change) === 'turn_record';
 
-/** A task or contact as a surface shows it. */
+/** A task, contact or event as a surface shows it. */
 interface Marked {
   pending?: PendingMark | null;
 }
@@ -249,7 +258,10 @@ export function pendingStateText(
       return t(`pendingChanges.state.${key}`, { reason: pendingReason(change.reason, t) });
     }
     case 'question':
-      return t(`pendingChanges.question.${questionOf(change)}`, { title: change.title });
+      return t(`pendingChanges.question.${questionOf(change)}`, {
+        title: change.title,
+        guests: joinNames(guestsSince(change), t),
+      });
     case 'waiting':
       return withNext(waitingText(change, account?.paused === true, t), change.next_at_ms, words);
   }
@@ -279,7 +291,15 @@ function questionOf(change: PendingChange): string {
   // Nobody else has a hand in what is to be created.
   if (change.account_changed || createsTask(change)) return 'accountChanged';
   if (change.what.theirs == null) return 'missing';
-  return deletes(change) ? 'delete' : 'edit';
+  if (deletes(change)) return 'delete';
+  return guestsSince(change).length > 0 ? 'invited' : 'edit';
+}
+
+/** Who was invited to an event since you changed it, where nobody was then: sent
+ *  now, your change may be mailed to them. */
+function guestsSince({ what }: PendingChange): string[] {
+  if (what?.of !== 'event' || what.before.attendees.length > 0) return [];
+  return what.theirs?.attendees ?? [];
 }
 
 /** Why yours cannot be kept, for a change that asks; `null` where it can, or
@@ -397,14 +417,7 @@ function taskText(part: TaskPart, task: Task, words: PendingWords): string | nul
     case 'color':
       return named(task.color_label, names?.colour);
     case 'reminders':
-      return task.reminders.length === 0
-        ? none
-        : joinNames(
-            task.reminders.map(({ kind }) =>
-              reminderPhrase(kind, { mode: 'task', allDay: false, t, language }),
-            ),
-            t,
-          );
+      return remindersText(task.reminders, { mode: 'task', allDay: false }, words);
     case 'assignees':
       return task.assignees.length === 0
         ? none
@@ -421,6 +434,18 @@ function taskText(part: TaskPart, task: Task, words: PendingWords): string | nul
     case 'sound':
       return null;
   }
+}
+
+function remindersText(
+  reminders: readonly Reminder[],
+  whose: { mode: 'task' | 'event'; allDay: boolean },
+  { t, language }: PendingWords,
+): string {
+  if (reminders.length === 0) return t('pendingChanges.value.none');
+  return joinNames(
+    reminders.map(({ kind }) => reminderPhrase(kind, { ...whose, t, language })),
+    t,
+  );
 }
 
 const TASKS: Telling<Task, TaskField, TaskPart> = {
@@ -512,6 +537,75 @@ const CONTACTS: Telling<Contact, ContactField, ContactField> = {
   text: contactText,
 };
 
+/** The words of the editor for what an event holds. */
+const EVENT_LABELS: Record<EventPart, string> = {
+  title: 'dialogs.event.fields.title',
+  time: 'pendingChanges.part.time',
+  repeat: 'pendingChanges.part.recurrence',
+  location: 'dialogs.event.fields.location',
+  description: 'dialogs.event.fields.description',
+  reminders: 'pendingChanges.part.reminders',
+  attendees: 'dialogs.event.fields.attendees',
+  color: 'dialogs.event.fields.colorLabel',
+};
+
+function eventText(part: EventPart, event: CalendarEvent, words: PendingWords): string | null {
+  const { t } = words;
+  switch (part) {
+    case 'title':
+      return quoted(event.title, t);
+    case 'time':
+      return eventTime(event, words);
+    case 'repeat':
+      return eventRepeat(event, words);
+    case 'location':
+      return quoted(event.location, t);
+    case 'description':
+      return quoted(event.description, t);
+    case 'reminders':
+      return remindersText(event.reminders, { mode: 'event', allDay: event.all_day }, words);
+    case 'attendees':
+      return event.attendees.length === 0
+        ? t('pendingChanges.value.none')
+        : joinNames(event.attendees, t);
+    case 'color':
+      return null;
+  }
+}
+
+/** When an event takes place, on this device's clock; of a series, its first
+ *  occurrence. */
+function eventTime(event: CalendarEvent, { t, language, day }: PendingWords): string {
+  const days = daysCoveredKeys(event);
+  const [first, last] = [day(days[0]), day(days[days.length - 1])];
+  if (event.all_day) {
+    return days.length === 1 ? first : t('pendingChanges.value.days', { from: first, to: last });
+  }
+  const [start, end] = [new Date(event.start), new Date(event.end)];
+  const values = { day: first, time: timeText(start, language), end: timeText(end, language) };
+  const endDay = localDateKey(end);
+  return endDay === days[0]
+    ? t('pendingChanges.value.dayTimes', values)
+    : t('pendingChanges.value.timeSpan', { ...values, endDay: day(endDay) });
+}
+
+function eventRepeat(event: CalendarEvent, { t, language }: PendingWords): string {
+  const rrule = event.recurrence?.rrule?.trim();
+  if (!rrule) return t('pendingChanges.value.none');
+  const summary = describeRecurrence({
+    rrule,
+    start: seriesDayKey(event.start, seriesZoneOf(event), event.all_day),
+    last_day: lastOccurrenceDayKey(event),
+  });
+  return recurrenceSummaryText(summary, { t, language });
+}
+
+const EVENTS: Telling<CalendarEvent, EventPart, EventPart> = {
+  part: (field) => field,
+  label: (part, { t }) => t(EVENT_LABELS[part]),
+  text: eventText,
+};
+
 const REPEAT_UNITS = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' } as const;
 
 /** How often a task repeats, and on which weekdays; `null` for a repeat with no
@@ -535,9 +629,11 @@ function repeatText(repeat: TaskRecurrence, { t, language }: PendingWords): stri
 /** `HH:MM[:SS]` as the language says it. */
 function clockOf(time: string, language: string): string {
   const [hours, minutes] = time.split(':').map(Number);
-  const at = new Date(2000, 0, 1, hours, minutes);
-  return at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+  return timeText(new Date(2000, 0, 1, hours, minutes), language);
 }
+
+const timeText = (at: Date, language: string): string =>
+  at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
 
 /**
  * What a change changes, a sentence for each part of the item: from what to
@@ -550,6 +646,7 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
   const { what } = change;
   if (what == null) return [];
   if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
+  if (what.of === 'event') return partsOf(change, what, EVENTS, words);
   return createsTask(change) ? daysOf(what, words) : partsOf(change, what, TASKS, words);
 }
 
@@ -685,8 +782,12 @@ export function pendingNewsSentence(
     if (more.length > 0) {
       return [t(`${key}.${partly ? 'manyPartly' : 'many'}`, { count: more.length + 1 })];
     }
-    const gone = refused[0]?.class === 'not_found';
-    const word = partly ? 'partly' : `${gone ? 'gone.' : ''}${wordOf(first)}`;
+    const why = refused[0]?.class;
+    // A change nobody can decide about, such as of a series whose occurrences
+    // somebody changed meanwhile.
+    const outdated = why === 'conflict' && wordOf(first) === 'edit';
+    const kind = why === 'not_found' ? 'gone.' : outdated ? 'outdated.' : '';
+    const word = partly ? 'partly' : `${kind}${wordOf(first)}`;
     return [t(`${key}.${word}`, { title: first.title })];
   });
   if (said.length === 0) return null;
@@ -703,7 +804,7 @@ export interface PendingActions {
   discard: boolean;
   /** Take it out of the list: it is over anyway. */
   remove: boolean;
-  /** Open its task or contact. */
+  /** Open its task, contact or event. */
   open: boolean;
   /** It asks: yours or theirs. */
   decide: boolean;

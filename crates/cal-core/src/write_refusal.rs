@@ -148,6 +148,11 @@ pub enum WriteRefusal {
     /// ("the fifth Sunday" as the last one). The detail is the part of the
     /// rule that has none, for the log (`BYDAY=5SU`).
     RuleNotStorable,
+    /// An earlier change of the item has not arrived at its provider yet, and this
+    /// save cannot wait behind it, so it was not sent: it was made over what has not
+    /// arrived (`DESIGN-write-operations.md` §9.4.10). Aperio's own word, no
+    /// provider's. The detail says where the earlier one stands, for the log.
+    EarlierChangeWaits,
 }
 
 /// What a provider answered when it turned a request away for throttling, as
@@ -275,7 +280,7 @@ impl std::fmt::Display for SeriesLoss {
 
 impl WriteRefusal {
     /// Every refusal.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::ReplyOnlyInvitation,
         Self::ServerRefused,
         Self::IdentityUnknown,
@@ -292,6 +297,7 @@ impl WriteRefusal {
         Self::SectionFull,
         Self::SeriesNotStorable,
         Self::RuleNotStorable,
+        Self::EarlierChangeWaits,
     ];
 
     /// The token that starts the message.
@@ -313,6 +319,7 @@ impl WriteRefusal {
             Self::SectionFull => "section-full",
             Self::SeriesNotStorable => "series-not-storable",
             Self::RuleNotStorable => "rule-not-storable",
+            Self::EarlierChangeWaits => "earlier-change-waits",
         }
     }
 

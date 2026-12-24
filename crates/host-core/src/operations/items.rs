@@ -6,17 +6,18 @@
 //! ([`Operations::turn_of`]) from before it begins until its answer is kept, so
 //! no other change of the item comes in between.
 
+use std::sync::Arc;
+
 use cal_core::operation::{can_wait, Change, Item, Next, OperationState, Remaining, SavedBy};
-use cal_core::{Error, Landed};
+use cal_core::{Error, ErrorClass, Landed, WriteRefusal};
 use rusqlite::Connection;
 
 use super::journal::{self, Operation};
 use super::{
-    clear_lane, family, go_on_without, landed, put_or_drop, scope_of, shown, take_back, Flight,
-    Operations, Waits,
+    clear_lane, family, go_on_without, key_of, landed, put_or_drop, scope_of, shown, take_back,
+    Flight, Operations, Run, Waits,
 };
 use crate::account_gate::now_ms;
-use crate::cache::native_id;
 use crate::db::DbResult;
 
 /// What a save does that no other change of its item waits before.
@@ -66,9 +67,31 @@ pub(crate) struct ItemSent {
     kept: Option<Box<Flight>>,
 }
 
+impl ItemSent {
+    /// Whether it is kept in the journal, and can wait where it fails.
+    pub(crate) fn is_kept(&self) -> bool {
+        self.kept.is_some()
+    }
+}
+
 /// `row` with the changes `ops` laid over it.
 pub(super) fn laid<T: Waits>(row: &T, ops: &[&Operation<Change<T>>]) -> T {
     ops.iter().fold(row.clone(), |row, op| T::laid(op, row))
+}
+
+/// You save the item after its deletion: where that is what waits of it, it does not go
+/// out any more. Whether there was one.
+fn call_off<T: Waits>(tx: &Connection, account: &str, list: &str, item: &str) -> DbResult<bool> {
+    let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, account, list, item)?;
+    let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
+    let Some(last) = open.last().filter(|op| op.is_deletion()) else {
+        return Ok(false);
+    };
+    match last.unsure || last.state == OperationState::Sending {
+        true => take_back(tx, &open, now_ms())?,
+        false => journal::remove(tx, &last.id)?,
+    }
+    Ok(true)
 }
 
 /// Keep the save `next` of an item of which the changes `open` have not arrived,
@@ -160,13 +183,13 @@ impl Operations {
             },
             Next::Delete => Change::deletion(row.clone()),
         };
-        let item = native_id(row.id());
-        let mut op = Operation::new(account, list, item, change, now);
+        let item = key_of(T::SUBJECT, row.id());
+        let mut op = Operation::new(account, list, &item, change, now);
         op.made_for = self.account_state(tx, account)?;
         op.by_itself = by == SavedBy::Aperio;
         if held {
             journal::put(tx, &op)?;
-            let ops = journal::of_item(tx, account, list, item)?;
+            let ops = journal::of_item(tx, account, list, &item)?;
             return Ok(Some(First::Waits(Box::new(shown(row, &ops)))));
         }
         let mut flight = self.flight(&op.id);
@@ -205,14 +228,118 @@ impl Operations {
             self.wake.notify_one();
         }
         Ok(begun.unwrap_or_else(|| ItemBegun::Goes {
-            sent: ItemSent {
-                account: account.to_owned(),
-                list: list.to_owned(),
-                item: native_id(id).to_owned(),
-                kept: None,
-            },
+            sent: self.item_outside::<T>(account, list, id),
             edit: None,
         }))
+    }
+
+    /// A save of the item `id` that goes out as ever, as it cannot wait.
+    pub(crate) fn item_outside<T: Waits>(&self, account: &str, list: &str, id: &str) -> ItemSent {
+        ItemSent {
+            account: account.to_owned(),
+            list: list.to_owned(),
+            item: key_of(T::SUBJECT, id),
+            kept: None,
+        }
+    }
+
+    /// The last change of the item `id` that may still arrive, among those a view shows.
+    fn last_open<T: Waits>(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> DbResult<Option<Operation<Change<T>>>> {
+        let item = key_of(T::SUBJECT, id);
+        self.db.with_read_conn(|c| {
+            let made_for = self.account_state(c, account)?;
+            let mut ops = journal::of_item::<Change<T>>(c, account, list, &item)?;
+            ops.retain(|op| op.state.is_open() && !op.cannot_be_joined(&made_for));
+            Ok(ops.pop())
+        })
+    }
+
+    /// Whether a change of the item `id` waits, or is on its way.
+    pub(crate) fn has_waiting<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
+        let last = self.last_open::<T>(account, list, id);
+        last.unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "the changes that wait could not be read");
+            None
+        })
+        .is_some()
+    }
+
+    /// What waits for the item `id` goes out now, before a save of it that cannot
+    /// wait: that one was made over it. With `keeps`, the save of an item that stays, a
+    /// deletion does not go out but is taken back. An error where some of it still
+    /// waits. Whoever asks does not hold the item's turn.
+    pub(crate) async fn send_first<T: Waits>(
+        self: &Arc<Self>,
+        account: &str,
+        list: &str,
+        id: &str,
+        keeps: bool,
+    ) -> cal_core::Result<()> {
+        let unread = |err| Error::Internal(format!("the changes that wait: {err}"));
+        let last = || self.last_open::<T>(account, list, id).map_err(unread);
+        if keeps {
+            let called_off = self.db.with_immediate_tx(|tx| {
+                let item = key_of(T::SUBJECT, id);
+                call_off::<T>(tx, account, list, &item)
+            });
+            if called_off.map_err(unread)? {
+                self.list_changed();
+            }
+        }
+        let Some(op) = last()? else {
+            return Ok(());
+        };
+        self.run(Run::Operation(op.id)).await;
+        let Some(op) = last()? else {
+            return Ok(());
+        };
+        let lane = self.db.with_read_conn(|c| journal::lane(c, account));
+        let why = op.last_error.or(lane.ok().and_then(|lane| lane.last_error));
+        let why = why.map(Error::from);
+        // The save itself was not sent, whatever became of the one before.
+        let is_held = op.state == OperationState::Waiting && !op.unsure;
+        let why = why.filter(|err| is_held && err.landed() == Landed::Never);
+        let (class, waits) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
+        Err(why.unwrap_or_else(|| Error::refused(class, waits, op.state.word())))
+    }
+
+    /// The item `id` stands somewhere else now, as it was shown here: nothing of what
+    /// waited for it is left to send.
+    pub(crate) fn item_left<T: Waits>(&self, account: &str, list: &str, id: &str) {
+        let item = key_of(T::SUBJECT, id);
+        let ended = self
+            .db
+            .with_immediate_tx(|tx| self.end_all::<T>(tx, account, list, &item));
+        match ended {
+            Ok(true) => self.list_changed(),
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(account, %err, "the changes of a moved item could not be ended");
+            }
+        }
+    }
+
+    /// End every change of `item` made for the account as it is now. Whether there was
+    /// one.
+    fn end_all<T: Waits>(
+        &self,
+        tx: &Connection,
+        account: &str,
+        list: &str,
+        item: &str,
+    ) -> DbResult<bool> {
+        let made_for = self.account_state(tx, account)?;
+        let mut ops = journal::of_item::<Change<T>>(tx, account, list, item)?;
+        ops.retain(|op| op.made_for == made_for && op.state != OperationState::Landed);
+        for op in &ops {
+            journal::remove(tx, &op.id)?;
+        }
+        Ok(!ops.is_empty())
     }
 
     /// [`Self::begin_item`]; `None` for a save that cannot wait.
@@ -224,7 +351,7 @@ impl Operations {
         before: Option<&T>,
         gated: bool,
     ) -> DbResult<Result<Option<ItemBegun<T>>, Error>> {
-        let item = native_id(id);
+        let item = &key_of(T::SUBJECT, id);
         // Without the provider's copy there is nothing to compare with later.
         let Some(row) = T::row(tx, account, list, id)? else {
             return Ok(Ok(None));
@@ -236,6 +363,7 @@ impl Operations {
         }
         let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
         let current = laid(&row, &open);
+        let place = (account, list);
         let next = match next {
             Next::Edit(edit) => {
                 let is_seen = edit.version().is_some() && edit.version() == row.version();
@@ -243,9 +371,12 @@ impl Operations {
                 let Some(seen) = seen else {
                     return Ok(Ok(None));
                 };
-                let left = Change::edit(seen.clone(), *edit)
-                    .map(|change| change.remaining(Some(&current)));
-                match left {
+                let change = Change::edit(seen.clone(), T::clone(&edit));
+                let fields = change.as_ref().map_or(&[][..], |change| &change.fields);
+                if !T::can_wait(tx, place, &row, Some((&edit, fields)))? {
+                    return Ok(Ok(None));
+                }
+                match change.map(|change| change.remaining(Some(&current))) {
                     Some(Remaining::Send(over)) => Next::Edit(over),
                     // Only the provider knows whether it still has that.
                     Some(Remaining::Ask(_) | Remaining::Gone) if open.is_empty() => {
@@ -258,7 +389,8 @@ impl Operations {
                     Some(Remaining::Nothing) | None => Next::Edit(Box::new(current)),
                 }
             }
-            Next::Delete => Next::Delete,
+            Next::Delete if T::can_wait(tx, place, &row, None)? => Next::Delete,
+            Next::Delete => return Ok(Ok(None)),
         };
         if open.is_empty() {
             let edit = match &next {
@@ -319,6 +451,9 @@ impl Operations {
             let waited = is_listed(tx)?;
             if let Some(op) = kept {
                 landed(tx, op, row, now)?;
+            } else if row.is_none() && !another {
+                // Nothing is left to change.
+                self.end_all::<T>(tx, account, list, &sent.item)?;
             }
             Ok(waited || is_listed(tx)?)
         });

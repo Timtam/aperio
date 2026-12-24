@@ -9,8 +9,6 @@ import {
   silentSentence,
   occurrenceIsoOf,
   seriesIdOf,
-  thisAndFutureDeletedKey,
-  withDeletionsNotRestored,
   type NoticeCalendar,
 } from '@aperio/shared';
 
@@ -18,6 +16,7 @@ import { showEventScopeDialog } from './eventScopeDialog';
 import { CalendarEvent } from '../api/calendar';
 import { deleteEventByUser, skipOccurrenceByUser } from './invitationSendOffers';
 import { deleteThisAndFuture } from './deleteSeriesFromOccurrence';
+import { deletedOrWaiting, followingDeletedOrWaiting } from './waitingWords';
 
 // Shared event-delete confirmation with recurrence scope — the mobile analogue
 // of the desktop EventDialog's delete-scope choice. A concrete occurrence of a
@@ -76,12 +75,12 @@ export function confirmDeleteEvent(
   // following" at the first occurrence deletes the whole series (118).
   const run = <R>(
     fn: () => Promise<R>,
-    message: string | ((result: R) => string),
+    message: string | ((result: R) => string | Promise<string>),
   ) => {
     void (async () => {
       try {
         const result = await fn();
-        onSuccess(typeof message === 'function' ? message(result) : message);
+        onSuccess(typeof message === 'function' ? await message(result) : message);
       } catch (err) {
         // The one place every mobile delete path reports from: a refusal is
         // said in words, not as "forbidden: reply-only-invitation: …".
@@ -94,10 +93,15 @@ export function confirmDeleteEvent(
   // attendees. Deleting a single occurrence (EXDATE) never notifies.
   const deleteWith = (sendCancellations: boolean) =>
     run(
-      () => deleteEventByUser(series, ev.calendar_id, sendCancellations),
-      sendCancellations
-        ? t('dialogs.event.meetingCancelled', { title: ev.title })
-        : t('dialogs.event.deleted', { title: ev.title }),
+      () => deleteEventByUser(series, ev.calendar_id, sendCancellations, { mayWait: true }),
+      (kept) =>
+        deletedOrWaiting(
+          sendCancellations
+            ? t('dialogs.event.meetingCancelled', { title: ev.title })
+            : t('dialogs.event.deleted', { title: ev.title }),
+          kept,
+          t,
+        ),
     );
 
   // Remove just this occurrence: silent local skip, or (organizer) a per-
@@ -113,26 +117,12 @@ export function confirmDeleteEvent(
 
   // Remove this occurrence AND all following ones: truncate the series, or
   // delete it when nothing comes before (decision 118).
-  // Its cut can bring deleted occurrences back too (253): any that could not
-  // be deleted again are said with it. Mirrors the desktop.
-  const removeThisAndFuture = (sendCancellations: boolean) => {
-    const cut: { back?: readonly string[] } = {};
+  const removeThisAndFuture = (sendCancellations: boolean) =>
     run(
-      () =>
-        deleteThisAndFuture(ev, occurrence!, sendCancellations, (saved) => {
-          cut.back = saved.deletions_not_restored;
-        }),
-      (outcome) =>
-        withDeletionsNotRestored(
-          t(thisAndFutureDeletedKey(outcome, sendCancellations), {
-            title: ev.title,
-          }),
-          cut.back,
-          opts.language ?? 'en',
-          t,
-        ),
+      () => deleteThisAndFuture(ev, occurrence!, sendCancellations),
+      (done) =>
+        followingDeletedOrWaiting(done, ev.title, sendCancellations, t, opts.language ?? 'en'),
     );
-  };
 
   // One scope's delete, with or without the attendees told.
   const removeBy = (scope: DeleteScope, send: boolean) =>

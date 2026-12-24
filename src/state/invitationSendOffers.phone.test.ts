@@ -24,9 +24,15 @@ vi.mock('../../mobile/src/api/calendar', () => ({
     api.calls.push('read');
     return api.event;
   },
-  deleteEvent: async () => {
+  deleteEvent: async (
+    _id: string,
+    _calendar: string,
+    _notify: boolean,
+    { mayWait }: { mayWait?: boolean } = {},
+  ) => {
     api.calls.push('delete');
     if (api.deleteFails) throw new Error('offline');
+    return mayWait ? { ...(api.event as object), pending: 'deleting' } : null;
   },
   addEventExdate: async () => {
     api.calls.push('skip');
@@ -41,7 +47,12 @@ vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }))
 
 interface Offers {
   onInvitationSendOffer: (listener: (offer: unknown) => void) => () => void;
-  deleteEventByUser: (id: string, calendarId: string, notify: boolean) => Promise<void>;
+  deleteEventByUser: (
+    id: string,
+    calendarId: string,
+    notify: boolean,
+    options?: { mayWait?: boolean },
+  ) => Promise<unknown>;
   skipOccurrenceByUser: (
     id: string,
     occurrence: string,
@@ -68,7 +79,7 @@ const meeting = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-async function offersOf(run: (m: Offers) => Promise<void>) {
+async function offersOf(run: (m: Offers) => Promise<unknown>) {
   const offers = (await import(/* @vite-ignore */ OFFERS_MODULE)) as Offers;
   const seen: unknown[] = [];
   const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
@@ -110,6 +121,18 @@ describe('phone: deleteEventByUser', () => {
     api.event = meeting();
     api.deleteFails = true;
     expect(await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false))).toEqual([]);
+  });
+});
+
+describe('phone: a deletion that waits', () => {
+  it('hands the event back and offers nothing for it', async () => {
+    api.event = meeting();
+    let kept: unknown;
+    const seen = await offersOf(async (m) => {
+      kept = await m.deleteEventByUser('series-1', 'cal-1', false, { mayWait: true });
+    });
+    expect(kept).toEqual({ ...meeting(), pending: 'deleting' });
+    expect(seen).toEqual([]);
   });
 });
 

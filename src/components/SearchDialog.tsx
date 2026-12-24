@@ -47,7 +47,7 @@ interface Hit {
   title: string;
   /** Already-localised secondary line (date for events, list for tasks). */
   secondary: string;
-  /** A task's change that has not arrived. */
+  /** A change of it that has not arrived. */
   pending?: Task['pending'];
 }
 
@@ -164,6 +164,7 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
           date: fmt.format(new Date(ev.start), 'PPP'),
           calendar: calendarsById.get(ev.calendar_id)?.name ?? '—',
         }),
+        pending: ev.pending,
       });
     });
     tasks.forEach((task) => {

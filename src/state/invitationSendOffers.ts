@@ -82,22 +82,28 @@ const changedOccurrences = (meeting: CalendarEvent) =>
  * occurrences are read too: their own guests, who never had the series'
  * file, get their cancellation in the same send (TODO: „Die Absage einer
  * gelöschten Serie erreicht Gäste nur einzelner Vorkommen nicht“).
+ *
+ * With `mayWait` the event comes back where its deletion waits for the
+ * provider, for the caller to say (`deletedOrWaiting`); nothing is offered
+ * then, as it still stands.
  */
 export async function deleteEventByUser(
   id: string,
   calendarId: string,
   sendCancellations?: boolean,
-): Promise<void> {
+  options: { mayWait?: boolean } = {},
+): Promise<CalendarEvent | null> {
   const meeting = await byFileMeeting(id, calendarId);
   const gone = meeting ? await changedOccurrences(meeting) : null;
-  await deleteEventById(id, calendarId, sendCancellations);
-  if (meeting) {
+  const shown = await deleteEventById(id, calendarId, sendCancellations, options);
+  if (meeting && shown == null) {
     offerInvitationSend({
       event: meeting,
       offer: 'cancel',
       ...(gone ? goneFields(gone) : {}),
     });
   }
+  return shown;
 }
 
 /**
