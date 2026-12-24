@@ -1,7 +1,7 @@
 //! Calendar and event commands.
 
 use adapter_local::LocalAdapter;
-use cal_core::{AttendeeStatus, CalendarFeature, DateRange, Event, FreeBusy, NewEvent};
+use cal_core::{AttendeeStatus, DateRange, Event, FreeBusy};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -10,15 +10,13 @@ use tauri::{AppHandle, State};
 
 use crate::cache::{own_address, CacheStore, Lookup, SeriesRows};
 
-use host_core::builtin_adapters::{local_reminder_capabilities, takes_changed_occurrences};
-use host_core::calendar_facts;
-use host_core::event_save::{self, Answered, EventSave};
+use host_core::builtin_adapters::local_reminder_capabilities;
+use host_core::event_save::{self, Answered, EventCreate, EventSave};
 use plugin_core::{PluginManager, RecurrenceCapabilities};
 
 use super::reads::read_host;
 use super::writes::{event_links, event_writes};
-use super::{CommandError, CommandResult};
-use crate::db::DbHandle;
+use super::CommandResult;
 use crate::event_log::EventLogWriter;
 use host_core::series_read::WholeSeries;
 // The row shape is declared once, in host-core, so the desktop and the mobile
@@ -151,112 +149,11 @@ pub async fn get_whole_series(
     Ok(read_host(&app).whole_series(event, live).await?)
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CreateEventRequest {
-    pub calendar_id: String,
-    #[serde(flatten)]
-    pub event: NewEvent,
-    /// True when the caller made no reminder choice at all (an untouched
-    /// editor, a quick-add) — then a calendar set to "attach" writes its
-    /// default reminders into the new appointment. Absent from older callers,
-    /// which keeps their events exactly as they were.
-    #[serde(default)]
-    pub use_calendar_defaults: bool,
-}
-
+/// Create an event: the one write path both hosts share
+/// (`host_core::event_save::create_event`, the phone's `create_event_json`).
 #[tauri::command]
-pub async fn create_event(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    db: State<'_, DbHandle>,
-    plugin_manager: State<'_, Arc<PluginManager>>,
-    request: CreateEventRequest,
-) -> CommandResult<Event> {
-    let account = registry
-        .account_for_calendar(&request.calendar_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    let is_local = account == LOCAL_ID;
-    let mut new_event = request.event;
-    host_core::event_write::guard_changed_occurrences(
-        new_event.recurrence.as_ref(),
-        &new_event.changed_occurrences,
-        || takes_changed_occurrences(&plugin_manager, &db.shared(), &account),
-    )?;
-    // The organizer is never an invitee, and only an event the account
-    // organizes may notify (decisions 67a, 72a).
-    host_core::event_write::guard_create(&mut new_event);
-    calendar_facts::guard_invitations(
-        &mut new_event,
-        &adapter,
-        &registry,
-        &cache,
-        &request.calendar_id,
-    )?;
-    calendar_facts::send_colour(
-        &adapter,
-        &registry,
-        &cache,
-        &request.calendar_id,
-        new_event.color_label.as_ref(),
-        &mut new_event.color_hex,
-    )?;
-    // A calendar whose default reminders are set to "attach" writes them into
-    // a brand-new appointment the editor left without any — the caller says
-    // whether the reminders were a choice or merely unset.
-    host_core::reminders::apply_default_reminder_policy(
-        &db.shared(),
-        &request.calendar_id,
-        &mut new_event,
-        request.use_calendar_defaults,
-    );
-    let event = if is_local {
-        adapter
-            .create_event(&request.calendar_id, new_event)
-            .await?
-    } else {
-        let Some(ext) = registry.calendar_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::calendar_not_routable(&request.calendar_id),
-            ));
-        };
-        let created = ext.create_event(&request.calendar_id, new_event).await;
-        if created.is_err() {
-            // A create that failed may still have written: a new series taken
-            // back again, or one that may stand (decisions 203, 210). The next
-            // read must show what the provider holds, and a refresh that read
-            // it halfway must not land.
-            let _ = cache.invalidate_after_create(&account, &request.calendar_id);
-            scheduler.external_calendar_written(&request.calendar_id);
-            scheduler.invalidate();
-        }
-        created?
-    };
-    // Only LOCAL events flow through the event log — external
-    // adapters (Google, iCloud, EWS, Graph) handle their own
-    // multi-device sync via the respective provider APIs, see
-    // DESIGN.md §19.12. Pushing those through the event log too
-    // would race against the provider's authoritative source.
-    if is_local {
-        if let Ok(fields) = serde_json::to_value(&event) {
-            event_log.append(SyncEvent::EventCreated(EventPayload {
-                id: event.id.clone(),
-                fields,
-            }));
-        }
-    } else {
-        // A new row changes none the cache holds: what a refresh proved about
-        // them stands (decision 106), or the truncate that follows a split's
-        // create would write back every field it carries.
-        let _ = cache.invalidate_after_create(&account, &request.calendar_id);
-        // Its reminders ring from the next scan, not when the reminder cache
-        // runs out.
-        scheduler.external_calendar_written(&request.calendar_id);
-    }
-    scheduler.invalidate();
-    Ok(event)
+pub async fn create_event(app: AppHandle, request: EventCreate) -> CommandResult<Event> {
+    Ok(event_save::create_event(&event_writes(&app), request).await?)
 }
 
 /// Save an edited event, a move to another calendar included: the one write
@@ -455,6 +352,7 @@ mod tests {
     use super::*;
     use crate::commands::CommandError;
     use adapter_local::LocalAdapter;
+    use cal_core::{CalendarFeature, NewEvent};
     use chrono::Duration;
 
     fn fresh_adapter() -> LocalAdapter {

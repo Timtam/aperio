@@ -9,7 +9,7 @@ use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tauri::{AppHandle, State};
 
 use host_core::builtin_adapters::task_capabilities_for_account;
-use host_core::task_write::TaskSave;
+use host_core::task_write::{self, TaskSave};
 use plugin_core::PluginManager;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
@@ -464,73 +464,12 @@ pub async fn get_task_by_id(
     Ok(adapter.get_task_by_id(&id)?)
 }
 
+/// Create a task: the one write path both hosts share
+/// (`host_core::task_write::create_task`, the phone's `create_task_json`).
 #[tauri::command]
-pub async fn create_task(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
-    request: CreateTaskRequest,
-) -> CommandResult<Task> {
-    let account = registry
-        .account_for_task_list(&request.list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    let is_local = account == LOCAL_ID;
-    let task = if is_local {
-        // The local adapter assigns its own series ids on create.
-        adapter.create_task(&request.list_id, request.task).await?
-    } else {
-        let Some(ext) = registry.task_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::task_list_not_routable(&request.list_id),
-            ));
-        };
-        // DESIGN §9.12: an on-demand recurring task on an external list needs
-        // a stable series id (transported via the extras channel) so the
-        // Aperio-side spawner can dedup across clients on a shared list. Plain
-        // scheduled rules are left to the provider, so they get no series id.
-        let mut new = request.task;
-        if new.series_id.is_none()
-            && new
-                .recurrence
-                .as_ref()
-                .is_some_and(cal_core::recurrence_needs_extras)
-        {
-            new.series_id = Some(uuid::Uuid::new_v4().to_string());
-        }
-        let created = ext.create_task(&request.list_id, new).await;
-        if created.is_err() {
-            // A create that failed may still have written: a task that stands
-            // without one of its follow-up steps (decision 273). The next read
-            // must show what the provider holds.
-            let _ = cache.invalidate(&account, SyncScope::Tasks, &request.list_id);
-            scheduler.external_task_list_written(&request.list_id);
-            scheduler.invalidate();
-        }
-        created?
-    };
-    if is_local {
-        if let Ok(fields) = serde_json::to_value(&task) {
-            event_log.append(SyncEvent::TaskCreated(EventPayload {
-                id: task.id.clone(),
-                fields,
-            }));
-        }
-    } else {
-        // Invalidate-only, NOT write-through: a created row's id may not
-        // match the id the read path later assigns the same task (CalDAV
-        // create returns the bare uid, reads return `{href}|{uid}`), so
-        // planting it would produce a persistent duplicate once the delta
-        // brings the composite-id row. The new task surfaces on the next
-        // refresh instead (the pre-write-through behaviour).
-        let _ = cache.invalidate(&account, SyncScope::Tasks, &request.list_id);
-        // Its reminders ring from the next scan, not when the reminder cache
-        // runs out.
-        scheduler.external_task_list_written(&request.list_id);
-    }
-    scheduler.invalidate();
-    Ok(task)
+pub async fn create_task(app: AppHandle, request: CreateTaskRequest) -> CommandResult<Task> {
+    let CreateTaskRequest { list_id, task } = request;
+    Ok(task_write::create_task(&task_writes(&app), &list_id, task).await?)
 }
 
 /// Save an edited task, a move to another list included: the one write path
@@ -555,7 +494,7 @@ pub async fn update_task(
         may_wait,
         by,
     };
-    Ok(host_core::task_write::update_task(&host, save).await?)
+    Ok(task_write::update_task(&host, save).await?)
 }
 
 /// Delete a task of the list `list_id` (`host_core::task_write::delete_task`). With
@@ -568,7 +507,7 @@ pub async fn delete_task(
     list_id: String,
     may_wait: bool,
 ) -> CommandResult<Option<Task>> {
-    Ok(host_core::task_write::delete_task(&task_writes(&app), id, list_id, may_wait).await?)
+    Ok(task_write::delete_task(&task_writes(&app), id, list_id, may_wait).await?)
 }
 
 // ── Section commands ────────────────────────────────────────────────

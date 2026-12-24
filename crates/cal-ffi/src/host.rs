@@ -39,9 +39,7 @@ use adapter_local::{LocalAdapter, SearchFilters};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use cal_core::os_access::{ask_on_start, repair_for, AccessRepair, OsAccess, OsAccessReport};
-use cal_core::{
-    CalendarFeature, ColorLabelId, ContactsFeature, DateRange, Event, NewEvent, TasksFeature,
-};
+use cal_core::{CalendarFeature, ColorLabelId, ContactsFeature, DateRange, Event, TasksFeature};
 use host_core::accounts::{AccountsRepo, AdapterKind};
 use host_core::cache::{
     CacheObserver, CacheRefresher, CacheStore, CacheUpdatedPayload, RefreshCoordinator, SyncScope,
@@ -57,7 +55,7 @@ use host_core::db::SharedConn;
 use host_core::contact_save;
 use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
 use host_core::event_log::OnboardingService;
-use host_core::event_save::{self, EventSave};
+use host_core::event_save::{self, EventCreate, EventSave};
 use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     MeetingsRepo,
@@ -610,19 +608,6 @@ fn invitation_store_err(err: host_core::invitation_mail::InvitationError) -> Sto
     }
 }
 
-/// Create-event request — the target calendar plus a flattened `NewEvent`
-/// (the desktop `create_event` payload shape).
-#[derive(serde::Deserialize)]
-struct CreateEventRequest {
-    calendar_id: String,
-    #[serde(flatten)]
-    event: NewEvent,
-    /// True when the caller made no reminder choice at all — see the desktop
-    /// `CreateEventRequest`. Absent from older callers.
-    #[serde(default)]
-    use_calendar_defaults: bool,
-}
-
 /// Update-event request: the event as saved and beside it the event as the editor
 /// opened it, where one did, and, where the save moves a series into a calendar
 /// that takes them with it, its changed occurrences. `may_wait` as in [`EventSave`]
@@ -1069,16 +1054,6 @@ impl Host {
         }
     }
 
-    /// Whether a new series in this calendar brings its changed occurrences.
-    fn takes_changed_occurrences(&self, calendar_id: &str) -> bool {
-        let account = self.registry.account_for_calendar(calendar_id);
-        host_core::builtin_adapters::takes_changed_occurrences(
-            &self.plugin_manager,
-            &self.db.shared(),
-            account.as_deref().unwrap_or(LOCAL_ID),
-        )
-    }
-
     /// Whether `calendar_id` belongs to the local account (an unknown id is
     /// treated as local, matching `route`). Drives the append-to-event-log
     /// decision: only LOCAL mutations are logged for sync; external accounts
@@ -1155,18 +1130,6 @@ impl Host {
         self.cache_observer.clone()
     }
 
-    /// Invalidate the tasks snapshot for `list_id` after a task mutation, so the
-    /// next read sees it as cold and re-fetches (the cold-fallback serves a live
-    /// read → the edit shows immediately). A no-op for the local account (there's
-    /// no cache row).
-    fn invalidate_tasks_cache(&self, list_id: &str) {
-        let account = self
-            .registry
-            .account_for_task_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self.cache.invalidate(&account, SyncScope::Tasks, list_id);
-    }
-
     /// Your own address at `calendar_id`'s account; `None` for a local or
     /// unroutable calendar and for a lookup that fails with nothing noted.
     fn own_address_for(
@@ -1201,8 +1164,7 @@ impl Host {
     /// colour changed, so the next `sections_json` sees it as cold and
     /// re-fetches; a create, rename or delete writes through instead
     /// ([`Self::write_through_section`]). A no-op for the local account (no
-    /// cache row). Mirrors `invalidate_tasks_cache` — sections share the
-    /// list's account.
+    /// cache row). Sections share the list's account.
     fn invalidate_sections_cache(&self, list_id: &str) {
         let account = self
             .registry
@@ -2841,98 +2803,15 @@ impl Host {
         to_json(&found.map_err(map_store_err)?)
     }
 
-    /// Create an event in `calendar_id` from a flattened `NewEvent`; returns
-    /// the created `Event` as JSON. Routes local/external. Mirrors the desktop
-    /// `create_event`; the reminders are rescheduled by the caller.
-    /// A LOCAL create is logged to the event log so the next sync round carries
-    /// it; an external create self-syncs via the provider.
+    /// Create an event from a JSON `host_core::event_save::EventCreate`; returns the
+    /// created `Event` as JSON. The desktop's `create_event`; both go through
+    /// `host_core::event_save::create_event`. The caller schedules the reminders anew.
     pub fn create_event_json(&self, request_json: String) -> Result<String, StoreError> {
-        let req: CreateEventRequest = from_json("request", &request_json)?;
-        let mut event = req.event;
-        host_core::event_write::guard_changed_occurrences(
-            event.recurrence.as_ref(),
-            &event.changed_occurrences,
-            || self.takes_changed_occurrences(&req.calendar_id),
-        )
-        .map_err(map_store_err)?;
-        // The organizer is never an invitee, and only an event the account
-        // organizes may notify (decisions 67a, 72a). Mirrors the desktop.
-        host_core::event_write::guard_create(&mut event);
-        calendar_facts::guard_invitations(
-            &mut event,
-            &self.adapter,
-            &self.registry,
-            &self.cache,
-            &req.calendar_id,
-        )
-        .map_err(map_store_err)?;
-        calendar_facts::send_colour(
-            &self.adapter,
-            &self.registry,
-            &self.cache,
-            &req.calendar_id,
-            event.color_label.as_ref(),
-            &mut event.color_hex,
-        )
-        .map_err(map_store_err)?;
-        // Same rule as the desktop command: a calendar set to "attach" writes
-        // its default reminders into a new appointment left without any.
-        host_core::reminders::apply_default_reminder_policy(
-            &self.db.shared(),
-            &req.calendar_id,
-            &mut event,
-            req.use_calendar_defaults,
-        );
-        let created = self.runtime.block_on(async {
-            match self.route(&req.calendar_id)? {
-                None => self
-                    .adapter
-                    .create_event(&req.calendar_id, event)
-                    .await
-                    .map_err(map_store_err),
-                Some(ext) => ext
-                    .create_event(&req.calendar_id, event)
-                    .await
-                    .map_err(map_store_err),
-            }
-        });
-        let created = match created {
-            Ok(created) => created,
-            Err(err) => {
-                // A create that failed may still have written: a new series
-                // taken back again, or one that may stand (decisions 203,
-                // 210). The next read must show what the provider holds, and a
-                // refresh that read it halfway must not land. Mirrors the
-                // desktop.
-                let account = self
-                    .registry
-                    .account_for_calendar(&req.calendar_id)
-                    .unwrap_or_else(|| LOCAL_ID.to_string());
-                let _ = self
-                    .cache
-                    .invalidate_after_create(&account, &req.calendar_id);
-                return Err(err);
-            }
-        };
-        if self.is_local_calendar(&created.calendar_id) {
-            if let Ok(fields) = serde_json::to_value(&created) {
-                self.writer.append(SyncEvent::EventCreated(EventPayload {
-                    id: created.id.clone(),
-                    fields,
-                }));
-            }
-        }
-        // A new row changes none the cache holds: what a refresh proved about
-        // them stands (decision 106), or the truncate that follows a split's
-        // create would write back every field it carries. Mirrors the desktop.
-        let account = self
-            .registry
-            .account_for_calendar(&created.calendar_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self
-            .cache
-            .invalidate_after_create(&account, &created.calendar_id);
-        to_json(&created)
+        let create: EventCreate = from_json("request", &request_json)?;
+        let created = self
+            .runtime
+            .block_on(event_save::create_event(&self.event_writes(), create));
+        to_json(&created.map_err(map_store_err)?)
     }
 
     /// Save an edited event; `previous_calendar_id` (the calendar the editor
@@ -3182,52 +3061,19 @@ impl Host {
         to_json(&task)
     }
 
-    /// Create a task from a JSON `cal_core::NewTask`; returns the created `Task`
-    /// as JSON. LOCAL: the store assigns the id (+ a series id for recurring) and
-    /// `TaskCreated` is appended. EXTERNAL: routed to the provider, which assigns
-    /// its own id and self-syncs (no event log). Unlike the desktop, a recurring
-    /// task the provider cannot hold gets no series id here yet (TODO.md).
+    /// Create a task from a JSON `cal_core::NewTask`; returns the created `Task` as JSON.
+    /// The desktop's `create_task`; both go through `host_core::task_write::create_task`.
     pub fn create_task_json(
         &self,
         list_id: String,
         new_task_json: String,
     ) -> Result<String, StoreError> {
         let new: cal_core::NewTask = from_json("task", &new_task_json)?;
-        match self.route_task_list(&list_id)? {
-            None => {
-                let task = self
-                    .adapter
-                    .create_task_sync(&list_id, new)
-                    .map_err(map_store_err)?;
-                if let Ok(fields) = serde_json::to_value(&task) {
-                    self.writer.append(SyncEvent::TaskCreated(EventPayload {
-                        id: task.id.clone(),
-                        fields,
-                    }));
-                }
-                to_json(&task)
-            }
-            Some(ext) => {
-                let created = self
-                    .runtime
-                    .block_on(async { ext.create_task(&list_id, new).await });
-                if created.is_err() {
-                    // A create that failed may still have written: a task that
-                    // stands without one of its follow-up steps (decision 273).
-                    // The next read shows what the provider holds.
-                    self.invalidate_tasks_cache(&list_id);
-                }
-                let task = created.map_err(map_store_err)?;
-                // Invalidate-only, NOT write-through: a created row's id may
-                // not match the read path's later id for the same task
-                // (CalDAV create → bare uid, reads → `{href}|{uid}`), so
-                // planting it would produce a persistent duplicate once the
-                // delta brings the composite-id row. The new task surfaces
-                // on the next refresh instead.
-                self.invalidate_tasks_cache(&task.list_id);
-                to_json(&task)
-            }
-        }
+        let host = self.task_writes();
+        let created = self
+            .runtime
+            .block_on(host_core::task_write::create_task(&host, &list_id, new));
+        to_json(&created.map_err(map_store_err)?)
     }
 
     /// Update a task from a JSON `cal_core::Task`; returns the saved `Task` as
@@ -8261,6 +8107,7 @@ mod tests {
         assert!(matches!(super::probe_outcome(Ok(())), Ok(())));
     }
     use super::*;
+    use cal_core::NewEvent;
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -10429,7 +10276,7 @@ mod tests {
         );
     }
 
-    /// A minimal valid `CreateEventRequest` JSON (NewEvent flattened). Omits
+    /// A minimal valid `EventCreate` JSON (NewEvent flattened). Omits
     /// color_hex + send_invitations (serde defaults); all other Options are
     /// present-as-null, as `cal_core::NewEvent` requires.
     fn new_event_json(cal: &str, title: &str) -> String {

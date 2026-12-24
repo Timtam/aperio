@@ -106,7 +106,6 @@ base64 = "0.22"
 rodio = { version = "0.19", default-features = false, features = ["symphonia-all"] }
 
 chrono.workspace = true
-uuid.workspace = true
 dirs.workspace = true
 keyring.workspace = true
 [target.'cfg(windows)'.dependencies]
@@ -147,6 +146,8 @@ adapter-local = { workspace = true, features = ["test-support"] }
 sync-engine = { workspace = true, features = ["test-support"] }
 # The scheduler tests' adapter double (`reminders.rs`, written_containers).
 async-trait.workspace = true
+# A test account of its own in the platform store (`secrets.rs`).
+uuid.workspace = true
 
 [lints]
 workspace = true

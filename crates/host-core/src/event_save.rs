@@ -1,5 +1,4 @@
-//! Changing and deleting an event that exists: the one write path of both
-//! hosts.
+//! Creating, changing and deleting an event: the one write path of both hosts.
 //!
 //! A local event is written in the local store and told to the user's other
 //! devices through the sync log. An external one goes to its provider, which
@@ -21,10 +20,10 @@ use adapter_local::LocalAdapter;
 use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
 use cal_core::operation::{Next, PendingMark, Subject};
-use cal_core::{AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed};
+use cal_core::{AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed, NewEvent};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::builtin_adapters::takes_changed_occurrences;
@@ -38,6 +37,7 @@ use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
 use crate::operations::{ItemBegun, ItemSent, Operations, Shown, Turn};
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
+use crate::reminders::apply_default_reminder_policy;
 use crate::rsvp;
 use crate::write_notice::WriteNotice;
 
@@ -103,6 +103,15 @@ impl<'a> EventWriteHost<'a> {
     fn log_updated(&self, event: &Event) {
         if let Ok(fields) = serde_json::to_value(event) {
             self.event_log.append(SyncEvent::EventUpdated(EventPayload {
+                id: event.id.clone(),
+                fields,
+            }));
+        }
+    }
+
+    fn log_created(&self, event: &Event) {
+        if let Ok(fields) = serde_json::to_value(event) {
+            self.event_log.append(SyncEvent::EventCreated(EventPayload {
                 id: event.id.clone(),
                 fields,
             }));
@@ -269,6 +278,82 @@ impl<'a> EventWriteHost<'a> {
         self.kept(calendar);
         shown.ok_or(err)
     }
+}
+
+/// A new event, as both shells hand it in.
+#[derive(Debug, Deserialize)]
+pub struct EventCreate {
+    pub calendar_id: String,
+    #[serde(flatten)]
+    pub event: NewEvent,
+    /// Whether nobody chose its reminders (an untouched editor, a quick-add): then a
+    /// calendar set to "attach" writes its default reminders into it.
+    #[serde(default)]
+    pub use_calendar_defaults: bool,
+}
+
+/// Create an event.
+///
+/// Before anything reaches a store: the organizer is never an invitee, and only an
+/// event the account organizes may notify (decisions 67a, 72a).
+pub async fn create_event(
+    host: &EventWriteHost<'_>,
+    create: EventCreate,
+) -> cal_core::Result<Event> {
+    let EventCreate {
+        calendar_id: calendar,
+        event: mut new,
+        use_calendar_defaults: unset,
+    } = create;
+    let account = host.account_of(&calendar);
+    let changed = &new.changed_occurrences;
+    event_write::guard_changed_occurrences(new.recurrence.as_ref(), changed, || {
+        takes_changed_occurrences(host.plugins, &host.db.shared(), &account)
+    })?;
+    event_write::guard_create(&mut new);
+    calendar_facts::guard_invitations(&mut new, host.local, host.registry, host.cache, &calendar)?;
+    calendar_facts::send_colour(
+        host.local,
+        host.registry,
+        host.cache,
+        &calendar,
+        new.color_label.as_ref(),
+        &mut new.color_hex,
+    )?;
+    apply_default_reminder_policy(&host.db.shared(), &calendar, &mut new, unset);
+    let created = create_in(host, &account, &calendar, new).await?;
+    if account == LOCAL_ID {
+        host.log_created(&created);
+    } else {
+        host.notice.external_calendar_written(&calendar);
+    }
+    host.notice.changed();
+    Ok(created)
+}
+
+/// Create `new` in `calendar`. One that failed may still have written: a new series
+/// taken back again, or one that may stand (decisions 203, 210). So the calendar is
+/// read again either way, and a refresh that read it halfway does not land. What a
+/// refresh proved about its other rows stands (decision 106), or the truncate that
+/// follows a split's create would write back every field it carries. Of one that stands
+/// the caller tells the reminders, once all that belongs to it is in its place.
+async fn create_in(
+    host: &EventWriteHost<'_>,
+    account: &str,
+    calendar: &str,
+    new: NewEvent,
+) -> cal_core::Result<Event> {
+    if account == LOCAL_ID {
+        return host.local.create_event(calendar, new).await;
+    }
+    let ext = host.external(account, calendar)?;
+    let created = ext.create_event(calendar, new).await;
+    let _ = host.cache.invalidate_after_create(account, calendar);
+    if created.is_err() {
+        host.notice.external_calendar_written(calendar);
+        host.notice.changed();
+    }
+    created
 }
 
 /// An edited event to save.
@@ -611,22 +696,8 @@ async fn copy_and_delete(
     // A copy in another calendar of somebody else's meeting invites nobody
     // (81b).
     cal_core::attendee::invitees_of_moved_copy(&mut copy);
-    let mut created = if target == LOCAL_ID {
-        host.local.create_event(calendar, copy).await?
-    } else {
-        let ext = host.external(target, calendar)?;
-        match ext.create_event(calendar, copy).await {
-            Ok(created) => created,
-            Err(err) => {
-                // It may still have written at the target (decisions 203, 210);
-                // the source is untouched.
-                let _ = host.cache.invalidate_after_create(target, calendar);
-                host.notice.external_calendar_written(calendar);
-                host.notice.changed();
-                return Err(err);
-            }
-        }
-    };
+    // Where it fails, the source is untouched.
+    let mut created = create_in(host, target, calendar, copy).await?;
     // The copy lives under an id of its own. Before the original goes, so that
     // nothing takes the event for a deleted one in between.
     let to = (calendar, created.id.as_str());
@@ -657,12 +728,9 @@ async fn copy_and_delete(
     // Each LOCAL side tells the other devices its own half; a provider brings
     // them the rest.
     if target == LOCAL_ID {
-        if let Ok(fields) = serde_json::to_value(&created) {
-            host.event_log.append(SyncEvent::EventCreated(EventPayload {
-                id: created.id.clone(),
-                fields,
-            }));
-        }
+        host.log_created(&created);
+    } else {
+        host.notice.external_calendar_written(calendar);
     }
     if source == LOCAL_ID {
         host.log_deleted(&event.id);
@@ -670,7 +738,6 @@ async fn copy_and_delete(
         let operations = host.operations;
         operations.item_left::<Event>(source, previous, &event.id);
     }
-    host.read_again(target, calendar);
     host.read_again(source, previous);
     host.notice.changed();
     if crate::moves::original_kept(&deleted) {

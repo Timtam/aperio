@@ -1,6 +1,6 @@
-//! One write path for a task edit and a task deletion on both hosts (stage 2-1
-//! of the pending changes, `DESIGN-write-operations.md` §9.5): the desktop's
-//! commands and the phone's `Host` both call [`update_task`] and
+//! One write path for a new task, an edit and a deletion on both hosts (stages 2-1
+//! and 7-1 of the pending changes, `DESIGN-write-operations.md` §9.5): the desktop's
+//! commands and the phone's `Host` both call [`create_task`], [`update_task`] and
 //! [`delete_task`], so neither can forget a step the other takes. The hosts
 //! keep only what is theirs: how a command or a JSON call hands the task in
 //! and the error out, and what their reminder scheduling does after a write
@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
 use cal_core::operation::{Next, SavedBy, Turns};
-use cal_core::{recurrence_needs_extras, Error, Landed, Task, TasksFeature};
+use cal_core::{
+    recurrence_needs_extras, Error, Landed, NewTask, Task, TaskRecurrence, TasksFeature,
+};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::cache::{CacheStore, SyncScope};
@@ -107,6 +109,42 @@ impl TaskWriteHost<'_> {
     }
 }
 
+/// A task whose repeat no provider holds (on demand, from the backlog) needs a series
+/// id: the spawner dedups on it across the devices that share the list (DESIGN §9.12).
+/// Any other repeat of an external list is its provider's to go on with.
+fn name_the_series(series_id: &mut Option<String>, repeat: Option<&TaskRecurrence>) {
+    if series_id.is_none() && repeat.is_some_and(recurrence_needs_extras) {
+        *series_id = Some(uuid::Uuid::new_v4().to_string());
+    }
+}
+
+/// Create a task in the list `list_id`.
+///
+/// On an external list its provider keeps it, and the list is read again rather than
+/// the created row planted: that may carry another id than the reads give the task
+/// (CalDAV's bare uid against `{href}|{uid}`), and would then stay beside it. The same
+/// after a failure, as the task may stand without one of its steps (decision 273).
+pub async fn create_task(
+    host: &TaskWriteHost<'_>,
+    list_id: &str,
+    mut new: NewTask,
+) -> cal_core::Result<Task> {
+    let account = host.account_of(list_id);
+    if account == LOCAL_ID {
+        // The store names the series itself.
+        let created = host.local.create_task_sync(list_id, new)?;
+        host.log_created(&created);
+        host.notice.changed();
+        return Ok(created);
+    }
+    name_the_series(&mut new.series_id, new.recurrence.as_ref());
+    let ext = host.external(&account, list_id)?;
+    let created = ext.create_task(list_id, new).await;
+    host.read_again(&account, list_id);
+    host.notice.changed();
+    created
+}
+
 /// An edited task to save.
 pub struct TaskSave {
     pub task: Task,
@@ -148,14 +186,7 @@ pub async fn update_task(host: &TaskWriteHost<'_>, save: TaskSave) -> cal_core::
     } = save;
     // What the host said about the row, not a part of the task.
     task.pending = None;
-    if task.series_id.is_none()
-        && task
-            .recurrence
-            .as_ref()
-            .is_some_and(recurrence_needs_extras)
-    {
-        task.series_id = Some(uuid::Uuid::new_v4().to_string());
-    }
+    name_the_series(&mut task.series_id, task.recurrence.as_ref());
     let target = host.account_of(&task.list_id);
     if let Some(previous) = previous_list_id.filter(|previous| *previous != task.list_id) {
         let source = host.account_of(&previous);
