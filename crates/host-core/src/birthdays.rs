@@ -393,6 +393,7 @@ mod tests {
             updated_at: Utc::now(),
             etag: None,
             pending: None,
+            was: None,
         }
     }
 

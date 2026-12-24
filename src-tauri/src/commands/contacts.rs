@@ -80,14 +80,18 @@ pub async fn create_contact(
 }
 
 /// Save an edited contact (`host_core::contact_save::update_contact`, the
-/// phone's `update_contact_json`). `before` is the contact as the editor opened it.
+/// phone's `update_contact_json`). `before` is the contact as the editor opened it, and
+/// `photo` what the save makes of its picture: taken along where the contact is still to be
+/// created, `set_contact_photo`'s to write otherwise.
 #[tauri::command]
 pub async fn update_contact(
     app: AppHandle,
     contact: Contact,
     before: Option<Contact>,
+    photo: Option<contact_save::PhotoChange>,
 ) -> CommandResult<Contact> {
-    Ok(contact_save::update_contact(&contact_writes(&app), contact, before).await?)
+    let host = contact_writes(&app);
+    Ok(contact_save::update_contact(&host, contact, before, photo).await?)
 }
 
 /// Delete a contact by id (`host_core::contact_save::delete_contact`, the
@@ -163,39 +167,19 @@ pub async fn rename_contact_list(
     Ok(())
 }
 
-/// Resolve the adapter that owns this contact's list (or the
-/// local adapter when `list_id` is missing or doesn't match a
-/// known external book). Returns the account id alongside so the
-/// caller can decide whether to invoke the local or external
-/// path.
-fn resolve_contact_account(registry: &AdapterRegistry, list_id: Option<&str>) -> String {
-    list_id
-        .and_then(|lid| registry.account_for_contact_list(lid))
-        .unwrap_or_else(|| LOCAL_ID.to_string())
-}
-
 /// Pull the avatar bytes for a contact. Returns `None` when the
 /// contact has no photo (a frontend that calls this opportunistically
 /// because `has_photo` was true would have surfaced the no-photo
 /// placeholder; getting `Ok(None)` keeps it from showing a broken
-/// image instead).
+/// image instead). Read by `host_core::contact_save::contact_photo`.
 #[tauri::command]
 pub async fn get_contact_photo(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
+    app: AppHandle,
     id: String,
     list_id: Option<String>,
 ) -> CommandResult<Option<ContactPhoto>> {
-    let account = resolve_contact_account(&registry, list_id.as_deref());
-    if account == LOCAL_ID {
-        return Ok(adapter.get_contact_photo(&id).await?);
-    }
-    let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::contact_list_not_routable(list_id.as_deref().unwrap_or_default()),
-        ));
-    };
-    Ok(ext.get_contact_photo(&id).await?)
+    let host = contact_writes(&app);
+    Ok(contact_save::contact_photo(&host, &id, list_id.as_deref()).await?)
 }
 
 /// Replace (or set) the contact's avatar

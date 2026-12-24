@@ -6491,13 +6491,15 @@ impl Host {
     }
 
     /// Update a contact from a JSON [`UpdateContactRequest`]; returns the updated
-    /// `Contact` as JSON. Routed by the contact's `list_id`.
+    /// `Contact` as JSON. Routed by the contact's `list_id`. The phone's editor writes a
+    /// picture as soon as it is picked, so no save has one to take along.
     pub fn update_contact_json(&self, contact_json: String) -> Result<String, StoreError> {
         let request: UpdateContactRequest = from_json("contact", &contact_json)?;
         let updated = self.runtime.block_on(contact_save::update_contact(
             &self.contact_writes(),
             request.contact,
             request.before,
+            None,
         ));
         to_json(&updated.map_err(map_store_err)?)
     }
@@ -6530,20 +6532,9 @@ impl Host {
         id: String,
         list_id: Option<String>,
     ) -> Result<String, StoreError> {
-        let route = match list_id.as_deref() {
-            Some(lid) => self.route_contact_list(lid)?,
-            None => None,
-        };
-        let photo = self
-            .runtime
-            .block_on(async {
-                match route {
-                    None => self.adapter.get_contact_photo(&id).await,
-                    Some(ext) => ext.get_contact_photo(&id).await,
-                }
-            })
-            .map_err(map_store_err)?;
-        to_json(&photo)
+        let host = self.contact_writes();
+        let photo = contact_save::contact_photo(&host, &id, list_id.as_deref());
+        to_json(&self.runtime.block_on(photo).map_err(map_store_err)?)
     }
 
     /// Set (or replace) a contact's avatar from a JSON `ContactPhoto`

@@ -27,6 +27,7 @@ import {
   eventWriteFailureReason,
   eventWriteLeftover,
   fromContactValues,
+  isToBeCreated,
   type KnownContactLabel,
   knownLabel,
   pendingEditorNote,
@@ -561,6 +562,14 @@ export function ContactDialog({
 
       try {
         if (contact) {
+          // Photo: only round-trip the change when it actually
+          // moved. The non-photo `update_contact` path explicitly
+          // does NOT touch photo storage, so untouched photos
+          // survive the field update without us doing anything.
+          const photoMoved = photoDirty && !form.isGroup;
+          const changePhoto = (id: string, listId: string) =>
+            photo ? apiSetContactPhoto(id, photo, listId) : apiDeleteContactPhoto(id, listId);
+          let photoFailed: unknown = null;
           const saved = await apiUpdateContact(
             {
               ...contact,
@@ -573,33 +582,30 @@ export function ContactDialog({
               updated_at: new Date().toISOString(),
             },
             contact,
+            photoMoved ? { to: photo } : null,
           );
           const updated = t('dialogs.contact.updated', { name: payload.display_name });
           const said = await withWaiting(updated, [saved], t);
-          // Photo: only round-trip the change when it actually
-          // moved. The non-photo `update_contact` path explicitly
-          // does NOT touch photo storage, so untouched photos
-          // survive the field update without us doing anything.
-          // The contact itself was saved: a photo the provider turned away
-          // never reads as "nothing was changed" (decision 277).
-          if (photoDirty && !form.isGroup) {
-            const change = () =>
-              photo
-                ? apiSetContactPhoto(saved.id, photo, form.listId)
-                : apiDeleteContactPhoto(saved.id, form.listId);
-            if (saved.pending == null) {
+          if (photoMoved) {
+            const change = () => changePhoto(saved.id, form.listId);
+            if (isToBeCreated(saved)) {
+              // The save took it along: it goes out with the contact.
+            } else if (saved.pending == null) {
+              // The contact itself was saved: a photo the provider turned away
+              // never reads as "nothing was changed" (decision 277).
               await writeAfterLanded('photo', change);
             } else {
-              // The contact waits, which a photo cannot: nothing is at the
+              // The contact waits, which its photo cannot: nothing is at the
               // provider yet, so nothing is "saved in part" either.
-              try {
-                await change();
-              } catch (err) {
-                invalidateData();
-                const reason = eventWriteFailureReason(err, t);
-                showNotice(`${said} ${t('dialogs.contact.photoNotChanged', { reason })}`);
-                return;
-              }
+              await change().catch((err: unknown) => {
+                photoFailed = err;
+              });
+            }
+            if (photoFailed != null) {
+              invalidateData();
+              const reason = eventWriteFailureReason(photoFailed, t);
+              showNotice(`${said} ${t('dialogs.contact.photoNotChanged', { reason })}`);
+              return;
             }
             const done = photo
               ? 'dialogs.contact.photoUpdated'
@@ -630,9 +636,8 @@ export function ContactDialog({
             );
             return;
           }
-          announce(
-            t('dialogs.contact.created', { name: payload.display_name }),
-          );
+          const said = t('dialogs.contact.created', { name: payload.display_name });
+          announce(await withWaiting(said, [created], t));
         }
         invalidateData();
         onClose();
@@ -640,9 +645,19 @@ export function ContactDialog({
         // A contact or group that stands without one of its steps — a
         // group's members (273): said in place of the form, which only
         // closes, and the data reloads.
-        if (eventWriteLeftover(err)) {
+        const left = eventWriteLeftover(err);
+        if (left) {
           invalidateData();
-          showNotice(writeErrorMessage(err, t));
+          // The rest of one still to be created waits here: there is nothing to
+          // look up at the provider.
+          const isPhoto = left.step === 'photo' && contact != null && isToBeCreated(contact);
+          const reason = left.cause && isPhoto ? eventWriteFailureReason(left.cause, t) : null;
+          const saved = t('dialogs.contact.updated', { name: payload.display_name });
+          showNotice(
+            reason
+              ? `${saved} ${t('dialogs.contact.photoNotChanged', { reason })}`
+              : writeErrorMessage(err, t),
+          );
           return;
         }
         setError(writeErrorMessage(err, t));

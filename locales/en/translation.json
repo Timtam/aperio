@@ -536,6 +536,7 @@
       "create_task": "create task",
       "edit_task": "edit task",
       "delete_task": "delete task",
+      "create_contact": "create contact",
       "edit_contact": "edit contact",
       "delete_contact": "delete contact",
       "edit_event": "edit event",
@@ -603,6 +604,8 @@
         "answer": "Your response to the invitation “{{title}}” has reached the provider.",
         "next_turn": "The next due date of “{{title}}” has been created at the provider.",
         "turn_record": "The completed entry of “{{title}}” has been created at the provider.",
+        "withoutPhoto_one": "{{names}} has now been created at the provider too, but without the photo.",
+        "withoutPhoto_other": "{{names}} have now been created at the provider too, but without their photos.",
         "many": "{{count}} changes have reached the provider."
       },
       "question": {
@@ -656,13 +659,14 @@
       "refusedBecause": "Not saved, because {{reason}}.",
       "partlyBecause": "Saved only in part, because {{reason}}.",
       "givenUp": "Given up, because the account was removed.",
-      "landed": "Reached the provider: {{time}}."
+      "landed": "Reached the provider: {{time}}.",
+      "landedWithoutPhoto": "Reached the provider, but without the photo: {{time}}."
     },
     "question": {
       "edit": "“{{title}}” was also changed at the provider since you saved, and the two do not fit together. Which one should count?",
       "invited": "Since you saved, somebody was invited to “{{title}}”: {{guests}}. If you send your change, the provider may notify the attendees. Which one should count?",
       "delete": "“{{title}}” was changed at the provider since you deleted it. Should it be deleted anyway?",
-      "create": "It is unclear whether “{{title}}” arrived at the provider. By now there is something with this title, but it does not look exactly like yours. Should Aperio create yours anyway?",
+      "create": "It is unclear whether “{{title}}” arrived at the provider. By now there is something by that name, but it does not look exactly like yours. Should Aperio create yours anyway?",
       "answer": "The event was changed at the provider since you answered the invitation “{{title}}”. Should Aperio send your response anyway?",
       "answerCancelled": "The event was cancelled since you answered the invitation “{{title}}”. Should Aperio send your response anyway?",
       "accountChanged": "The settings of the account were changed since you saved. Does this change still belong there?",
@@ -2540,6 +2544,7 @@
           "section": "while updating the task's section",
           "parent": "while updating the task's parent task",
           "members": "when saving the members",
+          "photo": "when saving the photo",
           "subtasks": "at the remaining subtasks",
           "sectionColor": "when saving the color"
         },

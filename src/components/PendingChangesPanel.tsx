@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   accountOfChange,
   decidedMineSentence,
+  goesBy,
   parseDayKey,
   pendingAccountState,
   pendingActions,
@@ -249,7 +250,7 @@ export function PendingChangesPanel() {
     const { item_id: id, list_id } = change;
     if (id == null) return false;
     if (pendingSubject(change) === 'contact') {
-      const contact = (await getContacts(list_id)).find((row) => row.id === id);
+      const contact = (await getContacts(list_id)).find((row) => goesBy(row, id));
       if (contact) openContactDialog(contact);
       return contact != null;
     }

@@ -7,9 +7,10 @@
 //! These are the rules; they read no clock and keep nothing. The host stores
 //! the changes, one journal per device, and carries them out
 //! (`host_core::operations`). What waits so far is the edit and the deletion of
-//! a task, a contact or an event ([`crate::event_change`]), and what a completed
-//! turn of a repeating task leaves to create. What of a change is the same for all
-//! is [`crate::change`]'s; here stands what only a task knows, above all its turns.
+//! a task, a contact or an event ([`crate::event_change`]), a new task or contact, and
+//! what a completed turn of a repeating task leaves to create. What of a change is the
+//! same for all is [`crate::change`]'s; here stands what only a task knows, above all
+//! its turns.
 
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
 pub use crate::change::{changed, is_own_name, own_name, Change, Found, Item, Next, Remaining};
-use crate::contact_diff::{contact_against_deletion, with_contact_fields, ContactField};
+use crate::contact_diff::{self, contact_against_deletion, with_contact_fields, ContactField};
 use crate::spawn::{is_counted_down, next_trigger};
 use crate::task_diff::{
     brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
@@ -42,6 +43,7 @@ pub enum OperationKind {
     /// The turn you completed, kept as done where the provider moves the task on
     /// to its next one.
     TurnRecord,
+    CreateContact,
     EditContact,
     DeleteContact,
     EditEvent,
@@ -64,12 +66,13 @@ impl Subject {
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::CreateTask,
         Self::EditTask,
         Self::DeleteTask,
         Self::NextTurn,
         Self::TurnRecord,
+        Self::CreateContact,
         Self::EditContact,
         Self::DeleteContact,
         Self::EditEvent,
@@ -85,6 +88,7 @@ impl OperationKind {
             Self::DeleteTask => "task.delete",
             Self::NextTurn => "task.turn",
             Self::TurnRecord => "task.record",
+            Self::CreateContact => "contact.create",
             Self::EditContact => "contact.edit",
             Self::DeleteContact => "contact.delete",
             Self::EditEvent => "event.edit",
@@ -101,7 +105,7 @@ impl OperationKind {
             | Self::DeleteTask
             | Self::NextTurn
             | Self::TurnRecord => Subject::Task,
-            Self::EditContact | Self::DeleteContact => Subject::Contact,
+            Self::CreateContact | Self::EditContact | Self::DeleteContact => Subject::Contact,
             Self::EditEvent | Self::DeleteEvent | Self::AnswerEvent => Subject::Event,
         }
     }
@@ -115,7 +119,7 @@ impl OperationKind {
 
     /// Whether its provider has nothing yet of what it is made to: you created that.
     pub const fn is_new(self) -> bool {
-        matches!(self, Self::CreateTask)
+        matches!(self, Self::CreateTask | Self::CreateContact)
     }
 
     /// Whether it creates a task beside the one that was completed. That one shows
@@ -580,6 +584,8 @@ impl Item for Contact {
 
     const FIELDS: &'static [ContactField] = &ContactField::ALL;
     const TITLE: ContactField = ContactField::Name;
+    /// Who is in a group.
+    const OF_THE_PARTS: &'static [ContactField] = &[ContactField::Members];
 
     fn token(field: ContactField) -> &'static str {
         field.token()
@@ -612,8 +618,21 @@ impl Item for Contact {
     fn kind(change: &ContactChange) -> OperationKind {
         match change.target {
             None => OperationKind::DeleteContact,
+            Some(_) if change.fields.is_empty() => OperationKind::CreateContact,
             Some(_) => OperationKind::EditContact,
         }
+    }
+
+    fn is_called_as(row: &Self, created: &Self) -> bool {
+        contact_diff::is_called_as(row, created)
+    }
+
+    fn may_be(row: &Self, created: &Self) -> bool {
+        contact_diff::may_be(row, created)
+    }
+
+    fn is_blank(field: ContactField, contact: &Self) -> bool {
+        field.is_blank(contact)
     }
 
     fn against_deletion(now: &Self, seen: &Self) -> Vec<ContactField> {

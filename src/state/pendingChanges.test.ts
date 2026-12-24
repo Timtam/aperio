@@ -55,6 +55,7 @@ const KINDS = [
   'delete_task',
   'next_turn',
   'turn_record',
+  'create_contact',
   'edit_contact',
   'delete_contact',
   'edit_event',
@@ -192,6 +193,27 @@ describe('the news of the changes that waited', () => {
     );
     expect(said(news('refused'), news('refused'))?.text).toBe(
       `2 Änderungen sind nicht gespeichert. ${WHERE}`,
+    );
+  });
+
+  it('says of a new contact that it arrived without its photo', () => {
+    const bare = { class: 'forbidden', leftover: 'partly-saved', step: 'photo' } as const;
+    const ada = { ...news('landed', 'create_contact', bare), title: 'Ada' };
+    const emmy = { ...ada, title: 'Emmy' };
+    expect(said(ada)).toEqual({
+      text: '„Ada“ wurde nun auch beim Anbieter angelegt, aber ohne das Foto.',
+      urgent: false,
+    });
+    expect(said(ada, emmy)?.text).toBe(
+      '„Ada“ und „Emmy“ wurden nun auch beim Anbieter angelegt, aber ohne ihre Fotos.',
+    );
+    expect(said(news('landed'), ada)?.text).toBe(
+      'Die Änderung an „Milch“ ist beim Anbieter angekommen. ' +
+        '„Ada“ wurde nun auch beim Anbieter angelegt, aber ohne das Foto.',
+    );
+    const landed = aChange({ ...ada, changed_at_ms: 7 });
+    expect(pendingStateText(landed, google(), words)).toBe(
+      'Beim Anbieter angekommen, aber ohne das Foto: 7 Uhr.',
     );
   });
 

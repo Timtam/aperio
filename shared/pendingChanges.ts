@@ -70,6 +70,7 @@ const KINDS = {
   // have.
   next_turn: { of: 'task', word: 'next_turn' },
   turn_record: { of: 'task', word: 'turn_record' },
+  create_contact: { of: 'contact', word: 'create' },
   edit_contact: { of: 'contact', word: 'edit' },
   delete_contact: { of: 'contact', word: 'delete' },
   edit_event: { of: 'event', word: 'edit' },
@@ -226,6 +227,10 @@ function arrivedInPart(reason: WriteError | null): boolean {
   return reason?.leftover === 'partly-saved';
 }
 
+/** Whether a new contact arrived without its photo (the core's `PHOTO_STEP`). */
+const lacksItsPhoto = ({ reason }: Pick<PendingChange, 'reason'>): boolean =>
+  arrivedInPart(reason) && reason?.step === 'photo';
+
 /** What holds an account, in words; `null` where nothing does. */
 export function pendingAccountState(account: PendingAccount, words: PendingWords): string | null {
   const { t } = words;
@@ -263,8 +268,10 @@ export function pendingStateText(
   switch (change.state) {
     case 'sending':
       return t('pendingChanges.state.sending');
-    case 'landed':
-      return t('pendingChanges.state.landed', { time: moment(change.changed_at_ms) });
+    case 'landed': {
+      const key = lacksItsPhoto(change) ? 'landedWithoutPhoto' : 'landed';
+      return t(`pendingChanges.state.${key}`, { time: moment(change.changed_at_ms) });
+    }
     case 'given_up':
       return t('pendingChanges.state.givenUp');
     case 'refused': {
@@ -842,8 +849,11 @@ export function pendingNewsSentence(
   words: Pick<PendingWords, 't' | 'day'>,
 ): { text: string; urgent: boolean } | null {
   const { t } = words;
+  const bare = news.filter((change) => change.state === 'landed' && lacksItsPhoto(change));
   const said = NEWS.flatMap((state) => {
-    const [first, ...more] = news.filter((change) => change.state === state);
+    const [first, ...more] = news.filter(
+      (change) => change.state === state && !bare.includes(change),
+    );
     if (first == null) return [];
     const key = `pendingChanges.news.${state}`;
     const refused = state === 'refused' ? [first, ...more].map(({ reason }) => reason) : [];
@@ -859,6 +869,13 @@ export function pendingNewsSentence(
     const word = partly ? 'partly' : `${kind}${wordOf(first)}`;
     return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];
   });
+  if (bare.length > 0) {
+    const names = joinNames(
+      bare.map((change) => t('pendingChanges.value.quoted', { text: change.title })),
+      t,
+    );
+    said.push(t('pendingChanges.news.landed.withoutPhoto', { count: bare.length, names }));
+  }
   if (said.length === 0) return null;
   const urgent = news.some((change) => change.state !== 'landed');
   if (urgent) said.push(t('pendingChanges.news.where'));

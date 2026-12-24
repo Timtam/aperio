@@ -136,6 +136,7 @@ impl Waits for Event {
             item: mut event,
             over,
             tells,
+            ..
         } = sending;
         if kind.is_deletion() {
             let has_row = event.etag.is_some();

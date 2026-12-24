@@ -65,6 +65,11 @@ pub trait Item: Clone + PartialEq {
     /// What it is called.
     fn title(&self) -> &str;
 
+    /// Whether `row` is called as `created`, which was to be created.
+    fn is_called_as(row: &Self, created: &Self) -> bool {
+        same_text(Some(row.title()), Some(created.title()))
+    }
+
     /// What `change` does.
     fn kind(change: &Change<Self>) -> OperationKind;
 
@@ -214,7 +219,7 @@ impl<T: Item> Change<T> {
     /// Whether `row` is called as what is to be created.
     pub fn is_called_as(&self, row: &T) -> bool {
         let created = self.target.as_ref();
-        created.is_some_and(|created| same_text(Some(row.title()), Some(created.title())))
+        created.is_some_and(|created| T::is_called_as(row, created))
     }
 
     /// Whether it stands among `rows`, what the provider has of that name

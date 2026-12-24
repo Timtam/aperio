@@ -590,11 +590,17 @@ pub const STATUS_STEP: &str = "status";
 
 /// The steps a surface names as where a save made in part stopped
 /// (`PARTLY_SAVED_PART_KEYS` in shared/eventWriteError.ts reads the same
-/// words): a task's people, section and parent, and a contact group's
-/// members. Any other step reads as "partly saved" alone — [`STATUS_STEP`]
+/// words): a task's people, section and parent, a contact group's members, and
+/// a contact's photo. Any other step reads as "partly saved" alone — [`STATUS_STEP`]
 /// too, which stands for a request before the status as well while the
 /// status is still due (Todoist's section move; review round 2 of #309).
-pub const PARTLY_SAVED_PARTS: [&str; 4] = [ASSIGNEES_STEP, SECTION_STEP, PARENT_STEP, MEMBERS_STEP];
+pub const PARTLY_SAVED_PARTS: [&str; 5] = [
+    ASSIGNEES_STEP,
+    SECTION_STEP,
+    PARENT_STEP,
+    MEMBERS_STEP,
+    PHOTO_STEP,
+];
 
 /// The step that writes a task's people after its fields.
 pub const ASSIGNEES_STEP: &str = "assignees";
@@ -609,6 +615,8 @@ pub const PARENT_STEP: &str = "parent";
 const READ_BACK_STEP: &str = "read-back";
 /// The step that writes a contact group's members after the group.
 pub const MEMBERS_STEP: &str = "members";
+/// The step that hangs its picture on a new contact.
+pub const PHOTO_STEP: &str = "photo";
 
 /// The core error an error object names, read through
 /// [`crate::WriteError::normalized`]: one that says nothing beyond its kind

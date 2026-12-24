@@ -11,7 +11,7 @@ use cal_core::operation::{
     hold, Change, ContactChange, Hold, Item, MailConsent, OperationKind, OperationState, Subject,
     TaskChange,
 };
-use cal_core::{split_override_id, Contact, Error, Event, Task, WriteError};
+use cal_core::{split_override_id, Contact, ContactPhoto, Error, Event, Task, WriteError};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -831,6 +831,41 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
 pub(super) fn remove(c: &Connection, id: &str) -> DbResult<()> {
     c.execute("DELETE FROM write_operations WHERE id = ?1", [id])?;
     Ok(())
+}
+
+/// The change `id` is made in the container `place` (account and list) from here on.
+pub(super) fn goes_to(c: &Connection, id: &str, (account, list): (&str, &str)) -> DbResult<()> {
+    let sql = "UPDATE write_operations SET account_id = ?2, list_id = ?3 WHERE id = ?1";
+    c.execute(sql, params![id, account, list])?;
+    Ok(())
+}
+
+/// Keep `photo` as the picture of the contact the change `id` creates; `None`: it has none.
+pub(super) fn keep_photo(c: &Connection, id: &str, photo: Option<&ContactPhoto>) -> DbResult<()> {
+    c.execute(
+        "DELETE FROM new_contact_photos WHERE operation_id = ?1",
+        [id],
+    )?;
+    if let Some(photo) = photo {
+        c.execute(
+            "INSERT INTO new_contact_photos (operation_id, content_type, data)
+             VALUES (?1, ?2, ?3)",
+            params![id, photo.content_type, photo.data],
+        )?;
+    }
+    Ok(())
+}
+
+/// The picture of the contact the change `id` creates.
+pub(super) fn photo_of(c: &Connection, id: &str) -> DbResult<Option<ContactPhoto>> {
+    let sql = "SELECT content_type, data FROM new_contact_photos WHERE operation_id = ?1";
+    let photo = c.query_row(sql, [id], |r| {
+        Ok(ContactPhoto {
+            content_type: r.get(0)?,
+            data: r.get(1)?,
+        })
+    });
+    Ok(photo.optional()?)
 }
 
 /// The item Aperio named `name` stands as `item` in the container `place` (account and

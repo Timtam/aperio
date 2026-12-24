@@ -104,19 +104,9 @@ impl TaskWriteHost<'_> {
         Begun::Goes(operations.outside(account, list, id, next, before, by))
     }
 
-    /// Why nothing about the task `id` of `list` can go out: Aperio named it itself, and
-    /// its provider knows nothing of that. `None` for a task that stands.
+    /// [`Operations::not_there_yet`] for a task.
     fn not_there_yet(&self, account: &str, list: &str, id: &str) -> Option<Error> {
-        if !is_own_name(id) {
-            return None;
-        }
-        Some(match self.operations.is_to_come(account, list, id) {
-            true => {
-                let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
-                Error::refused(class, why, "it is not created yet")
-            }
-            false => Error::NotFound("the new task is not to come any more".into()),
-        })
+        self.operations.not_there_yet::<Task>(account, list, id)
     }
 
     /// The task `id` a task of `list` is saved as a subtask of, by the id it goes by now.
@@ -187,7 +177,7 @@ pub async fn create_task(
     let mut sent = None;
     if has_to || (may_wait && !operations.is_device_account(&account)) {
         let task = operations.new_task(&account, list_id, new.clone());
-        match operations.begin_new(&account, list_id, task) {
+        match operations.begin_new(&account, list_id, task, None) {
             ItemBegun::Waits((shown, _)) => {
                 host.waits(list_id);
                 return Ok(*shown);
@@ -202,7 +192,7 @@ pub async fn create_task(
     }
     let created = ext.create_task(list_id, new).await;
     match (&created, &sent) {
-        (Ok(created), Some(sent)) => operations.new_saved::<Task>(sent, &created.id),
+        (Ok(created), Some(sent)) => operations.new_saved(sent, created),
         (Err(err), Some(sent)) => {
             if let Some(shown) = operations.item_failed::<Task>(sent, err) {
                 host.waits(list_id);
@@ -435,7 +425,7 @@ async fn create_elsewhere(
     let (open, whole) = alone.ok_or_else(not_alone)?;
     let new = crate::moves::moved_task(&open);
     let created = Box::pin(create_task(host, &list, new, false)).await?;
-    operations.went_elsewhere(source, previous, &task.id);
+    operations.went_elsewhere::<Task>(source, previous, &task.id);
     host.waits(previous);
     if open.status == whole.status {
         return Ok(created);

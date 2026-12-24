@@ -1418,6 +1418,9 @@ pub struct Contact {
     /// as [`Task::pending`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<crate::operation::PendingMark>,
+    /// Transient read-only: the name Aperio gave the contact, as [`Task::was`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 /// One labelled value on a contact — an email address, a phone number, a
@@ -1679,6 +1682,79 @@ pub struct NewContact {
     /// caller has to keep transactionally consistent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<ContactPhoto>,
+}
+
+impl Contact {
+    /// Whether a search for `needle`, which is in lower case, finds it: by its name, its
+    /// organization or an e-mail address. For where the provider cannot search itself.
+    pub fn matches(&self, needle: &str) -> bool {
+        let names = [
+            Some(&self.display_name),
+            self.given_name.as_ref(),
+            self.family_name.as_ref(),
+            self.organization.as_ref(),
+        ];
+        let emails = self.emails.iter().map(|email| &email.value);
+        let mut texts = names.into_iter().flatten().chain(emails);
+        texts.any(|text| text.to_lowercase().contains(needle))
+    }
+}
+
+impl NewContact {
+    /// All that `contact` says, as a contact to create with the picture `photo`. A group
+    /// has none.
+    pub fn copy_of(contact: &Contact, photo: Option<ContactPhoto>) -> Self {
+        Self {
+            display_name: contact.display_name.clone(),
+            given_name: contact.given_name.clone(),
+            family_name: contact.family_name.clone(),
+            name_prefix: contact.name_prefix.clone(),
+            name_suffix: contact.name_suffix.clone(),
+            organization: contact.organization.clone(),
+            emails: contact.emails.clone(),
+            phone_numbers: contact.phone_numbers.clone(),
+            urls: contact.urls.clone(),
+            birthday: contact.birthday,
+            anniversary: contact.anniversary,
+            job_title: contact.job_title.clone(),
+            department: contact.department.clone(),
+            notes: contact.notes.clone(),
+            addresses: contact.addresses.clone(),
+            members: contact.members.clone(),
+            photo: photo.filter(|_| contact.members.is_none()),
+        }
+    }
+
+    /// The contact this will be in the book `list_id`, before its provider gave it an
+    /// id. `now` is when that was decided.
+    pub fn not_yet_created(self, list_id: &str, now: DateTime<Utc>) -> Contact {
+        Contact {
+            id: String::new(),
+            list_id: list_id.to_owned(),
+            display_name: self.display_name,
+            given_name: self.given_name,
+            family_name: self.family_name,
+            name_prefix: self.name_prefix,
+            name_suffix: self.name_suffix,
+            organization: self.organization,
+            emails: self.emails,
+            phone_numbers: self.phone_numbers,
+            urls: self.urls,
+            birthday: self.birthday,
+            anniversary: self.anniversary,
+            job_title: self.job_title,
+            department: self.department,
+            notes: self.notes,
+            members: self.members,
+            has_photo: self.photo.is_some(),
+            addresses: self.addresses,
+            created_at: now,
+            updated_at: now,
+            etag: None,
+            pending: None,
+            was: None,
+        }
+    }
 }
 
 /// Binary avatar attached to a contact. Carried inline in

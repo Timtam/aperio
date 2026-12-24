@@ -597,6 +597,7 @@ fn map_contact(entry: ContactEntry, list_id: &str) -> Contact {
         updated_at: updated,
         etag: entry.etag,
         pending: None,
+        was: None,
     }
 }
 
@@ -687,6 +688,7 @@ fn map_person(entry: PersonEntry, list_id: &str) -> Contact {
         updated_at: now,
         etag: None,
         pending: None,
+        was: None,
     }
 }
 

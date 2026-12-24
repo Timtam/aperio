@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 62;
+pub const CURRENT_SCHEMA_VERSION: u32 = 63;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -279,6 +279,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 62,
         sql: include_str!("sql/0062_new_items_wait.sql"),
+    },
+    Migration {
+        target: 63,
+        sql: include_str!("sql/0063_new_contact_photos.sql"),
     },
 ];
 
@@ -725,6 +729,30 @@ mod tests {
             .query_row("SELECT count(*) FROM own_names", [], |row| row.get(0))
             .unwrap();
         assert_eq!(names, 0);
+    }
+
+    /// The picture of a new contact goes with the change that would create it.
+    #[test]
+    fn a_new_contacts_picture_goes_with_its_change() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        run(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO write_operations
+               (id, account_id, kind, list_id, item_id, state, title, version, base_json,
+                fields_json, queued, created_at_ms, changed_at_ms)
+               VALUES ('op', 'a', 'create_contact', 'l', 'aperio-new-1', 'waiting', 'Emmy', 1,
+                       '{}', '[]', 1, 1, 2);
+             INSERT INTO new_contact_photos VALUES ('op', 'image/png', x'01');
+             DELETE FROM write_operations;",
+        )
+        .unwrap();
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM new_contact_photos", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     /// Migration 0006 collapses the old `deadline_type` enum into the
