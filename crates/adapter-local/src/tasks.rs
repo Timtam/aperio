@@ -282,6 +282,7 @@ impl LocalAdapter {
         Ok(Task {
             left_out: Vec::new(),
             pending: None,
+            was: None,
             original_left_in: None,
             assignees: Vec::new(),
             id,
@@ -1012,6 +1013,7 @@ pub(crate) fn row_to_task(row: &rusqlite::Row<'_>) -> cal_core::Result<Task> {
     Ok(Task {
         left_out: Vec::new(),
         pending: None,
+        was: None,
         original_left_in: None,
         assignees: Vec::new(),
         id,

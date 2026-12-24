@@ -11,6 +11,7 @@ import type {
 } from './types';
 
 import { withDeletionsNotRestored } from './exceptionsLoss';
+import { lastingKey } from './ownNames';
 import { pendingMailNote } from './pendingChanges';
 import { isProviderOverride } from './recurrence';
 import { type FollowingDeleted, thisAndFutureDeletedKey } from './seriesSplit';
@@ -169,7 +170,10 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
       t: Translate,
       { many = saved.length > 1 }: { many?: boolean } = {},
     ): Promise<string> {
-      const kept = saved.filter(waits);
+      // One saved twice, moved and then given another status, is one that waits.
+      const last = new Map<string, Item>();
+      for (const item of saved) if (item != null) last.set(lastingKey(item), item);
+      const kept = [...last.values()].filter(waits);
       if (kept.length === 0) return sentence;
       const facts = await factsOf(read);
       const { account, until: when } = until(t, kept, facts);

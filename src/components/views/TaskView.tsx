@@ -8,6 +8,8 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  idsNow,
+  lastingKey,
   assigneeSuffix,
   buildEntries,
   CANCELLED_GROUP_ID,
@@ -123,13 +125,16 @@ export function TaskView() {
   // (keyed by DONE_GROUP_ID). The Done group's collapsed state is
   // persisted to localStorage and seeded here so finished tasks start
   // tucked away.
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+  const [folded, setCollapsed] = useState<Set<string>>(() => {
     const seed = new Set<string>();
     if (loadDoneCollapsed()) seed.add(DONE_GROUP_ID);
     if (loadDeferredCollapsed()) seed.add(DEFERRED_GROUP_ID);
     if (loadCancelledCollapsed()) seed.add(CANCELLED_GROUP_ID);
     return seed;
   });
+  // A new task folded before its provider named it stays folded.
+  const collapsed = useMemo(() => idsNow(folded, tasks), [folded, tasks]);
+  if (collapsed !== folded) setCollapsed(collapsed);
   const toggleCollapsed = useCallback((id: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -413,14 +418,14 @@ export function TaskView() {
       }
       try {
         let kept: string | null = null;
-        let saved: Task | null = null;
+        let saved: Task[];
         if (task.list_id === sectionListId) {
-          saved = await moveTaskToSection(task, sectionId);
+          saved = [await moveTaskToSection(task, sectionId)];
         } else {
           // The drop target IS a section, so the move files there
           // directly — no intermediate state where the task sits in the
           // new list under the old list's section id.
-          const moved = await moveTaskToList(task, family, {
+          saved = await moveTaskToList(task, family, {
             listId: sectionListId,
             sectionId,
             withoutTimes,
@@ -428,14 +433,14 @@ export function TaskView() {
           // An original the provider was too busy to delete is said (277),
           // and a copy that stands without a part.
           kept = movedSentence(
-            moved,
+            saved,
             (id) => taskListById.get(id)?.name,
             t,
           );
         }
         invalidateData();
         const said = kept ?? t('views.tasks.movedToSection', { title: task.title });
-        announce(await withWaiting(said, [saved], t));
+        announce(await withWaiting(said, saved, t));
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
         // read. One that failed at a subtask says first what its rows that
@@ -1019,7 +1024,7 @@ function renderTreeItem(
     pendingSuffix(t, task);
   return (
     <li
-      key={task.id}
+      key={lastingKey(task)}
       id={itemId(index)}
       role="treeitem"
       draggable

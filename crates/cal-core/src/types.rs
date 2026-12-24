@@ -968,6 +968,12 @@ pub struct Task {
     /// and no store ever holds it, and a save ignores what it is given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<crate::operation::PendingMark>,
+    /// Transient read-only: the name Aperio gave this task until its provider has it
+    /// ([`crate::operation::own_name`]), and for some weeks after. What a surface shows or
+    /// holds under that name is this one. The same as `id` while it is still to be
+    /// created. Set where `pending` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 /// A part of a task a provider writes in a request of its own after the task
@@ -1157,6 +1163,7 @@ impl NewTask {
             original_left_in: None,
             left_out: Vec::new(),
             pending: None,
+            was: None,
         }
     }
 }

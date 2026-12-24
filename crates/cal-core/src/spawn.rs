@@ -640,6 +640,7 @@ mod tests {
         Task {
             left_out: Vec::new(),
             pending: None,
+            was: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "t".into(),

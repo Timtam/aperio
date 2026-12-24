@@ -26,11 +26,13 @@ import type {
 } from '@aperio/shared';
 import {
   effortSuffix,
+  goesBy,
   isImportantPriority,
   normalPriority,
   pendingSuffix,
   prioritySuffix,
   readErrorMessage,
+  lastingKey,
   statusI18nKey,
   statusMarker,
   eventWriteLeftover,
@@ -157,13 +159,13 @@ export function SubtaskSection({
     try {
       const snap = await getTasks(parentTask.list_id);
       setAll(snap);
-      const freshParent = snap.find((tk) => tk.id === parentTask.id);
+      const freshParent = snap.find((tk) => goesBy(tk, parentTask.id));
       if (freshParent) onParentSync?.(freshParent);
       const watch = goneWatch.current;
       if (watch != null) {
         if (Date.now() >= watch.until) {
           goneWatch.current = null;
-        } else if (!snap.some((tk) => tk.id === watch.id)) {
+        } else if (!snap.some((tk) => goesBy(tk, watch.id))) {
           goneWatch.current = null;
           removed.current(watch.index);
         }
@@ -196,28 +198,31 @@ export function SubtaskSection({
     setError(null);
     let made = false;
     try {
-      await createTask({
-        list_id: parentTask.list_id,
-        title,
-        description: null,
-        status: 'open',
-        priority: 'medium',
-        effort: 'medium',
-        scheduled_date: null,
-        scheduled_time: null,
-        deadline_date: null,
-        deadline_time: null,
-        // A fresh subtask uses the global countdown (no override).
-        deadline_reminder_days: null,
-        recurrence: null,
-        parent_id: parentTask.id,
-        // Keep the subtask in its parent's section so it groups with it.
-        section_id: parentTask.section_id,
-        color_label: null,
-        reminders: [],
-        assignees: [],
-        sound: null,
-      });
+      const created = await createTask(
+        {
+          list_id: parentTask.list_id,
+          title,
+          description: null,
+          status: 'open',
+          priority: 'medium',
+          effort: 'medium',
+          scheduled_date: null,
+          scheduled_time: null,
+          deadline_date: null,
+          deadline_time: null,
+          // A fresh subtask uses the global countdown (no override).
+          deadline_reminder_days: null,
+          recurrence: null,
+          parent_id: parentTask.id,
+          // Keep the subtask in its parent's section so it groups with it.
+          section_id: parentTask.section_id,
+          color_label: null,
+          reminders: [],
+          assignees: [],
+          sound: null,
+        },
+        { mayWait: true },
+      );
       made = true;
       // A new open child can re-derive the parent (e.g. completed → in_progress)
       // — recompute ancestors against the post-create snapshot (coupling knob).
@@ -230,7 +235,7 @@ export function SubtaskSection({
       await reload();
       onChanged();
       const said = t('dialogs.task.subtasks.added', { title });
-      announce(await withWaiting(said, above, t, { many: true }));
+      announce(await withWaiting(said, [created, ...above], t));
     } catch (err) {
       // A subtask that stands leaves the field, so adding again does not make
       // it twice, and the list reads again (decision 277) — also one whose
@@ -425,7 +430,7 @@ export function SubtaskSection({
             actions.push({ name: 'delete', label: t('mobile.delete') });
             return (
               <Pressable
-                key={sub.id}
+                key={lastingKey(sub)}
                 ref={registerRow(i)}
                 accessible
                 accessibilityRole="button"

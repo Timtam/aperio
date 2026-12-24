@@ -37,6 +37,7 @@ import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
 import { readLastUsedTaskList, writeLastUsedTaskList } from '../state/lastUsedTaskList';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -213,30 +214,34 @@ export default function QuickAddTaskModal({
     setError(null);
     setSubmitting(true);
     try {
-      await createTask({
-        list_id: listId,
-        title: trimmed,
-        description: null,
-        status: 'open',
-        priority: 'medium',
-        effort: 'medium',
-        // Empty day → backlog; a chosen day schedules it.
-        scheduled_date: date.trim() || null,
-        scheduled_time: null,
-        deadline_date: null,
-        deadline_time: null,
-        // No per-task countdown override on quick-add → use the global.
-        deadline_reminder_days: null,
-        recurrence: null,
-        parent_id: null,
-        section_id: null,
-        color_label: null,
-        reminders: [],
-        assignees: [],
-        sound: null,
-      });
+      const created = await createTask(
+        {
+          list_id: listId,
+          title: trimmed,
+          description: null,
+          status: 'open',
+          priority: 'medium',
+          effort: 'medium',
+          // Empty day → backlog; a chosen day schedules it.
+          scheduled_date: date.trim() || null,
+          scheduled_time: null,
+          deadline_date: null,
+          deadline_time: null,
+          // No per-task countdown override on quick-add → use the global.
+          deadline_reminder_days: null,
+          recurrence: null,
+          parent_id: null,
+          section_id: null,
+          color_label: null,
+          reminders: [],
+          assignees: [],
+          sound: null,
+        },
+        { mayWait: true },
+      );
       await writeLastUsedTaskList(listId);
-      AccessibilityInfo.announceForAccessibility(t('dialogs.task.created', { title: trimmed }));
+      const said = t('dialogs.task.created', { title: trimmed });
+      AccessibilityInfo.announceForAccessibility(await withWaiting(said, [created], t));
       navigation.goBack();
     } catch (err) {
       // A task that stands without one of its steps (273): said in place of

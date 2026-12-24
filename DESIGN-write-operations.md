@@ -583,6 +583,11 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Der Zweifel bleibt:** Ist eine Anlage vielleicht schon angekommen, gilt das in jedem Zustand danach, auch wenn der Anbieter sie später ablehnt oder das Konto inzwischen geändert wurde. Gesucht wird immer, bevor Aperio noch einmal anlegt. Bis dahin lässt sie sich nicht verschieben, und eine Löschung wartet, bis klar ist, ob es dort etwas zu löschen gibt.
     - **Abgelehnt:** Sie steht nur noch unter „Ausstehende Änderungen“, mit allem, was du daran geändert hattest, bis du es noch einmal versuchst oder verwirfst.
     - Bis 7-2b gibt keine Oberfläche das Warten frei; nur Unteraufgaben wartender Aufgaben warten immer.
+  - **7-2b (gebaut 2026-12-24): Neue Aufgaben warten, überall, wo du eine anlegst.**
+    - **Frei gegeben** sind Schnell-Anlegen, der Aufgaben-Editor mit seinen Unteraufgaben und das Duplizieren, auf beiden Geräten. Aperio sagt es im selben Satz wie bei einer Änderung, die wartet. Verschieben und Kopieren in eine andere Liste folgen mit Stufe 8 (F10), Siri mit 7-5.
+    - **Dieselbe Zeile:** Jede Zeile sagt, wie Aperio sie genannt hatte (`Task.was`), solange `own_names` es weiß. Daran erkennen beide Geräte sie wieder (`shared/ownNames.ts`): Die Zeile bleibt stehen, und mit ihr der Fokus, wenn der Anbieter ihr eine andere Kennung gibt. Ein offener Editor findet ihre Unteraufgaben weiter, ein Tipp auf eine alte Erinnerung oder auf das Widget die Aufgabe.
+    - **Erinnerungen:** Hat eine schon geklingelt, klingelt sie unter der neuen Kennung nicht noch einmal (`FiredKey`).
+    - **Ein eigener Ton** hängt an der Kennung. Solange die nur geliehen ist (`was` gleich `id`), bietet der Editor keinen an.
 - **Stufe 8, zusammengesetzte Abläufe in den Kern (O3/O9/O10, 4-6 PRs):** Verschieben und Kopieren mit ganzer Familie (auch: wartende Unteraufgaben ziehen mit einer verschobenen Hauptaufgabe um, und ein Umzug auf dieses Gerät ist ein Schritt), übrig gebliebenes Original, Gruppen-Übertrag, Teilen, Herauslösen.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).

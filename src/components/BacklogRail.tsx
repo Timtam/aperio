@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  lastingKey,
   assigneeSuffix,
   backlogWeeks,
   compareMachineStrings,
@@ -634,7 +635,7 @@ export function BacklogList({
           });
     return (
       <li
-        key={task.id}
+        key={lastingKey(task)}
         id={optionId(i)}
         role="option"
         aria-selected={i === activeIdx}

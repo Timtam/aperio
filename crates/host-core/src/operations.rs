@@ -237,6 +237,11 @@ pub(crate) trait Waits: KeptItem {
     /// The copy with what it says of its change.
     fn marked(self, mark: Option<PendingMark>) -> Self;
 
+    /// The copy with the name Aperio gave the item until its provider has it.
+    fn that_was(self, _name: &str) -> Self {
+        self
+    }
+
     /// `row` with the change `op` laid over it.
     fn laid(op: &Operation<Change<Self>>, row: Self) -> Self {
         match &op.change {
@@ -438,6 +443,13 @@ impl Waits for Task {
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
         Self { pending, ..self }
+    }
+
+    fn that_was(self, name: &str) -> Self {
+        Self {
+            was: Some(name.to_owned()),
+            ..self
+        }
     }
 
     /// The next turn is not completed.
@@ -2266,8 +2278,11 @@ pub(crate) fn asks_about(db: &DbHandle, account: &str, list: Option<&str>) -> Db
 }
 
 /// What the tasks of one list, the contacts of one book, or the events of one calendar
-/// show of their changes.
-pub(crate) struct WaitingChanges<T: Waits>(HashMap<String, Vec<Operation<Change<T>>>>);
+/// show of their changes, and the names Aperio gave those it created, by their keys.
+pub(crate) struct WaitingChanges<T: Waits> {
+    changes: HashMap<String, Vec<Operation<Change<T>>>>,
+    names: HashMap<String, String>,
+}
 
 impl<T: Waits> WaitingChanges<T> {
     pub(crate) fn of(c: &Connection, account: &str, list: &str) -> DbResult<Self> {
@@ -2275,25 +2290,33 @@ impl<T: Waits> WaitingChanges<T> {
         for op in journal::of_list(c, account, list)? {
             waiting.entry(op.item.clone()).or_default().push(op);
         }
-        Ok(Self(waiting))
+        Ok(Self {
+            changes: waiting,
+            names: journal::own_names(c, account, list)?,
+        })
     }
 
     /// `rows`, the provider's items of the list, as they are shown: with their
     /// changes laid over, and what each says about its own. One that is gone from
     /// the provider shows nothing. What it is still to create comes after them.
     pub(crate) fn laid_over(&self, rows: Vec<T>) -> Vec<T> {
-        if self.0.is_empty() {
+        if self.changes.is_empty() && self.names.is_empty() {
             return rows;
         }
-        let new = new_items::shown_beside(self.0.values(), &rows);
+        let new = new_items::shown_beside(self.changes.values(), &rows);
         let rows = rows.into_iter().map(|row| self.laid_over_one(row));
         rows.chain(new).collect()
     }
 
     /// [`Self::laid_over`] for one of them.
     pub(crate) fn laid_over_one(&self, row: T) -> T {
-        let mut others = self.0.iter();
-        let ops = match self.0.get(&key_of(T::SUBJECT, row.id())) {
+        let key = key_of(T::SUBJECT, row.id());
+        let row = match self.names.get(&key) {
+            Some(name) => row.that_was(name),
+            None => row,
+        };
+        let mut others = self.changes.iter();
+        let ops = match self.changes.get(&key) {
             Some(ops) => Some(ops),
             None => others
                 .find(|(key, _)| row.is_named(key))
@@ -2306,23 +2329,23 @@ impl<T: Waits> WaitingChanges<T> {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.changes.is_empty()
     }
 
     /// The items with a change, by their keys.
     pub(crate) fn items(&self) -> HashSet<&str> {
-        self.0.keys().map(String::as_str).collect()
+        self.changes.keys().map(String::as_str).collect()
     }
 
     /// What the item with the key `item` says of its changes.
     pub(crate) fn mark(&self, item: &str) -> Option<PendingMark> {
-        mark_of(self.0.get(item)?)
+        mark_of(self.changes.get(item)?)
     }
 
     /// The provider's copy the oldest change of the item with the key `item` was made
     /// from, where one may still arrive.
     pub(crate) fn made_from(&self, item: &str) -> Option<T> {
-        let ops = self.0.get(item).filter(|ops| are_shown(ops))?;
+        let ops = self.changes.get(item).filter(|ops| are_shown(ops))?;
         let first = ops.iter().find(|op| op.state.is_open())?;
         Some(first.change.as_ref()?.base.clone())
     }
@@ -2391,7 +2414,12 @@ fn shown<T: Waits>(row: T, ops: &[Operation<Change<T>>]) -> T {
         }
         false => row,
     };
-    row.marked(Some(mark))
+    let own_name = is_own_name(row.id()).then(|| row.id().to_owned());
+    let row = row.marked(Some(mark));
+    match own_name {
+        Some(name) => row.that_was(&name),
+        None => row,
+    }
 }
 
 impl Operation {

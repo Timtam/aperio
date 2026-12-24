@@ -46,6 +46,12 @@ describe('descendantsOf', () => {
     expect(descendantsOf('Paket', edited).map((row) => row.id)).toEqual(['Milch']);
   });
 
+  it('finds those of a task that got its provider\'s name since', () => {
+    const rows = [{ ...paket, was: 'aperio-new-1' } as Task, milch, brot];
+    const ids = descendantsOf('aperio-new-1', rows).map((row) => row.id);
+    expect(ids.sort()).toEqual(['Brot', 'Milch']);
+  });
+
   it('ends where a provider delivers a circle', () => {
     const circle = [task('a', 'b'), task('b', 'a')];
     expect(descendantsOf('a', circle).map((row) => row.id)).toEqual(['b']);
@@ -67,6 +73,14 @@ describe('moveFamily', () => {
     expect(save.mock.calls.map(([, how]) => how)).toEqual(
       [paket, milch, hafer, brot].map((before) => ({ before, previousListId: 'L1' })),
     );
+  });
+
+  it('leaves nobody behind who hangs on the new name of the task', async () => {
+    const opened = { ...paket, id: 'aperio-new-1' };
+    const save = vi.fn((row: Task, _how: TaskSave) => there(row));
+    const moved = await moveFamily(opened, [milch, hafer], L2, save);
+    const root = 'aperio-new-1-new';
+    expect(moved.map((row) => row.parent_id)).toEqual([null, root, 'Milch-new']);
   });
 
   const timed = {

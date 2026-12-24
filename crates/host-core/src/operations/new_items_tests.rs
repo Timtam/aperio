@@ -200,6 +200,7 @@ async fn a_new_task_waits_and_arrives() {
         let shown = s.creates_later(new("Buy")).await;
         assert_eq!(s.titles(), ["Buy"]);
         assert_eq!(s.titled("Buy"), shown);
+        assert_eq!(shown.was.as_ref(), Some(&shown.id));
         assert_eq!(s.heard.take(), ["written list-1", "changed"]);
         let listed = s.operations.list().unwrap().changes.remove(0);
         assert_eq!(listed.kind, OperationKind::CreateTask);
@@ -211,6 +212,7 @@ async fn a_new_task_waits_and_arrives() {
         assert_eq!(s.titles(), ["Buy"]);
         let row = s.titled("Buy");
         assert_eq!((row.id.as_str(), row.pending), (id, None));
+        assert_eq!(row.was, shown.was, "a surface knows it by that");
         // A surface that was open since before goes on with the task that stands.
         s.saves(&shown, |t| t.title = "Buy milk".into())
             .await

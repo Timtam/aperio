@@ -65,6 +65,7 @@ import {
 import { useSidebarExpansion } from '../state/useSidebarExpansion';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useViewState } from '../state/viewStateContext';
+import { withWaiting } from '../state/waitingWords';
 import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useRefreshErrors } from '../state/useRefreshErrors';
@@ -1995,13 +1996,13 @@ function LeafRow({
         invalidateData();
         // An original the provider was too busy to delete is said (277), and
         // a copy that stands without a part.
-        announce(
-          movedSentence(
-            moved,
-            (id) => taskLists.find((l) => l.id === id)?.name,
-            t,
-          ) ?? t('sidebar.dnd.taskMoved', { title: payload.task.title }),
+        const kept = movedSentence(
+          moved,
+          (id) => taskLists.find((l) => l.id === id)?.name,
+          t,
         );
+        const said = kept ?? t('sidebar.dnd.taskMoved', { title: payload.task.title });
+        announce(await withWaiting(said, moved, t));
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
         // read. One that failed at a subtask says first what its rows that
