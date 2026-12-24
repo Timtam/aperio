@@ -853,7 +853,7 @@ die Fragen zu Einladungen.
   Ablehnung speichert es nichts: Im SOAP-Protokoll des Laufs 080806 hat das
   Element nach der Ablehnung denselben ChangeKey wie davor (Z7, S1). Aperio
   zählt den Code seither zu den Ablehnungen des Servers
-  (`REFUSED_UPDATE_CODES`).
+  (`REFUSED_WRITE_CODES`).
 - **D3:** Ein Einzeltermin mit Uhrzeit behält seine Zone, wenn er ohne Zone
   verschoben wird (Z9), und Aperios Verschieben mit den Zonen hält Zone und
   Zeit (Z9, zweite Hälfte). Ein unverändertes Paar ergibt nicht einmal einen

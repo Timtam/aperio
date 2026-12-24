@@ -327,19 +327,36 @@ reaches through `series_steps::Provider`:
   its three sources answered and one was busy; any answer gives what it
   found. A group's member lookup fails where a source gave no answer, a busy
   one first. Both name the longest wait any source named.
+- **A refused write says why.** A 403 on a write is Google's refusal, with
+  its reason (`to_write_error`): signing in again gives no rights. Only a 403
+  for a scope the sign-in was not granted stays a sign-in failure
+  (`api::lacks_scope`), because there it does help. A task's delete asks every
+  list; a list's refusal is what it says when no other list holds the task,
+  never "not found". An answer to an invitation and a cancelled occurrence look
+  for the event on every calendar the same way (`not_on_this_calendar`): they
+  go on past one that does not have it or is closed to the account, and stop at
+  any other error. That calendar may be the one meant, and a guest's copy of a
+  meeting has the same id.
+- **What a write reads first turned no write down.** Its 403 is a sign-in
+  failure, as for every read, and any other status a write would read as a
+  refusal is a protocol error (`api::read_before_write`). "Not found" for the
+  calendars, the task lists or the account's own address is not the event's,
+  which a delete takes for done (`api::account_read`). A token endpoint that
+  refuses the renewal (400, 401, 403) is a sign-in failure too, a throttled one
+  a busy Google with the wait it named, and one that fails in any other way
+  leaves the request unreached: Google had answered it 401, so it was not
+  carried out (`not_renewed`).
 - **A used-up limit is no sign-in failure.** A 403 naming `quotaExceeded`,
   `dailyLimitExceeded` or `calendarUsageLimitsExceeded` means a limit is used
   up for a while (275): a write says the server refused it, with that
-  reason, and a read is an ordinary failure. Neither asks to sign in again,
-  which any other 403 still does.
+  reason, and a read is an ordinary failure. Neither asks to sign in again.
 - **A walk stops for the whole account.** A delete, a cancelled occurrence
   and an answer to an invitation walk the calendars (a task delete, the
   task lists), as the trait gives no container. A busy answer or a used-up
   limit holds for the whole account, so the walk stops there instead of
   asking the others, whose "not found" would hide why. Where an earlier
   calendar's delete lost its answer, the event may be gone: the outcome
-  stays that unsure one, never "nothing changed". A listing that fails
-  before anything is written is mapped as that write's failure.
+  stays that unsure one, never "nothing changed".
 - **A save of several requests reads before it writes.**
   - A task edit sends a PATCH for its fields, and a `/move` only when the
     PATCH answer shows the task under another parent than the one asked

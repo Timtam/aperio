@@ -182,9 +182,7 @@ impl ApiState {
     /// its way is an error: one that never left ([`GoogleError::Unreached`],
     /// or [`GoogleError::NotBuilt`] when it could not be built), one whose
     /// answer was lost ([`GoogleError::Network`]), and one Google
-    /// answered 401 whose sign-in could not be renewed — refused, a 401 as
-    /// everywhere ([`refresh_refused`]); failed otherwise, `Unreached`, as
-    /// the request itself was not carried out.
+    /// answered 401 whose sign-in could not be renewed ([`not_renewed`]).
     pub(crate) async fn send_raw(
         &self,
         method: reqwest::Method,
@@ -209,15 +207,7 @@ impl ApiState {
         let access = self.tokens.lock().await.access_token.clone();
         let mut response = build(&access).send().await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            if let Err(err) = self.refresh_access_token().await {
-                return Err(match err {
-                    refused @ GoogleError::Http { status: 401, .. } => refused,
-                    // The token endpoint throttling: the request was not
-                    // carried out, and it says so (decision 270).
-                    busy @ GoogleError::Busy { .. } => busy,
-                    other => GoogleError::Unreached(format!("sign-in not renewed: {other}")),
-                });
-            }
+            self.refresh_access_token().await?;
             let fresh = self.tokens.lock().await.access_token.clone();
             response = build(&fresh).send().await?;
         }
@@ -289,7 +279,7 @@ impl ApiState {
         .await
         .map_err(|err| {
             warn!(?err, "refresh-token grant failed");
-            refresh_refused(err)
+            not_renewed(err)
         })?;
         let mut guard = self.tokens.lock().await;
         guard.access_token = fresh.access_token;
@@ -374,21 +364,63 @@ pub(crate) fn throttled(
     })
 }
 
-/// A token endpoint that answered the refresh with 400 or 401 — a revoked or
-/// expired grant (`invalid_grant`), a client it does not know — refused the
-/// sign-in, not the request that needed it: said as a 401, the write that was
-/// waiting for the token reads as a sign-in failure. As its own status, an
-/// update read it as the calendar server refusing the change (decision 147).
-/// Anything else keeps its error.
-fn refresh_refused(err: GoogleError) -> GoogleError {
+/// Why the sign-in was not renewed, as the answer of the request that needed
+/// it: Google had answered that request 401, so it was not carried out.
+///
+/// A token endpoint that answered 400 or 401 — a revoked or expired grant
+/// (`invalid_grant`), a client it does not know — or 403 refused the sign-in:
+/// said as a 401, the request reads as a sign-in failure. As its own status, a
+/// write read it as the calendar server refusing the change (decision 147). A
+/// throttled one says so, with the wait it named (decision 270). Anything else
+/// leaves the request unreached: the endpoint's 404 is not the event's, which
+/// a delete takes for done, and its 500 does not leave a change unsure.
+fn not_renewed(err: GoogleError) -> GoogleError {
     match err {
-        GoogleError::Http { status, message } if status == 400 || status == 401 => {
-            GoogleError::Http {
-                status: 401,
-                message: format!("token refresh refused (HTTP {status}): {message}"),
-            }
+        GoogleError::Http {
+            status: status @ (400 | 401 | 403),
+            message,
+        } => GoogleError::Http {
+            status: 401,
+            message: format!("token refresh refused (HTTP {status}): {message}"),
+        },
+        busy @ GoogleError::Busy { .. } => busy,
+        other => GoogleError::Unreached(format!("sign-in not renewed: {other}")),
+    }
+}
+
+/// `err`, met by a read that a write waits for, as the answer to the write.
+/// Google did not turn the change down, which never got there: a 403 is a
+/// sign-in failure, as for every read, and is said as a 401, since a write's
+/// own 403 is the server's refusal (F7, DESIGN-write-operations.md §10). Any
+/// other status a write reads as one is an answer Aperio did not expect.
+pub(crate) fn read_before_write(err: GoogleError) -> GoogleError {
+    match err {
+        GoogleError::Http {
+            status: 403,
+            message,
+        } => GoogleError::Http {
+            status: 401,
+            message,
+        },
+        GoogleError::Http { status, message }
+            if cal_core::WriteRefusal::turned_down_by_status(status).is_some() =>
+        {
+            GoogleError::Protocol(format!("HTTP {status}: {message}"))
         }
         other => other,
+    }
+}
+
+/// [`read_before_write`] for what a write reads to find its way — the
+/// calendars, the task lists, the account's own address. Its "not found" is not
+/// the changed item's, which a delete takes for done, nor its conflict.
+pub(crate) fn account_read(err: GoogleError) -> GoogleError {
+    match err {
+        GoogleError::Http {
+            status: status @ (404 | 409 | 410 | 412),
+            message,
+        } => GoogleError::Protocol(format!("HTTP {status}: {message}")),
+        other => read_before_write(other),
     }
 }
 
@@ -422,8 +454,21 @@ fn is_directory_scope_not_granted(status: u16, path: &str, body: &str) -> bool {
     status == 403
         && (path.ends_with("people:listDirectoryPeople")
             || path.ends_with("people:searchDirectoryPeople"))
-        && (error_reason(body).as_deref() == Some("insufficientPermissions")
-            || body.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT"))
+        && lacks_scope(body)
+}
+
+/// Whether a 403's answer says the sign-in was not granted the scope the
+/// request needs. Read from Google's words, so that the cut answer an error
+/// keeps says so too: the reason, first in the older envelope, and the
+/// message, first in the newer one, whose own reason comes past the cut.
+pub(crate) fn lacks_scope(body: &str) -> bool {
+    [
+        "\"insufficientPermissions\"",
+        "insufficient authentication scopes",
+        "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+    ]
+    .iter()
+    .any(|said| body.contains(said))
 }
 
 /// Decode the response body as JSON, surfacing HTTP errors as
@@ -841,7 +886,7 @@ pub async fn create_event(
     // call: a series' deleted occurrences go with it as deletion lines, which
     // Google was never measured to heed, as for a create (TODO B14).
     if new.keeps_invitation {
-        let own = current_user_email(state).await?;
+        let own = current_user_email(state).await.map_err(account_read)?;
         if let Some(organizer) = cal_core::attendee::invitation_organizer(&new, own.as_deref()) {
             return import_invitation(state, calendar_id, &new, &organizer, own.as_deref()).await;
         }
@@ -916,7 +961,8 @@ async fn import_invitation(
                     "/calendars/{cal_enc}/events?iCalUID={}&maxResults=1",
                     urlencoding(uid)
                 ))
-                .await?;
+                .await
+                .map_err(read_before_write)?;
             if !held.items.is_empty() {
                 return Err(GoogleError::Refused {
                     class: cal_core::ErrorClass::Conflict,
@@ -965,7 +1011,8 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
                     "/calendars/{cal_enc}/events/{}",
                     urlencoding(master_id)
                 ))
-                .await?;
+                .await
+                .map_err(read_before_write)?;
             match instance_in_slot(state, &cal_enc, &master, slot).await? {
                 Some(instance) if instance.status.as_deref() != Some("cancelled") => instance.id,
                 _ => {
@@ -1309,26 +1356,19 @@ pub async fn respond_to_event(
     send_response: bool,
 ) -> GoogleResult<()> {
     let resp_status = response_status(status)?;
-    let me = current_user_email(state).await?.ok_or_else(|| {
-        GoogleError::Protocol("cannot RSVP without knowing the account's own email".into())
-    })?;
-
+    let me = own_address(state).await?;
     let ev_enc = urlencoding(event_id);
     let su = send_updates_param(send_response);
-    let mut last_err: Option<GoogleError> = None;
-    for cal in list_calendars(state).await? {
+    let mut refused: Option<GoogleError> = None;
+    for cal in list_calendars(state).await.map_err(account_read)? {
         let cal_enc = urlencoding(&cal.id);
         let event: EventEntry = match state
             .get_json(&format!("/calendars/{cal_enc}/events/{ev_enc}"))
             .await
         {
             Ok(e) => e,
-            // A busy provider or a used-up limit holds for the whole account
-            // and stops the walk (decisions 270, 275): a later "not found"
-            // would hide why.
-            Err(e @ (GoogleError::Busy { .. } | GoogleError::UsageLimit { .. })) => return Err(e),
             Err(e) => {
-                last_err = Some(e);
+                not_on_this_calendar(e, &mut refused)?;
                 continue;
             }
         };
@@ -1339,10 +1379,40 @@ pub async fn respond_to_event(
             .await?;
         return Ok(());
     }
-    Err(last_err.unwrap_or_else(|| GoogleError::Http {
+    Err(refused.unwrap_or_else(|| GoogleError::Http {
         status: 404,
         message: format!("event '{event_id}' not found in any calendar"),
     }))
+}
+
+/// The account's own address, for an answer to an invitation.
+async fn own_address(state: &ApiState) -> GoogleResult<String> {
+    current_user_email(state)
+        .await
+        .map_err(account_read)?
+        .ok_or_else(|| {
+            GoogleError::Protocol("cannot RSVP without knowing the account's own email".into())
+        })
+}
+
+/// `err`, met by a walk that looks for an event on each calendar. The walk goes
+/// on only past a calendar that cannot be the one meant: a 404 says "not on
+/// this one", and one closed to the account (403) can hold nothing the account
+/// changes; it is kept in `refused`, as a later "not found" must not say the
+/// event is gone. Any other error ends the walk. A guest's copy of a meeting
+/// has the same id, so going on could write into somebody else's calendar.
+pub(crate) fn not_on_this_calendar(
+    err: GoogleError,
+    refused: &mut Option<GoogleError>,
+) -> GoogleResult<()> {
+    match err {
+        GoogleError::Http { status: 404, .. } => Ok(()),
+        GoogleError::Http { status: 403, .. } => {
+            *refused = Some(read_before_write(err));
+            Ok(())
+        }
+        err => Err(read_before_write(err)),
+    }
 }
 
 /// Google's `responseStatus` for an answer. `NeedsAction` is no answer.
@@ -1391,22 +1461,19 @@ pub async fn respond_to_occurrence(
     send_response: bool,
 ) -> GoogleResult<()> {
     let resp_status = response_status(status)?;
-    let me = current_user_email(state).await?.ok_or_else(|| {
-        GoogleError::Protocol("cannot RSVP without knowing the account's own email".into())
-    })?;
+    let me = own_address(state).await?;
     let ev_enc = urlencoding(series_id);
     let su = send_updates_param(send_response);
-    let mut last_err: Option<GoogleError> = None;
-    for cal in list_calendars(state).await? {
+    let mut refused: Option<GoogleError> = None;
+    for cal in list_calendars(state).await.map_err(account_read)? {
         let cal_enc = urlencoding(&cal.id);
         let master: EventEntry = match state
             .get_json(&format!("/calendars/{cal_enc}/events/{ev_enc}"))
             .await
         {
             Ok(e) => e,
-            Err(e @ (GoogleError::Busy { .. } | GoogleError::UsageLimit { .. })) => return Err(e),
             Err(e) => {
-                last_err = Some(e);
+                not_on_this_calendar(e, &mut refused)?;
                 continue;
             }
         };
@@ -1430,7 +1497,7 @@ pub async fn respond_to_occurrence(
             .await?;
         return Ok(());
     }
-    Err(last_err.unwrap_or_else(|| GoogleError::Http {
+    Err(refused.unwrap_or_else(|| GoogleError::Http {
         status: 404,
         message: format!("series '{series_id}' not found in any calendar"),
     }))
@@ -1486,9 +1553,10 @@ pub enum ExdateOutcome {
     /// The occurrence is cancelled on the server — deleted just now, or it was
     /// already cancelled (a re-delete), which we treat as an idempotent success.
     Cancelled,
-    /// The master isn't on this calendar, so the caller's calendar-walk should
-    /// keep looking rather than surfacing an error.
-    MasterNotHere,
+    /// This calendar did not hand out the series, with its answer: a 404 where
+    /// it lies on another one. [`not_on_this_calendar`] says whether the
+    /// caller's walk goes on.
+    Unread(GoogleError),
 }
 
 /// Delete a single occurrence of a recurring event (Aperio's "delete only this
@@ -1522,11 +1590,7 @@ pub async fn add_event_exdate(
         .await
     {
         Ok(master) => master,
-        // The master's presence on THIS calendar tells "wrong calendar" (keep
-        // walking) apart from a real failure (surface it) — a 404 here is the
-        // only thing that lets the walk continue; anything else propagates.
-        Err(GoogleError::Http { status: 404, .. }) => return Ok(ExdateOutcome::MasterNotHere),
-        Err(e) => return Err(e),
+        Err(e) => return Ok(ExdateOutcome::Unread(e)),
     };
     let Some(instance) = instance_in_slot(state, &cal_enc, &master, occurrence).await? else {
         // With `showDeleted=true` a slot cancelled before is found, and answered
@@ -1599,7 +1663,8 @@ async fn instance_in_slot(
         urlencoding(&master.id),
         urlencoding(&original_start),
     );
-    let resp: EventListResponse = state.get_json(&path).await?;
+    // Every caller writes to the instance.
+    let resp: EventListResponse = state.get_json(&path).await.map_err(read_before_write)?;
     let found = resp.items.len();
     let instance = resp.items.into_iter().find(|it| {
         let src = it.original_start_time.as_ref().unwrap_or(&it.start);
@@ -1755,6 +1820,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_raw_request_whose_sign_in_is_refused_says_so() {
+        for status in [400, 401, 403] {
+            a_refused_refresh_is_a_sign_in_failure(status).await;
+        }
+    }
+
+    async fn a_refused_refresh_is_a_sign_in_failure(status: usize) {
         let mut server = mockito::Server::new_async().await;
         let _stale = server
             .mock("POST", "/calendars/cal/events?sendUpdates=none")
@@ -1764,7 +1835,7 @@ mod tests {
             .await;
         let _token = server
             .mock("POST", "/token")
-            .with_status(400)
+            .with_status(status)
             .with_body(r#"{"error":"invalid_grant"}"#)
             .create_async()
             .await;
@@ -2143,6 +2214,73 @@ mod tests {
             .unwrap();
         instance.assert_async().await;
         series.assert_async().await;
+    }
+
+    /// The event may be on a calendar that failed: a later calendar's "not
+    /// found" does not say it is gone, and a copy of the meeting there is
+    /// somebody else's. Where every calendar answered, it is gone.
+    #[tokio::test]
+    async fn an_answer_names_the_calendar_that_failed_and_goes_no_further() {
+        for (first, second, said) in [
+            (500, 200, 500),
+            // A read's 403 is a sign-in failure, never the answer turned down.
+            (404, 403, 401),
+            (403, 404, 401),
+            (403, 500, 500),
+            (404, 404, 404),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            server
+                .mock("GET", "/calendars/primary")
+                .with_status(200)
+                .with_body(r#"{"id": "me@gmail.com"}"#)
+                .create_async()
+                .await;
+            server
+                .mock("GET", "/users/me/calendarList")
+                .with_status(200)
+                .with_body(
+                    r#"{"items":[{"id":"a","summary":"A","accessRole":"owner"},
+                        {"id":"b","summary":"B","accessRole":"owner"}]}"#,
+                )
+                .create_async()
+                .await;
+            for (cal, status) in [("a", first), ("b", second)] {
+                server
+                    .mock("GET", format!("/calendars/{cal}/events/EV").as_str())
+                    .with_status(status)
+                    .with_body(
+                        r#"{"id":"EV","start":{"dateTime":"2026-12-07T09:00:00Z"},
+                            "end":{"dateTime":"2026-12-07T10:00:00Z"},
+                            "recurrence":["RRULE:FREQ=WEEKLY"],
+                            "attendees":[{"email":"me@gmail.com","self":true}]}"#,
+                    )
+                    .create_async()
+                    .await;
+            }
+            // Neither the event on the second calendar nor an occurrence of it.
+            let beyond = mockito::Matcher::Regex("^/calendars/b/events/EV.".into());
+            let patched = server
+                .mock("PATCH", mockito::Matcher::Any)
+                .expect(0)
+                .create_async();
+            let patched = patched.await;
+            let read = server.mock("GET", beyond).expect(0).create_async().await;
+            let state = fixture_state(&server.url());
+            let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+            for err in [
+                respond_to_event(&state, "EV", AttendeeStatus::Accepted, true).await,
+                respond_to_occurrence(&state, "EV", slot, AttendeeStatus::Accepted, true).await,
+            ] {
+                let err = err.unwrap_err();
+                assert!(
+                    matches!(err, GoogleError::Http { status, .. } if status == said),
+                    "{first} {second}: {err:?}"
+                );
+            }
+            patched.assert_async().await;
+            read.assert_async().await;
+        }
     }
 
     #[tokio::test]
@@ -3715,7 +3853,10 @@ mod tests {
         let outcome = add_event_exdate(&state, "other", "master-3", occ, false)
             .await
             .unwrap();
-        assert!(matches!(outcome, ExdateOutcome::MasterNotHere));
+        assert!(matches!(
+            outcome,
+            ExdateOutcome::Unread(GoogleError::Http { status: 404, .. })
+        ));
     }
 
     #[tokio::test]

@@ -970,7 +970,7 @@ impl CalendarFeature for EwsAdapter {
         };
         api::create_event(&self.client, calendar_id, event, zones.as_ref())
             .await
-            .map_err(to_create_error)
+            .map_err(to_write_error)
     }
 
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
@@ -995,13 +995,13 @@ impl CalendarFeature for EwsAdapter {
         };
         api::update_event(&self.client, &event, zones.as_ref())
             .await
-            .map_err(to_update_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> CoreResult<()> {
         api::delete_event(&self.client, event_id, send_cancellations)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
@@ -1033,13 +1033,13 @@ impl CalendarFeature for EwsAdapter {
         // matters to `MoveItem`.
         api::move_event(&self.client, event_id, to_calendar_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {
         api::rename_calendar(&self.client, calendar_id, new_name)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // Drop the cached calendar list so the next list_calendars
         // round-trip picks up the new display name. The calendar id
         // itself is stable (just the folder EntryID), so the rename's
@@ -1068,7 +1068,7 @@ impl CalendarFeature for EwsAdapter {
     ) -> CoreResult<()> {
         api::respond_to_event(&self.client, event_id, status, send_response)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     /// One occurrence of a series, by the series' MASTER id and the
@@ -1097,7 +1097,7 @@ impl CalendarFeature for EwsAdapter {
             send_response,
         )
         .await
-        .map_err(to_core_error)
+        .map_err(to_write_error)
     }
 
     /// Skip / cancel a single occurrence of a recurring series.
@@ -1129,11 +1129,11 @@ impl CalendarFeature for EwsAdapter {
                 send_cancellations,
             )
             .await
-            .map_err(to_core_error);
+            .map_err(to_write_error);
         }
         api::add_event_exdate(&self.client, event_id, send_cancellations)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 }
 
@@ -1199,25 +1199,25 @@ impl TasksFeature for EwsAdapter {
     async fn create_task(&self, list_id: &str, task: NewTask) -> CoreResult<Task> {
         tasks::create_task(&self.client, list_id, task)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_task(&self, task: Task) -> CoreResult<Task> {
         tasks::update_task(&self.client, &task)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
         tasks::delete_task(&self.client, task_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         tasks::rename_task_list(&self.client, list_id, new_name)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // Same cache invalidation pattern as `rename_calendar`: drop
         // the cached list so the next list_task_lists round-trip
         // picks up the new display name.
@@ -1228,7 +1228,7 @@ impl TasksFeature for EwsAdapter {
     async fn create_task_list(&self, name: &str, _parent_id: Option<&str>) -> CoreResult<TaskList> {
         let created = tasks::create_task_list(&self.client, name)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // Drop the cache so the freshly-created folder shows up on the
         // next listing round-trip.
         *self.task_lists_cache.lock().await = None;
@@ -1238,7 +1238,7 @@ impl TasksFeature for EwsAdapter {
     async fn delete_task_list(&self, list_id: &str) -> CoreResult<()> {
         tasks::delete_task_list(&self.client, list_id)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         *self.task_lists_cache.lock().await = None;
         Ok(())
     }
@@ -1364,25 +1364,25 @@ impl ContactsFeature for EwsAdapter {
     async fn create_contact(&self, list_id: &str, contact: NewContact) -> CoreResult<Contact> {
         contacts::create_contact(&self.client, list_id, contact)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_contact(&self, contact: Contact) -> CoreResult<Contact> {
         contacts::update_contact(&self.client, &contact)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
         contacts::delete_contact(&self.client, contact_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn rename_contact_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         contacts::rename_contact_list(&self.client, list_id, new_name)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // Mirror the calendar / tasks pattern: drop the cache so the
         // next list_contact_lists picks up the new display name.
         *self.contact_lists_cache.lock().await = None;
@@ -1405,13 +1405,13 @@ impl ContactsFeature for EwsAdapter {
     ) -> CoreResult<()> {
         contacts::set_contact_photo(&self.client, contact_id, photo)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
         contacts::delete_contact_photo(&self.client, contact_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn invalidate_contacts_cache(&self) -> CoreResult<()> {
@@ -1427,39 +1427,36 @@ impl ContactsFeature for EwsAdapter {
     }
 }
 
-/// [`to_core_error`] for an update. A status with which the server turned the
-/// write down whole ([`cal_core::WriteRefusal::refused_status`]) is a refusal,
-/// not a protocol error: a caller deciding whether the write may have landed —
-/// splitting a series undoes its new part only when the cut certainly did not
-/// (decision 144) — must be told that nothing was written.
+/// [`to_core_error`] for a write. A status with which the server turned it
+/// down whole is its refusal ([`CoreError::turned_down`]), not a protocol
+/// error: a caller deciding whether the write may have landed — splitting a
+/// series undoes its new part only when the cut certainly did not (decision
+/// 144) — must be told that nothing was written.
 ///
-/// Only the SOAP codes with which Exchange turns an `UpdateItem` down while it
-/// checks or throttles the request count ([`REFUSED_UPDATE_CODES`]): a meeting
-/// update may save the item and then fail while sending it (send-as denied, a
-/// quota, the store going away), so any other code says nothing either way.
+/// Only the SOAP codes with which Exchange turns a write down while it checks
+/// or throttles the request count ([`REFUSED_WRITE_CODES`]), no rights among
+/// them: a meeting update may save the item and then fail while sending it
+/// (send-as denied, a quota, the store going away), so any other code says
+/// nothing either way.
 /// Such a code is read from a SOAP fault sent with HTTP 500 too — the usual
 /// shape of `ErrorServerBusy`. The codes [`to_core_error`] already names
 /// (sign-in, not found) keep their error.
-fn to_update_error(err: EwsError) -> CoreError {
+fn to_write_error(err: EwsError) -> CoreError {
     // A busy server wrote nothing either, and says so as itself (decision
     // 270): trying later helps, where the server's refusal would not.
     if busy_detail(&err).is_some() {
         return to_core_error(err);
     }
     match err {
-        EwsError::Http { status, message } if cal_core::WriteRefusal::refused_status(status) => {
-            tracing::warn!(status, %message, "Exchange refused the update");
-            server_refused(format!("HTTP {status}"))
-        }
         EwsError::Http {
             status: 500,
             message,
         } => match soap::check_for_fault(&message) {
             Err(EwsError::Soap {
                 code, message: why, ..
-            }) if refused_update_code(&code).is_some() => {
-                let code = refused_update_code(&code).unwrap_or_default();
-                tracing::warn!(%code, %why, "Exchange refused the update");
+            }) if refused_write_code(&code).is_some() => {
+                let code = refused_write_code(&code).unwrap_or_default();
+                tracing::warn!(%code, %why, "Exchange refused the write");
                 server_refused(code)
             }
             _ => to_core_error(EwsError::Http {
@@ -1467,9 +1464,17 @@ fn to_update_error(err: EwsError) -> CoreError {
                 message,
             }),
         },
-        EwsError::Soap { code, message, .. } if refused_update_code(&code).is_some() => {
-            let code = refused_update_code(&code).unwrap_or_default();
-            tracing::warn!(%code, %message, "Exchange refused the update");
+        // The status alone: the answer is a page or a fault, no reason.
+        EwsError::Http { status, message } => match CoreError::turned_down(status, "") {
+            Some(refused) => {
+                tracing::warn!(status, %message, "Exchange refused the write");
+                refused
+            }
+            None => to_core_error(EwsError::Http { status, message }),
+        },
+        EwsError::Soap { code, message, .. } if refused_write_code(&code).is_some() => {
+            let code = refused_write_code(&code).unwrap_or_default();
+            tracing::warn!(%code, %message, "Exchange refused the write");
             server_refused(code)
         }
         // Nothing was sent: an all-day day, or a cut's end, counted on a zone
@@ -1501,29 +1506,9 @@ fn server_refused(detail: impl Into<String>) -> CoreError {
     )
 }
 
-/// [`to_core_error`] for a create, and for a new series' deletions written
-/// in steps (decisions 202-213): the series taken back is a refusal — nothing
-/// stands —, one that may stand is a network error naming the leftover, so no
-/// caller undoes the rest of a write whose new part stands. A `CreateItem`
-/// Exchange turned down whole is a refusal as for an update
-/// ([`to_update_error`]): it saved nothing. This changes plain creates too —
-/// a create Exchange throttles says the provider is busy, any other refusal
-/// that the server refused it, where both said a protocol error.
-fn to_create_error(err: EwsError) -> CoreError {
-    match err {
-        EwsError::Refused {
-            refusal: refusal @ cal_core::WriteRefusal::DayZoneUnreadable,
-            detail,
-        } => CoreError::refused(cal_core::ErrorClass::Forbidden, refusal, detail),
-        err @ EwsError::NotKept { .. } => to_core_error(err),
-        err if turned_down_whole(&err) => to_update_error(err),
-        other => to_core_error(other),
-    }
-}
-
 /// Whether Exchange turned a write down whole, so nothing was saved or sent:
 /// a refused HTTP status ([`cal_core::WriteRefusal::refused_status`]) or a
-/// code of [`REFUSED_UPDATE_CODES`], in a SOAP answer or a fault sent with
+/// code of [`REFUSED_WRITE_CODES`], in a SOAP answer or a fault sent with
 /// HTTP 500.
 pub(crate) fn turned_down_whole(err: &EwsError) -> bool {
     match err {
@@ -1534,24 +1519,28 @@ pub(crate) fn turned_down_whole(err: &EwsError) -> bool {
             message,
         } => matches!(
             soap::check_for_fault(message),
-            Err(EwsError::Soap { code, .. }) if refused_update_code(&code).is_some()
+            Err(EwsError::Soap { code, .. }) if refused_write_code(&code).is_some()
         ),
-        EwsError::Soap { code, .. } => refused_update_code(code).is_some(),
+        EwsError::Soap { code, .. } => refused_write_code(code).is_some(),
         _ => false,
     }
 }
 
-/// The SOAP codes with which Exchange turns an `UpdateItem` down before it
-/// saves anything: the request does not validate, or the server is busy
-/// (`ErrorServerBusy`, which [`busy_detail`] reads first: a busy provider,
-/// decision 270).
-/// A `CreateItem` too ([`to_create_error`]), where `ErrorInvalidChangeKey`
-/// names the folder's key. See [`to_update_error`]. The update is sent with `AlwaysOverwrite`, so no
-/// ChangeKey is checked before the save, and a conflict code
-/// (`ErrorIrresolvableConflict`, `ErrorStaleObject`) comes from somewhere
-/// else: it is not on this list and stays unsure.
-const REFUSED_UPDATE_CODES: &[&str] = &[
+/// The SOAP codes with which Exchange turns a write down before it saves
+/// anything: the request does not validate, the account may not change this,
+/// or the server is busy (`ErrorServerBusy`, which [`busy_detail`] reads
+/// first: a busy provider, decision 270). See [`to_write_error`]. In a
+/// `CreateItem`, `ErrorInvalidChangeKey` names the folder's key. An
+/// `UpdateItem` is sent with `AlwaysOverwrite`, so no ChangeKey is checked
+/// before the save, and a conflict code (`ErrorIrresolvableConflict`,
+/// `ErrorStaleObject`) comes from somewhere else: it is not on this list and
+/// stays unsure.
+const REFUSED_WRITE_CODES: &[&str] = &[
     "ErrorServerBusy",
+    // No rights: to a write the server's refusal, as signing in again changes
+    // nothing (F7). A read answered so stays a sign-in failure
+    // ([`SIGN_IN_SOAP_CODES`]).
+    "ErrorAccessDenied",
     "ErrorInvalidRequest",
     "ErrorSchemaValidation",
     "ErrorInvalidPropertySet",
@@ -1574,10 +1563,10 @@ const REFUSED_UPDATE_CODES: &[&str] = &[
 ];
 
 /// The code, without the namespace prefix a fault's `faultcode` carries
-/// (`a:ErrorServerBusy`), when it is one of [`REFUSED_UPDATE_CODES`].
-fn refused_update_code(code: &str) -> Option<&str> {
+/// (`a:ErrorServerBusy`), when it is one of [`REFUSED_WRITE_CODES`].
+fn refused_write_code(code: &str) -> Option<&str> {
     let bare = code.rsplit(':').next().unwrap_or(code);
-    REFUSED_UPDATE_CODES.contains(&bare).then_some(bare)
+    REFUSED_WRITE_CODES.contains(&bare).then_some(bare)
 }
 
 /// The SOAP codes with which Exchange says the sign-in or a permission failed.
@@ -1669,6 +1658,8 @@ pub(crate) fn to_core_error_for_tests(err: EwsError) -> CoreError {
     to_core_error(err)
 }
 
+/// The core's error for a read's failure, and for a write's that Exchange did
+/// not turn down whole ([`to_write_error`]).
 fn to_core_error(err: EwsError) -> CoreError {
     use EwsError::*;
     // Throttling: nothing was done, try later (decision 270).
@@ -1682,7 +1673,7 @@ fn to_core_error(err: EwsError) -> CoreError {
         // never a refusal, by the core's rule.
         PartlySaved { step, cause } => {
             tracing::debug!(step, %cause, "Exchange saved the change in part");
-            to_core_error(*cause).after_landed(step)
+            to_write_error(*cause).after_landed(step)
         }
         // Nothing stands: a refusal, whatever the failed step said — but a
         // busy Exchange says so, as trying again later may work.
@@ -1775,37 +1766,37 @@ mod create_error_tests {
         };
         let cases = [
             (
-                to_create_error(refused(DayZoneUnreadable, "no-zone")),
+                to_write_error(refused(DayZoneUnreadable, "no-zone")),
                 "forbidden",
                 DayZoneUnreadable,
                 "day-zone-unreadable: no-zone",
             ),
             (
-                to_create_error(utc()),
+                to_write_error(utc()),
                 "protocol",
                 SeriesZoneNotStorable,
                 "series-zone-not-storable: UTC not-on-server",
             ),
             (
-                to_update_error(utc()),
+                to_write_error(utc()),
                 "protocol",
                 SeriesZoneNotStorable,
                 "series-zone-not-storable: UTC not-on-server",
             ),
             (
-                to_update_error(refused(DayZoneUnreadable, "no-midnight")),
+                to_write_error(refused(DayZoneUnreadable, "no-midnight")),
                 "forbidden",
                 DayZoneUnreadable,
                 "day-zone-unreadable: no-midnight",
             ),
             (
-                to_update_error(refused(CopyUnreadable, "gone")),
+                to_write_error(refused(CopyUnreadable, "gone")),
                 "forbidden",
                 CopyUnreadable,
                 "copy-unreadable: gone",
             ),
             (
-                to_update_error(lost()),
+                to_write_error(lost()),
                 "forbidden",
                 ExceptionsWouldBeLost,
                 "exceptions-would-be-lost: zone:1:0",
@@ -1817,7 +1808,7 @@ mod create_error_tests {
                 "exceptions-would-be-lost: zone:1:0",
             ),
             (
-                to_update_error(refused(OccurrenceNotWritable, "own-copy-unreadable")),
+                to_write_error(refused(OccurrenceNotWritable, "own-copy-unreadable")),
                 "protocol",
                 OccurrenceNotWritable,
                 "occurrence-not-writable: own-copy-unreadable",
@@ -1839,11 +1830,11 @@ mod create_error_tests {
             (facts.loss, facts.zone, facts.detail)
         };
         assert_eq!(
-            facts(to_update_error(lost())),
+            facts(to_write_error(lost())),
             (Some(loss), None, String::new())
         );
         assert_eq!(
-            facts(to_create_error(EwsError::zone_not_storable(
+            facts(to_write_error(EwsError::zone_not_storable(
                 crate::windows_tz::NotStorable::OtherClock { windows: "x" },
                 "America/Scoresbysund",
             ))),
@@ -1867,7 +1858,7 @@ mod create_error_tests {
     /// stands, a refusal the surfaces read back (203).
     #[test]
     fn a_series_taken_back_is_a_refusal() {
-        let core = to_create_error(EwsError::NotKept {
+        let core = to_write_error(EwsError::NotKept {
             undone: true,
             why: "after-control".into(),
             invited: true,
@@ -1889,7 +1880,7 @@ mod create_error_tests {
             detail: cal_core::BusyDetail::ServerBusy,
             reach: cal_core::BusyReach::Account,
         };
-        let core = to_create_error(EwsError::NotKept {
+        let core = to_write_error(EwsError::NotKept {
             undone: true,
             why: "after-control".into(),
             invited: false,
@@ -1914,7 +1905,7 @@ mod create_error_tests {
                 detail: cal_core::BusyDetail::ServerBusy,
                 reach: cal_core::BusyReach::Account,
             };
-            let core = to_create_error(EwsError::NotKept {
+            let core = to_write_error(EwsError::NotKept {
                 undone: false,
                 why: why.into(),
                 invited: false,
@@ -1944,7 +1935,7 @@ mod create_error_tests {
     /// A busy server says so as itself (decision 270).
     #[test]
     fn a_create_turned_down_whole_is_a_server_refusal() {
-        let core = to_create_error(soap("ErrorCalendarInvalidRecurrence"));
+        let core = to_write_error(soap("ErrorCalendarInvalidRecurrence"));
         assert_eq!(
             (core.code(), core.message()),
             (
@@ -1964,26 +1955,26 @@ mod create_error_tests {
                 "server-busy",
             ),
         ] {
-            let core = to_create_error(err);
+            let core = to_write_error(err);
             assert!(core.is_provider_busy(), "{core:?}");
             assert_eq!(core.message(), format!("provider-busy: {word}"));
         }
         // Never sent: unreached, a network error to every shell until
         // stage 4 (G9), nothing that may stand.
-        let core = to_create_error(EwsError::Unreached("refused".into()));
+        let core = to_write_error(EwsError::Unreached("refused".into()));
         assert_eq!(core.class(), cal_core::ErrorClass::Unreached, "{core:?}");
         assert_eq!(core.code(), "network");
         assert_eq!(core.facts().and_then(|facts| facts.leftover), None);
         // Never built: it would fail again, a plain network error (§4.3).
-        let core = to_create_error(EwsError::NotBuilt("relative URL without a base".into()));
+        let core = to_write_error(EwsError::NotBuilt("relative URL without a base".into()));
         assert!(matches!(core, CoreError::Network(_)), "{core:?}");
         // The sign-in and a gone folder keep their errors.
         assert!(matches!(
-            to_create_error(soap("ErrorAccessDenied")),
+            to_write_error(soap("ErrorPasswordExpired")),
             CoreError::Authentication(_)
         ));
         assert!(matches!(
-            to_create_error(soap("ErrorFolderNotFound")),
+            to_write_error(soap("ErrorFolderNotFound")),
             CoreError::NotFound(_)
         ));
     }
@@ -2033,8 +2024,10 @@ mod update_refusal_tests {
             "ErrorInvalidPropertySet",
             "ErrorCalendarInvalidRecurrence",
             "ErrorItemSavePropertyError",
+            // No rights: signing in again changes nothing (F7).
+            "ErrorAccessDenied",
         ] {
-            let core = to_update_error(soap(code));
+            let core = to_write_error(soap(code));
             assert_eq!(
                 (core.code(), core.message()),
                 ("forbidden", format!("server-refused: {code}").as_str())
@@ -2042,22 +2035,34 @@ mod update_refusal_tests {
             assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
         }
         assert_eq!(
-            to_update_error(soap("ErrorServerBusy")).message(),
+            to_write_error(soap("ErrorServerBusy")).message(),
             "provider-busy: server-busy"
         );
         assert_eq!(
-            to_update_error(EwsError::Busy { wait: None }).message(),
+            to_write_error(EwsError::Busy { wait: None }).message(),
             "provider-busy: http-429"
         );
-        let core = to_update_error(EwsError::Http {
-            status: 400,
-            message: "bad".into(),
-        });
-        assert_eq!(
-            (core.code(), core.message()),
-            ("forbidden", "server-refused: HTTP 400")
-        );
-        assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
+        for status in [400, 403] {
+            let http = || EwsError::Http {
+                status,
+                message: "bad".into(),
+            };
+            let core = to_write_error(http());
+            assert_eq!(
+                (core.code(), core.message()),
+                (
+                    "forbidden",
+                    format!("server-refused: HTTP {status}").as_str()
+                )
+            );
+            assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::ServerRefused));
+            assert!(to_core_error(http()).refusal().is_none(), "a read");
+        }
+        // To a read, no rights is a sign-in failure.
+        assert!(matches!(
+            to_core_error(soap("ErrorAccessDenied")),
+            CoreError::Authentication(_)
+        ));
     }
 
     /// ...but any other code may come after the item was saved — a meeting
@@ -2080,20 +2085,20 @@ mod update_refusal_tests {
             "ErrorStaleObject",
         ] {
             assert!(
-                matches!(to_update_error(soap(code)), CoreError::Protocol(_)),
+                matches!(to_write_error(soap(code)), CoreError::Protocol(_)),
                 "{code}"
             );
         }
         assert!(matches!(
-            to_update_error(soap("ErrorAccessDenied")),
+            to_write_error(soap("ErrorInvalidAccessToken")),
             CoreError::Authentication(_)
         ));
         assert!(matches!(
-            to_update_error(soap("ErrorItemNotFound")),
+            to_write_error(soap("ErrorItemNotFound")),
             CoreError::NotFound(_)
         ));
         assert!(matches!(
-            to_update_error(EwsError::Http {
+            to_write_error(EwsError::Http {
                 status: 503,
                 message: "busy".into(),
             }),
@@ -2115,11 +2120,11 @@ mod update_refusal_tests {
             ),
         };
         assert_eq!(
-            to_update_error(fault("29845")).message(),
+            to_write_error(fault("29845")).message(),
             "provider-busy: server-busy wait=30"
         );
         assert_eq!(
-            to_create_error(fault("1000")).message(),
+            to_write_error(fault("1000")).message(),
             "provider-busy: server-busy wait=1"
         );
         assert_eq!(
@@ -2132,7 +2137,7 @@ mod update_refusal_tests {
             back_off: Some(Duration::from_millis(5_001)),
         };
         assert_eq!(
-            to_update_error(answered).message(),
+            to_write_error(answered).message(),
             "provider-busy: server-busy wait=6"
         );
         for (wait, said) in [
@@ -2142,7 +2147,7 @@ mod update_refusal_tests {
             ),
             (None, "provider-busy: http-429"),
         ] {
-            assert_eq!(to_update_error(EwsError::Busy { wait }).message(), said);
+            assert_eq!(to_write_error(EwsError::Busy { wait }).message(), said);
         }
         let refused = EwsError::Soap {
             code: "ErrorAccessDenied".into(),
@@ -2170,13 +2175,12 @@ mod update_refusal_tests {
     }
 
     /// Exchange throttles with a SOAP fault sent as HTTP 500: read from the
-    /// fault, it is a busy provider, on an update, a create, a read and a
-    /// delete alike (decision 270); any other 500 stays unsure.
+    /// fault, it is a busy provider, to a write and a read alike (decision
+    /// 270); any other 500 stays unsure.
     #[test]
     fn a_throttling_fault_sent_as_500_is_a_busy_provider() {
         for core in [
-            to_update_error(fault_500("ErrorServerBusy")),
-            to_create_error(fault_500("ErrorServerBusy")),
+            to_write_error(fault_500("ErrorServerBusy")),
             to_core_error(fault_500("ErrorServerBusy")),
         ] {
             assert_eq!(
@@ -2189,11 +2193,11 @@ mod update_refusal_tests {
             );
         }
         assert!(matches!(
-            to_update_error(fault_500("ErrorInternalServerError")),
+            to_write_error(fault_500("ErrorInternalServerError")),
             CoreError::Protocol(_)
         ));
         assert!(matches!(
-            to_update_error(EwsError::Http {
+            to_write_error(EwsError::Http {
                 status: 500,
                 message: "<html>Server Error</html>".into(),
             }),

@@ -68,7 +68,9 @@ differences the adapter bridges:
   `position` and WIP `limit` sent along (a bucket the read-back can't
   find is an error — replacing blind would zero both).
 - **Errors** are RFC 9457 problem+json; validation failures report 422
-  where v1 used 412 (both map to `Conflict`). Vikunja's own error code is
+  where v1 used 412. To a write both are the server's refusal with its reason,
+  as a 403 is (`to_write_error`): no conflict, as Vikunja checks no
+  precondition of Aperio's, and no sign-in that failed. Vikunja's own error code is
   read first, on either surface: 10004 (a kanban bucket at its task limit,
   sent with 412) becomes `VikunjaError::BucketFull` and then
   `WriteRefusal::SectionFull`, carried as `Forbidden`.
@@ -124,13 +126,17 @@ an assignee write's failure of any kind does too, with its cause: creating the
 task again would make a second one. On an update, a failed bucket move of any
 cause leaves the save in part too, and so does a failed parent step where the
 parent in effect afterwards is not the one asked for; a stale second parent
-behind the right one that will not unlink is only logged. Reads that cannot
-decide anything (no kanban view, an unreadable current bucket or parents) stay
-silent. Other failures of the bucket and the parent stay best-effort on a
-plain create; a move's copy names them as left out, a busy one without its
-wait: the copy stands, so nothing waits for it (`cal_core::LeftOut::new`). A busy server is no answer about a project's kanban
-view or its members: the task read and the share list fail instead of
-returning tasks without their sections or nobody. How Vikunja throttles is not
+behind the right one that will not unlink is only logged. A read those steps
+need that got no answer (`VikunjaError::no_answer`: busy, no connection, a
+gateway's 502 to 504) is their failure, never "nothing to do"; an answer
+without the thing (no kanban view, buckets the token may not read) stays
+silent. On a plain create every failure of the bucket and the parent but a busy
+one stays best-effort, no answer too: a copy makes the task before its
+subtasks, and an error would cost it all of them. A move's copy names them as left out, a busy one without its
+wait: the copy stands, so nothing waits for it (`cal_core::LeftOut::new`). No
+answer says nothing about a project's kanban view, its buckets or its members
+either: the task read and the share list fail instead of returning tasks
+without their sections or nobody. How Vikunja throttles is not
 measured.
 
 ## Collaboration (assignment + membership)

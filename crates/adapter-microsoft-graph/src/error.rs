@@ -15,10 +15,9 @@ pub enum GraphError {
     /// A request that was not carried out: no connection could be made, so
     /// nothing reached Graph, unlike [`GraphError::Network`], where an answer
     /// was lost and the request may have been carried out. Also a request
-    /// Graph answered 401: in a series written in steps (`send_raw`) when its
-    /// sign-in could not be renewed for any reason but a refusal or a
-    /// throttled token endpoint, elsewhere (`send_with_refresh`) only when the
-    /// token endpoint or the retry could not connect. The core's
+    /// Graph answered 401 whose sign-in could not be renewed for any reason
+    /// but a refusal or a throttled token endpoint, or whose retry could not
+    /// connect: it was sent, but not carried out. The core's
     /// `Error::unreached`, as Google's and Exchange's are.
     #[error("network error: {0}")]
     Unreached(String),

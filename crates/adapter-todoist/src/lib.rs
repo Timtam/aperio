@@ -131,7 +131,7 @@ impl TasksFeature for TodoistAdapter {
     ) -> CoreResult<()> {
         tasks::add_task_list_member(&self.client, list_id, member_ref)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     /// Revoke a member / cancel a pending invite (Sync
@@ -139,31 +139,31 @@ impl TasksFeature for TodoistAdapter {
     async fn remove_task_list_member(&self, list_id: &str, member_ref: &str) -> CoreResult<()> {
         tasks::remove_task_list_member(&self.client, list_id, member_ref)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn create_task(&self, list_id: &str, task: NewTask) -> CoreResult<Task> {
         tasks::create_task(&self.client, list_id, task)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_task(&self, task: Task) -> CoreResult<Task> {
         tasks::update_task(&self.client, &task)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
         tasks::delete_task(&self.client, task_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         tasks::rename_task_list(&self.client, list_id, new_name)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         *self.task_lists_cache.lock().await = None;
         Ok(())
     }
@@ -171,7 +171,7 @@ impl TasksFeature for TodoistAdapter {
     async fn create_task_list(&self, name: &str, parent_id: Option<&str>) -> CoreResult<TaskList> {
         let created = tasks::create_task_list(&self.client, name, parent_id)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         *self.task_lists_cache.lock().await = None;
         Ok(created)
     }
@@ -179,7 +179,7 @@ impl TasksFeature for TodoistAdapter {
     async fn delete_task_list(&self, list_id: &str) -> CoreResult<()> {
         tasks::delete_task_list(&self.client, list_id)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         *self.task_lists_cache.lock().await = None;
         Ok(())
     }
@@ -187,7 +187,7 @@ impl TasksFeature for TodoistAdapter {
     async fn create_section(&self, list_id: &str, name: &str) -> CoreResult<Section> {
         tasks::create_section(&self.client, list_id, name)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_section(
@@ -198,30 +198,32 @@ impl TasksFeature for TodoistAdapter {
     ) -> CoreResult<Section> {
         tasks::update_section(&self.client, list_id, section_id, new_name)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_section(&self, _list_id: &str, section_id: &str) -> CoreResult<()> {
         tasks::delete_section(&self.client, section_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 }
 
-/// [`to_core_error`], for the tests of the request helpers.
-#[cfg(test)]
-pub(crate) fn to_core_error_for_tests(err: TodoistError) -> CoreError {
+/// [`to_core_error`] for a write. A status with which Todoist turned the write
+/// down whole is its refusal, with its reason ([`CoreError::turned_down`]): no
+/// rights (403) is no sign-in that failed.
+pub(crate) fn to_write_error(err: TodoistError) -> CoreError {
+    if let TodoistError::Http { status, message } = &err {
+        if let Some(refused) = CoreError::turned_down(*status, message) {
+            tracing::warn!(status, %message, "Todoist refused the write");
+            return refused;
+        }
+    }
     to_core_error(err)
 }
 
-/// Whether Todoist turned a request away because it is busy (decision 270):
-/// HTTP 429, which did nothing. A failed Sync command (`sync_status`, a plan
-/// limit among them) is no throttle and never reads so.
-pub(crate) fn busy_detail(err: &TodoistError) -> Option<cal_core::BusyDetail> {
-    matches!(err, TodoistError::Busy { .. }).then_some(cal_core::BusyDetail::TooManyRequests)
-}
-
-fn to_core_error(err: TodoistError) -> CoreError {
+/// The core's error for a read's failure, and for a write's that Todoist did
+/// not turn down whole ([`to_write_error`]).
+pub(crate) fn to_core_error(err: TodoistError) -> CoreError {
     use TodoistError::*;
     match err {
         // Throttling: nothing was done, try later (decision 270), with the
@@ -235,11 +237,12 @@ fn to_core_error(err: TodoistError) -> CoreError {
             )
         }
         Network(m) => CoreError::Network(m),
+        Unreached(m) => CoreError::unreached(m),
         // A later step failed after an earlier one landed (decision 277):
         // never a refusal, by the core's rule.
         PartlySaved { step, cause } => {
             tracing::debug!(step, %cause, "todoist saved the change in part");
-            to_core_error(*cause).after_landed(step)
+            to_write_error(*cause).after_landed(step)
         }
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),

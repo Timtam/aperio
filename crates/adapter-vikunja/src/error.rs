@@ -21,6 +21,13 @@ pub enum VikunjaError {
     #[error("network error: {0}")]
     Network(String),
 
+    /// A request that never left: no connection could be made, so nothing
+    /// reached Vikunja, unlike [`VikunjaError::Network`], where an answer was
+    /// lost and the request may have been carried out. The core's
+    /// `Error::unreached` (DESIGN-write-operations.md §4.3).
+    #[error("network error: {0}")]
+    Unreached(String),
+
     #[error("Vikunja returned HTTP {status}: {message}")]
     Http { status: u16, message: String },
 
@@ -69,6 +76,26 @@ pub enum VikunjaError {
 pub type VikunjaResult<T> = std::result::Result<T, VikunjaError>;
 
 impl VikunjaError {
+    /// Whether this is no answer of Vikunja's at all: it was busy (decision
+    /// 270), the connection failed, or a gateway stood in for it. Such a read
+    /// must not pass for "there is none": tasks came back without their
+    /// sections, the cache stored them so, and a save called itself complete
+    /// with a step undone. Any other status is an answer, of an older server
+    /// without the endpoint or a token that may not read it, and the optional
+    /// reads go on without it.
+    pub(crate) fn no_answer(&self) -> bool {
+        matches!(
+            self,
+            VikunjaError::Busy { .. }
+                | VikunjaError::Network(_)
+                | VikunjaError::Unreached(_)
+                | VikunjaError::Http {
+                    status: 502..=504,
+                    ..
+                }
+        )
+    }
+
     /// This error, met by the `step` of a save after an earlier step landed.
     pub(crate) fn after_landed(self, step: &'static str) -> Self {
         VikunjaError::PartlySaved {
@@ -80,7 +107,11 @@ impl VikunjaError {
 
 impl From<reqwest::Error> for VikunjaError {
     fn from(err: reqwest::Error) -> Self {
-        VikunjaError::Network(err.to_string())
+        if err.is_connect() {
+            VikunjaError::Unreached(err.to_string())
+        } else {
+            VikunjaError::Network(err.to_string())
+        }
     }
 }
 

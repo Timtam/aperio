@@ -162,10 +162,7 @@ impl ApiState {
     /// way is an error: one that never left ([`GraphError::Unreached`], or
     /// [`GraphError::NotBuilt`] when it could not be built), one whose answer
     /// was lost ([`GraphError::Network`]), and one Graph answered 401 whose
-    /// sign-in could not be renewed — refused, a 401 as everywhere
-    /// ([`refresh_refused`]); turned away by a busy token endpoint, that
-    /// endpoint's own [`GraphError::Busy`], with the wait it named; failed
-    /// otherwise, `Unreached`, as the request itself was not carried out.
+    /// sign-in could not be renewed ([`not_renewed`]).
     pub(crate) async fn send_raw(
         &self,
         method: reqwest::Method,
@@ -189,15 +186,7 @@ impl ApiState {
         let access = self.tokens.lock().await.access_token.clone();
         let mut response = build(&access).send().await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            if let Err(err) = self.refresh_access_token().await {
-                return Err(match err {
-                    refused @ GraphError::Http { status: 401, .. } => refused,
-                    // The token endpoint throttling: the request was not
-                    // carried out, and it says so (decision 270).
-                    busy @ GraphError::Busy { .. } => busy,
-                    other => GraphError::Unreached(format!("sign-in not renewed: {other}")),
-                });
-            }
+            self.refresh_access_token().await?;
             let fresh = self.tokens.lock().await.access_token.clone();
             response = build(&fresh).send().await?;
         }
@@ -308,7 +297,7 @@ impl ApiState {
             .await
             .map_err(|err| {
                 warn!(?err, "refresh-token grant failed");
-                refresh_refused(err)
+                not_renewed(err)
             })?;
         let mut guard = self.tokens.lock().await;
         guard.access_token = fresh.access_token;
@@ -320,21 +309,27 @@ impl ApiState {
     }
 }
 
-/// A token endpoint that answered the refresh with 400 or 401 — a revoked or
-/// expired grant (`invalid_grant`), a client it does not know — refused the
-/// sign-in, not the request that needed it: said as a 401, the write that was
-/// waiting for the token reads as a sign-in failure. As its own status, an
-/// update read it as the calendar server refusing the change (decision 147).
-/// Anything else keeps its error.
-fn refresh_refused(err: GraphError) -> GraphError {
+/// Why the sign-in was not renewed, as the answer of the request that needed
+/// it: Graph had answered that request 401, so it was not carried out.
+///
+/// A token endpoint that answered 400 or 401 — a revoked or expired grant
+/// (`invalid_grant`), a client it does not know — or 403 refused the sign-in:
+/// said as a 401, the request reads as a sign-in failure. As its own status, a
+/// write read it as the calendar server refusing the change (decision 147). A
+/// throttled one says so, with the wait it named (decision 270). Anything else
+/// leaves the request unreached: the endpoint's 404 is not the event's, which
+/// a delete takes for done, and its 500 does not leave a change unsure.
+fn not_renewed(err: GraphError) -> GraphError {
     match err {
-        GraphError::Http { status, message } if status == 400 || status == 401 => {
-            GraphError::Http {
-                status: 401,
-                message: format!("token refresh refused (HTTP {status}): {message}"),
-            }
-        }
-        other => other,
+        GraphError::Http {
+            status: status @ (400 | 401 | 403),
+            message,
+        } => GraphError::Http {
+            status: 401,
+            message: format!("token refresh refused (HTTP {status}): {message}"),
+        },
+        busy @ GraphError::Busy { .. } => busy,
+        other => GraphError::Unreached(format!("sign-in not renewed: {other}")),
     }
 }
 
@@ -1479,13 +1474,15 @@ mod tests {
         let renewed = r#"{"access_token":"fresh-token","expires_in":3600,"token_type":"Bearer"}"#;
         assert_eq!(raw_after_401(200, renewed).await.unwrap().status, 200);
         // Refused: the sign-in has to be renewed by hand, as everywhere.
-        let err = raw_after_401(400, r#"{"error":"invalid_grant"}"#)
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(err, GraphError::Http { status: 401, .. }),
-            "{err:?}"
-        );
+        for status in [400, 401, 403] {
+            let err = raw_after_401(status, r#"{"error":"invalid_grant"}"#)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, GraphError::Http { status: 401, .. }),
+                "{status}: {err:?}"
+            );
+        }
         // Throttled: busy, with the wait the token endpoint named.
         let err = raw_after_401(429, "{}").await.unwrap_err();
         assert!(

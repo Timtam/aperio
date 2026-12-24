@@ -120,7 +120,7 @@ describe('eventWriteErrorMessage', () => {
 
   it('names what the server refused, with its own condition', () => {
     expect(eventWriteErrorMessage(coreError(Facts.refused('server-refused', 'need-privileges')), t)).toBe(
-      'Der Kalenderserver hat diese Änderung abgelehnt (need-privileges). Es wurde nichts geändert.',
+      'Der Server hat diese Änderung abgelehnt (need-privileges). Es wurde nichts geändert.',
     );
   });
 
@@ -734,7 +734,7 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
         afterLanded(coreError(Facts.refused('server-refused', 'HTTP 400: bad')), 'photo'),
         t,
       ),
-    ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Kalenderserver hat es abgelehnt (HTTP 400: bad)');
+    ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Server hat es abgelehnt (HTTP 400: bad)');
     // On iOS the host's code is lost: the cause is read from the object all
     // the same.
     const ios = iosError(Facts.partlySaved('status', Facts.plain('auth', 'token refused')));

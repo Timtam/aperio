@@ -2447,8 +2447,10 @@ Ohne Rückfrage festgelegt:
   Fehler mit dem Code `forbidden` bleibt so „der Anbieter erlaubt es nicht
   (…)“ statt eines Netzwerkfehlers. Jeder andere Code liest sich seit
   „Jeder spätere Fehler zählt als zum Teil gespeichert“ (unten) in Worten,
-  etwa eine Ablehnung von Vikunja oder Todoist (403, `auth`) als „der
-  Anbieter hat den Zugang abgelehnt (…)“.
+  etwa ein abgelaufener Zugang bei Vikunja oder Todoist (401, `auth`) als „der
+  Anbieter hat den Zugang abgelehnt (…)“. Fehlende Rechte (403) sind seit
+  Stufe 4-1 des Warteschlangen-Bogens eine Ablehnung des Servers: „der Server
+  hat es abgelehnt (HTTP 403: …)“.
 - Die Sätze: „… wurde verschoben, aber ohne …“ (eine Aufgabe) oder
   „Verschoben, aber nicht vollständig: …“ (mehrere), dann „Grund: …“ mit dem
   Grund des ersten Teils, der einen hat. Danach „Setze das im Editor erneut“,
@@ -2474,8 +2476,8 @@ Auslastung, Netz, Rechte, eine Ablehnung. Der Editor schließt mit einem Satz,
 die Daten laden neu, und nichts bietet ein zweites Speichern an. Der Satz
 nennt, wo das Speichern abbrach, wo Aperio den Schritt benennen kann, und den
 Grund in Worten („Die Änderung ist nur zum Teil gespeichert: Sie brach beim
-Speichern der Personen ab. Grund: der Anbieter hat den Zugang abgelehnt
-(Vikunja HTTP 403). Prüfe, was angekommen ist.“). Vorher galt das nur bei Auslastung: Jeder
+Speichern der Personen ab. Grund: der Server hat es abgelehnt (HTTP 403:
+Forbidden). Prüfe, was angekommen ist.“). Vorher galt das nur bei Auslastung: Jeder
 andere Grund kam als technischer Fehler („auth: …“), der Editor blieb offen,
 und erneutes Speichern legte das Element doppelt an — nach einem Verschieben
 eine zweite Kopie.
@@ -2620,9 +2622,11 @@ Ohne Rückfrage festgelegt:
   nur, wenn danach eine andere gilt als die gewünschte
   (`after_landed(parent)`); eine alte zweite Eltern-Beziehung hinter der
   gewünschten, die sich nicht lösen lässt, bleibt im Protokoll, denn die
-  Zeile zeigt das Richtige. Still bleiben Lesungen, die nichts entscheiden
-  können: keine Kanban-Ansicht, ein unlesbarer aktueller Eimer, unlesbare
-  Eltern. Nach einem gescheiterten Abschnitt läuft der Eltern-Schritt nicht
+  Zeile zeigt das Richtige. Still bleiben Lesungen, die Vikunja beantwortet
+  hat, ohne dass sie etwas entscheiden können: keine Kanban-Ansicht, ein
+  Eimer oder Eltern, die das Konto nicht lesen darf. Bekam eine solche Lesung
+  keine Antwort (ausgelastet, keine Verbindung, 502 bis 504), steht das
+  Speichern zum Teil (seit 2026-12-23). Nach einem gescheiterten Abschnitt läuft der Eltern-Schritt nicht
   mehr („was nach dem Schritt kam, fehlt auch“).
 - Eine volle Spalte ist eine eigene Ablehnung: `section-full`
   (`WriteRefusal::SectionFull`), am Vikunja-Code 10004
@@ -2636,8 +2640,9 @@ Ohne Rückfrage festgelegt:
   Kern), und der allgemeine Satz statt eines eigenen für das Ziehen auf einen
   vollen Abschnitt, wie seit #309 bei Auslastung. Ein gewöhnliches Anlegen
   (Schnell-Hinzufügen, Kopieren, Unteraufgabe) bleibt beim Abschnitt und den
-  Eltern nach bestem Können; jeder andere 412/422 heißt weiter Konflikt
-  (beides offen in TODO B14).
+  Eltern nach bestem Können (offen in TODO B14). Jeder andere 412/422 ist
+  seit 2026-12-23 eine Ablehnung des Servers mit seinem Grund, kein Konflikt
+  mehr: Vikunja prüft keine Vorbedingung von Aperio.
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 
@@ -4074,7 +4079,7 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 | **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
 | **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | heute keine Vorbedingung (`ConflictResolution="AlwaysOverwrite"`); geplant: der `ChangeKey` der Basis |
-| **Vikunja** | Polling mit `updated`-Timestamp pro Liste; Aperio liest heute jede Seite ganz (`adapter-vikunja/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
+| **Vikunja** | Polling mit `updated`-Timestamp pro Liste; Aperio liest heute jede Seite ganz (`adapter-vikunja/src/tasks.rs`) | heute keine Vorbedingung; nur ein `409` liest als Konflikt |
 | **Todoist** | `sync_token` (Todoist Sync API); Aperio liest heute jedes Projekt ganz über REST (`adapter-todoist/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
 
 Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht** über das Event Log zwischen Geräten ausgetauscht – jedes Gerät führt seinen eigenen Sync-Zustand mit der API.

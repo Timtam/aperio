@@ -332,7 +332,7 @@ impl CalendarFeature for MicrosoftGraphAdapter {
                         "graph /cancel rejected (non-organizer / not cancellable); plain delete",
                     );
                 }
-                Err(err) => return Err(to_core_error(err)),
+                Err(err) => return Err(to_write_error(err)),
             }
         }
         match api::delete_event(&self.state, event_id).await {
@@ -351,8 +351,8 @@ impl CalendarFeature for MicrosoftGraphAdapter {
             // Any other failure after the cancellation went out to every
             // attendee is a later step's: never "nothing was changed" (review
             // round 18 of #128).
-            Err(err) if cancelled => Err(to_core_error(err).after_landed("delete")),
-            other => other.map_err(to_core_error),
+            Err(err) if cancelled => Err(to_write_error(err).after_landed("delete")),
+            other => other.map_err(to_write_error),
         }
     }
 
@@ -379,13 +379,13 @@ impl CalendarFeature for MicrosoftGraphAdapter {
     ) -> CoreResult<()> {
         api::respond_to_event(&self.state, event_id, status, send_response)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {
         api::rename_calendar(&self.state, calendar_id, new_name)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         *self.calendars_cache.lock().await = None;
         Ok(())
     }
@@ -495,7 +495,7 @@ impl ContactsFeature for MicrosoftGraphAdapter {
         }
         let result = contacts::create_contact(&self.state, list_id, contact)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // A new row across any folder might also surface in the
         // Suggested People stream the next time Graph runs its
         // relevance scoring — clear every cache slot.
@@ -512,7 +512,7 @@ impl ContactsFeature for MicrosoftGraphAdapter {
         }
         let result = contacts::update_contact(&self.state, contact)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         self.contacts_cache.lock().await.clear();
         Ok(result)
     }
@@ -520,7 +520,7 @@ impl ContactsFeature for MicrosoftGraphAdapter {
     async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
         contacts::delete_contact(&self.state, contact_id)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         self.contacts_cache.lock().await.clear();
         Ok(())
     }
@@ -538,7 +538,7 @@ impl ContactsFeature for MicrosoftGraphAdapter {
             .state
             .patch_json(&path, &body)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // Drop the cached folder listing — the cached display name
         // is stale after the rename lands.
         *self.contact_lists_cache.lock().await = None;
@@ -554,7 +554,7 @@ impl ContactsFeature for MicrosoftGraphAdapter {
     async fn set_contact_photo(&self, contact_id: &str, photo: ContactPhoto) -> CoreResult<()> {
         contacts::set_contact_photo(&self.state, contact_id, photo)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         self.contacts_cache.lock().await.clear();
         Ok(())
     }
@@ -562,7 +562,7 @@ impl ContactsFeature for MicrosoftGraphAdapter {
     async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
         contacts::delete_contact_photo(&self.state, contact_id)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         self.contacts_cache.lock().await.clear();
         Ok(())
     }
@@ -585,71 +585,19 @@ fn is_read_only_graph_list(list_id: &str) -> bool {
     list_id == contacts::GRAPH_SUGGESTED_PEOPLE_LIST_ID
 }
 
-/// [`to_core_error`] for a create or an update. A status with which the server
-/// turned the write down whole ([`cal_core::WriteRefusal::refused_status`]) is a refusal,
+/// [`to_core_error`] for a write. A status with which Graph turned the write
+/// down whole is its refusal, with its reason ([`CoreError::turned_down`]),
 /// not a protocol error: a caller deciding whether the write may have landed —
 /// splitting a series undoes its new part only when the cut certainly did not
 /// (decision 144) — must be told that nothing was written.
 fn to_write_error(err: GraphError) -> CoreError {
-    match err {
-        // A busy Graph answers as itself (decision 270), never as the server
-        // refusing the change: `turned_down_by_status` says which comes first.
-        GraphError::Http { status, message }
-            if matches!(
-                cal_core::WriteRefusal::turned_down_by_status(status),
-                Some(cal_core::WriteRefusal::ServerRefused)
-            ) =>
-        {
+    if let GraphError::Http { status, message } = &err {
+        if let Some(refused) = CoreError::turned_down(*status, message) {
             tracing::warn!(status, %message, "Graph refused the write");
-            CoreError::refused(
-                cal_core::ErrorClass::Forbidden,
-                cal_core::WriteRefusal::ServerRefused,
-                match server_reason(&message) {
-                    Some(reason) => format!("HTTP {status}: {reason}"),
-                    None => format!("HTTP {status}"),
-                },
-            )
+            return refused;
         }
-        other => to_core_error(other),
     }
-}
-
-/// The reason a JSON error answer gives (`{"error":{"message":"…"}}`),
-/// trimmed, for the sentence that says the server refused: "HTTP 400" alone
-/// tells the user nothing they can act on.
-///
-/// The error keeps only the first 300 characters of the answer, so a longer
-/// envelope arrives cut and is no JSON any more. The first `"message"`
-/// string is then read as far as it goes: it is the error's own, before the
-/// details and the request ids that make an envelope long.
-fn server_reason(body: &str) -> Option<String> {
-    let reason = match serde_json::from_str::<serde_json::Value>(body) {
-        Ok(value) => value.get("error")?.get("message")?.as_str()?.to_string(),
-        Err(_) => {
-            let rest = &body[body.find("\"message\"")? + "\"message\"".len()..];
-            let rest = rest.trim_start().strip_prefix(':')?.trim_start();
-            let rest = rest.strip_prefix('"')?;
-            let mut out = String::new();
-            let mut escaped = false;
-            for c in rest.chars() {
-                match (escaped, c) {
-                    (true, _) => {
-                        out.push(c);
-                        escaped = false;
-                    }
-                    (false, '\\') => escaped = true,
-                    (false, '"') => break,
-                    (false, _) => out.push(c),
-                }
-            }
-            out
-        }
-    };
-    let reason = reason.trim();
-    if reason.is_empty() {
-        return None;
-    }
-    Some(reason.chars().take(160).collect())
+    to_core_error(err)
 }
 
 /// The core's error for a Graph error, for the plugin's sign-in phases, its
@@ -658,6 +606,8 @@ pub fn core_error(err: GraphError) -> CoreError {
     to_core_error(err)
 }
 
+/// The core's error for a read's failure, and for a write's that Graph did not
+/// turn down whole ([`to_write_error`]).
 fn to_core_error(err: GraphError) -> CoreError {
     use GraphError::*;
     match err {
@@ -1079,33 +1029,32 @@ mod delta_tests {
         );
     }
 
-    /// The error keeps only the first 300 characters of an answer, so a
-    /// realistic envelope arrives cut: its reason is still read.
-    #[test]
-    fn the_reason_is_read_from_a_cut_answer() {
-        let long = "The recurrence rule does not generate an occurrence on the start date \
-                    of the event, so the event cannot be saved as it is.";
-        let body = format!(
-            r#"{{"error":{{"code":400,"message":"{long}","errors":[{{"domain":"global","reason":"invalid","message":"{long}"}}],"innerError":{{"date":"2026-09-26T10:00:00","request-id":"0f6c1d2e-9a8b-4c3d-8e7f-6a5b4c3d2e1f"}}}}}}"#
-        );
-        let cut: String = body.chars().take(300).collect();
-        assert!(
-            serde_json::from_str::<serde_json::Value>(&cut).is_err(),
-            "the test must cut"
-        );
-        assert_eq!(server_reason(&cut).as_deref(), Some(long));
-        // A reason cut itself is read as far as it goes.
-        let cut_early: String = body.chars().take(60).collect();
-        assert!(server_reason(&cut_early).is_some_and(|r| long.starts_with(&r)));
-        // No message, no reason.
-        assert_eq!(
-            server_reason(r#"{"error":{"code":"ErrorInvalidRequest"}}"#),
-            None
-        );
-        assert_eq!(server_reason("<html>Bad Request</html>"), None);
-    }
-
     const PATCH_PATH: &str = r"^/me/events/ev-1$";
+
+    /// A token endpoint that answers anything but a refusal turned the
+    /// renewal away, not the change: the delete was not carried out, and is
+    /// neither done nor unsure.
+    #[tokio::test]
+    async fn a_failed_token_refresh_during_a_delete_is_no_answer_about_the_event() {
+        for status in [404, 410, 500] {
+            let mut server = Server::new_async().await;
+            let _delete = server
+                .mock("DELETE", "/me/events/EV")
+                .with_status(401)
+                .create_async()
+                .await;
+            let _token = server
+                .mock("POST", "/token")
+                .with_status(status)
+                .create_async()
+                .await;
+            let err = adapter_for(&server)
+                .delete_event("EV", false)
+                .await
+                .unwrap_err();
+            assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
+        }
+    }
 
     /// The save met an expired access token, and the token endpoint refused
     /// the refresh (a revoked grant answers 400 `invalid_grant`): a sign-in
@@ -1345,6 +1294,39 @@ mod delta_tests {
         }
         followed.assert_async().await;
         full.assert_async().await;
+    }
+
+    /// Every write answered 403 is Graph refusing it, with its reason: no
+    /// sign-in would help. A read answered 403 stays a sign-in failure.
+    #[tokio::test]
+    async fn a_403_is_a_refusal_to_a_write_and_a_sign_in_to_a_read() {
+        let mut server = Server::new_async().await;
+        for method in ["DELETE", "GET"] {
+            server
+                .mock(method, Matcher::Any)
+                .with_status(403)
+                .with_body(
+                    r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#,
+                )
+                .create_async()
+                .await;
+        }
+        let adapter = adapter_for(&server);
+        for refused in [
+            adapter.delete_event("ev-x", false).await.unwrap_err(),
+            adapter.delete_contact("c-1").await.unwrap_err(),
+        ] {
+            assert_eq!(
+                (refused.code(), refused.message()),
+                ("forbidden", "server-refused: HTTP 403: Access is denied.")
+            );
+            assert_eq!(
+                refused.refusal(),
+                Some(cal_core::WriteRefusal::ServerRefused)
+            );
+        }
+        let read = adapter.list_calendars().await.unwrap_err();
+        assert!(matches!(read, CoreError::Authentication(_)), "{read:?}");
     }
 
     #[tokio::test]

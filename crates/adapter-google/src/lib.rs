@@ -321,7 +321,7 @@ impl CalendarFeature for GoogleAdapter {
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
         api::create_event(&self.state, calendar_id, event)
             .await
-            .map_err(to_create_error)
+            .map_err(to_write_error)
     }
 
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
@@ -348,7 +348,7 @@ impl CalendarFeature for GoogleAdapter {
         // masking it as the misleading "not found in any calendar". An answer
         // that may have landed — a lost one — is kept apart: a later
         // calendar's refusal must not hide that the event may be gone.
-        let cals = self.calendars().await.map_err(to_write_error)?;
+        let cals = self.calendars().await.map_err(listing_failed)?;
         let mut real_error: Option<CoreError> = None;
         let mut unsure: Option<CoreError> = None;
         for cal in cals {
@@ -451,11 +451,13 @@ impl CalendarFeature for GoogleAdapter {
         send_cancellations: bool,
     ) -> CoreResult<()> {
         // Same calendar-id-walking pattern as delete_event — the trait method
-        // doesn't carry the calendar id. api::add_event_exdate tells us whether the
-        // master lives on THIS calendar: `MasterNotHere` → keep walking; a real
-        // error (the DELETE failed on the owning calendar) → surface it instead of
-        // masking every failure as the misleading "not found in any calendar".
-        let cals = self.calendars().await.map_err(to_write_error)?;
+        // doesn't carry the calendar id. api::add_event_exdate tells us whether
+        // THIS calendar handed the master out: `Unread` → keep walking where the
+        // calendar answered that it is not here; a real error → surface it
+        // instead of masking every failure as the misleading "not found in any
+        // calendar".
+        let cals = self.calendars().await.map_err(listing_failed)?;
+        let mut refused = None;
         for cal in cals {
             match api::add_event_exdate(
                 &self.state,
@@ -467,13 +469,16 @@ impl CalendarFeature for GoogleAdapter {
             .await
             {
                 Ok(api::ExdateOutcome::Cancelled) => return Ok(()),
-                Ok(api::ExdateOutcome::MasterNotHere) => continue,
+                Ok(api::ExdateOutcome::Unread(e)) => {
+                    api::not_on_this_calendar(e, &mut refused).map_err(to_write_error)?
+                }
                 Err(e) => return Err(to_write_error(e)),
             }
         }
-        Err(CoreError::NotFound(format!(
-            "event '{event_id}' not found in any calendar"
-        )))
+        Err(match refused {
+            Some(err) => to_write_error(err),
+            None => CoreError::NotFound(format!("event '{event_id}' not found in any calendar")),
+        })
     }
 }
 
@@ -508,14 +513,20 @@ impl TasksFeature for GoogleAdapter {
         // round-trip per non-matching list) and same justification:
         // the Aperio command layer already knows the list, but the
         // trait surface does not carry it.
-        let lists = self.task_lists().await.map_err(to_write_error)?;
-        // A list's answer that may have landed — a lost one — is kept: the
-        // task may be gone, and "not found" would say nothing changed.
-        // Whatever else a list answers, the task is looked for on the next.
+        let lists = self.task_lists().await.map_err(listing_failed)?;
+        // What a list answers besides "not here" is kept as `delete_event`
+        // keeps it: a lost answer, as the task may be gone, and a refusal
+        // (no sign-in, no rights). "Not found" would say the task is gone.
+        // The task is looked for on the next list all the same. A 400 is a
+        // list that knows no such id.
+        let mut refused: Option<CoreError> = None;
         let mut unsure: Option<CoreError> = None;
         for list in lists {
             match tasks::delete_task(&self.state, &list.id, task_id).await {
                 Ok(()) => return Ok(()),
+                Err(GoogleError::Http {
+                    status: 400 | 404, ..
+                }) => continue,
                 // An answer for the whole account stops the walk (decisions
                 // 270, 275): every other list would be asked while it holds,
                 // and "not found" would hide why.
@@ -524,13 +535,15 @@ impl TasksFeature for GoogleAdapter {
                 }
                 Err(e) => {
                     let e = to_write_error(e);
-                    if !e.never_landed() {
+                    if e.never_landed() {
+                        refused = Some(e);
+                    } else {
                         keep_unsure(&mut unsure, e);
                     }
                 }
             }
         }
-        if let Some(e) = unsure {
+        if let Some(e) = unsure.or(refused) {
             return Err(e);
         }
         Err(CoreError::NotFound(format!(
@@ -734,38 +747,46 @@ fn is_read_only_google_list(list_id: &str) -> bool {
         || list_id == contacts::GOOGLE_DIRECTORY_LIST_ID
 }
 
-/// [`to_core_error`] for an update. A status with which the server turned the
-/// write down whole ([`cal_core::WriteRefusal::refused_status`]) is a refusal,
+/// [`to_core_error`] for a write. A status with which Google turned the write
+/// down whole is its refusal, with its reason ([`CoreError::turned_down`]),
 /// not a protocol error: a caller deciding whether the write may have landed —
 /// splitting a series undoes its new part only when the cut certainly did not
 /// (decision 144) — must be told that nothing was written.
+///
+/// A 403 for a scope this sign-in was not granted stays a sign-in failure:
+/// there signing in again does help, with the box ticked on Google's page.
 fn to_write_error(err: GoogleError) -> CoreError {
     match err {
+        GoogleError::Http {
+            status: 403,
+            message,
+        } if api::lacks_scope(&message) => CoreError::Authentication(message),
         // A used-up limit turned the write down whole: the server refused it,
         // with Google's reason (decision 275).
         GoogleError::UsageLimit { reason } => {
             tracing::warn!(%reason, "Google refused the write: a usage limit is used up");
-            server_refused(reason)
+            CoreError::refused(
+                cal_core::ErrorClass::Forbidden,
+                cal_core::WriteRefusal::ServerRefused,
+                reason,
+            )
         }
-        GoogleError::Http { status, message } if cal_core::WriteRefusal::refused_status(status) => {
-            tracing::warn!(status, %message, "Google refused the update");
-            server_refused(match server_reason(&message) {
-                Some(reason) => format!("HTTP {status}: {reason}"),
-                None => format!("HTTP {status}"),
-            })
-        }
+        GoogleError::Http { status, message } => match CoreError::turned_down(status, &message) {
+            Some(refused) => {
+                tracing::warn!(status, %message, "Google refused the write");
+                refused
+            }
+            None => to_core_error(GoogleError::Http { status, message }),
+        },
         other => to_core_error(other),
     }
 }
 
-/// The server turned a write down whole, for `detail`: a status and its
-/// reason, or a used-up limit.
-fn server_refused(detail: String) -> CoreError {
-    CoreError::refused(
-        cal_core::ErrorClass::Forbidden,
-        cal_core::WriteRefusal::ServerRefused,
-        detail,
-    )
+/// What a delete says when the listing it walks over failed. It is a read, so
+/// no answer of it is one about the item ([`api::account_read`]); a used-up
+/// limit still turned the write down with its reason.
+fn listing_failed(err: GoogleError) -> CoreError {
+    to_write_error(api::account_read(err))
 }
 
 /// Keeps, of the answers a walk met that may have landed (decision 277), the
@@ -785,66 +806,14 @@ fn keep_unsure(kept: &mut Option<CoreError>, met: CoreError) {
 
 /// What a walk over the calendars or lists says when an answer for the whole
 /// account stopped it — a busy provider (decision 270), a used-up limit (275):
-/// that answer, unless an earlier answer of the walk may have landed (a lost
-/// one), which then stays what it was rather than read as "nothing changed".
-fn stopped_walk(stop: GoogleError, earlier: Option<CoreError>) -> CoreError {
-    match earlier {
-        Some(earlier) if !earlier.never_landed() => earlier,
-        _ => to_write_error(stop),
-    }
-}
-
-/// A create's error (decisions 202-213, 270): a new series not kept is that
-/// outcome, one Google turned down whole — a refused status, a busy provider,
-/// a used-up limit — reads as the update's refusal, anything else as any
-/// error.
-fn to_create_error(err: GoogleError) -> CoreError {
-    match err {
-        err @ (GoogleError::NotKept { .. } | GoogleError::Busy { .. }) => to_core_error(err),
-        err @ GoogleError::UsageLimit { .. } => to_write_error(err),
-        GoogleError::Http { status, message } if cal_core::WriteRefusal::refused_status(status) => {
-            to_write_error(GoogleError::Http { status, message })
-        }
-        other => to_core_error(other),
-    }
-}
-
-/// The reason a JSON error answer gives (`{"error":{"message":"…"}}`),
-/// trimmed, for the sentence that says the server refused: "HTTP 400" alone
-/// tells the user nothing they can act on.
-///
-/// The error keeps only the first 300 characters of the answer, so a longer
-/// envelope arrives cut and is no JSON any more. The first `"message"`
-/// string is then read as far as it goes: it is the error's own, before the
-/// details and the request ids that make an envelope long.
-fn server_reason(body: &str) -> Option<String> {
-    let reason = match serde_json::from_str::<serde_json::Value>(body) {
-        Ok(value) => value.get("error")?.get("message")?.as_str()?.to_string(),
-        Err(_) => {
-            let rest = &body[body.find("\"message\"")? + "\"message\"".len()..];
-            let rest = rest.trim_start().strip_prefix(':')?.trim_start();
-            let rest = rest.strip_prefix('"')?;
-            let mut out = String::new();
-            let mut escaped = false;
-            for c in rest.chars() {
-                match (escaped, c) {
-                    (true, _) => {
-                        out.push(c);
-                        escaped = false;
-                    }
-                    (false, '\\') => escaped = true,
-                    (false, '"') => break,
-                    (false, _) => out.push(c),
-                }
-            }
-            out
-        }
-    };
-    let reason = reason.trim();
-    if reason.is_empty() {
-        return None;
-    }
-    Some(reason.chars().take(160).collect())
+/// that answer, unless an earlier request of the walk was sent and lost its
+/// answer: it may have landed, and then stays what it was rather than read as
+/// "nothing changed". One that never left hides neither the answer nor the
+/// wait it names.
+fn stopped_walk(stop: GoogleError, unsure: Option<CoreError>) -> CoreError {
+    unsure
+        .filter(|earlier| earlier.class() != cal_core::ErrorClass::Unreached)
+        .unwrap_or_else(|| to_write_error(stop))
 }
 
 /// A Google error as the core error it maps to, for the plugin's
@@ -854,6 +823,8 @@ pub fn core_error(err: GoogleError) -> CoreError {
     to_core_error(err)
 }
 
+/// The core's error for a read's failure, and for a write's that Google did
+/// not turn down whole ([`to_write_error`]).
 fn to_core_error(err: GoogleError) -> CoreError {
     use GoogleError::*;
     match err {
@@ -894,7 +865,7 @@ fn to_core_error(err: GoogleError) -> CoreError {
         // never a refusal, by the core's rule.
         PartlySaved { step, cause } => {
             tracing::debug!(step, %cause, "google saved the change in part");
-            to_core_error(*cause).after_landed(step)
+            to_write_error(*cause).after_landed(step)
         }
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
@@ -1615,12 +1586,128 @@ mod delta_tests {
         }
     }
 
-    /// A task delete whose list lost its answer stays unsure; one no list
-    /// holds is not found.
+    /// An answer that stops a walk is what the walk says, with the wait it
+    /// names, unless an earlier request was sent and lost its answer: one that
+    /// never left hides nothing.
+    #[test]
+    fn a_stopped_walk_hides_its_answer_only_behind_a_sent_request() {
+        let busy = || GoogleError::Busy {
+            detail: cal_core::BusyDetail::TooManyRequests,
+            retry_after: Some(std::time::Duration::from_secs(60)),
+            reach: cal_core::BusyReach::Family,
+        };
+        for earlier in [None, Some(CoreError::unreached("refused"))] {
+            let said = stopped_walk(busy(), earlier);
+            assert!(said.is_provider_busy(), "{said:?}");
+            assert_eq!(
+                said.provider_wait(),
+                Some(std::time::Duration::from_secs(60))
+            );
+        }
+        let said = stopped_walk(busy(), Some(CoreError::Network("reset".into())));
+        assert!(!said.is_provider_busy() && !said.never_landed(), "{said:?}");
+    }
+
+    /// A 403 is Google refusing this change, with its reason, and no sign-in
+    /// would help — except where the sign-in lacks the scope: there it does.
+    /// Both envelopes say so, whole and as cut as an error keeps them. A read
+    /// answered 403 stays a sign-in failure.
+    #[test]
+    fn a_refused_write_is_a_sign_in_only_without_the_scope() {
+        let http = |message: String| GoogleError::Http {
+            status: 403,
+            message,
+        };
+        let not_organizer = r#"{"error":{"code":403,"message":"Shared properties can only be changed by the organizer of the event.","errors":[{"domain":"calendar","reason":"forbiddenForNonOrganizer"}]}}"#;
+        let refused = to_write_error(http(not_organizer.into()));
+        assert_eq!(
+            (refused.code(), refused.message()),
+            (
+                "forbidden",
+                "server-refused: HTTP 403: Shared properties can only be changed by the \
+                 organizer of the event."
+            )
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(cal_core::WriteRefusal::ServerRefused)
+        );
+        assert!(matches!(
+            to_core_error(http(not_organizer.into())),
+            CoreError::Authentication(_)
+        ));
+
+        let older = r#"{"error":{"errors":[{"domain":"global","reason":"insufficientPermissions","message":"Insufficient Permission: Request had insufficient authentication scopes."}],"code":403,"message":"Insufficient Permission: Request had insufficient authentication scopes."}}"#;
+        // As Google sends it, indented: its own reason comes past the cut.
+        let newer = r#"{
+  "error": {
+    "code": 403,
+    "message": "Request had insufficient authentication scopes.",
+    "errors": [
+      {
+        "message": "Insufficient Permission",
+        "domain": "global",
+        "reason": "insufficientPermissions"
+      }
+    ],
+    "status": "PERMISSION_DENIED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+        "domain": "googleapis.com"
+      }
+    ]
+  }
+}"#;
+        // The People API names no `errors`.
+        let people = r#"{
+  "error": {
+    "code": 403,
+    "message": "Request had insufficient authentication scopes.",
+    "status": "PERMISSION_DENIED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "domain": "googleapis.com",
+        "metadata": {
+          "method": "google.people.v1.PeopleService.UpdateContactPhoto",
+          "service": "people.googleapis.com"
+        },
+        "reason": "ACCESS_TOKEN_SCOPE_INSUFFICIENT"
+      }
+    ]
+  }
+}"#;
+        let cut: String = people.chars().take(300).collect();
+        assert!(!cut.contains("ACCESS_TOKEN_SCOPE"), "the test must cut");
+        for body in [older, newer, people] {
+            for kept in [body.to_string(), body.chars().take(300).collect()] {
+                let err = to_write_error(http(kept.clone()));
+                assert!(matches!(err, CoreError::Authentication(_)), "{kept}");
+            }
+        }
+    }
+
+    /// A task delete whose list lost its answer stays unsure, and a list's
+    /// refusal is what the delete says when no other list holds the task: not
+    /// found, a task's delete counts as done. One no list holds is not found,
+    /// also where a list knows no such id (400).
     #[tokio::test]
-    async fn a_task_delete_that_lost_its_answer_is_unsure() {
+    async fn a_task_delete_says_what_kept_it_from_the_task() {
         let lists = r#"{"items":[{"id":"L1","title":"One"},{"id":"L2","title":"Two"}]}"#;
-        for (first, unsure) in [(500, true), (404, false)] {
+        for (first, said) in [
+            (500, None),
+            (403, Some(("forbidden", "server-refused: HTTP 403"))),
+            (
+                404,
+                Some(("not_found", "task 'T' not found in any task list")),
+            ),
+            (
+                400,
+                Some(("not_found", "task 'T' not found in any task list")),
+            ),
+        ] {
             let mut server = Server::new_async().await;
             let _lists = server
                 .mock("GET", Matcher::Regex(r"^/users/@me/lists".into()))
@@ -1639,10 +1726,9 @@ mod delta_tests {
                 .create_async()
                 .await;
             let err = adapter_for(&server).delete_task("T").await.unwrap_err();
-            if unsure {
-                assert!(!err.never_landed(), "{err:?}");
-            } else {
-                assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
+            match said {
+                Some(said) => assert_eq!((err.code(), err.message()), said, "{first}"),
+                None => assert!(!err.never_landed(), "{err:?}"),
             }
         }
     }
@@ -1904,7 +1990,7 @@ mod delta_tests {
     /// words it always had: a conflict, never landed.
     #[test]
     fn a_uid_the_calendar_holds_reaches_the_core_as_its_facts() {
-        let core = to_create_error(GoogleError::Refused {
+        let core = to_write_error(GoogleError::Refused {
             class: cal_core::ErrorClass::Conflict,
             refusal: cal_core::WriteRefusal::UidTaken,
             detail: "jf-1@example.net".into(),
@@ -1915,30 +2001,6 @@ mod delta_tests {
         );
         assert_eq!(core.refusal(), Some(cal_core::WriteRefusal::UidTaken));
         assert!(core.never_landed());
-    }
-
-    #[test]
-    fn the_reason_is_read_from_a_cut_answer() {
-        let long = "The recurrence rule does not generate an occurrence on the start date \
-                    of the event, so the event cannot be saved as it is.";
-        let body = format!(
-            r#"{{"error":{{"code":400,"message":"{long}","errors":[{{"domain":"global","reason":"invalid","message":"{long}"}}],"innerError":{{"date":"2026-09-26T10:00:00","request-id":"0f6c1d2e-9a8b-4c3d-8e7f-6a5b4c3d2e1f"}}}}}}"#
-        );
-        let cut: String = body.chars().take(300).collect();
-        assert!(
-            serde_json::from_str::<serde_json::Value>(&cut).is_err(),
-            "the test must cut"
-        );
-        assert_eq!(server_reason(&cut).as_deref(), Some(long));
-        // A reason cut itself is read as far as it goes.
-        let cut_early: String = body.chars().take(60).collect();
-        assert!(server_reason(&cut_early).is_some_and(|r| long.starts_with(&r)));
-        // No message, no reason.
-        assert_eq!(
-            server_reason(r#"{"error":{"code":"ErrorInvalidRequest"}}"#),
-            None
-        );
-        assert_eq!(server_reason("<html>Bad Request</html>"), None);
     }
 
     const PATCH_PATH: &str = r"^/calendars/primary/events/master-1";
@@ -1968,6 +2030,201 @@ mod delta_tests {
         match err {
             CoreError::Authentication(msg) => assert!(msg.contains("invalid_grant"), "{msg}"),
             other => panic!("expected a sign-in failure, got {other:?}"),
+        }
+    }
+
+    /// The calendars or lists a write walks over are read first. One Google
+    /// refuses there turned no change down: a sign-in failure, as for every
+    /// read. One it does not know says nothing about the item: "not found"
+    /// would tell a delete that its work is done.
+    #[tokio::test]
+    async fn a_failed_listing_before_a_write_is_no_answer_about_the_item() {
+        for (status, class) in [
+            (400, cal_core::ErrorClass::Protocol),
+            (403, cal_core::ErrorClass::Auth),
+            (404, cal_core::ErrorClass::Protocol),
+            (410, cal_core::ErrorClass::Protocol),
+            (412, cal_core::ErrorClass::Protocol),
+        ] {
+            let mut server = Server::new_async().await;
+            let _me = server
+                .mock("GET", "/calendars/primary")
+                .with_body(r#"{"id":"me@gmail.com"}"#)
+                .create_async()
+                .await;
+            let listing = server
+                .mock("GET", Matcher::Regex("^/users/@?me/".into()))
+                .with_status(status)
+                .expect(5)
+                .create_async()
+                .await;
+            let adapter = adapter_for(&server);
+            let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+            let accepted = AttendeeStatus::Accepted;
+            for err in [
+                adapter.delete_event("EV", false).await,
+                adapter.add_event_exdate("SER", slot, false).await,
+                adapter.delete_task("T").await,
+                adapter.respond_to_event("EV", accepted, false).await,
+                adapter
+                    .respond_to_occurrence("SER", slot, accepted, false)
+                    .await,
+            ] {
+                let err = err.unwrap_err();
+                assert_eq!(err.class(), class, "{status}: {err:?}");
+            }
+            listing.assert_async().await;
+        }
+    }
+
+    /// A calendar closed to the account does not keep an occurrence from being
+    /// cancelled on another. One that gives no answer does: it may be the one
+    /// meant, and the copy on the other somebody else's. Where no calendar has
+    /// the series, the one that is closed is named, not a "not found".
+    #[tokio::test]
+    async fn an_occurrence_is_cancelled_only_past_calendars_that_answered() {
+        for (first, class) in [
+            (403, cal_core::ErrorClass::Auth),
+            (404, cal_core::ErrorClass::NotFound),
+            (400, cal_core::ErrorClass::Protocol),
+            (500, cal_core::ErrorClass::Protocol),
+        ] {
+            let goes_on = matches!(first, 403 | 404);
+            for there in [true, false] {
+                let mut server = Server::new_async().await;
+                server
+                    .mock("GET", Matcher::Regex("^/users/me/".into()))
+                    .with_body(
+                        r#"{"items":[{"id":"a","summary":"A","accessRole":"reader"},
+                            {"id":"b","summary":"B","accessRole":"owner"}]}"#,
+                    )
+                    .create_async()
+                    .await;
+                server
+                    .mock("GET", "/calendars/a/events/SER")
+                    .with_status(first)
+                    .create_async()
+                    .await;
+                server
+                    .mock("GET", "/calendars/b/events/SER")
+                    .with_status(if there { 200 } else { 404 })
+                    .with_body(
+                        r#"{"id":"SER","start":{"dateTime":"2026-12-07T09:00:00Z"},
+                            "end":{"dateTime":"2026-12-07T10:00:00Z"},
+                            "recurrence":["RRULE:FREQ=WEEKLY"]}"#,
+                    )
+                    .create_async()
+                    .await;
+                server
+                    .mock("GET", Matcher::Regex("/events/SER/instances".into()))
+                    .with_body(
+                        r#"{"items":[{"id":"SER_1","status":"confirmed",
+                            "originalStartTime":{"dateTime":"2026-12-14T09:00:00Z"},
+                            "start":{"dateTime":"2026-12-14T09:00:00Z"},
+                            "end":{"dateTime":"2026-12-14T10:00:00Z"}}]}"#,
+                    )
+                    .create_async()
+                    .await;
+                let cancelled = server
+                    .mock("PATCH", Matcher::Regex("/calendars/b/events/SER_1".into()))
+                    .with_body("{}")
+                    .expect(usize::from(there && goes_on))
+                    .create_async()
+                    .await;
+                let adapter = adapter_for(&server);
+                let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+                let answer = adapter.add_event_exdate("SER", slot, false).await;
+                match answer {
+                    Ok(()) => assert!(there && goes_on, "{first}"),
+                    Err(err) => {
+                        assert_eq!(err.class(), class, "{err:?}");
+                        assert!(!(there && goes_on), "{err:?}");
+                    }
+                }
+                cancelled.assert_async().await;
+            }
+        }
+    }
+
+    /// What a write reads about its own item is still a read: refused, it is
+    /// a sign-in failure, and nothing was sent.
+    #[tokio::test]
+    async fn a_refused_read_of_the_item_before_a_write_is_a_sign_in_failure() {
+        for (head, instances) in [(403, 200), (200, 403)] {
+            let mut server = Server::new_async().await;
+            let _me = server
+                .mock("GET", "/calendars/primary")
+                .with_body(r#"{"id":"me@gmail.com"}"#)
+                .create_async()
+                .await;
+            let _listing = server
+                .mock("GET", Matcher::Regex("^/users/me/".into()))
+                .with_body(r#"{"items":[{"id":"primary","summary":"P","accessRole":"owner"}]}"#)
+                .create_async()
+                .await;
+            let _head = server
+                .mock("GET", "/calendars/primary/events/SER")
+                .with_status(head)
+                .with_body(
+                    r#"{"id":"SER","start":{"dateTime":"2026-12-07T09:00:00Z"},
+                        "end":{"dateTime":"2026-12-07T10:00:00Z"},
+                        "recurrence":["RRULE:FREQ=WEEKLY"]}"#,
+                )
+                .create_async()
+                .await;
+            let _instances = server
+                .mock("GET", Matcher::Regex("/events/SER/instances".into()))
+                .with_status(instances)
+                .with_body(r#"{"items":[]}"#)
+                .create_async()
+                .await;
+            let adapter = adapter_for(&server);
+            let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+            let mut occurrence = truncated_master();
+            occurrence.id = "SER::rid::2026-12-14T09:00:00Z".into();
+            for err in [
+                adapter.add_event_exdate("SER", slot, false).await,
+                adapter
+                    .respond_to_occurrence("SER", slot, AttendeeStatus::Accepted, false)
+                    .await,
+                adapter.update_event(occurrence).await.map(drop),
+            ] {
+                let err = err.unwrap_err();
+                assert!(
+                    matches!(err, CoreError::Authentication(_)),
+                    "{head} {instances}: {err:?}"
+                );
+            }
+        }
+    }
+
+    /// A token endpoint that answers anything but a refusal turned the
+    /// renewal away, not the change: the delete was not carried out, and is
+    /// neither done nor unsure.
+    #[tokio::test]
+    async fn a_failed_token_refresh_during_a_delete_is_no_answer_about_the_event() {
+        for status in [404, 410, 500] {
+            let mut server = Server::new_async().await;
+            let _listing = server
+                .mock("GET", Matcher::Regex("^/users/me/".into()))
+                .with_body(r#"{"items":[{"id":"primary","summary":"P","accessRole":"owner"}]}"#)
+                .create_async()
+                .await;
+            let _delete = server
+                .mock("DELETE", Matcher::Regex("^/calendars/primary/".into()))
+                .with_status(401)
+                .create_async()
+                .await;
+            let _token = server
+                .mock("POST", "/token")
+                .with_status(status)
+                .create_async()
+                .await;
+            let err = adapter_for(&server)
+                .delete_event("EV", false)
+                .await
+                .unwrap_err();
+            assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
         }
     }
 

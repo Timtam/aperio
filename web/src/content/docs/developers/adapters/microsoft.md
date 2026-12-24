@@ -144,6 +144,13 @@ flow and token refresh; the adapter sends a `Bearer` token.
   "Microsoft 365", and the editors say so instead of offering a silent save
   or delete (decision 82b).
 
+- **A refused write says why.** A 403 on a write is Graph's refusal, with its
+  reason, as 400, 413, 415, 422 and 507 are (`to_write_error`); a read
+  answered 403 stays a sign-in failure. A token endpoint that refuses the
+  renewal (400, 401, 403) is one too, a throttled one is a busy Graph with the
+  wait it named, and one that fails in any other way leaves the request
+  unreached: Graph had answered it 401, so it was not carried out
+  (`not_renewed`).
 - **A busy Graph.** The request helpers build `GraphError::Busy` (decision
   270): for 429, which did nothing, and for 503 with `Retry-After` on a
   request that writes nothing (the reads, `getSchedule` through

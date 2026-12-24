@@ -1006,11 +1006,12 @@ Vorschläge sind nicht aufgenommen.
       „Google-Verzeichnis“ steht trotzdem in der Seitenleiste und bleibt leer.
       Auch kann der
       Nutzer auf Googles Zustimmungsseite einzelne Scopes abwählen; dann
-      scheitern etwa Umbenennen oder Zusagen mit einem nackten 403, denn
-      `throttled` kennt `insufficientPermissions` nicht. Die Token-Antwort nennt
+      scheitern etwa Umbenennen oder Zusagen als Anmeldefehler (seit Stufe 4-1
+      des Warteschlangen-Bogens von anderen 403 getrennt: `api::lacks_scope`),
+      ohne dass ein Satz sagt, welches Häkchen fehlt. Die Token-Antwort nennt
       die gewährten Scopes (`TokenSet.scope`), gelesen werden sie nie. Zu
       entscheiden: Listen und Aktionen nach dem gewährten Scope zeigen, und
-      einen fehlenden Scope als „erneut anmelden“ sagen. Aus Schritt 1 der
+      den fehlenden Scope im Satz nennen. Aus Schritt 1 der
       Vorbereitung auf Googles OAuth-Prüfung (2026-11-16).
 - [ ] **Google: eine importierte Einladungsserie schickt ihre Löschungen als
       `EXDATE`.** Die Einladung eines anderen geht über `events.import` in
@@ -1124,12 +1125,6 @@ Vorschläge sind nicht aufgenommen.
       Oberfläche die Eltern zuerst an und bräche sonst vor den Unteraufgaben
       ab; das braucht ein „Kopieren abschließen“ wie `keep_what_landed` beim
       Verschieben. Aus dem Bau der Vikunja-Folgeaufgabe (2026-12-17).
-- [ ] **Vikunja: andere 412/422 heißen weiter Konflikt.** Außer der vollen
-      Spalte (Code 10004, jetzt `section-full`) liest sich jede
-      Prüfungs-Ablehnung von Vikunja als „der Stand auf dem Server hat sich
-      inzwischen geändert“, obwohl Vikunja keine ETags schickt. Die Codes
-      messen und in Worten sagen, etwa als „der Anbieter hat einen Wert
-      nicht angenommen“. Aus dem Bau (2026-12-17).
 - [ ] **Abschnitts-Auswahl zeigt volle Spalten nicht an.** Vikunja liest die
       Höchstzahl eines Eimers (`limit`) schon, `cal_core::Section` trägt sie
       aber nicht. Eine volle Spalte könnte in der Auswahl vorher heißen
@@ -1714,6 +1709,20 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
       den Feldern des Kerns neu gebaut. Der Code fügt eine rohe EXDATE-Zeile
       ein (`crates/adapter-caldav/src/events.rs`, `add_event_exdate`).
       Nebenfund der Recherche.
+- [ ] **iCloud: noch einmal speichern nach einer gescheiterten Umstellung.**
+      Stellt eine Besprechung von der Datei-Einladung auf Einladungen des
+      Servers um und scheitert der zweite Schritt, schreibt der Adapter die
+      Gäste zurück (`write_in_two_steps`). Der Termin hat danach einen neuen
+      ETag, der offene Editor den alten: Erneut speichern endet als „wurde
+      anderswo geändert“. Nebenfund der Prüfrunde zu Stufe 4-1.
+- [ ] **Google-Kontakt und Outlook-Termin: ändern, wenn das Lesen davor
+      scheitert.** Google schreibt den Kontakt dann ohne seine weiteren Daten
+      (`contacts.rs`, `other_events`), Microsoft 365 die Beschreibung ohne
+      ihre Formatierung (`api.rs`, `update_event`). Beide brechen nur bei
+      einem ausgelasteten Anbieter ab. Beim Kontaktfoto von CalDAV schreibt
+      Aperio seit Stufe 4-1 nichts, wenn das Lesen scheitert. Entscheiden,
+      wenn Termine und Kontakte in die Warteschlange kommen: Dort kostet ein
+      zweiter Versuch niemanden Arbeit.
 
 ### B16 · Aufräumrunde: alte Zöpfe abschneiden `[~]`
 
@@ -4357,7 +4366,7 @@ Vorteil.
     Server das Schreiben ganz abgelehnt hat
     (`WriteRefusal::refused_status`: 400, 413, 415, 422, 429, 507), samt dem
     Grund, den Google und Microsoft nennen, und bei EWS die bekannten Prüf-
-    und Drosselungsfehler (`REFUSED_UPDATE_CODES`, auch als SOAP-Fault mit
+    und Drosselungsfehler (`REFUSED_WRITE_CODES`, auch als SOAP-Fault mit
     HTTP 500), als `server-refused`; jeder andere EWS-Code bleibt unklar,
     weil eine Besprechung erst gespeichert und dann verschickt wird; die
     Konfliktcodes auch, denn Aperio schreibt mit `AlwaysOverwrite`. CalDAVs
@@ -4378,7 +4387,9 @@ Vorteil.
     ausgelasteter Anbieter (`provider-busy`, über
     `WriteRefusal::turned_down_by_status` vor jeder Ablehnung geprüft);
     `server-refused` bleibt für 400, 413, 415, 422, 507 und die übrigen
-    Prüfcodes von Exchange.
+    Prüfcodes von Exchange. Seit Stufe 4-1 des Warteschlangen-Bogens gilt das
+    für jedes Schreiben jedes Adapters, auch fürs Anlegen und Löschen, und 403
+    zählt dazu.
   - ✅ Die Editoren nutzten `seriesLeftTruncated` nicht: scheiterte beim
     Teilen auch das Zurücksetzen, hörte man nur den ersten Fehler. Das
     Zurücksetzen gibt es nicht mehr (136); scheitert das Zurücknehmen der

@@ -749,7 +749,7 @@ impl<'a, M: Mailbox + Sync> Run<'a, M> {
             // or the folder failed: nothing was saved.
             Err(err @ EwsError::Http { status, .. })
                 if cal_core::WriteRefusal::turned_down_by_status(status).is_some()
-                    || matches!(status, 401 | 403 | 404) =>
+                    || matches!(status, 401 | 404) =>
             {
                 return Err(err)
             }

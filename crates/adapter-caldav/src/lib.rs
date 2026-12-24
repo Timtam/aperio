@@ -766,8 +766,8 @@ impl CaldavAdapter {
     /// paths against. Any address-book URL works; the home URL
     /// is preferred because discovery already cached it.
     async fn contact_resource_base(&self) -> CoreResult<Url> {
-        let discovery = self.discover().await.map_err(to_core_error)?;
-        discovery.addressbook_home_url.clone().ok_or_else(|| {
+        let discovery = self.discover_contacts().await.map_err(account_read)?;
+        discovery.addressbook_home_url.ok_or_else(|| {
             CoreError::NotFound(
                 "no addressbook-home-set; this server does not advertise CardDAV".into(),
             )
@@ -788,6 +788,41 @@ impl CaldavAdapter {
         let fresh = discovery::run(&self.http_no_redirect, &self.credentials).await?;
         *self.discovery.lock().expect("poison") = Some(fresh.clone());
         Ok(fresh)
+    }
+
+    /// [`Self::discover`] for what needs the calendar home: a probe for it
+    /// that got no answer is asked again, and its error is the answer while it
+    /// keeps failing. Read as "no calendars", the account's calendars would
+    /// empty and a delete would say the event is gone.
+    async fn discover_calendars(&self) -> CaldavResult<Discovery> {
+        let mut discovery = self.discover().await?;
+        if discovery.calendar_home_probe_failed {
+            discovery.calendar_home_url = discovery::probe_calendar_home(
+                &self.http_no_redirect,
+                &discovery.principal_url,
+                &self.credentials,
+            )
+            .await?;
+            discovery.calendar_home_probe_failed = false;
+            *self.discovery.lock().expect("poison") = Some(discovery.clone());
+        }
+        Ok(discovery)
+    }
+
+    /// [`Self::discover_calendars`] for the address-book home.
+    async fn discover_contacts(&self) -> CaldavResult<Discovery> {
+        let mut discovery = self.discover().await?;
+        if discovery.addressbook_home_probe_failed {
+            discovery.addressbook_home_url = discovery::probe_addressbook_home(
+                &self.http_no_redirect,
+                &discovery.principal_url,
+                &self.credentials,
+            )
+            .await?;
+            discovery.addressbook_home_probe_failed = false;
+            *self.discovery.lock().expect("poison") = Some(discovery.clone());
+        }
+        Ok(discovery)
     }
 
     /// The account's addresses for reading `entries`: whether it organizes
@@ -861,7 +896,7 @@ impl CaldavAdapter {
     /// When the answer changes whether the server schedules, the calendar
     /// listing is read again, because each calendar carries that capability.
     async fn discovery_with_scheduling(&self) -> CoreResult<discovery::Discovery> {
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover().await.map_err(account_read)?;
         if !discovery.scheduling_probe_failed {
             return Ok(discovery);
         }
@@ -879,8 +914,9 @@ impl CaldavAdapter {
             ));
         }
         if scheduling.failed {
-            return Err(CoreError::Network(
-                "the account's calendar-user addresses could not be read".into(),
+            // Nothing of a write that waits for them was sent.
+            return Err(CoreError::unreached(
+                "the account's calendar-user addresses could not be read",
             ));
         }
         let mut fresh = discovery;
@@ -895,16 +931,19 @@ impl CaldavAdapter {
 
     /// What a write needs to know about the account on this server. The
     /// account's addresses are left unknown when the scheduling probe keeps
-    /// failing; a write that needs them (one that touches a meeting) is then
-    /// refused by [`scheduling::plan_block`], and a plain one goes ahead. A
-    /// busy server stops the write instead (decision 270): written without
-    /// the account's addresses, a new meeting would lose its invitees.
-    async fn write_ctx(&self) -> CoreResult<WriteCtx> {
-        let discovery = self.discover().await.map_err(to_core_error)?;
+    /// failing: a write that changes a meeting is then refused by
+    /// [`scheduling::plan_block`], and a plain one goes ahead. One that
+    /// `invites`, naming guests the server is to be told about, is refused the
+    /// same way: written without the account's addresses, the new meeting
+    /// would lose them without a word. A busy server stops every write
+    /// (decision 270).
+    async fn write_ctx(&self, invites: bool) -> CoreResult<WriteCtx> {
+        let discovery = self.discover().await.map_err(account_read)?;
         let discovery = if discovery.scheduling_probe_failed {
             match self.discovery_with_scheduling().await {
                 Ok(fresh) => fresh,
                 Err(err) if err.is_provider_busy() => return Err(err),
+                Err(_) if invites => return Err(to_write_error(scheduling::identity_unknown())),
                 Err(_) => {
                     return Ok(WriteCtx {
                         identity: None,
@@ -960,30 +999,57 @@ impl CaldavAdapter {
     }
 }
 
-/// [`to_core_error`] for an update. A status with which the server turned the
-/// write down whole ([`cal_core::WriteRefusal::refused_status`]) is a refusal,
-/// not a protocol error: a caller deciding whether the write may have landed —
+/// [`to_core_error`] for a write. A status with which the server turned the
+/// write down whole ([`cal_core::Error::turned_down`]) is a refusal, not a
+/// protocol error: a caller deciding whether the write may have landed —
 /// splitting a series undoes its new part only when the cut certainly did not
-/// (decision 144) — must be told that nothing was written.
-fn to_update_error(err: CaldavError) -> CoreError {
-    match err {
-        // A busy server answers as itself (decision 270), never as the server
-        // refusing the change: `turned_down_by_status` says which comes first.
-        CaldavError::Http { status, message }
-            if matches!(
-                cal_core::WriteRefusal::turned_down_by_status(status),
-                Some(cal_core::WriteRefusal::ServerRefused)
-            ) =>
-        {
-            tracing::warn!(status, %message, "the server refused the update");
-            CoreError::refused(
-                cal_core::ErrorClass::Forbidden,
-                cal_core::WriteRefusal::ServerRefused,
-                format!("HTTP {status}"),
-            )
+/// (decision 144) — must be told that nothing was written. A 403 is the server
+/// refusing this change, not the credentials, which fail with a 401; discovery
+/// and the listings a write walks stay [`to_core_error`], where it means them.
+fn to_write_error(err: CaldavError) -> CoreError {
+    if let CaldavError::Http { status, message } = &err {
+        if let Some(refused) = CoreError::turned_down(*status, "") {
+            tracing::warn!(status, %message, "the server refused the change");
+            return refused;
         }
+    }
+    if let CaldavError::PartlySaved { step, cause } = err {
+        return to_write_error(*cause).after_landed(step);
+    }
+    to_core_error(err)
+}
+
+/// [`to_core_error`] for what a write reads to find its way — discovery, the
+/// calendars, the task lists, the address books. Its "not found" is not the
+/// changed item's, which a delete takes for done, nor is its conflict.
+fn account_read(err: CaldavError) -> CoreError {
+    match err {
+        CaldavError::Http {
+            status: status @ (404 | 409 | 410 | 412),
+            message,
+        } => CoreError::Protocol(format!("HTTP {status}: {message}")),
         other => to_core_error(other),
     }
+}
+
+/// A calendar-user address as attendees carry it: without its scheme.
+fn without_mailto(address: &str) -> &str {
+    let address = address.trim();
+    address
+        .strip_prefix("mailto:")
+        .or_else(|| address.strip_prefix("MAILTO:"))
+        .unwrap_or(address)
+}
+
+/// The address an answer to an invitation is given for.
+fn answering_address(discovery: &discovery::Discovery) -> CoreResult<&str> {
+    let address = discovery.calendar_user_address.as_deref();
+    address.map(without_mailto).ok_or_else(|| {
+        CoreError::Unsupported(
+            "RSVP needs the account's calendar-user-address, which this server didn't advertise"
+                .into(),
+        )
+    })
 }
 
 /// Whether the server turned a request away because it is busy, and how
@@ -998,9 +1064,12 @@ pub(crate) fn busy_detail(err: &CaldavError) -> Option<cal_core::BusyDetail> {
 
 /// Whether a write's failure leaves it unsure — it may have landed — as the
 /// shells read it (`cal_core::Error::never_landed`): a walk keeps such an
-/// answer past whatever a later calendar says (277).
+/// answer past whatever a later calendar says (277). A request that never
+/// left its device leaves nothing unsure.
 pub(crate) fn may_have_landed(err: &CaldavError) -> bool {
-    busy_detail(err).is_none() && !to_core_error(err.clone()).never_landed()
+    busy_detail(err).is_none()
+        && !matches!(err, CaldavError::Unreached(_))
+        && !to_write_error(err.clone()).never_landed()
 }
 
 /// Translate a CalDAV-specific error into the shared `cal_core::Error`
@@ -1017,6 +1086,7 @@ fn to_core_error(err: CaldavError) -> CoreError {
             CoreError::provider_busy_waiting(detail, cal_core::BusyReach::Family, retry_after)
         }
         CaldavError::Network(msg) => CoreError::Network(msg),
+        CaldavError::Unreached(msg) => CoreError::unreached(msg),
         CaldavError::Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
             404 => CoreError::NotFound(message),
@@ -1031,6 +1101,7 @@ fn to_core_error(err: CaldavError) -> CoreError {
             refusal,
             detail,
         } => CoreError::refused(class, refusal, detail),
+        CaldavError::PartlySaved { step, cause } => to_core_error(*cause).after_landed(step),
     }
 }
 
@@ -1064,7 +1135,7 @@ impl CalendarFeature for CaldavAdapter {
         if let Some(cached) = self.cached_calendars() {
             return Ok(cached);
         }
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_calendars().await.map_err(to_core_error)?;
         // CardDAV-only server (no calendar-home-set) → no calendars.
         let Some(home) = discovery.calendar_home_url.as_ref() else {
             return Ok(Vec::new());
@@ -1156,10 +1227,14 @@ impl CalendarFeature for CaldavAdapter {
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
         let cal_url =
             Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        let ctx = self.write_ctx().await?;
+        let guests = std::iter::once(&event.attendees)
+            .chain(event.changed_occurrences.iter().map(|row| &row.attendees))
+            .any(|attendees| !attendees.is_empty());
+        let told = event.send_invitations || event.keeps_invitation;
+        let ctx = self.write_ctx(guests && told).await?;
         events::create_event(&self.http, &cal_url, event, &self.credentials, &ctx)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     fn moves_events(&self) -> bool {
@@ -1176,11 +1251,11 @@ impl CalendarFeature for CaldavAdapter {
             Url::parse(from_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
         let to =
             Url::parse(to_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        let ctx = self.write_ctx().await?;
+        let ctx = self.write_ctx(false).await?;
         let destination =
             events::move_resource(&self.http, &from, event_id, &to, &self.credentials)
                 .await
-                .map_err(to_core_error)?;
+                .map_err(to_write_error)?;
         // The move has landed: where the event now lies holds whatever the
         // read back says (review round 4, finding 1).
         let own = ctx.identity.clone().unwrap_or_default();
@@ -1247,17 +1322,19 @@ impl CalendarFeature for CaldavAdapter {
             &own,
         )
         .await
-        .map_err(to_core_error)
+        .map_err(to_write_error)
     }
 
     async fn update_event(&self, mut event: Event) -> CoreResult<Event> {
         if !self.supports_event_color() {
             event.color_hex = None;
         }
-        let ctx = self.write_ctx().await?;
+        let invites =
+            event.send_invitations && !event.invites_by_file && !event.attendees.is_empty();
+        let ctx = self.write_ctx(invites).await?;
         events::update_event(&self.http, event, &self.credentials, &ctx)
             .await
-            .map_err(to_update_error)
+            .map_err(to_write_error)
     }
 
     async fn add_event_exdate(
@@ -1281,7 +1358,7 @@ impl CalendarFeature for CaldavAdapter {
         // path with the right adapter already; the walk is the
         // fallback if a caller forgot to thread the calendar_id
         // through.
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_calendars().await.map_err(account_read)?;
         let cals = match discovery.calendar_home_url.as_ref() {
             Some(home) => calendars::list_calendars(
                 &self.http,
@@ -1290,7 +1367,7 @@ impl CalendarFeature for CaldavAdapter {
                 discovery.supports_scheduling,
             )
             .await
-            .map_err(to_core_error)?,
+            .map_err(account_read)?,
             // No calendar home (CardDAV-only server) → nothing to walk;
             // the loop below falls through to the not-found error.
             None => Vec::new(),
@@ -1316,7 +1393,7 @@ impl CalendarFeature for CaldavAdapter {
                 // A cancel that may have landed on an earlier calendar stays
                 // unsure (277).
                 Err(err) if busy_detail(&err).is_some() => {
-                    return Err(to_core_error(failures.stopped(err)))
+                    return Err(to_write_error(failures.stopped(err)))
                 }
                 Err(err) => {
                     // 404 just means "this event lives in a different
@@ -1329,7 +1406,7 @@ impl CalendarFeature for CaldavAdapter {
                 }
             }
         }
-        Err(failures.finish().map(to_core_error).unwrap_or_else(|| {
+        Err(failures.finish().map(to_write_error).unwrap_or_else(|| {
             CoreError::NotFound(format!("event '{event_id}' not found in any calendar"))
         }))
     }
@@ -1367,7 +1444,7 @@ impl CalendarFeature for CaldavAdapter {
         // outcome existed: the walker stopped on the first 404 and
         // left the resource untouched in whichever calendar
         // actually owned it.
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_calendars().await.map_err(account_read)?;
         let cals = match discovery.calendar_home_url.as_ref() {
             Some(home) => calendars::list_calendars(
                 &self.http,
@@ -1376,7 +1453,7 @@ impl CalendarFeature for CaldavAdapter {
                 discovery.supports_scheduling,
             )
             .await
-            .map_err(to_core_error)?,
+            .map_err(account_read)?,
             // No calendar home (CardDAV-only server) → nothing to walk;
             // the loop below falls through to the not-found error.
             None => Vec::new(),
@@ -1397,7 +1474,7 @@ impl CalendarFeature for CaldavAdapter {
             }
         }
         walk.finish(format!("event '{event_id}' not found in any calendar"))
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> CoreResult<Vec<FreeBusy>> {
@@ -1455,13 +1532,8 @@ impl CalendarFeature for CaldavAdapter {
             Ok(d) => d,
             Err(_) => return Ok(None),
         };
-        Ok(discovery.calendar_user_address.map(|addr| {
-            let a = addr.trim();
-            a.strip_prefix("mailto:")
-                .or_else(|| a.strip_prefix("MAILTO:"))
-                .unwrap_or(a)
-                .to_string()
-        }))
+        let address = discovery.calendar_user_address.as_deref();
+        Ok(address.map(|address| without_mailto(address).to_string()))
     }
 
     async fn respond_to_event(
@@ -1474,21 +1546,8 @@ impl CalendarFeature for CaldavAdapter {
         // and any base URL (scheme+host) — the event id's encoded href
         // supplies the resource path. RFC 6638 servers (iCloud) emit the
         // iTIP REPLY automatically when we PUT the PARTSTAT change.
-        let discovery = self.discover().await.map_err(to_core_error)?;
-        let self_email = discovery
-            .calendar_user_address
-            .as_deref()
-            .map(|a| {
-                let a = a.trim();
-                a.strip_prefix("mailto:")
-                    .or_else(|| a.strip_prefix("MAILTO:"))
-                    .unwrap_or(a)
-            })
-            .ok_or_else(|| {
-                CoreError::Unsupported(
-                    "RSVP needs the account's calendar-user-address, which this server didn't advertise".into(),
-                )
-            })?;
+        let discovery = self.discovery_with_scheduling().await?;
+        let self_email = answering_address(&discovery)?;
         events::respond_to_event(
             &self.http,
             &discovery.dav_root,
@@ -1499,7 +1558,7 @@ impl CalendarFeature for CaldavAdapter {
             &self.credentials,
         )
         .await
-        .map_err(to_core_error)
+        .map_err(to_write_error)
     }
 
     /// One occurrence of a series: our `PARTSTAT` in the occurrence's own
@@ -1512,22 +1571,9 @@ impl CalendarFeature for CaldavAdapter {
         status: AttendeeStatus,
         send_response: bool,
     ) -> CoreResult<()> {
-        let discovery = self.discover().await.map_err(to_core_error)?;
-        let self_email = discovery
-            .calendar_user_address
-            .as_deref()
-            .map(|a| {
-                let a = a.trim();
-                a.strip_prefix("mailto:")
-                    .or_else(|| a.strip_prefix("MAILTO:"))
-                    .unwrap_or(a)
-            })
-            .ok_or_else(|| {
-                CoreError::Unsupported(
-                    "RSVP needs the account's calendar-user-address, which this server didn't advertise".into(),
-                )
-            })?;
-        let own = self.own_identity().await?;
+        let discovery = self.discovery_with_scheduling().await?;
+        let self_email = answering_address(&discovery)?;
+        let own = OwnIdentity::from_hrefs(&discovery.calendar_user_hrefs, &discovery.principal_url);
         let answered = events::respond_to_occurrence(
             &self.http,
             &discovery.dav_root,
@@ -1540,7 +1586,7 @@ impl CalendarFeature for CaldavAdapter {
             &own,
         )
         .await
-        .map_err(to_core_error)?;
+        .map_err(to_write_error)?;
         if answered {
             Ok(())
         } else {
@@ -1556,7 +1602,7 @@ impl CalendarFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("calendar id is not a URL: {e}")))?;
         calendars::proppatch_displayname(&self.http, &url, new_name, &self.credentials)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // The cached listing still has the old displayname. Drop
         // both calendar + task-list caches conservatively — some
         // servers expose VEVENT + VTODO collections at the same
@@ -1573,7 +1619,7 @@ impl TasksFeature for CaldavAdapter {
         if let Some(cached) = self.cached_task_lists() {
             return Ok(cached);
         }
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_calendars().await.map_err(to_core_error)?;
         // CardDAV-only server (no calendar-home-set) → no task lists.
         let Some(home) = discovery.calendar_home_url.as_ref() else {
             return Ok(Vec::new());
@@ -1622,13 +1668,13 @@ impl TasksFeature for CaldavAdapter {
             Url::parse(list_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
         tasks::create_task(&self.http, &list_url, task, &self.credentials)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_task(&self, task: Task) -> CoreResult<Task> {
         tasks::update_task(&self.http, task, &self.credentials)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
@@ -1637,11 +1683,11 @@ impl TasksFeature for CaldavAdapter {
         // `DeleteOutcome::Deleted` so a 404 from the wrong task
         // list keeps the search going instead of fooling us into
         // thinking the row was already gone.
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_calendars().await.map_err(account_read)?;
         let lists = match discovery.calendar_home_url.as_ref() {
             Some(home) => tasks::list_task_lists(&self.http, home, &self.credentials)
                 .await
-                .map_err(to_core_error)?,
+                .map_err(account_read)?,
             // No calendar home (CardDAV-only) → nothing to walk.
             None => Vec::new(),
         };
@@ -1658,7 +1704,7 @@ impl TasksFeature for CaldavAdapter {
             }
         }
         walk.finish(format!("task '{task_id}' not found in any list"))
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
@@ -1668,13 +1714,13 @@ impl TasksFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("task list id is not a URL: {e}")))?;
         calendars::proppatch_displayname(&self.http, &url, new_name, &self.credentials)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         self.invalidate_listing_caches();
         Ok(())
     }
 
     async fn create_task_list(&self, name: &str, _parent_id: Option<&str>) -> CoreResult<TaskList> {
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_calendars().await.map_err(account_read)?;
         // Creating a task list needs a calendar home to create the VTODO
         // collection in; a CardDAV-only account has none.
         let Some(home) = discovery.calendar_home_url.as_ref() else {
@@ -1684,7 +1730,7 @@ impl TasksFeature for CaldavAdapter {
         };
         let created = tasks::create_task_list(&self.http, home, name, &self.credentials)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         self.invalidate_listing_caches();
         Ok(created)
     }
@@ -1694,7 +1740,7 @@ impl TasksFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("task list id is not a URL: {e}")))?;
         tasks::delete_task_list(&self.http, &url, &self.credentials)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         self.invalidate_listing_caches();
         Ok(())
     }
@@ -1706,13 +1752,12 @@ impl ContactsFeature for CaldavAdapter {
         if let Some(cached) = self.cached_contact_lists() {
             return Ok(cached);
         }
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_contacts().await.map_err(to_core_error)?;
         let Some(home) = discovery.addressbook_home_url.as_ref() else {
-            // No CardDAV on this server (or the addressbook-home
-            // probe failed silently during discovery). Cache an
-            // empty Vec so we don't re-walk discovery every time
-            // the sidebar refreshes — the registry still routes a
-            // future contact through whichever adapter is around.
+            // No CardDAV on this server. Cache an empty Vec so we
+            // don't re-walk discovery every time the sidebar
+            // refreshes — the registry still routes a future contact
+            // through whichever adapter is around.
             *self.contact_lists_cache.lock().expect("poison") = Some(ListingCache {
                 items: Vec::new(),
                 cached_at: chrono::Utc::now(),
@@ -1795,13 +1840,13 @@ impl ContactsFeature for CaldavAdapter {
             Url::parse(list_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
         contacts::create_contact(&self.http, &list_url, contact, &self.credentials)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_contact(&self, contact: Contact) -> CoreResult<Contact> {
         contacts::update_contact(&self.http, contact, &self.credentials)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_contact(&self, contact_id: &str) -> CoreResult<()> {
@@ -1809,7 +1854,7 @@ impl ContactsFeature for CaldavAdapter {
         // delete_task: only the id, not the parent collection.
         // Walk every known book and try each — the first 2xx wins,
         // 404s keep us moving.
-        let discovery = self.discover().await.map_err(to_core_error)?;
+        let discovery = self.discover_contacts().await.map_err(account_read)?;
         let Some(home) = discovery.addressbook_home_url.as_ref() else {
             return Err(CoreError::NotFound(format!(
                 "no addressbook-home-set; contact '{contact_id}' is not routable",
@@ -1817,7 +1862,7 @@ impl ContactsFeature for CaldavAdapter {
         };
         let lists = contacts::list_contact_lists(&self.http, home, &self.credentials)
             .await
-            .map_err(to_core_error)?;
+            .map_err(account_read)?;
         let mut failures = events::WalkFailures::default();
         for list in lists {
             let Ok(url) = Url::parse(&list.id) else {
@@ -1830,7 +1875,7 @@ impl ContactsFeature for CaldavAdapter {
                 // A busy server ends the walk (decision 270); a delete that
                 // may have landed in an earlier book stays unsure (277).
                 Err(err) if busy_detail(&err).is_some() => {
-                    return Err(to_core_error(failures.stopped(err)))
+                    return Err(to_write_error(failures.stopped(err)))
                 }
                 Err(err) => {
                     if matches!(err, CaldavError::Http { status: 404, .. }) {
@@ -1840,7 +1885,7 @@ impl ContactsFeature for CaldavAdapter {
                 }
             }
         }
-        Err(failures.finish().map(to_core_error).unwrap_or_else(|| {
+        Err(failures.finish().map(to_write_error).unwrap_or_else(|| {
             CoreError::NotFound(format!(
                 "contact '{contact_id}' not found in any address book"
             ))
@@ -1859,7 +1904,7 @@ impl ContactsFeature for CaldavAdapter {
             .map_err(|e| CoreError::InvalidInput(format!("contact list id is not a URL: {e}")))?;
         calendars::proppatch_displayname(&self.http, &url, new_name, &self.credentials)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // Drop the contacts cache so the next listing sees the
         // new name. Calendars and tasks aren't affected.
         *self.contact_lists_cache.lock().expect("poison") = None;
@@ -1884,14 +1929,14 @@ impl ContactsFeature for CaldavAdapter {
         let base = self.contact_resource_base().await?;
         contacts::set_contact_photo(&self.http, &base, contact_id, photo, &self.credentials)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_contact_photo(&self, contact_id: &str) -> CoreResult<()> {
         let base = self.contact_resource_base().await?;
         contacts::delete_contact_photo(&self.http, &base, contact_id, &self.credentials)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn invalidate_contacts_cache(&self) -> CoreResult<()> {
@@ -1926,16 +1971,17 @@ fn contact_matches(c: &Contact, needle_lower: &str) -> bool {
 }
 
 #[cfg(test)]
-mod update_refusal_tests {
+mod write_refusal_tests {
     use super::*;
 
-    /// A status with which the server turned the update down whole is a
+    /// A status with which the server turned the write down whole is a
     /// refusal (decision 144), a 429 a busy provider (270); a server failure
-    /// and the named statuses keep their error.
+    /// and the named statuses keep their error. A 403 is a refusal only to a
+    /// write: to a read it means the credentials, as a 401 does to both.
     #[test]
-    fn an_update_the_server_turned_down_is_a_refusal() {
+    fn a_write_the_server_turned_down_is_a_refusal() {
         assert_eq!(
-            to_update_error(CaldavError::Busy {
+            to_write_error(CaldavError::Busy {
                 detail: cal_core::BusyDetail::TooManyRequests,
                 retry_after: Some(std::time::Duration::from_secs(7)),
             })
@@ -1943,15 +1989,15 @@ mod update_refusal_tests {
             "provider-busy: http-429 wait=7"
         );
         assert_eq!(
-            to_update_error(CaldavError::Busy {
+            to_write_error(CaldavError::Busy {
                 detail: cal_core::BusyDetail::TooManyRequests,
                 retry_after: None,
             })
             .message(),
             "provider-busy: http-429"
         );
-        for status in [400, 413, 415, 422, 507] {
-            let core = to_update_error(CaldavError::Http {
+        for status in [400, 403, 413, 415, 422, 507] {
+            let core = to_write_error(CaldavError::Http {
                 status,
                 message: "no".into(),
             });
@@ -1968,12 +2014,39 @@ mod update_refusal_tests {
             status,
             message: "no".into(),
         };
-        assert!(matches!(to_update_error(http(500)), CoreError::Protocol(_)));
-        assert!(matches!(to_update_error(http(412)), CoreError::Conflict(_)));
+        assert!(matches!(to_write_error(http(500)), CoreError::Protocol(_)));
+        assert!(matches!(to_write_error(http(412)), CoreError::Conflict(_)));
         assert!(matches!(
-            to_update_error(CaldavError::Network("reset".into())),
+            to_write_error(http(401)),
+            CoreError::Authentication(_)
+        ));
+        assert!(matches!(
+            to_core_error(http(403)),
+            CoreError::Authentication(_)
+        ));
+        assert!(matches!(
+            to_write_error(CaldavError::Network("reset".into())),
             CoreError::Network(_)
         ));
+    }
+
+    /// A server that could not be reached was sent nothing, and says so to the
+    /// core; one whose answer was lost, or that failed, may have saved it.
+    #[test]
+    fn only_a_write_that_went_out_may_have_landed() {
+        let unreached = CaldavError::Unreached("refused".into());
+        assert!(!may_have_landed(&unreached));
+        assert_eq!(
+            to_write_error(unreached).to_write_error().class,
+            cal_core::ErrorClass::Unreached
+        );
+        let http = |status| CaldavError::Http {
+            status,
+            message: "no".into(),
+        };
+        assert!(may_have_landed(&CaldavError::Network("reset".into())));
+        assert!(may_have_landed(&http(503)));
+        assert!(!may_have_landed(&http(403)));
     }
 }
 
@@ -2166,6 +2239,194 @@ mod tests {
         assert!(err.is_provider_busy(), "{err:?}");
         assert_eq!(wait_of(&err), Some(15));
         assert!(adapter.cached_calendar_home().is_none());
+    }
+
+    /// A home-set probe the server failed to answer is no answer about that
+    /// side. Taken for "no calendars", a delete said for certain that the
+    /// event was gone, and the account's calendars emptied. It is asked again
+    /// when the calendars are needed, and the other side goes on.
+    #[tokio::test]
+    async fn a_failed_home_set_probe_is_asked_again() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/.well-known/caldav")
+            .with_status(404)
+            .create_async()
+            .await;
+        server
+            .mock("PROPFIND", "/")
+            .with_status(207)
+            .with_body(PRINCIPAL_RESPONSE)
+            .create_async()
+            .await;
+        let contacts = r#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
+  <d:response>
+    <d:href>/principals/users/alice/</d:href>
+    <d:propstat>
+      <d:prop>
+        <card:addressbook-home-set><d:href>/addressbooks/alice/</d:href></card:addressbook-home-set>
+      </d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>"#;
+        server
+            .mock("PROPFIND", "/principals/users/alice/")
+            .match_body(mockito::Matcher::Regex("addressbook-home-set".into()))
+            .with_status(207)
+            .with_body(contacts)
+            .create_async()
+            .await;
+        let failing = server
+            .mock("PROPFIND", "/principals/users/alice/")
+            .match_body(mockito::Matcher::Regex("calendar-home-set".into()))
+            .with_status(500)
+            .create_async()
+            .await;
+
+        let adapter = build_adapter(&server);
+        let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+        for err in [
+            adapter.delete_event("ev@aperio", false).await,
+            adapter.add_event_exdate("ev@aperio", slot, false).await,
+            adapter.delete_task("t@aperio").await,
+            adapter.list_calendars().await.map(drop),
+            adapter.list_task_lists().await.map(drop),
+        ] {
+            let err = err.unwrap_err();
+            assert_eq!(err.class(), cal_core::ErrorClass::Protocol, "{err:?}");
+        }
+        let found = adapter.discover_contacts().await.unwrap();
+        assert!(found.addressbook_home_url.is_some());
+        failing.remove_async().await;
+
+        let answering = server
+            .mock("PROPFIND", "/principals/users/alice/")
+            .match_body(mockito::Matcher::Regex("calendar-home-set".into()))
+            .with_status(207)
+            .with_body(HOME_SET_RESPONSE)
+            .expect(1)
+            .create_async()
+            .await;
+        for _ in 0..2 {
+            let found = adapter.discover_calendars().await.unwrap();
+            assert!(found.calendar_home_url.is_some());
+            // Taken over without losing the other side.
+            assert!(found.addressbook_home_url.is_some());
+        }
+        answering.assert_async().await;
+    }
+
+    /// What a delete reads to find its way says nothing about the event: a
+    /// discovery the server does not know is no "not found" of its own, which
+    /// a delete takes for done.
+    #[tokio::test]
+    async fn a_discovery_not_found_is_not_the_events() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", mockito::Matcher::Any)
+            .with_status(404)
+            .create_async()
+            .await;
+        server
+            .mock("PROPFIND", mockito::Matcher::Any)
+            .with_status(404)
+            .create_async()
+            .await;
+        let adapter = build_adapter(&server);
+        for err in [
+            adapter.delete_event("ev@aperio", false).await,
+            adapter.delete_task("t@aperio").await,
+            adapter.delete_contact("c@aperio").await,
+        ] {
+            let err = err.unwrap_err();
+            assert_eq!(err.class(), cal_core::ErrorClass::Protocol, "{err:?}");
+        }
+    }
+
+    /// A new meeting whose guests the server is to invite needs the account's
+    /// addresses. While they cannot be read it is not created: it would stand
+    /// without its guests, and nobody would know. One that names no guests
+    /// goes ahead.
+    #[tokio::test]
+    async fn a_failed_scheduling_probe_stops_only_a_write_that_invites() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/.well-known/caldav")
+            .with_status(404)
+            .create_async()
+            .await;
+        server
+            .mock("PROPFIND", "/")
+            .with_status(207)
+            .with_body(PRINCIPAL_RESPONSE)
+            .create_async()
+            .await;
+        server
+            .mock("PROPFIND", "/principals/users/alice/")
+            .match_body(mockito::Matcher::Regex("calendar-home-set".into()))
+            .with_status(207)
+            .with_body(HOME_SET_RESPONSE)
+            .create_async()
+            .await;
+        server
+            .mock("PROPFIND", "/principals/users/alice/")
+            .match_body(mockito::Matcher::Regex("schedule-outbox-URL".into()))
+            .with_status(500)
+            .create_async()
+            .await;
+        let put = server
+            .mock("PUT", mockito::Matcher::Any)
+            .with_status(201)
+            .expect(2)
+            .create_async()
+            .await;
+        let adapter = build_adapter(&server);
+        let calendar = format!("{}/calendars/alice/work/", server.url());
+        // Nothing was sent, and it says so; asked again later it may go through.
+        let refused = |err: CoreError| {
+            assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
+            let refusal = Some(cal_core::WriteRefusal::IdentityUnknown);
+            assert_eq!(err.refusal(), refusal, "{err:?}");
+            assert!(err.never_landed(), "{err:?}");
+        };
+        let event = |guests: &[&str]| -> NewEvent {
+            serde_json::from_value(serde_json::json!({
+                "title": "Planning", "description": null, "location": null,
+                "start": "2026-06-20T09:00:00Z", "end": "2026-06-20T09:30:00Z",
+                "all_day": false, "recurrence": null, "color_label": null,
+                "reminders": [], "sound": null, "send_invitations": true,
+                "attendees": guests
+            }))
+            .unwrap()
+        };
+        let err = adapter
+            .create_event(&calendar, event(&["bob@example.com"]))
+            .await
+            .unwrap_err();
+        refused(err);
+        let created = adapter.create_event(&calendar, event(&[])).await.unwrap();
+        // Guests invited by file are nothing the server is told about.
+        let mut by_file = event(&["bob@example.com"]);
+        by_file.send_invitations = false;
+        by_file.invites_by_file = true;
+        let by_file = adapter.create_event(&calendar, by_file).await.unwrap();
+        assert_eq!(by_file.attendees, ["bob@example.com"]);
+
+        // The same for guests a plain event gets later.
+        let mut invited = created;
+        invited.attendees = vec!["bob@example.com".into()];
+        invited.send_invitations = true;
+        refused(adapter.update_event(invited).await.unwrap_err());
+
+        // An answer waits for the address as well; the server did not say that
+        // there is none.
+        let accepted = AttendeeStatus::Accepted;
+        let answer = adapter.respond_to_event("/calendars/alice/work/m.ics|m", accepted, true);
+        let err = answer.await.unwrap_err();
+        assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
+        put.assert_async().await;
     }
 
     /// A new event needs the account's addresses to keep its invitees: a
@@ -2428,7 +2689,7 @@ mod tests {
         let adapter = build_adapter(&server);
         assert!(adapter.discover().await.unwrap().scheduling_probe_failed);
         let err = adapter.own_identity().await.unwrap_err();
-        assert!(matches!(err, CoreError::Network(_)), "{err:?}");
+        assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
         failing.assert_async().await;
         failing.remove_async().await;
 

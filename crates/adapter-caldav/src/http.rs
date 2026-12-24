@@ -54,16 +54,18 @@ pub(crate) fn first_attempt_may_have_landed(err: &reqwest::Error) -> bool {
     !err.is_connect()
 }
 
-/// `send()` with a single retry on a transient connection failure.
+/// `send()` with a single retry on a transient connection failure. A replay
+/// that could not even connect says [`CaldavError::Unreached`] only where the
+/// first attempt could not either: otherwise that one may have landed.
 pub(crate) trait SendRetrying {
-    async fn send_retrying(self) -> reqwest::Result<Response>;
+    async fn send_retrying(self) -> CaldavResult<Response>;
     /// As `send_retrying`, and whether the answer is a replay's whose first
     /// attempt may have reached the server (see the module doc): then the
     /// answer may describe that attempt rather than the replay.
-    async fn send_retrying_marked(self) -> reqwest::Result<(Response, bool)>;
+    async fn send_retrying_marked(self) -> CaldavResult<(Response, bool)>;
     /// A write, sent as [`Self::send_retrying_marked`] sends it, with its
     /// answer to read through [`WriteAnswer::settled`].
-    async fn send_write(self) -> reqwest::Result<WriteAnswer>;
+    async fn send_write(self) -> CaldavResult<WriteAnswer>;
 }
 
 /// A write's answer, and whether it is a replay's whose first attempt may
@@ -105,13 +107,13 @@ impl WriteAnswer {
 }
 
 impl SendRetrying for RequestBuilder {
-    async fn send_retrying(self) -> reqwest::Result<Response> {
+    async fn send_retrying(self) -> CaldavResult<Response> {
         self.send_retrying_marked()
             .await
             .map(|(response, _)| response)
     }
 
-    async fn send_retrying_marked(self) -> reqwest::Result<(Response, bool)> {
+    async fn send_retrying_marked(self) -> CaldavResult<(Response, bool)> {
         // `try_clone` is `None` only for streaming bodies; every CalDAV
         // request carries a string/no body. A non-clonable request just
         // skips the retry and surfaces the original error.
@@ -120,11 +122,16 @@ impl SendRetrying for RequestBuilder {
             Err(err) if is_transient_send_error(&err) => match retry {
                 Some(builder) => {
                     let landed = first_attempt_may_have_landed(&err);
-                    builder.send().await.map(|response| (response, landed))
+                    match builder.send().await {
+                        Ok(response) => Ok((response, landed)),
+                        Err(again) if landed => Err(CaldavError::from(again).after_a_sent_step()),
+                        Err(again) => Err(again.into()),
+                    }
                 }
-                None => Err(err),
+                None => Err(err.into()),
             },
-            other => other.map(|response| (response, false)),
+            Err(err) => Err(err.into()),
+            Ok(response) => Ok((response, false)),
         };
         if let Ok((response, _)) = &sent {
             log_busy_answer(response);
@@ -132,7 +139,7 @@ impl SendRetrying for RequestBuilder {
         sent
     }
 
-    async fn send_write(self) -> reqwest::Result<WriteAnswer> {
+    async fn send_write(self) -> CaldavResult<WriteAnswer> {
         self.send_retrying_marked()
             .await
             .map(|(response, replayed)| WriteAnswer { response, replayed })
@@ -341,7 +348,7 @@ mod tests {
             .send_retrying()
             .await
             .expect_err("two dead connections must fail");
-        assert!(is_transient_send_error(&err));
+        assert!(matches!(err, CaldavError::Network(_)), "{err:?}");
         assert_eq!(connections.load(Ordering::SeqCst), 2);
     }
 
@@ -357,5 +364,32 @@ mod tests {
             .expect("a status response is not a send error");
         assert_eq!(response.status(), 500);
         assert_eq!(connections.load(Ordering::SeqCst), 1, "no retry on 5xx");
+    }
+
+    /// A write is said never to have been sent only where no attempt was: a
+    /// replay that finds the server gone leaves the first one, which went out,
+    /// as unsure as it was.
+    #[tokio::test]
+    async fn only_a_write_no_attempt_of_which_went_out_is_unreached() {
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", closed.local_addr().unwrap());
+        drop(closed);
+        let put = |url: &str| reqwest::Client::new().put(url).body("x").send_write();
+        let never = put(&url).await.err().expect("nobody listens");
+        assert!(matches!(never, CaldavError::Unreached(_)), "{never:?}");
+
+        // The listener takes one connection, reads the request, then closes
+        // itself before the connection: the replay finds nobody.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = sock.read(&mut buf).await;
+            drop(listener);
+            drop(sock);
+        });
+        let unsure = put(&url).await.err().expect("nobody answers");
+        assert!(matches!(unsure, CaldavError::Network(_)), "{unsure:?}");
     }
 }

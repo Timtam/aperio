@@ -2144,7 +2144,7 @@
       "deletionsNotRestoredAfter_other": "{{count}} gelöschte Vorkommen hat Exchange dabei zurückgebracht, und Aperio konnte sie nicht wieder löschen: {{days}}. Lösche sie bitte einzeln.",
       "writeError": {
         "replyOnly": "Nur der Organisator kann diese Besprechung ändern. Es wurde nichts geändert.",
-        "serverRefused": "Der Kalenderserver hat diese Änderung abgelehnt ({{detail}}). Es wurde nichts geändert.",
+        "serverRefused": "Der Server hat diese Änderung abgelehnt ({{detail}}). Es wurde nichts geändert.",
         "identityUnknown": "Aperio konnte die eigenen Adressen dieses Kontos auf dem Kalenderserver nicht lesen und kann dort deshalb keine Besprechung ändern. Es wurde nichts geändert.",
         "occurrenceNotWritable": "Dieser eine Termin lässt sich in seiner Serie nicht einzeln ändern. Es wurde nichts geändert.",
         "unsafeToWrite": "Aperio kann diesen Termin nicht sicher ändern: Was auf dem Server noch mit ihm gespeichert ist, stünde auf dem Spiel. Es wurde nichts geändert.",
@@ -2187,7 +2187,7 @@
         },
         "reason": {
           "replyOnly": "nur der Organisator kann diese Besprechung ändern",
-          "serverRefused": "der Kalenderserver hat es abgelehnt ({{detail}})",
+          "serverRefused": "der Server hat es abgelehnt ({{detail}})",
           "identityUnknown": "Aperio konnte die eigenen Adressen dieses Kontos auf dem Kalenderserver nicht lesen",
           "occurrenceNotWritable": "dieser eine Termin lässt sich in seiner Serie nicht einzeln ändern",
           "unsafeToWrite": "Aperio kann das auf dem Server nicht sicher ändern",

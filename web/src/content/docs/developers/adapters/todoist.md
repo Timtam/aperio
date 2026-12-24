@@ -65,7 +65,9 @@ none, and then Aperio's own pause applies. A `retry_after` on any other answer
 (a sign-in failure, which is not to be retried with the same token, or a
 server error) is no wait. A failed Sync command (`sync_status`, a plan limit
 such as `MAX_ITEMS_LIMIT_REACHED` among them) is no throttle and never reads
-so, whatever wait it names;
+so, whatever wait it names. It fails as the status its error object names
+(`http_code`), with its text, so a refused command reads as the server's
+refusal;
 whether Todoist throttles inside `sync_status` is not measured. An update
 writes the fields, then moves the task to its section through the Sync API
 where the section changed, then closes or reopens it where the update's
@@ -78,8 +80,9 @@ as completed. A move's copy whose close was turned away names its status as
 left out, a busy one without its wait: the copy stands, so nothing waits for
 it (`cal_core::LeftOut::new`). A move that fails while a
 status change is still due names `cal_core::STATUS_STEP`, because the status
-was not sent either: the hosts then do not count a check-off as done. A busy server is no answer about a project's members:
-the share list fails instead of coming back empty.
+was not sent either: the hosts then do not count a check-off as done. A read that got no answer (busy, no connection, a
+gateway's 502 to 504; `TodoistError::no_answer`) says nothing about a project's
+members: the share list fails instead of coming back empty.
 
 ## Testing
 

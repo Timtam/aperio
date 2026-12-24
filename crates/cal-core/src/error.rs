@@ -157,6 +157,29 @@ impl Error {
         })
     }
 
+    /// The server's refusal, where the answer to a write turned it down whole
+    /// with this HTTP status ([`crate::WriteRefusal::turned_down_by_status`]):
+    /// [`crate::WriteRefusal::ServerRefused`], forbidden, with the status and
+    /// the reason the `answer` gives, where it gives one. The one mapping every
+    /// adapter's writes use. `None` for any other status, a busy one (429)
+    /// among them, whose wait only the adapter knows: those keep the adapter's
+    /// own error.
+    pub fn turned_down(status: u16, answer: &str) -> Option<Self> {
+        (crate::WriteRefusal::turned_down_by_status(status)
+            == Some(crate::WriteRefusal::ServerRefused))
+        .then(|| Self::server_refused(status, answer))
+    }
+
+    /// The refusal of [`Self::turned_down`] for a status that turns a write
+    /// down whole at this one provider only (Vikunja's 412).
+    pub fn server_refused(status: u16, answer: &str) -> Self {
+        Self::refused(
+            crate::ErrorClass::Forbidden,
+            crate::WriteRefusal::ServerRefused,
+            crate::write_refusal::turned_down_words(status, answer),
+        )
+    }
+
     /// An update refused because writing the series again would make the
     /// provider drop the occurrences `loss` counts, and the user has not
     /// agreed (decisions 245-253): [`crate::WriteRefusal::ExceptionsWouldBeLost`]

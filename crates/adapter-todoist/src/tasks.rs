@@ -194,7 +194,7 @@ pub async fn create_task(
             // The error as it came: the part already names the step.
             Err(err) if task.keep_what_landed => result.left_out.push(cal_core::LeftOut::new(
                 cal_core::TaskPart::Status,
-                &crate::to_core_error(err),
+                &crate::to_write_error(err),
             )),
             Err(err) => return Err(err.after_landed(cal_core::STATUS_STEP)),
         }
@@ -372,8 +372,8 @@ pub async fn list_task_list_shares(
         .await
     {
         Ok(r) => r,
-        // A busy server is no answer about the members (decision 270).
-        Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
+        // No answer is none about the members.
+        Err(err) if err.no_answer() => return Err(err),
         Err(_) => return Ok(Vec::new()),
     };
     let by_id: HashMap<String, &SyncCollaborator> = resp
@@ -438,10 +438,10 @@ pub async fn remove_task_list_member(
     sync_command(client, "delete_collaborator", args).await
 }
 
-/// Issue one Sync API command and surface a per-command failure as a
-/// protocol error. The Sync API replies `200` with the outcome in
-/// `sync_status` keyed by the command's uuid: the string `"ok"` on
-/// success or an error object otherwise.
+/// Issue one Sync API command. The Sync API replies `200` with the outcome in
+/// `sync_status` keyed by the command's uuid: the string `"ok"` on success or
+/// an error object otherwise, which is read like any other error answer where
+/// it names its `http_code`, else as a protocol error.
 async fn sync_command(
     client: &TodoistClient,
     command_type: &str,
@@ -464,9 +464,18 @@ async fn sync_command(
     for status in resp.sync_status.values() {
         let ok = matches!(status, serde_json::Value::String(s) if s == "ok");
         if !ok {
-            return Err(TodoistError::Protocol(format!(
-                "Todoist sync command '{command_type}' failed: {status}"
-            )));
+            let code = status.get("http_code").and_then(|code| code.as_u64());
+            let message = format!("Todoist sync command '{command_type}' failed: {status}");
+            return Err(match code.and_then(|code| u16::try_from(code).ok()) {
+                Some(code) => TodoistError::Http {
+                    status: code,
+                    message: status
+                        .get("error")
+                        .and_then(|error| error.as_str())
+                        .map_or(message, str::to_string),
+                },
+                None => TodoistError::Protocol(message),
+            });
         }
     }
     Ok(())
@@ -2450,7 +2459,7 @@ mod tests {
             let err = update_task(&fixture_client(&server.url()), &open_task())
                 .await
                 .unwrap_err();
-            let core = crate::to_core_error_for_tests(err);
+            let core = crate::to_write_error(err);
             assert_eq!(core.message(), said, "{header:?} {body}");
         }
     }
@@ -2472,7 +2481,7 @@ mod tests {
             let err = update_task(&fixture_client(&server.url()), &open_task())
                 .await
                 .unwrap_err();
-            let core = crate::to_core_error_for_tests(err);
+            let core = crate::to_write_error(err);
             assert!(!core.is_provider_busy(), "{status}: {core:?}");
             assert_eq!(core.provider_wait(), None, "{status}");
         }
@@ -2498,12 +2507,12 @@ mod tests {
         let client = fixture_client(&server.url());
         let deleted = client.delete("/tasks/T1").await.unwrap_err();
         assert_eq!(
-            crate::to_core_error_for_tests(deleted).message(),
+            crate::to_write_error(deleted).message(),
             "provider-busy: http-429 wait=20"
         );
         let closed = client.post_empty("/tasks/T1/close").await.unwrap_err();
         assert_eq!(
-            crate::to_core_error_for_tests(closed).message(),
+            crate::to_write_error(closed).message(),
             "provider-busy: http-429 wait=25"
         );
     }
@@ -2527,7 +2536,7 @@ mod tests {
         let err = update_task(&fixture_client(&server.url()), &open_task())
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.is_partly_saved());
         // The step is the last word: no wait behind it (§9.4.5a).
         assert_eq!(core.provider_wait(), None);
@@ -2554,7 +2563,7 @@ mod tests {
         let err = update_task(&fixture_client(&server.url()), &task)
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.is_partly_saved());
         assert_eq!(core.provider_wait(), None);
     }
@@ -2578,10 +2587,70 @@ mod tests {
         )
         .await
         .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(!core.is_provider_busy());
         // A wait inside a failed command is none to keep.
         assert_eq!(core.provider_wait(), None);
+    }
+
+    /// A Sync command Todoist turned down names its status inside a 200, and
+    /// is read like any other refusal, with the reason it gives.
+    #[tokio::test]
+    async fn a_refused_sync_command_is_the_servers_refusal() {
+        for (status, said) in [
+            (
+                r#"{"error":"Invalid argument value","error_code":20,"http_code":400}"#,
+                "server-refused: HTTP 400: Invalid argument value",
+            ),
+            (r#"{"error_code":20,"http_code":429}"#, ""),
+        ] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/sync")
+                .with_status(200)
+                .with_body(format!(r#"{{"sync_status":{{"x":{status}}}}}"#))
+                .create_async()
+                .await;
+            let args = serde_json::json!({ "id": "T1" });
+            let err = sync_command(&fixture_client(&server.url()), "item_move", args)
+                .await
+                .unwrap_err();
+            let core = crate::to_write_error(err);
+            assert!(!core.is_provider_busy(), "{core:?}");
+            if said.is_empty() {
+                assert_eq!(core.class(), cal_core::ErrorClass::Protocol, "{core:?}");
+            } else {
+                assert_eq!(core.message(), said);
+                assert!(core.never_landed());
+            }
+        }
+    }
+
+    /// A write that could not even connect is told apart from a lost answer. A
+    /// gateway's word for Todoist is none about a project's members, and no
+    /// refusal either.
+    #[tokio::test]
+    async fn a_write_that_never_left_is_unreached_and_a_gateway_is_no_answer() {
+        let err = update_task(&fixture_client("http://127.0.0.1:1"), &open_task())
+            .await
+            .unwrap_err();
+        let core = crate::to_write_error(err);
+        assert_eq!(core.class(), cal_core::ErrorClass::Unreached, "{core:?}");
+        for (status, empty) in [(403, true), (500, true), (502, false), (503, false)] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("POST", "/sync")
+                .with_status(status)
+                .create_async()
+                .await;
+            let shares = list_task_list_shares(&fixture_client(&server.url()), "P1").await;
+            assert_eq!(shares.is_ok(), empty, "{status}");
+            let core = crate::to_write_error(TodoistError::Http {
+                status: u16::try_from(status).unwrap(),
+                message: r#"{"error":"no"}"#.into(),
+            });
+            assert_eq!(core.refusal().is_some(), status == 403, "{status}");
+        }
     }
 
     /// A task created as completed stands once the create landed: a busy
@@ -2605,7 +2674,7 @@ mod tests {
         let err = create_task(&fixture_client(&server.url()), "P1", new)
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_write_error(err);
         assert!(core.is_partly_saved());
         // The task stands open: its status did not go out with the fields.
         assert!(!core.status_landed());
@@ -2663,7 +2732,7 @@ mod tests {
         let err = list_task_list_shares(&fixture_client(&server.url()), "P1")
             .await
             .unwrap_err();
-        let core = crate::to_core_error_for_tests(err);
+        let core = crate::to_core_error(err);
         assert!(core.is_provider_busy());
         assert_eq!(
             core.provider_wait(),
@@ -2701,7 +2770,7 @@ mod tests {
         let mut task = open_task();
         task.status = TaskStatus::Completed;
         task.section_id = Some("S2".into());
-        let err = crate::to_core_error_for_tests(
+        let err = crate::to_write_error(
             update_task(&fixture_client(&server.url()), &task)
                 .await
                 .unwrap_err(),

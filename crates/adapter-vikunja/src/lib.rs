@@ -108,25 +108,25 @@ impl TasksFeature for VikunjaAdapter {
     async fn create_task(&self, list_id: &str, task: NewTask) -> CoreResult<Task> {
         tasks::create_task(&self.client, list_id, task)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_task(&self, task: Task) -> CoreResult<Task> {
         tasks::update_task(&self.client, &task)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_task(&self, task_id: &str) -> CoreResult<()> {
         tasks::delete_task(&self.client, task_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> CoreResult<()> {
         tasks::rename_task_list(&self.client, list_id, new_name)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // Drop the cache so the next listing call sees the new
         // title; same trick the CalDAV / Google adapters use.
         *self.task_lists_cache.lock().await = None;
@@ -136,7 +136,7 @@ impl TasksFeature for VikunjaAdapter {
     async fn create_task_list(&self, name: &str, parent_id: Option<&str>) -> CoreResult<TaskList> {
         let created = tasks::create_task_list(&self.client, name, parent_id)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         // The list set changed — drop the cache so the next listing
         // includes the new project.
         *self.task_lists_cache.lock().await = None;
@@ -146,7 +146,7 @@ impl TasksFeature for VikunjaAdapter {
     async fn delete_task_list(&self, list_id: &str) -> CoreResult<()> {
         tasks::delete_task_list(&self.client, list_id)
             .await
-            .map_err(to_core_error)?;
+            .map_err(to_write_error)?;
         *self.task_lists_cache.lock().await = None;
         Ok(())
     }
@@ -183,13 +183,13 @@ impl TasksFeature for VikunjaAdapter {
     ) -> CoreResult<()> {
         tasks::add_task_list_member(&self.client, list_id, member_ref, right)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn remove_task_list_member(&self, list_id: &str, member_ref: &str) -> CoreResult<()> {
         tasks::remove_task_list_member(&self.client, list_id, member_ref)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn set_task_list_member_right(
@@ -200,13 +200,13 @@ impl TasksFeature for VikunjaAdapter {
     ) -> CoreResult<()> {
         tasks::set_task_list_member_right(&self.client, list_id, member_ref, right)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn create_section(&self, list_id: &str, name: &str) -> CoreResult<Section> {
         tasks::create_section(&self.client, list_id, name)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn update_section(
@@ -217,29 +217,38 @@ impl TasksFeature for VikunjaAdapter {
     ) -> CoreResult<Section> {
         tasks::update_section(&self.client, list_id, section_id, new_name)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 
     async fn delete_section(&self, list_id: &str, section_id: &str) -> CoreResult<()> {
         tasks::delete_section(&self.client, list_id, section_id)
             .await
-            .map_err(to_core_error)
+            .map_err(to_write_error)
     }
 }
 
-/// [`to_core_error`], for the tests of the request helpers.
-#[cfg(test)]
-pub(crate) fn to_core_error_for_tests(err: VikunjaError) -> CoreError {
+/// [`to_core_error`] for a write. A status with which Vikunja turned the write
+/// down whole is its refusal, with its reason ([`CoreError::turned_down`]): no
+/// rights (403) is no sign-in that failed. A 412 too, the status v1 answers
+/// a value it does not accept with, where v2 answers 422: Vikunja checks no
+/// precondition of Aperio's.
+pub(crate) fn to_write_error(err: VikunjaError) -> CoreError {
+    if let VikunjaError::Http { status, message } = &err {
+        let refused = match status {
+            412 => Some(CoreError::server_refused(412, message)),
+            status => CoreError::turned_down(*status, message),
+        };
+        if let Some(refused) = refused {
+            tracing::warn!(status, %message, "Vikunja refused the write");
+            return refused;
+        }
+    }
     to_core_error(err)
 }
 
-/// Whether Vikunja turned a request away because it is busy (decision 270):
-/// HTTP 429, which did nothing ([`VikunjaError::Busy`]).
-pub(crate) fn busy_detail(err: &VikunjaError) -> Option<cal_core::BusyDetail> {
-    matches!(err, VikunjaError::Busy { .. }).then_some(cal_core::BusyDetail::TooManyRequests)
-}
-
-fn to_core_error(err: VikunjaError) -> CoreError {
+/// The core's error for a read's failure, and for a write's that Vikunja did
+/// not turn down whole ([`to_write_error`]).
+pub(crate) fn to_core_error(err: VikunjaError) -> CoreError {
     use VikunjaError::*;
     match err {
         // Throttling: nothing was done, try later (decision 270), with the
@@ -253,11 +262,12 @@ fn to_core_error(err: VikunjaError) -> CoreError {
             )
         }
         Network(m) => CoreError::Network(m),
+        Unreached(m) => CoreError::unreached(m),
         // A later step failed after an earlier one landed (decision 277):
         // never a refusal, by the core's rule.
         PartlySaved { step, cause } => {
             tracing::debug!(step, %cause, "vikunja saved the change in part");
-            to_core_error(*cause).after_landed(step)
+            to_write_error(*cause).after_landed(step)
         }
         // A full kanban column, told apart by Vikunja's code before the
         // status: nothing was written, and it is no conflict.
@@ -272,9 +282,7 @@ fn to_core_error(err: VikunjaError) -> CoreError {
         Http { status, message } => match status {
             401 | 403 => CoreError::Authentication(message),
             404 => CoreError::NotFound(message),
-            // 412 is v1's validation/precondition status; api v2 reports
-            // the same failures as 422. A full bucket is `BucketFull` above.
-            409 | 412 | 422 => CoreError::Conflict(message),
+            409 => CoreError::Conflict(message),
             _ => CoreError::Protocol(format!("Vikunja HTTP {status}: {message}")),
         },
         Protocol(m) => CoreError::Protocol(m),

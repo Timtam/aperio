@@ -773,8 +773,9 @@ async fn update_master(
 /// (`BlockPlan::clear_first`): `body` without its guests first, then
 /// `new_body`, so a scheduling server takes them as new and invites them
 /// (round 4 of `icloud-invite`, W1). Should the second write fail, the first
-/// is taken back with `body` as it was, so the guests are not lost; the
-/// second write's error is the answer either way.
+/// is taken back with `body` as it was, so the guests are not lost, and the
+/// second write's error is the answer; where that fails too, the meeting stands
+/// without its guests, and the answer says so.
 #[allow(clippy::too_many_arguments)]
 async fn write_in_two_steps(
     client: &Client,
@@ -792,8 +793,13 @@ async fn write_in_two_steps(
         Err(err) => {
             // The first write may have landed although its answer did not:
             // the guests are put back where the server now holds none.
-            restore_guests(client, resource, body, credentials, &event.id).await;
-            return Err(err);
+            let guests = restore_guests(client, resource, body, credentials, &event.id).await;
+            return Err(match guests {
+                Guests::Gone => err.after_landed("guests"),
+                // Nothing was changed, or nobody can say more than the
+                // write's own answer does.
+                Guests::There | Guests::Unread => err,
+            });
         }
     };
     // A server that changed the body sends no ETag (RFC 4791 §5.3.4): the
@@ -816,30 +822,47 @@ async fn write_in_two_steps(
             ..event
         }),
         Err(err) => {
-            restore_guests(client, resource, body, credentials, &event.id).await;
-            Err(err)
+            let guests = restore_guests(client, resource, body, credentials, &event.id).await;
+            Err(match guests {
+                Guests::There => err.after_a_sent_step(),
+                // The first write landed, so without a look at the meeting
+                // its guests count as gone.
+                Guests::Gone | Guests::Unread => err.after_landed("guests"),
+            })
         }
     }
+}
+
+/// Where a meeting's guests are after a two-step write that failed
+/// ([`restore_guests`]).
+enum Guests {
+    /// The server holds them.
+    There,
+    /// The server held the meeting without them, and they could not be put
+    /// back.
+    Gone,
+    /// The meeting could not be read.
+    Unread,
 }
 
 /// After a two-step write that failed: where the server now holds the
 /// resource without guests although `body` had some, `body` goes back,
 /// matched against the version the server holds — read fresh, so neither a
 /// lost answer nor a missing ETag leaves the meeting without its guests
-/// (review round 2, finding 2). Best effort: a failure is logged.
+/// (review round 2, finding 2). Where the guests are now; a failure is logged.
 async fn restore_guests(
     client: &Client,
     resource: &Url,
     body: &str,
     credentials: &Credentials,
     event_id: &str,
-) {
+) -> Guests {
     let Ok((current, etag)) = get_resource(client, resource, credentials).await else {
         tracing::warn!(
             event_id,
             "the meeting could not be read after a failed switch"
         );
-        return;
+        return Guests::Unread;
     };
     let had_guests = |text: &str| {
         crate::ical_raw::component_ranges(text, "VEVENT")
@@ -851,23 +874,25 @@ async fn restore_guests(
             })
     };
     if had_guests(&current) || !had_guests(body) {
-        return;
+        return Guests::There;
     }
-    if let Err(err) = put_resource(
+    let restored = put_resource(
         client,
         resource,
         body.to_string(),
         etag.as_deref(),
         credentials,
     )
-    .await
-    {
+    .await;
+    if let Err(err) = &restored {
         tracing::warn!(
             event_id,
             %err,
             "the guests could not be written back after the switch failed",
         );
+        return Guests::Gone;
     }
+    Guests::There
 }
 
 /// `body` without the ATTENDEE rows of any of its VEVENTs.
@@ -1390,7 +1415,7 @@ async fn get_resource(
         });
     }
     if !status.is_success() {
-        return Err(crate::http::read_failure(response).await);
+        return Err(crate::http::read_failure(response).await.of_a_read());
     }
     let etag = extract_etag(&response);
     Ok((response.text().await?, etag))
@@ -1693,19 +1718,23 @@ pub enum DeleteOutcome {
 
 /// What a walk over calendars, task lists or address books keeps of the
 /// failures it walked past: the first that may have landed (a lost answer, a
-/// server error), which no later answer hides (277), and the last of the
+/// server error), which no later answer hides (277), then one that never
+/// reached its calendar, which is still to be asked, and the last of the
 /// others, for when nothing else works.
 #[derive(Debug, Default)]
 pub(crate) struct WalkFailures {
     unsure: Option<CaldavError>,
+    unreached: Option<CaldavError>,
     last: Option<CaldavError>,
 }
 
 impl WalkFailures {
     /// Remember one calendar's failure.
     pub(crate) fn keep(&mut self, err: CaldavError) {
-        if self.unsure.is_none() && crate::may_have_landed(&err) {
-            self.unsure = Some(err);
+        if crate::may_have_landed(&err) {
+            self.unsure.get_or_insert(err);
+        } else if matches!(err, CaldavError::Unreached(_)) {
+            self.unreached.get_or_insert(err);
         } else {
             self.last = Some(err);
         }
@@ -1720,7 +1749,7 @@ impl WalkFailures {
 
     /// What a walk that asked everywhere says, if anything failed.
     pub(crate) fn finish(self) -> Option<CaldavError> {
-        self.unsure.or(self.last)
+        self.unsure.or(self.unreached).or(self.last)
     }
 }
 
@@ -1785,9 +1814,9 @@ impl DeleteWalk {
         }
         match self.failures.finish() {
             Some(err) if crate::may_have_landed(&err) => Err(err),
-            Some(refused) if self.gone_on_replay => Err(CaldavError::Network(format!(
-                "{missing}: a replayed delete may have removed it; another calendar refused: \
-                 {refused}"
+            Some(failed) if self.gone_on_replay => Err(CaldavError::Network(format!(
+                "{missing}: a replayed delete may have removed it; another calendar failed: \
+                 {failed}"
             ))),
             Some(err) => Err(err),
             None if self.gone_on_replay => Ok(()),
@@ -2132,22 +2161,7 @@ pub async fn respond_to_event(
     let partstat = self_partstat(status)?;
     let resource = resource_url_for_event(base_url, event_id)?;
 
-    // Fetch the current body + ETag.
-    let mut get_headers = auth_header(credentials)?;
-    get_headers.insert(ACCEPT, HeaderValue::from_static("text/calendar"));
-    let response = client
-        .get(resource.clone())
-        .headers(get_headers)
-        .send_retrying()
-        .await?;
-    if !response.status().is_success() {
-        // A read: a 503 with Retry-After is a busy server, as on every other
-        // read (decision 270), and nothing was sent.
-        return Err(crate::http::read_failure(response).await);
-    }
-    let etag = extract_etag(&response);
-    let body = response.text().await?;
-
+    let (body, etag) = get_resource(client, &resource, credentials).await?;
     let new_body = set_self_partstat(&body, self_email, partstat).ok_or_else(|| {
         CaldavError::Protocol(format!(
             "'{self_email}' is not an attendee of event '{event_id}'"
@@ -3760,7 +3774,7 @@ END:VCALENDAR</c:calendar-data>
         };
         assert_eq!(
             text,
-            "nowhere: a replayed delete may have removed it; another calendar refused: \
+            "nowhere: a replayed delete may have removed it; another calendar failed: \
              refused: server-refused: need-privileges"
         );
     }
@@ -7093,6 +7107,199 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
         failures.keep(refused());
         assert!(matches!(failures.finish(), Some(CaldavError::Network(_))));
         assert!(WalkFailures::default().finish().is_none());
+
+        // A calendar that was never reached is still to be asked: that says
+        // more than another's refusal, and less than a lost answer or a busy
+        // server.
+        let unreached = || CaldavError::Unreached("refused".into());
+        let mut failures = WalkFailures::default();
+        failures.keep(unreached());
+        failures.keep(refused());
+        assert!(matches!(failures.finish(), Some(CaldavError::Unreached(_))));
+        let mut failures = WalkFailures::default();
+        failures.keep(unreached());
+        failures.keep(CaldavError::Network("timed out".into()));
+        assert!(matches!(failures.finish(), Some(CaldavError::Network(_))));
+        let mut failures = WalkFailures::default();
+        failures.keep(unreached());
+        assert!(failures.stopped(busy()).busy().is_some());
+    }
+
+    /// The second write of a switch that finds the server gone: the first one
+    /// landed and could not be taken back, so the save stands in part.
+    #[tokio::test]
+    async fn a_second_step_without_a_connection_stands_in_part() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let resource = Url::parse(&format!(
+            "http://{}/cal/m.ics",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = sock.read(&mut buf).await;
+            drop(listener);
+            let _ = sock
+                .write_all(b"HTTP/1.1 204 No Content\r\netag: \"2\"\r\nconnection: close\r\n\r\n")
+                .await;
+            let _ = sock.shutdown().await;
+        });
+        let err = write_in_two_steps(
+            &Client::new(),
+            &resource,
+            ANSWERED_SERIES,
+            ANSWERED_SERIES.to_string(),
+            None,
+            None,
+            sample_existing_event(&resource),
+            &creds("http://127.0.0.1"),
+        )
+        .await
+        .unwrap_err();
+        let core = crate::to_write_error(err);
+        assert_eq!(core.landed(), cal_core::Landed::Partly, "{core}");
+    }
+
+    /// A switch whose second write is turned away: with the guests back the
+    /// refusal holds for the whole save; where the server turns them away too,
+    /// the meeting stands without them, whatever the answer said.
+    #[tokio::test]
+    async fn a_refused_second_step_counts_what_the_first_left() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        for status in [403, 429, 507] {
+            for restored in [204, status] {
+                let mut server = Server::new_async().await;
+                let resource = Url::parse(&format!("{}/cal/m.ics", server.url())).unwrap();
+                let cleared = without_attendee_rows(ANSWERED_SERIES);
+                assert_ne!(cleared, ANSWERED_SERIES, "the series has guests");
+                let _get = server
+                    .mock("GET", "/cal/m.ics")
+                    .with_status(200)
+                    .with_header("etag", "\"2\"")
+                    .with_body(cleared)
+                    .create_async()
+                    .await;
+                // The guests out, the switch, the guests back in.
+                let puts = Arc::new(AtomicUsize::new(0));
+                let _put = server
+                    .mock("PUT", "/cal/m.ics")
+                    .with_status_code_from_request(move |_| {
+                        [204, status, restored][puts.fetch_add(1, Ordering::SeqCst)]
+                    })
+                    .create_async()
+                    .await;
+                let err = write_in_two_steps(
+                    &Client::new(),
+                    &resource,
+                    ANSWERED_SERIES,
+                    ANSWERED_SERIES.to_string(),
+                    None,
+                    None,
+                    sample_existing_event(&resource),
+                    &creds(&server.url()),
+                )
+                .await
+                .unwrap_err();
+                let landed = if restored == 204 {
+                    cal_core::Landed::Never
+                } else {
+                    cal_core::Landed::Partly
+                };
+                let core = crate::to_write_error(err);
+                assert_eq!(core.landed(), landed, "{status} {restored}: {core}");
+            }
+        }
+    }
+
+    /// A switch whose first write says nothing certain: with the guests
+    /// certainly gone and turned away, the meeting stands without them; with
+    /// the guests there, or the meeting unreadable, the write's own answer is
+    /// all there is to say.
+    #[tokio::test]
+    async fn a_failed_first_step_counts_what_it_left() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let cleared = without_attendee_rows(ANSWERED_SERIES);
+        for (first, read, held, landed) in [
+            (500, 200, cleared.as_str(), cal_core::Landed::Partly),
+            (500, 200, ANSWERED_SERIES, cal_core::Landed::Maybe),
+            (500, 500, "", cal_core::Landed::Maybe),
+            (412, 500, "", cal_core::Landed::Never),
+        ] {
+            let mut server = Server::new_async().await;
+            let resource = Url::parse(&format!("{}/cal/m.ics", server.url())).unwrap();
+            let _get = server
+                .mock("GET", "/cal/m.ics")
+                .with_status(read)
+                .with_header("etag", "\"2\"")
+                .with_body(held)
+                .create_async()
+                .await;
+            // The guests out, the guests back in.
+            let puts = Arc::new(AtomicUsize::new(0));
+            let _put = server
+                .mock("PUT", "/cal/m.ics")
+                .with_status_code_from_request(move |_| {
+                    [first, 403][puts.fetch_add(1, Ordering::SeqCst)]
+                })
+                .create_async()
+                .await;
+            let err = write_in_two_steps(
+                &Client::new(),
+                &resource,
+                ANSWERED_SERIES,
+                ANSWERED_SERIES.to_string(),
+                None,
+                None,
+                sample_existing_event(&resource),
+                &creds(&server.url()),
+            )
+            .await
+            .unwrap_err();
+            let core = crate::to_write_error(err);
+            assert_eq!(core.landed(), landed, "{first} {read}: {core}");
+        }
+    }
+
+    /// The meeting an edit or an answer starts from is read first. The server
+    /// refusing the read turned no change down: a 403 is a sign-in failure, any
+    /// other status an answer Aperio did not expect, and nothing is sent.
+    #[tokio::test]
+    async fn a_refused_read_before_an_update_is_no_refusal_of_the_change() {
+        for (status, class) in [
+            (403, cal_core::ErrorClass::Auth),
+            (400, cal_core::ErrorClass::Protocol),
+        ] {
+            let mut server = Server::new_async().await;
+            let resource = Url::parse(&format!("{}/cal/m.ics", server.url())).unwrap();
+            let _get = server
+                .mock("GET", mockito::Matcher::Any)
+                .with_status(status)
+                .create_async()
+                .await;
+            let put = server
+                .mock("PUT", mockito::Matcher::Any)
+                .expect(0)
+                .create_async()
+                .await;
+            let client = Client::new();
+            let creds = creds(&server.url());
+            let event = sample_existing_event(&resource);
+            let id = event.id.clone();
+            let updated = update_event(&client, event, &creds, &WriteCtx::default()).await;
+            let accepted = AttendeeStatus::Accepted;
+            let answered =
+                respond_to_event(&client, &resource, &id, "me@x.org", accepted, true, &creds);
+            for err in [updated.unwrap_err(), answered.await.unwrap_err()] {
+                let core = crate::to_write_error(err);
+                assert_eq!(core.class(), class, "{core}");
+                assert_eq!(core.refusal(), None, "{core}");
+            }
+            put.assert_async().await;
+        }
     }
 
     /// A delete that may have landed on an earlier calendar — its answer
@@ -7141,6 +7348,24 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
                 retry_after: Some(_),
                 ..
             })
+        ));
+
+        // A calendar that was never reached: the walk says so, unless a
+        // replayed delete may have removed the event before it.
+        let unreached = || Err(CaldavError::Unreached("refused".into()));
+        let mut walk = DeleteWalk::default();
+        assert!(!walk.step(unreached()));
+        assert!(!walk.step(refused()));
+        assert!(matches!(
+            walk.finish("gone".into()),
+            Err(CaldavError::Unreached(_))
+        ));
+        let mut walk = DeleteWalk::default();
+        assert!(!walk.step(Ok(DeleteOutcome::GoneOnReplay)));
+        assert!(!walk.step(unreached()));
+        assert!(matches!(
+            walk.finish("gone".into()),
+            Err(CaldavError::Network(_))
         ));
     }
 

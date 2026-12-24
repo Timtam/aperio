@@ -15,6 +15,12 @@ pub enum CaldavError {
     #[error("network error: {0}")]
     Network(String),
 
+    /// The server was never reached: the connection could not be made, so
+    /// nothing of the request was sent (`cal_core::Error::unreached`). Only
+    /// for a request that is the write's first ([`Self::after_a_sent_step`]).
+    #[error("network error: {0}")]
+    Unreached(String),
+
     /// The server returned an HTTP status we did not expect. Carries
     /// the status code so the UI can distinguish 401 (re-auth) from
     /// 404 (typo in the URL) from 5xx (server problem).
@@ -65,6 +71,15 @@ pub enum CaldavError {
         /// none Aperio can keep.
         retry_after: Option<std::time::Duration>,
     },
+
+    /// A later request of a write failed after an earlier one landed, and what
+    /// that one did could not be taken back (`cal_core::Error::after_landed`):
+    /// whatever the later answer says, something stands.
+    #[error("partly saved: {step}: {cause}")]
+    PartlySaved {
+        step: &'static str,
+        cause: Box<CaldavError>,
+    },
 }
 
 /// A refusal's text as the core renders it (`server-refused: <detail>`).
@@ -91,6 +106,47 @@ impl CaldavError {
         }
     }
 
+    /// The failure of a request that followed another of the same write: that
+    /// one was sent, so nothing says any more that nothing was.
+    pub(crate) fn after_a_sent_step(self) -> Self {
+        match self {
+            CaldavError::Unreached(message) => CaldavError::Network(message),
+            other => other,
+        }
+    }
+
+    /// This error, met by a read a write waits for. The server did not turn
+    /// the change down, which never got there: a 403 is a sign-in failure, as
+    /// for every read, and is said as a 401, since a write's own 403 is the
+    /// server's refusal (F7, DESIGN-write-operations.md §10). Any other status
+    /// a write reads as one is an answer Aperio did not expect.
+    pub(crate) fn of_a_read(self) -> Self {
+        match self {
+            CaldavError::Http {
+                status: 403,
+                message,
+            } => CaldavError::Http {
+                status: 401,
+                message,
+            },
+            CaldavError::Http { status, message }
+                if cal_core::WriteRefusal::turned_down_by_status(status).is_some() =>
+            {
+                CaldavError::Protocol(format!("HTTP {status}: {message}"))
+            }
+            other => other,
+        }
+    }
+
+    /// This error, met by the request `step` after another of the same write
+    /// landed and stands.
+    pub(crate) fn after_landed(self, step: &'static str) -> Self {
+        CaldavError::PartlySaved {
+            step,
+            cause: Box::new(self),
+        }
+    }
+
     /// How the server turned the request away for throttling, and the wait
     /// it named: `None` for every other error.
     pub(crate) fn busy(&self) -> Option<(cal_core::BusyDetail, Option<std::time::Duration>)> {
@@ -114,7 +170,11 @@ impl From<ical_mapping::IcalError> for CaldavError {
 
 impl From<reqwest::Error> for CaldavError {
     fn from(err: reqwest::Error) -> Self {
-        CaldavError::Network(err.to_string())
+        if err.is_connect() {
+            CaldavError::Unreached(err.to_string())
+        } else {
+            CaldavError::Network(err.to_string())
+        }
     }
 }
 

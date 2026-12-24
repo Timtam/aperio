@@ -318,17 +318,17 @@ impl WriteRefusal {
 
     /// Whether a server that answered a write with this HTTP status turned the
     /// write down whole: it read the request and wrote nothing (bad request,
-    /// too large, wrong media type, unprocessable, too many requests, no
-    /// storage). The statuses the adapters already name — 401, 403, 404, 409,
-    /// 412 — carry their own error; a 5xx may come after a part was written
-    /// and says nothing either way.
+    /// not allowed, too large, wrong media type, unprocessable, too many
+    /// requests, no storage). The statuses the adapters already name — 401,
+    /// 404, 409, 412 — carry their own error; a 5xx may come after a part was
+    /// written and says nothing either way.
     ///
     /// Where a write is refused this way, an adapter reports the refusal
     /// [`Self::turned_down_by_status`] names — a busy provider for 429,
-    /// [`Self::ServerRefused`] for the rest — rather than a protocol error, so
-    /// that a caller deciding whether the write may have landed (splitting a
-    /// series undoes its new part only when the cut certainly did not,
-    /// decision 144) is told the truth.
+    /// [`Self::ServerRefused`] for the rest ([`crate::Error::turned_down`]) —
+    /// rather than a protocol error, so that a caller deciding whether the
+    /// write may have landed (splitting a series undoes its new part only when
+    /// the cut certainly did not, decision 144) is told the truth.
     pub const fn refused_status(status: u16) -> bool {
         Self::turned_down_by_status(status).is_some()
     }
@@ -337,12 +337,84 @@ impl WriteRefusal {
     /// busy provider for 429 (decision 270), the server's own refusal for the
     /// other statuses [`Self::refused_status`] knows, `None` otherwise. The one
     /// place that says which comes first, for every adapter.
+    ///
+    /// A 403 on a write is the server's refusal, not a sign-in that failed: it
+    /// knows the account and does not let it change this, and signing in again
+    /// changes nothing (F7, DESIGN-write-operations.md §10). A read answered
+    /// 403 stays a sign-in failure, in the adapters' own mapping.
     pub const fn turned_down_by_status(status: u16) -> Option<Self> {
         match status {
             429 => Some(Self::ProviderBusy),
-            400 | 413 | 415 | 422 | 507 => Some(Self::ServerRefused),
+            400 | 403 | 413 | 415 | 422 | 507 => Some(Self::ServerRefused),
             _ => None,
         }
+    }
+}
+
+/// The reason an error answer gives, trimmed and at most 160 characters, for
+/// the sentence that says the server refused: "HTTP 400" alone tells the user
+/// nothing they can act on. Read from the envelopes the providers use — an
+/// `error` object with a `message` or an `error` text, or a `message` or
+/// `detail` (RFC 9457) of the answer itself —, else the first line of a plain
+/// answer. Markup, a proxy's page or a CalDAV body, says nothing to read out.
+///
+/// An adapter's error may keep only the first characters of the answer, so a
+/// longer envelope arrives cut and is no JSON any more. The first `"message"`
+/// string is then read as far as it goes: it is the error's own, before the
+/// details and the request ids that make an envelope long. Without one, the
+/// text under `"error"` or `"detail"` is.
+fn reason_in(body: &str) -> Option<String> {
+    let reason = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(value) => {
+            let error = value.get("error");
+            error
+                .and_then(|error| error.get("message"))
+                .or(error.filter(|error| error.is_string()))
+                .or_else(|| value.get("message"))
+                .or_else(|| value.get("detail"))?
+                .as_str()?
+                .to_string()
+        }
+        Err(_) if !body.trim_start().starts_with(['{', '[']) => {
+            let line = body.trim_start().lines().next()?;
+            (!line.starts_with('<')).then(|| line.to_string())?
+        }
+        Err(_) => ["\"message\"", "\"error\"", "\"detail\""]
+            .into_iter()
+            .find_map(|key| cut_string(&body[body.find(key)? + key.len()..]))?,
+    };
+    // One line: the sentence goes on after it.
+    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!reason.is_empty()).then(|| reason.chars().take(160).collect())
+}
+
+/// The string `rest` holds after a member's name, as far as a cut answer goes;
+/// `None` where its value is no string. An escape the cut went through is left
+/// out.
+fn cut_string(rest: &str) -> Option<String> {
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let mut escaped = false;
+    let end = rest.find(|c| {
+        let ends = c == '"' && !escaped;
+        escaped = c == '\\' && !escaped;
+        ends
+    });
+    let mut text = &rest[..end.unwrap_or(rest.len())];
+    loop {
+        if let Ok(read) = serde_json::from_str::<String>(&format!("\"{text}\"")) {
+            return Some(read);
+        }
+        text = &text[..text.rfind('\\')?];
+    }
+}
+
+/// What the surfaces say of a write turned down with `status`: the status, and
+/// the reason the `answer` gives where it gives one ([`reason_in`]).
+pub(crate) fn turned_down_words(status: u16, answer: &str) -> String {
+    match reason_in(answer) {
+        Some(reason) => format!("HTTP {status}: {reason}"),
+        None => format!("HTTP {status}"),
     }
 }
 
@@ -369,14 +441,14 @@ mod tests {
             WriteRefusal::turned_down_by_status(429),
             Some(WriteRefusal::ProviderBusy)
         );
-        for status in [400, 413, 415, 422, 507] {
+        for status in [400, 403, 413, 415, 422, 507] {
             assert_eq!(
                 WriteRefusal::turned_down_by_status(status),
                 Some(WriteRefusal::ServerRefused),
                 "{status}"
             );
         }
-        for status in [200, 401, 403, 404, 409, 412, 500, 502, 503] {
+        for status in [200, 401, 404, 409, 412, 500, 502, 503] {
             assert_eq!(
                 WriteRefusal::turned_down_by_status(status),
                 None,
@@ -387,7 +459,101 @@ mod tests {
         let refused: Vec<u16> = (0..1000u16)
             .filter(|&status| WriteRefusal::refused_status(status))
             .collect();
-        assert_eq!(refused, [400, 413, 415, 422, 429, 507]);
+        assert_eq!(refused, [400, 403, 413, 415, 422, 429, 507]);
+    }
+
+    /// The one mapping of a write's refused status every adapter uses: the
+    /// status, and the reason a JSON answer gives. A busy answer and any
+    /// status that turned nothing down keep the adapter's own error.
+    #[test]
+    fn a_write_turned_down_is_the_servers_refusal_with_its_reason() {
+        let said = |status, answer| {
+            let err = Error::turned_down(status, answer).expect("a refusal");
+            assert_eq!(err.class(), ErrorClass::Forbidden, "{err:?}");
+            assert_eq!(err.refusal(), Some(WriteRefusal::ServerRefused), "{err:?}");
+            assert!(err.never_landed(), "{err:?}");
+            err.message().to_string()
+        };
+        assert_eq!(said(403, ""), "server-refused: HTTP 403");
+        assert_eq!(said(400, "<html>no</html>"), "server-refused: HTTP 400");
+        // Google and Graph; a cut answer is read as far as it goes.
+        for body in [
+            r#"{"error":{"code":403,"message":"You need writer access."}}"#,
+            r#"{"error": {"code": 403, "message" : "You need writer access.", "errors": [{"mess"#,
+        ] {
+            assert_eq!(
+                said(403, body),
+                "server-refused: HTTP 403: You need writer access."
+            );
+        }
+        // Vikunja's envelope, its v2 problem, Todoist's.
+        for body in [
+            r#"{"code":4001,"message":"no"}"#,
+            r#"{"title":"Forbidden","status":403,"detail":"no"}"#,
+            r#"{"error":"no","error_code":32,"http_code":403}"#,
+        ] {
+            assert_eq!(said(403, body), "server-refused: HTTP 403: no");
+        }
+        assert_eq!(said(422, r#"{"message":" "}"#), "server-refused: HTTP 422");
+        for status in [401, 404, 409, 412, 429, 500, 503] {
+            assert!(Error::turned_down(status, "").is_none(), "{status}");
+        }
+    }
+
+    /// An error keeps only the first 300 characters of an answer, so a
+    /// realistic envelope of Google's or Graph's arrives cut: its reason is
+    /// still read, itself cut where the answer is.
+    #[test]
+    fn the_reason_is_read_from_a_cut_answer() {
+        let long = "The recurrence rule does not generate an occurrence on the start date \
+                    of the event, so the event cannot be saved as it is.";
+        let body = format!(
+            r#"{{"error":{{"code":400,"message":"{long}","errors":[{{"domain":"global","reason":"invalid","message":"{long}"}}],"innerError":{{"date":"2026-09-26T10:00:00","request-id":"0f6c1d2e-9a8b-4c3d-8e7f-6a5b4c3d2e1f"}}}}}}"#
+        );
+        let cut: String = body.chars().take(300).collect();
+        assert!(serde_json::from_str::<serde_json::Value>(&cut).is_err());
+        assert_eq!(reason_in(&cut).as_deref(), Some(long));
+        let cut_early: String = body.chars().take(60).collect();
+        assert!(reason_in(&cut_early).is_some_and(|r| long.starts_with(&r)));
+    }
+
+    #[test]
+    fn a_servers_reason_is_cut_at_160_characters_and_unescaped() {
+        let long = "ä".repeat(200);
+        assert_eq!(
+            reason_in(&format!(r#"{{"message":"{long}"}}"#)).unwrap(),
+            "ä".repeat(160)
+        );
+        // Cut before the closing quote, with an escaped quote inside.
+        assert_eq!(
+            reason_in(r#"{"error":{"message":"say \"no\" to"#).unwrap(),
+            r#"say "no" to"#
+        );
+        // Escapes are read in a cut answer too, one the cut went through is
+        // left out, and Todoist's reason stands under "error".
+        for (cut, reason) in [
+            (r#"{"message":"don\u0027t\nmove","ext"#, "don't move"),
+            (r#"{"message":"don\u0027t\u00"#, "don't"),
+            (r#"{"message":"a path C:\\"#, r"a path C:\"),
+            (
+                r#"{"error":"Invalid argument","error_ext"#,
+                "Invalid argument",
+            ),
+            (r#"{"status":403,"detail":"no rights","ext"#, "no rights"),
+        ] {
+            assert_eq!(reason_in(cut).as_deref(), Some(reason), "{cut}");
+        }
+        // An envelope without a reason, whole and cut, and markup say none; a
+        // plain answer says its first line.
+        for silent in [
+            r#"{"error":{}}"#,
+            r#"{"error":{"co"#,
+            "\n<?xml version='1.0'?>",
+            " ",
+        ] {
+            assert_eq!(reason_in(silent), None, "{silent:?}");
+        }
+        assert_eq!(reason_in(" not yours \nat all").unwrap(), "not yours");
     }
 
     /// The name a busy word goes under on the wire is the word its text
@@ -514,11 +680,11 @@ mod tests {
 
     #[test]
     fn a_refusing_status_is_one_that_wrote_nothing() {
-        for status in [400, 413, 415, 422, 429, 507] {
+        for status in [400, 403, 413, 415, 422, 429, 507] {
             assert!(WriteRefusal::refused_status(status), "{status}");
         }
-        // Named elsewhere (401, 403, 404, 409, 412), or unknown either way.
-        for status in [200, 401, 403, 404, 409, 412, 500, 502, 503, 504] {
+        // Named elsewhere (401, 404, 409, 412), or unknown either way.
+        for status in [200, 401, 404, 409, 412, 500, 502, 503, 504] {
             assert!(!WriteRefusal::refused_status(status), "{status}");
         }
     }

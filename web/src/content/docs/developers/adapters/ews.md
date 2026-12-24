@@ -287,12 +287,13 @@ The endpoint is discovered or user-supplied.
     answer, which leaves nothing to take back, has that WARN too.
   - The manifest declares it (`recurrence.deletions_in_steps`), and the
     surfaces show a "please wait" dialog while such a series is created.
-- **A create turned down whole is a refusal.** `create_event` maps through
-  `to_create_error`, as an update does: a busy server first
-  (`ErrorServerBusy`, also in an HTTP 500 fault, and HTTP 429) is
-  `provider-busy` (decision 270); any other code of `REFUSED_UPDATE_CODES`
-  and the refused statuses 400, 413, 415, 422 and 507 are `server-refused`.
-  Plain creates too: such a create said a protocol error before.
+- **A write turned down whole is a refusal.** Every write maps through
+  `to_write_error`: a busy server first (`ErrorServerBusy`, also in an HTTP
+  500 fault, and HTTP 429) is `provider-busy` (decision 270); any other code of
+  `REFUSED_WRITE_CODES` and the refused statuses 400, 403, 413, 415, 422 and
+  507 are `server-refused`. `ErrorAccessDenied` is one of the codes: to a write
+  it means no rights, which no new sign-in gives; to a read it stays a sign-in
+  failure.
 - **The iCalendar UID comes with the details.** The detail `GetItem` asks for
   `calendar:UID` (live rounds ICS to ICS-4 read it there); `SyncFolderItems`
   does not, as nobody measured whether it may. A row has its `ical_uid` once

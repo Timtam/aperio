@@ -92,6 +92,13 @@ pub struct Discovery {
     /// adapter returns empty contact listings. Discovery fails only
     /// when BOTH homes are absent (see `run`).
     pub addressbook_home_url: Option<Url>,
+    /// The probe for `calendar_home_url` got no answer about it: `None` there
+    /// is then unknown, not absent, and the adapter asks again before it
+    /// relies on it ([`probe_calendar_home`]). Taken for absent, a delete
+    /// said the event was gone.
+    pub calendar_home_probe_failed: bool,
+    /// The same for `addressbook_home_url` ([`probe_addressbook_home`]).
+    pub addressbook_home_probe_failed: bool,
     /// True when the server advertises RFC 6638 calendar auto-scheduling
     /// (it exposes a `schedule-outbox-URL` on the principal) AND we found a
     /// usable `mailto:` organizer address. When false the adapter never
@@ -128,35 +135,32 @@ pub async fn run(client: &Client, credentials: &Credentials) -> CaldavResult<Dis
     // Both homes are best-effort: a server may surface only CalDAV
     // (calendars/tasks) or only CardDAV (contacts — e.g. Synology
     // Contacts advertises an addressbook-home-set but no
-    // calendar-home-set). A missing/404 probe just means "this server
-    // doesn't surface that side"; the trait methods then return empty
-    // listings for it. We only tear discovery down when NEITHER home is
+    // calendar-home-set). The trait methods then return empty listings for
+    // the other side. We only tear discovery down when NEITHER home is
     // present (below), which is the real "wrong URL / not a DAV server"
-    // signal. A busy server is no answer about either side (decision 270):
-    // read as "not surfaced", it would be cached as an account without
-    // calendars or contacts.
-    let calendar_home_url = match find_calendar_home(client, &principal_url, credentials).await {
-        Ok(url) => Some(url),
-        Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
-        Err(err) => {
-            debug!(?err, "calendar-home-set discovery skipped");
-            None
-        }
-    };
-    let addressbook_home_url =
-        match find_addressbook_home(client, &principal_url, credentials).await {
-            Ok(url) => Some(url),
-            Err(err) if crate::busy_detail(&err).is_some() => return Err(err),
-            Err(err) => {
-                debug!(?err, "addressbook-home-set discovery skipped");
-                None
-            }
-        };
-    if calendar_home_url.is_none() && addressbook_home_url.is_none() {
-        return Err(CaldavError::Discovery(
-            "server advertised neither a calendar-home-set nor an addressbook-home-set".into(),
-        ));
+    // signal. A probe without an answer is marked and asked again when its
+    // side is needed. A busy server ends discovery (decision 270).
+    let calendar_home = probe_calendar_home(client, &principal_url, credentials).await;
+    let addressbook_home = probe_addressbook_home(client, &principal_url, credentials).await;
+    if let Some(busy) = [&calendar_home, &addressbook_home]
+        .into_iter()
+        .filter_map(|home| home.as_ref().err())
+        .find(|err| err.busy().is_some())
+    {
+        return Err(busy.clone());
     }
+    let calendar_home_probe_failed = calendar_home.is_err();
+    let addressbook_home_probe_failed = addressbook_home.is_err();
+    let (calendar_home_url, addressbook_home_url) = match (calendar_home, addressbook_home) {
+        (Ok(None), Ok(None)) => {
+            return Err(CaldavError::Discovery(
+                "server advertised neither a calendar-home-set nor an addressbook-home-set".into(),
+            ))
+        }
+        // No side was found, and one of them was not told: that is why.
+        (Err(err), Err(_) | Ok(None)) | (Ok(None), Err(err)) => return Err(err),
+        (calendars, contacts) => (calendars.ok().flatten(), contacts.ok().flatten()),
+    };
     // RFC 6638 scheduling support + organizer address. Best-effort: a
     // server without the properties (or an odd response) just means "no
     // scheduling", which hides the notify toggle rather than failing.
@@ -165,6 +169,8 @@ pub async fn run(client: &Client, credentials: &Credentials) -> CaldavResult<Dis
         principal_url,
         calendar_home_url,
         addressbook_home_url,
+        calendar_home_probe_failed,
+        addressbook_home_probe_failed,
         supports_scheduling: false,
         calendar_user_address: None,
         calendar_user_addresses: Vec::new(),
@@ -409,6 +415,48 @@ async fn find_principal(
     dav_root.join(&href).map_err(Into::into)
 }
 
+/// The account's calendar home, or `None` where the server answered that it
+/// has none (`told`).
+pub async fn probe_calendar_home(
+    client: &Client,
+    principal_url: &Url,
+    credentials: &Credentials,
+) -> CaldavResult<Option<Url>> {
+    told(find_calendar_home(client, principal_url, credentials).await)
+}
+
+/// The account's address-book home, as [`probe_calendar_home`].
+pub async fn probe_addressbook_home(
+    client: &Client,
+    principal_url: &Url,
+    credentials: &Credentials,
+) -> CaldavResult<Option<Url>> {
+    told(find_addressbook_home(client, principal_url, credentials).await)
+}
+
+/// What a home-set probe says about its side of the account. An answer that
+/// names no home, or one that turns the question itself down (a 400, 405, 415,
+/// 422 or 501), is the server's: it has none. Anything else says nothing about
+/// it, and is the error: a lost answer, a server error, a refused sign-in, a
+/// busy server, or a "not found" for the principal discovery was just given,
+/// as a proxy answers while the server behind it starts.
+fn told(found: CaldavResult<Url>) -> CaldavResult<Option<Url>> {
+    match found {
+        Ok(url) => Ok(Some(url)),
+        Err(err) => {
+            debug!(?err, "home-set probe found no home");
+            match err {
+                CaldavError::Discovery(_) => Ok(None),
+                CaldavError::Http {
+                    status: 400 | 405 | 415 | 422 | 501,
+                    ..
+                } => Ok(None),
+                err => Err(err),
+            }
+        }
+    }
+}
+
 async fn find_calendar_home(
     client: &Client,
     principal_url: &Url,
@@ -639,6 +687,38 @@ mod tests {
             discovery.addressbook_home_url.as_ref().unwrap().path(),
             "/addressbooks/alice/",
         );
+    }
+
+    /// An answer without a home, and one that turns the question down, are the
+    /// server's; anything else says nothing about that side.
+    #[test]
+    fn only_an_answer_says_a_home_is_absent() {
+        let http = |status| CaldavError::Http {
+            status,
+            message: String::new(),
+        };
+        for absent in [
+            CaldavError::Discovery("no home".into()),
+            http(400),
+            http(405),
+            http(501),
+        ] {
+            assert!(matches!(told(Err(absent)), Ok(None)));
+        }
+        for unknown in [
+            CaldavError::Network("reset".into()),
+            CaldavError::Unreached("refused".into()),
+            CaldavError::Protocol("no XML".into()),
+            http(401),
+            http(403),
+            http(404),
+            http(408),
+            http(410),
+            http(500),
+            http(503),
+        ] {
+            assert!(told(Err(unknown.clone())).is_err(), "{unknown:?}");
+        }
     }
 
     #[tokio::test]
