@@ -27,7 +27,7 @@ seven calls. Where a bare id was, there is now an object, `cal_core::ItemRef`:
 ```
 
 `container_id` is the calendar or address book the user saw it in. A deletion
-of an event may carry a third field, `version`: the `etag` of the event as the
+may carry a third field, `version`: the `etag` of the event or contact as the
 user saw it.
 
 | Call | Before | Now |
@@ -47,13 +47,14 @@ So:
    calendar for the id, take the search out: at Google a guest's copy of a
    meeting has the same id, and a search could delete the wrong one. Where the
    item is not in its container, answer `not_found`.
-4. Where your provider can tell versions apart, change and delete an event only
-   over the one the user saw: the `etag` of the event `update_event` gets, the
-   `version` of the one `delete_event` gets. Where it holds another by now,
-   write nothing and answer `conflict`. Aperio then reads the event again with
-   `get_series_rows`, lays the change over what it finds and calls you once
-   more, or tells the user that somebody else changed the same thing. Without a
-   version, go ahead.
+4. Where your provider can tell versions apart, change and delete an event or
+   a contact only over the one the user saw: the `etag` of what `update_event`
+   and `update_contact` get, the `version` of what `delete_event` and
+   `delete_contact` get. Where it holds another by now, write nothing and
+   answer `conflict`. Aperio then reads the event again with `get_series_rows`,
+   or the contact's book with `get_contacts`, lays the change over what it
+   finds and calls you once more, or tells the user that somebody else changed
+   the same thing. Without a version, go ahead.
 
 A 6 finds none of its arguments in such a call, so it no longer loads.
 

@@ -57,8 +57,9 @@ The endpoint is discovered or user-supplied.
   and asks for `NeverOverwrite`, so a change made in between is refused too
   (`ErrorIrresolvableConflict`, `ErrorStaleObject`). `DeleteItem` has no such
   setting; the key is read right before. A changed occurrence whose own item
-  could not be read names no version (`inherited:`). Tasks and contacts are
-  written with `AlwaysOverwrite`.
+  could not be read names no version (`inherited:`). A contact goes over the
+  ChangeKey its edit was made from the same way, without a read before it: every
+  field is written. Tasks are written with `AlwaysOverwrite`.
 - **An exception carries its own content.** A changed occurrence is an item of
   its own on the server, with its own subject, body, location and reminder. The
   read used to build its row from the SERIES and fetch the exception's item

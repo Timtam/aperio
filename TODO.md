@@ -270,12 +270,10 @@ Siehe DESIGN §4.2.
       - [ ] **Verschieben innerhalb eines Google-Kontos per `events.move`**:
         nähme die Löschungen ohne Schritte mit; heute legt Aperio am Ziel an
         und löscht am Ursprung.
-      - [ ] **CardDAV: Kontakt löschen trifft nur das erste Adressbuch**
-        (gefunden in PR 7): `contacts::delete_contact` liest 404 als Erfolg,
-        und der Lauf über alle Adressbücher in `lib.rs::delete_contact` endet
-        beim ersten `Ok`. Liegt der Kontakt im zweiten Adressbuch, sagt
-        Aperio „gelöscht“ und löscht nichts. Wie bei Terminen und Aufgaben
-        sollte das Löschen ein `DeleteOutcome` liefern und der Lauf weitergehen.
+      - [x] **CardDAV: Kontakt löschen trifft nur das erste Adressbuch**
+        (gefunden in PR 7; Stufe 6-2a der ausstehenden Änderungen,
+        2026-12-23): Das Löschen nennt das Adressbuch, in dem du den Kontakt
+        gesehen hast, und nur dort wird gesucht.
       - [x] **Automatische Schreibvorgänge sagen ihr Scheitern**
         (gefunden in PR 7, Entscheidung 273; Stufe 5-3 der ausstehenden
         Änderungen, 2026-12-23): Der Übertrag am Morgen, das Anheften einer
@@ -872,6 +870,17 @@ Vorschläge sind nicht aufgenommen.
       crates/host-core/src/task_write.rs). Zwischen zwei lokalen Listen geht es.
       Nach dem Anlegen der Kopie dasselbe anlegen wie nach einem Abhaken an Ort
       und Stelle (`cal_core::follows_completion`).
+
+- [ ] **Google: Eine Kontaktgruppe zu speichern entfernt Mitglieder ohne
+      E-Mail-Adresse** (Nebenbefund aus Stufe 6-2c der ausstehenden
+      Änderungen, geprüft 2026-12-23): Aperio zeigt in einer Gruppe nur
+      Personen mit Adresse. Beim Speichern vergleicht `update_contact_group`
+      (crates/adapter-google/src/contacts.rs) die gezeigten Mitglieder mit
+      denen bei Google und nimmt alle übrigen heraus, auch wenn du nur den
+      Namen geändert hast. Haben zwei Kontakte dieselbe Adresse, kann statt
+      des einen der andere in der Gruppe landen. Vorschlag: Mitglieder nur
+      anfassen, wenn die Liste geändert wurde, und nur die herausnehmen, die
+      Aperio gezeigt hatte.
 
 - [ ] **Wiederkehrende Aufgabe: vom eigentlichen Tag aus weiterzählen**
       (Prüfrunden 2 und 3 der Stufe 5, geprüft 2026-12-23): Der nächste

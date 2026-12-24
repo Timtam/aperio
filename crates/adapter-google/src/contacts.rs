@@ -846,8 +846,26 @@ async fn update_person(state: &ApiState, contact: Contact) -> GoogleResult<Conta
     // contact would delete every custom date they had.
     let keep = other_events(state, &contact.id).await?;
     let body = contact_to_person_body(&contact, &keep);
-    let person: Person = patch_absolute(state, &url, &body).await?;
+    let person: Person = patch_absolute(state, &url, &body)
+        .await
+        .map_err(changed_since_it_was_read)?;
     Ok(person_to_contact(person, GOOGLE_CONTACT_LIST_ID))
+}
+
+/// An update of a person carries the `etag` it was made from in its body, and
+/// Google answers `400 FAILED_PRECONDITION` where the person has another by now
+/// (People API, `people.updateContact`): the 412 it is elsewhere.
+fn changed_since_it_was_read(err: GoogleError) -> GoogleError {
+    match err {
+        GoogleError::Http {
+            status: 400,
+            message,
+        } if message.contains("FAILED_PRECONDITION") => GoogleError::Http {
+            status: 412,
+            message,
+        },
+        err => err,
+    }
 }
 
 /// The contact's dated entries OTHER than the anniversary, as raw JSON ready
@@ -947,6 +965,16 @@ async fn update_contact_group(state: &ApiState, contact: Contact) -> GoogleResul
     let existing: ContactGroup = get_absolute(state, &existing_url)
         .await
         .map_err(read_before_write)?;
+    // The name goes out with the group's version, its members without one: what
+    // somebody else put into the group since would go again.
+    if let (Some(seen), Some(held)) = (&contact.etag, &existing.etag) {
+        if seen != held {
+            return Err(GoogleError::Http {
+                status: 412,
+                message: "the group has been changed since it was read".into(),
+            });
+        }
+    }
     let existing_member_ids: Vec<String> =
         existing.member_resource_names.clone().unwrap_or_default();
 
@@ -971,7 +999,7 @@ async fn update_contact_group(state: &ApiState, contact: Contact) -> GoogleResul
         let url = format!("{}/{}", state.people_base, contact.id);
         let body = serde_json::json!({
             "contactGroup": {
-                "etag": contact.etag.clone().unwrap_or_default(),
+                "etag": existing.etag.clone().unwrap_or_default(),
                 "name": contact.display_name,
             },
             "updateGroupFields": "name",
@@ -2658,6 +2686,84 @@ mod tests {
                 other => panic!("{name}: {other:?}"),
             }
             renamed.assert_async().await;
+        }
+    }
+
+    /// A group somebody changed since it was read is left as it stands: what they
+    /// put into it would go again. One whose version is unknown is written.
+    #[tokio::test]
+    async fn a_group_changed_since_it_was_read_is_a_conflict() {
+        for (seen, goes) in [(Some("e1"), true), (Some("e0"), false), (None, true)] {
+            let mut server = Server::new_async().await;
+            let _searches = searches(&mut server, 200).await;
+            let _existing = group_as_it_stands(&mut server).await;
+            let renamed = server
+                .mock("PUT", "/contactGroups/g1")
+                .match_body(Matcher::Regex(r#""etag":"e1""#.into()))
+                .with_status(200)
+                .with_body(r#"{"resourceName":"contactGroups/g1","etag":"e2","name":"Renamed"}"#)
+                .expect(usize::from(goes))
+                .create_async()
+                .await;
+            let modified = server
+                .mock("POST", "/contactGroups/g1/members:modify")
+                .with_status(200)
+                .with_body("{}")
+                .expect_at_most(usize::from(goes))
+                .create_async()
+                .await;
+            let edit = Contact {
+                etag: seen.map(str::to_string),
+                ..group_named("Renamed")
+            };
+            let saved = update_contact_group(&fixture_state(&server.url()), edit).await;
+            renamed.assert_async().await;
+            modified.assert_async().await;
+            match saved {
+                Ok(_) => assert!(goes, "{seen:?}"),
+                Err(err) => {
+                    assert!(!goes, "{seen:?}: {err:?}");
+                    assert!(
+                        matches!(err, GoogleError::Http { status: 412, .. }),
+                        "{err:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Google answers an outdated `etag` of a person with 400 and a word of its
+    /// own; any other 400 is a refusal as before.
+    #[tokio::test]
+    async fn a_person_changed_since_it_was_read_is_a_conflict() {
+        let person: Person = serde_json::from_value(serde_json::json!({
+            "resourceName": "people/c1",
+            "etag": "e1",
+            "names": [{"displayName": "Max"}],
+        }))
+        .unwrap();
+        let contact = person_to_contact(person, GOOGLE_CONTACT_LIST_ID);
+        for (word, read_as) in [("FAILED_PRECONDITION", 412), ("INVALID_ARGUMENT", 400)] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("GET", Matcher::Any)
+                .with_status(200)
+                .with_body(r#"{"resourceName":"people/c1"}"#)
+                .create_async()
+                .await;
+            server
+                .mock("PATCH", Matcher::Any)
+                .with_status(400)
+                .with_body(format!(r#"{{"error":{{"code":400,"status":"{word}"}}}}"#))
+                .create_async()
+                .await;
+            let err = update_person(&fixture_state(&server.url()), contact.clone())
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, GoogleError::Http { status, .. } if status == read_as),
+                "{word}: {err:?}"
+            );
         }
     }
 

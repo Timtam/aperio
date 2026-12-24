@@ -62,6 +62,12 @@ list (group)* and the person fields give way to a member editor — one member
 per line, either `Name <email@example.com>` or a bare email address. A
 distribution list has no photo.
 
+If somebody else changed the contact while you had it open, or you did on
+another device, both changes stay: your new number and the new postal address
+from there. Only where both changed the same thing, say both the email
+addresses, does Aperio save nothing, and it tells you so. Microsoft 365 does
+not work this way yet; there, whatever was saved last stays.
+
 ## Labels: which phone number is which
 
 An email address, a phone number or a website is never just the value. Each one

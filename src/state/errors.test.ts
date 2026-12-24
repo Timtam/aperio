@@ -45,6 +45,12 @@ describe('errorMessage', () => {
     expect(writeErrorMessage({ code: 'network', message: 'timed out' }, t)).toBe('network: timed out');
   });
 
+  it('says a change somebody else got in first with in words', () => {
+    for (const err of coreCarriers(Facts.plain('conflict', 'HTTP 412'))) {
+      expect(writeErrorMessage(err, t)).toBe(t('common.changedOnServer'));
+    }
+  });
+
   it("says an Error as its message, without Expo's English in front", () => {
     expect(errorMessage(new Error('x'))).toBe('x');
     for (const err of carriers('network', 'timed out').slice(1)) {
@@ -185,6 +191,7 @@ describe('the new sentences', () => {
     for (const key of [
       'common.providerBusy',
       'common.tryAgainLater',
+      'common.changedOnServer',
       'common.accessNotGranted',
       'dialogs.event.availability.failed',
     ]) {

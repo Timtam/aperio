@@ -146,10 +146,17 @@ export const createContact = async (
     await replanningBirthdays(CalFfi.createContactJson(listId, JSON.stringify(contact))),
   ) as Contact;
 
-/** Full-overwrite update; the contact's `list_id` selects the route. */
-export const updateContact = async (contact: Contact): Promise<Contact> =>
+/** Save an edited contact; its `list_id` selects the route. `before` is the
+ *  contact as the editor opened it: where somebody else changed it since, the
+ *  edit goes over what stands there now, unless both changed the same thing. */
+export const updateContact = async (
+  contact: Contact,
+  before: Contact,
+): Promise<Contact> =>
   JSON.parse(
-    await replanningBirthdays(CalFfi.updateContactJson(JSON.stringify(contact))),
+    await replanningBirthdays(
+      CalFfi.updateContactJson(JSON.stringify({ ...contact, before })),
+    ),
   ) as Contact;
 
 /** Delete a contact. Pass the owning `listId` so the delete routes to the right

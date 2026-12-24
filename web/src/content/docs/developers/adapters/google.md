@@ -378,6 +378,11 @@ reaches through `series_steps::Provider`:
     busy, a used-up limit, never sent, a server error — fails the save with
     nothing written. Before, such a member was left out of a new group, or
     taken out of an edited one.
+  - A person's update carries the `etag` its edit was made from in the body.
+    Google answers `400 FAILED_PRECONDITION` where the person has another by
+    now, which is `Conflict`: Aperio reads the contacts again and lays the edit
+    over them. A group's version is compared with the group just read, as
+    `members:modify` takes none. Deleting a contact takes none either.
   - A contact edit reads the contact's other dates first, as the PATCH
     replaces the whole list. A busy answer there changes nothing; any other
     failure still saves the edit, without them.

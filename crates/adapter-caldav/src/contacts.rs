@@ -769,6 +769,31 @@ END:VCARD&#13;
         .unwrap();
     }
 
+    /// A deletion goes over the version the user saw alone.
+    #[tokio::test]
+    async fn a_deletion_of_another_version_is_turned_down() {
+        let mut server = Server::new_async().await;
+        let delete = server
+            .mock("DELETE", "/addressbooks/alice/main/abc.vcf")
+            .match_header("if-match", "\"seen\"")
+            .with_status(412)
+            .create_async()
+            .await;
+        let book = Url::parse(&format!("{}/addressbooks/alice/main/", server.url())).unwrap();
+        let err = delete_contact(
+            &client(),
+            &book,
+            "/addressbooks/alice/main/abc.vcf|abc@aperio",
+            Some("\"seen\""),
+            &creds(&server.url()),
+        )
+        .await
+        .unwrap_err();
+        delete.assert_async().await;
+        let core = crate::to_core_error(err);
+        assert!(matches!(core, cal_core::Error::Conflict(_)), "{core:?}");
+    }
+
     #[tokio::test]
     async fn delete_contact_swallows_404_as_success() {
         let mut server = Server::new_async().await;

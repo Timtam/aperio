@@ -28,10 +28,10 @@ use crate::types::{
 ///
 /// `version` is the one the user saw, the `etag` of its row. A delete goes only to
 /// that version: where the provider holds another by now, the adapter deletes
-/// nothing and says [`Error::Conflict`]. Without one, and for one occurrence of a
-/// series, it deletes whatever stands there. Skipping an occurrence, answering an
-/// invitation and a contact's photo write only what they are for, over whatever
-/// else changed, and take no notice of it.
+/// nothing and says [`Error::Conflict`], as far as its provider can tell. Without
+/// one, and for one occurrence of a series, it deletes whatever stands there.
+/// Skipping an occurrence, answering an invitation and a contact's photo write
+/// only what they are for, over whatever else changed, and take no notice of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemRef {
     pub id: String,
@@ -596,6 +596,11 @@ pub trait ContactsFeature: Send + Sync {
     /// quick search.
     async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>>;
     async fn create_contact(&self, list_id: &str, contact: NewContact) -> Result<Contact>;
+    /// Write `contact` back to its provider. Its `etag` is the version the edit was
+    /// made from, as for [`CalendarFeature::update_event`]: where the provider holds
+    /// another by now, an adapter whose provider can tell writes nothing and says
+    /// [`Error::Conflict`]. The host then reads the book again and lays the edit over
+    /// what it finds.
     async fn update_contact(&self, contact: Contact) -> Result<Contact>;
     async fn delete_contact(&self, contact: &ItemRef) -> Result<()>;
 

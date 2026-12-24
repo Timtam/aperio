@@ -1781,7 +1781,8 @@ impl ContactsFeature for CaldavAdapter {
 
     async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
         let book = collection_of(contact)?;
-        contacts::delete_contact(&self.http, &book, &contact.id, None, &self.credentials)
+        let seen = contact.version.as_deref();
+        contacts::delete_contact(&self.http, &book, &contact.id, seen, &self.credentials)
             .await
             .map_err(to_write_error)
     }

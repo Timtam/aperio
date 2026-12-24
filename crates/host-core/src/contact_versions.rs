@@ -1,0 +1,139 @@
+//! Changing and deleting a contact of a provider over the version the user saw, as
+//! [`crate::event_versions`] does for an event.
+//!
+//! Where the provider holds another version by now, it writes nothing, and the book
+//! is read again: no provider's adapter reads a single contact. A save is laid over
+//! what stands there ([`laid_over`]). Often nobody else changed anything the user
+//! sees: the picture was set a moment ago, which is a write of its own.
+
+use cal_core::contact_diff::{laid_over, still_the_one_to_delete};
+use cal_core::{Contact, ContactsFeature, Error, ItemRef};
+
+use crate::cache::{same_contact, CacheStore};
+
+/// How often a write goes out: each time but the first because somebody changed
+/// the contact between the read and the write.
+const TRIES: usize = 3;
+
+/// A contact as its provider holds it now.
+enum Now {
+    Standing(Box<Contact>),
+    Gone,
+    /// Its book could not be read.
+    Unknown,
+}
+
+async fn as_it_is_now(adapter: &dyn ContactsFeature, book: &str, id: &str) -> Now {
+    // An adapter may keep the book from the last read.
+    if let Err(err) = adapter.invalidate_contacts_cache().await {
+        tracing::warn!(%err, "an adapter kept its old contacts");
+        return Now::Unknown;
+    }
+    match adapter.get_contacts(book).await {
+        Ok(rows) => match rows.into_iter().find(|row| same_contact(&row.id, id)) {
+            Some(row) => Now::Standing(Box::new(row)),
+            None => Now::Gone,
+        },
+        Err(err) => {
+            tracing::warn!(%err, book, "the book of a changed contact could not be read again");
+            Now::Unknown
+        }
+    }
+}
+
+fn gone(id: &str) -> Error {
+    Error::NotFound(format!(
+        "the contact '{id}' is not at its provider any more"
+    ))
+}
+
+/// What the cache holds of a contact.
+fn cached(cache: &CacheStore, account: &str, book: &str, id: &str) -> Option<Contact> {
+    let read = cache.read_contact(account, book, id);
+    read.unwrap_or_else(|err| {
+        tracing::warn!(?err, "reading the cached contact before its write failed");
+        None
+    })
+}
+
+/// Save `edit` at its provider. `before` is the contact as the editor opened it;
+/// without one, what the cache holds under the edit's own version counts as that.
+///
+/// Without a version the edit is written as it is, and without a copy a changed
+/// contact is refused. Where the provider turns away the very version it names
+/// itself, it is asked without one.
+pub(crate) async fn save(
+    adapter: &dyn ContactsFeature,
+    cache: &CacheStore,
+    account: &str,
+    edit: Contact,
+    before: Option<Contact>,
+) -> cal_core::Result<Contact> {
+    let mut contact = edit;
+    let book = contact.list_id.clone();
+    let held = cached(cache, account, &book, &contact.id);
+    let mut opened = before.into_iter().chain(held).find(|row| {
+        contact.etag.is_some() && row.etag == contact.etag && same_contact(&row.id, &contact.id)
+    });
+    for tries_left in (0..TRIES).rev() {
+        let refused = match adapter.update_contact(contact.clone()).await {
+            Err(err) if tries_left > 0 && matches!(err, Error::Conflict(_)) => err,
+            answered => return answered,
+        };
+        let Some(seen) = opened.take() else {
+            return Err(refused);
+        };
+        match as_it_is_now(adapter, &book, &contact.id).await {
+            Now::Standing(now) => {
+                let Some(over) = laid_over(&contact, &seen, &now) else {
+                    return Err(refused);
+                };
+                let contradicts = now.etag == contact.etag;
+                contact = over;
+                if contradicts {
+                    contact.etag = None;
+                }
+                opened = Some(*now);
+            }
+            Now::Gone => return Err(gone(&contact.id)),
+            Now::Unknown => return Err(refused),
+        }
+    }
+    unreachable!("the last try returns")
+}
+
+/// Delete the contact `id` of `book` at its provider, as the user saw it: as the
+/// cache holds it. One that is gone already is deleted.
+pub(crate) async fn delete(
+    adapter: &dyn ContactsFeature,
+    cache: &CacheStore,
+    account: &str,
+    book: &str,
+    id: &str,
+) -> cal_core::Result<()> {
+    let mut item = ItemRef::new(book, id);
+    let Some(seen) = cached(cache, account, book, id) else {
+        return adapter.delete_contact(&item).await;
+    };
+    item.version.clone_from(&seen.etag);
+    for _ in 1..TRIES {
+        let refused = match adapter.delete_contact(&item).await {
+            Err(err) if matches!(err, Error::Conflict(_)) => err,
+            answered => return answered,
+        };
+        match as_it_is_now(adapter, book, id).await {
+            Now::Standing(now) if still_the_one_to_delete(&now, &seen) => {
+                let named = item.version.take();
+                item.id.clone_from(&now.id);
+                item.version = now.etag.filter(|etag| named.as_ref() != Some(etag));
+            }
+            Now::Gone => return Ok(()),
+            _ => return Err(refused),
+        }
+    }
+    adapter.delete_contact(&item).await
+}
+
+#[cfg(test)]
+#[path = "contact_versions_tests.rs"]
+mod tests;

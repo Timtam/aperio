@@ -637,6 +637,17 @@ struct UpdateEventRequest {
     changed_occurrences: Vec<Event>,
 }
 
+/// The JSON body of [`Host::update_contact_json`]: the edited contact, with the
+/// contact as the editor opened it (the desktop `update_contact` takes it as an
+/// argument of its own).
+#[derive(serde::Deserialize)]
+struct UpdateContactRequest {
+    #[serde(flatten)]
+    contact: cal_core::Contact,
+    #[serde(default)]
+    before: Option<cal_core::Contact>,
+}
+
 /// The mobile app's handle to the full on-device engine.
 #[derive(uniffi::Object)]
 pub struct Host {
@@ -6625,13 +6636,14 @@ impl Host {
         to_json(&created.map_err(map_store_err)?)
     }
 
-    /// Update a contact from a JSON `cal_core::Contact`; returns the updated
+    /// Update a contact from a JSON [`UpdateContactRequest`]; returns the updated
     /// `Contact` as JSON. Routed by the contact's `list_id`.
     pub fn update_contact_json(&self, contact_json: String) -> Result<String, StoreError> {
-        let contact: cal_core::Contact = from_json("contact", &contact_json)?;
+        let request: UpdateContactRequest = from_json("contact", &contact_json)?;
         let updated = self.runtime.block_on(contact_save::update_contact(
             &self.contact_writes(),
-            contact,
+            request.contact,
+            request.before,
         ));
         to_json(&updated.map_err(map_store_err)?)
     }
