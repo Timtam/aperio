@@ -1,14 +1,15 @@
 //! The changes of events that wait. What is the same for every item is
 //! [`super::items`]' and the runner's.
 //!
-//! An event that waits has nobody else in it ([`event_change::can_wait`]). Before it
-//! goes out only it is read, not its calendar, so "not in the store" says nothing
-//! before that: the store may hold no more than some months of a calendar.
+//! Before an event goes out only it is read, not its calendar, so "not in the store"
+//! says nothing before that: the store may hold no more than some months of a calendar.
+//! Where its guests would get mail you are asked then ([`Waits::mailed`]).
 //!
 //! An occurrence of a series waits by itself, after what waits of its series. Its
 //! provider need not have a row of it: it stands as its series has it then, and what
 //! goes out makes one.
 
+use cal_core::attendee::{mail_with, MailTo};
 use cal_core::event_change::{self, EventChange, EventPart};
 use cal_core::operation::PendingMark;
 use cal_core::{Error, Event, ItemRef};
@@ -19,8 +20,8 @@ use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Sending};
 use super::{Operations, PendingEdit, PendingWhat, Waits};
 use crate::cache::{
-    drop_event, event_key, event_row, has_occurrences_apart, names_the_same, put_event, series_of,
-    CacheStore, SyncScope,
+    calendar_row, drop_event, event_key, event_row, has_occurrences_apart, names_the_same,
+    occurrences_apart, put_event, series_of, CacheStore, SyncScope,
 };
 use crate::calendar_facts;
 use crate::db::DbResult;
@@ -126,6 +127,7 @@ impl Waits for Event {
             kind,
             item: mut event,
             over,
+            tells,
         } = sending;
         if kind.is_deletion() {
             let has_row = event.etag.is_some();
@@ -135,9 +137,10 @@ impl Waits for Event {
             }
             return deleted(
                 kind,
-                event_versions::remove(ext, &item, has_row, false).await,
+                event_versions::remove(ext, &item, has_row, tells).await,
             );
         }
+        event.send_invitations = tells;
         // Held over the request, as for a save by hand.
         let calendar = event.calendar_id.clone();
         let _write = event_write::guard_update(cache, account, &calendar, &mut event);
@@ -145,6 +148,27 @@ impl Waits for Event {
         let saved = ext.update_event(event).await?;
         cache.note_own_save(account, over.clone(), over.as_ref(), &saved);
         Ok(Some(saved))
+    }
+
+    /// A guest may be invited to a changed occurrence alone: with its series that is
+    /// cancelled too.
+    fn mailed(
+        c: &Connection,
+        op: &Operation<EventChange>,
+        row: &Self,
+        edit: Option<&Self>,
+        tells: bool,
+    ) -> DbResult<Option<MailTo>> {
+        let (account, list) = (op.account.as_str(), op.list.as_str());
+        let calendar = calendar_row(c, account, list)?;
+        let mail = |row, edit| mail_with(calendar.as_ref(), row, edit, tells);
+        let own = mail(row, edit);
+        if own.is_some() || edit.is_some() || row.recurrence.is_none() {
+            return Ok(own);
+        }
+        let apart = occurrences_apart(c, account, list, &row.id)?;
+        let mut apart = apart.iter().filter(|row| !row.cancelled);
+        Ok(apart.find_map(|row| mail(row, None)))
     }
 
     /// A series that has changed or deleted occurrences by now is not moved: nobody

@@ -653,6 +653,28 @@
       "missing": "Aperio does not find “{{title}}” at the provider: it was deleted there, or Aperio has not read it again yet. So your change cannot be sent at the moment.",
       "unreadable": "Another version of Aperio saved this change. This one cannot read it, and so cannot send it."
     },
+    "mail": {
+      "before": {
+        "edit": "Aperio asks you before it sends the change, because the attendees get mail about it.",
+        "delete": "Aperio asks you before it deletes the event at the provider, because the attendees then get a cancellation.",
+        "decline": "Aperio asks you before it deletes the event at the provider, because the organizer then hears that you decline.",
+        "many": "Where attendees get mail about it, Aperio asks you first."
+      },
+      "question": {
+        "edit": "The attendees of “{{title}}” get mail when your change goes out. Should Aperio send it now?",
+        "delete": "The attendees of “{{title}}” get a cancellation if you delete it. Should Aperio delete it now?",
+        "decline": "The organizer of “{{title}}” hears that you decline if you delete it. Should Aperio delete it now?"
+      },
+      "nobody": {
+        "edit": "Your change to “{{title}}” is waiting for you, because somebody would have got mail about it. By now nobody would. Should Aperio send it now?",
+        "delete": "Your deletion of “{{title}}” is waiting for you, because somebody would have got mail about it. By now nobody would. Should Aperio delete it now?"
+      },
+      "also": {
+        "edit": "If you send your change, the attendees get mail about it.",
+        "delete": "If you delete it, the attendees get a cancellation.",
+        "decline": "If you delete it, the organizer hears that you decline."
+      }
+    },
     "reason": {
       "serverRefused": "the server refused it",
       "forbidden": "the provider does not allow it",
@@ -721,6 +743,10 @@
         "delete": "Delete anyway",
         "next_turn": "Create anyway",
         "turn_record": "Create anyway"
+      },
+      "withMail": {
+        "edit": "Send now",
+        "delete": "Delete now"
       },
       "theirs": {
         "edit": "Keep the provider's version",

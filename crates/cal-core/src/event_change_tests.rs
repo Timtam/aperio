@@ -183,10 +183,10 @@ fn waits(row: &Event, edit: Option<&Event>, apart: bool) -> bool {
     can_wait(row, edit.map(|edit| (edit, &parts[..])), apart)
 }
 
-/// Nobody is mailed later without having been asked, and nothing that counts for one
-/// write is sent a second time.
+/// Nothing that counts for one write is sent a second time. What somebody else is in
+/// waits too: you are asked before they are mailed.
 #[test]
-fn what_somebody_else_is_in_does_not_wait() {
+fn what_counts_for_one_write_does_not_wait() {
     let event = event();
     let renamed = Event {
         title: "Zahnärztin".into(),
@@ -200,18 +200,23 @@ fn what_somebody_else_is_in_does_not_wait() {
         event
     };
     let meetings = [
-        with(|event| event.attendees = vec!["eva@example.org".into()]),
-        with(|event| event.organized_elsewhere = true),
-        with(|event| event.invites_by_file = true),
-        with(|event| event.attendee_responses = vec![no_answer_yet()]),
+        (
+            with(|event| event.attendees = vec!["eva@example.org".into()]),
+            true,
+        ),
+        (with(|event| event.organized_elsewhere = true), true),
+        (with(|event| event.invites_by_file = true), false),
+        (
+            with(|event| event.attendee_responses = vec![no_answer_yet()]),
+            true,
+        ),
     ];
-    for meeting in &meetings {
-        assert!(!waits(meeting, None, false));
-        assert!(!waits(meeting, Some(&renamed), false));
-        assert!(!waits(&event, Some(meeting), false));
+    for (meeting, can) in &meetings {
+        assert_eq!(waits(meeting, None, false), *can);
+        assert_eq!(waits(meeting, Some(&renamed), false), *can);
+        assert_eq!(waits(&event, Some(meeting), false), *can);
     }
     let once = [
-        with(|event| event.send_invitations = true),
         with(|event| event.truncate_tail_overrides = true),
         with(|event| event.accepts_exception_loss = true),
     ];

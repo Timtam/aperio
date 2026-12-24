@@ -16,7 +16,7 @@ use rusqlite::Connection;
 use super::journal::{self, Operation};
 use super::{
     clear_lane, family, go_on_without, key_of, landed, put_or_drop, scope_of, shown, take_back,
-    whole_of, Flight, Operations, Run, Waits,
+    whole_of, Flight, Note, Operations, Run, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
@@ -25,8 +25,19 @@ use crate::db::DbResult;
 #[derive(Debug)]
 pub(super) enum First<T> {
     Goes(Box<Flight>),
-    /// The item as it is shown from here on.
-    Waits(Box<T>),
+    Waits(Shown<T>),
+}
+
+/// The item as it is shown from here on, and the change that what you saved waits as.
+/// `None` where the save changed nothing.
+pub(crate) type Shown<T> = (Box<T>, Option<String>);
+
+/// How a save is meant, beside what it changes.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Meant {
+    pub by: SavedBy,
+    /// Its guests are to be told of it.
+    pub tells: bool,
 }
 
 /// How a save joins the changes of its item that have not arrived.
@@ -35,12 +46,24 @@ pub(super) struct Joins<T: Item> {
     /// What the account is now ([`Operations::account_state`]).
     pub made_for: Option<String>,
     pub by_itself: bool,
+    /// As [`Meant::tells`].
+    pub tells: bool,
     /// A save outside the queue may take the last of them along.
     pub carried: bool,
     /// It stays a change of its own, though the last one was never sent.
     pub apart: bool,
     /// What the last one no longer has to say, as the save says it anew.
     pub again: Option<Change<T>>,
+}
+
+/// A save of an item, as [`Operations::begin_item`] is told of it.
+struct ItemSave<'a, T> {
+    next: Next<T>,
+    before: Option<&'a T>,
+    /// As [`Meant::tells`].
+    tells: bool,
+    /// The provider asked to be left alone, or what it was made over waits.
+    gated: bool,
 }
 
 /// What a save of an item does next.
@@ -53,8 +76,8 @@ pub(crate) enum ItemBegun<T> {
         /// `None` where it goes out as it came, and for a deletion.
         edit: Option<Box<(T, T)>>,
     },
-    /// Nothing is sent now. The item as it is shown from here on.
-    Waits(Box<T>),
+    /// Nothing is sent now.
+    Waits(Shown<T>),
 }
 
 /// A save whose request goes out by hand. What became of it is told to
@@ -97,7 +120,8 @@ fn call_off<T: Waits>(tx: &Connection, account: &str, list: &str, item: &str) ->
 
 /// Keep the save `next` of an item of which the changes `open` have not arrived,
 /// the oldest first. It is one with the last of them where nothing of that was
-/// sent, and comes after it otherwise.
+/// sent, and comes after it otherwise. The change it is part of from here on; `None`
+/// where nothing of it is left to send.
 pub(super) fn keep_behind<T: Waits>(
     tx: &Connection,
     row: &T,
@@ -105,9 +129,9 @@ pub(super) fn keep_behind<T: Waits>(
     next: Next<T>,
     joins: Joins<T>,
     now: i64,
-) -> DbResult<()> {
+) -> DbResult<Option<String>> {
     let Some((last, earlier)) = open.split_last() else {
-        return Ok(());
+        return Ok(None);
     };
     let mut last = Operation::clone(last);
     let keeps = matches!(next, Next::Edit(_));
@@ -117,7 +141,10 @@ pub(super) fn keep_behind<T: Waits>(
             // one with it would not take what you say now.
             last.taken_back = false;
             last.queued = true;
-            return journal::put(tx, &last);
+            last.tells = joins.tells;
+            last.mail = None;
+            journal::put(tx, &last)?;
+            return Ok(Some(last.id));
         }
         // The new change comes after it: nobody knows whether it arrives, or it is
         // to stay a change of its own.
@@ -131,14 +158,16 @@ pub(super) fn keep_behind<T: Waits>(
         if keeps || last.is_deletion() {
             take_back(tx, open, now)?;
         }
-        if let Some(change) = change {
-            let mut op = Operation::new(&last.account, &last.list, &last.item, change, now);
-            op.made_for = joins.made_for;
-            op.by_itself = joins.by_itself;
-            op.after = Some(last.id);
-            journal::put(tx, &op)?;
-        }
-        return Ok(());
+        let Some(change) = change else {
+            return Ok(None);
+        };
+        let mut op = Operation::new(&last.account, &last.list, &last.item, change, now);
+        op.made_for = joins.made_for;
+        op.by_itself = joins.by_itself;
+        op.tells = joins.tells;
+        op.after = Some(last.id);
+        journal::put(tx, &op)?;
+        return Ok(Some(op.id));
     }
     let below = laid(row, earlier);
     let change = last.change.clone().map(|change| match &joins.again {
@@ -150,12 +179,21 @@ pub(super) fn keep_behind<T: Waits>(
         take_back(tx, earlier, now)?;
     }
     match change {
-        None => journal::remove(tx, &last.id),
+        None => {
+            journal::remove(tx, &last.id)?;
+            Ok(None)
+        }
         Some(change) => {
+            // Guests who were to be told of one edit hear of both. A deletion and an edit
+            // have nothing of one another.
+            last.tells = joins.tells || (last.tells && keeps && !last.is_deletion());
             last.set_change(change);
             last.by_itself &= joins.by_itself;
+            // It is another change than the one you agreed to.
+            last.mail = None;
             last.start_over(now);
-            journal::put(tx, &last)
+            journal::put(tx, &last)?;
+            Ok(Some(last.id))
         }
     }
 }
@@ -169,7 +207,7 @@ impl Operations {
         (account, list): (&str, &str),
         row: T,
         next: Next<T>,
-        by: SavedBy,
+        Meant { by, tells }: Meant,
         gated: bool,
     ) -> DbResult<Option<First<T>>> {
         let now = now_ms();
@@ -179,7 +217,7 @@ impl Operations {
                 Some(change) => change,
                 // Saved without a change. Sent it would only meet the provider
                 // that is held.
-                None if held => return Ok(Some(First::Waits(Box::new(row)))),
+                None if held => return Ok(Some(First::Waits((Box::new(row), None)))),
                 None => return Ok(None),
             },
             Next::Delete => Change::deletion(row.clone()),
@@ -188,10 +226,12 @@ impl Operations {
         let mut op = Operation::new(account, list, &item, change, now);
         op.made_for = self.account_state(tx, account)?;
         op.by_itself = by == SavedBy::Aperio;
+        op.tells = tells;
         if held {
             journal::put(tx, &op)?;
             let ops = journal::of_item(tx, account, list, &item)?;
-            return Ok(Some(First::Waits(Box::new(shown(row, &ops)))));
+            let shown = Box::new(shown(row, &ops));
+            return Ok(Some(First::Waits((shown, Some(op.id)))));
         }
         let mut flight = self.flight(&op.id);
         flight.by = by;
@@ -202,9 +242,9 @@ impl Operations {
     }
 
     /// Decide what the save `next` of the item `id` does, and keep it. `before` is
-    /// the item as the surface showed it, for an edit. Where the journal cannot be
-    /// used, or has a change of the item only you can decide about, the save goes
-    /// out as ever.
+    /// the item as the surface showed it, for an edit, and `tells` whether its guests are
+    /// to be told. Where the journal cannot be used, or has a change of the item only you
+    /// can decide about, the save goes out as ever.
     ///
     /// A conflict where what you change has another value by now, in a change that
     /// waits or at the provider under one.
@@ -215,11 +255,18 @@ impl Operations {
         id: &str,
         next: Next<T>,
         before: Option<&T>,
+        tells: bool,
     ) -> Result<ItemBegun<T>, Error> {
         let gated = self.told_to_wait(account, T::SUBJECT, now_ms()).is_some();
+        let save = ItemSave {
+            next,
+            before,
+            tells,
+            gated,
+        };
         let begun = self
             .db
-            .with_immediate_tx(|tx| self.keep_item(tx, (account, list, id), next, before, gated));
+            .with_immediate_tx(|tx| self.keep_item(tx, (account, list, id), save));
         let begun = begun.unwrap_or_else(|err| {
             tracing::warn!(account, %err, "a change could not be kept; it is sent at once");
             Ok(None)
@@ -324,6 +371,73 @@ impl Operations {
         Err(why.unwrap_or_else(|| Error::refused(class, waits, op.state.word())))
     }
 
+    /// The change `op` of the item `id`, which is what you just saved, and mails somebody:
+    /// they are to hear of it with the save itself, so it goes out at once, after what
+    /// waited before it. `false` where it mails nobody (`tells`: its guests are to be
+    /// told), or something holds the account: you are asked then before any mail goes out,
+    /// as you are where what waited before it mails somebody. An error where it was turned
+    /// away. Whoever asks does not hold the item's turn.
+    pub(crate) async fn send_with_mail<T: Waits>(
+        self: &Arc<Self>,
+        (account, list, id): (&str, &str, &str),
+        op: &str,
+        tells: bool,
+    ) -> cal_core::Result<bool> {
+        let unread = |err| Error::Internal(format!("the changes that wait: {err}"));
+        let mails = self.mails_now::<T>((account, list, id), op, tells);
+        if !mails.map_err(unread)? {
+            return Ok(false);
+        }
+        // The save itself says what became of it.
+        let _asked = Note::take(&self.asked, vec![op.to_owned()]);
+        let _agreed = Note::take(&self.agreed, vec![op.to_owned()]);
+        self.run(Run::Operation(op.to_owned())).await;
+        let now = self.db.with_immediate_tx(|tx| {
+            let now = journal::get::<Change<T>>(tx, op)?;
+            if now.as_ref().is_some_and(|now| now.state.is_news()) {
+                journal::told(tx, op)?;
+            }
+            Ok(now)
+        });
+        self.list_changed();
+        let refused = |op: &Operation<Change<T>>| op.state == OperationState::Refused;
+        match now.map_err(unread)?.filter(refused) {
+            Some(Operation {
+                last_error: Some(err),
+                ..
+            }) => Err(err.into()),
+            _ => Ok(true),
+        }
+    }
+
+    /// Whether the save that is the latest part of the change `op` of the item `id` mails
+    /// somebody (`tells`: its guests are to be told) and may go out now. One that mails
+    /// nobody is no word for the mail of what waited before it.
+    fn mails_now<T: Waits>(
+        &self,
+        (account, list, id): (&str, &str, &str),
+        op: &str,
+        tells: bool,
+    ) -> DbResult<bool> {
+        let now = now_ms();
+        if self.told_to_wait(account, T::SUBJECT, now).is_some() {
+            return Ok(false);
+        }
+        self.db.with_read_conn(|c| {
+            if journal::lane(c, account)?.keeps_saves(now) {
+                return Ok(false);
+            }
+            let goes =
+                |op: &Operation<Change<T>>| op.state == OperationState::Waiting && !op.taken_back;
+            let op = journal::get(c, op)?.filter(goes);
+            let row = T::row(c, account, list, id)?;
+            let Some((op, row)) = op.zip(row) else {
+                return Ok(false);
+            };
+            Ok(op.mailed(c, &row, tells)?.is_some())
+        })
+    }
+
     /// The item `id` stands somewhere else now, as it was shown here: nothing of what
     /// waited for it is left to send.
     pub(crate) fn item_left<T: Waits>(&self, account: &str, list: &str, id: &str) {
@@ -364,10 +478,14 @@ impl Operations {
         &self,
         tx: &Connection,
         (account, list, id): (&str, &str, &str),
-        next: Next<T>,
-        before: Option<&T>,
-        gated: bool,
+        save: ItemSave<'_, T>,
     ) -> DbResult<Result<Option<ItemBegun<T>>, Error>> {
+        let ItemSave {
+            next,
+            before,
+            tells,
+            mut gated,
+        } = save;
         // Without the provider's copy there is nothing to compare with later.
         let Some(row) = T::row(tx, account, list, id)? else {
             return Ok(Ok(None));
@@ -387,6 +505,7 @@ impl Operations {
         let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
         let current = laid(&row, &open);
         let place = (account, list);
+        let mut says_something = true;
         let next = match next {
             Next::Edit(edit) => {
                 let is_seen = edit.version().is_some() && edit.version() == row.version();
@@ -409,13 +528,15 @@ impl Operations {
                         let changed = "what you change was changed since you opened it";
                         return Ok(Err(Error::Conflict(changed.into())));
                     }
-                    Some(Remaining::Nothing) | None => Next::Edit(Box::new(current)),
+                    Some(Remaining::Nothing) | None => {
+                        says_something = false;
+                        Next::Edit(Box::new(current))
+                    }
                 }
             }
             Next::Delete if T::can_wait(tx, place, &row, None)? => Next::Delete,
             Next::Delete => return Ok(Ok(None)),
         };
-        let mut gated = gated;
         if let Some(whole) = whole {
             // Kept, an occurrence keeps its series.
             if matches!(next, Next::Edit(_)) {
@@ -430,16 +551,20 @@ impl Operations {
                 Next::Edit(edit) => Some(Box::new((T::clone(edit), row.clone()))),
                 Next::Delete => None,
             };
-            let first = self.keep_first(tx, place, row.clone(), next, SavedBy::You, gated)?;
+            let how = Meant {
+                by: SavedBy::You,
+                tells,
+            };
+            let first = self.keep_first(tx, place, row.clone(), next, how, gated)?;
             if first.is_none() {
                 // Saved without a change it would only send what waits of its parts first,
                 // which nobody asked for.
                 let parts = T::of_parts(tx, account, list, item)?;
                 let waits = parts.iter().any(|part| part.state.is_open());
-                return Ok(Ok(waits.then(|| ItemBegun::Waits(Box::new(row)))));
+                return Ok(Ok(waits.then(|| ItemBegun::Waits((Box::new(row), None)))));
             }
             return Ok(Ok(first.map(|first| match first {
-                First::Waits(item) => ItemBegun::Waits(item),
+                First::Waits(shown) => ItemBegun::Waits(shown),
                 First::Goes(flight) => ItemBegun::Goes {
                     sent: ItemSent {
                         account: account.to_owned(),
@@ -454,13 +579,17 @@ impl Operations {
         let joins = Joins {
             made_for,
             by_itself: false,
+            tells,
             carried: false,
             apart: false,
             again: None,
         };
-        keep_behind(tx, &row, &open, next, joins, now_ms())?;
+        let change = keep_behind(tx, &row, &open, next, joins, now_ms())?;
         let ops = journal::of_item(tx, account, list, item)?;
-        Ok(Ok(Some(ItemBegun::Waits(Box::new(shown(row, &ops))))))
+        let shown = Box::new(shown(row, &ops));
+        // Saved as it is shown, it is no word for what waits already.
+        let change = change.filter(|_| says_something);
+        Ok(Ok(Some(ItemBegun::Waits((shown, change)))))
     }
 
     /// The save `sent` arrived: the store takes `row`, the provider's answer

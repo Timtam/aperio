@@ -32,7 +32,9 @@
 //!
 //! [`Event::organized_elsewhere`]: crate::Event::organized_elsewhere
 
-use crate::{AttendeeResponse, AttendeeStatus, Event, InvitationImport, NewEvent};
+use serde::Serialize;
+
+use crate::{AttendeeResponse, AttendeeStatus, Calendar, Event, InvitationImport, NewEvent};
 
 /// An address in the one spelling comparisons use: trimmed, without a
 /// leading `mailto:` in any case, and lower-cased.
@@ -255,6 +257,46 @@ pub fn guard_update(event: &mut Event, read: Option<&Event>) {
     if event.invites_by_file || (event.clear_attendees && read.is_some_and(|r| r.invites_by_file)) {
         event.send_invitations = false;
     }
+}
+
+/// Who gets mail from the provider with a write of an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum MailTo {
+    /// Whoever is in it.
+    Guests,
+    /// The one who invited you: that you do not come.
+    Organizer,
+}
+
+/// Who gets mail from the provider when `row`, as it stands there, is saved as `edit`,
+/// or deleted (`None`). `asked`: the user wants the guests to be told. The surfaces say
+/// it by the same rules before a write (`attendeeNotice`, shared/notifyAttendees.ts).
+///
+/// A calendar that is not known (`None`) may mail anybody.
+pub fn mail_with(
+    calendar: Option<&Calendar>,
+    row: &Event,
+    edit: Option<&Event>,
+    asked: bool,
+) -> Option<MailTo> {
+    let by_file = edit.unwrap_or(row).invites_by_file;
+    if by_file || row.scheduling_silenced {
+        return None;
+    }
+    if row.organized_elsewhere {
+        let declines = calendar.is_none_or(|calendar| calendar.invitations_reply_only);
+        return (edit.is_none() && declines).then_some(MailTo::Organizer);
+    }
+    let has_guests = |event: &Event| !event.attendees.is_empty();
+    if !has_guests(row) && !edit.is_some_and(has_guests) {
+        return None;
+    }
+    let mails = calendar.is_none_or(|calendar| {
+        calendar.supports_scheduling && (asked || calendar.always_notifies_attendees)
+    });
+    mails.then_some(MailTo::Guests)
 }
 
 /// The write rule for a create, run by the host before the adapter sees it.
@@ -969,6 +1011,67 @@ mod tests {
                 ..event
             };
             assert_eq!(invitation_organizer(&nobody, None), None);
+        }
+
+        /// Who gets mail with a write: whoever is or was in it, where the calendar
+        /// tells them by itself or you want it to; the organizer when you delete an
+        /// invitation the calendar lets you do nothing but answer.
+        #[test]
+        fn mail_goes_to_the_guests_or_to_the_organizer() {
+            let calendar = |tells: bool, by_itself: bool, reply_only: bool| -> Calendar {
+                serde_json::from_value(serde_json::json!({
+                    "id": "cal", "name": "Cal", "color": null, "read_only": false,
+                    "default_sound": null, "supports_scheduling": tells,
+                    "always_notifies_attendees": by_itself, "invitations_reply_only": reply_only,
+                }))
+                .unwrap()
+            };
+            let on_wish = calendar(true, false, false);
+            let by_itself = calendar(true, true, true);
+            let nobody = calendar(false, false, false);
+            let (alone, meeting) = (event(None, &[]), event(None, &["ana@x"]));
+            let guests = Some(MailTo::Guests);
+            for (calendar, asked, expected) in [
+                (Some(&on_wish), true, guests),
+                (Some(&on_wish), false, None),
+                (Some(&by_itself), false, guests),
+                (Some(&nobody), true, None),
+                (None, false, guests),
+            ] {
+                let mail = |row: &Event, edit| mail_with(calendar, row, edit, asked);
+                assert_eq!(mail(&meeting, Some(&meeting)), expected);
+                assert_eq!(mail(&meeting, None), expected);
+                // The last guest taken out hears of it, the first one put in too.
+                assert_eq!(mail(&meeting, Some(&alone)), expected);
+                assert_eq!(mail(&alone, Some(&meeting)), expected);
+                assert_eq!(mail(&alone, Some(&alone)), None);
+                assert_eq!(mail(&alone, None), None);
+            }
+
+            let mut invitation = event(Some("boss@example.net"), &["ana@x"]);
+            invitation.organized_elsewhere = true;
+            let organizer = Some(MailTo::Organizer);
+            for (calendar, expected) in [
+                (Some(&by_itself), organizer),
+                (Some(&on_wish), None),
+                (None, organizer),
+            ] {
+                assert_eq!(mail_with(calendar, &invitation, None, true), expected);
+                assert_eq!(
+                    mail_with(calendar, &invitation, Some(&invitation), true),
+                    None,
+                    "your reminders are nobody's business"
+                );
+            }
+
+            let mut by_file = meeting.clone();
+            by_file.invites_by_file = true;
+            let mut silenced = meeting.clone();
+            silenced.scheduling_silenced = true;
+            for row in [by_file, silenced] {
+                assert_eq!(mail_with(Some(&by_itself), &row, Some(&row), true), None);
+                assert_eq!(mail_with(None, &row, None, true), None);
+            }
         }
 
         /// The provider is handed the file's invitees, never the organizer,

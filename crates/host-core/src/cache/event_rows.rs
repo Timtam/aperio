@@ -108,18 +108,29 @@ pub(crate) fn event_row(
     Ok(series.and_then(|series| occurrence_at(&series, slot)))
 }
 
-/// Whether the series `id` has occurrences with rows of their own.
+/// The occurrences of the series `id` with rows of their own.
+pub(crate) fn occurrences_apart(
+    c: &Connection,
+    account: &str,
+    calendar: &str,
+    id: &str,
+) -> DbResult<Vec<Event>> {
+    if series_of(id).is_some() {
+        return Ok(Vec::new());
+    }
+    let mut rows = group(c, account, calendar, id)?;
+    rows.retain(|row| series_of(&row.id).is_some());
+    Ok(rows)
+}
+
+/// Whether the series `id` has any [`occurrences_apart`].
 pub(crate) fn has_occurrences_apart(
     c: &Connection,
     account: &str,
     calendar: &str,
     id: &str,
 ) -> DbResult<bool> {
-    if series_of(id).is_some() {
-        return Ok(false);
-    }
-    let rows = group(c, account, calendar, id)?;
-    Ok(rows.iter().any(|row| series_of(&row.id).is_some()))
+    Ok(!occurrences_apart(c, account, calendar, id)?.is_empty())
 }
 
 fn delete(c: &Connection, account: &str, calendar: &str, id: &str) -> DbResult<()> {

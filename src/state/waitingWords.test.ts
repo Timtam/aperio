@@ -121,6 +121,32 @@ describe('what an action says of a save that waits', () => {
     );
   });
 
+  it('says that it asks first where somebody gets mail', async () => {
+    const event = (id: string, pending: 'not_sent' | 'deleting' | 'question' = 'not_sent') =>
+      anEvent({ id, calendar_id: 'cal-1', pending });
+    const mails = (over: Parameters<typeof change>[0] = {}) =>
+      change({ kind: 'edit_event', item_id: 'e1', list_id: 'cal-1', mails: 'guests', ...over });
+    const { withWaiting } = words({ changes: [mails()] });
+    expect(await withWaiting('Gespeichert.', [event('e1')], t)).toBe(
+      'Gespeichert. Auf diesem Gerät gespeichert. Aperio schickt es an Google, sobald Google ' +
+        'antwortet. Bevor Aperio die Änderung sendet, fragt es dich, denn die Teilnehmer ' +
+        'bekommen dazu Post.',
+    );
+    const several = [event('e1'), event('e2')];
+    expect(await withWaiting('Verschoben.', several, t)).toMatch(
+      / Wo Teilnehmer dazu Post bekommen, fragt Aperio dich vorher\.$/,
+    );
+    // It asks already: the sentence before says where.
+    const asked = words({ changes: [mails({ state: 'question', asks_for_mail: true })] });
+    expect(await asked.withWaiting('Gespeichert.', [event('e1', 'question')], t)).toMatch(
+      /entschieden hast\.$/,
+    );
+    const declines = words({ changes: [mails({ kind: 'delete_event', mails: 'organizer' })] });
+    expect(await declines.deletedOrWaiting('Weg.', event('e1', 'deleting'), t)).toMatch(
+      /^„Zahnarzt“ wird gelöscht, sobald Google antwortet\. Bevor .* deine Absage\.$/,
+    );
+  });
+
   it('names what the first of several changes of one task waits for', async () => {
     // The second one waits for the first alone, and says nothing of the sign-in.
     const changes = [change({ hold: 'sign_in' }), change({ behind_another: true })];

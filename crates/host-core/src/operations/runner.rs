@@ -11,6 +11,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cal_core::attendee::MailTo;
 use cal_core::change::changed;
 use cal_core::operation::{
     hold, kept_error, step_outcome, Change, Hold, OperationKind, OperationState, Remaining,
@@ -177,6 +178,8 @@ pub(crate) struct Sending<T> {
     pub item: T,
     /// The provider's copy it is laid over; `None` for one to create.
     pub over: Option<T>,
+    /// Its guests are to be told of it.
+    pub tells: bool,
 }
 
 /// What became of a change before it was sent.
@@ -837,6 +840,12 @@ impl Operations {
                     journal::put(tx, &op)?;
                     return Ok(Ready::Settled);
                 };
+                let mail = op.mailed(tx, &row, op.tells)?;
+                if mail.is_some() && !self.has_word(&op) {
+                    op.ask_for_mail(now);
+                    journal::put(tx, &op)?;
+                    return Ok(Ready::Settled);
+                }
                 op.set_change(change.made_from(base));
                 op.send_by(&self.holder);
                 op.changed_at_ms = now;
@@ -845,6 +854,8 @@ impl Operations {
                     kind: op.kind,
                     item: send,
                     over: Some(row),
+                    // Not where the provider is to tell nobody by now.
+                    tells: op.tells && mail == Some(MailTo::Guests),
                 })));
             }
         }
@@ -879,6 +890,7 @@ impl Operations {
                 kind: op.kind,
                 item: created,
                 over: None,
+                tells: false,
             };
             return Ok(ControlFlow::Break(Ready::Send(Box::new(send))));
         }

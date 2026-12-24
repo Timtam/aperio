@@ -653,6 +653,28 @@
       "missing": "Aperio findet „{{title}}“ beim Anbieter nicht: Dort ist es gelöscht, oder Aperio hat es noch nicht wieder gelesen. Deine Änderung kann deshalb gerade nicht gesendet werden.",
       "unreadable": "Diese Änderung hat eine andere Version von Aperio gespeichert. Diese hier kann sie nicht lesen und deshalb nicht senden."
     },
+    "mail": {
+      "before": {
+        "edit": "Bevor Aperio die Änderung sendet, fragt es dich, denn die Teilnehmer bekommen dazu Post.",
+        "delete": "Bevor Aperio den Termin beim Anbieter löscht, fragt es dich, denn die Teilnehmer bekommen dann eine Absage.",
+        "decline": "Bevor Aperio den Termin beim Anbieter löscht, fragt es dich, denn der Organisator bekommt dann deine Absage.",
+        "many": "Wo Teilnehmer dazu Post bekommen, fragt Aperio dich vorher."
+      },
+      "question": {
+        "edit": "Die Teilnehmer von „{{title}}“ bekommen Post, wenn deine Änderung hinausgeht. Soll Aperio sie jetzt senden?",
+        "delete": "Die Teilnehmer von „{{title}}“ bekommen eine Absage, wenn du es löschst. Soll Aperio es jetzt löschen?",
+        "decline": "Der Organisator von „{{title}}“ bekommt deine Absage, wenn du es löschst. Soll Aperio es jetzt löschen?"
+      },
+      "nobody": {
+        "edit": "Deine Änderung an „{{title}}“ wartet auf dich, weil jemand Post bekommen hätte. Inzwischen bekommt niemand mehr welche. Soll Aperio sie jetzt senden?",
+        "delete": "Dass du „{{title}}“ gelöscht hast, wartet auf dich, weil jemand Post bekommen hätte. Inzwischen bekommt niemand mehr welche. Soll Aperio es jetzt löschen?"
+      },
+      "also": {
+        "edit": "Sendest du deine Änderung, bekommen die Teilnehmer Post.",
+        "delete": "Löschst du es, bekommen die Teilnehmer eine Absage.",
+        "decline": "Löschst du es, bekommt der Organisator deine Absage."
+      }
+    },
     "reason": {
       "serverRefused": "der Server hat es abgelehnt",
       "forbidden": "der Anbieter erlaubt es nicht",
@@ -721,6 +743,10 @@
         "delete": "Trotzdem löschen",
         "next_turn": "Trotzdem anlegen",
         "turn_record": "Trotzdem anlegen"
+      },
+      "withMail": {
+        "edit": "Jetzt senden",
+        "delete": "Jetzt löschen"
       },
       "theirs": {
         "edit": "Stand des Anbieters behalten",

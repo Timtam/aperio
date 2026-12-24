@@ -268,13 +268,48 @@ export function pendingStateText(
       return t(`pendingChanges.state.${key}`, { reason: pendingReason(change.reason, t) });
     }
     case 'question':
-      return t(`pendingChanges.question.${questionOf(change)}`, {
-        title: pendingTitle(change, words),
-        guests: joinNames(guestsSince(change), t),
-      });
-    case 'waiting':
-      return withNext(waitingText(change, account?.paused === true, words), change.next_at_ms, words);
+      return questionText(change, words);
+    case 'waiting': {
+      const waits = waitingText(change, account?.paused === true, words);
+      const said = withNext(waits, change.next_at_ms, words);
+      const mail = pendingMailNote(change, t);
+      return mail ? `${said} ${mail}` : said;
+    }
   }
+}
+
+/** What goes out with `change`, where somebody gets mail with it: to the guests that
+ *  something was changed or is cancelled, or to the organizer that you decline. */
+const mailOf = (change: PendingChange): string | null => {
+  if (change.mails == null) return null;
+  if (change.mails === 'organizer') return 'decline';
+  return deletes(change) ? 'delete' : 'edit';
+};
+
+/** That Aperio asks you before `change` goes out, and why; `null` where it does not. */
+export function pendingMailNote(change: PendingChange, t: Translate): string | null {
+  const mail = mailOf(change);
+  return mail && t(`pendingChanges.mail.before.${mail}`);
+}
+
+/** What the change asks you, and who gets mail where yours counts. */
+function questionText(change: PendingChange, words: PendingWords): string {
+  const { t } = words;
+  const title = pendingTitle(change, words);
+  const mail = mailOf(change);
+  if (change.asks_for_mail && mail) return t(`pendingChanges.mail.question.${mail}`, { title });
+  // Whoever would have got mail is not in it any more.
+  if (change.asks_for_mail && change.what?.theirs != null) {
+    return t(`pendingChanges.mail.nobody.${wordOf(change)}`, { title });
+  }
+  const guests = guestsSince(change);
+  const question = t(`pendingChanges.question.${questionOf(change)}`, {
+    title,
+    guests: joinNames(guests, t),
+  });
+  // Who was invited since is named in the question itself.
+  const also = mail && guests.length === 0 && change.what?.can_keep_mine;
+  return also ? `${question} ${t(`pendingChanges.mail.also.${mail}`)}` : question;
 }
 
 /** Why a change that waits does. */
@@ -820,12 +855,14 @@ export interface PendingActions {
   open: boolean;
   /** It asks: yours or theirs. */
   decide: boolean;
-  /** Yours can be kept. */
+  /** Yours can be kept, or sent with the mail it asks for. */
   keepMine: boolean;
 }
 
 export function pendingActions(change: PendingChange): PendingActions {
-  const decide = change.state === 'question' && change.what != null;
+  const asks = change.state === 'question' && change.what != null;
+  // Asked for the mail alone, there is nothing of anybody else's to keep.
+  const decide = asks && !change.asks_for_mail;
   return {
     retry: change.state === 'waiting' || (change.state === 'refused' && change.what != null),
     discard:
@@ -840,7 +877,7 @@ export function pendingActions(change: PendingChange): PendingActions {
       change.state !== 'given_up' &&
       !(change.state === 'landed' && deletes(change)),
     decide,
-    keepMine: decide && change.what?.can_keep_mine === true,
+    keepMine: asks && change.what?.can_keep_mine === true,
   };
 }
 
@@ -864,7 +901,8 @@ export function accountRemovalMessage(
 /** The two answers to a change that asks: yours or theirs. */
 export function pendingChoices(change: PendingChange, t: Translate): { mine: string; theirs: string } {
   const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${wordOf(change)}`);
-  return { mine: choice('mine'), theirs: choice('theirs') };
+  const mine = change.asks_for_mail ? 'withMail' : 'mine';
+  return { mine: choice(mine), theirs: choice('theirs') };
 }
 
 /** What giving a change up costs, for the question before it. */

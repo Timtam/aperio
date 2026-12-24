@@ -967,10 +967,17 @@ beside its name there. If somebody else changed the same thing meanwhile, Aperio
 asks there which one should count. It also asks if the event has attendees by
 then: your change might send them mail.
 
+**If attendees get mail about it**, a pending change does not go out by itself.
+As soon as the provider can be reached again, Aperio asks you in this list, and
+only **Send now** or **Delete now** sends it. The same goes for deleting an
+invitation where the organizer hears that you decline. A change you saved with
+**Notify attendees** switched off goes out without a question.
+
 These do not wait. Aperio says at once that they did not work:
 
 - a new event;
-- an event with attendees;
+- an event whose invitations you send yourself;
+- your reply to an invitation;
 - **This and all following** for a series;
 - another time or repeat for a series that has changed or deleted occurrences;
 - a move to another calendar;
