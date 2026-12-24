@@ -25,7 +25,7 @@ impl Fixture {
     }
 
     /// Where the changes of the journal stand that you are told of now.
-    fn news(&self) -> Vec<OperationState> {
+    pub(super) fn news(&self) -> Vec<OperationState> {
         let news = self.operations.news().unwrap();
         news.into_iter().map(|news| news.state).collect()
     }
@@ -51,7 +51,7 @@ impl Fixture {
     }
 
     /// Both sides give the task another title, and you are asked.
-    async fn clash(&self) -> String {
+    pub(super) async fn clash(&self) -> String {
         self.hold();
         self.save("t1", "Mine").await.unwrap();
         self.board.elsewhere("t1", |t| t.title = "Theirs".into());
@@ -63,7 +63,7 @@ impl Fixture {
     }
 
     /// The provider turns the title of a task away.
-    async fn refused(&self, id: &str, title: &str) -> String {
+    pub(super) async fn refused(&self, id: &str, title: &str) -> String {
         self.refused_edit(&self.edited(id, |t| t.title = title.into()))
             .await
     }
@@ -1062,39 +1062,4 @@ async fn a_sign_in_is_wanted_until_it_works() {
     assert_eq!(holds(), (None, sign_in));
     crate::operations::list_was_read(&f.db, ACC, LIST, now_ms()).unwrap();
     assert_eq!(holds(), (None, None));
-}
-
-/// Quitting asks about what goes out by itself: neither about what needs you, nor
-/// about an account you stopped, one to sign in to again, or one no plugin serves.
-#[tokio::test]
-async fn only_what_goes_out_by_itself_is_under_way() {
-    let f = Fixture::new().await;
-    let under_way = || f.operations.under_way().unwrap();
-    assert_eq!(under_way(), 0);
-    f.clash().await;
-    assert_eq!(under_way(), 0, "it needs you");
-    f.hold();
-    f.save("t2", "Two").await.unwrap();
-    assert_eq!(under_way(), 1);
-    f.operations.pause(ACC, true).unwrap();
-    assert_eq!(under_way(), 0);
-    f.operations.pause(ACC, false).unwrap();
-    // One that waits behind the question goes nowhere before you decide.
-    let [asks, mut behind] = <[Operation; 2]>::try_from(f.journal()).unwrap();
-    behind.after = Some(asks.id);
-    f.db.with_conn(|c| journal::put(c, &behind)).unwrap();
-    assert_eq!(under_way(), 0);
-
-    let f = Fixture::new().await;
-    let under_way = || f.operations.under_way().unwrap();
-    f.board
-        .answers(Answer::Fails(Error::authentication("expired")));
-    f.save("t1", "One").await.unwrap();
-    assert_eq!(under_way(), 0, "it waits for the sign-in");
-    f.later();
-    assert_eq!(under_way(), 0, "it still does once the pause has run out");
-    crate::operations::reached(&f.db, ACC, now_ms()).unwrap();
-    assert_eq!(under_way(), 1, "it goes out now");
-    f.operations.registry.unregister(ACC);
-    assert_eq!(under_way(), 0, "nothing sends it");
 }

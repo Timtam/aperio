@@ -16,6 +16,8 @@ use crate::accounts::AccountsRepo;
 use crate::cache::tests::{setup_in, task, task_list, ACC, LIST};
 use crate::cache::CacheRefreshStatus;
 
+#[path = "leave_tests.rs"]
+mod leave;
 #[path = "list_tests.rs"]
 mod list;
 

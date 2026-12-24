@@ -27,9 +27,9 @@ pub fn may_quit(app: &AppHandle) -> bool {
     if !app.state::<QuitQuestion>().0.load(Ordering::Relaxed) {
         return true;
     }
-    let waiting = match app.state::<Arc<Operations>>().under_way() {
-        Ok(0) => return true,
-        Ok(waiting) => waiting,
+    let waiting = match app.state::<Arc<Operations>>().left() {
+        Ok(left) if left.waiting.is_empty() => return true,
+        Ok(left) => left.waiting.len(),
         Err(err) => {
             warn!(%err, "whether changes wait is unknown; quitting without a question");
             return true;

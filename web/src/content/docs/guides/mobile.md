@@ -159,6 +159,25 @@ the app, so a change made in the system settings shows on the way back.
 When you return from the system settings through this button, Aperio reads
 the line out.
 
+## Pending changes while Aperio is not open
+
+A change to a task that cannot reach its provider right now waits on the phone
+(see [Tasks](/guides/tutorial/04-tasks/)). When you leave Aperio, this happens:
+
+- **iPhone:** Aperio keeps sending what it can for about 20 seconds. If
+  something is left, a notification tells you. After that, iOS lets Aperio run
+  only briefly now and then (**Background sync**); the surest way for the rest
+  to arrive is to open Aperio again.
+- **Android:** The system sends the rest without you as soon as there is a
+  network and the waiting time is over, also after the phone was restarted.
+
+If a change needs your decision, waits for you to sign in again or fails while
+Aperio is not open, a notification says so on both. If the phone has ended
+Aperio in the meantime, it comes with the next **Background sync**; with that
+switched off, Aperio tells you the next time you open it. Tapping the
+notification opens the list that you also find under **Settings → Pending
+changes**. There is never more than one, and it goes away when you open Aperio.
+
 ## Live Activities (iPhone)
 
 From an appointment's **last reminder** until it ends, the iPhone keeps it on

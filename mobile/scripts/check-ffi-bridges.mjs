@@ -73,6 +73,12 @@ const KOTLIN = join(
   'mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi/CalFfiModule.kt',
 );
 const SWIFT = join(root, 'mobile/modules/cal-ffi/ios/CalFfiModule.swift');
+const NATIVE_DIR = { kotlin: dirname(KOTLIN), swift: dirname(SWIFT) };
+/** Every native source of a platform: the module, and what stands beside it. */
+const nativeSources = (language) =>
+  readdirSync(NATIVE_DIR[language])
+    .filter((f) => f.endsWith(language === 'kotlin' ? '.kt' : '.swift'))
+    .map((f) => readFileSync(join(NATIVE_DIR[language], f), 'utf8'));
 /** Free functions live here, not in `host.rs` — see `rustFreeArity`. */
 const LIB = join(root, 'crates/cal-ffi/src/lib.rs');
 /** The functions JavaScript sees, as the module declares them — see `declaredSurface`. */
@@ -291,8 +297,9 @@ const rust = rustArity(readFileSync(RUST, 'utf8'));
 const bindingsText = readFileSync(BINDINGS, 'utf8');
 const declared = bindingArity(bindingsText);
 const rustFree = rustFreeArity(readFileSync(LIB, 'utf8'));
+// The module, and the job that sends without it (`PendingWorker.kt`).
 const kotlin = callArity(
-  readFileSync(KOTLIN, 'utf8'),
+  nativeSources('kotlin').join('\n'),
   /\bhost\.`?([A-Za-z][A-Za-z0-9_]*)`?\s*\(/g,
 );
 const swift = callArity(
@@ -628,6 +635,9 @@ const nativeModules = new Map([
 const ONLY_ON = new Map([
   ['enableBackgroundRefresh', ['ios', 'the short BGAppRefreshTask wake-up exists only on iOS']],
   ['disableBackgroundRefresh', ['ios', 'cancels that iOS-only wake-up']],
+  ['holdBackgroundTime', ['ios', 'Android does not suspend an app the moment it is left']],
+  ['releaseBackgroundTime', ['ios', 'gives that iOS-only time back']],
+  ['planPendingSend', ['android', 'a WorkManager job; iOS wakes no app for a network']],
   ['writeVoicePickers', ['ios', 'feeds the Siri intents, which exist only on iOS']],
   ...[
     'liveActivitySupportJson',
@@ -1012,15 +1022,6 @@ function implementations(sources, trait, language) {
   }
   return out;
 }
-
-const NATIVE_DIR = {
-  kotlin: join(root, 'mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi'),
-  swift: join(root, 'mobile/modules/cal-ffi/ios'),
-};
-const nativeSources = (language) =>
-  readdirSync(NATIVE_DIR[language])
-    .filter((f) => f.endsWith(language === 'kotlin' ? '.kt' : '.swift'))
-    .map((f) => readFileSync(join(NATIVE_DIR[language], f), 'utf8'));
 
 const traits = foreignTraits(readFileSync(RUST, 'utf8'));
 const traitSources = { kotlin: nativeSources('kotlin'), swift: nativeSources('swift') };

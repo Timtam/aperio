@@ -177,6 +177,28 @@ zurückkehrst. Eine Änderung in den Systemeinstellungen siehst du also auf dem
 Rückweg. Kommst du über diesen Knopf aus den Systemeinstellungen zurück, sagt
 Aperio die Zeile an.
 
+## Ausstehende Änderungen, wenn Aperio nicht offen ist
+
+Kommt eine Änderung an einer Aufgabe gerade nicht beim Anbieter an, wartet sie
+auf dem Handy (siehe
+[Aufgaben](/de/guides/tutorial/04-tasks/)). Verlässt du Aperio, geht es so
+weiter:
+
+- **iPhone:** Aperio schickt noch etwa 20 Sekunden lang, was hinausgehen kann.
+  Bleibt etwas übrig, sagt dir das eine Benachrichtigung. iOS lässt Aperio
+  danach nur ab und zu kurz laufen (**Hintergrund-Synchronisation**); am
+  sichersten kommt der Rest an, wenn du Aperio wieder öffnest.
+- **Android:** Das System schickt den Rest ohne dich, sobald es ein Netz gibt
+  und die Wartezeit vorbei ist, auch nach einem Neustart des Handys.
+
+Braucht eine Änderung deine Entscheidung oder eine neue Anmeldung oder
+scheitert sie, während Aperio nicht offen ist, sagt das auf beiden eine
+Benachrichtigung. Hat das Handy Aperio inzwischen beendet, kommt sie mit der
+nächsten **Hintergrund-Synchronisation**; ist die ausgeschaltet, sagt es dir
+Aperio beim nächsten Öffnen. Ein Tipp auf die Benachrichtigung öffnet die Liste,
+die du auch unter **Einstellungen → Ausstehende Änderungen** findest. Es ist
+immer nur eine, und sie verschwindet, wenn du Aperio öffnest.
+
 ## Live-Aktivitäten (iPhone)
 
 Von der **letzten Erinnerung** eines Termins bis zu seinem Ende hält das iPhone

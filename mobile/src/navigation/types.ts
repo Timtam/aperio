@@ -258,6 +258,9 @@ export type RootStackParamList = {
   // What has not reached its provider yet, what needs a decision, and the last
   // changes that arrived (DESIGN-write-operations.md §9.4.7).
   PendingChanges: undefined;
+  // The same list over whatever is open, for a tap on its notification: a route
+  // of its own where an editor lies over one that is still open.
+  PendingChangesSheet: { tapToken: string };
 };
 
 /**

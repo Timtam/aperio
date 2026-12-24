@@ -34,10 +34,12 @@ use crate::db::{DbError, DbHandle, DbResult};
 use crate::registry::AdapterRegistry;
 
 mod journal;
+mod leave;
 mod list;
 mod runner;
 
 pub(crate) use journal::{clear_lane, give_up_account};
+pub use leave::Left;
 pub use list::{PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews};
 pub use runner::Run;
 

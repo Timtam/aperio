@@ -8,26 +8,37 @@ import CalFfi from '../../modules/cal-ffi';
 import { getEventById, listCalendars } from '../api/calendar';
 import { logLine } from '../api/logs';
 import { newTapToken } from '../navigation/importRouteId';
-import { navigateNested, whenNavigationReady } from '../navigation/navigationRef';
+import {
+  navigateNested,
+  openPendingChanges,
+  whenNavigationReady,
+} from '../navigation/navigationRef';
 import { useAppLockLocked } from '../state/appLockContext';
 import i18n from '../../i18n';
 import { announceAround } from '../a11y/speechHold';
 import { closeDayStartReview, requestDayStartReview } from '../state/dayStartRequest';
+import { isPendingNotice } from '../state/pendingNotice';
 import { eventEditorParams } from './tapParams';
+
+/** A tap on a reminder, or on what became of the pending changes. */
+type Tap = ReminderTap | { kind: 'pendingChanges' };
+const PENDING_TAP: Tap = { kind: 'pendingChanges' };
 
 /**
  * Open what a tapped notification is about. `'locked'` when the lock came up
  * while the event was being read: nothing was opened, and the tap waits for
  * the unlock again.
  */
-async function openTap(tap: ReminderTap, isLocked: () => boolean): Promise<'opened' | 'locked'> {
+async function openTap(tap: Tap, isLocked: () => boolean): Promise<'opened' | 'locked'> {
   await whenNavigationReady();
   if (tap.kind === 'dayStart') {
     requestDayStartReview();
     return 'opened';
   }
   let open: () => void;
-  if (tap.kind === 'task') {
+  if (tap.kind === 'pendingChanges') {
+    open = openPendingChanges;
+  } else if (tap.kind === 'task') {
     open = () =>
       navigateNested('TasksTab', 'TaskEditor', {
         taskId: tap.taskId,
@@ -54,8 +65,9 @@ async function openTap(tap: ReminderTap, isLocked: () => boolean): Promise<'open
 
 /**
  * A tap on a reminder opens its appointment or task; a tap on the day-start
- * notification opens the day-start review (TODO A5, DESIGN §14.3); a tap on a
- * Live Activity opens its appointment (DESIGN-live-activities.md).
+ * notification opens the day-start review (TODO A5, DESIGN §14.3); a tap on the
+ * one about the pending changes opens their list; a tap on a Live Activity opens
+ * its appointment (DESIGN-live-activities.md).
  *
  * The response is the LAST one the OS handed over, which also covers the tap
  * that started the app. It is cleared once taken, so a remount does not open
@@ -68,7 +80,7 @@ export function ReminderTapRouter() {
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
   const handled = useRef<string | null>(null);
-  const [waiting, setWaiting] = useState<ReminderTap | null>(null);
+  const [waiting, setWaiting] = useState<Tap | null>(null);
 
   useEffect(() => {
     if (response == null) return;
@@ -79,7 +91,8 @@ export function ReminderTapRouter() {
     if (handled.current === seen) return;
     handled.current = seen;
     Notifications.clearLastNotificationResponse();
-    const tap = reminderTapOf(response.notification.request.content.data);
+    const { data } = response.notification.request.content;
+    const tap = isPendingNotice(data) ? PENDING_TAP : reminderTapOf(data);
     if (tap != null) setWaiting(tap);
   }, [response]);
 

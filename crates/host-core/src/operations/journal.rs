@@ -3,6 +3,7 @@
 //! it back stay one transaction of the caller's.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::time::Duration;
 
 use cal_core::account_gate::GateEntry;
 use cal_core::operation::{hold, Hold, OperationKind, OperationState, TaskChange};
@@ -212,6 +213,12 @@ fn words(wanted: impl Fn(OperationState) -> bool) -> String {
 /// none.
 pub(super) fn every(c: &Connection) -> DbResult<Vec<Operation>> {
     select(c, "queued = 1", params![])
+}
+
+/// The saves by hand on their way, which the list does not show.
+pub(super) fn by_hand(c: &Connection) -> DbResult<Vec<Operation>> {
+    let sent = OperationState::Sending.word();
+    select(c, "queued = 0 AND state = ?1", params![sent])
 }
 
 /// The changes that need you, or are over, and of which you were not told. One
@@ -508,7 +515,7 @@ pub(crate) fn clear_lane(c: &Connection, account: &str) -> rusqlite::Result<()> 
 }
 
 /// How long a running Aperio may send without saying that it still does.
-pub(super) const LEASE: std::time::Duration = std::time::Duration::from_secs(90);
+pub(super) const LEASE: Duration = Duration::from_secs(90);
 
 /// Take the right to send for `holder`, or keep it: `false` while another
 /// running Aperio on this database has it. An end further away than the right
@@ -538,10 +545,16 @@ fn lease_ms() -> i64 {
     i64::try_from(LEASE.as_millis()).unwrap_or(i64::MAX)
 }
 
+/// How long until the request of `op`, sent by another running Aperio, counts as
+/// one nobody waits for any more: none takes longer than the right to send lasts.
+pub(super) fn lost_in(op: &Operation, now: i64) -> Duration {
+    LEASE.saturating_sub(Duration::from_millis(now.abs_diff(op.changed_at_ms)))
+}
+
 /// The requests nobody waits for any more: those of `holder` that are not in
-/// `flying`, and another's that went out longer ago than the right to send
-/// lasts, as no request takes that long. Whether they arrived nobody knows, so
-/// they are looked up. The tasks lists, with their accounts, that show it.
+/// `flying`, and another's that went out too long ago ([`lost_in`]). Whether they
+/// arrived nobody knows, so they are looked up. The tasks lists, with their
+/// accounts, that show it.
 pub(super) fn free_lost(
     c: &Connection,
     holder: &str,
@@ -554,7 +567,7 @@ pub(super) fn free_lost(
         let lost = if op.is_sent_by(holder) {
             !flying.contains(&op.id)
         } else {
-            now.abs_diff(op.changed_at_ms) >= lease_ms().unsigned_abs()
+            lost_in(&op, now).is_zero()
         };
         if lost {
             op.rest(OperationState::Waiting, now);

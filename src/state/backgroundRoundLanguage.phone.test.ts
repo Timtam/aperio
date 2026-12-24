@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   calls: [] as string[],
   handler: undefined as undefined | (() => Promise<unknown>),
   applyFails: false,
+  sendFails: false,
 }));
 
 const phonePackages = vi.hoisted(() => ({
@@ -51,7 +52,20 @@ vi.mock('expo-background-task', phonePackages.backgroundTask);
 vi.mock('../../mobile/node_modules/expo-background-task', phonePackages.backgroundTask);
 vi.mock('expo-task-manager', phonePackages.taskManager);
 vi.mock('../../mobile/node_modules/expo-task-manager', phonePackages.taskManager);
-vi.mock('../../mobile/modules/cal-ffi', () => ({ default: {} }));
+vi.mock('../../mobile/modules/cal-ffi', () => ({
+  default: {
+    sendPendingWithin: async () => {
+      state.calls.push('send pending changes');
+      if (state.sendFails) throw new Error('the store is locked');
+      return {};
+    },
+  },
+}));
+vi.mock('../../mobile/src/state/pendingNotice', () => ({
+  noticePendingAfterRound: async () => {
+    state.calls.push('say what is left of them');
+  },
+}));
 vi.mock('../../mobile/src/api/prefs', () => ({ getUserPref: async () => null }));
 vi.mock('../../mobile/src/settings/language', () => ({
   readLanguageChoice: async () => {
@@ -105,6 +119,7 @@ async function backgroundRound(): Promise<() => Promise<unknown>> {
 beforeEach(() => {
   state.calls = [];
   state.applyFails = false;
+  state.sendFails = false;
 });
 
 describe('the background round', () => {
@@ -115,7 +130,9 @@ describe('the background round', () => {
       'read language',
       'apply en',
       'end live activities',
+      'send pending changes',
       'refresh providers',
+      'say what is left of them',
       'reschedule reminders',
       'write widget',
     ]);
@@ -128,9 +145,18 @@ describe('the background round', () => {
     expect(state.calls).toEqual([
       'read language',
       'end live activities',
+      'send pending changes',
       'refresh providers',
+      'say what is left of them',
       'reschedule reminders',
       'write widget',
     ]);
+  });
+
+  it('goes on where the pending changes cannot be sent', async () => {
+    state.sendFails = true;
+    const round = await backgroundRound();
+    await expect(round()).resolves.toBe(1);
+    expect(state.calls).toContain('write widget');
   });
 });

@@ -58,4 +58,7 @@ dependencies {
   // TalkBack, which hand-built RemoteViews cannot express. On a surface whose
   // whole point is "one element per task", that role is the feature.
   implementation "androidx.glance:glance-appwidget:1.1.1"
+  // The job that sends the pending changes without the app (PendingWorker.kt).
+  // The version expo-background-task brings: the app holds one either way.
+  implementation "androidx.work:work-runtime-ktx:2.10.5"
 }

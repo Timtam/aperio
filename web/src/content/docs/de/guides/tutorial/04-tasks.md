@@ -555,10 +555,12 @@ Entscheidung, sagt Aperio das einmal. Am Handy steht außerdem am Tab
 und der Knopf für Aktualisieren und Abgleich nennt, wie viele ausstehen.
 
 > **Nur auf diesem Gerät:** Deine anderen Geräte sehen eine wartende Änderung
-> erst, wenn sie beim Anbieter angekommen ist. Aperio schickt sie nur, solange
-> es läuft: Beendest du es am Computer, während noch etwas wartet, fragt es
-> vorher nach. Entfernst du ein Konto, sagt die Rückfrage, wie viele Änderungen
-> dort noch nicht angekommen sind; sie werden dann nicht mehr gesendet.
+> erst, wenn sie beim Anbieter angekommen ist. Am Computer schickt Aperio sie
+> nur, solange es läuft: Beendest du es, während noch etwas wartet, fragt es
+> vorher nach. Am Handy geht es auch danach weiter, siehe
+> [Mobile App](/de/guides/mobile/). Entfernst du ein Konto, sagt die
+> Rückfrage, wie viele Änderungen dort noch nicht angekommen sind; sie werden
+> dann nicht mehr gesendet.
 
 ## Zusammenfassung
 
