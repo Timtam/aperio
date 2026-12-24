@@ -18,6 +18,7 @@ use crate::cache::{CacheRefreshStatus, CacheUpdatedPayload};
 use crate::event_groups::NewMember;
 use crate::event_write::event_at_target;
 use crate::overrides::ContainerKind as Named;
+use crate::write_fixture::event_log;
 
 /// One account behind all three traits: what it holds, and what it was asked.
 #[derive(Default)]
@@ -161,10 +162,13 @@ struct Fixture {
     coord: Arc<RefreshCoordinator>,
     heard: Arc<Heard>,
     provider: Arc<Provider>,
+    log: Arc<EventLogWriter>,
+    _logged: tempfile::TempDir,
 }
 
 impl Fixture {
     fn new(kind: &str, provider: Provider) -> Self {
+        let logged = tempfile::tempdir().unwrap();
         let db = DbHandle::open_in_memory().unwrap();
         db.with_conn(|c| {
             c.execute(
@@ -192,6 +196,8 @@ impl Fixture {
             coord: Arc::new(RefreshCoordinator::new()),
             heard: Arc::default(),
             provider,
+            log: event_log(logged.path()),
+            _logged: logged,
             db,
         }
     }
@@ -203,6 +209,7 @@ impl Fixture {
             cache: &self.cache,
             coord: &self.coord,
             db: &self.db,
+            event_log: &self.log,
             runtime: tokio::runtime::Handle::current(),
             observer: Arc::clone(&self.heard) as Arc<dyn CacheObserver>,
         }

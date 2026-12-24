@@ -49,6 +49,7 @@
 //!   pulls them in.
 //! - Account configs / credentials. §19.2.1 always-local.
 
+use cal_core::operation::is_own_name;
 use cal_core::{
     Calendar, ColorLabel, ColorLabelId, Event, EventGroup, EventGroupMember, Section, Task,
     TaskList,
@@ -446,12 +447,13 @@ impl LocalAdapter {
                 .map_err(map_sql_err)?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(map_sql_err)?;
-            out.push(EventGroup {
+            let group = EventGroup {
                 id,
                 created_at,
                 updated_at,
                 members: rows,
-            });
+            };
+            out.extend(group.for_other_devices());
         }
         Ok(out)
     }
@@ -477,7 +479,8 @@ impl LocalAdapter {
         Ok(rows)
     }
 
-    /// Read every private-reminder row.
+    /// Read every private-reminder row, but none of an event that is not created yet: its
+    /// name means nothing on another device.
     pub fn dump_event_local_reminders_for_snapshot(
         &self,
     ) -> cal_core::Result<Vec<cal_core::EventLocalReminders>> {
@@ -505,10 +508,11 @@ impl LocalAdapter {
             .map_err(map_sql_err)?
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(map_sql_err)?;
-        Ok(rows)
+        let told = rows.into_iter().filter(|row| !is_own_name(&row.event_id));
+        Ok(told.collect())
     }
 
-    /// Read every decline.
+    /// Read every decline, but none that names an event that is not created yet.
     pub fn dump_suggestion_declines_for_snapshot(
         &self,
     ) -> cal_core::Result<Vec<cal_core::SuggestionDecline>> {
@@ -535,7 +539,8 @@ impl LocalAdapter {
             .map_err(map_sql_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(map_sql_err)?;
-        Ok(rows)
+        let told = rows.into_iter().filter(|pair| !pair.names_a_new_event());
+        Ok(told.collect())
     }
 
     /// Apply a `SnapshotDump` onto local SQLite, upserting every row.
@@ -1073,6 +1078,55 @@ mod tests {
             landed, dump.event_groups,
             "membership and signatures survive"
         );
+    }
+
+    /// An event that is not created yet has a name only this device knows. Nothing under it
+    /// goes into a snapshot; what is told of the others beside it stays.
+    #[test]
+    fn a_snapshot_names_no_event_that_is_not_created_yet() {
+        let src = make_adapter();
+        let new = cal_core::operation::own_name("one");
+        let member = |event: &str| EventGroupMember {
+            calendar_id: "work".into(),
+            event_id: event.into(),
+            title: "Wochenplanung".into(),
+            starts_at: "2026-08-10T08:00:00Z".into(),
+            added_at: "2026-08-09T12:00:00Z".into(),
+        };
+        let at = "2026-08-09T12:00:00Z";
+        for (id, events) in [
+            ("three", vec!["ev-a", "ev-b", new.as_str()]),
+            ("two", vec!["ev-c", "aperio-new-two"]),
+        ] {
+            src.upsert_event_group_from_sync(&EventGroup {
+                id: id.into(),
+                created_at: at.into(),
+                updated_at: at.into(),
+                members: events.into_iter().map(member).collect(),
+            })
+            .unwrap();
+        }
+        for event in ["ev-a", new.as_str()] {
+            let pair = cal_core::SuggestionDecline::new(("work", event), ("work", "ev-d"), at);
+            src.upsert_suggestion_decline_from_sync(&pair).unwrap();
+            src.upsert_event_local_reminders_from_sync(&cal_core::EventLocalReminders {
+                calendar_id: "work".into(),
+                event_id: event.into(),
+                reminders: Vec::new(),
+                title: "Wochenplanung".into(),
+                starts_at: "2026-08-10T08:00:00Z".into(),
+                updated_at: at.into(),
+            })
+            .unwrap();
+        }
+
+        let dump = src.dump_for_snapshot().unwrap();
+        assert_eq!(dump.event_groups.len(), 1);
+        assert_eq!(dump.event_groups[0].members.len(), 2);
+        assert_eq!(dump.suggestion_declines.len(), 1);
+        assert_eq!(dump.event_local_reminders.len(), 1);
+        let told = serde_json::to_string(&dump).unwrap();
+        assert!(!told.contains("aperio-new-"), "{told}");
     }
 
     /// A dissolve has to survive compaction too: a device joining with only

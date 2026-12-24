@@ -11,6 +11,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::operation::is_own_name;
+
 /// Two titles that a person would call the same one.
 ///
 /// Case, padding and the WIDTH of the gaps between words are all noise: a title
@@ -98,6 +100,22 @@ pub struct EventGroup {
     pub members: Vec<EventGroupMember>,
 }
 
+impl EventGroup {
+    /// The group as other devices may hear of it: without the events that are not created
+    /// yet, whose names mean nothing there. `None` where no group is left then.
+    pub fn for_other_devices(self) -> Option<Self> {
+        let all = self.members.len();
+        let known = self.without_new_events();
+        (known.members.len() == all || known.members.len() > 1).then_some(known)
+    }
+
+    /// The group with only those of its events that are created already.
+    pub fn without_new_events(mut self) -> Self {
+        self.members.retain(|member| !is_own_name(&member.event_id));
+        self
+    }
+}
+
 /// The title rule, as a table.
 ///
 /// It once kept a TypeScript twin (`shared/eventTitle.ts`) in step with this
@@ -154,5 +172,41 @@ mod contract {
             let once = normalized_title(case["title"].as_str().unwrap_or(""));
             assert_eq!(normalized_title(&once), once, "not idempotent: {once:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::operation::own_name;
+
+    fn told(events: &[&str]) -> Option<Vec<String>> {
+        let member = |event: &&str| EventGroupMember {
+            calendar_id: "cal".into(),
+            event_id: (*event).into(),
+            title: "Lunch".into(),
+            starts_at: "2026-08-12T12:00:00Z".into(),
+            added_at: "2026-08-09T12:00:00Z".into(),
+        };
+        let group = EventGroup {
+            id: "group".into(),
+            created_at: "2026-08-09T12:00:00Z".into(),
+            updated_at: "2026-08-09T12:00:00Z".into(),
+            members: events.iter().map(member).collect(),
+        };
+        let told = group.for_other_devices()?.members.into_iter();
+        Some(told.map(|member| member.event_id).collect())
+    }
+
+    /// A member under a name of Aperio's own means nothing to another device, and one
+    /// that is left alone is no group. What is told as it is stays as it is.
+    #[test]
+    fn other_devices_hear_of_no_event_that_is_not_created_yet() {
+        let new = own_name("one");
+        let named = |ids: &[&str]| Some(ids.iter().map(|id| (*id).to_owned()).collect());
+        assert_eq!(told(&["a", &new, "b"]), named(&["a", "b"]));
+        assert_eq!(told(&["a", &new]), None);
+        assert_eq!(told(&["a", "b"]), named(&["a", "b"]));
+        assert_eq!(told(&["a"]), named(&["a"]));
     }
 }

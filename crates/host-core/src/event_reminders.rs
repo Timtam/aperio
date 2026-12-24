@@ -11,6 +11,7 @@
 //! (`SyncEvent::EventLocalRemindersSet`) what it writes here, as it does for a
 //! group. Repairs do NOT: see [`EventRemindersRepo::heal`].
 
+use cal_core::operation::is_own_name;
 use cal_core::{EventLocalReminders, Reminder};
 use rusqlite::{params, OptionalExtension};
 use thiserror::Error;
@@ -322,14 +323,30 @@ impl<'a> EventRemindersRepo<'a> {
     /// nothing. A row without a signature is never repaired.
     ///
     /// The row stays, inert: nothing fires from an empty list, and the scan
-    /// skips it.
+    /// skips it. Except under a name of Aperio's own: no peer knows that, so the
+    /// row just goes.
     pub fn retire(
         &self,
         calendar_id: &str,
         event_id: &str,
         updated_at: &str,
     ) -> Result<EventLocalReminders> {
-        self.set(calendar_id, event_id, &[], "", "", updated_at)
+        if !is_own_name(event_id) {
+            return self.set(calendar_id, event_id, &[], "", "", updated_at);
+        }
+        let conn = self.db.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM event_local_reminders WHERE calendar_id = ? AND event_id = ?",
+            params![calendar_id, event_id],
+        )?;
+        Ok(EventLocalReminders {
+            calendar_id: calendar_id.to_owned(),
+            event_id: event_id.to_owned(),
+            reminders: Vec::new(),
+            title: String::new(),
+            starts_at: String::new(),
+            updated_at: updated_at.to_owned(),
+        })
     }
 
     /// Retire the row of an event that was deleted, for the caller to emit.

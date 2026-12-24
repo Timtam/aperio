@@ -153,7 +153,13 @@ pub fn own_name(unique: &str) -> String {
 
 /// Whether Aperio gave the item this id itself ([`own_name`]).
 pub fn is_own_name(id: &str) -> bool {
-    id.starts_with(OWN_NAME)
+    unique_part(id).is_some()
+}
+
+/// What tells the item `id` from every other, where Aperio gave it that id itself
+/// ([`own_name`]).
+pub fn unique_part(id: &str) -> Option<&str> {
+    id.strip_prefix(OWN_NAME)
 }
 
 /// Whether something that was to be created stands, though its answer got lost.

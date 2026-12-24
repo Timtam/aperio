@@ -662,6 +662,73 @@ impl NewEvent {
                 crate::Error::Unsupported("a new event without a key is not looked for".into())
             })
     }
+
+    /// The event this will be in the calendar `calendar_id`, before its provider gave it an
+    /// id. `now` is when that was decided. The changed occurrences of a series and a UID to
+    /// keep are nothing an event says itself ([`Self::is_made_in_one`]).
+    pub fn not_yet_created(self, calendar_id: &str, now: DateTime<Utc>) -> Event {
+        Event {
+            id: String::new(),
+            calendar_id: calendar_id.to_owned(),
+            title: self.title,
+            description: self.description,
+            location: self.location,
+            start: self.start,
+            end: self.end,
+            all_day: self.all_day,
+            recurrence: self.recurrence,
+            tzid: self.tzid,
+            end_tzid: self.end_tzid,
+            zones_read_only: false,
+            color_label: self.color_label,
+            color_hex: self.color_hex,
+            reminders: self.reminders,
+            sound: self.sound,
+            attendees: self.attendees,
+            send_invitations: self.send_invitations,
+            truncate_tail_overrides: false,
+            accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
+            deletions_not_restored: Vec::new(),
+            original_left_in: None,
+            last_look_error: None,
+            keep_attendees: false,
+            keep_fields: Vec::new(),
+            clear_attendees: false,
+            clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
+            zone_changed: false,
+            end_zone_changed: false,
+            created_at: now,
+            updated_at: now,
+            etag: None,
+            ical_uid: None,
+            organizer: self.organizer,
+            organized_elsewhere: self.organized_elsewhere,
+            attendee_responses: Vec::new(),
+            cancelled: false,
+            scheduling_silenced: false,
+            invites_by_file: self.invites_by_file,
+            pending: None,
+        }
+    }
+
+    /// Whether the event stands whole once its provider has created it: it brings no
+    /// deleted or changed occurrences, no name it has to keep, and Aperio offers no
+    /// invitation as a file after it. Only such a one can wait to be created: that it
+    /// stands is all its key tells later
+    /// ([`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id)).
+    pub fn is_made_in_one(&self) -> bool {
+        self.changed_occurrences.is_empty()
+            && self.uid_to_keep.is_none()
+            && !self.keeps_invitation
+            && !self.invites_by_file
+            && self
+                .recurrence
+                .as_ref()
+                .is_none_or(|r| r.exceptions.is_empty())
+    }
 }
 
 /// serde `skip_serializing_if` predicate: keep a `false` flag off the wire.

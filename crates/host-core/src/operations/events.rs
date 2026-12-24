@@ -18,26 +18,39 @@ use cal_core::attendee::{mail_with, mail_with_answer, MailTo};
 use cal_core::event_change::{
     self, after_its_series, answer_between, answers_nothing, given_answer, EventChange, EventPart,
 };
-use cal_core::operation::{OperationKind, PendingMark};
-use cal_core::{AttendeeStatus, Error, Event, ItemRef};
+use cal_core::operation::{is_own_name, unique_part, OperationKind, PendingMark};
+use cal_core::{AttendeeStatus, Error, Event, ItemRef, NewEvent};
 use rusqlite::Connection;
 
 use super::items::laid;
 use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Ready, Sending};
-use super::{landed, taken_back, Operations, PendingEdit, PendingWhat, Waits};
+use super::{landed, new_items, taken_back, Operations, PendingEdit, PendingWhat, Waits};
 use crate::cache::{
-    calendar_row, drop_event, event_key, event_row, has_occurrences_apart, names_the_same,
-    occurrences_apart, put_event, series_of, CacheStore, SyncScope,
+    calendar_row, drop_event, event_key, event_row, events_at, has_occurrences_apart,
+    names_the_same, occurrences_apart, put_event, series_of, CacheStore, SyncScope,
 };
 use crate::calendar_facts;
 use crate::db::DbResult;
 use crate::event_links::EventLinks;
 use crate::event_versions;
 use crate::event_write;
+use crate::reminders::occurrence_at;
 use crate::rsvp;
 
+/// The new event `event` as it goes out, under the key its provider finds it by later.
+/// `tells`: its guests are told.
+pub(crate) fn to_create(event: &Event, tells: bool) -> NewEvent {
+    NewEvent {
+        send_invitations: tells,
+        key: unique_part(&event.id).map(str::to_owned),
+        ..event_write::event_at_target(event, Vec::new(), false)
+    }
+}
+
 impl Waits for Event {
+    const HAS_KEY: bool = true;
+
     /// An occurrence of a series of days may be spelled in another way than when it was
     /// changed: its slot names a day, as an instant every writer chooses for itself.
     fn key(c: &Connection, (account, list): (&str, &str), id: &str) -> DbResult<String> {
@@ -64,12 +77,45 @@ impl Waits for Event {
     }
 
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
-        event_row(c, account, list, id, |series| {
+        let now = |series: Self| {
             let ops: Vec<Operation<EventChange>> =
                 journal::of_item(c, account, list, &event_key(&series.id))?;
             let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
             Ok(laid(&series, &open))
-        })
+        };
+        if !is_own_name(id) {
+            return event_row(c, account, list, id, now);
+        }
+        let Ok(Some((series, slot))) = cal_core::split_override_id(id) else {
+            return new_items::not_yet_there(c, account, list, id);
+        };
+        let series = new_items::not_yet_there(c, account, list, series)?;
+        let series = series.map(now).transpose()?;
+        Ok(series.and_then(|series| occurrence_at(&series, slot)))
+    }
+
+    /// Those at its time: at another it is another event.
+    fn rows_like(
+        c: &Connection,
+        (account, list): (&str, &str),
+        item: &Self,
+    ) -> DbResult<Vec<Self>> {
+        events_at(c, account, list, item.start)
+    }
+
+    fn created(c: &Connection, account: &str, list: &str, created: &str) -> DbResult<Option<Self>> {
+        event_row(c, account, list, created, Ok)
+    }
+
+    async fn by_key(
+        adapters: &Adapters,
+        op: &Operation<EventChange>,
+    ) -> cal_core::Result<Option<String>> {
+        let Some(change) = &op.change else {
+            return Ok(None);
+        };
+        let new = to_create(&change.base, op.tells);
+        adapters.events()?.created_event_id(&op.list, &new).await
     }
 
     /// A changed occurrence that became an event of its own answers as that.
@@ -90,6 +136,13 @@ impl Waits for Event {
         row: &Self,
         edit: Option<(&Self, &[EventPart])>,
     ) -> DbResult<bool> {
+        // Its occurrences are its provider's, once it stands.
+        if is_own_name(&row.id) {
+            let is_whole = series_of(&row.id).is_none();
+            let is_one = |event: &Self| to_create(event, false).is_made_in_one();
+            let may = event_change::can_wait(row, edit, false);
+            return Ok(is_whole && may && edit.is_none_or(|(edit, _)| is_one(edit)));
+        }
         let is_to_have = |parts: Vec<Operation<EventChange>>| {
             let mut parts = parts.iter();
             parts.any(|part| part.state.is_open())
@@ -109,11 +162,20 @@ impl Waits for Event {
         let Some(change) = &op.change else {
             return Ok(Ok(Some(false)));
         };
+        // One that is still to be created has no row, but for one that stands already.
+        let stands = op.stands_as.as_deref();
+        if op.kind.is_new() && stands.is_none() {
+            return Ok(Ok(Some(false)));
+        }
+        // What is saved over a new event that was gone before Aperio read it goes by the id
+        // it was created under: no row gave it one.
+        let base = Some(change.base.id.as_str()).filter(|id| !is_own_name(id));
+        let id = stands.or(base).unwrap_or(&op.item);
         let (account, calendar) = (op.account.as_str(), op.list.as_str());
         let generation = cache.refresh_generation(account, SyncScope::Events, calendar);
         // An occurrence is read with its series.
         let whole = Event {
-            id: cal_core::series_master_id(&change.base.id).to_owned(),
+            id: cal_core::series_master_id(id).to_owned(),
             ..change.base.clone()
         };
         let rows = match ext.get_series_rows(&whole).await {
@@ -148,6 +210,11 @@ impl Waits for Event {
                 kind,
                 event_versions::remove(ext, &item, has_row, tells).await,
             );
+        }
+        if kind.is_new() {
+            let calendar = event.calendar_id.clone();
+            let created = ext.create_event(&calendar, to_create(&event, tells));
+            return created.await.map(Some);
         }
         if kind == OperationKind::AnswerEvent {
             let given = over.as_ref().and_then(|row| answer_between(row, &event));

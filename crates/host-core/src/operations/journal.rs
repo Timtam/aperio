@@ -907,6 +907,21 @@ pub(super) fn became(c: &Connection, account: &str, name: &str) -> DbResult<Opti
     Ok(stmt.query_row([account, name], |r| r.get(0)).optional()?)
 }
 
+/// The account, the container and the key of what the item Aperio named `name` became;
+/// `None` as for [`became`].
+pub(super) fn place_of(c: &Connection, name: &str) -> DbResult<Option<(String, String, String)>> {
+    let sql = "SELECT account_id, list_id, item_id FROM own_names WHERE name = ?1";
+    let mut stmt = c.prepare_cached(sql)?;
+    let place = stmt.query_row([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+    Ok(place.optional()?)
+}
+
+/// Whether a change of the item with the key `item` is kept, in whichever state.
+pub(super) fn is_kept(c: &Connection, item: &str) -> DbResult<bool> {
+    let mut stmt = c.prepare_cached("SELECT 1 FROM write_operations WHERE item_id = ?1")?;
+    Ok(stmt.exists([item])?)
+}
+
 /// Keep only the newest changes that arrived, and those you were not told of.
 pub(super) fn trim_arrived(c: &Connection) -> DbResult<()> {
     c.execute(

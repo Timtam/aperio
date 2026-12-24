@@ -265,7 +265,7 @@ async fn a_change_made_while_it_goes_out_comes_after_it() {
     for deletes in [false, true] {
         let s = Surface::new().await;
         let task = s.operations.new_task(ACC, LIST, new("Buy"));
-        let begun = s.operations.begin_new(ACC, LIST, task.clone(), None);
+        let begun = s.operations.begin_new(ACC, LIST, task.clone(), None, false);
         let ItemBegun::Goes { sent, .. } = begun else {
             panic!("nothing holds it");
         };
@@ -495,7 +495,7 @@ async fn a_subtask_saved_as_its_parent_arrives_is_not_left_behind() {
         }
         s.let_go();
         let child = s.operations.new_task(ACC, LIST, under("Pack", &parent));
-        let begun = s.operations.begin_new(ACC, LIST, child, None);
+        let begun = s.operations.begin_new(ACC, LIST, child, None, false);
         assert!(matches!(begun, ItemBegun::Waits(_)));
         for row in [s.titled("Shoes"), s.shown("t2")] {
             let moved = Task {

@@ -1072,6 +1072,7 @@ impl Host {
             cache: &self.cache,
             coord: &self.coord,
             db: &self.db,
+            event_log: &self.writer,
             runtime: self.runtime.handle().clone(),
             observer: self.observer(),
         }

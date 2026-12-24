@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager};
 use super::cache_swr::TauriCacheObserver;
 use crate::cache::{CacheStore, RefreshCoordinator};
 use crate::db::DbHandle;
+use crate::event_log::EventLogWriter;
 use crate::registry::AdapterRegistry;
 
 /// What the shared reads need, from the app's own state.
@@ -20,6 +21,7 @@ pub(super) fn read_host(app: &AppHandle) -> ReadHost<'_> {
         cache: app.state::<Arc<CacheStore>>().inner(),
         coord: app.state::<Arc<RefreshCoordinator>>().inner(),
         db: app.state::<DbHandle>().inner(),
+        event_log: app.state::<Arc<EventLogWriter>>().inner(),
         runtime: tauri::async_runtime::handle().inner().clone(),
         observer: Arc::new(TauriCacheObserver { app: app.clone() }),
     }

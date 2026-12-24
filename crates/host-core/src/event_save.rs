@@ -19,7 +19,7 @@ use std::sync::Arc;
 use adapter_local::LocalAdapter;
 use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
-use cal_core::operation::{Next, PendingMark, Subject};
+use cal_core::operation::{is_own_name, unique_part, Next, PendingMark, Subject};
 use cal_core::{AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed, NewEvent};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
@@ -143,6 +143,39 @@ impl<'a> EventWriteHost<'a> {
         Some(self.operations.turn_of(Subject::Event, account, id).await)
     }
 
+    /// The id the event `id` goes by now: one you created may stand by now.
+    fn named_now(&self, account: &str, calendar: &str, id: &str) -> String {
+        if account == LOCAL_ID {
+            return id.to_owned();
+        }
+        let operations = self.operations;
+        operations.named_now::<Event>(account, calendar, id)
+    }
+
+    /// [`Self::turn`], and [`Self::named_now`]: the event may have come to stand while its
+    /// turn was waited for.
+    async fn turn_now(
+        &self,
+        account: &str,
+        (calendar, id): (&str, &str),
+    ) -> (String, Option<Turn>) {
+        let named = self.named_now(account, calendar, id);
+        let turn = self.turn(account, &named).await;
+        let again = self.named_now(account, calendar, &named);
+        if again == named {
+            return (named, turn);
+        }
+        drop(turn);
+        let turn = self.turn(account, &again).await;
+        (again, turn)
+    }
+
+    /// Why nothing about the event `id` can go out: its provider does not have it yet.
+    fn not_there_yet(&self, account: &str, (calendar, id): (&str, &str)) -> Option<Error> {
+        let operations = self.operations;
+        operations.not_there_yet::<Event>(account, calendar, id)
+    }
+
     /// Whether the save `next` of the event `id` waits, is sent now and may wait where
     /// that fails, or is sent as ever. `tells`: its guests are to be told. The phone's own
     /// calendar is at hand at any time, so nothing waits for it.
@@ -259,7 +292,8 @@ impl<'a> EventWriteHost<'a> {
         if !sent {
             return Ok(Some(*shown));
         }
-        let now = self.cache.held_and_shown(account, calendar, id);
+        let id = self.named_now(account, calendar, id);
+        let now = self.cache.held_and_shown(account, calendar, &id);
         Ok(now.map_err(unread)?.map(|(_, shown)| shown))
     }
 
@@ -290,6 +324,9 @@ pub struct EventCreate {
     /// calendar set to "attach" writes its default reminders into it.
     #[serde(default)]
     pub use_calendar_defaults: bool,
+    /// Whether the surface can show an event that waits to be created.
+    #[serde(default)]
+    pub may_wait: bool,
 }
 
 /// Create an event.
@@ -304,6 +341,7 @@ pub async fn create_event(
         calendar_id: calendar,
         event: mut new,
         use_calendar_defaults: unset,
+        may_wait,
     } = create;
     let account = host.account_of(&calendar);
     let changed = &new.changed_occurrences;
@@ -321,14 +359,56 @@ pub async fn create_event(
         &mut new.color_hex,
     )?;
     apply_default_reminder_policy(&host.db.shared(), &calendar, &mut new, unset);
-    let created = create_in(host, &account, &calendar, new).await?;
-    if account == LOCAL_ID {
-        host.log_created(&created);
-    } else {
-        host.notice.external_calendar_written(&calendar);
+    create_new(host, &account, &calendar, new, may_wait).await
+}
+
+/// Create `new` in `calendar`, past the guards. Where its provider cannot take it now it
+/// waits, under a name of Aperio's own: the event as it is shown from here on, which says
+/// so ([`Event::pending`]). One that takes several requests (a series with changed
+/// occurrences) does not: half of it may stand after the first.
+async fn create_new(
+    host: &EventWriteHost<'_>,
+    account: &str,
+    calendar: &str,
+    mut new: NewEvent,
+    may_wait: bool,
+) -> cal_core::Result<Event> {
+    let operations = host.operations;
+    let has_provider = account != LOCAL_ID && !operations.is_device_account(account);
+    if !(may_wait && has_provider && new.is_made_in_one()) {
+        let created = create_in(host, account, calendar, new).await?;
+        if account == LOCAL_ID {
+            host.log_created(&created);
+        } else {
+            host.notice.external_calendar_written(calendar);
+        }
+        host.notice.changed();
+        return Ok(created);
     }
-    host.notice.changed();
-    Ok(created)
+    let ext = host.external(account, calendar)?;
+    let tells = new.send_invitations;
+    let row = operations.new_event(calendar, new.clone());
+    let id = row.id.clone();
+    let sent = match operations.begin_new(account, calendar, row, None, tells) {
+        ItemBegun::Waits(kept) => {
+            let shown = kept.0.clone();
+            let it = (calendar, id.as_str());
+            let now = host.waits_or_mails(account, it, kept, tells).await?;
+            return Ok(now.unwrap_or(*shown));
+        }
+        ItemBegun::Goes { sent, .. } => sent,
+    };
+    // It is looked for by this where the answer got lost.
+    new.key = unique_part(&id).map(str::to_owned);
+    match ext.create_event(calendar, new).await {
+        Ok(created) => {
+            let _ = host.cache.invalidate_after_create(account, calendar);
+            operations.new_saved(&sent, &created);
+            host.kept(calendar);
+            Ok(created)
+        }
+        Err(err) => host.failed((account, calendar), &sent, err),
+    }
 }
 
 /// Create `new` in `calendar`, under a key of its own: a provider that keeps it finds
@@ -460,7 +540,12 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
         return save_at_provider(host, save, &target).await;
     }
     // Nothing that waited goes out while the event moves.
-    let _turn = host.turn(&source, &event.id).await;
+    let (id, _turn) = host.turn_now(&source, (&read_from, &event.id)).await;
+    event.id = id;
+    if is_own_name(&event.id) {
+        let edit = (event, before.map(as_kept));
+        return create_elsewhere(host, edit, (&read_from, &source), &target, may_wait).await;
+    }
     let write = event_write::guard_update(host.cache, &source, &read_from, &mut event);
     let Some(previous) = previous else {
         return save_locally(host, event).await;
@@ -479,6 +564,40 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
         }
     }
     copy_and_delete(host, save, changed, (&previous, &source), &target).await
+}
+
+/// The event `edit` is made of, as it was opened too, moves before its provider has it:
+/// it is created in its new calendar instead, and nowhere before. A conflict where it may
+/// stand in the calendar `from` (and its account) by now, or something waits for one of
+/// its occurrences, which would be lost.
+async fn create_elsewhere(
+    host: &EventWriteHost<'_>,
+    (event, before): (Event, Option<Event>),
+    (previous, source): (&str, &str),
+    target: &str,
+    may_wait: bool,
+) -> cal_core::Result<Event> {
+    let operations = host.operations;
+    let before = before.map(|before| as_named(before, &event.id));
+    let alone = operations.event_here_alone((source, previous), &event, before.as_ref());
+    let (event, tells) = alone.map_err(unread)?.ok_or_else(|| {
+        let why = host.not_there_yet(source, (previous, &event.id));
+        why.unwrap_or_else(|| Error::Conflict("the event to move stands by now".into()))
+    })?;
+    let calendar = event.calendar_id.as_str();
+    let mut new = event_write::event_at_target(&event, Vec::new(), source != target);
+    // Nobody was told of it so far.
+    new.send_invitations = tells || event.send_invitations;
+    event_write::guard_create(&mut new);
+    calendar_facts::guard_invitations(&mut new, host.local, host.registry, host.cache, calendar)?;
+    // Where it fails, it waits where it was.
+    let created = create_new(host, target, calendar, new, may_wait).await?;
+    // Before it goes from there, and what hangs on it with it.
+    let to = (calendar, created.id.as_str());
+    host.links().goes_by((previous, &event.id), to);
+    operations.went_elsewhere::<Event>(source, previous, &event.id);
+    host.kept(previous);
+    Ok(created)
 }
 
 /// `edit` of a local event, made from the copy `opened`, over the event as the store
@@ -535,8 +654,17 @@ async fn save_at_provider(
     // (Exchange folds its ChangeKey into the id), and the grouping follows.
     // Left on the old one until a view healed it, a group dialog left open
     // would offer a copy that cannot be found.
-    let (calendar, id) = (event.calendar_id.clone(), event.id.clone());
-    let mut turn = host.turn(account, &id).await;
+    let calendar = event.calendar_id.clone();
+    let (id, mut turn) = host.turn_now(account, (&calendar, &event.id)).await;
+    // Opened before its provider had it, it names no version of what stands there. An
+    // occurrence without one is laid over that anyway (`event_versions::save`).
+    let is_unversioned = event.id != id && event.etag.is_none();
+    let is_unversioned = is_unversioned && cal_core::series_master_id(&id) == id;
+    event.id.clone_from(&id);
+    if let Some(before) = &mut before {
+        before.id = host.named_now(account, &calendar, &before.id);
+    }
+    let changed = || Error::Conflict("what you change was changed since you opened it".into());
     let next = (Next::Edit(Box::new(event.clone())), event.send_invitations);
     let seen = before.clone().map(|before| as_named(before, &id));
     let begun = host.begin(account, (&calendar, &id), next, seen.as_ref(), may_wait)?;
@@ -558,13 +686,35 @@ async fn save_at_provider(
             sent
         }
     };
+    if let Some(seen) = seen.as_ref().filter(|_| is_unversioned) {
+        let now = host.cache.held_and_shown(account, &calendar, &id);
+        if let Some((now, _)) = now.map_err(unread)? {
+            let Some(laid) = past_the_others(event, seen, &now) else {
+                return host.failed((account, &calendar), &sent, changed());
+            };
+            (event, before) = (laid, Some(now));
+        }
+    }
+    if let Some(err) = host.not_there_yet(account, (&calendar, &id)) {
+        if host.named_now(account, &calendar, &id) == id {
+            return Err(err);
+        }
+        // Something else that arrived showed it meanwhile.
+        drop(turn);
+        let save = InPlace {
+            event,
+            before,
+            may_wait,
+            stores_colour,
+        };
+        return Box::pin(save_at_provider(host, save, account)).await;
+    }
     if !sent.is_kept() && host.waits(account, &calendar, &id) {
         drop(turn);
         // A cut takes back no deletion: what is left of the series would stay.
         let keeps = !event.truncate_tail_overrides;
         let (shown, now) = host.send_first(account, &calendar, &id, keeps).await?;
         let is_shown = event.etag.is_some() && event.etag == shown.etag;
-        let changed = || Error::Conflict("what you change was changed since you opened it".into());
         match seen.or_else(|| is_shown.then(|| shown.clone())) {
             Some(seen) => {
                 event = past_the_others(event, &seen, &now).ok_or_else(changed)?;
@@ -770,10 +920,18 @@ pub async fn delete_event(
             // A local event has nobody to tell.
             host.local.delete_event(&event, false).await?;
             host.log_deleted(id);
+            if let Some(calendar) = calendar_id {
+                host.links().forget(calendar, id);
+            }
         }
         Some(calendar) => {
             let ext = host.external(&account, calendar)?;
-            let mut turn = host.turn(&account, id).await;
+            let (named, mut turn) = host.turn_now(&account, (calendar, id)).await;
+            let id = named.as_str();
+            if host.operations.drop_here::<Event>(&account, calendar, id) {
+                host.kept(calendar);
+                return Ok(None);
+            }
             let next = (Next::Delete, send_cancellations);
             let begun = host.begin(&account, (calendar, id), next, None, may_wait)?;
             let sent = match begun {
@@ -784,6 +942,20 @@ pub async fn delete_event(
                 }
                 ItemBegun::Goes { sent, .. } => sent,
             };
+            if let Some(err) = host.not_there_yet(&account, (calendar, id)) {
+                let now = host.named_now(&account, calendar, id);
+                if now != id {
+                    drop(turn);
+                    let calendar = Some(calendar);
+                    let deleted = delete_event(host, &now, calendar, send_cancellations, may_wait);
+                    return Box::pin(deleted).await;
+                }
+                return match err {
+                    // Gone already is what you wanted.
+                    Error::NotFound(_) => Ok(None),
+                    err => Err(err),
+                };
+            }
             let occurrence = cal_core::series_master_id(id) != id;
             if occurrence && !sent.is_kept() && host.waits(&account, calendar, id) {
                 drop(turn);
@@ -806,10 +978,8 @@ pub async fn delete_event(
             }
             host.operations.item_saved::<Event>(&sent, None);
             host.read_again(&account, calendar);
+            host.links().forget(calendar, id);
         }
-    }
-    if let Some(calendar) = calendar_id {
-        host.links().forget(calendar, id);
     }
     host.notice.changed();
     Ok(None)
@@ -841,6 +1011,15 @@ pub async fn settle_event(
         let gone = || Error::NotFound(format!("the event '{id}' is gone"));
         is_as_seen(&stored.ok_or_else(gone)?, &opened)
     } else {
+        let id = host.named_now(&account, calendar_id, id);
+        let id = id.as_str();
+        let opened = opened.map(|opened| Event {
+            id: host.named_now(&account, calendar_id, &opened.id),
+            ..opened
+        });
+        if let Some(err) = host.not_there_yet(&account, (calendar_id, id)) {
+            return Err(err);
+        }
         let mut as_shown = true;
         if host.waits(&account, calendar_id, id) {
             let mark = host.mark(&account, calendar_id, id)?;
@@ -934,7 +1113,11 @@ pub async fn answer_event(
         return Err(Error::Unsupported(nobody.into()));
     }
     let ext = host.external(&account, calendar_id)?;
-    let turn = host.turn(&account, id).await;
+    let (named, turn) = host.turn_now(&account, (calendar_id, id)).await;
+    let id = named.as_str();
+    if let Some(err) = host.not_there_yet(&account, (calendar_id, id)) {
+        return Err(err);
+    }
     // What tells your answer from the others is the address you were invited by.
     let you = host
         .cache
@@ -945,9 +1128,10 @@ pub async fn answer_event(
         let shown = host.cache.held_and_shown(&account, calendar_id, id);
         Ok(shown.map_err(unread)?.map(|(_, shown)| as_kept(shown)))
     };
-    let is_another = match seen {
+    let is_another = match seen.map(|seen| (seen, host.named_now(&account, calendar_id, &seen.id)))
+    {
         None => false,
-        Some(seen) => match (read(&seen.id)?, series_of(&seen.id)) {
+        Some((seen, by_now)) => match (read(&by_now)?, series_of(&by_now)) {
             (Some(now), _) => is_another_to_answer(&now, seen),
             // The store may hold no more than some months of a calendar. Where it has the
             // series, that has no such occurrence any more.

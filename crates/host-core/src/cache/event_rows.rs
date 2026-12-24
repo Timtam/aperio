@@ -15,7 +15,7 @@ use rusqlite::{params, Connection};
 
 use super::series::prefix_end;
 use super::{
-    insert_event, native_id, now_ts, range_end_utc, rows_to_structs, CacheStore, SyncScope,
+    insert_event, native_id, now_ts, range_end_utc, rows_to_structs, ts, CacheStore, SyncScope,
 };
 use crate::db::DbResult;
 use crate::operations::WaitingChanges;
@@ -106,6 +106,27 @@ pub(crate) fn event_row(
     let series = rows.into_iter().find(|row| series_of(&row.id).is_none());
     let series = series.map(series_now).transpose()?;
     Ok(series.and_then(|series| occurrence_at(&series, slot)))
+}
+
+/// The events of a calendar that begin at `start`, but for the occurrences a series keeps
+/// apart.
+pub(crate) fn events_at(
+    c: &Connection,
+    account: &str,
+    calendar: &str,
+    start: DateTime<Utc>,
+) -> DbResult<Vec<Event>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT payload FROM cache_events
+          WHERE account_id = ?1 AND calendar_id = ?2 AND start_utc = ?3
+          ORDER BY id",
+    )?;
+    let rows = stmt.query_map(params![account, calendar, ts(&start)], |r| {
+        r.get::<_, String>(0)
+    })?;
+    let mut rows: Vec<Event> = rows_to_structs(rows, "cache_events")?;
+    rows.retain(|row| series_of(&row.id).is_none());
+    Ok(rows)
 }
 
 /// The occurrences of the series `id` with rows of their own.
@@ -523,6 +544,12 @@ fn shown_among(
         }
     }
     for key in elsewhere {
+        // What was new stands under the id its provider gave it.
+        if let Some(created) = waiting.stands_as(key) {
+            if event_row(c, account, calendar, created, Ok)?.is_some() {
+                continue;
+            }
+        }
         let now = |series| Ok(waiting.laid_over_one(series));
         let row = match event_row(c, account, calendar, key, now)? {
             Some(row) => Some(row),

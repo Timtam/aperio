@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::operation::is_own_name;
+
 /// A pair the user has said is not one appointment.
 ///
 /// Stored and compared in a CANONICAL order — the smaller `(calendar, event)`
@@ -53,6 +55,12 @@ impl SuggestionDecline {
         }
     }
 
+    /// Whether one of the two is not created yet. Its name means nothing on another
+    /// device, so none may hear of the pair until it is.
+    pub fn names_a_new_event(&self) -> bool {
+        is_own_name(&self.event_a) || is_own_name(&self.event_b)
+    }
+
     /// Whether this row currently refuses the pair.
     ///
     /// The later statement wins, and a TIE goes to the refusal.
@@ -84,5 +92,26 @@ impl SuggestionDecline {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::operation::own_name;
+
+    /// Whichever of the two it is: the pair is kept in one order.
+    #[test]
+    fn a_pair_names_a_new_event_on_either_side() {
+        let new = own_name("one");
+        let of_a_new_series = crate::override_id(&new, chrono::DateTime::UNIX_EPOCH);
+        let with = |event: &str| {
+            let pair = SuggestionDecline::new(("cal", "b"), ("cal", event), "2026-08-09T12:00:00Z");
+            pair.names_a_new_event()
+        };
+        assert!(with(&new) && with(&of_a_new_series));
+        assert!(!with("a") && !with("z"));
+        let ahead = SuggestionDecline::new(("a", &new), ("b", "event"), "2026-08-09T12:00:00Z");
+        assert!(ahead.names_a_new_event());
     }
 }

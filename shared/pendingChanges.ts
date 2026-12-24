@@ -73,6 +73,7 @@ const KINDS = {
   create_contact: { of: 'contact', word: 'create' },
   edit_contact: { of: 'contact', word: 'edit' },
   delete_contact: { of: 'contact', word: 'delete' },
+  create_event: { of: 'event', word: 'create' },
   edit_event: { of: 'event', word: 'edit' },
   delete_event: { of: 'event', word: 'delete' },
   answer_event: { of: 'event', word: 'answer' },
@@ -350,7 +351,7 @@ function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
   // Nobody else has a hand in what is to be created.
   if (change.account_changed || isOfATurn(change)) return 'accountChanged';
-  if (isNew(change)) return 'create';
+  if (isNew(change)) return change.reason?.class === 'unsupported' ? 'createUnclear' : 'create';
   if (change.what.theirs == null) return 'missing';
   if (deletes(change)) return 'delete';
   if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';

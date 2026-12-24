@@ -527,6 +527,7 @@ async fn create(store: &Store, calendar: &str, event: NewEvent) -> cal_core::Res
         calendar_id: calendar.into(),
         event,
         use_calendar_defaults: false,
+        may_wait: false,
     };
     create_event(&host(store), create).await
 }

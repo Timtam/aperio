@@ -1,0 +1,449 @@
+//! New events that wait to be created: shown under a name of Aperio's own until their
+//! provider has them, and created once, however often that is tried.
+
+use cal_core::operation::is_own_name;
+use cal_core::override_id;
+
+use super::*;
+use crate::event_save::{create_event, EventCreate};
+
+/// Nothing was asked for.
+const NOTHING: [&str; 0] = [];
+
+/// An event on Wednesday the 12th from twelve to one.
+pub(super) fn new(title: &str) -> NewEvent {
+    let event = Event {
+        title: title.into(),
+        start: at("12T12:00"),
+        end: at("12T13:00"),
+        ..event("", "")
+    };
+    crate::event_write::event_at_target(&event, Vec::new(), true)
+}
+
+/// [`new`] every week.
+fn new_series(title: &str) -> NewEvent {
+    NewEvent {
+        recurrence: weekly(&[]),
+        ..new(title)
+    }
+}
+
+/// [`new`] with a guest, who is to be told.
+fn new_meeting(title: &str) -> NewEvent {
+    NewEvent {
+        attendees: vec!["guest@example.org".into()],
+        send_invitations: true,
+        ..new(title)
+    }
+}
+
+impl Fixture {
+    pub(super) async fn creates(&self, event: NewEvent) -> cal_core::Result<Event> {
+        let create = EventCreate {
+            calendar_id: CAL.into(),
+            event,
+            use_calendar_defaults: false,
+            may_wait: true,
+        };
+        create_event(&self.host(), create).await
+    }
+
+    /// Create `event` without a connection.
+    pub(super) async fn creates_later(&self, event: NewEvent) -> Event {
+        self.offline();
+        let shown = self.creates(event).await.unwrap();
+        assert_eq!(shown.pending, Some(PendingMark::NotSent));
+        assert!(is_own_name(&shown.id));
+        self.diary.asked();
+        shown
+    }
+
+    /// Create `event`, whose answer gets lost; it `arrived`, or not.
+    async fn loses(&self, event: NewEvent, arrived: bool) -> Event {
+        let lost = Error::Network("timed out".into());
+        self.answers(match arrived {
+            true => Answer::Lost(lost),
+            false => Answer::Fails(lost),
+        });
+        let shown = self.creates(event).await.unwrap();
+        assert_eq!(shown.pending, Some(PendingMark::Unconfirmed));
+        self.diary.asked();
+        shown
+    }
+
+    /// The ids of what is shown in August beside "Call" and "Standup".
+    fn new_ones(&self) -> Vec<String> {
+        let ids = self.shown_in(august()).into_iter().map(|row| row.id);
+        ids.filter(|id| !["Call", "Standup"].contains(&id.as_str()))
+            .collect()
+    }
+
+    /// How many events with this title the provider has.
+    fn how_many(&self, title: &str) -> usize {
+        let rows = self.diary.rows.lock().unwrap();
+        rows.iter().filter(|row| row.title == title).count()
+    }
+}
+
+/// Where nothing holds the account it goes out at once, under a key of its own, and
+/// leaves no trace.
+#[tokio::test]
+async fn a_new_event_that_arrives_waits_nowhere() {
+    let f = Fixture::new();
+    let created = f.creates(new("Lunch")).await.unwrap();
+    assert_eq!(
+        (created.id.as_str(), created.pending),
+        ("Lunch-there", None)
+    );
+    assert_eq!(f.diary.asked(), ["create Lunch in cal-a"]);
+    assert_eq!(f.diary.keys.lock().unwrap().len(), 1);
+    assert!(f.listed().is_empty());
+}
+
+/// Without a connection it is shown on its day, once, and goes out later. From then on it
+/// is the one its provider has.
+#[tokio::test]
+async fn a_new_event_waits_and_arrives() {
+    let f = Fixture::new();
+    let shown = f.creates_later(new("Lunch")).await;
+    assert_eq!(f.new_ones(), std::slice::from_ref(&shown.id));
+    assert_eq!(f.shown(&shown.id), Some(shown.clone()));
+    let on = |range| f.shown_in(range).iter().any(|row| row.id == shown.id);
+    assert!(on(day(12)) && !on(day(13)));
+    assert_eq!(f.how_many("Lunch"), 0);
+    assert_eq!(f.states(), [OperationState::Waiting]);
+
+    let asked = f.later().await;
+    assert_eq!(asked.first().unwrap(), "create Lunch in cal-a");
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert_eq!(f.new_ones(), ["Lunch-there"]);
+    assert_eq!(f.shown("Lunch-there"), f.diary.row("Lunch-there"));
+    let key = f.diary.keys.lock().unwrap()[0].0.clone();
+    assert!(shown.id.ends_with(&key), "it can be looked for by its name");
+    assert_eq!(f.later().await, NOTHING);
+}
+
+/// Whether one arrived whose answer got lost is asked by its key first, so it never
+/// stands there twice.
+#[tokio::test]
+async fn a_lost_new_event_is_looked_for_by_its_key() {
+    for arrived in [true, false] {
+        let f = Fixture::new();
+        f.loses(new("Lunch"), arrived).await;
+        let asked = f.later().await;
+        assert_eq!(asked[0], "look for Lunch in cal-a");
+        let again = asked.contains(&"create Lunch in cal-a".to_owned());
+        assert_eq!(again, !arrived, "{asked:?}");
+        assert_eq!(f.how_many("Lunch"), 1);
+        assert_eq!(f.states(), [OperationState::Landed]);
+        assert_eq!(f.new_ones(), ["Lunch-there"]);
+    }
+}
+
+/// Where the provider cannot find it by a key, you are asked, and it is created again
+/// only with your word.
+#[tokio::test]
+async fn a_lost_new_event_nobody_can_look_for_is_yours_to_decide() {
+    for again in [true, false] {
+        let diary = Diary {
+            knows_no_key: true,
+            ..Diary::default()
+        };
+        let f = Fixture::with(diary, &[]);
+        f.loses(new("Lunch"), false).await;
+        assert_eq!(f.later().await, ["look for Lunch in cal-a"]);
+        let asks = f.listed().remove(0);
+        assert_eq!(asks.state, OperationState::Question);
+        let class = asks.reason.map(|reason| reason.class);
+        assert_eq!(class, Some(cal_core::ErrorClass::Unsupported));
+        assert!(!asks.asks_for_mail);
+        assert_eq!(f.later().await, NOTHING, "it stays with you");
+
+        assert!(f.operations.decide(&asks.id, again).unwrap());
+        let asked = f.later().await;
+        match again {
+            true => assert_eq!(asked[0], "create Lunch in cal-a"),
+            false => assert_eq!(asked, NOTHING),
+        }
+        assert_eq!(f.how_many("Lunch"), usize::from(again));
+        assert_eq!(f.new_ones().len(), usize::from(again));
+    }
+}
+
+/// Guests get their invitation only with your word where it did not go out with the save.
+#[tokio::test]
+async fn a_new_meeting_invites_with_your_word() {
+    for agrees in [true, false] {
+        let f = Fixture::new();
+        f.creates_later(new_meeting("Lunch")).await;
+        assert_eq!(f.listed()[0].mails, Some(MailTo::Guests));
+        assert_eq!(f.later().await, NOTHING);
+        let asks = f.listed().remove(0);
+        assert!(asks.asks_for_mail);
+        assert!(f.operations.decide(&asks.id, agrees).unwrap());
+        let asked = f.later().await;
+        match agrees {
+            true => assert_eq!(asked[0], "create Lunch in cal-a, told"),
+            false => assert_eq!(asked, NOTHING),
+        }
+        assert_eq!(f.new_ones().len(), usize::from(agrees));
+    }
+}
+
+/// What you change before it went out is a part of what is created.
+#[tokio::test]
+async fn a_change_before_it_goes_out_is_a_part_of_it() {
+    let f = Fixture::new();
+    let shown = f.creates_later(new("Lunch")).await;
+    let shown = f.saves(&shown.id, title("Dinner")).await.unwrap();
+    f.saves(&shown.id, from("13T19:00")).await.unwrap();
+    assert_eq!(f.listed().len(), 1);
+    assert_eq!(f.new_ones(), [shown.id]);
+    assert_eq!(f.shown_in(day(12)).len(), 1, "it is on another day now");
+    let asked = f.later().await;
+    assert_eq!(asked[0], "create Dinner in cal-a");
+    assert!(!asked.iter().any(|asked| asked.starts_with("save")));
+    assert_eq!(f.diary.row("Dinner-there").unwrap().start, at("13T19:00"));
+}
+
+/// Deleted before it went out it asks nobody anything.
+#[tokio::test]
+async fn a_new_event_deleted_here_asks_nothing() {
+    let f = Fixture::new();
+    let shown = f.creates_later(new("Lunch")).await;
+    assert_eq!(f.deletes(&shown.id).await.unwrap(), None);
+    assert_eq!(f.new_ones(), NOTHING);
+    assert!(f.listed().is_empty());
+    assert_eq!(f.later().await, NOTHING);
+}
+
+/// Deleted after its answer got lost it is looked for, and goes from there too.
+#[tokio::test]
+async fn a_lost_new_event_you_delete_goes_where_it_arrived() {
+    for arrived in [true, false] {
+        let f = Fixture::new();
+        let shown = f.loses(new("Lunch"), arrived).await;
+        let shown = f.deletes(&shown.id).await.unwrap().unwrap();
+        assert_eq!(shown.pending, Some(PendingMark::Deleting));
+        let asked = f.later().await;
+        assert_eq!(asked[0], "look for Lunch in cal-a");
+        assert!(!asked.contains(&"create Lunch in cal-a".to_owned()));
+        assert_eq!((f.how_many("Lunch"), f.new_ones().len()), (0, 0));
+    }
+}
+
+/// What you change after its answer got lost comes behind it, each time you save, and
+/// goes to the event as it stands.
+#[tokio::test]
+async fn a_lost_new_event_you_change_twice_keeps_both_changes() {
+    for arrived in [true, false] {
+        let f = Fixture::new();
+        let lost = f.loses(new("Lunch"), arrived).await;
+        f.saves(&lost.id, title("Dinner")).await.unwrap();
+        let place = |row: &mut Event| row.location = Some("Room 1".into());
+        let shown = f.saves(&lost.id, place).await.unwrap();
+        assert_eq!(shown.title, "Dinner");
+        assert_eq!(f.listed().len(), 2, "{arrived}");
+        f.later().await;
+        f.later().await;
+        assert_eq!(f.new_ones().len(), 1, "{arrived}");
+        let row = f.shown(&f.new_ones()[0]).unwrap();
+        let there = (row.title.as_str(), row.location.as_deref());
+        assert_eq!(there, ("Dinner", Some("Room 1")), "{arrived}");
+        assert_eq!(f.how_many("Lunch") + f.how_many("Dinner"), 1, "{arrived}");
+    }
+}
+
+/// Changed and then deleted it is gone, wherever it arrived.
+#[tokio::test]
+async fn a_lost_new_event_you_change_and_delete_is_gone() {
+    for arrived in [true, false] {
+        let f = Fixture::new();
+        let lost = f.loses(new("Lunch"), arrived).await;
+        f.saves(&lost.id, title("Dinner")).await.unwrap();
+        let shown = f.deletes(&lost.id).await.unwrap().unwrap();
+        assert_eq!(shown.pending, Some(PendingMark::Deleting));
+        let asked = f.later().await;
+        assert!(!asked.contains(&"create Lunch in cal-a".to_owned()));
+        assert_eq!(f.how_many("Lunch") + f.how_many("Dinner"), 0, "{arrived}");
+        assert_eq!(f.new_ones(), NOTHING, "{arrived}");
+    }
+}
+
+/// Only the change behind it is taken back, not the event.
+#[tokio::test]
+async fn a_change_behind_a_lost_new_event_is_dropped_alone() {
+    let f = Fixture::new();
+    let lost = f.loses(new("Lunch"), true).await;
+    f.saves(&lost.id, title("Dinner")).await.unwrap();
+    let is_edit = |op: &&PendingChange| op.kind == OperationKind::EditEvent;
+    let edit = f.listed().iter().find(is_edit).unwrap().id.clone();
+    f.operations.discard(&edit).unwrap();
+    assert_eq!(f.shown(&lost.id).unwrap().title, "Lunch");
+    f.later().await;
+    assert_eq!(f.new_ones(), ["Lunch-there"]);
+}
+
+/// Deleted at its provider before your change got there, it is not created anew.
+#[tokio::test]
+async fn a_change_to_a_new_event_deleted_elsewhere_creates_nothing() {
+    let f = Fixture::new();
+    let lost = f.loses(new("Lunch"), true).await;
+    f.saves(&lost.id, title("Dinner")).await.unwrap();
+    f.diary.gone_once_found.store(true, Ordering::Relaxed);
+    let asked = f.later().await;
+    let writes = |line: &&String| line.starts_with("create") || line.starts_with("save");
+    assert_eq!(asked.iter().find(writes), None, "{asked:?}");
+    assert_eq!(asked.last().unwrap(), "read Lunch-there", "{asked:?}");
+    let said = [OperationState::Landed, OperationState::Refused];
+    assert_eq!(f.states(), said);
+    assert_eq!(f.how_many("Lunch") + f.how_many("Dinner"), 0);
+}
+
+/// It is moved to another calendar here, and only created there.
+#[tokio::test]
+async fn a_new_event_is_moved_before_it_goes_out() {
+    let f = Fixture::new();
+    let shown = f.creates_later(new("Lunch")).await;
+    let to_the_other = |row: &mut Event| row.calendar_id = "cal-b".into();
+    f.offline();
+    let moved = f.saves(&shown.id, to_the_other).await.unwrap();
+    assert_eq!(moved.calendar_id, "cal-b");
+    assert_eq!(moved.pending, Some(PendingMark::NotSent));
+    assert_eq!(f.new_ones(), NOTHING);
+    assert_eq!(f.listed().len(), 1);
+    assert_eq!(f.later().await[0], "create Lunch in cal-b");
+    assert_eq!(f.how_many("Lunch"), 1);
+}
+
+/// Its occurrences are its provider's: nothing about a single one can be kept before the
+/// series stands, and it says so instead of losing it.
+#[tokio::test]
+async fn an_occurrence_of_a_new_series_is_left_until_it_stands() {
+    let f = Fixture::new();
+    let series = f.creates_later(new_series("Yoga")).await;
+    let slot = at("19T12:00");
+    let opened = Event {
+        id: override_id(&series.id, slot),
+        ..occurrence_at(&series, slot).unwrap()
+    };
+    let changed = f.saves_over(opened, title("Pilates")).await;
+    let host = f.host();
+    let skipped = skip_occurrence(&host, &series.id, slot, CAL, false, true).await;
+    for refused in [changed.unwrap_err(), skipped.unwrap_err()] {
+        let why = Some(WriteRefusal::EarlierChangeWaits);
+        assert_eq!(refused.refusal(), why, "{refused:?}");
+        assert_eq!(refused.landed(), Landed::Never);
+    }
+    assert_eq!(f.diary.asked(), NOTHING);
+    assert_eq!(f.listed().len(), 1);
+    assert_eq!(f.new_ones(), [series.id]);
+}
+
+/// An editor opened before it arrived saves what it became. It names no version of that,
+/// so it is laid over what stands there; a field both changed is nobody's to overwrite.
+#[tokio::test]
+async fn an_editor_opened_before_it_arrived_saves_what_it_became() {
+    for both in [false, true] {
+        let f = Fixture::new();
+        let opened = f.creates_later(new("Lunch")).await;
+        f.later().await;
+        f.diary.elsewhere("Lunch-there", place("Turin"));
+        f.reads("Lunch-there");
+        let saved = match both {
+            true => f.saves_over(opened, place("Milan")).await,
+            false => f.saves_over(opened, title("Dinner")).await,
+        };
+        let there = f.diary.row("Lunch-there").unwrap();
+        assert_eq!(there.location.as_deref(), Some("Turin"));
+        if both {
+            assert!(matches!(saved.unwrap_err(), Error::Conflict(_)));
+            continue;
+        }
+        assert_eq!(saved.unwrap().id, "Lunch-there");
+        assert_eq!(there.title, "Dinner");
+    }
+}
+
+/// So is what else you do from a view that still shows it under its first name.
+#[tokio::test]
+async fn what_a_view_from_before_asks_for_is_done_to_what_it_became() {
+    let f = Fixture::new();
+    let series = f.creates_later(new_series("Yoga")).await;
+    f.later().await;
+    let slot = at("19T12:00");
+    let opened = Event {
+        id: override_id(&series.id, slot),
+        ..occurrence_at(&series, slot).unwrap()
+    };
+    f.saves_over(opened, title("Pilates")).await.unwrap();
+    let one = override_id("Yoga-there", slot);
+    assert_eq!(f.diary.row(&one).unwrap().title, "Pilates");
+    let host = f.host();
+    let slot = at("26T12:00");
+    let skipped = skip_occurrence(&host, &series.id, slot, CAL, false, true).await;
+    assert_eq!(skipped.unwrap(), None);
+    let there = f.diary.row("Yoga-there").unwrap();
+    assert_eq!(there.recurrence.unwrap().exceptions, [slot]);
+    let settled = settle_event(&host, &series.id, CAL, None).await;
+    settled.unwrap();
+    assert_eq!(f.deletes(&series.id).await.unwrap(), None);
+    assert_eq!(f.diary.row("Yoga-there"), None);
+    assert_eq!(f.states(), [OperationState::Landed]);
+}
+
+/// What builds on what the provider has waits for no event that is not there yet.
+#[tokio::test]
+async fn a_new_series_is_not_split_before_it_stands() {
+    let f = Fixture::new();
+    let series = f.creates_later(new_series("Yoga")).await;
+    let split = settle_event(&f.host(), &series.id, CAL, Some(series.clone())).await;
+    assert_eq!(split.unwrap_err().landed(), Landed::Never);
+    assert_eq!(f.diary.asked(), NOTHING);
+    assert_eq!(f.listed().len(), 1);
+}
+
+/// One that cannot be told by its key alone, or that no surface can show, does not wait.
+#[tokio::test]
+async fn not_every_new_event_waits() {
+    let f = Fixture::new();
+    let skipped = NewEvent {
+        recurrence: weekly(&["19T12:00"]),
+        ..new("Yoga")
+    };
+    let imported = NewEvent {
+        uid_to_keep: Some("one@example.org".into()),
+        ..new("Lunch")
+    };
+    for event in [skipped, imported] {
+        f.offline();
+        let failed = f.creates(event).await.unwrap_err();
+        assert_eq!(failed.landed(), Landed::Never);
+    }
+    f.offline();
+    let create = EventCreate {
+        calendar_id: CAL.into(),
+        event: new("Lunch"),
+        use_calendar_defaults: false,
+        may_wait: false,
+    };
+    assert!(create_event(&f.host(), create).await.is_err());
+    assert!(f.listed().is_empty());
+    assert_eq!(f.new_ones(), NOTHING);
+}
+
+/// One its provider turns away stays in the list alone, and can be tried anew.
+#[tokio::test]
+async fn a_new_event_turned_away_is_in_the_list_alone() {
+    let f = Fixture::new();
+    f.creates_later(new("Lunch")).await;
+    f.answers(Answer::Fails(Error::server_refused(400, "no")));
+    f.later().await;
+    assert_eq!(f.states(), [OperationState::Refused]);
+    assert_eq!(f.new_ones(), NOTHING);
+    let id = f.listed().remove(0).id;
+    f.operations.retry(&id).await.unwrap();
+    assert_eq!(f.states(), [OperationState::Landed]);
+    assert_eq!(f.new_ones(), ["Lunch-there"]);
+}

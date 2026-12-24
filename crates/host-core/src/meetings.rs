@@ -19,6 +19,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension};
 
 use crate::db::SharedConn;
+use crate::operations::links::id_by_now;
 
 /// The meeting Aperio created for an event.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -202,6 +203,7 @@ impl<'a> MeetingsRepo<'a> {
     ) -> Result<EventMeeting, MeetingsError> {
         let created_at = Utc::now().to_rfc3339();
         let conn = self.db.lock().expect("db mutex poisoned");
+        let event_id = &*id_by_now(&conn, event_id);
         conn.execute(
             "INSERT INTO event_meetings (event_id, account_id, meeting_id, join_url, created_at)
              VALUES (?, ?, ?, ?, ?)
@@ -236,7 +238,7 @@ impl<'a> MeetingsRepo<'a> {
                FROM event_meetings WHERE event_id = ?",
         )?;
         let row = stmt
-            .query_row(params![event_id], |row| {
+            .query_row(params![id_by_now(&conn, event_id)], |row| {
                 Ok(EventMeeting {
                     event_id: row.get(0)?,
                     account_id: row.get(1)?,
@@ -377,11 +379,11 @@ impl<'a> MeetingsRepo<'a> {
 
     pub fn unbind(&self, event_id: &str) -> Result<Option<EventMeeting>, MeetingsError> {
         let existing = self.get(event_id)?;
-        if existing.is_some() {
+        if let Some(meeting) = &existing {
             let conn = self.db.lock().expect("db mutex poisoned");
             conn.execute(
                 "DELETE FROM event_meetings WHERE event_id = ?",
-                params![event_id],
+                params![meeting.event_id],
             )?;
         }
         Ok(existing)

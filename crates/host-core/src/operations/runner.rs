@@ -24,7 +24,7 @@ use rusqlite::Connection;
 
 use super::items::drop_if_over;
 use super::journal::{AnyChange, AnyOperation, Container};
-use super::new_items::arrived;
+use super::new_items::{arrived, others_know};
 use super::{
     clear_lane, days, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, scope_of,
     taken_back, turn_ended, whatever, whole_of, Operation, Operations, Waits,
@@ -664,6 +664,18 @@ impl Operations {
         op: &Operation<Change<T>>,
     ) -> cal_core::Result<bool> {
         let (account, list) = (op.account.as_str(), op.list.as_str());
+        let unkept = |err| Error::Internal(format!("the list was not kept: {err}"));
+        let mut named = None;
+        if T::HAS_KEY && op.is_lost() {
+            let found = T::by_key(adapters, op).await;
+            if !self.adapters(account).are(adapters) {
+                return Ok(false);
+            }
+            if let Some(id) = found? {
+                named = self.stands_as(op, id).map_err(unkept)?;
+            }
+        }
+        let op = named.as_ref().unwrap_or(op);
         for _ in 0..READS {
             let read = T::reread(&self.cache, adapters, op).await;
             if !self.adapters(account).are(adapters) {
@@ -679,12 +691,35 @@ impl Operations {
                 }
                 // This app wrote the list meanwhile, so what was read is older.
                 Ok(None) => {}
-                Err(err) => return Err(Error::Internal(format!("the list was not kept: {err}"))),
+                Err(err) => return Err(unkept(err)),
             }
         }
         Err(Error::Internal(
             "the list changed here every time it was read".into(),
         ))
+    }
+
+    /// The provider has the new item of `seen` as `id`: what is read next is that one.
+    /// `None` where something became of it meanwhile. That it was found changes nothing
+    /// about what was looked for.
+    fn stands_as<T: Waits>(
+        &self,
+        seen: &Operation<Change<T>>,
+        id: String,
+    ) -> DbResult<Option<Operation<Change<T>>>> {
+        self.db.with_immediate_tx(|tx| {
+            let op = journal::get::<Change<T>>(tx, &seen.id)?;
+            let same = |op: &Operation<Change<T>>| {
+                op.is_lost() && op.is_where(seen) && op.changed_at_ms == seen.changed_at_ms
+            };
+            let Some(mut op) = op.filter(same) else {
+                return Ok(None);
+            };
+            others_know(tx, &op, &id)?;
+            op.stands_as = Some(id);
+            journal::put(tx, &op)?;
+            Ok(Some(op))
+        })
     }
 
     /// What `seen` is made to could not be read, so nothing is known of the changes in
@@ -719,7 +754,11 @@ impl Operations {
                     continue;
                 }
                 op.last_error = Some(op.unread_for(err));
-                if gone {
+                if T::HAS_KEY && op.is_lost() && err.class() == ErrorClass::Unsupported {
+                    // Only you can see whether it is there.
+                    op.ask(now);
+                    op.looked = true;
+                } else if gone {
                     refuse(tx, &mut op, now)?;
                 } else {
                     op.stand_back(now);

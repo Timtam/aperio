@@ -177,7 +177,7 @@ pub async fn create_task(
     let mut sent = None;
     if has_to || (may_wait && !operations.is_device_account(&account)) {
         let task = operations.new_task(&account, list_id, new.clone());
-        match operations.begin_new(&account, list_id, task, None) {
+        match operations.begin_new(&account, list_id, task, None, false) {
             ItemBegun::Waits((shown, _)) => {
                 host.waits(list_id);
                 return Ok(*shown);
@@ -190,9 +190,12 @@ pub async fn create_task(
             ItemBegun::Goes { sent: goes, .. } => sent = Some(goes),
         }
     }
-    let created = ext.create_task(list_id, new).await;
-    match (&created, &sent) {
-        (Ok(created), Some(sent)) => operations.new_saved(sent, created),
+    let mut created = ext.create_task(list_id, new).await;
+    match (&mut created, &sent) {
+        (Ok(created), Some(sent)) => {
+            operations.new_saved(sent, created);
+            created.was = sent.own_name();
+        }
         (Err(err), Some(sent)) => {
             if let Some(shown) = operations.item_failed::<Task>(sent, err) {
                 host.waits(list_id);
