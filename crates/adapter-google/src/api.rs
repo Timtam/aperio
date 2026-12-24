@@ -28,7 +28,7 @@ use crate::auth::{self, TokenSet, GOOGLE_TOKEN_URL};
 use crate::error::{GoogleError, GoogleResult};
 use crate::mapping::{
     all_day_slot, event_to_body, invitation_import_body, map_calendar, map_event,
-    new_event_to_body, CalendarListResponse, EventEntry, EventListResponse,
+    CalendarListResponse, EventEntry, EventListResponse,
 };
 
 const API_BASE: &str = "https://www.googleapis.com/calendar/v3";
@@ -906,35 +906,37 @@ pub async fn create_event(
     // measured, and a changed occurrence it takes only once the series
     // stands. The surfaces wait for it (`createRunsInSteps`), never for an
     // import above.
-    if new.settles_in_steps() {
-        let budget = new.settle_budget();
-        // Drawn before the steps: the generator is not to be held across them.
-        let id = crate::mapping::fresh_event_id(&mut rand::thread_rng());
-        return crate::series_create::create_in_steps(
-            state,
-            calendar_id,
-            new,
-            &chrono::Local,
-            Utc::now(),
-            budget,
-            series_steps::Pacing::DOUBLING,
-            id,
-        )
-        .await;
+    let budget = new.settle_budget();
+    let id = crate::mapping::id_of_new_event(new.key.as_deref());
+    crate::series_create::create(
+        state,
+        calendar_id,
+        new,
+        &chrono::Local,
+        Utc::now(),
+        budget,
+        series_steps::Pacing::DOUBLING,
+        id,
+    )
+    .await
+}
+
+/// Whether Google holds the event a create under `key` made
+/// ([`cal_core::CalendarFeature::created_event_id`]). One deleted since still
+/// answers, as cancelled, and counts: it was made.
+pub async fn created_event_id(
+    state: &ApiState,
+    calendar_id: &str,
+    key: &str,
+) -> GoogleResult<Option<String>> {
+    let id = crate::mapping::id_of_new_event(Some(key));
+    let path = format!("/calendars/{}/events/{id}", urlencoding(calendar_id));
+    match state.get_json::<serde_json::Value>(&path).await {
+        Ok(_) | Err(GoogleError::Http { status: 410, .. }) => Ok(Some(id)),
+        // Never made, or deleted so long ago that Google forgot it.
+        Err(GoogleError::Http { status: 404, .. }) => Ok(None),
+        Err(err) => Err(err),
     }
-    let cal_enc = urlencoding(calendar_id);
-    // `sendUpdates=all` makes Google email the attendees; `none` stores
-    // them silently. Only notify when the user opted in and there's
-    // someone to notify: an invitee the create writes. Never where the user
-    // sends the invitations as a file.
-    let su = send_updates_param(
-        new.send_invitations && crate::mapping::written_attendees(&new) && !new.invites_by_file,
-    );
-    let path = format!("/calendars/{cal_enc}/events?sendUpdates={su}");
-    let body = new_event_to_body(&new);
-    let entry: EventEntry = state.post_json(&path, &body).await?;
-    map_event(entry, calendar_id)?
-        .ok_or_else(|| GoogleError::Protocol("create returned cancelled event".into()))
 }
 
 /// `POST /calendars/{id}/events/import` — a meeting someone else organizes,
@@ -2544,6 +2546,7 @@ mod tests {
             attendees: vec![],
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2576,6 +2579,7 @@ mod tests {
             attendees: vec!["boss@example.net".into(), "Gast <gast@example.net>".into()],
             send_invitations: false,
             uid_to_keep: uid.map(str::to_string),
+            key: None,
             keeps_invitation: true,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2944,6 +2948,7 @@ mod tests {
             attendees: vec!["Alice <alice@example.com>".into()],
             send_invitations: true,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -3005,6 +3010,7 @@ mod tests {
             attendees: vec!["alice@example.com".into()],
             send_invitations: true,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: true,
             changed_occurrences: Vec::new(),
@@ -3585,6 +3591,7 @@ mod tests {
             attendees: vec![],
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),

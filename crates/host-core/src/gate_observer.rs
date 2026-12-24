@@ -364,6 +364,15 @@ impl CalendarFeature for ObservedCalendar {
             .record_guest_answer(meeting, address, status, occurrence);
         self.watch.ask(CALENDARS, Answer::Write, call).await
     }
+
+    async fn created_event_id(
+        &self,
+        calendar_id: &str,
+        event: &NewEvent,
+    ) -> Result<Option<String>> {
+        let call = self.inner.created_event_id(calendar_id, event);
+        self.watch.ask(CALENDARS, Answer::Provider, call).await
+    }
 }
 
 /// A task adapter whose every call the gate watches.

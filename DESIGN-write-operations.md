@@ -594,6 +594,11 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Verlorene Antwort:** Gesucht wird unter den Kontakten gleichen Namens (`is_called_as`), die es beim Senden noch nicht gab. Eine leere Mitgliederliste gilt wie keine.
     - **Ein anderes Adressbuch**, gewählt, bevor der Kontakt hinausging: Er wird gleich dort angelegt.
     - **Suche:** Ein wartender Kontakt wird mit gefunden, nach derselben Regel wie bei den Anbietern, die ihre Kontakte selbst durchsuchen (`Contact::matches`).
+  - **7-4a (gebaut 2026-12-24): Neue Termine haben einen festen Schlüssel.** Der Kern zieht für jede Anlage eine UUID (`NewEvent::key`), der Adapter gibt sie dem Anbieter mit: CalDAV als UID und Name der Ressource, Google als Kennung des Termins, Graph als `transactionId`, Exchange in einer eigenen benannten Eigenschaft.
+    - **Geht die Antwort verloren**, sucht der Adapter den Termin über den Schlüssel, statt einen Fehler zu melden. Eine Einladung geht dadurch nicht zweimal hinaus, weil du den Termin noch einmal anlegst.
+    - **`created_event_id`** sagt dem Kern, ob ein früherer Versuch den Termin angelegt hat. Konnte der Adapter nicht nachsehen, ist das ein Fehler und nie „gibt es nicht“. Die wartenden Anlagen (7-4b) fragen damit nach, bevor sie noch einmal senden.
+    - **Plugin-ABI 7 bleibt:** ein Feld mehr in `create_event`, ein Platz mehr am Ende der Kalender-Tabelle.
+    - **Ungemessen:** ob Exchange nach einer eigenen benannten Eigenschaft im Kalender sucht, und Microsofts `transactionId` (kein Konto).
 - **Stufe 8, zusammengesetzte Abläufe in den Kern (O3/O9/O10, 4-6 PRs):** Verschieben und Kopieren mit ganzer Familie (auch: wartende Unteraufgaben ziehen mit einer verschobenen Hauptaufgabe um, und ein Umzug auf dieses Gerät ist ein Schritt), übrig gebliebenes Original, Gruppen-Übertrag, Teilen, Herauslösen.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).

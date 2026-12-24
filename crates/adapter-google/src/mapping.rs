@@ -1050,15 +1050,14 @@ fn created_zone<'a>(
 /// The body of a new series that keeps its deletions in steps (decision
 /// 202): the series as [`new_event_to_body`] writes it, without a deletion
 /// line — each is cancelled once the series stands — and with the id Aperio
-/// gives it, where it does, so a create whose answer was lost can be read
-/// back by it (268).
-pub(crate) fn bare_series_body(new: &NewEvent, id: Option<&str>) -> EventWriteBody {
+/// gives it, so a create whose answer was lost can be read back by it (268).
+pub(crate) fn bare_series_body(new: &NewEvent, id: &str) -> EventWriteBody {
     let mut bare = new.clone();
     if let Some(recurrence) = bare.recurrence.as_mut() {
         recurrence.exceptions.clear();
     }
     EventWriteBody {
-        id: id.map(str::to_string),
+        id: Some(id.to_string()),
         ..new_event_to_body(&bare)
     }
 }
@@ -1107,11 +1106,15 @@ pub(crate) fn changed_occurrence_body(
     Ok(body)
 }
 
-/// An id Google takes for a new event (base32hex, 5 to 1024 characters):
-/// 128 random bits as 32 lowercase hex digits, an alphabet within Google's.
-/// Fresh for every create, as a deleted event keeps its id (268).
-pub(crate) fn fresh_event_id<R: rand::Rng + ?Sized>(rng: &mut R) -> String {
-    format!("{:032x}", rng.gen::<u128>())
+/// The id a new event goes to Google under (base32hex, 5 to 1024 characters):
+/// its key ([`NewEvent::key`]), a UUID, as 32 lowercase hex digits, an alphabet
+/// within Google's. Without a key one drawn here: every creation has an id of its
+/// own, as a deleted event keeps its id (268).
+pub(crate) fn id_of_new_event(key: Option<&str>) -> String {
+    key.and_then(|key| uuid::Uuid::parse_str(key).ok())
+        .unwrap_or_else(uuid::Uuid::new_v4)
+        .simple()
+        .to_string()
 }
 
 /// Whether a create invites anyone: by the invitees it writes, not the
@@ -1425,6 +1428,7 @@ mod tests {
             attendees: vec!["boss@example.net".into()],
             send_invitations: false,
             uid_to_keep: Some("jf-1@example.net".into()),
+            key: None,
             keeps_invitation: true,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -1694,6 +1698,7 @@ mod tests {
             attendees: vec!["ana@example.org".into()],
             send_invitations: true,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: true,
             changed_occurrences: Vec::new(),
@@ -2150,6 +2155,7 @@ mod tests {
             attendees: vec![],
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2199,6 +2205,7 @@ mod tests {
             attendees: vec!["Lea <lea@example.com>".into()],
             send_invitations: true,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2209,11 +2216,9 @@ mod tests {
     fn a_bare_series_body_writes_its_rule_and_no_deletion() {
         for all_day in [false, true] {
             let new = series_new(all_day);
-            let bare = serde_json::to_value(bare_series_body(
-                &new,
-                Some("0123456789abcdef0123456789abcdef"),
-            ))
-            .unwrap();
+            let bare =
+                serde_json::to_value(bare_series_body(&new, "0123456789abcdef0123456789abcdef"))
+                    .unwrap();
             let full = serde_json::to_value(new_event_to_body(&new)).unwrap();
             assert_eq!(
                 bare["recurrence"],
@@ -2230,9 +2235,6 @@ mod tests {
             assert!(full.get("id").is_none());
             assert!(full["recurrence"].to_string().contains("EXDATE"));
         }
-        // Without an id of Aperio's, Google chooses it.
-        let plain = serde_json::to_value(bare_series_body(&series_new(false), None)).unwrap();
-        assert!(plain.get("id").is_none());
     }
 
     /// What a changed occurrence lacks and its series has is deleted from it
@@ -2320,11 +2322,19 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_event_id_is_googles_base32hex() {
-        use rand::SeedableRng;
-        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
-        let ids: std::collections::HashSet<String> =
-            (0..1000).map(|_| fresh_event_id(&mut rng)).collect();
+    fn a_new_events_id_is_its_key_in_googles_base32hex() {
+        let key = "018F3C2A-5D6E-7F80-91A2-B3C4D5E6F708";
+        assert_eq!(
+            id_of_new_event(Some(key)),
+            "018f3c2a5d6e7f8091a2b3c4d5e6f708"
+        );
+        // Without one, or with one that is no UUID, each is drawn.
+        let ids: std::collections::HashSet<String> = [None, Some("Teamrunde")]
+            .into_iter()
+            .cycle()
+            .take(1000)
+            .map(id_of_new_event)
+            .collect();
         assert_eq!(ids.len(), 1000);
         for id in &ids {
             assert_eq!(id.len(), 32, "{id}");
@@ -2381,6 +2391,7 @@ mod tests {
             attendees: vec![],
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2486,6 +2497,7 @@ mod tests {
             attendees: vec![],
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -3069,6 +3081,7 @@ mod tests {
             attendees: vec![],
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),

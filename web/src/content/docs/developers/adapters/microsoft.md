@@ -192,9 +192,12 @@ What is Microsoft's own:
   seen it. Where Microsoft documents nothing, the adapter follows what other
   clients report and reads what stands. TODO.md lists what to measure.
 - **The create** carries no attendees, as Graph would mail them at once and
-  mail a cancellation for each occurrence deleted after that. It carries a
-  fresh UUID as `transactionId`. A create that may have been made (no answer,
-  a 5xx, a 2xx no reader takes) is sent once more, word for word: Graph then
+  mail a cancellation for each occurrence deleted after that. Its
+  `transactionId` is the event's key (`NewEvent::key`), as every create's here:
+  a single event's create that may have been made is looked for as well.
+  `created_event_id` looks for the same key, once, two days around the start: an
+  event moved further away since is not found. A create that may have been made
+  (no answer, a 5xx, a 2xx no reader takes) is sent once more, word for word: Graph then
   gives the event again, or refuses with `ErrorDuplicateTransactionId`, with
   the event's id in `@event.existingEventId`. Where neither tells, the
   calendar's events around the start are read and their `transactionId`

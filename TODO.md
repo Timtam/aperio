@@ -264,9 +264,6 @@ Siehe DESIGN §4.2.
     älter als #94):
     - **Eine neue Google-Serie behält ihre gelöschten Termine** (PR 7) — gebaut,
       siehe „Erledigt“; offen daran:
-      - [ ] **Eigene Kennung auch für einfache Google-Anlagen**: Eine
-        verlorene Antwort aufs Anlegen eines einzelnen Termins ist dort
-        heute ein Fehler, obwohl der Termin stehen kann.
       - [ ] **Verschieben innerhalb eines Google-Kontos per `events.move`**:
         nähme die Löschungen ohne Schritte mit; heute legt Aperio am Ziel an
         und löscht am Ursprung.

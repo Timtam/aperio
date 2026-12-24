@@ -1968,20 +1968,9 @@ use crate::soap::escape_xml;
 /// in the RRULE bubbles out as a Protocol error so the user gets a
 /// clear "this rule isn't supported by EWS" message rather than a
 /// silently-non-recurring event.
-pub fn new_event_to_calendar_item_xml(event: &NewEvent) -> EwsResult<String> {
-    new_event_to_calendar_item_xml_on(event, None)
-}
-
-/// [`new_event_to_calendar_item_xml`] for a server whose known Windows zone
-/// ids are `server_zones` (decision 41a); `None` when they are unknown.
-pub fn new_event_to_calendar_item_xml_on(
-    event: &NewEvent,
-    server_zones: Option<&ServerTimeZones>,
-) -> EwsResult<String> {
-    new_event_to_calendar_item_xml_in(event, server_zones, &Local)
-}
-
-/// [`new_event_to_calendar_item_xml_on`] on a given device clock, so tests can
+///
+/// `server_zones` are the Windows zone ids the server knows (decision 41a),
+/// `None` when they are unknown. `device` is the device's clock, so tests can
 /// pin one: an all-day boundary is the device's day.
 pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     event: &NewEvent,
@@ -2024,6 +2013,14 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
         out.push_str("          ");
         out.push_str(&invites_by_file_property_xml());
         out.push('\n');
+    }
+    // Found by it where the answer to the create gets lost (`created_event_id`).
+    if let Some(key) = event.key.as_deref() {
+        out.push_str(&format!(
+            "          <t:ExtendedProperty>{}<t:Value>{}</t:Value></t:ExtendedProperty>\n",
+            created_under_field_uri(),
+            escape_xml(key),
+        ));
     }
     // An imported appointment keeps its file's UID (I4); Exchange keeps one
     // given on create (live round ICS, ICS-6). Its place is the first of the
@@ -4003,6 +4000,15 @@ pub(crate) fn invites_by_file_field_uri() -> String {
     )
 }
 
+/// The `<t:ExtendedFieldURI>` naming the key an event was created under
+/// ([`NewEvent::key`]): a named property in Aperio's own set as well.
+pub(crate) fn created_under_field_uri() -> String {
+    format!(
+        r#"<t:ExtendedFieldURI PropertySetId="{}" PropertyName="AperioKey" PropertyType="String"/>"#,
+        crate::tasks::APERIO_EXTRAS_PROPSET,
+    )
+}
+
 /// The marker as an item carries it.
 fn invites_by_file_property_xml() -> String {
     format!(
@@ -5238,6 +5244,46 @@ pub fn parse_first_item_id(xml: &str) -> EwsResult<ItemRef> {
     ))
 }
 
+/// The item a `FindItem` found, `None` where it says that there is none. An
+/// answer cut short, or one that counts items it does not name, is an error:
+/// it must not read as "none".
+pub fn parse_found_item(xml: &str) -> EwsResult<Option<ItemRef>> {
+    if let Ok(item) = parse_first_item_id(xml) {
+        return Ok(Some(item));
+    }
+    let mut reader = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut none_counted = false;
+    loop {
+        let (e, empty) = match reader.read_event_into(&mut buf) {
+            Ok(XmlEvent::Start(e)) => (e, false),
+            Ok(XmlEvent::Empty(e)) => (e, true),
+            Ok(XmlEvent::End(e))
+                if none_counted && e.local_name().as_ref().eq_ignore_ascii_case(b"RootFolder") =>
+            {
+                return Ok(None);
+            }
+            Ok(XmlEvent::Eof) => break,
+            Err(err) => return Err(EwsError::Protocol(format!("xml parse: {err}"))),
+            _ => continue,
+        };
+        if e.local_name().as_ref().eq_ignore_ascii_case(b"RootFolder") {
+            none_counted = e
+                .attributes()
+                .flatten()
+                .find(|a| a.key.as_ref().eq_ignore_ascii_case(b"TotalItemsInView"))
+                .is_some_and(|a| a.value.as_ref() == b"0");
+            if empty && none_counted {
+                return Ok(None);
+            }
+        }
+        buf.clear();
+    }
+    Err(EwsError::Protocol(
+        "response did not say whether there is an item".into(),
+    ))
+}
+
 /// Parse a `GetServerTimeZonesResponse` into the Windows zone ids the server
 /// knows: the `Id` of every `<t:TimeZoneDefinition>`. The display `Name` is in
 /// the server's language and is not read. `check_for_fault` already ran.
@@ -5282,6 +5328,21 @@ pub fn parse_server_time_zones(xml: &str) -> EwsResult<ServerTimeZones> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `<t:CalendarItem>` of `event` on this device's clock, for a server
+    /// whose zones are unknown.
+    fn new_event_to_calendar_item_xml(event: &NewEvent) -> EwsResult<String> {
+        new_event_to_calendar_item_xml_on(event, None)
+    }
+
+    /// [`new_event_to_calendar_item_xml`] for a server that knows
+    /// `server_zones`.
+    fn new_event_to_calendar_item_xml_on(
+        event: &NewEvent,
+        server_zones: Option<&ServerTimeZones>,
+    ) -> EwsResult<String> {
+        new_event_to_calendar_item_xml_in(event, server_zones, &Local)
+    }
 
     /// The refusal `err` is, with its words: its detail, or for a zone
     /// Exchange cannot store the zone and its reason, as the log text writes
@@ -5692,6 +5753,7 @@ mod tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -6165,6 +6227,7 @@ mod tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -7903,6 +7966,66 @@ mod tests {
         );
         // Missing element → Single (defensive default).
         assert_eq!(to_event(mk(None), "FID").unwrap().id, "S:IID|ICK");
+    }
+
+    /// The key goes with the create, among the extended properties, so that
+    /// the event is found by it ([`crate::soap::find_item_by_key`]).
+    #[test]
+    fn an_event_is_created_with_its_key() {
+        let mut ev = new_event_min("Planning");
+        assert!(!new_event_to_calendar_item_xml(&ev)
+            .unwrap()
+            .contains("AperioKey"));
+        ev.key = Some("a<b".into());
+        let xml = new_event_to_calendar_item_xml(&ev).unwrap();
+        let property = format!(
+            "<t:ExtendedProperty>{}<t:Value>a&lt;b</t:Value></t:ExtendedProperty>",
+            created_under_field_uri()
+        );
+        let at = xml.find(&property).expect("the key");
+        assert!(xml.find("<t:ReminderIsSet>").unwrap() < at, "{xml}");
+        assert!(at < xml.find("<t:Start>").unwrap(), "{xml}");
+        assert!(crate::soap::find_item_by_key("F", None, "k").contains(&created_under_field_uri()));
+    }
+
+    #[test]
+    fn a_found_item_none_and_an_answer_that_says_neither() {
+        let answer = |folder: &str| {
+            format!(
+                r#"<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><s:Body>
+  <m:FindItemResponse><m:ResponseMessages><m:FindItemResponseMessage ResponseClass="Success">
+    <m:ResponseCode>NoError</m:ResponseCode>{folder}
+  </m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse></s:Body></s:Envelope>"#
+            )
+        };
+        let found = parse_found_item(&answer(
+            r#"<m:RootFolder TotalItemsInView="1"><t:Items><t:CalendarItem>
+      <t:ItemId Id="ID" ChangeKey="CK"/></t:CalendarItem></t:Items></m:RootFolder>"#,
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (&*found.id, found.change_key.as_deref()),
+            ("ID", Some("CK"))
+        );
+        for none in [
+            r#"<m:RootFolder TotalItemsInView="0" IncludesLastItemInRange="true"><t:Items/></m:RootFolder>"#,
+            r#"<m:RootFolder IndexedPagingOffset="0" TotalItemsInView="0"/>"#,
+        ] {
+            assert!(parse_found_item(&answer(none)).unwrap().is_none(), "{none}");
+        }
+        let whole = answer(r#"<m:RootFolder TotalItemsInView="0"><t:Items/></m:RootFolder>"#);
+        for unclear in [
+            answer(r#"<m:RootFolder TotalItemsInView="1"><t:Items/></m:RootFolder>"#),
+            answer(r#"<m:RootFolder><t:Items/></m:RootFolder>"#),
+            answer(""),
+            whole[..whole.find("<t:Items/>").unwrap()].to_owned(),
+            String::new(),
+        ] {
+            assert!(parse_found_item(&unclear).is_err(), "{unclear}");
+        }
     }
 
     #[test]
@@ -10658,6 +10781,7 @@ mod tests {
             organizer: None,
             organized_elsewhere: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),

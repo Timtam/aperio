@@ -948,6 +948,16 @@ impl CalendarFeature for EwsAdapter {
             .map_err(to_write_error)
     }
 
+    async fn created_event_id(
+        &self,
+        calendar_id: &str,
+        event: &NewEvent,
+    ) -> CoreResult<Option<String>> {
+        api::created_event_id(&self.client, calendar_id, event, event.key_to_look_by()?)
+            .await
+            .map_err(to_core_error)
+    }
+
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
         // Every timed event but an occurrence asks, not only one with a zone:
         // a zone taken away, or an edge without one beside an edge with one,
@@ -3542,6 +3552,7 @@ mod server_zone_tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),

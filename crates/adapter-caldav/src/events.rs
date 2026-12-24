@@ -140,12 +140,14 @@ fn build_calendar_query(start: DateTime<Utc>, end: DateTime<Utc>) -> String {
 
 /// Create a new event on the server.
 ///
-/// PUTs the iCal body to `<calendar_url>/<uid>.ics`. We add
-/// `If-None-Match: *` so the server rejects the request (412) when
-/// a resource at that path already exists — the caller can retry
-/// with a fresh UUID instead of silently overwriting an unrelated
-/// event. The returned [`Event`] carries the newly assigned UID
-/// and, where the server returned one, the freshly minted ETag.
+/// PUTs the iCal body to `<calendar_url>/<uid>.ics`, the UID made of the
+/// event's key ([`NewEvent::key`]) where it has one. `If-None-Match: *`
+/// makes the server reject the request (412) when a resource at that path
+/// already exists: under a key, an earlier try of the same creation made it,
+/// and nothing is written twice. Where no answer says whether it was made,
+/// the resource is asked for ([`stands_after_all`]). The returned [`Event`]
+/// carries the newly assigned UID and, where the server returned one, the
+/// freshly minted ETag.
 ///
 /// A new event becomes a meeting only on a server that schedules, when the
 /// user notifies and someone other than the account is invited: then it
@@ -184,7 +186,7 @@ pub async fn create_event(
         .map(str::to_string);
     let uid = given
         .clone()
-        .unwrap_or_else(|| format!("{}@aperio", Uuid::new_v4()));
+        .unwrap_or_else(|| minted_uid(event.key.as_deref()));
     let own_slug = given.as_deref().is_none_or(is_plain_slug);
     let resource = if own_slug {
         resource_url(calendar_url, &uid)?
@@ -219,26 +221,32 @@ pub async fn create_event(
     // clean success. Any other failure of that replay is unsure
     // (`WriteAnswer::settled`): a 429 may be the server throttling a second
     // copy of what it already stored, and must never say nothing was made.
-    let answer = client
+    let sent = client
         .put(resource.clone())
         .headers(headers)
         .body(body)
         .send_write()
-        .await?;
+        .await;
     // Whether Aperio named the resource itself: after a minted UID, or a
     // fresh `{uuid}.ics` for a kept UID that is no plain name. Nobody else
     // can own that resource (review round 17 of #128).
     let minted_resource = given.is_none() || !own_slug;
-    let etag = if answer.replayed
-        && minted_resource
-        && answer.response.status() == StatusCode::PRECONDITION_FAILED
-    {
-        // First PUT landed; a 412 carries no ETag — the next read refreshes it.
-        // Only for a resource Aperio named: one a kept UID names may be the
-        // calendar's own copy of the appointment, refused as taken below,
-        // replay or not.
+    // Whether an earlier try of this creation, with the same key and so the
+    // same UID, may have made it.
+    let keyed = given.is_none() && event.key.is_some();
+    let there_already = match &sent {
+        Ok(answer) if answer.response.status() == StatusCode::PRECONDITION_FAILED => {
+            Some(answer.replayed)
+        }
+        _ => None,
+    };
+    let etag = if there_already == Some(true) && minted_resource {
+        // The first PUT landed; a 412 carries no ETag — the next read
+        // refreshes it. Only for a resource Aperio named: one a kept UID names
+        // may be the calendar's own copy of the appointment, refused as taken
+        // below, replay or not.
         None
-    } else if !minted_resource && answer.response.status() == StatusCode::PRECONDITION_FAILED {
+    } else if there_already.is_some() && !minted_resource {
         // The resource a kept UID names is there already, so the calendar
         // holds this appointment.
         return Err(CaldavError::Refused {
@@ -247,7 +255,21 @@ pub async fn create_event(
             detail: uid,
         });
     } else {
-        check_write(answer.settled(resource.as_str()).await?).await?
+        let written = match sent {
+            Ok(answer) => match answer.settled(resource.as_str()).await {
+                Ok(response) => check_write(response).await,
+                Err(err) => Err(err),
+            },
+            Err(err) => Err(err),
+        };
+        match written {
+            Ok(etag) => etag,
+            Err(err) if minted_resource => {
+                stands_after_all(client, &resource, credentials, err, keyed).await?;
+                None
+            }
+            Err(err) => return Err(err),
+        }
     };
     let now = Utc::now();
 
@@ -300,6 +322,82 @@ pub async fn create_event(
         invites_by_file: by_file,
         ical_uid: Some(uid),
     })
+}
+
+/// Whether a new event stands though its PUT ended as `err`. Where that
+/// leaves it open — the answer was lost, the server failed, or it says that
+/// one is there (a 412, which only an earlier try under the same key can have
+/// made: `keyed`) —, its resource, which nobody but Aperio names, is asked for
+/// once. Not there, the create ends as `err`; not to be asked, it may stand.
+async fn stands_after_all(
+    client: &Client,
+    resource: &Url,
+    credentials: &Credentials,
+    err: CaldavError,
+    keyed: bool,
+) -> CaldavResult<()> {
+    let there_already = match &err {
+        CaldavError::Http { status: 412, .. } if keyed => true,
+        CaldavError::Network(_)
+        | CaldavError::Http {
+            status: 500..=599, ..
+        } => false,
+        _ => return Err(err),
+    };
+    match resource_stands(client, resource, credentials).await {
+        Ok(true) => {
+            tracing::info!("a create without a clear answer was saved: its resource stands");
+            Ok(())
+        }
+        Ok(false) => Err(err),
+        Err(asked) if there_already => Err(CaldavError::Network(format!(
+            "the server says that '{resource}' is there, and it could not be read ({asked}); \
+             it may have been saved"
+        ))),
+        Err(_) => Err(err),
+    }
+}
+
+/// Whether `resource` is there. What answers without a calendar in it (a proxy's own
+/// page) says neither.
+async fn resource_stands(
+    client: &Client,
+    resource: &Url,
+    credentials: &Credentials,
+) -> CaldavResult<bool> {
+    match get_resource(client, resource, credentials).await {
+        Ok((body, _)) if body.contains("BEGIN:VCALENDAR") => Ok(true),
+        Ok(_) => Err(CaldavError::Protocol(format!(
+            "'{resource}' was answered with no calendar in it"
+        ))),
+        Err(CaldavError::Http {
+            status: 404 | 410, ..
+        }) => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+/// The UID of a new event no file gave one: its key, or a UUID drawn here.
+fn minted_uid(key: Option<&str>) -> String {
+    let name = key
+        .and_then(|key| Uuid::parse_str(key).ok())
+        .unwrap_or_else(Uuid::new_v4);
+    format!("{name}@aperio")
+}
+
+/// Under which id the event stands that [`create_event`] made under `key`,
+/// the one it returns: its resource, asked for by its name. `None`: there is
+/// none, never made or deleted since.
+pub async fn created_event_id(
+    client: &Client,
+    calendar_url: &Url,
+    key: &str,
+    credentials: &Credentials,
+) -> CaldavResult<Option<String>> {
+    let uid = minted_uid(Some(key));
+    let resource = resource_url(calendar_url, &uid)?;
+    let stands = resource_stands(client, &resource, credentials).await?;
+    Ok(stands.then_some(uid))
 }
 
 /// A new event's resource and what it says about the meeting.
@@ -2680,6 +2778,7 @@ END:VCALENDAR</c:calendar-data>
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2715,6 +2814,175 @@ END:VCALENDAR</c:calendar-data>
         assert_eq!(created.ical_uid.as_deref(), Some(created.id.as_str()));
         assert_eq!(created.etag.as_deref(), Some("\"server-etag-1\""));
         assert_eq!(created.calendar_id, cal_url.to_string());
+    }
+
+    const KEY: &str = "018F3C2A-5D6E-7F80-91A2-B3C4D5E6F708";
+    const KEY_UID: &str = "018f3c2a-5d6e-7f80-91a2-b3c4d5e6f708@aperio";
+    const KEY_PATH: &str =
+        "/calendars/alice/work/018f3c2a-5d6e-7f80-91a2-b3c4d5e6f708%40aperio.ics";
+
+    fn keyed() -> NewEvent {
+        NewEvent {
+            key: Some(KEY.into()),
+            ..sample_new_event()
+        }
+    }
+
+    /// The key names the event, so a second try meets the first one's
+    /// resource: made, and not made twice. A server that failed may have saved
+    /// it all the same: its resource says so. Whatever the answer leaves open
+    /// is asked for once, and a refusal is one.
+    #[tokio::test]
+    async fn a_create_without_a_clear_answer_looks_for_its_event() {
+        // What the PUT answers, what the resource's GET does (0: not asked),
+        // and the error it ends as (None: made).
+        for (put, get, ends) in [
+            (201, 0, None),
+            (412, 200, None),
+            (412, 404, Some(Some(412))),
+            (412, 500, Some(None)),
+            (500, 200, None),
+            (504, 200, None),
+            (503, 404, Some(Some(503))),
+            (503, 410, Some(Some(503))),
+            (500, 403, Some(Some(500))),
+            (400, 0, Some(Some(400))),
+        ] {
+            let mut server = Server::new_async().await;
+            let sent = server
+                .mock("PUT", KEY_PATH)
+                .match_header("if-none-match", "*")
+                .match_body(mockito::Matcher::Regex(format!("UID:{KEY_UID}\r\n")))
+                .with_status(put)
+                .expect(1)
+                .create_async()
+                .await;
+            let asked = server
+                .mock("GET", KEY_PATH)
+                .with_status(if get == 0 { 500 } else { get })
+                .with_body("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+                .expect(usize::from(get != 0))
+                .create_async()
+                .await;
+            let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+            let created = create_event(
+                &client(),
+                &cal_url,
+                keyed(),
+                &creds(&server.url()),
+                &WriteCtx::default(),
+            )
+            .await;
+            sent.assert_async().await;
+            asked.assert_async().await;
+            let what = format!("{put} {get}");
+            match (created, ends) {
+                (Ok(created), None) => assert_eq!(created.id, KEY_UID, "{what}"),
+                (Err(CaldavError::Http { status, .. }), Some(Some(as_was))) => {
+                    assert_eq!(status, as_was, "{what}")
+                }
+                (Err(CaldavError::Network(_)), Some(None)) => {}
+                (other, _) => panic!("{what}: {other:?}"),
+            }
+        }
+    }
+
+    /// Neither the PUT nor its replay was answered: its resource stands, so it
+    /// was made, and its invitations went out once.
+    #[tokio::test]
+    async fn a_create_no_answer_came_to_is_found_by_its_resource() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for (answer, made) in [
+            (
+                &b"HTTP/1.1 200 OK\r\ncontent-length: 17\r\n\r\nBEGIN:VCALENDAR\r\n"[..],
+                true,
+            ),
+            // A proxy's own page is no calendar.
+            (
+                b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\n\r\nSign in\n",
+                false,
+            ),
+            (
+                b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n",
+                false,
+            ),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move {
+                loop {
+                    let (mut sock, _) = listener.accept().await.unwrap();
+                    let mut buf = [0u8; 4096];
+                    let read = sock.read(&mut buf).await.unwrap_or(0);
+                    if buf[..read].starts_with(b"GET ") {
+                        let _ = sock.write_all(answer).await;
+                        let _ = sock.shutdown().await;
+                    }
+                }
+            });
+            let cal_url = Url::parse(&format!("{base}/calendars/alice/work/")).unwrap();
+            let created = create_event(
+                &client(),
+                &cal_url,
+                sample_new_event(),
+                &creds(&base),
+                &WriteCtx::default(),
+            )
+            .await;
+            match created {
+                Ok(created) => assert!(made && created.etag.is_none()),
+                Err(CaldavError::Network(_)) => assert!(!made),
+                Err(other) => panic!("{other:?}"),
+            }
+        }
+    }
+
+    /// Without a key nobody tried before: a 412 says nothing was made.
+    #[tokio::test]
+    async fn a_412_to_a_first_try_without_a_key_is_an_error() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("PUT", mockito::Matcher::Any)
+            .with_status(412)
+            .create_async()
+            .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        create_event(
+            &client(),
+            &cal_url,
+            sample_new_event(),
+            &creds(&server.url()),
+            &WriteCtx::default(),
+        )
+        .await
+        .unwrap_err();
+    }
+
+    /// Whether an earlier try made the event, by the resource its key names.
+    #[tokio::test]
+    async fn an_event_an_earlier_try_made_is_found_by_its_key() {
+        for (status, found) in [
+            (200, Some(Some(KEY_UID))),
+            (404, Some(None)),
+            (410, Some(None)),
+            (403, None),
+        ] {
+            let mut server = Server::new_async().await;
+            let asked = server
+                .mock("GET", KEY_PATH)
+                .with_status(status)
+                .with_body("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+                .expect(1)
+                .create_async()
+                .await;
+            let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+            let answer = created_event_id(&client(), &cal_url, KEY, &creds(&server.url())).await;
+            asked.assert_async().await;
+            match found {
+                Some(found) => assert_eq!(answer.unwrap().as_deref(), found, "{status}"),
+                None => assert!(answer.is_err(), "{status}"),
+            }
+        }
     }
 
     fn imported(uid: &str) -> NewEvent {

@@ -632,12 +632,35 @@ pub struct NewEvent {
     /// host refuses the create elsewhere, so none is dropped in silence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed_occurrences: Vec<Event>,
+    /// The name of this creation: a UUID the host draws once and hands in again with
+    /// every further try to send it, never one a surface gives. The adapter writes it
+    /// with the event, in the word its provider has for one (Google the event's id,
+    /// Microsoft Graph its `transactionId`, CalDAV the UID, Exchange a property of its
+    /// own), so a try whose answer was lost makes no second event and
+    /// [`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id)
+    /// can say whether it stands. `None` where nobody asks later: the adapter draws one
+    /// for itself where it needs one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 impl NewEvent {
     /// The zone a series repeats on — see [`Event::series_zone`].
     pub fn series_zone(&self) -> Option<&str> {
         self.recurrence.as_ref().and(self.tzid.as_deref())
+    }
+
+    /// The key an earlier create of this event is found by
+    /// ([`CalendarFeature::created_event_id`](crate::CalendarFeature::created_event_id)).
+    /// `Unsupported` where there is nothing to look by: nobody drew one, or the event
+    /// comes with a UID to keep and stands under that name instead.
+    pub fn key_to_look_by(&self) -> crate::Result<&str> {
+        self.key
+            .as_deref()
+            .filter(|_| self.uid_to_keep.is_none() && !self.keeps_invitation)
+            .ok_or_else(|| {
+                crate::Error::Unsupported("a new event without a key is not looked for".into())
+            })
     }
 }
 

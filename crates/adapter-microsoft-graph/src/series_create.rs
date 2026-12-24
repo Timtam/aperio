@@ -1,5 +1,8 @@
-//! A new series that keeps its deleted occurrences (decisions 202-213, 225,
-//! 263-269), in Microsoft Graph's words.
+//! A new event in Microsoft Graph's words, sent under a transaction Aperio
+//! knows before the answer comes (stage 7-4): so one whose answer was lost is
+//! looked for instead of reported as failed, and the same creation sent again
+//! makes no second event. And a new series that keeps its deleted occurrences
+//! (decisions 202-213, 225, 263-269).
 //!
 //! Graph has no field for the deleted occurrences of a series. So the adapter
 //! creates the series bare, and the shared steps ([`series_steps::Run`])
@@ -33,7 +36,9 @@ use series_steps::{
 
 use crate::api::{answer_error, throttled, urlencoding, ApiState};
 use crate::error::{GraphError, GraphResult};
-use crate::mapping::{bare_series_body, invitation_body, map_event, EventEntry, GraphDateTime};
+use crate::mapping::{
+    bare_series_body, invitation_body, map_event, new_event_body, EventEntry, GraphDateTime,
+};
 
 /// How the adapter sends its requests. [`ApiState`] sends them to Graph; the
 /// tests send them to a mailbox they script. Any status comes back as an
@@ -58,14 +63,14 @@ impl Mailbox for ApiState {
     }
 }
 
-/// Create `event` — a series with `deletions`, one of them at least from today
-/// on — as Graph can: bare, then each deletion made, then the invitation. See
-/// the module documentation. `transaction` names this create to Graph and is
-/// never used again; it, `device`, `budget` and `pacing` are seams for the
-/// tests ([`crate::api::create_event`] passes a fresh UUID, the device's clock,
+/// Create `event`. A series with `adjustments` as Graph can: bare, then each
+/// deletion made, then the invitation; see the module documentation. Any other
+/// event is one request, its invitees with it. `transaction` names this create
+/// to Graph; it, `device`, `budget` and `pacing` are seams for the tests
+/// ([`crate::api::create_event`] passes the event's key, the device's clock,
 /// [`NewEvent::settle_budget`] and [`Pacing::DOUBLING`]).
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn create_in_steps<M, D>(
+pub(crate) async fn create<M, D>(
     mailbox: &M,
     calendar_id: &str,
     event: NewEvent,
@@ -80,7 +85,13 @@ where
     D: TimeZone + Sync,
 {
     // Built before anything is sent: a rule Graph cannot store is refused here.
-    let body = serde_json::to_value(bare_series_body(&event, &transaction, device)?)?;
+    let at_once = adjustments.is_empty();
+    let body = if at_once {
+        new_event_body(&event, &transaction, device)?
+    } else {
+        bare_series_body(&event, &transaction, device)?
+    };
+    let body = serde_json::to_value(body)?;
     let graph = Graph {
         mailbox,
         calendar_id,
@@ -90,6 +101,9 @@ where
         invitation: invitation_body(&event),
     };
     let mut run = Run::new(&graph, &event, adjustments, budget, pacing);
+    if at_once {
+        return graph.create_at_once(body, &mut run, pacing).await;
+    }
     let mut created = graph.create(body, &mut run, pacing).await?;
     let last_look_error = match run.complete().await {
         Ok(last_look_error) => last_look_error,
@@ -154,8 +168,8 @@ struct Graph<'a, M> {
 /// read with this by the adapter. Left out, a page holds 10.
 const PAGE: u32 = 500;
 
-/// How far around the series' start a series whose create was not answered is
-/// looked for: which zone Graph compares the filter in is not documented.
+/// How far around its start an event whose create was not answered is looked
+/// for: which zone Graph compares the filter in is not documented.
 const SEARCH_AROUND: chrono::Duration = chrono::Duration::days(2);
 
 /// How far from its start the first occurrence of a series is looked for.
@@ -163,17 +177,64 @@ const FIRST_WITHIN: chrono::Duration = chrono::Duration::days(366);
 
 /// What an answer to the create says.
 enum Told {
-    /// The series was made.
+    /// The event was made.
     Made(Box<EventEntry>),
     /// Graph knows the transaction already: an earlier request made the
-    /// series, under the id it names, where it names one.
+    /// event, under the id it names, where it names one.
     Known(Option<String>),
     /// It asks to slow down, and made nothing.
     Busy(Answer),
     /// Nothing was made by this request, for this reason.
     NotMade(GraphError),
-    /// It may have been made; what it asks to wait, where it said.
-    Unsure(Option<Duration>),
+    /// It may have been made: what went wrong, and what it asks to wait, where
+    /// it said.
+    Unsure(GraphError, Option<Duration>),
+}
+
+/// The events of a calendar.
+fn events_path(calendar_id: &str) -> String {
+    format!("/me/calendars/{}/events", urlencoding(calendar_id))
+}
+
+/// The first page of a calendar's events that start around `start`, among
+/// which the one a create made is looked for. Graph does not filter by a
+/// transaction, so each event's own is compared ([`FoundPage::made_by`]).
+pub(crate) fn search_path(calendar_id: &str, start: DateTime<Utc>) -> String {
+    let day = |at: DateTime<Utc>| at.format("%Y-%m-%dT%H:%M:%S").to_string();
+    let filter = format!(
+        "start/dateTime ge '{}' and start/dateTime lt '{}'",
+        day(start - SEARCH_AROUND),
+        day(start + SEARCH_AROUND),
+    );
+    format!(
+        "{}?$filter={}&$select=id,transactionId&$top=100",
+        events_path(calendar_id),
+        urlencoding(&filter),
+    )
+}
+
+/// One page of [`search_path`].
+#[derive(Debug, Deserialize)]
+pub(crate) struct FoundPage {
+    value: Vec<Found>,
+    #[serde(default, rename = "@odata.nextLink")]
+    pub(crate) next_link: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Found {
+    id: String,
+    #[serde(default, rename = "transactionId")]
+    transaction_id: Option<String>,
+}
+
+impl FoundPage {
+    /// The id of the event a create under `transaction` made, where this page
+    /// holds it.
+    pub(crate) fn made_by(&self, transaction: &str) -> Option<&str> {
+        let mine = |found: &&Found| found.transaction_id.as_deref() == Some(transaction);
+        self.value.iter().find(mine).map(|found| found.id.as_str())
+    }
 }
 
 impl<M: Mailbox + Sync> Graph<'_, M> {
@@ -182,16 +243,56 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
     }
 
     fn calendar_path(&self) -> String {
-        format!("/me/calendars/{}/events", urlencoding(self.calendar_id))
+        events_path(self.calendar_id)
     }
 
-    /// The create, never cut short by the clock (226). Turned down whole, it
-    /// is that error. One that may have been made is sent once more, word for
-    /// word: the transaction it names makes no second series of it. Where that
-    /// tells nothing either, or a server error asks for a longer wait than the
-    /// run sits out, the series is looked for, and where it cannot be found it
-    /// may stand. A create asked to slow down made nothing and is sent again
-    /// after a wait, a few times.
+    /// A new event with nothing left to write after it: one create. One that
+    /// may have been made, or that Graph knows the transaction of already — an
+    /// earlier try of the same creation made it —, is looked for. A busy Graph
+    /// is that error at once: sending it again is the caller's.
+    async fn create_at_once(
+        &self,
+        body: serde_json::Value,
+        run: &mut Run<'_, Self>,
+        pacing: Pacing,
+    ) -> GraphResult<Event> {
+        run.note_request();
+        let answer = self
+            .mailbox
+            .send(Method::POST, self.calendar_path(), Some(body))
+            .await;
+        let (named, asked, lost) = match self.told(answer) {
+            Told::Made(entry) => return self.mapped(*entry),
+            Told::Busy(answer) => return Err(error_of(&answer)),
+            Told::NotMade(err) => return Err(err),
+            // No refusal of this event: under this very name one was made.
+            Told::Known(id) => (
+                id,
+                None,
+                GraphError::Network("create: graph knows the transaction already".into()),
+            ),
+            // A server error's wait is no throttle's: too long to sit out, the
+            // event is looked for at once.
+            Told::Unsure(err, asked) => (None, asked.filter(|wait| *wait <= pacing.max_wait), err),
+        };
+        match self.look_for(named, asked, run, pacing).await {
+            Some(entry) => self.mapped(*entry),
+            None => Err(lost),
+        }
+    }
+
+    fn mapped(&self, entry: EventEntry) -> GraphResult<Event> {
+        map_event(entry, self.calendar_id)?
+            .ok_or_else(|| GraphError::Protocol("create returned cancelled event".into()))
+    }
+
+    /// The create of a series whose steps follow, never cut short by the clock
+    /// (226). Turned down whole, it is that error. One that may have been made is
+    /// sent once more, word for word: the transaction it names makes no second
+    /// series of it. Where that tells nothing either, or a server error asks for
+    /// a longer wait than the run sits out, the series is looked for, and where
+    /// it cannot be found it may stand. A create asked to slow down made nothing
+    /// and is sent again after a wait, a few times.
     async fn create(
         &self,
         body: serde_json::Value,
@@ -208,8 +309,8 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
                 .send(Method::POST, self.calendar_path(), Some(body.clone()))
                 .await;
             match self.told(answer) {
-                Told::Made(entry) => break entry,
-                Told::Known(id) => break self.look_for(id, None, run, pacing).await?,
+                Told::Made(entry) => break Some(entry),
+                Told::Known(id) => break self.look_for(id, None, run, pacing).await,
                 Told::Busy(answer) => {
                     run.heard("create", &Method::POST, &answer);
                     if run.wait_to_create_again(&answer).await {
@@ -218,27 +319,30 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
                     if !may_stand {
                         return Err(error_of(&answer));
                     }
-                    break self.look_for(None, answer.retry_after, run, pacing).await?;
+                    break self.look_for(None, answer.retry_after, run, pacing).await;
                 }
                 Told::NotMade(err) => {
                     if !may_stand {
                         return Err(err);
                     }
                     let asked = run.named_on_the_way(&no_answer(&err));
-                    break self.look_for(None, asked, run, pacing).await?;
+                    break self.look_for(None, asked, run, pacing).await;
                 }
-                Told::Unsure(asked) => {
+                Told::Unsure(_, asked) => {
                     let wait = asked.unwrap_or(pacing.first_wait);
                     if may_stand || wait > pacing.max_wait {
                         // A server error's wait is no throttle's: too long to
                         // sit out, the series is looked for at once.
                         let short = asked.filter(|wait| *wait <= pacing.max_wait);
-                        break self.look_for(None, short, run, pacing).await?;
+                        break self.look_for(None, short, run, pacing).await;
                     }
                     may_stand = true;
                     tokio::time::sleep(wait).await;
                 }
             }
+        };
+        let Some(entry) = entry else {
+            return Err(run.create_lost().into());
         };
         run.confirm(&entry.id);
         let repeats = entry.recurrence.is_some();
@@ -257,14 +361,18 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
         let answer = match answer {
             Ok(answer) => answer,
             // Sent, and its answer lost.
-            Err(GraphError::Network(_)) => return Told::Unsure(None),
+            Err(err @ GraphError::Network(_)) => return Told::Unsure(err, None),
             // Never left, or the sign-in was refused.
             Err(err) => return Told::NotMade(err),
         };
         if answer.is_success() {
             return match serde_json::from_str::<EventEntry>(&answer.body) {
                 Ok(entry) if self.ours(&entry) != Some(false) => Told::Made(Box::new(entry)),
-                _ => Told::Unsure(None),
+                Ok(_) => Told::Unsure(
+                    GraphError::Protocol("create returned another event".into()),
+                    None,
+                ),
+                Err(err) => Told::Unsure(err.into(), None),
             };
         }
         if answer.status == 429 {
@@ -280,17 +388,17 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
         if turned_down {
             return Told::NotMade(error_of(&answer));
         }
-        Told::Unsure(answer.retry_after)
+        Told::Unsure(error_of(&answer), answer.retry_after)
     }
 
-    /// Whether `entry` is the series this create makes, by the transaction it
+    /// Whether `entry` is the event this create makes, by the transaction it
     /// names; `None` where Graph names none.
     fn ours(&self, entry: &EventEntry) -> Option<bool> {
         let named = entry.transaction_id.as_deref()?;
         Some(named == self.transaction)
     }
 
-    /// The series a create that was not answered, or that Graph says it knows
+    /// The event a create that was not answered, or that Graph says it knows
     /// already, may have made: under the id Graph named, then among the
     /// calendar's events around its start, known by its transaction. Not found
     /// in two looks, it may still stand. A wait Graph `asked` for is waited
@@ -302,7 +410,7 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
         asked: Option<Duration>,
         run: &mut Run<'_, Self>,
         pacing: Pacing,
-    ) -> GraphResult<Box<EventEntry>> {
+    ) -> Option<Box<EventEntry>> {
         let mut pause = asked.unwrap_or(Duration::ZERO);
         for _ in 0..2 {
             if pause > pacing.max_wait {
@@ -319,12 +427,12 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
                 Err(asked) => Err(asked),
             };
             pause = match found {
-                Ok(Some(entry)) => return Ok(entry),
+                Ok(Some(entry)) => return Some(entry),
                 Ok(None) => pacing.first_wait,
                 Err(asked) => asked.unwrap_or(pacing.first_wait),
             };
         }
-        Err(run.create_lost().into())
+        None
     }
 
     /// The event under `id`, unless it names another transaction.
@@ -343,32 +451,9 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
     }
 
     /// The id of the event this create made, among the calendar's events that
-    /// start around the series' start. Graph does not filter by a transaction,
-    /// so each event's own is compared here.
+    /// start around its start ([`search_path`]).
     async fn search(&self, run: &mut Run<'_, Self>) -> Result<Option<String>, Option<Duration>> {
-        #[derive(Deserialize)]
-        struct Found {
-            id: String,
-            #[serde(default, rename = "transactionId")]
-            transaction_id: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct FoundPage {
-            value: Vec<Found>,
-            #[serde(default, rename = "@odata.nextLink")]
-            next_link: Option<String>,
-        }
-        let day = |at: DateTime<Utc>| at.format("%Y-%m-%dT%H:%M:%S").to_string();
-        let filter = format!(
-            "start/dateTime ge '{}' and start/dateTime lt '{}'",
-            day(self.start - SEARCH_AROUND),
-            day(self.start + SEARCH_AROUND),
-        );
-        let mut next = Some(format!(
-            "{}?$filter={}&$select=id,transactionId&$top=100",
-            self.calendar_path(),
-            urlencoding(&filter),
-        ));
+        let mut next = Some(search_path(self.calendar_id, self.start));
         while let Some(path) = next {
             let Some(body) = self.look(path, run).await? else {
                 return Ok(None);
@@ -376,16 +461,15 @@ impl<M: Mailbox + Sync> Graph<'_, M> {
             let Ok(page) = serde_json::from_str::<FoundPage>(&body) else {
                 return Ok(None);
             };
-            let mine = |found: &Found| found.transaction_id.as_deref() == Some(&self.transaction);
-            if let Some(found) = page.value.into_iter().find(mine) {
-                return Ok(Some(found.id));
+            if let Some(id) = page.made_by(&self.transaction) {
+                return Ok(Some(id.to_owned()));
             }
             next = page.next_link;
         }
         Ok(None)
     }
 
-    /// The body of one read that looks for the series, `None` where it brought
+    /// The body of one read that looks for the event, `None` where it brought
     /// nothing. An error is one that asked to slow down, with its wait.
     async fn look(
         &self,
@@ -1265,6 +1349,7 @@ mod tests {
             organizer: None,
             organized_elsewhere: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -1309,7 +1394,7 @@ mod tests {
         pacing: Pacing,
     ) -> GraphResult<Event> {
         let adjustments = Adjustments::from_today(&event, at(NOW), device);
-        create_in_steps(
+        create(
             fake,
             "cal@example.com",
             event,
@@ -1905,6 +1990,97 @@ mod tests {
                 assert_eq!(sent.len(), 2);
                 assert_eq!(sent[0], sent[1]);
             }
+        }
+    }
+
+    /// A single appointment, nothing to write after its create.
+    fn single() -> NewEvent {
+        let mut event = series(vec![], true);
+        event.recurrence = None;
+        event
+    }
+
+    /// A server error that names a long wait may have made the event all the
+    /// same: it is looked for at once.
+    #[tokio::test]
+    async fn a_plain_create_is_looked_for_whatever_wait_a_server_error_names() {
+        let minute = Duration::from_secs(60);
+        let fake = Fake::new(mondays(), vec![(Create, 0, Fault::HttpAfter(503, minute))]);
+        let started = Instant::now();
+        run(&fake, single()).await.unwrap_err();
+        assert_eq!(fake.kinds(), [Create, Search, Search]);
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Nobody heard the end of the create, or Graph says it knows the
+    /// transaction already: the event is looked for, and its create counts.
+    /// Nobody is invited twice.
+    #[tokio::test]
+    async fn a_plain_create_whose_end_is_unknown_is_looked_for() {
+        for fault in [Fault::LostAfter, Fault::Garbled, Fault::DoneBut(502)] {
+            for event in [single(), series(vec![], true)] {
+                let fake = Fake::new(mondays(), vec![(Create, 0, fault.clone())]);
+                let created = run(&fake, event).await.unwrap();
+                assert_eq!(
+                    fake.kinds(),
+                    [Create, Search, Search, GetSeries],
+                    "{fault:?}"
+                );
+                assert_eq!(created.id, "series0", "{fault:?}");
+                assert_eq!(created.attendees, ["Lea <lea@example.com>"], "{fault:?}");
+                assert_eq!(fake.mails(), ["invitation"], "{fault:?}");
+            }
+        }
+    }
+
+    /// The same creation sent again: the event the first try made is the one.
+    #[tokio::test]
+    async fn a_plain_create_sent_again_finds_what_the_first_try_made() {
+        for repeat in [Repeat::Same, Repeat::Named, Repeat::Unnamed] {
+            let fake = Fake::new(mondays(), vec![]).with(|s| s.repeat = repeat);
+            let first = run(&fake, single()).await.unwrap();
+            let second = run(&fake, single()).await.unwrap();
+            assert_eq!(first.id, second.id, "{repeat:?}");
+            assert_eq!(fake.standing().len(), 1, "{repeat:?}");
+            assert_eq!(fake.mails(), ["invitation"], "{repeat:?}");
+        }
+        // Known, but not to be found: it may stand, which is no refusal.
+        let fake = Fake::new(mondays(), vec![]).with(|s| s.repeat = Repeat::Unnamed);
+        run(&fake, single()).await.unwrap();
+        fake.state.lock().unwrap().series[0].deleted = true;
+        let err = run(&fake, single()).await.unwrap_err();
+        assert!(!crate::core_error(err).never_landed());
+    }
+
+    /// Not found: what went wrong with the create is told, once.
+    #[tokio::test]
+    async fn a_plain_create_not_found_is_what_went_wrong() {
+        let fake = Fake::new(mondays(), vec![(Create, 0, Fault::LostBefore)]);
+        let err = run(&fake, single()).await.unwrap_err();
+        assert!(matches!(&err, GraphError::Network(_)), "{err:?}");
+        assert_eq!(fake.requests(Create).len(), 1);
+        let fake = Fake::new(mondays(), vec![(Create, 0, Fault::Http(502))]);
+        let err = run(&fake, single()).await.unwrap_err();
+        assert!(
+            matches!(&err, GraphError::Http { status: 502, .. }),
+            "{err:?}"
+        );
+    }
+
+    /// Turned down or never sent, nothing is looked for, and a busy Graph is
+    /// told at once.
+    #[tokio::test]
+    async fn a_plain_create_that_made_nothing_asks_nothing() {
+        for fault in [
+            Fault::Http(400),
+            Fault::Http(404),
+            Fault::Busy(Some(Duration::from_millis(1))),
+            Fault::Unreached,
+            Fault::RefreshRefused,
+        ] {
+            let fake = Fake::new(mondays(), vec![(Create, 0, fault.clone())]);
+            assert!(run(&fake, single()).await.is_err(), "{fault:?}");
+            assert_eq!(fake.kinds(), [Create], "{fault:?}");
         }
     }
 

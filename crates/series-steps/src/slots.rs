@@ -39,7 +39,8 @@ pub(crate) struct Wanted {
 }
 
 /// The deleted and changed occurrences of a new series that are written again.
-#[derive(Debug)]
+/// By default none: any other new event.
+#[derive(Debug, Default)]
 pub struct Adjustments {
     /// One per day or instant, in order, as the series' occurrences come.
     pub(crate) wanted: Vec<Wanted>,

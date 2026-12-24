@@ -1127,7 +1127,7 @@ pub struct EventWriteBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attendees: Option<Vec<GraphAttendeeWrite>>,
     /// What this create is called, so that a repeat of it makes no second
-    /// event. Only on a series written in steps ([`bare_series_body`]).
+    /// event. Only on a create: Graph lets no change name another.
     #[serde(skip_serializing_if = "Option::is_none", rename = "transactionId")]
     pub transaction_id: Option<String>,
 }
@@ -1186,11 +1186,19 @@ pub struct GraphDateTimeWrite {
     pub time_zone: String,
 }
 
-pub fn new_event_to_body(new: &NewEvent) -> GraphResult<EventWriteBody> {
-    new_event_to_body_in(new, &Local)
+/// A new event as one request creates it, under `transaction`.
+pub(crate) fn new_event_body<D: TimeZone>(
+    new: &NewEvent,
+    transaction: &str,
+    device: &D,
+) -> GraphResult<EventWriteBody> {
+    Ok(EventWriteBody {
+        transaction_id: Some(transaction.to_owned()),
+        ..new_event_to_body_in(new, device)?
+    })
 }
 
-/// [`new_event_to_body`] on a given device clock, so tests can pin one.
+/// The fields of a new event, read on `device`'s clock.
 fn new_event_to_body_in<D: TimeZone>(new: &NewEvent, device: &D) -> GraphResult<EventWriteBody> {
     let repeats = new.recurrence.is_some();
     let start_zone = edge_zone(
@@ -1251,8 +1259,7 @@ pub(crate) fn bare_series_body<D: TimeZone>(
 ) -> GraphResult<EventWriteBody> {
     Ok(EventWriteBody {
         attendees: None,
-        transaction_id: Some(transaction.to_owned()),
-        ..new_event_to_body_in(new, device)?
+        ..new_event_body(new, transaction, device)?
     })
 }
 
@@ -1512,6 +1519,10 @@ fn first_reminder_minutes(reminders: &[Reminder]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn new_event_to_body(new: &NewEvent) -> GraphResult<EventWriteBody> {
+        new_event_to_body_in(new, &Local)
+    }
 
     // ── reminders after the start (TODO B7 222) ───────────────────────────
     fn after_start_rel(minutes_before: i64) -> Reminder {
@@ -2072,6 +2083,7 @@ mod tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2108,6 +2120,7 @@ mod tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2278,6 +2291,7 @@ mod tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2315,6 +2329,7 @@ mod tests {
             attendees: vec!["Alice <alice@example.com>".into()],
             send_invitations: true,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2379,6 +2394,7 @@ mod series_clock_tests {
             attendees: Vec::new(),
             send_invitations: false,
             uid_to_keep: None,
+            key: None,
             keeps_invitation: false,
             invites_by_file: false,
             changed_occurrences: Vec::new(),
@@ -2487,7 +2503,7 @@ mod series_clock_tests {
             ("FREQ=DAILY;BYHOUR=9", "BYHOUR=9"),
         ] {
             let mut event = series("2026-11-29T09:00:00Z", false, rule, Some("Europe/Berlin"));
-            let refused = new_event_to_body(&event).unwrap_err();
+            let refused = new_event_to_body_in(&event, &Local).unwrap_err();
             assert!(
                 matches!(
                     &refused,
@@ -2499,7 +2515,7 @@ mod series_clock_tests {
                 "{rule}: {refused:?}"
             );
             event.recurrence = None;
-            assert!(new_event_to_body(&event).is_ok());
+            assert!(new_event_to_body_in(&event, &Local).is_ok());
         }
     }
 

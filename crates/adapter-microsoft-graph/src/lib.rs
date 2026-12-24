@@ -299,6 +299,16 @@ impl CalendarFeature for MicrosoftGraphAdapter {
             .map_err(to_write_error)
     }
 
+    async fn created_event_id(
+        &self,
+        calendar_id: &str,
+        event: &NewEvent,
+    ) -> CoreResult<Option<String>> {
+        api::created_event_id(&self.state, calendar_id, event, event.key_to_look_by()?)
+            .await
+            .map_err(to_core_error)
+    }
+
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
         api::update_event(&self.state, &event)
             .await

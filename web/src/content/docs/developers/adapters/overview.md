@@ -275,6 +275,22 @@ when caching:
 > isn't respondable. The shim maps a null `current_user_email` slot to
 > `Ok(None)` so read-only adapters hide RSVP rather than erroring.
 
+> **A new event has a key.** `NewEvent::key` is a UUID the host draws once for
+> one creation. The adapter gives it to the provider in whatever the provider
+> keeps: CalDAV as the event's `UID` and its resource's name, Google as the
+> event's id, Graph as its `transactionId`, Exchange as a named property. So a
+> create whose answer got lost is looked for instead of reported as failed,
+> and nobody is invited twice. `created_event_id(calendar, event)` says
+> whether an earlier try made the event, and under which id. It looks by the
+> event's key alone, never by title or time, and one that could not look is an
+> error, never `None`: after a `None` the host may send the create again. An id
+> says that the event was made, not that everything the adapter writes after it
+> is there (a series' deletions and changed occurrences, the invitations). An
+> event moved to another calendar since is not found. An adapter that cannot
+> tell leaves the default `Unsupported`. A create that keeps a
+> file's UID or invitation has no key to look by
+> (`NewEvent::key_to_look_by`).
+
 > **A series as the provider holds it now** comes from
 > `get_series_rows(master)`: every stored event of the series, its head and
 > its changed and cancelled occurrences, under the ids `get_events` gives

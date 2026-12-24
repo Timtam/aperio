@@ -648,11 +648,12 @@ mod tests {
     #[test]
     fn vtable_sizes_match_c_header() {
         use std::mem::size_of;
-        // 15 slots: list_calendars, get/create/update/delete_event,
+        // 16 slots: list_calendars, get/create/update/delete_event,
         // get_free_busy, add_event_exdate, rename_calendar, get_events_delta,
         // RSVP (current_user_email, respond_to_event), get_series_rows,
-        // move_event, record_guest_answer, respond_to_occurrence.
-        assert_eq!(size_of::<CalendarVtable>(), 8 + 15 * 8);
+        // move_event, record_guest_answer, respond_to_occurrence,
+        // created_event_id.
+        assert_eq!(size_of::<CalendarVtable>(), 8 + 16 * 8);
         // 20 slots: 10 task methods + assignee support (2:
         // list_task_list_members, current_user) + membership management
         // (5: list_task_list_shares, search_users, add/remove member,

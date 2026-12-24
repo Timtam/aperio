@@ -58,6 +58,18 @@ So:
 
 A 6 finds none of its arguments in such a call, so it no longer loads.
 
+Within revision 7, `create_event`'s `event` gained `key`, and the calendar
+vtable the slot `created_event_id` at its end. The key is a UUID and names
+that one creation: Aperio draws it once and hands in the same one with every
+further try, so that an event whose answer got lost does not come to stand
+twice. Give it to your provider wherever that can keep it (as the event's id,
+its `UID`, a transaction id or a property of your own). `created_event_id`
+takes the arguments of `create_event` and answers with the id of the event
+made under that key, or `null` where there is none; find it by the key alone,
+never by title or time, and answer with an error where you could not look. A
+plugin built from revision 7 before them still loads: it creates as before,
+and Aperio does not send a create whose answer got lost again by itself.
+
 ## v5 → v6
 
 A failure is one JSON object instead of bare text. No slot moved; what changed

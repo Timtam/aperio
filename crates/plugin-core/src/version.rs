@@ -114,6 +114,12 @@ use crate::error::{PluginError, PluginResult};
 ///   No slot moved, but a 6 finds none of its arguments, so
 ///   [`ABI_VERSION_MIN`] rose with it.
 ///
+///   Within 7, `create_event`'s event gained `key`, the name of that one
+///   creation, and the calendar vtable the slot `created_event_id`, which
+///   finds an event by it (stage 7-4). A plugin built from 7 before them
+///   still loads: it creates as before, and an event whose answer got lost
+///   is not looked for by its key.
+///
 ///   Named exports (`aperio_plugin_set_host_channel`,
 ///   `aperio_plugin_strings`) never move this number: the host looks them
 ///   up by symbol and asks a plugin that lacks one to do less.

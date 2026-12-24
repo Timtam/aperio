@@ -98,7 +98,9 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   record_guest_answer → bool (args { "meeting": Event, "address",
  *   "status", "occurrence"? });
  *   respond_to_occurrence → null (args { "series": ItemRef, "occurrence",
- *   "status", "send_response" }).
+ *   "status", "send_response" });
+ *   created_event_id → string or null (args { "calendar_id",
+ *   "event": NewEvent }).
  * An ItemRef is { "id", "container_id", "version"? }: an event and the
  * calendar the user saw it in. Look for it there and nowhere else; the same
  * id may stand in another calendar and be somebody else's. delete_event takes
@@ -160,6 +162,11 @@ typedef struct AperioCalendarVtable {
        default-Unsupported: the answer is refused, never sent to the whole
        series. */
     AperioVtableMethodFn respond_to_occurrence;
+    /* created_event_id(calendar_id, event: NewEvent) -> string or null: the id
+       of the event an earlier create_event of "event" made, found by its "key"
+       alone; null where it made none. NULL ⇒ default-Unsupported: a create
+       whose answer was lost is never sent again by itself. */
+    AperioVtableMethodFn created_event_id;
 } AperioCalendarVtable;
 
 /*
