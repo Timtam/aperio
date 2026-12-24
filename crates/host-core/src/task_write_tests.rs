@@ -10,7 +10,7 @@ use cal_core::{
 };
 
 use super::*;
-use crate::write_fixture::Store;
+use crate::write_fixture::{spoken, Store};
 
 const ACC: &str = "acc-x";
 
@@ -234,7 +234,7 @@ async fn a_new_task_is_told_or_read_again() {
     let provider = Provider::fine();
     f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let home = f.local_list("Home");
-    let made = create_task(&f.host(), &home, new_task(None), false)
+    let made = create_task(&f.host(), &home, new_task(None), false, Asked::default())
         .await
         .unwrap();
     assert_eq!(f.told().await, [format!("task.created {}", made.id)]);
@@ -244,10 +244,24 @@ async fn a_new_task_is_told_or_read_again() {
     for fails in [None, Some(Error::Network("reset".into()))] {
         let (before, failed) = (read(), fails.is_some());
         *provider.create_fails.lock().unwrap() = fails;
-        let made = create_task(&f.host(), "L1", new_task(None), false).await;
+        let made = create_task(&f.host(), "L1", new_task(None), false, Asked::default()).await;
         assert_eq!(made.is_err(), failed);
         assert!(read() > before);
         assert_eq!(f.heard(), ["written L1", "changed"]);
+    }
+    assert_eq!(f.told().await.len(), 1);
+}
+
+/// Siri's request is asked for again where Aperio ended before it was off Siri's list. The
+/// second try goes nowhere, also where it falls back to one of Aperio's own lists.
+#[tokio::test]
+async fn a_spoken_task_of_an_own_list_is_created_once() {
+    let f = Fixture::new();
+    let (home, garden) = (f.local_list("Home"), f.local_list("Garden"));
+    for list in [&home, &home, &garden] {
+        create_task(&f.host(), list, new_task(None), true, spoken())
+            .await
+            .unwrap();
     }
     assert_eq!(f.told().await.len(), 1);
 }
@@ -260,7 +274,9 @@ async fn a_new_task_that_aperio_brings_back_names_its_series() {
     let provider = Provider::fine();
     f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let named = |new: NewTask| async {
-        create_task(&f.host(), "L1", new, false).await.unwrap();
+        create_task(&f.host(), "L1", new, false, Asked::default())
+            .await
+            .unwrap();
         provider.created.lock().unwrap().pop().unwrap().series_id
     };
     assert_eq!(named(new_task(None)).await, None);

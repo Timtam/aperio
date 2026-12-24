@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::operation::{is_own_name, Next, SavedBy, Turns};
+use cal_core::operation::{is_own_name, Asked, Next, SavedBy, Turns};
 use cal_core::{
     recurrence_needs_extras, Error, ErrorClass, Landed, NewTask, Task, TaskRecurrence,
     TasksFeature, WriteRefusal,
@@ -22,7 +22,7 @@ use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::cache::{CacheStore, SyncScope};
 use crate::event_log::EventLogWriter;
-use crate::operations::{Begun, ItemBegun, Operations, Stopped};
+use crate::operations::{Begun, ItemBegun, Meant, Operations, Stopped};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -154,30 +154,41 @@ fn is_of_a_new(task: &Task) -> bool {
 ///
 /// With `may_wait` it is kept and created later where the provider cannot take it now.
 /// The task returned then has a name of Aperio's own and says that it waits (`pending`). A
-/// subtask of such a one waits for that in any case.
+/// subtask of such a one waits for that in any case. One that is turned away stays in the
+/// list and says that, where nobody who asked could be told ([`SavedBy::is_told`]), and a
+/// request that asked for it before gets no second one ([`Asked::request`]).
 pub async fn create_task(
     host: &TaskWriteHost<'_>,
     list_id: &str,
     mut new: NewTask,
     may_wait: bool,
+    Asked { by, request }: Asked,
 ) -> cal_core::Result<Task> {
     let account = host.account_of(list_id);
+    let operations = host.operations;
+    if request.is_some() {
+        let task = operations.new_task(&account, list_id, new.clone(), request.as_deref());
+        if operations.was_asked_for(&task.id) {
+            return Ok(task);
+        }
+    }
     if account == LOCAL_ID {
         // The store names the series itself.
         let created = host.local.create_task_sync(list_id, new)?;
+        operations.answered(request.as_deref(), (LOCAL_ID, list_id), &created.id);
         host.log_created(&created);
         host.notice.changed();
         return Ok(created);
     }
     name_the_series(&mut new.series_id, new.recurrence.as_ref());
     let ext = host.external(&account, list_id)?;
-    let operations = host.operations;
     new.parent_id = host.parent_now(list_id, new.parent_id.take(), None);
     let has_to = new.parent_id.as_deref().is_some_and(is_own_name);
     let mut sent = None;
     if has_to || (may_wait && !operations.is_device_account(&account)) {
-        let task = operations.new_task(&account, list_id, new.clone());
-        match operations.begin_new(&account, list_id, task, None, false) {
+        let task = operations.new_task(&account, list_id, new.clone(), request.as_deref());
+        let meant = Meant { by, tells: false };
+        match operations.begin_new(&account, list_id, task, None, meant) {
             ItemBegun::Waits((shown, _)) => {
                 host.waits(list_id);
                 return Ok(*shown);
@@ -427,7 +438,7 @@ async fn create_elsewhere(
     let alone = operations.here_alone((source, previous), &task, &before);
     let (open, whole) = alone.ok_or_else(not_alone)?;
     let new = crate::moves::moved_task(&open);
-    let created = Box::pin(create_task(host, &list, new, false)).await?;
+    let created = Box::pin(create_task(host, &list, new, false, by.into())).await?;
     operations.went_elsewhere::<Task>(source, previous, &task.id);
     host.waits(previous);
     if open.status == whole.status {

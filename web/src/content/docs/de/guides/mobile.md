@@ -368,9 +368,10 @@ Aperio“**. Siri fragt nach dem Titel, bei einem Termin nach dem Zeitpunkt, und
 dann nach dem Kalender oder der Liste. Danach öffnet sich Aperio und legt an,
 was du gesagt hast.
 
-Ist der Anbieter gerade nicht erreichbar oder ausgelastet, sagt Aperio das
-einmal und versucht es von selbst wieder, spätestens wenn du die App das nächste
-Mal öffnest. Klappt es gar nicht, sagt Aperio, warum.
+Ist der Anbieter gerade nicht erreichbar oder ausgelastet, wartet der Termin
+oder die Aufgabe wie jede andere Änderung und geht von selbst hinaus. Lehnt der
+Anbieter ab, sagt Aperio das. Beides steht in den Einstellungen unter
+**Ausstehende Änderungen**, wo du es noch einmal versuchen oder verwerfen kannst.
 
 ## Widget auf dem Startbildschirm (Android)
 

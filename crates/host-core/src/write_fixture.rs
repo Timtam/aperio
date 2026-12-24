@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use adapter_local::LocalAdapter;
+use cal_core::operation::{Asked, SavedBy};
 use cal_core::{CalendarFeature, ContactsFeature, Event, TasksFeature};
 use sync_core::DeviceId;
 use tempfile::TempDir;
@@ -53,6 +54,14 @@ impl CacheObserver for NoViews {
     fn cache_updated(&self, _: &CacheUpdatedPayload) {}
     fn refresh_status(&self, _: &CacheRefreshStatus) {}
     fn pending_changed(&self) {}
+}
+
+/// Siri asks for something, under the id its request has.
+pub fn spoken() -> Asked {
+    Asked {
+        by: SavedBy::Widget,
+        request: Some("6F9619FF-8B86-4D01-B42D-00CF4FC964FF".into()),
+    }
 }
 
 /// The sync log of a device whose data lies in `dir`.

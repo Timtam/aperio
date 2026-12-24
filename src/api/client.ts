@@ -555,8 +555,8 @@ export interface CreateTaskRequest {
  *  device, and comes back with `pending`. */
 export const createTask = (
   request: CreateTaskRequest,
-  { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
-) => invoke<Task>('create_task', { request, mayWait });
+  { mayWait = false, by = 'you' }: Pick<TaskSave, 'mayWait' | 'by'> = {},
+) => invoke<Task>('create_task', { request, mayWait, by });
 
 /** Save an edited task. The one way in: it says what the edit was made from,
  *  and whether it may wait. */

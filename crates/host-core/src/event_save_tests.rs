@@ -13,7 +13,7 @@ use crate::cache::tests::calendar;
 use crate::event_groups::{EventGroupsRepo, NewMember};
 use crate::event_reminders::EventRemindersRepo;
 use crate::overrides::OverridesRepo;
-use crate::write_fixture::{event, Store};
+use crate::write_fixture::{event, spoken, Store};
 
 const ACC: &str = "acc-x";
 
@@ -528,6 +528,7 @@ async fn create(store: &Store, calendar: &str, event: NewEvent) -> cal_core::Res
         event,
         use_calendar_defaults: false,
         may_wait: false,
+        asked: Asked::default(),
     };
     create_event(&host(store), create).await
 }
@@ -557,6 +558,28 @@ async fn a_new_event_is_told_or_read_again() {
         assert_eq!(store.told().await, [] as [String; 0]);
         assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
     }
+}
+
+/// Siri's request is asked for again where Aperio ended before it was off Siri's list. The
+/// second try goes nowhere, also where it falls back to one of Aperio's own calendars.
+#[tokio::test]
+async fn a_spoken_event_of_an_own_calendar_is_created_once() {
+    let store = Store::new();
+    let (home, garden) = (
+        local_calendar(&store, "Home"),
+        local_calendar(&store, "Garden"),
+    );
+    for calendar in [&home, &home, &garden] {
+        let create = EventCreate {
+            calendar_id: calendar.clone(),
+            event: new_event("Lunch"),
+            use_calendar_defaults: false,
+            may_wait: true,
+            asked: spoken(),
+        };
+        create_event(&host(&store), create).await.unwrap();
+    }
+    assert_eq!(store.told().await.len(), 1);
 }
 
 /// Each new event goes to its provider under a key of its own, whatever key it came with.

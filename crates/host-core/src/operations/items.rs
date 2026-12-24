@@ -38,7 +38,7 @@ pub(crate) type Shown<T> = (Box<T>, Option<String>);
 
 /// How a save is meant, beside what it changes.
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct Meant {
+pub(crate) struct Meant {
     pub by: SavedBy,
     /// Its guests are to be told of it.
     pub tells: bool,
@@ -731,7 +731,8 @@ impl Operations {
     }
 
     /// The save `sent` failed with `err`. `Some`, the item as it is shown from here
-    /// on, where it waits now; `None` where it failed as ever.
+    /// on, where it waits now, or stays in the list as turned away because nobody is
+    /// told of it ([`SavedBy::is_told`]); `None` where it failed as ever.
     pub(crate) fn item_failed<T: Waits>(&self, sent: &ItemSent, err: &Error) -> Option<T> {
         let (account, list) = (&sent.account, &sent.list);
         if err.landed() != Landed::Never {
@@ -746,7 +747,7 @@ impl Operations {
             };
             // Another running Aperio may have taken it for lost: it still waits.
             if op.is_sent_by(&self.holder) {
-                if !can_wait(op.kind, err) {
+                if flight.by.is_told() && !can_wait(op.kind, err) {
                     go_on_without(tx, &op)?;
                     journal::remove(tx, &op.id)?;
                     return Ok(None);

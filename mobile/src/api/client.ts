@@ -138,10 +138,15 @@ export const getTaskById = async (
  *  adapter that supports sharing (§9.7); the local store simply ignores them. A
  *  recurring task gets a stable series id, and completing one later spawns its
  *  next instance — visible on the next fetch. With `mayWait` one its provider
- *  cannot take now is kept on this device, and comes back with `pending`. */
+ *  cannot take now is kept on this device, and comes back with `pending`. `asked`
+ *  is the id of a request that may come again: it creates no second task. */
 export const createTask = async (
   request: CreateTaskRequest,
-  { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
+  {
+    mayWait = false,
+    by = 'you',
+    asked,
+  }: Pick<TaskSave, 'mayWait' | 'by'> & { asked?: string } = {},
 ): Promise<Task> => {
   const newTask = {
     title: request.title,
@@ -166,7 +171,12 @@ export const createTask = async (
     assignees: request.assignees,
   };
   const created = JSON.parse(
-    await CalFfi.createTaskJson(request.list_id, JSON.stringify(newTask), mayWait),
+    await CalFfi.createTaskJson(
+      request.list_id,
+      JSON.stringify(newTask),
+      mayWait,
+      JSON.stringify({ by, request: asked }),
+    ),
   ) as Task;
   scheduleBackgroundPush();
   return created;

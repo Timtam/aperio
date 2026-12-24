@@ -337,9 +337,10 @@ Say **"New event in Aperio"** or **"New task in Aperio"**, for example. Siri ask
 for the title, for an event also for the time, and then for the calendar or the
 list. Aperio then opens and creates what you said.
 
-If the provider cannot be reached or is busy, Aperio says so once and tries again
-by itself, at the latest the next time you open the app. If it does not work at
-all, Aperio says why.
+If the provider cannot be reached or is busy, the event or task waits like any
+other change and goes out by itself. If the provider turns it down, Aperio says
+so. Both are in the settings under **Pending changes**, where you can try again
+or discard it.
 
 ## Home-screen widget (Android)
 

@@ -22,7 +22,7 @@ import {
   rescheduleReminders,
 } from '../reminders/scheduler';
 import { noticePendingAfterRound } from './pendingNotice';
-import { drainQueuedActions, retryWaitingRequests } from './queuedActions';
+import { drainQueuedActions } from './queuedActions';
 import { refreshWidgetSnapshot } from './widgetSnapshot';
 
 // OS-scheduled background sync — the piece syncTriggers.ts explicitly deferred:
@@ -137,7 +137,6 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     // notice: what becomes of it is part of that. After the reminders, and not for
     // longer than the round can bear: a server that does not answer holds each of
     // them up for ten seconds.
-    retryWaitingRequests();
     const drain = drainQueuedActions();
     const drained = await within(DRAIN_BUDGET_MS, drain);
     // A task that is done by now does not ring.
@@ -192,7 +191,8 @@ const EXTERNAL_REFRESH_BUDGET_MS = Platform.OS === 'android' ? 120_000 : 15_000;
  *  and then it costs nothing. */
 const SEND_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 12_000;
 /** Longest the requests of the widget and of Siri may take of it. What is not done
- *  by then goes on for as long as the round does, and is tried again otherwise. */
+ *  by then goes on for as long as the round does, and is asked for again otherwise,
+ *  under the same id, so that nothing is created twice. */
 const DRAIN_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 5_000;
 /** Coarser where the wait is long: the status read crosses the bridge, and two
  *  minutes at twice a second is a few hundred calls to learn one boolean. */

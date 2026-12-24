@@ -32,7 +32,8 @@ export interface TaskSave {
   mayWait?: boolean;
   /** Who makes it; you, where nothing else is said. Turned away, one that Aperio
    *  makes by itself or that you made on the widget stays in the list of the
-   *  pending changes, which says so. The save fails all the same. */
+   *  pending changes, which says so. The save fails all the same; something new
+   *  comes back as the list has it (`not_saved`). */
   by?: SavedBy;
 }
 
