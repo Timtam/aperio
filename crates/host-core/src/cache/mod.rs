@@ -1697,6 +1697,49 @@ impl CacheStore {
     // against an external provider, so the snapshot reflects it at once
     // instead of showing stale data until the next background refresh.
 
+    /// The cached row of the contact `id` names, by its native id: an Exchange id
+    /// carries the version of its contact, which moves with every save.
+    pub(crate) fn read_contact(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> DbResult<Option<Contact>> {
+        let contacts: Vec<Contact> = self.db.with_read_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT payload FROM cache_contacts
+                  WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3
+                  ORDER BY cached_at DESC LIMIT 1",
+            )?;
+            let rows = stmt.query_map(params![account, list, native_id(id)], |r| r.get(0))?;
+            rows_to_structs(rows, "cache_contacts")
+        })?;
+        Ok(contacts.into_iter().next())
+    }
+
+    /// Put `contact`, as its provider answered a save of it, in the place of its row.
+    /// Until the book has been read again a surface would show the contact from
+    /// before the save, and a second change of it would be made from a version that
+    /// is over. Nothing where the book has no such row.
+    pub(crate) fn put_contact(&self, account: &str, contact: &Contact) -> DbResult<()> {
+        let payload = to_json(contact, "cache_contacts")?;
+        self.db.with_conn(|c| {
+            c.execute(
+                "UPDATE cache_contacts SET id = ?4, payload = ?5, cached_at = ?6
+                  WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3",
+                params![
+                    account,
+                    contact.list_id,
+                    native_id(&contact.id),
+                    contact.id,
+                    payload,
+                    now_ts()
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
     /// The cached row of one event, by its id, if the cache holds it.
     ///
     /// An EWS id carries the item's ChangeKey (`S:item|ck`, an override the
@@ -3069,6 +3112,11 @@ fn is_exchange_id(id: &str) -> bool {
         && matches!(bytes[0], b'S' | b'M' | b'O' | b'E')
         && bytes[1] == b':'
         && id[2..].contains('|')
+}
+
+/// Whether two ids name the same contact, whatever version of it.
+pub(crate) fn same_contact(a: &str, b: &str) -> bool {
+    native_id(a) == native_id(b)
 }
 
 pub(crate) fn native_id(id: &str) -> &str {

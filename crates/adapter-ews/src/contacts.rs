@@ -536,6 +536,10 @@ async fn upload_contact_photo(
 /// explicitly so EWS clears anything the user removed — matches the
 /// task adapter's "what you see is what you get" semantic and keeps
 /// the round-trip with the Aperio UI lossless.
+///
+/// It goes over the version the edit was made from alone ([`Contact::etag`],
+/// the ChangeKey): the whole contact is written, and with it whatever somebody
+/// else changed since would go back.
 pub async fn update_contact(client: &EwsClient, contact: &Contact) -> EwsResult<Contact> {
     if contact.list_id == GAL_LIST_ID {
         return Err(EwsError::Protocol(
@@ -544,8 +548,20 @@ pub async fn update_contact(client: &EwsClient, contact: &Contact) -> EwsResult<
     }
     let (item_id, change_key) = split_calendar_id(&contact.id);
     let (set_xml, delete_xml) = contact_to_update_field_xml(contact);
-    let envelope = update_contact_item(&item_id, change_key.as_deref(), &set_xml, &delete_xml);
-    let response = client.post_soap(envelope).await?;
+    let seen = contact.etag.as_deref();
+    let envelope = update_contact_item(
+        &item_id,
+        seen.or(change_key.as_deref()),
+        seen.is_some(),
+        &set_xml,
+        &delete_xml,
+    );
+    let response = match client.post_soap(envelope).await {
+        Err(EwsError::Soap { code, message, .. }) if crate::api::is_changed_code(&code) => {
+            return Err(EwsError::Conflict(message));
+        }
+        answered => answered?,
+    };
     let item_ref = parse_first_item_id(&response)?;
     let new_id = encode_contact_id(&item_ref.id, item_ref.change_key.as_deref());
     Ok(Contact {
@@ -558,9 +574,21 @@ pub async fn update_contact(client: &EwsClient, contact: &Contact) -> EwsResult<
 
 /// Delete a contact. `DeleteItem` is type-agnostic so we reuse the
 /// calendar envelope — the server doesn't care whether the id
-/// points at an appointment, a task, or a contact.
-pub async fn delete_contact(client: &EwsClient, contact_id: &str) -> EwsResult<()> {
-    let (item_id, change_key) = split_calendar_id(contact_id);
+/// points at an appointment, a task, or a contact. `seen` is the
+/// version the user saw: where Exchange holds another by now, nothing
+/// is deleted. `DeleteItem` has no setting that asks for it, so the
+/// version is read right before.
+pub async fn delete_contact(
+    client: &EwsClient,
+    contact_id: &str,
+    seen: Option<&str>,
+) -> EwsResult<()> {
+    let (item_id, mut change_key) = split_calendar_id(contact_id);
+    if seen.is_some() {
+        let read = client.post_soap(get_item_attachments_envelope(&item_id, None));
+        change_key = parse_first_item_id(&read.await?)?.change_key;
+        crate::api::still_as_seen(seen, change_key.as_deref())?;
+    }
     let envelope = delete_calendar_item(&item_id, change_key.as_deref(), false);
     client.post_soap(envelope).await?;
     Ok(())
@@ -716,10 +744,12 @@ fn create_contact_in_folder(
 
 /// SOAP body for `UpdateItem` against a Contact. Almost identical
 /// to the task / calendar envelope, just without the meeting-
-/// invitation flags (contacts don't have RSVPs).
+/// invitation flags (contacts don't have RSVPs). With `only_over`, only over
+/// the version `change_key` names (`NeverOverwrite`).
 fn update_contact_item(
     item_id: &str,
     change_key: Option<&str>,
+    only_over: bool,
     set_fields_xml: &str,
     delete_fields_xml: &str,
 ) -> String {
@@ -731,8 +761,13 @@ fn update_contact_item(
         ),
         None => format!(r#"<t:ItemId Id="{}"/>"#, escape_xml(item_id)),
     };
+    let resolution = if only_over {
+        "NeverOverwrite"
+    } else {
+        "AlwaysOverwrite"
+    };
     let body = format!(
-        r#"    <m:UpdateItem ConflictResolution="AlwaysOverwrite"
+        r#"    <m:UpdateItem ConflictResolution="{resolution}"
                    MessageDisposition="SaveOnly">
       <m:ItemChanges>
         <t:ItemChange>
@@ -3319,6 +3354,110 @@ mod busy_tests {
   <s:Body>{inner}</s:Body>
 </s:Envelope>"#
         )
+    }
+
+    /// An answer of the kind `response` with `code`, about the contact `C1` at the
+    /// version `held`.
+    fn answer(response: &str, code: &str, held: &str) -> String {
+        let class = if code == "NoError" {
+            "Success"
+        } else {
+            "Error"
+        };
+        envelope(&format!(
+            r#"<m:{response}><m:ResponseMessages>
+    <m:{response}Message ResponseClass="{class}">
+      <m:MessageText>no</m:MessageText>
+      <m:ResponseCode>{code}</m:ResponseCode>
+      <m:Items><t:Contact><t:ItemId Id="C1" ChangeKey="{held}"/></t:Contact></m:Items>
+    </m:{response}Message>
+  </m:ResponseMessages></m:{response}>"#
+        ))
+    }
+
+    fn contact_seen_as(version: Option<&str>) -> Contact {
+        serde_json::from_value(serde_json::json!({
+            "id": "C1|CK1", "list_id": "FOLDER", "display_name": "Ada", "given_name": null,
+            "family_name": null, "organization": null, "emails": [], "phone_numbers": [],
+            "birthday": null, "notes": null,
+            "created_at": "2026-08-01T00:00:00Z", "updated_at": "2026-08-01T00:00:00Z",
+            "etag": version
+        }))
+        .unwrap()
+    }
+
+    /// The whole contact is written, so it goes over the version the edit was made
+    /// from alone; without one, over whatever stands there.
+    #[tokio::test]
+    async fn a_contact_is_written_over_the_version_seen() {
+        let rows = [
+            (Some("CK1"), "NeverOverwrite", "NoError"),
+            (Some("CK1"), "NeverOverwrite", "ErrorIrresolvableConflict"),
+            (Some("CK1"), "NeverOverwrite", "ErrorStaleObject"),
+            (None, "AlwaysOverwrite", "NoError"),
+        ];
+        for (seen, resolution, code) in rows {
+            let mut server = Server::new_async().await;
+            let asked = server
+                .mock("POST", "/")
+                .match_body(mockito::Matcher::AllOf(vec![
+                    mockito::Matcher::Regex(format!(r#"ConflictResolution="{resolution}""#)),
+                    mockito::Matcher::Regex(r#"Id="C1" ChangeKey="CK1""#.into()),
+                ]))
+                .with_status(200)
+                .with_body(answer("UpdateItemResponse", code, "CK2"))
+                .expect(1)
+                .create_async()
+                .await;
+            let saved = update_contact(&client_for(&server), &contact_seen_as(seen)).await;
+            asked.assert_async().await;
+            match (code, saved) {
+                ("NoError", Ok(saved)) => assert_eq!(saved.etag.as_deref(), Some("CK2")),
+                (_, Err(EwsError::Conflict(_))) if code != "NoError" => {}
+                (_, saved) => panic!("{code}: {saved:?}"),
+            }
+        }
+    }
+
+    /// A deletion of another version than the one seen is not sent.
+    #[tokio::test]
+    async fn a_contact_is_deleted_at_the_version_seen() {
+        for (seen, sent) in [(Some("CK2"), 2), (Some("CK1"), 0), (None, 1)] {
+            let mut server = Server::new_async().await;
+            let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+            let log = Arc::clone(&requests);
+            server
+                .mock("POST", "/")
+                .with_status(200)
+                .with_body_from_request(move |request| {
+                    let body = request.utf8_lossy_body().unwrap().into_owned();
+                    let kind = if body.contains("<m:GetItem>") {
+                        "GetItemResponse"
+                    } else {
+                        "DeleteItemResponse"
+                    };
+                    log.lock().unwrap().push(body);
+                    answer(kind, "NoError", "CK2").into_bytes()
+                })
+                .create_async()
+                .await;
+            let deleted = delete_contact(&client_for(&server), "C1|CK1", seen).await;
+            let requests = requests.lock().unwrap();
+            let deletes = requests.iter().filter(|r| r.contains("<m:DeleteItem"));
+            if sent == 0 {
+                let err = deleted.unwrap_err();
+                assert!(matches!(err, EwsError::Conflict(_)), "{err:?}");
+                assert_eq!((deletes.count(), requests.len()), (0, 1));
+                continue;
+            }
+            deleted.unwrap();
+            assert_eq!((deletes.count(), requests.len()), (1, sent), "{seen:?}");
+            let key = if sent == 2 { "CK2" } else { "CK1" };
+            assert!(
+                requests[sent - 1].contains(&format!(r#"ChangeKey="{key}""#)),
+                "{seen:?}: {requests:?}"
+            );
+        }
     }
 
     /// The old photo is deleted, then the upload meets a busy server: the

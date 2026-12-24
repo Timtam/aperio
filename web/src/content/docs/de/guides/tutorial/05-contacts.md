@@ -67,6 +67,12 @@ Mitglieder-Editor – ein Mitglied pro Zeile, entweder
 `Name <adresse@example.com>` oder eine nackte E-Mail-Adresse. Ein Foto hat
 eine Verteilerliste nicht.
 
+Hat jemand anderes den Kontakt geändert, während du ihn offen hattest, oder du
+selbst auf einem anderen Gerät, bleibt beides erhalten: deine neue Nummer und
+die neue Anschrift von dort. Nur wo beide dasselbe geändert haben, etwa beide
+die E-Mail-Adressen, speichert Aperio nichts und sagt es dir. Bei Microsoft 365
+gilt das noch nicht; dort bleibt, was zuletzt gespeichert wurde.
+
 ## Bezeichnungen: welche Nummer ist welche
 
 Eine E-Mail-Adresse, eine Telefonnummer oder eine Webseite ist nie nur der

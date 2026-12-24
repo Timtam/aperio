@@ -15,6 +15,7 @@ mod calendar_zones;
 pub mod collation;
 pub mod color;
 pub mod conferencing;
+pub mod contact_diff;
 pub mod day_marker;
 pub mod day_parts;
 pub mod day_start;

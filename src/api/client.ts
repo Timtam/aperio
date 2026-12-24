@@ -1448,8 +1448,11 @@ export interface CreateContactRequest extends NewContact {
 export const createContact = (request: CreateContactRequest) =>
   invoke<Contact>('create_contact', { request });
 
-export const updateContact = (contact: Contact) =>
-  invoke<Contact>('update_contact', { contact });
+/** Save an edited contact. `before` is the contact as the editor opened it:
+ *  where somebody else changed it since, the edit goes over what stands there
+ *  now, unless both changed the same thing. */
+export const updateContact = (contact: Contact, before: Contact) =>
+  invoke<Contact>('update_contact', { contact, before });
 
 /** Delete a contact. `listId` is an optional routing hint — the
  *  backend uses it to find the owning account without walking

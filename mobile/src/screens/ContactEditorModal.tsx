@@ -355,26 +355,29 @@ export default function ContactEditorModal({
           showSaid(setError, t('dialogs.contact.loadFailed'));
           return;
         }
-        await updateContact({
-          ...original,
-          list_id: selectedListId,
-          display_name: name,
-          given_name: personGiven,
-          family_name: personFamily,
-          name_prefix: personNamePrefix,
-          name_suffix: personNameSuffix,
-          organization: personOrg,
-          job_title: personJobTitle,
-          department: personDepartment,
-          emails: cleanEmails,
-          phone_numbers: cleanPhones,
-          urls: cleanUrls,
-          birthday: personBirthday,
-          anniversary: personAnniversary,
-          addresses: cleanedAddresses,
-          notes: note,
-          members,
-        });
+        await updateContact(
+          {
+            ...original,
+            list_id: selectedListId,
+            display_name: name,
+            given_name: personGiven,
+            family_name: personFamily,
+            name_prefix: personNamePrefix,
+            name_suffix: personNameSuffix,
+            organization: personOrg,
+            job_title: personJobTitle,
+            department: personDepartment,
+            emails: cleanEmails,
+            phone_numbers: cleanPhones,
+            urls: cleanUrls,
+            birthday: personBirthday,
+            anniversary: personAnniversary,
+            addresses: cleanedAddresses,
+            notes: note,
+            members,
+          },
+          original,
+        );
       } else {
         const created = await createContact(selectedListId, {
           display_name: name,

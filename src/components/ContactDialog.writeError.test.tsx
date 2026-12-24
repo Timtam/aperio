@@ -21,6 +21,10 @@ const { invokeMock, onFile, invalidateData } = vi.hoisted(() => {
     if (command === 'delete_contact' && onFile.deleteFails != null) {
       return Promise.reject(onFile.deleteFails);
     }
+    if (command === 'update_contact') {
+      const { contact } = payload as { contact: Record<string, unknown> };
+      return Promise.resolve({ ...contact, id: `${String(contact.id)}|2` });
+    }
     if (command === 'create_contact') {
       if (onFile.createFails != null) return Promise.reject(onFile.createFails);
       const request = (payload as { request: Record<string, unknown> }).request;
@@ -154,6 +158,39 @@ describe('ContactDialog → a create that landed in part', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(invokeMock.mock.calls.filter((c) => c[0] === 'update_contact')).toHaveLength(1);
     expect(invokeMock.mock.calls.filter((c) => c[0] === 'set_contact_photo')).toHaveLength(0);
+  });
+
+  it('hands on the contact it opened, and the photo to the one it saved', async () => {
+    const person = {
+      id: 'c-1',
+      list_id: 'book-1',
+      display_name: 'Anna',
+      given_name: 'Anna',
+      emails: [],
+      phone_numbers: [],
+      urls: [],
+      addresses: [],
+      members: null,
+      has_photo: false,
+      etag: '1',
+    };
+    const onClose = vi.fn();
+    const { ContactDialog } = await import('./ContactDialog');
+    render(<ContactDialog isOpen onClose={onClose} contact={person as never} />);
+    fireEvent.change(screen.getByLabelText('Vorname'), { target: { value: 'Hanna' } });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [new File([new Uint8Array([0xff, 0xd8, 0xff])], 'anna.jpg', { type: 'image/jpeg' })] },
+    });
+    await screen.findByRole('button', { name: 'Foto ersetzen' });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    const sent = (command: string) =>
+      invokeMock.mock.calls.filter((c) => c[0] === command).map((c) => c[1]);
+    expect(sent('update_contact')).toMatchObject([
+      { contact: { id: 'c-1', given_name: 'Hanna', etag: '1' }, before: person },
+    ]);
+    expect(sent('set_contact_photo')).toMatchObject([{ id: 'c-1|2', listId: 'book-1' }]);
   });
 
   it('closes as before when the photo stands too', async () => {

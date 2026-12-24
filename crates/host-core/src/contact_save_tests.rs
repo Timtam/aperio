@@ -143,7 +143,9 @@ impl Fixture {
         let host = self.host();
         match what {
             "create" => create_contact(&host, book, new_contact()).await.map(drop),
-            "update" => update_contact(&host, contact(id, book)).await.map(drop),
+            "update" => update_contact(&host, contact(id, book), None)
+                .await
+                .map(drop),
             "delete" => delete_contact(&host, id, Some(book)).await,
             "photo" => set_contact_photo(&host, id, Some(book), photo()).await,
             _ => delete_contact_photo(&host, id, Some(book)).await,
@@ -161,7 +163,8 @@ impl Fixture {
 }
 
 /// A book of a provider is read again after every write, also after one that
-/// failed: it may have landed. The view hears of it once the rows are in.
+/// failed: it may have landed. The view hears of it once the rows are in, and the
+/// planner at once where the store has the change already.
 #[tokio::test]
 async fn a_written_book_is_read_again() {
     for lost in [false, true] {
@@ -181,9 +184,43 @@ async fn a_written_book_is_read_again() {
             assert!(f.generation() > before, "{write}");
             assert_eq!(f.read.recv().await.as_deref(), Some("book-a"), "{write}");
             assert_eq!(f.asked(), [sent, "read book-a"]);
-            let heard: Vec<String> = f.store.heard.take();
-            assert_eq!(heard, [] as [String; 0], "nothing local changed: {write}");
+            let stored = !lost && write == "update";
+            let heard = f.store.heard.take();
+            assert_eq!(!heard.is_empty(), stored, "{write}: {heard:?}");
         }
+    }
+}
+
+/// A saved contact shows at once, under the version its provider gave it, before
+/// its book has been read again. A failed save shows nothing.
+#[tokio::test]
+async fn a_saved_contact_shows_at_once() {
+    for lost in [false, true] {
+        let mut f = Fixture::new(Provider {
+            lost,
+            ..Provider::default()
+        });
+        let cache = Arc::clone(&f.store.cache);
+        let old = contact("c-1|k1", "book-a");
+        let other = contact("c-2|k1", "book-a");
+        let rows = [old.clone(), other.clone()];
+        cache.replace_list_contacts(ACC, "book-a", &rows).unwrap();
+        let edit = Contact {
+            id: "c-1|k2".into(),
+            display_name: "Grace".into(),
+            ..old.clone()
+        };
+        let saved = update_contact(&f.host(), edit.clone(), None).await;
+        assert_eq!(saved.is_err(), lost);
+        let mut shown = cache.read_contacts(ACC, "book-a").unwrap();
+        shown.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(shown, [if lost { old } else { edit }, other]);
+        // The answer of the provider's next read stands for all of it.
+        f.read.recv().await.unwrap();
+        assert_eq!(
+            cache.read_contacts(ACC, "book-a").unwrap(),
+            [contact("c-1", "book-a")]
+        );
     }
 }
 
@@ -224,7 +261,7 @@ async fn a_local_contact_reaches_the_planner() {
     let id = made.id.clone();
 
     made.display_name = "Grace".into();
-    let saved = update_contact(&host, made).await.unwrap();
+    let saved = update_contact(&host, made, None).await.unwrap();
     assert_eq!(saved.display_name, "Grace");
     assert_eq!(f.store.heard.take(), ["contacts changed"]);
 

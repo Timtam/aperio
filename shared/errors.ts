@@ -104,7 +104,8 @@ export function readFailureSentence(
  * Before, only the event editor and deletes looked it up; every other write
  * said it raw, in English, with Expo's wrapper in front — "Calling the
  * 'updateTaskJson' function has failed → Caused by: access-not-granted:
- * reminders: Denied". A request never sent says that nothing was changed.
+ * reminders: Denied". A request never sent says that nothing was changed, and
+ * so does one turned away because somebody else changed the same thing.
  * Anything else reads as {@link errorMessage} says it.
  */
 export function writeErrorMessage(err: unknown, t: Translate): string {
@@ -122,7 +123,9 @@ export function writeErrorMessage(err: unknown, t: Translate): string {
   // `refusalVars`: a zone a calendar cannot store is read out as its city (98a).
   const facts = writeErrorOf(err);
   if (refusal && facts) return t(refusal.key, refusalVars(facts));
-  return codeOf(err) === 'not_found' ? eventWriteErrorMessage(err, t) : errorMessage(err);
+  const code = codeOf(err);
+  if (code === 'conflict') return t('common.changedOnServer');
+  return code === 'not_found' ? eventWriteErrorMessage(err, t) : errorMessage(err);
 }
 
 /**

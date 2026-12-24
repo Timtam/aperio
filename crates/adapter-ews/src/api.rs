@@ -1657,17 +1657,17 @@ fn seen_key(version: Option<&str>) -> Option<&str> {
 
 /// [`EwsError::Conflict`] where Exchange holds another version than the one the
 /// user saw. Nothing to say where either is not known.
-fn still_as_seen(seen: Option<&str>, held: Option<&str>) -> EwsResult<()> {
+pub(crate) fn still_as_seen(seen: Option<&str>, held: Option<&str>) -> EwsResult<()> {
     match (seen, held) {
         (Some(seen), Some(held)) if seen != held => Err(EwsError::Conflict(
-            "the appointment has been changed since it was read".into(),
+            "the item has been changed since it was read".into(),
         )),
         _ => Ok(()),
     }
 }
 
 /// The codes of an `UpdateItem` whose ChangeKey is no longer the item's.
-fn is_changed_code(code: &str) -> bool {
+pub(crate) fn is_changed_code(code: &str) -> bool {
     matches!(code, "ErrorIrresolvableConflict" | "ErrorStaleObject")
 }
 

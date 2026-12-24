@@ -80,10 +80,14 @@ pub async fn create_contact(
 }
 
 /// Save an edited contact (`host_core::contact_save::update_contact`, the
-/// phone's `update_contact_json`).
+/// phone's `update_contact_json`). `before` is the contact as the editor opened it.
 #[tauri::command]
-pub async fn update_contact(app: AppHandle, contact: Contact) -> CommandResult<Contact> {
-    Ok(contact_save::update_contact(&contact_writes(&app), contact).await?)
+pub async fn update_contact(
+    app: AppHandle,
+    contact: Contact,
+    before: Option<Contact>,
+) -> CommandResult<Contact> {
+    Ok(contact_save::update_contact(&contact_writes(&app), contact, before).await?)
 }
 
 /// Delete a contact by id (`host_core::contact_save::delete_contact`, the

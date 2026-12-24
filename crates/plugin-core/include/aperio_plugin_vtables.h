@@ -227,8 +227,11 @@ typedef struct AperioTasksVtable {
  *   null; invalidate_contacts_cache → null (NULL slot ⇒ no-op);
  *   get_contacts_delta → ChangeSet<Contact>.
  * delete_contact and delete_contact_photo take an ItemRef { "id",
- * "container_id" }, the contact and its address book, set_contact_photo
- * { "contact": ItemRef, "photo": ContactPhoto }.
+ * "container_id", "version"? }, the contact and its address book,
+ * set_contact_photo { "contact": ItemRef, "photo": ContactPhoto }.
+ * update_contact and delete_contact go over the version the user saw, the
+ * contact's etag and "version", as for an event above; to decide after a
+ * conflict, the host reads the whole book again.
  */
 typedef struct AperioContactsVtable {
     uint32_t vtable_version;

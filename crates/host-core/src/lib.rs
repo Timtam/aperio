@@ -26,6 +26,7 @@ pub mod calendar_facts;
 pub mod conflicts;
 pub mod contact_save;
 pub mod contact_sync;
+mod contact_versions;
 pub mod credential_sync;
 pub mod db;
 pub mod device_names;

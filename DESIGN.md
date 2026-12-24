@@ -4080,10 +4080,10 @@ Jede API liefert Mechanismen, um nur tatsächlich geänderte Daten abzurufen und
 |---|---|---|
 | **Google Calendar** | `syncToken` – nur Änderungen seit letztem Sync | `ETag` – `412 Precondition Failed` bei Konflikt (Ändern und Löschen eines Termins) |
 | **Google Tasks** | `updatedMin`; Aperio liest heute jede Liste ganz (`adapter-google/src/tasks.rs`) | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
-| **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `etag` im Körper – `400 FAILED_PRECONDITION` bei Konflikt (heute als Ablehnung gelesen, nicht als Konflikt) |
+| **Google People** | `syncToken` – nur Änderungen seit letztem Sync | `etag` im Körper – `400 FAILED_PRECONDITION` bei Konflikt; das Löschen kennt keine |
 | **Microsoft Graph (Calendar, Contacts)** | `deltaToken` – nur Änderungen seit letztem Sync | heute keine Vorbedingung; geplant: `ETag` – `412 Precondition Failed` bei Konflikt |
 | **CalDAV / CardDAV / iCloud** | `CTag` (Kollektion) + `ETag` (Eintrag) | `ETag` – `412 Precondition Failed` bei Konflikt |
-| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | Termine: der `ChangeKey` der Basis (`ConflictResolution="NeverOverwrite"`; vor dem Löschen gelesen und verglichen, denn `DeleteItem` kennt keine Vorbedingung). Aufgaben und Kontakte: heute keine (`AlwaysOverwrite`), geplant ebenso |
+| **EWS (Calendar, Tasks, Contacts)** | `SyncFolderItems` mit `SyncState` | Termine und Kontakte: der `ChangeKey` der Basis (`ConflictResolution="NeverOverwrite"`; vor dem Löschen gelesen und verglichen, denn `DeleteItem` kennt keine Vorbedingung). Aufgaben: heute keine (`AlwaysOverwrite`), geplant ebenso |
 | **Vikunja** | Polling mit `updated`-Timestamp pro Liste; Aperio liest heute jede Seite ganz (`adapter-vikunja/src/tasks.rs`) | heute keine Vorbedingung; nur ein `409` liest als Konflikt |
 | **Todoist** | `sync_token` (Todoist Sync API); Aperio liest heute jedes Projekt ganz über REST (`adapter-todoist/src/tasks.rs`) | heute keine Vorbedingung; ein `409`/`412` liest als Konflikt |
 
@@ -4091,7 +4091,7 @@ Sync-Tokens und ETags werden pro Gerät lokal in SQLite gespeichert und **nicht*
 
 #### Konfliktauflösung beim Push
 
-Geplant für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja, Todoist), liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden CalDAV, CardDAV und Google People eine Vorbedingung, für Termine auch Google Calendar und Exchange. Bei Terminen macht Aperio die Schritte 3 und 4 schon: Es liest den Termin neu und legt die Änderung über den jetzigen Stand; wurde dasselbe geändert, sagt es das und schreibt nichts (`host_core::event_versions`).
+Geplant für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `ChangeKey` der Basis); wo es keine gibt (Vikunja, Todoist), liest Aperio vor einem fortgesetzten Schreiben über die Kennung und vergleicht (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9.4.8): Wenn zwei Geräte dasselbe Objekt (Termin, Aufgabe oder Kontakt) gleichzeitig ändern und zur API pushen wollen, läuft es so. Heute senden CalDAV, CardDAV und Google People eine Vorbedingung, für Termine auch Google Calendar, für Termine und Kontakte Exchange. Bei beiden macht Aperio die Schritte 3 und 4 schon: Es liest neu und legt die Änderung über den jetzigen Stand; wurde dasselbe geändert, sagt es das und schreibt nichts (`host_core::event_versions`, `contact_versions`).
 
 ```
 1. Gerät A pusht Änderung → API akzeptiert, vergibt neue ETag
@@ -4105,7 +4105,7 @@ Geplant für jeden Anbieter mit einer Vorbedingung (`ETag`, bei Exchange der `Ch
 
 #### Offline-Puffer
 
-Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9 und §10): Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später zum Anbieter, mit Vorbedingung, wo er eine kennt, sonst nach Lesen und Vergleichen. Heute schreibt jedes Gerät sofort und direkt; ohne Verbindung scheitert das Speichern mit einem Satz. Eine Vorbedingung senden heute CalDAV, CardDAV und Google People, für Termine auch Google Calendar und Exchange.
+Geplant (Bogen „Ausstehende Änderungen“, `DESIGN-write-operations.md` §9 und §10): Eine Änderung, die nicht ankommt, bleibt in einer Liste auf dem Gerät und geht später zum Anbieter, mit Vorbedingung, wo er eine kennt, sonst nach Lesen und Vergleichen. Heute schreibt jedes Gerät sofort und direkt; ohne Verbindung scheitert das Speichern mit einem Satz. Eine Vorbedingung senden heute CalDAV, CardDAV und Google People, für Termine auch Google Calendar, für Termine und Kontakte Exchange.
 
 #### Verhältnis zum Event Log (Abschnitt 19)
 
@@ -4920,8 +4920,8 @@ ganze Antwort eines Verschiebens scheitern, das gelandet ist. Darum hob v6
 `ABI_VERSION_MIN` mit an. v7 nennt bei jedem Aufruf, der einen Termin oder
 Kontakt ändert oder löscht, ohne ihn ganz mitzuschicken, auch seinen Kalender
 oder sein Adressbuch (`cal_core::ItemRef`, `{"id": …, "container_id": …}`
-statt der blanken Kennung), beim Löschen eines Termins auch die Fassung, die
-man gesehen hat (`version`). Ein v6-Plugin fände darin keines seiner
+statt der blanken Kennung), beim Löschen auch die Fassung, die man gesehen
+hat (`version`). Ein v6-Plugin fände darin keines seiner
 Argumente, darum gilt auch hier nur noch die neue Version.
 
 Bis v4 musste der Host exakt vergleichen, weil er die Länge einer fremden

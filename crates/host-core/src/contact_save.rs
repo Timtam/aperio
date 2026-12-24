@@ -12,6 +12,7 @@ use cal_core::{Contact, ContactPhoto, ContactsFeature, ItemRef, NewContact};
 use crate::cache::{
     refresh_contacts, spawn_item_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
 };
+use crate::contact_versions;
 use crate::registry::{contact_list_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -35,7 +36,8 @@ struct Book<'a> {
 }
 
 impl Book<'_> {
-    /// The contact `id` of this book.
+    /// The contact `id` of this book, whatever its version: what is written of its
+    /// picture touches nothing else.
     fn contact(&self, id: &str) -> ItemRef {
         ItemRef::new(self.list_id, id)
     }
@@ -120,10 +122,13 @@ pub async fn create_contact(
 }
 
 /// Save an edited contact in its own book: nothing moves a contact to another
-/// one.
+/// one. `before` is the contact as the editor opened it: where somebody else
+/// changed it since, the edit goes over what stands there now, and is refused with
+/// nothing written where both changed the same thing ([`contact_versions`]).
 pub async fn update_contact(
     host: &ContactWriteHost<'_>,
     contact: Contact,
+    before: Option<Contact>,
 ) -> cal_core::Result<Contact> {
     let list_id = contact.list_id.clone();
     let Some(book) = host.external(Some(&list_id))? else {
@@ -131,13 +136,23 @@ pub async fn update_contact(
         host.notice.contacts_changed();
         return Ok(updated);
     };
-    let updated = book.ext.update_contact(contact).await;
+    let (ext, cache) = (book.ext.as_ref(), host.cache.as_ref());
+    let updated = contact_versions::save(ext, cache, &book.account, contact, before).await;
+    if let Ok(updated) = &updated {
+        // Shown at once, and the next change is made from this version. The book,
+        // read again, may bring nothing new then, and tell nobody.
+        if let Err(err) = host.cache.put_contact(&book.account, updated) {
+            tracing::warn!(?err, "a saved contact did not reach the cache");
+        }
+        host.notice.contacts_changed();
+    }
     host.read_again(book);
     updated
 }
 
 /// Delete a contact. `list_id` is its book; without one it is the local
-/// store's.
+/// store's. Not where somebody made another one of it meanwhile
+/// ([`contact_versions`]).
 pub async fn delete_contact(
     host: &ContactWriteHost<'_>,
     id: &str,
@@ -149,7 +164,8 @@ pub async fn delete_contact(
         host.notice.contacts_changed();
         return Ok(());
     };
-    let deleted = book.ext.delete_contact(&book.contact(id)).await;
+    let (ext, cache) = (book.ext.as_ref(), host.cache.as_ref());
+    let deleted = contact_versions::delete(ext, cache, &book.account, book.list_id, id).await;
     host.read_again(book);
     deleted
 }

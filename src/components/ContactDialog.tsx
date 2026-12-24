@@ -557,16 +557,19 @@ export function ContactDialog({
 
       try {
         if (contact) {
-          await apiUpdateContact({
-            ...contact,
-            ...payload,
-            list_id: form.listId,
-            // Bump updated_at locally so optimistic UIs (none yet,
-            // but the cache pattern across the app would notice)
-            // can compare timestamps; the backend overwrites this
-            // with its own clock anyway.
-            updated_at: new Date().toISOString(),
-          });
+          const saved = await apiUpdateContact(
+            {
+              ...contact,
+              ...payload,
+              list_id: form.listId,
+              // Bump updated_at locally so optimistic UIs (none yet,
+              // but the cache pattern across the app would notice)
+              // can compare timestamps; the backend overwrites this
+              // with its own clock anyway.
+              updated_at: new Date().toISOString(),
+            },
+            contact,
+          );
           // Photo: only round-trip the change when it actually
           // moved. The non-photo `update_contact` path explicitly
           // does NOT touch photo storage, so untouched photos
@@ -576,7 +579,7 @@ export function ContactDialog({
           if (photoDirty && !form.isGroup) {
             if (photo) {
               await writeAfterLanded('photo', () =>
-                apiSetContactPhoto(contact.id, photo, form.listId),
+                apiSetContactPhoto(saved.id, photo, form.listId),
               );
               announce(
                 t('dialogs.contact.photoUpdated', {
@@ -585,7 +588,7 @@ export function ContactDialog({
               );
             } else {
               await writeAfterLanded('photo', () =>
-                apiDeleteContactPhoto(contact.id, form.listId),
+                apiDeleteContactPhoto(saved.id, form.listId),
               );
               announce(
                 t('dialogs.contact.photoRemoved', {

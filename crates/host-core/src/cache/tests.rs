@@ -5386,7 +5386,7 @@ fn the_noted_identity_outlives_a_restart_not_an_edit() {
 /// never over what a write is compared with, written from or stored again
 /// (DESIGN-write-operations.md §9.5): a new reader says here which of them it
 /// is.
-const READS_ROWS: [(&str, &str); 16] = [
+const READS_ROWS: [(&str, &str); 17] = [
     ("reads.rs", "shows them"),
     ("birthdays.rs", "shows them"),
     (
@@ -5404,6 +5404,10 @@ const READS_ROWS: [(&str, &str); 16] = [
         "stores again what a refresh could not fetch, and shows sections",
     ),
     ("calendar_facts.rs", "asks what a calendar can do"),
+    (
+        "contact_versions.rs",
+        "compares a write with what the provider had",
+    ),
     (
         "event_write.rs",
         "compares a write with what the provider had",
@@ -5445,6 +5449,7 @@ fn only_these_read_rows() {
         "task_row",
         "read_sections",
         "read_contacts",
+        "read_contact",
         "read_series_rows",
         "search_events_fts",
         "search_tasks_fts",

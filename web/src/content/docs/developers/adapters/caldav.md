@@ -347,7 +347,8 @@ Apple's well-known endpoints.
   whatever the version — so the ETag is what keeps it from overwriting an
   alarm another device set in the meantime. A 412 is `Conflict`: Aperio reads
   the resource again and lays the change over it where nobody changed the same
-  thing. A deletion names the ETag the user saw as well.
+  thing. A deletion names the ETag the user saw as well, and a contact's change
+  and deletion do the same.
 - **Such a server always notifies.** Calendars on a scheduling server carry
   `always_notifies_attendees` (and `notifier_name` "iCloud" on iCloud): the
   editors show "iCloud informs the attendees of every change" instead of the

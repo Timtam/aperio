@@ -1351,7 +1351,7 @@ impl ContactsFeature for EwsAdapter {
     }
 
     async fn delete_contact(&self, contact: &ItemRef) -> CoreResult<()> {
-        contacts::delete_contact(&self.client, &contact.id)
+        contacts::delete_contact(&self.client, &contact.id, contact.version.as_deref())
             .await
             .map_err(to_write_error)
     }
@@ -1508,11 +1508,11 @@ pub(crate) fn turned_down_whole(err: &EwsError) -> bool {
 /// or the server is busy (`ErrorServerBusy`, which [`busy_detail`] reads
 /// first: a busy provider, decision 270). See [`to_write_error`]. In a
 /// `CreateItem`, `ErrorInvalidChangeKey` names the folder's key. An
-/// `UpdateItem` of a contact or a task is sent with `AlwaysOverwrite`, so no
+/// `UpdateItem` of a task is sent with `AlwaysOverwrite`, so no
 /// ChangeKey is checked before the save, and a conflict code
 /// (`ErrorIrresolvableConflict`, `ErrorStaleObject`) comes from somewhere else:
-/// it is not on this list and stays unsure. An appointment's says that it
-/// changed ([`EwsError::Conflict`]).
+/// it is not on this list and stays unsure. An appointment's or a contact's says
+/// that it changed ([`EwsError::Conflict`]).
 const REFUSED_WRITE_CODES: &[&str] = &[
     "ErrorServerBusy",
     // No rights: to a write the server's refusal, as signing in again changes

@@ -170,6 +170,7 @@
     },
     "providerBusy": "The provider is busy right now. Try again later.",
     "tryAgainLater": "Try again later.",
+    "changedOnServer": "This was changed on the server in the meantime. Aperio changed nothing. Look at the current version, then try again.",
     "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app."
   },
   "descriptionLinks": {

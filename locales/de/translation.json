@@ -170,6 +170,7 @@
     },
     "providerBusy": "Der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.",
     "tryAgainLater": "Versuche es später noch einmal.",
+    "changedOnServer": "Das wurde inzwischen auf dem Server geändert. Aperio hat nichts geändert. Sieh dir den aktuellen Stand an und versuche es dann noch einmal.",
     "accessNotGranted": "Aperio hat keinen Zugriff auf die Kalender und Erinnerungen dieses Geräts. Erlaube ihn in der App „Einstellungen“ bei Aperio."
   },
   "descriptionLinks": {
