@@ -514,6 +514,87 @@ async fn a_local_move_is_one_change() {
     assert_eq!(store.heard.take(), ["changed"]);
 }
 
+fn new_event(title: &str) -> NewEvent {
+    let event = Event {
+        title: title.into(),
+        ..event("", "")
+    };
+    event_write::event_at_target(&event, Vec::new(), true)
+}
+
+async fn create(store: &Store, calendar: &str, event: NewEvent) -> cal_core::Result<Event> {
+    let create = EventCreate {
+        calendar_id: calendar.into(),
+        event,
+        use_calendar_defaults: false,
+    };
+    create_event(&host(store), create).await
+}
+
+/// A new event of a local calendar is told to the other devices. One of an external
+/// calendar its provider brings them; the calendar is read again, also after a create that
+/// failed, which may have landed.
+#[tokio::test]
+async fn a_new_event_is_told_or_read_again() {
+    let store = Store::new();
+    let home = local_calendar(&store, "Home");
+    let made = create(&store, &home, new_event("Mine")).await.unwrap();
+    assert_eq!(store.told().await, [format!("event.created {}", made.id)]);
+    assert_eq!(store.heard.take(), ["changed"]);
+
+    let lost = Provider {
+        lost: &["create"],
+        ..Provider::default()
+    };
+    for (provider, fails) in [(Provider::default(), false), (lost, true)] {
+        let (store, provider) = served_by(provider);
+        let before = generation(&store, "cal-a");
+        let made = create(&store, "cal-a", new_event("Theirs")).await;
+        assert_eq!(made.is_err(), fails);
+        assert_eq!(provider.asked(), ["create Theirs in cal-a, 0 rows"]);
+        assert!(generation(&store, "cal-a") > before);
+        assert_eq!(store.told().await, [] as [String; 0]);
+        assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
+    }
+}
+
+/// What a new event may bring along. The organizer is no guest of their own meeting,
+/// nobody hears of one that somebody else organizes, and changed occurrences go only into
+/// a calendar that takes them.
+#[tokio::test]
+async fn a_new_event_brings_what_may_stand_there() {
+    let (store, dav) = served_by(Provider::default());
+    let other = Arc::new(Provider::default());
+    store.calendar_account("acc-g", "microsoft_graph", other.clone(), &["cal-g"]);
+    let guests = ["me@example.org", "guest@example.org"].map(str::to_string);
+    let meeting = |elsewhere: bool| NewEvent {
+        organizer: Some("me@example.org".into()),
+        organized_elsewhere: elsewhere,
+        attendees: guests.to_vec(),
+        send_invitations: true,
+        ..new_event("Standup")
+    };
+    for elsewhere in [false, true] {
+        create(&store, "cal-a", meeting(elsewhere)).await.unwrap();
+        let made = dav.made.lock().unwrap().pop().unwrap();
+        assert_eq!(made.send_invitations, !elsewhere);
+        assert_eq!(made.attendees, guests[1..]);
+    }
+
+    let series = || NewEvent {
+        recurrence: Some(EventRecurrence {
+            rrule: "FREQ=WEEKLY".into(),
+            exceptions: Vec::new(),
+        }),
+        changed_occurrences: vec![event("ev-1::rid::2026-08-10T08:00:00Z", "cal-a")],
+        ..new_event("Weekly")
+    };
+    create(&store, "cal-a", series()).await.unwrap();
+    let refused = create(&store, "cal-g", series()).await;
+    assert!(matches!(refused, Err(Error::InvalidInput(_))));
+    assert_eq!(other.asked(), [] as [String; 0]);
+}
+
 /// Any other move creates the event at the target, takes what hangs on it along and
 /// then deletes the original, telling no guest. Each local side is told, and each
 /// external one read again.

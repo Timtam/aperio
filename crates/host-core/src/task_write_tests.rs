@@ -225,6 +225,52 @@ fn completed(mut task: Task) -> Task {
     task
 }
 
+/// A new task of a local list is told to the other devices. One of an external list its
+/// provider brings them; the list is read again, also after a create that failed, which
+/// may have landed.
+#[tokio::test]
+async fn a_new_task_is_told_or_read_again() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    let home = f.local_list("Home");
+    let made = create_task(&f.host(), &home, new_task(None)).await.unwrap();
+    assert_eq!(f.told().await, [format!("task.created {}", made.id)]);
+    assert_eq!(f.heard(), ["changed"]);
+
+    let read = || f.cache.refresh_generation(ACC, SyncScope::Tasks, "L1");
+    for fails in [None, Some(Error::Network("reset".into()))] {
+        let (before, failed) = (read(), fails.is_some());
+        *provider.create_fails.lock().unwrap() = fails;
+        let made = create_task(&f.host(), "L1", new_task(None)).await;
+        assert_eq!(made.is_err(), failed);
+        assert!(read() > before);
+        assert_eq!(f.heard(), ["written L1", "changed"]);
+    }
+    assert_eq!(f.told().await.len(), 1);
+}
+
+/// Of the new tasks of an external list only one that Aperio brings back itself names its
+/// series, so that no two devices bring it back. One that names it already keeps it.
+#[tokio::test]
+async fn a_new_task_that_aperio_brings_back_names_its_series() {
+    let f = Fixture::new();
+    let provider = Provider::fine();
+    f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
+    let named = |new: NewTask| async {
+        create_task(&f.host(), "L1", new).await.unwrap();
+        provider.created.lock().unwrap().pop().unwrap().series_id
+    };
+    assert_eq!(named(new_task(None)).await, None);
+    assert_eq!(named(new_task(Some(weekly()))).await, None);
+    assert!(named(new_task(Some(on_demand()))).await.is_some());
+    let known = NewTask {
+        series_id: Some("s-1".into()),
+        ..new_task(Some(on_demand()))
+    };
+    assert_eq!(named(known).await.as_deref(), Some("s-1"));
+}
+
 /// A move between two local lists that completes a recurring task sends its
 /// next turn to the other devices, as an edit in place does: before, the
 /// move dropped the spawned row's `task.created`.

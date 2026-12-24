@@ -392,12 +392,6 @@ Siehe DESIGN §4.2.
         die Proben, das erneute Löschen und der ChangeKey, bei Todoist die
         Namen der Zugewiesenen. Mit Stufe 4 sollen sie ihre Zeit melden
         (DESIGN-write-operations.md §9.4.5a, 1b-1b).
-      - [ ] Je Schreibart eine Funktion in `host-core` (Voraussetzung des
-        Planers, §9.4.1): Aufgaben und Termine anlegen. Beide haben heute
-        einen Desktop-Befehl und eine eigene Kopie in `cal-ffi` (etwa
-        `create_task`) und kommen mit Stufe 7. Aufgaben ändern (2-1) und
-        löschen (4-2), Termine ändern und löschen und alles, was an einem
-        Kontakt geschrieben wird (6-1), sind erledigt.
     - [ ] **Warten auch beim Ändern an Ort und Stelle** (aus 265): Ändert ein
       Speichern Beginn, Zone oder Muster einer ganzen Exchange-Serie, löscht
       `restore_deletions` (253) danach jede Löschung einzeln, ohne Uhr und ohne
@@ -427,7 +421,7 @@ Siehe DESIGN §4.2.
       (Prüfrunde zu Stufe 3-2). Statt in jeder Oberfläche `setEventColor`
       nachzurufen, soll der Host sie nach einem gelungenen Anlegen oder
       Verschieben selbst dem neuen Termin geben (`calendar_facts::give_colour`
-      in beiden `create_event`); die Nachrufe der Editoren fallen dann weg.
+      in `event_save::create_event`); die Nachrufe der Editoren fallen dann weg.
       Dazu die eigene Farbe eines geänderten Vorkommens: Zieht seine Serie in
       einen Kalender, der Farben speichert, kommt es ohne sie an
       (`ReadHost::whole_series` färbt nur den Kopf).
@@ -969,18 +963,6 @@ Vorschläge sind nicht aufgenommen.
       Abhaken in der Liste weisen beide die ganze Familie zu. Eine Regel für
       beide Geräte festlegen.
 
-- [ ] **Handy: neue wiederkehrende Aufgabe in einer externen Liste ohne
-      Serien-Kennung** (Kartierung zu Stufe 2 der ausstehenden Änderungen,
-      geprüft 2026-12-19): Legst du am Handy in einer externen Liste eine
-      Aufgabe an, die „bei Bedarf“ oder aus dem Backlog wiederkehrt, bekommt
-      sie keine `series_id` (`Host::create_task_json` in
-      crates/cal-ffi/src/host.rs); der Desktop vergibt eine
-      (`create_task` in src-tauri/src/commands/tasks.rs). Ohne sie hat das
-      Anlegen der nächsten Runde nichts, woran es eine schon angelegte erkennt:
-      Hakt ein zweites Gerät dieselbe Aufgabe ab, kann sie doppelt
-      wiederkommen. Erst beim nächsten Bearbeiten vergibt der gemeinsame
-      Schreibweg (`host_core::task_write`) eine. Lösung: `create_task` wie
-      `update_task` in `host-core` ziehen.
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
       Speichern der ganzen Serie sie auf ein anderes Datum oder eine andere
