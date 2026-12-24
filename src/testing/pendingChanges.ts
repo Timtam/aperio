@@ -159,7 +159,11 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     const of = { list_id: 'book-1', item_id: 'contact-1', title: 'Ada Lovelace' };
     return { ...aChange({ ...of, what: aContactEdit(gone), ...rest }), kind };
   }
-  if (over.kind === 'edit_event' || over.kind === 'delete_event') {
+  if (
+    over.kind === 'create_event' ||
+    over.kind === 'edit_event' ||
+    over.kind === 'delete_event'
+  ) {
     const { kind, ...rest } = over;
     const gone = kind === 'delete_event' ? { after: null, fields: [] } : {};
     const of = { list_id: 'cal-1', item_id: 'event-1', title: 'Zahnarzt' };

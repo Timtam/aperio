@@ -8,17 +8,28 @@
 //! moved, saved or deleted. Ids are the SERIES MASTER's; handing on the id of
 //! an occurrence finds no row and rightly changes nothing.
 //!
+//! An event that is not created yet has a name of Aperio's own instead of an id
+//! ([`crate::operations::links`]). What is tied to it is written down under that and
+//! told once it has its id. A caller may still use the name after that.
+//!
 //! What follows from an event's write is best effort: the write has happened by
 //! then, and failing it over the bookkeeping beside it would report a write
 //! that landed as a failure.
 
+use std::borrow::Cow;
+
+use cal_core::operation::is_own_name;
 use cal_core::{Event, EventGroup, EventLocalReminders, Reminder, SuggestionDecline};
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
+use crate::calendar_facts::forget_colour;
 use crate::db::DbHandle;
 use crate::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal, Ungrouped};
 use crate::event_log::EventLogWriter;
 use crate::event_reminders::{EventRemindersError, EventRemindersRepo};
+use crate::meetings::MeetingsRepo;
+use crate::operations::links::event_by_now;
+use crate::overrides::OverridesRepo;
 
 pub struct EventLinks<'a> {
     db: &'a DbHandle,
@@ -34,9 +45,28 @@ impl<'a> EventLinks<'a> {
         Self { db, event_log }
     }
 
+    /// The calendar and the id the event goes by now ([`event_by_now`]).
+    fn by_now<'e>(&self, calendar: &'e str, event: &'e str) -> (Cow<'e, str>, Cow<'e, str>) {
+        match self.db.with_read_conn(|c| event_by_now(c, event)) {
+            Some((calendar, event)) => (calendar.into(), event.into()),
+            None => (calendar.into(), event.into()),
+        }
+    }
+
     /// Declare that these events mean the same appointment.
     pub fn group(&self, members: &[NewMember]) -> Result<EventGroup, EventGroupsError> {
-        let grouped = EventGroupsRepo::new(&self.db.shared()).group(members)?;
+        let members: Vec<NewMember> = members
+            .iter()
+            .map(|member| {
+                let (calendar, event) = self.by_now(&member.calendar_id, &member.event_id);
+                NewMember {
+                    calendar_id: calendar.into_owned(),
+                    event_id: event.into_owned(),
+                    ..member.clone()
+                }
+            })
+            .collect();
+        let grouped = EventGroupsRepo::new(&self.db.shared()).group(&members)?;
         self.tell_group(&grouped.group);
         // The refusals this took back have to travel too: a clearing that stays
         // on this device is a mark the others still hold — and they would use
@@ -61,11 +91,12 @@ impl<'a> EventLinks<'a> {
         event_id: &str,
         removal: Removal,
     ) -> Result<Option<EventGroup>, EventGroupsError> {
+        let (calendar, event) = self.by_now(calendar_id, event_id);
         let outcome =
-            EventGroupsRepo::new(&self.db.shared()).ungroup(calendar_id, event_id, removal)?;
+            EventGroupsRepo::new(&self.db.shared()).ungroup(&calendar, &event, removal)?;
         Ok(match outcome {
             Some(Ungrouped::Remains { group, declines }) => {
-                self.tell_group(&group);
+                self.tell_left(&group);
                 self.tell_declines(&declines);
                 Some(group)
             }
@@ -95,7 +126,12 @@ impl<'a> EventLinks<'a> {
         first: (&str, &str),
         second: (&str, &str),
     ) -> Result<(), EventGroupsError> {
-        let decline = EventGroupsRepo::new(&self.db.shared()).decline_suggestion(first, second)?;
+        let (first, second) = (
+            self.by_now(first.0, first.1),
+            self.by_now(second.0, second.1),
+        );
+        let decline = EventGroupsRepo::new(&self.db.shared())
+            .decline_suggestion((&first.0, &first.1), (&second.0, &second.1))?;
         self.tell_declines(std::slice::from_ref(&decline));
         Ok(())
     }
@@ -113,9 +149,10 @@ impl<'a> EventLinks<'a> {
         title: &str,
         starts_at: &str,
     ) -> Result<EventLocalReminders, EventRemindersError> {
+        let (calendar, event) = self.by_now(calendar_id, event_id);
         let row = EventRemindersRepo::new(&self.db.shared()).set(
-            calendar_id,
-            event_id,
+            &calendar,
+            &event,
             reminders,
             title,
             starts_at,
@@ -151,6 +188,57 @@ impl<'a> EventLinks<'a> {
         });
         for id in ids {
             self.reminders_moved((from, id), to);
+        }
+    }
+
+    /// The event Aperio named `name` itself (with its calendar) goes by `to` now: it
+    /// stands, or it is to be created in another calendar. All that is tied to it goes
+    /// along, what other devices never hear of too.
+    pub(crate) fn goes_by(&self, name: (&str, &str), to: (&str, &str)) {
+        self.group_moved(name, to);
+        let shared = self.db.shared();
+        let reminders = EventRemindersRepo::new(&shared);
+        let written = |at: (&str, &str)| {
+            let row = reminders.get(at.0, at.1).ok().flatten();
+            row.map(|row| row.updated_at)
+        };
+        match written(to) > written(name) {
+            // Another device was told of the event before, and was quicker.
+            true => self.reminders_dropped(name),
+            false => self.reminders_moved(name, to),
+        }
+        if let Err(err) = OverridesRepo::new(&shared).heal_event_color(name.1, to.1) {
+            tracing::warn!(?err, "a new event's colour on this device is lost");
+        }
+        if let Err(err) = MeetingsRepo::new(&shared).heal(name.1, to.1) {
+            tracing::warn!(?err, "a new event's meeting is not known by it any more");
+        }
+    }
+
+    /// The event Aperio named `event_id` itself is not to come any more. Its meeting
+    /// stays written down, as for any event that is deleted: it is all Aperio knows of a
+    /// meeting that still stands.
+    pub(crate) fn never_came(&self, calendar_id: &str, event_id: &str) {
+        if let Err(err) = self.ungroup(calendar_id, event_id, Removal::Bookkeeping) {
+            tracing::warn!(
+                ?err,
+                "could not clear the grouping of an event that never was"
+            );
+        }
+        let shared = self.db.shared();
+        let declines = EventGroupsRepo::new(&shared).forget_declines(calendar_id, event_id);
+        if let Err(err) = declines {
+            tracing::warn!(?err, "could not clear what an event that never was is not");
+        }
+        self.reminders_dropped((calendar_id, event_id));
+        forget_colour(&shared, event_id);
+    }
+
+    fn reminders_dropped(&self, (calendar_id, name): (&str, &str)) {
+        let shared = self.db.shared();
+        let dropped = EventRemindersRepo::new(&shared).retire(calendar_id, name, &now());
+        if let Err(err) = dropped {
+            tracing::warn!(?err, "a new event's private reminders could not be dropped");
         }
     }
 
@@ -210,7 +298,7 @@ impl<'a> EventLinks<'a> {
     pub fn forget_calendar(&self, calendar_id: &str) {
         let shared = self.db.shared();
         match EventGroupsRepo::new(&shared).forget_calendar(calendar_id) {
-            Ok(groups) => groups.iter().for_each(|group| self.tell_group(group)),
+            Ok(groups) => groups.iter().for_each(|group| self.tell_left(group)),
             Err(err) => tracing::warn!(?err, "could not clear the calendar's groupings"),
         }
         if let Err(err) = EventRemindersRepo::new(&shared).forget_calendar(calendar_id) {
@@ -224,12 +312,13 @@ impl<'a> EventLinks<'a> {
 
     fn group_moved(&self, from: (&str, &str), to: (&str, &str)) {
         match EventGroupsRepo::new(&self.db.shared()).relocate(from.0, from.1, to.0, to.1) {
-            Ok(Some(moved)) => {
-                self.tell_group(&moved.group);
-                // The marks moved with the member; they have to travel too.
+            Ok(moved) => {
+                if let Some(group) = &moved.group {
+                    self.tell_group(group);
+                }
+                // The marks moved with the event; they have to travel too.
                 self.tell_declines(&moved.carried);
             }
-            Ok(None) => {}
             Err(err) => tracing::warn!(?err, "could not follow the moved event's grouping"),
         }
     }
@@ -251,7 +340,23 @@ impl<'a> EventLinks<'a> {
     /// A group change travels as the whole membership — see `SyncEvent`'s own
     /// note on why a diff would let two devices interleave into a set neither
     /// meant.
+    ///
+    /// An event that is not created yet is left out: it is told with the rest once
+    /// it has its id.
     fn tell_group(&self, group: &EventGroup) {
+        if let Some(group) = group.clone().for_other_devices() {
+            self.tell_members(&group);
+        }
+    }
+
+    /// What is left of a group that lost a member. The other devices hear of it even where
+    /// only one of the rest is created yet: they show no group of one, and it is the same
+    /// group once another one is.
+    fn tell_left(&self, group: &EventGroup) {
+        self.tell_members(&group.clone().without_new_events());
+    }
+
+    fn tell_members(&self, group: &EventGroup) {
         if let Ok(fields) = serde_json::to_value(group) {
             self.event_log
                 .append(SyncEvent::EventGroupUpdated(EventPayload {
@@ -272,7 +377,10 @@ impl<'a> EventLinks<'a> {
     /// and both halves have to travel: a device that hears only "the group is
     /// gone" would form it again from the same evidence.
     fn tell_declines(&self, declines: &[SuggestionDecline]) {
-        for decline in declines {
+        for decline in declines
+            .iter()
+            .filter(|decline| !decline.names_a_new_event())
+        {
             if let Ok(fields) = serde_json::to_value(decline) {
                 let (a, b) = (
                     (&decline.calendar_a, &decline.event_a),
@@ -289,6 +397,9 @@ impl<'a> EventLinks<'a> {
     }
 
     fn tell_reminders(&self, row: &EventLocalReminders) {
+        if is_own_name(&row.event_id) {
+            return;
+        }
         if let Ok(fields) = serde_json::to_value(row) {
             self.event_log
                 .append(SyncEvent::EventLocalRemindersSet(EventPayload {

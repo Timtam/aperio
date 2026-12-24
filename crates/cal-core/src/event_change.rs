@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::attendee::same_address;
-use crate::change::{changed, Change, Item};
+use crate::change::{changed, is_own_name, Change, Item};
 use crate::event_diff::{
     changed_fields, is_as_seen, no_other_repeat, still_the_one_to_delete, takes_place_alike,
     EventField,
@@ -100,6 +100,22 @@ impl EventPart {
             .any(|field| Self::of(field) == self)
     }
 
+    /// Whether the event says nothing here.
+    fn is_blank(self, event: &Event) -> bool {
+        let empty = |text: &Option<String>| text.as_deref().is_none_or(|t| t.trim().is_empty());
+        match self {
+            Self::Title => event.title.trim().is_empty(),
+            Self::Time => false,
+            Self::Repeat => event.recurrence.is_none(),
+            Self::Location => empty(&event.location),
+            Self::Description => empty(&event.description),
+            Self::Reminders => event.reminders.is_empty(),
+            Self::Attendees => !has_others(event),
+            Self::Color => empty(&event.color_hex),
+            Self::Answer => event.attendee_responses.is_empty(),
+        }
+    }
+
     /// Take what `from` says here over into `to`.
     fn take(self, from: &Event, to: &mut Event) {
         match self {
@@ -142,6 +158,8 @@ impl Item for Event {
 
     const FIELDS: &'static [EventPart] = &EventPart::ALL;
     const TITLE: EventPart = EventPart::Title;
+    /// A calendar has reminders of its own for an event that comes with none.
+    const FILED: &'static [EventPart] = &[EventPart::Reminders];
 
     fn token(part: EventPart) -> &'static str {
         part.token()
@@ -188,9 +206,26 @@ impl Item for Event {
     fn kind(change: &EventChange) -> OperationKind {
         match change.target {
             None => OperationKind::DeleteEvent,
+            // An edit behind a creation on its way is an edit, whatever the event is called.
+            Some(_) if change.fields.is_empty() && is_own_name(&change.base.id) => {
+                OperationKind::CreateEvent
+            }
             Some(_) if change.fields == [EventPart::Answer] => OperationKind::AnswerEvent,
             Some(_) => OperationKind::EditEvent,
         }
+    }
+
+    fn is_blank(part: EventPart, event: &Self) -> bool {
+        part.is_blank(event)
+    }
+
+    /// One at another time is another event, whatever it is called.
+    fn may_be(row: &Self, created: &Self) -> bool {
+        let says_nothing_else = |part: EventPart| {
+            let kept_none = !part.is_slot() && part.is_blank(row);
+            Self::FILED.contains(&part) || part.same(row, created) || kept_none
+        };
+        EventPart::ALL.into_iter().all(says_nothing_else)
     }
 
     /// As [`still_the_one_to_delete`] says, and where somebody was invited since.

@@ -68,14 +68,15 @@ pub struct Grouped {
     pub cleared: Vec<SuggestionDecline>,
 }
 
-/// A group after one of its members moved, plus the refusals that moved with it.
+/// The group of an event after that moved, where it is in one, plus the refusals that
+/// moved with the event.
 ///
 /// The marks have to reach the other devices: they are TOLD the new member id
 /// rather than working it out, so nothing there would rewrite a mark of its
 /// own — see `carry_declines`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relocated {
-    pub group: EventGroup,
+    pub group: Option<EventGroup>,
     pub carried: Vec<SuggestionDecline>,
 }
 
@@ -626,18 +627,29 @@ impl<'a> EventGroupsRepo<'a> {
     /// event with a new id, so without this the row is left pointing at
     /// something that no longer exists and the group quietly shrinks.
     ///
-    /// `None` when the event was not grouped. Returns the group afterwards so
-    /// the caller can tell the other devices.
+    /// The refusals name the event by the same key, so they go along, whether it is
+    /// grouped or not. Returns the group afterwards and those refusals, so the
+    /// caller can tell the other devices.
     pub fn relocate(
         &self,
         old_calendar_id: &str,
         old_event_id: &str,
         new_calendar_id: &str,
         new_event_id: &str,
-    ) -> Result<Option<Relocated>, EventGroupsError> {
+    ) -> Result<Relocated, EventGroupsError> {
         let now = Utc::now().to_rfc3339();
         let mut conn = self.db.lock().expect("db mutex poisoned");
         let tx = conn.transaction()?;
+        // Unlike the healing, these have to TRAVEL: the other devices are told the
+        // new id, they do not derive the move from evidence of their own, so
+        // nothing there would ever rewrite the marks. Left behind they would name
+        // an id that exists nowhere, and the pair would be groupable again as if
+        // nothing had been said.
+        let carried = carry_declines(
+            &tx,
+            (old_calendar_id, old_event_id),
+            (new_calendar_id, new_event_id),
+        )?;
         let group_id: Option<String> = tx
             .query_row(
                 "SELECT group_id FROM event_group_members
@@ -648,7 +660,10 @@ impl<'a> EventGroupsRepo<'a> {
             .optional()?;
         let Some(group_id) = group_id else {
             tx.commit()?;
-            return Ok(None);
+            return Ok(Relocated {
+                group: None,
+                carried,
+            });
         };
         let signature: (String, String) = tx.query_row(
             "SELECT title, starts_at FROM event_group_members
@@ -685,27 +700,27 @@ impl<'a> EventGroupsRepo<'a> {
             "UPDATE event_groups SET updated_at = ? WHERE id = ?",
             params![now, group_id],
         )?;
-        // The refusals name the id the membership just left — see
-        // `carry_declines`. Unlike the healing, these have to TRAVEL: the other
-        // devices are told the new member id, they do not derive the move from
-        // evidence of their own, so nothing there would ever rewrite the marks.
-        // Left behind they would name an id that exists nowhere, and the pair
-        // would be groupable again as if nothing had been said.
-        let carried = carry_declines(
-            &tx,
-            (old_calendar_id, old_event_id),
-            (new_calendar_id, new_event_id),
-        )?;
         let group = read_group(&tx, &group_id)?;
         tx.commit()?;
         // The carried marks are already written and the old-keyed rows already
         // deleted, so they travel whether or not the group still reads as one.
-        // Dropping them with the `None` would be the very "wrote a mark and
-        // never emitted it" case this return value exists to prevent.
-        Ok(group.map(|group| Relocated {
-            group,
-            carried: carried.clone(),
-        }))
+        Ok(Relocated { group, carried })
+    }
+
+    /// Drop the refusals that name an event which never came to be. No other
+    /// device knows of them.
+    pub fn forget_declines(
+        &self,
+        calendar_id: &str,
+        event_id: &str,
+    ) -> Result<(), EventGroupsError> {
+        let conn = self.db.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM event_group_suggestion_declines
+              WHERE (calendar_a = ?1 AND event_a = ?2) OR (calendar_b = ?1 AND event_b = ?2)",
+            params![calendar_id, event_id],
+        )?;
+        Ok(())
     }
 
     /// Follow an event whose save in place gave it a new id.

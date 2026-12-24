@@ -599,6 +599,14 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **`created_event_id`** sagt dem Kern, ob ein früherer Versuch den Termin angelegt hat. Konnte der Adapter nicht nachsehen, ist das ein Fehler und nie „gibt es nicht“. Die wartenden Anlagen (7-4b) fragen damit nach, bevor sie noch einmal senden.
     - **Plugin-ABI 7 bleibt:** ein Feld mehr in `create_event`, ein Platz mehr am Ende der Kalender-Tabelle.
     - **Ungemessen:** ob Exchange nach einer eigenen benannten Eigenschaft im Kalender sucht, und Microsofts `transactionId` (kein Konto).
+  - **7-4b (gebaut 2026-12-24): Neue Termine warten, im Kern**, nach denselben Regeln wie neue Aufgaben (7-2) und Kontakte (7-3).
+    - **Was wartet:** ein Termin oder eine Serie, die in einem Zug angelegt wird (`NewEvent::is_made_in_one`). Eine Serie, die gleich mit gelöschten oder geänderten Vorkommen angelegt wird, eine importierte Einladung und eine, deren Einladungen als Datei hinausgehen, warten nicht: Bei ihnen folgen auf das Anlegen weitere Schritte (Stufe 8).
+    - **Ein einzelnes Vorkommen** einer Serie, die noch nicht angelegt ist, änderst oder löschst du erst, wenn sie beim Anbieter steht. Bis dahin sagt Aperio, dass eine frühere Änderung noch wartet, und nichts geht verloren. Die ganze Serie änderst du jederzeit, das gehört zum Anlegen.
+    - **Verlorene Antwort:** Aperio fragt den Anbieter über den Schlüssel (7-4a), ob der Termin schon da ist. Kann der Anbieter das nicht sagen, fragt Aperio dich, statt ein zweites Mal anzulegen.
+    - **Mit Gästen** gilt die Post-Regel (E12): Geht die Einladung nicht mit dem Speichern selbst hinaus, wartet sie auf deine Zustimmung.
+    - **Was am Termin hängt**, nämlich Gruppe, „nicht derselbe Termin“, private Erinnerungen, Farbe auf diesem Gerät und Besprechung, steht bis dahin unter dem eigenen Namen. Andere Geräte hören davon nichts, auch nicht im Schnappschuss. Steht der Termin, zieht alles auf seine echte Kennung um (`operations/links.rs`) und wird erst dann mitgeteilt. Wird er nie angelegt, verschwindet es mit ihm, bis auf die Besprechung: Die steht bei ihrem eigenen Anbieter und lässt sich dort noch beenden.
+    - **Nebenbei behoben:** „Nicht derselbe Termin“ zieht jetzt auch mit, wenn ein Termin ohne Gruppe in einen anderen Kalender umzieht.
+    - Bis 7-4c gibt keine Oberfläche das Warten frei.
 - **Stufe 8, zusammengesetzte Abläufe in den Kern (O3/O9/O10, 4-6 PRs):** Verschieben und Kopieren mit ganzer Familie (auch: wartende Unteraufgaben ziehen mit einer verschobenen Hauptaufgabe um, und ein Umzug auf dieses Gerät ist ein Schritt), übrig gebliebenes Original, Gruppen-Übertrag, Teilen, Herauslösen.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).

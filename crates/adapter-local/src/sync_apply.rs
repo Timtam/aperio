@@ -29,6 +29,7 @@
 //! create / update paths makes a schema change a single-file
 //! diff.
 
+use cal_core::operation::own_name;
 use cal_core::{Calendar, ColorLabel, Event, Section, Task, TaskList};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -556,9 +557,11 @@ impl LocalAdapter {
             params![group.id, group.created_at, group.updated_at],
         )
         .map_err(map_sql_err)?;
+        // The other device never heard of an event that is not created yet, so its word on
+        // the group says nothing about that.
         tx.execute(
-            "DELETE FROM event_group_members WHERE group_id = ?",
-            params![group.id],
+            "DELETE FROM event_group_members WHERE group_id = ?1 AND event_id NOT GLOB ?2",
+            params![group.id, own_name("*")],
         )
         .map_err(map_sql_err)?;
         for m in members {
@@ -964,6 +967,27 @@ mod tests {
         .unwrap();
 
         assert_eq!(members_of(&a, "g1"), vec!["ev-a", "ev-c"]);
+    }
+
+    /// The other device never heard of an event that is not created yet, so leaving it out
+    /// is no word of its own about that.
+    #[test]
+    fn an_arriving_group_keeps_the_event_that_is_not_created_yet() {
+        let a = adapter();
+        let new = own_name("one");
+        let here = vec![
+            member("work", "ev-a"),
+            member("private", "ev-b"),
+            member("work", &new),
+        ];
+        a.upsert_event_group_from_sync(&group("g1", here)).unwrap();
+        a.upsert_event_group_from_sync(&stamped(
+            "g1",
+            "2026-08-12T09:00:00Z",
+            vec![member("work", "ev-a"), member("colleague", "ev-c")],
+        ))
+        .unwrap();
+        assert_eq!(members_of(&a, "g1"), [new.as_str(), "ev-a", "ev-c"]);
     }
 
     #[test]

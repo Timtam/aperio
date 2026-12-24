@@ -10,6 +10,7 @@ use cal_core::{Calendar, ColorLabelId, NewEvent};
 
 use crate::cache::CacheStore;
 use crate::db::SharedConn;
+use crate::operations::links::event_by_now;
 use crate::overrides::{OverridesError, OverridesRepo};
 use crate::reads::rows_or_logged_empty;
 use crate::registry::{AdapterRegistry, LOCAL_ID};
@@ -129,6 +130,11 @@ pub fn give_colour(
     calendar: &str,
     label: Option<&str>,
 ) -> Result<(), OverridesError> {
+    let stands = event_by_now(&db.lock().expect("db mutex poisoned"), event);
+    let (calendar, event) = match &stands {
+        Some((calendar, event)) => (calendar.as_str(), event.as_str()),
+        None => (calendar, event),
+    };
     if external(registry, calendar).is_none() || stores_colours(registry, cache, calendar) {
         return Ok(());
     }

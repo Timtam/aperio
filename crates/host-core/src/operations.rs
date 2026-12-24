@@ -50,6 +50,7 @@ mod events;
 mod items;
 mod journal;
 mod leave;
+pub(crate) mod links;
 mod list;
 mod new_items;
 mod runner;
@@ -136,6 +137,10 @@ use whatever;
 
 /// Something whose changes wait here, and what of the queue differs with it.
 pub(crate) trait Waits: KeptItem {
+    /// Whether its provider finds a new one by the key it went out with ([`Self::by_key`]).
+    /// Any other is found among the rows of its container, by what it holds.
+    const HAS_KEY: bool = false;
+
     /// The key the changes of the item `id` are kept under.
     fn key(_c: &Connection, _place: (&str, &str), id: &str) -> DbResult<String> {
         Ok(key_of(Self::SUBJECT, id))
@@ -150,10 +155,20 @@ pub(crate) trait Waits: KeptItem {
     /// created.
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>>;
 
-    /// All of the provider's copies in the store. Nothing for what cannot wait to be
-    /// created.
-    fn rows(_c: &Connection, _account: &str, _list: &str) -> DbResult<Vec<Self>> {
-        Ok(Vec::new())
+    /// The provider's copies in the store that may be the new item `item` of the container
+    /// `place` (account and list), and more.
+    fn rows_like(c: &Connection, place: (&str, &str), item: &Self) -> DbResult<Vec<Self>>;
+
+    /// What a provider answered `created` for, as the store has it.
+    fn created(c: &Connection, account: &str, list: &str, created: &str) -> DbResult<Option<Self>>;
+
+    /// The id of what the new item of `op` became, as its provider finds it by its key.
+    /// `None` where it is not there.
+    fn by_key(
+        _adapters: &Adapters,
+        _op: &Operation<Change<Self>>,
+    ) -> impl Future<Output = cal_core::Result<Option<String>>> + Send {
+        async { Ok(None) }
     }
 
     /// The name of the new item this one waits for, as it is a part of that.
@@ -403,8 +418,17 @@ impl Waits for Task {
         }
     }
 
-    fn rows(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Self>> {
+    fn rows_like(
+        c: &Connection,
+        (account, list): (&str, &str),
+        _item: &Self,
+    ) -> DbResult<Vec<Self>> {
         task_rows(c, account, list)
+    }
+
+    fn created(c: &Connection, account: &str, list: &str, created: &str) -> DbResult<Option<Self>> {
+        let mut rows = task_rows(c, account, list)?.into_iter();
+        Ok(rows.find(|row| new_items::stands_as(&row.id, created)))
     }
 
     fn waits_for(&self) -> Option<&str> {
@@ -576,8 +600,17 @@ impl Waits for Contact {
         }
     }
 
-    fn rows(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Self>> {
+    fn rows_like(
+        c: &Connection,
+        (account, list): (&str, &str),
+        _item: &Self,
+    ) -> DbResult<Vec<Self>> {
         contact_rows(c, account, list)
+    }
+
+    fn created(c: &Connection, account: &str, list: &str, created: &str) -> DbResult<Option<Self>> {
+        let mut rows = contact_rows(c, account, list)?.into_iter();
+        Ok(rows.find(|row| new_items::stands_as(&row.id, created)))
     }
 
     /// Its picture is a request of its own at some providers.
@@ -1869,6 +1902,7 @@ impl Operations {
 
     /// The list of the pending changes shows something else now.
     fn list_changed(&self) {
+        links::follow(&self.db, &self.event_log);
         if let Some(holds) = self.holds() {
             *self.told.lock().expect("told accounts poison") = Some(holds);
         }
@@ -2403,6 +2437,13 @@ impl<T: Waits> WaitingChanges<T> {
         self.changes.keys().map(String::as_str).collect()
     }
 
+    /// The id that the new item with the key `item` has at its provider, where that is
+    /// known already.
+    pub(crate) fn stands_as(&self, item: &str) -> Option<&str> {
+        let mut ops = self.changes.get(item)?.iter();
+        ops.find_map(|op| op.stands_as.as_deref())
+    }
+
     /// What the item with the key `item` says of its changes.
     pub(crate) fn mark(&self, item: &str) -> Option<PendingMark> {
         mark_of(self.changes.get(item)?)
@@ -2437,8 +2478,10 @@ pub(crate) fn changed_items<T: Waits>(c: &Connection) -> DbResult<Vec<(String, S
         };
         let (account, list) = (op.account.clone(), op.list.clone());
         if is_own_name(&op.item) {
-            let rows = T::rows(c, &account, &list)?;
-            let new = new_items::shown_beside([&ops], &rows).into_iter();
+            let stands_as = ops.iter().find_map(|op| op.stands_as.as_deref());
+            let there = stands_as.map(|id| T::created(c, &account, &list, id));
+            let there = Vec::from_iter(there.transpose()?.flatten());
+            let new = new_items::shown_beside([&ops], &there).into_iter();
             changed.extend(new.map(|new| (account.clone(), list.clone(), new)));
         } else if let Some(row) = T::row(c, &account, &list, &op.item)? {
             changed.push((account, list, shown(row, &ops)));

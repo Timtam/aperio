@@ -100,6 +100,11 @@ impl ItemSent {
     pub(crate) fn is_kept(&self) -> bool {
         self.kept.is_some()
     }
+
+    /// The name Aperio gave the new item that went out, which its row keeps for a while.
+    pub(crate) fn own_name(&self) -> Option<String> {
+        self.kept.as_ref().map(|_| self.item.clone())
+    }
 }
 
 /// `row` with the changes `ops` laid over it.

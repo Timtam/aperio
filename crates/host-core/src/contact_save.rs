@@ -274,7 +274,7 @@ pub async fn create_contact(
     contact.photo = contact.photo.filter(|photo| !photo.data.is_empty());
     let operations = host.operations;
     let new = operations.new_contact(list_id, contact.clone());
-    let begun = operations.begin_new(&book.account, list_id, new, contact.photo.as_ref());
+    let begun = operations.begin_new(&book.account, list_id, new, contact.photo.as_ref(), false);
     let sent = match begun {
         ItemBegun::Waits((shown, _)) => {
             host.notice.contacts_changed();
@@ -283,8 +283,9 @@ pub async fn create_contact(
         ItemBegun::Goes { sent, .. } => sent,
     };
     match book.ext.create_contact(list_id, contact).await {
-        Ok(created) => {
+        Ok(mut created) => {
             operations.new_saved(&sent, &created);
+            created.was = sent.own_name();
             host.read_again(book);
             Ok(created)
         }

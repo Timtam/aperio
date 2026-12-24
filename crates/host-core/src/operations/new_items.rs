@@ -11,14 +11,15 @@
 //! after it. Where the answer got lost, it is looked for among what is there of its name
 //! and was not there before. The name alone never says that it is the same.
 
+use cal_core::attendee::MailTo;
 use cal_core::operation::{
     is_own_name, kept_error, own_name, Change, Found, Item, Next, OperationState, SavedBy, Subject,
     OF_THE_LIST,
 };
 use cal_core::task_diff::{completes_a_turn, TaskField};
 use cal_core::{
-    Contact, ContactPhoto, Error, ErrorClass, NewContact, NewTask, Task, WriteError, WriteLeftover,
-    WriteRefusal,
+    Contact, ContactPhoto, Error, ErrorClass, Event, NewContact, NewEvent, NewTask, Task,
+    WriteError, WriteLeftover, WriteRefusal, OVERRIDE_ID_MARKER,
 };
 use chrono::Utc;
 use rusqlite::Connection;
@@ -96,6 +97,11 @@ impl<T: Waits> Operation<Change<T>> {
         }
     }
 
+    /// Whether it is a creation that got no answer, and nobody knows yet what it became.
+    pub(super) fn is_lost(&self) -> bool {
+        self.kind.is_new() && self.unsure && self.stands_as.is_none()
+    }
+
     /// Whether its provider said that the new item stands, though not all of it.
     fn stood_in_part(&self) -> bool {
         let leftover = self.last_error.as_ref().and_then(|err| err.leftover);
@@ -120,9 +126,11 @@ impl<T: Waits> Operation<Change<T>> {
 
     /// What its provider has of the name of the new item now.
     fn of_its_name(&self, c: &Connection) -> DbResult<Vec<T>> {
-        let mut rows = T::rows(c, &self.account, &self.list)?;
-        let change = self.change.as_ref();
-        rows.retain(|row| change.is_some_and(|change| change.is_called_as(row)));
+        let Some(change) = &self.change else {
+            return Ok(Vec::new());
+        };
+        let mut rows = T::rows_like(c, (&self.account, &self.list), &change.base)?;
+        rows.retain(|row| change.is_called_as(row));
         Ok(rows)
     }
 
@@ -147,10 +155,15 @@ impl<T: Waits> Operation<Change<T>> {
 }
 
 /// The new item `op` stands as `id`: no other new one of its list became that.
-fn others_know<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, id: &str) -> DbResult<()> {
+pub(super) fn others_know<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+    id: &str,
+) -> DbResult<()> {
     for mut other in journal::of_list::<Change<T>>(tx, &op.account, &op.list)? {
-        let is_out = other.unsure || other.state == OperationState::Sending;
-        if other.id != op.id && other.kind.is_new() && other.stands_as.is_none() && is_out {
+        let is_sent = other.kind.is_new() && other.state == OperationState::Sending;
+        let is_out = other.is_lost() || (is_sent && other.stands_as.is_none());
+        if other.id != op.id && is_out {
             other.known.push(id.to_owned());
             journal::put(tx, &other)?;
         }
@@ -328,8 +341,7 @@ fn stands_after_all<T: Waits>(
     gone: bool,
     now: i64,
 ) -> DbResult<bool> {
-    let is_lost = op.unsure && op.stands_as.is_none();
-    let Some(change) = op.change.as_ref().filter(|_| is_lost) else {
+    let Some(change) = op.change.as_ref().filter(|_| op.is_lost()) else {
         return Ok(false);
     };
     let rows = op.of_its_name(tx)?;
@@ -405,6 +417,14 @@ impl Operations {
         }
     }
 
+    /// `new` as an event of `calendar`, as [`Self::new_task`].
+    pub(crate) fn new_event(&self, calendar: &str, new: NewEvent) -> Event {
+        Event {
+            id: own_name(&uuid::Uuid::new_v4().to_string()),
+            ..new.not_yet_created(calendar, Utc::now())
+        }
+    }
+
     /// [`parent_in`] as the store stands now.
     pub(crate) fn parent_now(&self, account: &str, list: &str, parent: String) -> Option<String> {
         let now = |c: &Connection| parent_in(c, (account, list), &parent);
@@ -415,14 +435,15 @@ impl Operations {
     }
 
     /// Keep that `item` is to be created, and the picture `photo` with it. It is sent now,
-    /// unless its account is held or what it hangs on is not there yet. Where the journal
-    /// cannot be used it goes out as ever.
+    /// unless its account is held or what it hangs on is not there yet. `tells`: its guests
+    /// are to be told. Where the journal cannot be used it goes out as ever.
     pub(crate) fn begin_new<T: Waits>(
         &self,
         account: &str,
         list: &str,
         item: T,
         photo: Option<&ContactPhoto>,
+        tells: bool,
     ) -> ItemBegun<T> {
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
         let gated = told.is_some() || item.waits_for().is_some();
@@ -430,8 +451,11 @@ impl Operations {
         let begun = self.db.with_immediate_tx(|tx| {
             let item = item.hangs_now(tx, (account, list), None)?;
             let next = Next::Own(Box::new(Change::new_item(item.clone())));
-            let first =
-                self.keep_first(tx, (account, list), item, next, Meant::default(), gated)?;
+            let meant = Meant {
+                tells,
+                ..Meant::default()
+            };
+            let first = self.keep_first(tx, (account, list), item, next, meant, gated)?;
             let op = match &first {
                 Some(First::Goes(flight)) => Some(&flight.id),
                 Some(First::Waits((_, op))) => op.as_ref(),
@@ -487,6 +511,10 @@ impl Operations {
             let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
             if ops.len() == 1 && op.is_sent_by(&self.holder) {
                 others_know(tx, &op, row.id())?;
+                // Whoever opened it while it was on its way knows it by that name.
+                let place = (op.account.as_str(), op.list.as_str());
+                let item = key_of(T::SUBJECT, row.id());
+                journal::name_became(tx, &op.item, place, &item, now)?;
                 journal::remove(tx, &op.id)?;
                 return Ok(false);
             }
@@ -516,15 +544,16 @@ impl Operations {
             return Ok(Ready::Left);
         };
         if let Some(id) = &op.stands_as {
-            let rows = T::rows(tx, &op.account, &op.list)?;
-            let row = rows.iter().find(|row| stands_as(row.id(), id));
+            let row = T::created(tx, &op.account, &op.list, id)?;
+            let row = row.as_ref();
             let left = row.and_then(|row| change.left_of_new(row, true));
             stands(tx, op, row, left, now)?;
             return Ok(Ready::Settled);
         }
         let of_its_name = op.of_its_name(tx)?;
         if op.unsure {
-            let may_be = |row: &&T| op.may_have_become(row);
+            // Its provider was asked for its key: it is none of those.
+            let may_be = |row: &&T| !T::HAS_KEY && op.may_have_become(row);
             match change.found(of_its_name.iter().filter(may_be)) {
                 Found::Is(row) => {
                     let left = change.left_of_new(row, false);
@@ -547,6 +576,12 @@ impl Operations {
                 Found::No => {}
             }
         }
+        let mail = op.mailed(tx, &change.base, op.tells)?;
+        if mail.is_some() && !self.has_word(&op) {
+            op.ask_for_mail(now);
+            journal::put(tx, &op)?;
+            return Ok(Ready::Settled);
+        }
         op.note_known(tx, &of_its_name)?;
         op.send_by(&self.holder);
         op.changed_at_ms = now;
@@ -555,7 +590,7 @@ impl Operations {
             kind: op.kind,
             item: change.base,
             over: None,
-            tells: op.tells,
+            tells: op.tells && mail == Some(MailTo::Guests),
             photo: T::photo(tx, &op)?,
         })))
     }
@@ -853,17 +888,39 @@ impl Operations {
                 return Ok(None);
             };
             let photo = journal::photo_of(c, &op.id)?;
-            let changes = ops.iter().filter_map(|op| op.change.as_ref());
-            let mut current = None;
-            for change in changes {
-                current = Some(change.over(current.as_ref().unwrap_or(&change.base)));
-            }
-            let edit = Change::edit(before.clone(), contact.clone());
-            let saved = current.map(|current| match edit {
-                Some(edit) => edit.over(&current),
-                None => current,
-            });
+            let saved = saved_over(&ops, before.clone(), contact.clone());
             Ok(saved.map(|saved| NewContact::copy_of(&saved, photo)))
+        })
+    }
+
+    /// The new event `event`, saved over `before`, as it is to be in another calendar, and
+    /// whether its guests are told of it. `None` where a request for it went out that may
+    /// have arrived, where it is not to come, and where something waits for one of its
+    /// occurrences.
+    pub(crate) fn event_here_alone(
+        &self,
+        (account, calendar): (&str, &str),
+        event: &Event,
+        before: Option<&Event>,
+    ) -> DbResult<Option<(Event, bool)>> {
+        self.db.with_read_conn(|c| {
+            let ops = journal::of_item::<Change<Event>>(c, account, calendar, &event.id)?;
+            let Some(op) = creation(&ops).filter(|op| op.is_here_alone()) else {
+                return Ok(None);
+            };
+            let of_one = journal::of_occurrences::<Change<Event>>(c, account, calendar, &event.id)?;
+            if !of_one.is_empty() {
+                return Ok(None);
+            }
+            let saved = match before {
+                Some(before) => saved_over(&ops, before.clone(), event.clone()),
+                None => Some(event.clone()),
+            };
+            let there = |saved: Event| Event {
+                calendar_id: event.calendar_id.clone(),
+                ..saved
+            };
+            Ok(saved.map(|saved| (there(saved), op.tells)))
         })
     }
 
@@ -903,6 +960,20 @@ pub(super) fn arrived<T: Waits>(
     journal::put(tx, &op)
 }
 
+/// The new item of which `ops` are the changes, with `saved`, which was opened as `before`,
+/// laid over all of them.
+fn saved_over<T: Waits>(ops: &[Operation<Change<T>>], before: T, saved: T) -> Option<T> {
+    let mut current = None;
+    for change in ops.iter().filter_map(|op| op.change.as_ref()) {
+        current = Some(change.over(current.as_ref().unwrap_or(&change.base)));
+    }
+    let current = current?;
+    Some(match Change::edit(before, saved) {
+        Some(edit) => edit.over(&current),
+        None => current,
+    })
+}
+
 /// The keys of `rows`.
 fn keys_of<T: Waits>(rows: &[T]) -> Vec<String> {
     let keys = rows.iter().map(|row| key_of(T::SUBJECT, row.id()));
@@ -932,7 +1003,7 @@ fn in_its_list(task: &Task, saved: &Task) -> Task {
 }
 
 /// The id of what the item of `place` (account and list) Aperio named `name` became;
-/// `None` where that does not stand.
+/// `None` where that does not stand. An occurrence goes by the name of its series.
 pub(super) fn stands_by_now<T: Waits>(
     c: &Connection,
     (account, list): (&str, &str),
@@ -941,9 +1012,11 @@ pub(super) fn stands_by_now<T: Waits>(
     if !is_own_name(name) {
         return Ok(None);
     }
-    let Some(item) = journal::became(c, account, name)? else {
+    let (series, slot) = name.split_at(name.find(OVERRIDE_ID_MARKER).unwrap_or(name.len()));
+    let Some(item) = journal::became(c, account, series)? else {
         return Ok(None);
     };
+    let item = format!("{item}{slot}");
     let row = T::row(c, account, list, &item)?;
     Ok(Some(row.map_or(item, |row| row.id().to_owned())))
 }

@@ -58,6 +58,7 @@ const KINDS = [
   'create_contact',
   'edit_contact',
   'delete_contact',
+  'create_event',
   'edit_event',
   'delete_event',
   'answer_event',
@@ -389,6 +390,9 @@ describe('where a change stands', () => {
     const fresh = { kind: 'create_task', what: anEdit() } as const;
     expect(ask(fresh)).toContain('Soll Aperio deins trotzdem anlegen?');
     expect(ask({ ...fresh, account_changed: true })).toContain('noch dorthin?');
+    // Where Aperio cannot look for it, it says so instead of naming one it found.
+    const reason = { class: 'unsupported' } as never;
+    expect(ask({ ...fresh, reason })).toContain('Aperio kann dort nicht selbst danach suchen');
     // The task is not there: neither "changed there" nor "delete it anyway".
     for (const kind of ['edit_task', 'delete_task'] as const) {
       expect(ask({ kind, what: anEdit() })).toMatch(/^Aperio findet „Milch kaufen“ beim Anbieter/);

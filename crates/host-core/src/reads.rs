@@ -52,7 +52,9 @@ use crate::cache::{
 };
 use crate::db::{DbHandle, DbResult};
 use crate::event_groups::{heal_event_group_anchors, EventGroupsRepo};
+use crate::event_log::EventLogWriter;
 use crate::meetings::{heal_event_meeting_anchors, MeetingsRepo};
+use crate::operations::links::follow;
 use crate::overrides::{
     apply_color_to_calendars, apply_color_to_contact_lists, apply_color_to_events,
     apply_color_to_sections, apply_color_to_task_lists, apply_to_calendars, apply_to_task_lists,
@@ -69,6 +71,7 @@ pub struct ReadHost<'a> {
     pub cache: &'a Arc<CacheStore>,
     pub coord: &'a Arc<RefreshCoordinator>,
     pub db: &'a DbHandle,
+    pub event_log: &'a EventLogWriter,
     /// Where the refreshes run, and who hears of them.
     pub runtime: tokio::runtime::Handle,
     pub observer: Arc<dyn CacheObserver>,
@@ -245,6 +248,9 @@ impl ReadHost<'_> {
             "events",
             calendar,
         );
+        // What is tied to an event that has only just come to stand is looked for by its
+        // id from here on.
+        follow(self.db, self.event_log);
         let shared = self.db.shared();
         let overrides = OverridesRepo::new(&shared);
         let window = (range.start, range.end);

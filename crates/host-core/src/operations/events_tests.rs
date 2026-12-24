@@ -47,6 +47,12 @@ struct Diary {
     keeps_one_reminder: bool,
     /// It takes forever to read an event.
     stalls: AtomicBool,
+    /// The keys its events were created with, and the ids it gave them.
+    keys: Mutex<Vec<(String, String)>>,
+    /// It keeps no key, and finds no event by one.
+    knows_no_key: bool,
+    /// An event it finds by its key is deleted right after.
+    gone_once_found: AtomicBool,
 }
 
 impl Diary {
@@ -131,6 +137,7 @@ impl CalendarFeature for Diary {
     }
     async fn get_series_rows(&self, master: &Event) -> cal_core::Result<Vec<Event>> {
         self.ask(format!("read {}", master.id));
+        assert!(!is_own_name(&master.id), "a name of Aperio's own");
         if self.stalls.load(Ordering::Relaxed) {
             std::future::pending::<()>().await;
         }
@@ -142,11 +149,44 @@ impl CalendarFeature for Diary {
         Ok(rows.iter().filter(of_it).cloned().collect())
     }
     async fn create_event(&self, calendar: &str, new: NewEvent) -> cal_core::Result<Event> {
-        self.ask(format!("create {} in {calendar}", new.title));
-        Ok(Event {
-            title: new.title,
-            ..event("made", calendar)
-        })
+        let told = if new.send_invitations { ", told" } else { "" };
+        self.ask(format!("create {} in {calendar}{told}", new.title));
+        let answer = self.writes.lock().unwrap().pop_front();
+        if let Some(Answer::Fails(err)) = answer {
+            return Err(err);
+        }
+        let key = new.key.clone();
+        let made = new.not_yet_created(calendar, at("01T00:00")).as_read();
+        let made = Event {
+            id: format!("{}-there", made.title),
+            etag: Some("1".into()),
+            ..made
+        };
+        let mut keys = self.keys.lock().unwrap();
+        keys.extend(key.map(|key| (key, made.id.clone())));
+        self.rows.lock().unwrap().push(made.clone());
+        match answer {
+            Some(Answer::Lost(err)) => Err(err),
+            _ => Ok(made),
+        }
+    }
+    async fn created_event_id(
+        &self,
+        calendar: &str,
+        new: &NewEvent,
+    ) -> cal_core::Result<Option<String>> {
+        self.ask(format!("look for {} in {calendar}", new.title));
+        if self.knows_no_key {
+            return Err(Error::Unsupported("no key".into()));
+        }
+        let keys = self.keys.lock().unwrap();
+        let of_it = keys.iter().find(|(key, _)| Some(key) == new.key.as_ref());
+        let found = of_it.and_then(|(_, id)| self.row(id)).map(|row| row.id);
+        if self.gone_once_found.load(Ordering::Relaxed) {
+            let mut rows = self.rows.lock().unwrap();
+            rows.retain(|row| Some(&row.id) != found.as_ref());
+        }
+        Ok(found)
     }
     async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
         let guests = event.attendees.len();
@@ -1242,8 +1282,14 @@ async fn a_save_without_an_answer_is_looked_up() {
 #[path = "answers_tests.rs"]
 mod answers;
 
+#[path = "links_tests.rs"]
+mod links;
+
 #[path = "mail_tests.rs"]
 mod mail;
+
+#[path = "new_events_tests.rs"]
+mod new_events;
 
 #[path = "occurrences_tests.rs"]
 mod occurrences;

@@ -18,7 +18,9 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
-pub use crate::change::{changed, is_own_name, own_name, Change, Found, Item, Next, Remaining};
+pub use crate::change::{
+    changed, is_own_name, own_name, unique_part, Change, Found, Item, Next, Remaining,
+};
 use crate::contact_diff::{self, contact_against_deletion, with_contact_fields, ContactField};
 use crate::spawn::{is_counted_down, next_trigger};
 use crate::task_diff::{
@@ -46,6 +48,7 @@ pub enum OperationKind {
     CreateContact,
     EditContact,
     DeleteContact,
+    CreateEvent,
     EditEvent,
     DeleteEvent,
     /// Your answer to an invitation.
@@ -66,7 +69,7 @@ impl Subject {
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::CreateTask,
         Self::EditTask,
         Self::DeleteTask,
@@ -75,6 +78,7 @@ impl OperationKind {
         Self::CreateContact,
         Self::EditContact,
         Self::DeleteContact,
+        Self::CreateEvent,
         Self::EditEvent,
         Self::DeleteEvent,
         Self::AnswerEvent,
@@ -91,6 +95,7 @@ impl OperationKind {
             Self::CreateContact => "contact.create",
             Self::EditContact => "contact.edit",
             Self::DeleteContact => "contact.delete",
+            Self::CreateEvent => "event.create",
             Self::EditEvent => "event.edit",
             Self::DeleteEvent => "event.delete",
             Self::AnswerEvent => "event.answer",
@@ -106,7 +111,9 @@ impl OperationKind {
             | Self::NextTurn
             | Self::TurnRecord => Subject::Task,
             Self::CreateContact | Self::EditContact | Self::DeleteContact => Subject::Contact,
-            Self::EditEvent | Self::DeleteEvent | Self::AnswerEvent => Subject::Event,
+            Self::CreateEvent | Self::EditEvent | Self::DeleteEvent | Self::AnswerEvent => {
+                Subject::Event
+            }
         }
     }
 
@@ -119,7 +126,10 @@ impl OperationKind {
 
     /// Whether its provider has nothing yet of what it is made to: you created that.
     pub const fn is_new(self) -> bool {
-        matches!(self, Self::CreateTask | Self::CreateContact)
+        matches!(
+            self,
+            Self::CreateTask | Self::CreateContact | Self::CreateEvent
+        )
     }
 
     /// Whether it creates a task beside the one that was completed. That one shows

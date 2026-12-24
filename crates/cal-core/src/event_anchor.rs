@@ -20,6 +20,7 @@
 
 use chrono::{DateTime, Utc};
 
+use crate::operation::is_own_name;
 use crate::Event;
 
 /// The marker between a series id and the slot in an override id:
@@ -257,6 +258,11 @@ pub fn plan_repairs_with(
         }
         // Another calendar's row is not missing — it was never in this batch.
         if row.calendar_id != calendar_id {
+            continue;
+        }
+        // Nor is one under a name of Aperio's own: its item is not created yet, and
+        // the one with the same title and start is another.
+        if is_own_name(&row.event_id) {
             continue;
         }
         let wanted_title = normalize(&row.title);
@@ -750,6 +756,24 @@ mod tests {
                 to: "new".into(),
             }],
         );
+    }
+
+    /// One under a name of Aperio's own is not created yet: the event with its title and
+    /// its start is another. Nor does it take what is tied to that away.
+    #[test]
+    fn what_is_tied_to_a_new_event_is_never_taken_for_anothers() {
+        let start = at(1);
+        let new = crate::operation::own_name("one");
+        let rows = [row(&new, "cal", "Zahnarzt", start)];
+        let twin = [event("there", "cal", "Zahnarzt", start)];
+        assert_eq!(plan_repairs(&rows, "cal", &twin, week_of(1)), vec![]);
+        let of_a_series = [row(
+            &crate::override_id(&new, start),
+            "cal",
+            "Zahnarzt",
+            start,
+        )];
+        assert_eq!(plan_repairs(&of_a_series, "cal", &twin, week_of(1)), vec![]);
     }
 
     fn all_day_event(id: &str, calendar_id: &str, title: &str, start: DateTime<Utc>) -> Event {

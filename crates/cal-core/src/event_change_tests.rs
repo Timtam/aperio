@@ -1,8 +1,8 @@
 use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::*;
-use crate::change::{Next, Remaining};
-use crate::{AttendeeResponse, AttendeeStatus, EventRecurrence, Reminder, ReminderKind};
+use crate::change::{own_name, unique_part, Found, Next, Remaining};
+use crate::{AttendeeResponse, AttendeeStatus, EventRecurrence, NewEvent, Reminder, ReminderKind};
 
 fn at(day: u32, hour: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap()
@@ -628,4 +628,115 @@ fn a_series_with_changed_occurrences_is_not_moved_later() {
         ..renamed
     };
     assert!(!waits(&series, Some(&stays), true));
+}
+
+/// A new weekly event Aperio named itself, as it waits to be created.
+fn new_event() -> EventChange {
+    let new: NewEvent = serde_json::from_value(serde_json::json!({
+        "title": "Zahnarzt",
+        "location": "Praxis",
+        "start": at(28, 9),
+        "end": at(28, 10),
+        "all_day": false,
+        "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [] },
+        "tzid": "Europe/Berlin",
+        "reminders": [],
+        "attendees": [],
+    }))
+    .unwrap();
+    assert!(new.is_made_in_one());
+    Change::new_item(Event {
+        id: own_name("1"),
+        ..new.not_yet_created("work", at(1, 0))
+    })
+}
+
+/// `new` as its provider has it.
+fn created(new: &EventChange, change: impl FnOnce(&mut Event)) -> Event {
+    let mut row = Event {
+        id: "e1".into(),
+        etag: Some("v1".into()),
+        ..new.base.clone()
+    };
+    change(&mut row);
+    row
+}
+
+/// What you change of a new event before it goes out is part of it, its time as well;
+/// deleted, it is over. An occurrence of it is none of it.
+#[test]
+fn a_new_event_takes_in_what_you_change() {
+    let new = new_event();
+    assert_eq!(new.kind(), OperationKind::CreateEvent);
+    assert_eq!(unique_part(&new.base.id), Some("1"));
+    assert_eq!(unique_part("e1"), None);
+    let later = Event {
+        title: "Zahnärztin".into(),
+        start: at(29, 9),
+        end: at(29, 10),
+        ..new.base.clone()
+    };
+    let next = Next::Edit(Box::new(later.clone()));
+    let joined = new.joined(&new.base, next).unwrap();
+    assert_eq!(joined, Change::new_item(later));
+    assert_eq!(joined.kind(), OperationKind::CreateEvent);
+    assert_eq!(new.joined(&new.base, Next::Delete), None);
+}
+
+/// One of the same title at another time, or that repeats otherwise, is another event:
+/// a dentist's appointment is often called what the last one was.
+#[test]
+fn a_new_event_is_known_by_its_time_as_well() {
+    let new = new_event();
+    let exact = created(&new, |_| {});
+    // A calendar has its own reminders for one that comes with none.
+    let reminded = created(&new, |event| {
+        event.reminders = vec![Reminder {
+            kind: ReminderKind::Relative { minutes_before: 10 },
+            sound: None,
+        }];
+    });
+    let less = created(&new, |event| event.location = None);
+    for row in [&exact, &reminded, &less] {
+        assert_eq!(new.found([row]), Found::Is(row));
+    }
+    let moved = created(&new, |event| {
+        event.start = at(29, 9);
+        event.end = at(29, 10);
+    });
+    let single = created(&new, |event| event.recurrence = None);
+    let elsewhere = created(&new, |event| event.location = Some("Klinik".into()));
+    for other in [&moved, &single, &elsewhere] {
+        assert_eq!(new.found([other]), Found::Maybe);
+        assert_eq!(new.found([other, &exact]), Found::Is(&exact));
+    }
+    assert_eq!(new.found([]), Found::No);
+}
+
+/// What its provider writes in requests of their own, or is known by a name it has to
+/// keep, does not stand whole once it is created.
+#[test]
+fn what_needs_more_than_one_write_is_not_made_in_one() {
+    let whole = || {
+        let base = event();
+        let new = serde_json::json!({
+            "title": base.title, "start": base.start, "end": base.end, "all_day": false,
+            "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [] },
+            "reminders": [], "attendees": [],
+        });
+        serde_json::from_value::<NewEvent>(new).unwrap()
+    };
+    assert!(whole().is_made_in_one());
+    let more: [fn(&mut NewEvent); 5] = [
+        |new| new.changed_occurrences = vec![event()],
+        |new| new.uid_to_keep = Some("uid".into()),
+        |new| new.keeps_invitation = true,
+        |new| new.invites_by_file = true,
+        |new| new.recurrence.as_mut().unwrap().exceptions = vec![at(28, 9)],
+    ];
+    for add in more {
+        let mut new = whole();
+        add(&mut new);
+        assert!(!new.is_made_in_one());
+    }
 }
