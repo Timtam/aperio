@@ -9,6 +9,7 @@ import {
   localizeBirthdayCalendarName,
   noteSavedEvent,
   type EventSaveOptions,
+  type Answered,
   type GuestAnswer,
   type InvitationReply,
   type MailOccurrence,
@@ -350,22 +351,17 @@ export const calendarCurrentUserEmail = (calendarId: string) =>
 export const ownAddressSuggestion = (calendarId: string) =>
   invoke<string | null>('own_address_suggestion', { calendarId });
 
-/** RSVP to an invitation: set the connected user's participation status
- *  on the event. When `sendResponse` is true the provider also emails the
- *  reply to the organizer. Only valid on scheduling-capable external
- *  calendars where the user is a (non-organizer) attendee. */
+/** Answer an invitation, or one occurrence of a series of them, with `status`;
+ *  its organizer is told. Only valid on external calendars where somebody else
+ *  organizes the meeting. `seen` is what you had before you (`seenToAnswer`): it is
+ *  refused as a conflict where that takes place at another time by now, or not at
+ *  all. */
 export const respondToEvent = (
   calendarId: string,
   eventId: string,
   status: AttendeeStatus,
-  sendResponse: boolean,
-) =>
-  invoke<void>('respond_to_event', {
-    calendarId,
-    eventId,
-    status,
-    sendResponse,
-  });
+  seen: CalendarEvent,
+) => invoke<Answered>('respond_to_event', { calendarId, eventId, status, seen });
 
 export const getTaskById = (id: string) =>
   invoke<Task | null>('get_task_by_id', { id });

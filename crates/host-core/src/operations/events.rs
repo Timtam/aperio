@@ -8,17 +8,24 @@
 //! An occurrence of a series waits by itself, after what waits of its series. Its
 //! provider need not have a row of it: it stands as its series has it then, and what
 //! goes out makes one.
+//!
+//! Your answer to an invitation is no save of the event: it goes out in a request of its
+//! own ([`rsvp`]), beside the changes of the event, and always with your word.
 
-use cal_core::attendee::{mail_with, MailTo};
-use cal_core::event_change::{self, EventChange, EventPart};
-use cal_core::operation::PendingMark;
-use cal_core::{Error, Event, ItemRef};
+use std::ops::ControlFlow;
+
+use cal_core::attendee::{mail_with, mail_with_answer, MailTo};
+use cal_core::event_change::{
+    self, after_its_series, answer_between, answers_nothing, given_answer, EventChange, EventPart,
+};
+use cal_core::operation::{OperationKind, PendingMark};
+use cal_core::{AttendeeStatus, Error, Event, ItemRef};
 use rusqlite::Connection;
 
 use super::items::laid;
 use super::journal::{self, Operation};
-use super::runner::{deleted, Adapters, Sending};
-use super::{Operations, PendingEdit, PendingWhat, Waits};
+use super::runner::{deleted, Adapters, Ready, Sending};
+use super::{landed, taken_back, Operations, PendingEdit, PendingWhat, Waits};
 use crate::cache::{
     calendar_row, drop_event, event_key, event_row, has_occurrences_apart, names_the_same,
     occurrences_apart, put_event, series_of, CacheStore, SyncScope,
@@ -28,6 +35,7 @@ use crate::db::DbResult;
 use crate::event_links::EventLinks;
 use crate::event_versions;
 use crate::event_write;
+use crate::rsvp;
 
 impl Waits for Event {
     /// An occurrence of a series of days may be spelled in another way than when it was
@@ -140,6 +148,14 @@ impl Waits for Event {
                 event_versions::remove(ext, &item, has_row, tells).await,
             );
         }
+        if kind == OperationKind::AnswerEvent {
+            let given = over.as_ref().and_then(|row| answer_between(row, &event));
+            let status = given.ok_or_else(|| Error::Internal("no answer to send".into()))?;
+            let item = ItemRef::new(&event.calendar_id, &event.id);
+            rsvp::respond(ext, &item, status).await?;
+            // The provider names no version of what it has now.
+            return Ok(Some(event));
+        }
         event.send_invitations = tells;
         // Held over the request, as for a save by hand.
         let calendar = event.calendar_id.clone();
@@ -161,6 +177,9 @@ impl Waits for Event {
     ) -> DbResult<Option<MailTo>> {
         let (account, list) = (op.account.as_str(), op.list.as_str());
         let calendar = calendar_row(c, account, list)?;
+        if op.kind == OperationKind::AnswerEvent {
+            return Ok(mail_with_answer(calendar.as_ref(), row));
+        }
         let mail = |row, edit| mail_with(calendar.as_ref(), row, edit, tells);
         let own = mail(row, edit);
         if own.is_some() || edit.is_some() || row.recurrence.is_none() {
@@ -171,8 +190,40 @@ impl Waits for Event {
         Ok(apart.find_map(|row| mail(row, None)))
     }
 
-    /// A series that has changed or deleted occurrences by now is not moved: nobody
-    /// asked you what becomes of those.
+    /// What you declined may leave the calendar: gone, or without you among the invited,
+    /// once a request of it went out, your answer arrived. And one to an occurrence goes
+    /// over what you answered to its series meanwhile.
+    fn prepared(
+        _operations: &Operations,
+        tx: &Connection,
+        mut op: Operation<EventChange>,
+        row: Option<&Self>,
+        now: i64,
+    ) -> DbResult<ControlFlow<Ready<Self>, Operation<EventChange>>> {
+        let change = op.change.as_ref();
+        let given = change.and_then(given_answer);
+        let without_you = |row: &Self| change.is_some_and(|change| answers_nothing(change, row));
+        let is_left = row.is_none_or(without_you);
+        if is_left && op.unsure && given == Some(AttendeeStatus::Declined) {
+            op.unsure = false;
+            landed(tx, op, row, now)?;
+            return Ok(ControlFlow::Break(Ready::Settled));
+        }
+        if let (Some(change), Some(row), Some(series)) = (change, row, series_of(&op.item)) {
+            let series = event_row(tx, &op.account, &op.list, series, Ok)?;
+            let after = series.and_then(|series| after_its_series(change, row, &series));
+            if let Some(after) = after {
+                op.set_change(after);
+            }
+        }
+        Ok(match row.is_some() && taken_back(tx, &op)? {
+            true => ControlFlow::Break(Ready::Settled),
+            false => ControlFlow::Continue(op),
+        })
+    }
+
+    /// Nobody is answered who does not ask you any more. And a series that has changed or
+    /// deleted occurrences by now is not moved: nobody asked you what becomes of those.
     fn speaks_against(
         c: &Connection,
         op: &Operation<EventChange>,
@@ -184,6 +235,9 @@ impl Waits for Event {
         }) else {
             return Ok(None);
         };
+        if answers_nothing(change, row) {
+            return Ok(Some(Error::NotFound("you are not invited any more".into())));
+        }
         let mut left = change.fields.clone();
         left.retain(|part| !part.same(row, target));
         let apart = has_occurrences_apart(c, &op.account, &op.list, &row.id)?;
@@ -192,7 +246,20 @@ impl Waits for Event {
         Ok(moves.then(|| Error::Conflict(why.into())))
     }
 
-    fn is_over(operations: &Operations, list: &str, id: &str, row: Option<&Self>) {
+    fn is_over(
+        operations: &Operations,
+        kind: OperationKind,
+        (account, list): (&str, &str),
+        id: &str,
+        row: Option<&Self>,
+    ) {
+        if kind == OperationKind::AnswerEvent {
+            // It has another version now, and one you declined may be gone.
+            let _ = operations
+                .cache
+                .invalidate(account, SyncScope::Events, list);
+            return;
+        }
         let links = EventLinks::new(&operations.db, &operations.event_log);
         let Some(saved) = row else {
             links.forget(list, id);
@@ -231,6 +298,34 @@ impl Waits for Event {
     /// As a save by hand goes out ([`crate::event_versions`]).
     fn unversioned(self) -> Option<Self> {
         Some(Self { etag: None, ..self })
+    }
+}
+
+impl Operations {
+    /// Whether an answer of yours to the event `id` waits, or nobody knows whether it
+    /// arrived. An occurrence without a row of its own says what its series says, so it
+    /// waits with the answer to that.
+    pub(crate) fn has_open_answer(&self, account: &str, calendar: &str, id: &str) -> bool {
+        let open = self.db.with_read_conn(|c| -> DbResult<bool> {
+            let is_open = |item: &str| -> DbResult<bool> {
+                let ops = journal::of_item::<EventChange>(c, account, calendar, item)?;
+                let mut answers = ops
+                    .iter()
+                    .filter(|op| op.kind == OperationKind::AnswerEvent);
+                Ok(answers.any(|op| op.state.is_open()))
+            };
+            let item = Event::key(c, (account, calendar), id)?;
+            let Some(series) = series_of(&item) else {
+                return is_open(&item);
+            };
+            let mut apart = occurrences_apart(c, account, calendar, series)?.into_iter();
+            let is_apart = apart.any(|row| names_the_same(&row.id, &item, row.all_day));
+            Ok(is_open(&item)? || (!is_apart && is_open(series)?))
+        });
+        open.unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "the changes that wait could not be read");
+            false
+        })
     }
 }
 

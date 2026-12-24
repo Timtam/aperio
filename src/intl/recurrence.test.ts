@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent } from '../api/types';
 import {
   answerTargetId,
+  seenToAnswer,
   asTypedEnd,
   carriedEnd,
   endIsADay,
@@ -1528,6 +1529,50 @@ describe("an end on the series' clock (140a-142a)", () => {
     expect(endsByDateOf(undefined)).toBe(false);
     expect(endsByDateOf({ recurrence_capabilities: { ends_by_date: true } })).toBe(true);
     expect(endsByDateOf({ recurrence_capabilities: null })).toBe(false);
+  });
+});
+
+describe('seenToAnswer', () => {
+  const series = {
+    id: 'M:series',
+    title: 'PUM Runde',
+    start: '2026-12-07T09:00:00Z',
+    end: '2026-12-07T10:00:00Z',
+    all_day: false,
+    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+  };
+  const slot = '2026-12-14T09:00:00.000Z';
+  const named = 'M:series::rid::2026-12-14T09:00:00Z';
+  const at = (event: { id: string; start: string; end: string }) => [
+    event.id,
+    Date.parse(event.start),
+    Date.parse(event.end),
+  ];
+  const slotAt = [named, Date.parse(slot), Date.parse('2026-12-14T10:00:00Z')];
+
+  it('is the occurrence that was opened, at the time it was shown at', () => {
+    const expanded = {
+      ...series,
+      id: `M:series@${slot}`,
+      series_id: 'M:series',
+      occurrence_start: slot,
+      start: slot,
+      end: '2026-12-14T10:00:00.000Z',
+    };
+    for (const scope of ['occurrence', 'series', null] as const) {
+      expect(at(seenToAnswer(expanded, scope))).toEqual(slotAt);
+    }
+    // One the provider holds apart, at another time than its slot.
+    const own = { ...series, id: named, start: '2026-12-14T15:00:00Z', end: '2026-12-14T16:00:00Z' };
+    for (const scope of ['occurrence', 'series', null] as const) {
+      expect(seenToAnswer(own, scope)).toEqual(own);
+    }
+  });
+
+  it("is what the phone's editor holds: the series and the slot, or the series alone", () => {
+    expect(at(seenToAnswer(series, 'occurrence', slot))).toEqual(slotAt);
+    expect(seenToAnswer(series, 'series', slot)).toBe(series);
+    expect(seenToAnswer(series, null)).toBe(series);
   });
 });
 

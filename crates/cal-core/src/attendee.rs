@@ -270,6 +270,13 @@ pub enum MailTo {
     Organizer,
 }
 
+/// Who gets mail from the provider when you answer the invitation `row`. A calendar that
+/// is not known (`None`) may mail anybody.
+pub fn mail_with_answer(calendar: Option<&Calendar>, row: &Event) -> Option<MailTo> {
+    let mails = calendar.is_none_or(|calendar| calendar.supports_scheduling);
+    (mails && !row.scheduling_silenced).then_some(MailTo::Organizer)
+}
+
 /// Who gets mail from the provider when `row`, as it stands there, is saved as `edit`,
 /// or deleted (`None`). `asked`: the user wants the guests to be told. The surfaces say
 /// it by the same rules before a write (`attendeeNotice`, shared/notifyAttendees.ts).
@@ -1072,6 +1079,18 @@ mod tests {
                 assert_eq!(mail_with(Some(&by_itself), &row, Some(&row), true), None);
                 assert_eq!(mail_with(None, &row, None, true), None);
             }
+
+            // Your answer goes to the organizer wherever the calendar writes to anybody.
+            for (calendar, expected) in [
+                (Some(&on_wish), organizer),
+                (Some(&by_itself), organizer),
+                (Some(&nobody), None),
+                (None, organizer),
+            ] {
+                assert_eq!(mail_with_answer(calendar, &invitation), expected);
+            }
+            invitation.scheduling_silenced = true;
+            assert_eq!(mail_with_answer(None, &invitation), None);
         }
 
         /// The provider is handed the file's invitees, never the organizer,

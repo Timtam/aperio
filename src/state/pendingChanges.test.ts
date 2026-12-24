@@ -39,6 +39,7 @@ import {
   aChange,
   aContact,
   aContactEdit,
+  anAnswer,
   anEdit,
   anEvent,
   anEventEdit,
@@ -57,6 +58,7 @@ const KINDS = [
   'delete_contact',
   'edit_event',
   'delete_event',
+  'answer_event',
 ] as const;
 const NEWS = ['landed', 'question', 'refused', 'given_up'] as const;
 const t = i18n.getFixedT('de') as PendingWords['t'];
@@ -406,6 +408,26 @@ describe('where a change stands', () => {
     const invited = anEvent({ attendees: ['ada@example.com'] });
     const what = anEventEdit({ theirs: invited, their_fields: ['attendees'], can_keep_mine: true });
     expect(asks({ what })).toMatch(/benachrichtigen\. Was soll gelten\?$/);
+  });
+
+  it('says of your answer to an invitation where it goes, and why it asks', () => {
+    const says = (over: Partial<PendingChange>) =>
+      pendingStateText(aChange({ kind: 'answer_event', ...over }), google(), words);
+    expect(says({ mails: 'organizer' })).toMatch(/fragt es dich, denn sie geht an den Organisator\.$/);
+    const mail = { state: 'question', mails: 'organizer', asks_for_mail: true } as const;
+    expect(says(mail)).toBe(
+      'Deine Antwort auf die Einladung „Zahnarzt“ geht an den Organisator. ' +
+        'Soll Aperio sie jetzt senden?',
+    );
+    const since = (theirs: CalendarEvent, mails: PendingChange['mails'] = null) =>
+      says({ state: 'question', mails, what: anAnswer({ theirs, can_keep_mine: true }) });
+    const moved = anEvent({ start: new Date(2026, 11, 24, 8, 30).toISOString() });
+    expect(since(moved)).toBe(
+      'Seit du die Einladung „Zahnarzt“ beantwortet hast, wurde der Termin beim Anbieter ' +
+        'geändert. Soll Aperio deine Antwort trotzdem senden?',
+    );
+    expect(since(moved, 'organizer')).toMatch(/senden\? Sendest du sie, bekommt sie der Organisator\.$/);
+    expect(since(anEvent({ cancelled: true }))).toContain('wurde der Termin abgesagt');
   });
 
   it('says why yours cannot be kept, unless the question does', () => {
@@ -810,6 +832,18 @@ describe('what a change changes', () => {
     expect(pendingStateText(deletion, google(), words)).toContain('trotzdem gelöscht');
   });
 
+  it('says what you answered, and what of the event is another by now', () => {
+    const answer = aChange({ kind: 'answer_event' });
+    const yours = 'Deine Antwort: vorher Keine Antwort, neu Zugesagt.';
+    expect(pendingParts(answer, words)).toEqual([yours]);
+    const start = new Date(2026, 11, 24, 8, 30).toISOString();
+    const what = anAnswer({ theirs: anEvent({ start }), their_fields: ['time'] });
+    expect(pendingParts({ ...answer, state: 'question', what }, words)).toEqual([
+      'Zeit: vorher Tag 2026-12-24, 09:30 bis 10:30, beim Anbieter Tag 2026-12-24, 08:30 bis 10:30.',
+      yours,
+    ]);
+  });
+
   it('of a task to be created says its days', () => {
     const creates = (over: Partial<Task>) => {
       const what = anEdit({ after: aTask(over), fields: [] });
@@ -856,6 +890,7 @@ describe('what the buttons say', () => {
     expect(choices('delete_contact')).toEqual(choices('delete_task'));
     expect(choices('edit_event')).toEqual(choices('edit_task'));
     expect(choices('delete_event')).toEqual(choices('delete_task'));
+    expect(choices('answer_event')).toEqual({ mine: 'Trotzdem senden', theirs: 'Nicht senden' });
   });
 
   it('names what goes out with the mail it asks for', () => {

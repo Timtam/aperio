@@ -9,8 +9,8 @@ use adapter_local::SearchFilters;
 use async_trait::async_trait;
 use cal_core::operation::{OperationState, PendingMark};
 use cal_core::{
-    Calendar, CalendarFeature, DateRange, EventRecurrence, FreeBusy, Landed, NewEvent, Reminder,
-    ReminderKind, WriteRefusal,
+    AttendeeStatus, Calendar, CalendarFeature, DateRange, EventRecurrence, FreeBusy, Landed,
+    NewEvent, Reminder, ReminderKind, WriteRefusal,
 };
 use chrono::{DateTime, Utc};
 
@@ -201,9 +201,47 @@ impl CalendarFeature for Diary {
             skip(&mut rows[row], at);
         })
     }
+    async fn respond_to_event(
+        &self,
+        event: &ItemRef,
+        status: AttendeeStatus,
+        tell: bool,
+    ) -> cal_core::Result<()> {
+        assert!(tell, "the organizer is always told");
+        self.ask(format!("answer {}: {status:?}", event.id));
+        self.write(&event.id, None, |rows, at| {
+            replied(&mut rows[at], ME, status);
+            next_version(&mut rows[at]);
+        })
+    }
+    async fn respond_to_occurrence(
+        &self,
+        series: &ItemRef,
+        slot: DateTime<Utc>,
+        status: AttendeeStatus,
+        tell: bool,
+    ) -> cal_core::Result<()> {
+        let id = cal_core::override_id(&series.id, slot);
+        let fails = matches!(self.writes.lock().unwrap().front(), Some(Answer::Fails(_)));
+        if !fails {
+            first_row(&mut self.rows.lock().unwrap(), &id);
+        }
+        self.respond_to_event(&series.sibling(id), status, tell)
+            .await
+    }
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         Ok(Vec::new())
     }
+}
+
+/// The address the account is invited by.
+const ME: &str = "me@example.org";
+
+/// `who` answers the invitation `row` with `status`.
+fn replied(row: &mut Event, who: &str, status: AttendeeStatus) {
+    let mut answers = row.attendee_responses.iter_mut();
+    let answer = answers.find(|answer| answer.email == who).unwrap();
+    answer.status = status;
 }
 
 fn skip(series: &mut Event, slot: DateTime<Utc>) {
@@ -1200,6 +1238,9 @@ async fn a_save_without_an_answer_is_looked_up() {
         assert_eq!(f.shown("Call").unwrap().title, "Mine");
     }
 }
+
+#[path = "answers_tests.rs"]
+mod answers;
 
 #[path = "mail_tests.rs"]
 mod mail;

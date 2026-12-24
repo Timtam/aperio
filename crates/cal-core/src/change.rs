@@ -75,6 +75,16 @@ pub trait Item: Clone + PartialEq {
         false
     }
 
+    /// `row` as what `change` is made from, where it is made anew from that.
+    fn as_base(_change: &Change<Self>, row: Self) -> Self {
+        row
+    }
+
+    /// What of the copy `now` is another than the one `change` was made from.
+    fn changed_since(change: &Change<Self>, now: &Self) -> Vec<Self::Field> {
+        changed(now, &change.base)
+    }
+
     /// [`Change::once_landed`].
     fn once_landed(change: Change<Self>, landed: &Change<Self>, row: &Self) -> Change<Self> {
         change.starts_from(row, |field| landed.fields.contains(&field))
@@ -121,9 +131,12 @@ pub enum Remaining<T: Item> {
 
 /// What you want of an item, before anything is decided about it.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Next<T> {
+pub enum Next<T: Item> {
     /// It is to be as you saved it now.
     Edit(Box<T>),
+    /// This is done to it, which is no save of it: you answer an invitation. Made from
+    /// the item as it is shown.
+    Own(Box<Change<T>>),
     Delete,
 }
 
@@ -163,24 +176,45 @@ impl<T: Item> Change<T> {
         }
     }
 
-    /// This change with `next`, a later one of the same item, where nothing of
-    /// this one was sent: one change from what the provider held to what you want
-    /// now. `None` where nothing is left of the two. `row` is the provider's copy
-    /// as it is known now; what the two changes touch is still compared with the
-    /// copy the first was made from. An edit comes laid over this change.
+    /// Whether `next`, a later change of the same item, can be one with this one: what
+    /// is no save of the item stays apart from those that are.
+    pub fn takes_in(&self, next: &Next<T>) -> bool {
+        match next {
+            Next::Edit(_) => !self.kind().stands_alone(),
+            Next::Own(own) => self.target.is_none() || own.kind() == self.kind(),
+            Next::Delete => true,
+        }
+    }
+
+    /// This change with `next`, a later one of the same item that it
+    /// [takes in](Self::takes_in), where nothing of this one was sent: one change from
+    /// what the provider held to what you want now. `None` where nothing is left of the
+    /// two. `row` is the provider's copy as it is known now; what the two changes touch
+    /// is still compared with the copy the first was made from. An edit comes laid over
+    /// this change.
     pub fn joined(&self, row: &T, next: Next<T>) -> Option<Self> {
         let base = T::with(row, &self.base, &self.fields);
         match next {
             Next::Edit(target) => Self::edit(base, *target),
+            Next::Own(own) => Some(own.made_from(base)).filter(Self::changes_something),
             Next::Delete => Some(Self::deletion(base)),
         }
+    }
+
+    /// Whether it wants anything else than what it was made from.
+    pub fn changes_something(&self) -> bool {
+        self.target.as_ref().is_none_or(|target| {
+            let mut fields = self.fields.iter();
+            self.kind().creates() || fields.any(|field| !T::alike(*field, target, &self.base))
+        })
     }
 
     /// This change made from `row` instead, the provider's copy it is about to be
     /// sent over: what is changed later is compared with that one.
     #[must_use]
     pub fn made_from(self, row: T) -> Self {
-        Self { base: row, ..self }
+        let base = T::as_base(&self, row);
+        Self { base, ..self }
     }
 
     /// This change once `landed`, another one of the same item, arrived and left
@@ -199,7 +233,7 @@ impl<T: Item> Change<T> {
         let before = T::FIELDS.iter().copied().filter(|field| !came(*field));
         let before: Vec<_> = before.collect();
         let base = T::with(row, &self.base, &before);
-        Self { base, ..self }
+        self.made_from(base)
     }
 
     /// Whether this change, a later one of the same item, says something about

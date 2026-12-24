@@ -10,9 +10,7 @@ use cal_core::account_gate::GateEntry;
 use cal_core::attendee::MailTo;
 use cal_core::contact_diff::ContactField;
 use cal_core::event_change::EventPart;
-use cal_core::operation::{
-    changed, Change, Hold, MailConsent, OperationKind, OperationState, Subject,
-};
+use cal_core::operation::{Change, Hold, MailConsent, OperationKind, OperationState, Subject};
 use cal_core::task_diff::TaskField;
 use cal_core::{Contact, Event, Task, WriteError};
 use chrono::{DateTime, Utc};
@@ -465,10 +463,11 @@ impl Operations {
         let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
         let what = |change: Change<T>| {
             let mine = change.insisted(theirs.clone());
-            let their_fields = theirs.as_ref().map(|row| changed(row, &change.base));
+            let since = |row| T::changed_since(&change, row);
+            let their_fields = theirs.as_ref().map(since);
             T::what(PendingEdit {
                 can_keep_mine: mine.is_some(),
-                theirs,
+                theirs: theirs.map(|row| T::as_base(&change, row)),
                 their_fields: their_fields.unwrap_or_default(),
                 before: change.base,
                 after: change.target,

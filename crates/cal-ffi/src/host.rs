@@ -1155,25 +1155,10 @@ impl Host {
         self.cache_observer.clone()
     }
 
-    /// Invalidate the events snapshot for `calendar_id` after a mutation, so the
-    /// next read sees it as cold and re-fetches (the cold-fallback serves a live
-    /// read → the edit shows immediately). A no-op for the local account (there's
-    /// no cache row). Mirrors the desktop `cache.invalidate` after external event
-    /// writes.
-    fn invalidate_events_cache(&self, calendar_id: &str) {
-        let account = self
-            .registry
-            .account_for_calendar(calendar_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        let _ = self
-            .cache
-            .invalidate(&account, SyncScope::Events, calendar_id);
-    }
-
     /// Invalidate the tasks snapshot for `list_id` after a task mutation, so the
     /// next read sees it as cold and re-fetches (the cold-fallback serves a live
     /// read → the edit shows immediately). A no-op for the local account (there's
-    /// no cache row). Mirrors `invalidate_events_cache`.
+    /// no cache row).
     fn invalidate_tasks_cache(&self, list_id: &str) {
         let account = self
             .registry
@@ -5596,8 +5581,7 @@ impl Host {
     // accounts (matching the desktop commands), so the UI simply hides the
     // affordance; write paths surface an error. These bypass the SWR cache (a
     // members/shares list is small + rarely changes; the desktop reads them live
-    // too), except `respond_to_event`, which invalidates the event snapshot so
-    // the new status shows on the next read.
+    // too), except the answer to an invitation, a write of an event like any other.
 
     /// The connected account's email for `calendar_id`, used by the RSVP UI to
     /// tell an *attendee* from the *organizer*. `None` for local/iCal calendars
@@ -5624,37 +5608,24 @@ impl Host {
         Ok(self.own_address_for(&calendar_id, host_core::cache::Lookup::WaitsUnlessUnknown))
     }
 
-    /// RSVP to an invitation on `calendar_id` / `event_id`: set the connected
-    /// user's participation status. `status` is the wire `AttendeeStatus`
-    /// (kebab-case). When `send_response` is true a scheduling-capable provider
-    /// also emails the reply to the organizer. Invalidates the calendar's event
-    /// cache so the next read reflects the new status. Local / unroutable →
-    /// error (the UI only offers RSVP on scheduling-capable, non-organizer
-    /// meetings). Mirrors the desktop `respond_to_event`.
-    pub fn respond_to_event(
+    /// Answer the invitation `event_id`, or one occurrence of a series of them, with
+    /// `status`, the wire `AttendeeStatus` (kebab-case); its organizer is told.
+    /// `seen_json` is what you had before you: that event, or the occurrence you opened.
+    /// What became of it, an `Answered` as JSON. The desktop's `respond_to_event`; both go
+    /// through `host_core::event_save::answer_event`.
+    pub fn respond_to_event_json(
         &self,
         calendar_id: String,
         event_id: String,
         status: String,
-        send_response: bool,
-    ) -> Result<(), StoreError> {
+        seen_json: Option<String>,
+    ) -> Result<String, StoreError> {
         let status = parse_attendee_status(&status)?;
-        let ext = self.route(&calendar_id)?.ok_or(StoreError::Unsupported {
-            detail: "RSVP is only available on external calendar accounts".to_string(),
-        })?;
-        let event = cal_core::ItemRef::new(&calendar_id, event_id);
-        self.runtime
-            // One occurrence where the id names one (`{series}::rid::{slot}`),
-            // never widened to the series. Mirrors the desktop.
-            .block_on(host_core::rsvp::respond(
-                &*ext,
-                &event,
-                status,
-                send_response,
-            ))
-            .map_err(map_store_err)?;
-        self.invalidate_events_cache(&calendar_id);
-        Ok(())
+        let seen: Option<Event> = seen_json.map(|seen| from_json("seen", &seen)).transpose()?;
+        let host = self.event_writes();
+        let (calendar, id) = (calendar_id.as_str(), event_id.as_str());
+        let answer = event_save::answer_event(&host, id, calendar, status, seen.as_ref());
+        to_json(&self.runtime.block_on(answer).map_err(map_store_err)?)
     }
 
     /// Attendee free/busy over `[range_start, range_end]` for the account owning

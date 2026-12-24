@@ -1,7 +1,14 @@
 // Fixtures of the pending changes, for the tests of their words and of the page
 // that shows them.
 
-import type { CalendarEvent, Contact, PendingChange, PendingWhat, Task } from '@aperio/shared';
+import type {
+  AttendeeStatus,
+  CalendarEvent,
+  Contact,
+  PendingChange,
+  PendingWhat,
+  Task,
+} from '@aperio/shared';
 
 type EditOf<S extends PendingWhat['of']> = Extract<PendingWhat, { of: S }>;
 
@@ -104,6 +111,18 @@ export function anEventEdit(over: Partial<EditOf<'event'>> = {}): EditOf<'event'
   };
 }
 
+/** Your answer to its invitation, as the list says it. */
+export function anAnswer(over: Partial<EditOf<'event'>> = {}): EditOf<'event'> {
+  const says = (status: AttendeeStatus) =>
+    anEvent({ attendee_responses: [{ email: 'ich@example.org', name: null, status }] });
+  return anEventEdit({
+    before: says('needs-action'),
+    after: says('accepted'),
+    fields: ['answer'],
+    ...over,
+  });
+}
+
 /** An edit that adds a note, as the list says it. */
 export function aContactEdit(over: Partial<EditOf<'contact'>> = {}): EditOf<'contact'> {
   return {
@@ -145,6 +164,10 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     const gone = kind === 'delete_event' ? { after: null, fields: [] } : {};
     const of = { list_id: 'cal-1', item_id: 'event-1', title: 'Zahnarzt' };
     return { ...aChange({ ...of, what: anEventEdit(gone), ...rest }), kind };
+  }
+  if (over.kind === 'answer_event') {
+    const { kind, ...rest } = over;
+    return { ...aChange({ kind: 'edit_event', what: anAnswer(), ...rest }), kind };
   }
   const edit = over.kind === 'delete_task' ? anEdit({ after: null, fields: [] }) : anEdit();
   return {

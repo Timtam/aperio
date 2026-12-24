@@ -369,7 +369,7 @@ Siehe DESIGN §4.2.
         ein Schreibweg für beide Geräte (6-1), Vorbedingungen (6-2),
         Kontakte warten (6-3), Termine ohne Gäste warten (6-4), einzelne
         Vorkommen warten (6-5a), Besprechungen warten und fragen vor der Post
-        (6-5b). Offen: Antworten auf Einladungen (6-5c).
+        (6-5b), Antworten auf Einladungen (6-5c).
       - [ ] Stufen 7 bis 10: Anlagen, zusammengesetzte Abläufe im Kern,
         Schrittläufe der Plugins, Meetings und Markierungen.
       - [ ] Ein „ausgelastet“, das ein Plugin in sich schluckt, erreicht
@@ -952,7 +952,11 @@ Vorschläge sind nicht aufgenommen.
       `local_midnight` (crates/adapter-google/src/mapping.rs) und
       `to_all_day_boundary` (crates/adapter-microsoft-graph/src/mapping.rs)
       nehmen dort die Mitternacht von UTC, statt wie die anderen
-      `WallPolicy::EarlierElseHourLater`.
+      `WallPolicy::EarlierElseHourLater`. Und `add_time_to_date`
+      (crates/rrule/src/iter/utils.rs) lässt einen Tag ganz aus, dessen
+      Mitternacht es nicht oder zweimal gibt: Der Termin dieses Tages klingelt
+      nicht, und eine Einladung dazu lässt sich nicht beantworten, obwohl die
+      Ansichten ihn zeigen.
 
 - [ ] **Selbstzuweisung: die Familie einer Aufgabe am Desktop ohne, am Handy
       mit** (Prüfrunde 4 von #347, geprüft 2026-12-21): Änderst du im

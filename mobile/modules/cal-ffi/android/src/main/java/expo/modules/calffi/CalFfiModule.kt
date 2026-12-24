@@ -1362,8 +1362,7 @@ class CalFfiModule : Module() {
     // ─── Collaboration: RSVP (§7.3) + task-list members/sharing (§9.7) ────────
     // Routed Rust-side to the owning external adapter; reads degrade to empty /
     // null for local + unroutable accounts (the UI hides the affordance), writes
-    // throw. respondToEvent invalidates the event cache so the next read shows
-    // the new status.
+    // throw. An answer whose provider is out of reach waits.
 
     AsyncFunction("calendarCurrentUserEmail") { calendarId: String ->
       hostCoded {
@@ -1377,8 +1376,8 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(lookupScope)
 
-    AsyncFunction("respondToEvent") { calendarId: String, eventId: String, status: String, sendResponse: Boolean ->
-      hostCoded { host.respondToEvent(calendarId, eventId, status, sendResponse) }
+    AsyncFunction("respondToEventJson") { calendarId: String, eventId: String, status: String, seenJson: String? ->
+      hostCoded { host.respondToEventJson(calendarId, eventId, status, seenJson) }
     }.runOnQueue(writeScope)
 
     // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and

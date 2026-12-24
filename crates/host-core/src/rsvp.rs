@@ -1,4 +1,5 @@
-//! The user's own answer to a meeting (RSVP), as both surfaces send it.
+//! The user's own answer to a meeting (RSVP), as it goes to the provider, which tells
+//! the organizer. The surfaces give it through [`crate::event_save::answer_event`].
 
 use cal_core::{AttendeeStatus, CalendarFeature, ItemRef};
 
@@ -14,15 +15,14 @@ pub async fn respond(
     adapter: &dyn CalendarFeature,
     event: &ItemRef,
     status: AttendeeStatus,
-    send_response: bool,
 ) -> cal_core::Result<()> {
     match cal_core::split_override_id(&event.id)? {
         Some((series_id, slot)) => {
             adapter
-                .respond_to_occurrence(&event.sibling(series_id), slot, status, send_response)
+                .respond_to_occurrence(&event.sibling(series_id), slot, status, true)
                 .await
         }
-        None => adapter.respond_to_event(event, status, send_response).await,
+        None => adapter.respond_to_event(event, status, true).await,
     }
 }
 
@@ -100,7 +100,7 @@ mod tests {
         };
         let series = ItemRef::new("cal", "M:series");
         let occurrence = series.sibling("M:series::rid::2026-12-07T09:00:00Z");
-        respond(&adapter, &occurrence, AttendeeStatus::Declined, true)
+        respond(&adapter, &occurrence, AttendeeStatus::Declined)
             .await
             .unwrap();
         assert_eq!(
@@ -112,13 +112,13 @@ mod tests {
         );
         assert!(adapter.whole.lock().unwrap().is_empty());
 
-        respond(&adapter, &series, AttendeeStatus::Accepted, true)
+        respond(&adapter, &series, AttendeeStatus::Accepted)
             .await
             .unwrap();
         assert_eq!(*adapter.whole.lock().unwrap(), ["M:series"]);
 
         let cannot = Answers::default();
-        let err = respond(&cannot, &occurrence, AttendeeStatus::Declined, true)
+        let err = respond(&cannot, &occurrence, AttendeeStatus::Declined)
             .await
             .unwrap_err();
         assert!(matches!(err, cal_core::Error::Unsupported(_)), "{err:?}");

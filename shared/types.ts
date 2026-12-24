@@ -55,6 +55,7 @@ export type { WriteRefusal } from './generated/WriteRefusal';
 
 // The pending changes (DESIGN-write-operations.md §9.4.7). The words for them
 // are in `shared/pendingChanges.ts`.
+export type { Answered } from './generated/Answered';
 export type { OperationKind } from './generated/OperationKind';
 export type { OperationState } from './generated/OperationState';
 export type { SavedBy } from './generated/SavedBy';

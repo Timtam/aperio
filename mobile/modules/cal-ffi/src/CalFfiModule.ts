@@ -905,16 +905,15 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  a held account answers the one noted last, asked only where none is
    *  known (stage 1b-1b-5a). */
   ownAddressSuggestion(calendarId: string): Promise<string | null>;
-  /** RSVP to an invitation: set the connected user's participation `status`
-   *  ('accepted' | 'tentative' | 'declined' | 'needs-action') on
-   *  `calendarId`/`eventId`. `sendResponse` also emails the organizer on a
-   *  scheduling-capable provider. Invalidates the event cache. */
-  respondToEvent(
+  /** Answer an invitation with `status` ('accepted' | 'tentative' | 'declined');
+   *  its organizer is told. `seenJson` is what you had before you: that event, or the
+   *  occurrence you opened. What became of it, an `Answered` as JSON. */
+  respondToEventJson(
     calendarId: string,
     eventId: string,
     status: string,
-    sendResponse: boolean,
-  ): Promise<void>;
+    seenJson: string | null,
+  ): Promise<string>;
   /** Users assignable to a task in `listId` (its collaborator pool) as a JSON
    *  `TaskUser[]`. Empty for local lists / providers without sharing. */
   taskListMembersJson(listId: string): Promise<string>;

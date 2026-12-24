@@ -1495,8 +1495,7 @@ public class CalFfiModule: Module {
     // ─── Collaboration: RSVP (§7.3) + task-list members/sharing (§9.7) ────────
     // Routed Rust-side to the owning external adapter; reads degrade to empty /
     // null for local + unroutable accounts (the UI hides the affordance), writes
-    // throw. respondToEvent invalidates the event cache so the next read shows
-    // the new status.
+    // throw. An answer whose provider is out of reach waits.
 
     AsyncFunction("calendarCurrentUserEmail") { (calendarId: String) -> String? in
       try self.hostCoded {
@@ -1510,11 +1509,13 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(lookupQueue)
 
-    AsyncFunction("respondToEvent") {
-      (calendarId: String, eventId: String, status: String, sendResponse: Bool) in
-      try self.hostCoded {
-        try self.host.respondToEvent(
-          calendarId: calendarId, eventId: eventId, status: status, sendResponse: sendResponse)
+    AsyncFunction("respondToEventJson") {
+      (calendarId: String, eventId: String, status: String, seenJson: String?) -> String in
+      try self.inBackgroundTask("aperio.respondToEvent") {
+        try self.hostCoded {
+          try self.host.respondToEventJson(
+            calendarId: calendarId, eventId: eventId, status: status, seenJson: seenJson)
+        }
       }
     }.runOnQueue(writeQueue)
 

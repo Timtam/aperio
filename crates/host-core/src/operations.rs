@@ -173,9 +173,17 @@ pub(crate) trait Waits: KeptItem {
         sending: Sending<Self>,
     ) -> impl Future<Output = cal_core::Result<Option<Self>>> + Send;
 
-    /// A change of the item `id` of the container `list` is over, and that is kept.
-    /// `row` is what the provider has of it now, `None` where it is gone.
-    fn is_over(_operations: &Operations, _list: &str, _id: &str, _row: Option<&Self>) {}
+    /// A change of `kind` of the item `id` in the container `place` (account and list) is
+    /// over, and that is kept. `row` is what the provider has of it now, `None` where it
+    /// is gone.
+    fn is_over(
+        _operations: &Operations,
+        _kind: OperationKind,
+        _place: (&str, &str),
+        _id: &str,
+        _row: Option<&Self>,
+    ) {
+    }
 
     /// The copy with what it says of its change.
     fn marked(self, mark: Option<PendingMark>) -> Self;
@@ -684,6 +692,7 @@ impl Carried {
                 carried.made = before.map(|before| made_from(before, &row, &carried.seen));
                 TaskChange::edit(row, (**target).clone())
             }
+            Next::Own(own) => Some((**own).clone()),
             Next::Delete => Some(TaskChange::deletion(row)),
         };
         Ok(carried)
@@ -1055,7 +1064,7 @@ impl Operations {
                 let one_date = self.keeps_one_date(account);
                 Next::Edit(Box::new(given_back(*task, one_date)))
             }
-            Next::Delete => next,
+            Next::Own(_) | Next::Delete => next,
         }
     }
 
@@ -1139,7 +1148,7 @@ impl Operations {
                 }
                 Next::Edit(Box::new(kept))
             }
-            Next::Delete => Next::Delete,
+            Next::Own(_) | Next::Delete => next.clone(),
         };
         let Some((last, earlier)) = open.split_last() else {
             let how = Meant { by, tells: false };
@@ -1175,7 +1184,7 @@ impl Operations {
         let dropped = dropped.and_then(|op| op.change.clone());
         let again = match &next {
             Next::Edit(task) => dropped.map(|dropped| dropped.wanted_by(task)),
-            Next::Delete => None,
+            Next::Own(_) | Next::Delete => None,
         };
         let joins = Joins {
             made_for,
@@ -1623,6 +1632,14 @@ impl Operations {
         self.tell(subject, account, list);
     }
 
+    /// Whether nothing of the change `id` is left to send: it arrived.
+    pub(crate) fn has_arrived(&self, id: &str) -> bool {
+        let op = self
+            .db
+            .with_read_conn(|c| journal::get::<journal::AnyChange>(c, id));
+        op.is_ok_and(|op| op.is_none_or(|op| op.state == OperationState::Landed))
+    }
+
     /// The list of the pending changes shows something else now.
     fn list_changed(&self) {
         if let Some(holds) = self.holds() {
@@ -1926,19 +1943,35 @@ fn refuse<T: Waits>(tx: &Connection, op: &mut Operation<Change<T>>, now: i64) ->
 }
 
 /// `given_up` will not arrive any more: the change after it need not wait for
-/// it, but for what `given_up` itself waited for. Nor do those of its item's parts.
+/// it, but for what `given_up` itself waited for, and those behind that were not made
+/// over what it wanted, as far as nothing between says it anew. Nor do the changes of its
+/// item's parts wait for it.
 fn go_on_without<T: Waits>(tx: &Connection, given_up: &Operation<Change<T>>) -> DbResult<()> {
-    let mut others = T::of_parts(tx, &given_up.account, &given_up.list, &given_up.item)?;
-    others.retain(|part| part.state.is_open());
-    if let Some(mut next) = journal::follower::<Change<T>>(tx, &given_up.id)? {
-        next.after.clone_from(&given_up.after);
-        others.push(next);
-    }
-    for mut other in others {
-        if let (Some(change), Some(before)) = (other.change.clone(), &given_up.change) {
-            other.set_change(change.without(before));
+    let set_without = |mut op: Operation<Change<T>>, before: Option<&Change<T>>| {
+        if let (Some(change), Some(before)) = (op.change.clone(), before) {
+            op.set_change(change.without(before));
         }
-        journal::put(tx, &other)?;
+        journal::put(tx, &op)
+    };
+    let parts = T::of_parts(tx, &given_up.account, &given_up.list, &given_up.item)?;
+    for part in parts.into_iter().filter(|part| part.state.is_open()) {
+        set_without(part, given_up.change.as_ref())?;
+    }
+    let mut before = given_up.change.clone();
+    let mut last = given_up.id.clone();
+    while let Some(mut next) = journal::follower::<Change<T>>(tx, &last)? {
+        if next.after.as_ref() == Some(&given_up.id) {
+            next.after.clone_from(&given_up.after);
+        }
+        last.clone_from(&next.id);
+        let says = next
+            .change
+            .as_ref()
+            .map_or(Vec::new(), |next| next.fields.clone());
+        set_without(next, before.as_ref())?;
+        if let Some(before) = &mut before {
+            before.fields.retain(|field| !says.contains(field));
+        }
     }
     Ok(())
 }

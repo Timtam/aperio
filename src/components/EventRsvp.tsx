@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { answerTargetId, codeOf, eventWriteErrorMessage } from '@aperio/shared';
+import { answerTargetId, codeOf, eventWriteErrorMessage, seenToAnswer } from '@aperio/shared';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { respondToEvent } from '../api/client';
 import type { AttendeeStatus, CalendarEvent } from '../api/types';
 import { resolveCalendarUserEmail } from '../state/currentUserEmail';
+import { withWaiting } from '../state/waitingWords';
 
 /** The three respondable statuses, in the order we render the buttons. */
 const RESPONSE_ACTIONS: AttendeeStatus[] = [
@@ -126,13 +127,21 @@ export function EventRsvp({ event, scope, onResponded }: EventRsvpProps) {
     setPending(status);
     setError(null);
     try {
-      await respondToEvent(event.calendar_id, target, status, true);
-      setAnswered(status);
-      announce(
-        t('dialogs.event.rsvp.responded', {
-          status: t(`dialogs.event.rsvp.status.${status}`),
-        }),
+      const seen = seenToAnswer(event, scope);
+      const { event: shown, outcome } = await respondToEvent(
+        event.calendar_id,
+        target,
+        status,
+        seen,
       );
+      setAnswered(status);
+      const said = outcome === 'sent' ? 'responded' : 'answered';
+      const sentence = t(`dialogs.event.rsvp.${said}`, {
+        status: t(`dialogs.event.rsvp.status.${status}`),
+      });
+      // Something else of the event may wait still: that is no word about the answer.
+      const waits = outcome === 'waits';
+      announce(waits ? await withWaiting(sentence, [shown], t) : sentence);
       onResponded();
     } catch (err) {
       // A calendar that cannot answer one occurrence refuses; the series is
