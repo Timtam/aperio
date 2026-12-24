@@ -18,9 +18,9 @@
 
 use std::sync::Arc;
 
-use adapter_local::LocalAdapter;
 use cal_core::Event;
 use host_core::calendar_facts::can_invite;
+use host_core::event_save::{self, EventSave};
 use host_core::meetings::{
     attendee_addresses, meeting_guests, should_provider_announce_removal, should_provider_notify,
     EventMeeting, MeetingsRepo,
@@ -29,12 +29,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use vc_core::{Meeting, MeetingId, NewMeeting};
 
+use super::writes::event_writes;
 use super::{CommandError, CommandResult};
 use crate::cache::CacheStore;
 use crate::db::DbHandle;
-use crate::event_log::EventLogWriter;
 use crate::registry::AdapterRegistry;
-use crate::reminders::SchedulerHandle;
 
 /// An event and the meeting now attached to it.
 #[derive(Debug, Serialize)]
@@ -84,12 +83,9 @@ pub struct AttachMeetingRequest {
 #[tauri::command]
 pub async fn attach_meeting(
     app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
     plugin_manager: State<'_, Arc<plugin_core::manager::PluginManager>>,
     cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
     db: State<'_, DbHandle>,
     request: AttachMeetingRequest,
 ) -> CommandResult<AttachedMeeting> {
@@ -176,19 +172,7 @@ pub async fn attach_meeting(
     // nothing, so the join link reached nobody.
     updated.send_invitations = can_invite && !guests.is_empty();
 
-    let saved = super::calendars::save_event(
-        adapter,
-        registry,
-        cache,
-        scheduler,
-        event_log,
-        db.clone(),
-        updated,
-        None,
-        Vec::new(),
-    )
-    .await;
-    let saved = match saved {
+    let saved = match save_with_link(&app, updated).await {
         Ok(saved) => saved,
         Err(err) => {
             // The event could not be saved, so the meeting has nowhere to live.
@@ -388,11 +372,8 @@ pub struct DetachMeetingRequest {
 #[tauri::command]
 pub async fn detach_meeting(
     app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
     registry: State<'_, Arc<AdapterRegistry>>,
     cache: State<'_, Arc<CacheStore>>,
-    scheduler: State<'_, SchedulerHandle>,
-    event_log: State<'_, Arc<EventLogWriter>>,
     db: State<'_, DbHandle>,
     request: DetachMeetingRequest,
 ) -> CommandResult<Option<Event>> {
@@ -462,20 +443,20 @@ pub async fn detach_meeting(
     // it has to announce that the link is gone too. Otherwise the attendees
     // keep a join URL that now leads nowhere and nobody has said so.
     updated.send_invitations = can_invite && !attendee_addresses(&updated.attendees).is_empty();
-    let saved = super::calendars::save_event(
-        adapter,
-        registry,
-        cache,
-        scheduler,
-        event_log,
-        db,
-        updated,
-        None,
-        Vec::new(),
-    )
-    .await
-    .map_err(after_meeting_landed)?;
-    Ok(Some(saved))
+    let saved = save_with_link(&app, updated).await;
+    Ok(Some(saved.map_err(after_meeting_landed)?))
+}
+
+/// Save the event a meeting's link was written into, or taken out of, where it
+/// lies. With the core's error, which the callers read once more: the meeting's
+/// own step has landed by then (decision 277).
+async fn save_with_link(app: &AppHandle, event: Event) -> cal_core::Result<Event> {
+    let save = EventSave {
+        event,
+        previous_calendar_id: None,
+        changed_occurrences: Vec::new(),
+    };
+    event_save::update_event(&event_writes(app), save).await
 }
 
 /// What an error of the event's read or save says once the meeting stands,

@@ -34,6 +34,7 @@ mod tasks;
 mod time_zones;
 mod user_prefs;
 mod videoconference;
+mod writes;
 
 use plugin_core::manager::{DiscoverError, InteractiveAuthError, ProbeHostKeyError};
 use plugin_core::PluginManager;

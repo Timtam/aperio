@@ -20,17 +20,17 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 use tracing::warn;
 
-use super::cache_swr;
-use super::cache_swr::TauriCacheObserver;
 use super::reads::read_host;
+use super::writes::contact_writes;
 use super::{CommandError, CommandResult};
-use crate::cache::{CacheObserver, CacheStore, RefreshCoordinator, SyncScope};
+use crate::cache::{CacheStore, SyncScope};
 use crate::contact_sync::{
     ContactSync, ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC, PREF_LAST_SYNCED_AT,
 };
 use crate::db::DbHandle;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
+use host_core::contact_save;
 use host_core::wire::ContactListRow;
 
 use crate::registry::{AdapterRegistry, LOCAL_ID};
@@ -68,146 +68,35 @@ pub struct CreateContactRequest {
     pub contact: NewContact,
 }
 
-/// Read an external address book again right after a write, in the
-/// background: its birthdays reach the reminder planner once the fresh rows
-/// are in (`cache-updated` for it marks them, through `TauriCacheObserver`).
-/// Reading the cache at once would find the rows from before the write — the
-/// write only marks them stale — and nothing else may read this book soon,
-/// say when it is not shown in the sidebar.
-fn refresh_written_book(
-    app: &AppHandle,
-    ext: Arc<dyn ContactsFeature>,
-    cache: &Arc<CacheStore>,
-    coord: &Arc<RefreshCoordinator>,
-    account: &str,
-    list_id: &str,
-) {
-    let cache_bg = Arc::clone(cache);
-    let acc = account.to_string();
-    let list = list_id.to_string();
-    let rt = tauri::async_runtime::handle();
-    cache_swr::spawn_item_refresh(
-        rt.inner(),
-        Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-        Arc::clone(cache),
-        Arc::clone(coord),
-        SyncScope::Contacts,
-        account.to_string(),
-        list_id.to_string(),
-        move || async move { cache_swr::refresh_contacts(&cache_bg, ext.as_ref(), &acc, &list).await },
-    );
-}
-
+/// Create a contact (`host_core::contact_save::create_contact`, the phone's
+/// `create_contact_json`).
 #[tauri::command]
 pub async fn create_contact(
     app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
-    scheduler: State<'_, SchedulerHandle>,
     request: CreateContactRequest,
 ) -> CommandResult<Contact> {
-    let account = registry
-        .account_for_contact_list(&request.list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        let created = adapter
-            .create_contact(&request.list_id, request.contact)
-            .await?;
-        // A birthday may have come with it.
-        scheduler.contacts_changed();
-        return Ok(created);
-    }
-    let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::contact_list_not_routable(&request.list_id),
-        ));
-    };
-    let created = ext.create_contact(&request.list_id, request.contact).await;
-    // After a failure too: a contact or group may stand without one of its
-    // steps (decision 273), and the next read shows what the provider holds.
-    let _ = cache.invalidate(&account, SyncScope::Contacts, &request.list_id);
-    refresh_written_book(&app, ext, &cache, &coord, &account, &request.list_id);
-    Ok(created?)
+    let host = contact_writes(&app);
+    Ok(contact_save::create_contact(&host, &request.list_id, request.contact).await?)
 }
 
+/// Save an edited contact (`host_core::contact_save::update_contact`, the
+/// phone's `update_contact_json`).
 #[tauri::command]
-pub async fn update_contact(
-    app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
-    scheduler: State<'_, SchedulerHandle>,
-    contact: Contact,
-) -> CommandResult<Contact> {
-    let account = registry
-        .account_for_contact_list(&contact.list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        let updated = adapter.update_contact(contact).await?;
-        // The birthday, or the name it is announced with, may have changed.
-        scheduler.contacts_changed();
-        return Ok(updated);
-    }
-    let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::contact_list_not_routable(&contact.list_id),
-        ));
-    };
-    let list_id = contact.list_id.clone();
-    let updated = ext.update_contact(contact).await;
-    // After a failure too: a save may have landed in part (decision 273).
-    let _ = cache.invalidate(&account, SyncScope::Contacts, &list_id);
-    refresh_written_book(&app, ext, &cache, &coord, &account, &list_id);
-    Ok(updated?)
+pub async fn update_contact(app: AppHandle, contact: Contact) -> CommandResult<Contact> {
+    Ok(contact_save::update_contact(&contact_writes(&app), contact).await?)
 }
 
-/// Delete a contact by id.
-///
-/// `list_id` is an optional routing hint: the `ContactsFeature`
-/// trait surface for `delete_contact` only carries the contact id,
-/// but the registry needs the owning account to route the write.
-/// The frontend always knows the list (it just rendered the row),
-/// so passing it through saves us a walk-every-list fallback like
-/// the one `delete_event` uses.
+/// Delete a contact by id (`host_core::contact_save::delete_contact`, the
+/// phone's `delete_contact`). The adapters' own call names no book, and the
+/// frontend always knows it (it just rendered the row), so `list_id` says whose
+/// contact it is; without one it is the local store's.
 #[tauri::command]
 pub async fn delete_contact(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
     app: AppHandle,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
-    scheduler: State<'_, SchedulerHandle>,
     id: String,
     list_id: Option<String>,
 ) -> CommandResult<()> {
-    let account = list_id
-        .as_deref()
-        .and_then(|lid| registry.account_for_contact_list(lid))
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        adapter.delete_contact(&id).await?;
-        scheduler.contacts_changed();
-    } else {
-        let Some(ext) = registry.contact_adapter(&account) else {
-            return Err(CommandError::from(
-                host_core::registry::contact_list_not_routable(
-                    list_id.as_deref().unwrap_or_default(),
-                ),
-            ));
-        };
-        let deleted = ext.delete_contact(&id).await;
-        if let Some(lid) = &list_id {
-            // Failed or not: a delete whose answer was lost may have landed
-            // (decision 277), so the next read asks the provider.
-            let _ = cache.invalidate(&account, SyncScope::Contacts, lid);
-            refresh_written_book(&app, Arc::clone(&ext), &cache, &coord, &account, lid);
-        }
-        deleted?;
-    }
-    Ok(())
+    Ok(contact_save::delete_contact(&contact_writes(&app), &id, list_id.as_deref()).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,7 +162,7 @@ pub async fn rename_contact_list(
 /// local adapter when `list_id` is missing or doesn't match a
 /// known external book). Returns the account id alongside so the
 /// caller can decide whether to invoke the local or external
-/// path. Mirrors the lookup pattern `delete_contact` uses.
+/// path.
 fn resolve_contact_account(registry: &AdapterRegistry, list_id: Option<&str>) -> String {
     list_id
         .and_then(|lid| registry.account_for_contact_list(lid))
@@ -304,37 +193,18 @@ pub async fn get_contact_photo(
     Ok(ext.get_contact_photo(&id).await?)
 }
 
-/// Replace (or set) the contact's avatar. `photo.data` arrives
-/// from the frontend already base64-decoded via the serde shape
-/// on `ContactPhoto`.
+/// Replace (or set) the contact's avatar
+/// (`host_core::contact_save::set_contact_photo`). `photo.data` arrives from the
+/// frontend already base64-decoded via the serde shape on `ContactPhoto`.
 #[tauri::command]
 pub async fn set_contact_photo(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
+    app: AppHandle,
     id: String,
     list_id: Option<String>,
     photo: ContactPhoto,
 ) -> CommandResult<()> {
-    let account = resolve_contact_account(&registry, list_id.as_deref());
-    if account == LOCAL_ID {
-        adapter.set_contact_photo(&id, photo).await?;
-        return Ok(());
-    }
-    let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::contact_list_not_routable(list_id.as_deref().unwrap_or_default()),
-        ));
-    };
-    let set = ext.set_contact_photo(&id, photo).await;
-    // A photo change alters the cached contact (`has_photo`), and one that
-    // failed may stand in part — the old picture gone (decision 277): the next
-    // read asks the provider. Mirrors the phone.
-    if let Some(lid) = &list_id {
-        let _ = cache.invalidate(&account, SyncScope::Contacts, lid);
-    }
-    set?;
-    Ok(())
+    let host = contact_writes(&app);
+    Ok(contact_save::set_contact_photo(&host, &id, list_id.as_deref(), photo).await?)
 }
 
 /// Run a contact sync pass on demand — used by the "Refresh"
@@ -446,34 +316,15 @@ pub async fn set_contacts_include_read_only_on_sync(
     Ok(())
 }
 
-/// Clear the avatar without touching any other field. Idempotent
-/// — calling this on a contact that already has no photo
-/// succeeds silently on the local adapter and (for external
-/// adapters) just finds no matching attachments to delete.
+/// Clear the avatar without touching any other field
+/// (`host_core::contact_save::delete_contact_photo`). Fine for a contact that
+/// has none.
 #[tauri::command]
 pub async fn delete_contact_photo(
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
+    app: AppHandle,
     id: String,
     list_id: Option<String>,
 ) -> CommandResult<()> {
-    let account = resolve_contact_account(&registry, list_id.as_deref());
-    if account == LOCAL_ID {
-        adapter.delete_contact_photo(&id).await?;
-        return Ok(());
-    }
-    let Some(ext) = registry.contact_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::contact_list_not_routable(list_id.as_deref().unwrap_or_default()),
-        ));
-    };
-    let deleted = ext.delete_contact_photo(&id).await;
-    // As for setting it: the cached contact changes, and a removal that
-    // failed may stand in part (decision 277).
-    if let Some(lid) = &list_id {
-        let _ = cache.invalidate(&account, SyncScope::Contacts, lid);
-    }
-    deleted?;
-    Ok(())
+    let host = contact_writes(&app);
+    Ok(contact_save::delete_contact_photo(&host, &id, list_id.as_deref()).await?)
 }

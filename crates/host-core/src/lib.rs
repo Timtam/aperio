@@ -24,13 +24,16 @@ pub mod builtin_adapters;
 pub mod cache;
 pub mod calendar_facts;
 pub mod conflicts;
+pub mod contact_save;
 pub mod contact_sync;
 pub mod credential_sync;
 pub mod db;
 pub mod device_names;
 pub mod event_groups;
+pub mod event_links;
 pub mod event_log;
 pub mod event_reminders;
+pub mod event_save;
 pub mod event_write;
 pub mod feedback;
 pub mod file_import;
@@ -62,6 +65,9 @@ pub mod task_write;
 pub mod user_prefs;
 pub mod vc_calendar;
 pub mod wire;
+#[cfg(test)]
+mod write_fixture;
+pub mod write_notice;
 
 pub use db::{DbError, DbHandle, DbResult, SharedConn, CURRENT_SCHEMA_VERSION};
 pub use paths::{resolve_data_dir, DataDirKind, DataDirResolution};

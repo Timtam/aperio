@@ -6,11 +6,10 @@ use cal_core::{MemberRight, NewTask, Section, Task, TaskListShare, TaskUser, Tas
 use serde::Deserialize;
 use std::sync::Arc;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use host_core::builtin_adapters::task_capabilities_for_account;
-use host_core::operations::Operations;
-use host_core::task_write::{TaskSave, TaskWriteHost};
+use host_core::task_write::TaskSave;
 use plugin_core::PluginManager;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
@@ -18,6 +17,7 @@ use host_core::wire::TaskListRow;
 
 use super::cache_swr;
 use super::reads::read_host;
+use super::writes::task_writes;
 use super::{CommandError, CommandResult};
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::cache::{own_person, CacheStore, Lookup, SyncScope};
@@ -533,19 +533,6 @@ pub async fn create_task(
     Ok(task)
 }
 
-/// What the shared task writes need, from the app's own state. The reminder
-/// scheduler hears of every written external list and scans again.
-fn write_host(app: &AppHandle) -> TaskWriteHost<'_> {
-    TaskWriteHost {
-        local: app.state::<LocalAdapter>().inner(),
-        registry: app.state::<Arc<AdapterRegistry>>().inner(),
-        cache: app.state::<Arc<CacheStore>>().inner(),
-        event_log: app.state::<Arc<EventLogWriter>>().inner(),
-        operations: app.state::<Arc<Operations>>().inner(),
-        notice: &**app.state::<SchedulerHandle>().inner(),
-    }
-}
-
 /// Save an edited task, a move to another list included: the one write path
 /// both hosts share (`host_core::task_write::update_task`). `before` is the task
 /// as it was shown when the edit began. With `may_wait` a task comes back that says
@@ -560,7 +547,7 @@ pub async fn update_task(
     may_wait: bool,
     by: SavedBy,
 ) -> CommandResult<Task> {
-    let host = write_host(&app);
+    let host = task_writes(&app);
     let save = TaskSave {
         task,
         before,
@@ -581,7 +568,7 @@ pub async fn delete_task(
     list_id: String,
     may_wait: bool,
 ) -> CommandResult<Option<Task>> {
-    Ok(host_core::task_write::delete_task(&write_host(&app), id, list_id, may_wait).await?)
+    Ok(host_core::task_write::delete_task(&task_writes(&app), id, list_id, may_wait).await?)
 }
 
 // ── Section commands ────────────────────────────────────────────────
