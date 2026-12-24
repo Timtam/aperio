@@ -1112,6 +1112,34 @@ describe('the writes of one action (decision 277)', () => {
     expect(overlapped).toBe(false);
   });
 
+  it('gives back what the writes that landed answered, in their order', async () => {
+    const { landed, saved } = await writeAll('batch', [0, 1, 2, 3], async (i) => {
+      if (i === 0) return LEFT_ALONE;
+      if (i === 1) throw lost;
+      return `saved ${i}`;
+    });
+    expect(landed).toEqual([2, 3]);
+    expect(saved).toEqual(['saved 2', 'saved 3']);
+  });
+
+  it('goes on after a busy refusal with what can wait, and holds back only the rest', async () => {
+    const sent: number[] = [];
+    const { landed, failure } = await writeAll(
+      'batch',
+      [0, 1, 2],
+      async (i) => {
+        sent.push(i);
+        if (i === 0) throw busy;
+      },
+      { canWait: (i) => i === 2 },
+    );
+    expect(sent).toEqual([0, 2]);
+    expect(landed).toEqual([2]);
+    // The busy provider is said, and that the rest is saved.
+    expect(writeNeverLanded(failure)).toBe(false);
+    expect(eventWriteLeftover(failure)?.leftover).toBe('partly-saved');
+  });
+
   it('says a busy refusal as nothing written, and sends nothing after it', async () => {
     const { landed, failure, sent } = await run([busy, 'ok', 'ok']);
     expect(sent).toEqual([0]);

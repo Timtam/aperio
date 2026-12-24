@@ -1,8 +1,7 @@
-import { invoke } from '@tauri-apps/api/core';
 
 import { LEFT_ALONE, sameTaskDay, standsAsPlanned, writeAll } from '@aperio/shared';
 
-import { getTaskById, getTasks } from '../api/client';
+import { getTaskById, getTasks, updateTask } from '../api/client';
 import type { Task } from '../api/types';
 import type { DialogMode } from '../state/DialogState';
 
@@ -96,8 +95,7 @@ export async function writeSilentBatch(
   reads: SilentBatchReads,
   landed?: () => void,
 ): Promise<{ written: Task[]; sent: Task[]; failure: unknown }> {
-  const sent = new Map<Task, Task>();
-  const { landed: written, failure } = await writeAll(
+  const { landed: written, saved: sent, failure } = await writeAll<Task, Task>(
     'batch',
     targets,
     async (task) => {
@@ -112,11 +110,11 @@ export async function writeSilentBatch(
       }
       const copy = change(now);
       if (sameTaskDay(copy.scheduled_date, now.scheduled_date)) return LEFT_ALONE;
-      const saved = await invoke<Task | null>('update_task', { task: copy });
-      sent.set(task, saved ?? copy);
+      const saved = await updateTask(copy, { before: now, mayWait: true });
       landed?.();
+      return saved;
     },
-    { laneOf: reads.laneOf },
+    { laneOf: reads.laneOf, canWait: () => true },
   );
-  return { written, sent: written.map((task) => sent.get(task)!), failure };
+  return { written, sent, failure };
 }

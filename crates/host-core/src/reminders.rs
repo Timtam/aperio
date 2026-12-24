@@ -18,7 +18,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use cal_core::live_activity::LiveOccurrence;
-use cal_core::operation::PendingMark;
+use cal_core::operation::is_leaving;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
     NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind, SoundConfig, Task,
@@ -705,7 +705,7 @@ pub async fn external_task_list_triggers(
 /// deleted no more.
 fn tasks_that_ring(cache: &CacheStore, account: &str, list: &str, tasks: Vec<Task>) -> Vec<Task> {
     let mut tasks = cache.shown_over(account, list, tasks);
-    tasks.retain(|task| task.pending != Some(PendingMark::Deleting));
+    tasks.retain(|task| !is_leaving(task.pending));
     tasks
 }
 

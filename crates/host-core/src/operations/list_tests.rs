@@ -885,19 +885,52 @@ async fn news_are_told_once() {
     assert_eq!(f.news(), []);
     f.told.list_changed();
     AccountsRepo::new(&f.db.shared()).delete(ACC).unwrap();
-    f.operations.account_gone();
-    assert!(f.told.list_changed());
     // Deleted on another device, it may have had no adapter on this one.
     f.operations.accounts_synced();
     assert!(f.told.list_changed());
-    let news = f.operations.news().unwrap();
     f.operations.accounts_synced();
-    assert!(!f.told.list_changed(), "you were told");
+    assert!(!f.told.list_changed(), "nothing else went");
+    let news = f.operations.news().unwrap();
     assert_eq!(news[0].state, OperationState::GivenUp);
     assert_eq!(news[0].account_name.as_deref(), Some("Work"));
     let change = f.listed();
     assert_eq!(change.account_name.as_deref(), Some("Work"));
     assert_eq!(f.operations.list().unwrap().accounts, []);
+}
+
+/// The news say why a change is not saved. One that was turned away and told
+/// ends no other way when its account goes: only what still waited is news then.
+#[tokio::test]
+async fn a_change_that_failed_is_told_with_its_reason_and_only_once() {
+    let f = Fixture::new().await;
+    f.refused("t1", "Mine").await;
+    let news = f.operations.news().unwrap();
+    let reason = news[0].reason.as_ref().unwrap();
+    assert_eq!(reason.class, ErrorClass::Forbidden);
+    f.hold();
+    f.save("t2", "Waits").await.unwrap();
+    AccountsRepo::new(&f.db.shared()).delete(ACC).unwrap();
+    f.operations.account_gone();
+    assert_eq!(f.states(), [OperationState::GivenUp; 2]);
+    let news = f.operations.news().unwrap();
+    let told: Vec<_> = news.iter().map(|news| news.title.as_str()).collect();
+    assert_eq!(told, ["Waits"]);
+
+    // Turned away, and not told yet.
+    let f = Fixture::new().await;
+    f.refused("t1", "Mine").await;
+    AccountsRepo::new(&f.db.shared()).delete(ACC).unwrap();
+    assert_eq!(f.news(), [OperationState::GivenUp]);
+
+    // The list shows it as given up now, and hears of it, news or not.
+    let f = Fixture::new().await;
+    f.refused("t1", "Mine").await;
+    assert_eq!(f.news(), [OperationState::Refused]);
+    f.told.list_changed();
+    AccountsRepo::new(&f.db.shared()).delete(ACC).unwrap();
+    f.operations.accounts_synced();
+    assert!(f.told.list_changed());
+    assert_eq!(f.news(), []);
 }
 
 /// A read that reached the account ends its pause for want of a connection or a

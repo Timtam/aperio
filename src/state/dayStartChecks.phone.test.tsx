@@ -17,6 +17,7 @@ import type { Task } from '@aperio/shared';
 /** Through a path the type checker does not follow (see
  *  `moveActions.parity.test.ts`). */
 const PHONE_HOOK = '../../mobile/src/state/useDayStartChecks';
+const PHONE_SPEECH = '../../mobile/src/a11y/speechHold';
 
 const h = vi.hoisted(() => ({
   // The device's day.
@@ -55,6 +56,8 @@ const h = vi.hoisted(() => ({
   // The next read of a day marker held until the test lets it go.
   holdFiredRead: false,
   heldFiredRead: null as null | (() => void),
+  // The sentence VoiceOver is through with (`speechHold.ts`).
+  finished: (() => {}) as (announcement: string) => void,
   // How the settle of the accounts' caches ends.
   settleAnswer: 'confirmed' as 'confirmed' | 'capped',
 }));
@@ -65,6 +68,12 @@ const phone = vi.hoisted(() => ({
   reactNative: () => ({
     AccessibilityInfo: {
       announceForAccessibility: (message: string) => h.said.push(message),
+      announceForAccessibilityWithOptions: (message: string) => h.said.push(message),
+      isScreenReaderEnabled: async () => true,
+      addEventListener: (_name: string, tell: (event: { announcement: string }) => void) => {
+        h.finished = (announcement) => tell({ announcement });
+        return { remove: () => {} };
+      },
     },
     AppState: { addEventListener: () => ({ remove: () => {} }) },
     Platform: { OS: 'ios' },
@@ -130,6 +139,10 @@ vi.mock('../../mobile/src/api/client', () => ({
   },
 }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: () => Promise.resolve() }));
+vi.mock('../../mobile/src/api/accounts', () => ({ listAccounts: () => Promise.resolve([]) }));
+vi.mock('../../mobile/src/api/pendingChanges', () => ({
+  pendingChanges: () => Promise.resolve({ accounts: [], changes: [] }),
+}));
 vi.mock('../../mobile/src/navigation/navigationRef', () => ({
   navigationRef: {
     isReady: () => true,
@@ -302,6 +315,26 @@ describe("the phone's morning pass", () => {
     await settle();
     expect(h.written).toEqual(['p1', 's1']);
     expect(h.said).toEqual([CHECKING]);
+    expect(view.result.current.reviewOpen).toBe(true);
+    expect(view.result.current.reviewLead).toBe(`${PIN} ${CARRIED}`);
+  });
+
+  it('opens the review only once what became of waiting changes was heard', async () => {
+    const { sayWhole } = (await import(/* @vite-ignore */ PHONE_SPEECH)) as {
+      sayWhole: (message: string) => Promise<void>;
+    };
+    h.surfaced = 1;
+    const news = sayWhole('Arrived.');
+    const view = await mount();
+    await settle();
+    await vi.waitFor(() => expect(h.said).toContain('Arrived.'));
+    expect(h.written).toEqual(['p1', 's1']);
+    expect(view.result.current.reviewOpen).toBe(false);
+    await act(async () => {
+      h.finished('Arrived.');
+      await news;
+    });
+    await settle();
     expect(view.result.current.reviewOpen).toBe(true);
     expect(view.result.current.reviewLead).toBe(`${PIN} ${CARRIED}`);
   });

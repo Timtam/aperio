@@ -131,8 +131,20 @@ pub enum PendingMark {
     Deleting,
     /// It waits for your decision.
     Question,
+    /// It will be deleted, once you have decided so.
+    DeletionQuestion,
     /// Your change was turned away: the task shows what the provider holds.
     NotSaved,
+}
+
+/// Whether a task with this mark is on its way out: Aperio leaves it alone and
+/// counts it no more. Saving it yourself takes the deletion back, so nothing that
+/// writes several tasks at once may write it.
+pub fn is_leaving(mark: Option<PendingMark>) -> bool {
+    matches!(
+        mark,
+        Some(PendingMark::Deleting | PendingMark::DeletionQuestion)
+    )
 }
 
 /// The mark of a task with a change of this kind in this state; `None` for one
@@ -150,7 +162,10 @@ pub const fn pending_mark(
         (OperationState::Waiting | OperationState::Sending, OperationKind::DeleteTask) => {
             Some(PendingMark::Deleting)
         }
-        (OperationState::Question, _) => Some(PendingMark::Question),
+        (OperationState::Question, OperationKind::EditTask) => Some(PendingMark::Question),
+        (OperationState::Question, OperationKind::DeleteTask) => {
+            Some(PendingMark::DeletionQuestion)
+        }
         (OperationState::Refused, _) => Some(PendingMark::NotSaved),
         (OperationState::GivenUp | OperationState::Landed, _) => None,
     }
@@ -605,20 +620,6 @@ impl Turns {
     /// gone, that is why.
     pub fn moved_elsewhere(&self) -> bool {
         self.left > 0
-    }
-
-    /// The task as a surface that does not say showed it to the save `task`: `now`,
-    /// as the store has it, unless it checks off the turn completed last. That
-    /// comes from a view that was not read since.
-    pub fn as_shown(&self, task: &Task, now: Task) -> Task {
-        if !(self.last.contains(&days(task)) && completes_a_turn(task, &now)) {
-            return now;
-        }
-        Task {
-            scheduled_date: task.scheduled_date,
-            deadline_date: task.deadline_date,
-            ..now
-        }
     }
 }
 

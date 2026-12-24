@@ -617,7 +617,12 @@ Abschnitt, den du dort anlegst, steht trotzdem darin. Wie lange der
 Anbieter warten lässt, sagt Aperio nicht, es steht im Protokoll; so lange
 fragt Aperio das Konto nicht von sich aus.
 
-Was du tun kannst: Warte einen Moment und versuche es noch einmal.
+Änderst oder löschst du eine bestehende Aufgabe, hebt Aperio das auf und
+schickt es selbst nach, sobald der Anbieter antwortet, siehe
+[Änderungen, die noch nicht angekommen sind](/de/guides/tutorial/04-tasks/#änderungen-die-noch-nicht-angekommen-sind).
+Dort steht auch, was nicht warten kann.
+
+Was du sonst tun kannst: Warte einen Moment und versuche es noch einmal.
 
 ## Eine Änderung wurde nur zum Teil gespeichert
 
@@ -632,6 +637,12 @@ Abschnitt, und warum. Was
 nach diesem Schritt kam, fehlt ebenfalls. Die Meldung lässt sich nur schließen:
 Erneutes Speichern legte das Element ein zweites Mal an. Die Ansicht lädt neu
 und zeigt, was beim Anbieter steht.
+
+Bei einer bestehenden Aufgabe holt Aperio den fehlenden Schritt selbst nach,
+wenn der Anbieter nur ausgelastet oder nicht erreichbar war. Es sagt dann, dass
+bisher nur ein Teil gespeichert ist und dass es den Rest schickt; du musst
+nichts tun. Mehr dazu steht unter
+[Änderungen, die noch nicht angekommen sind](/de/guides/tutorial/04-tasks/#änderungen-die-noch-nicht-angekommen-sind).
 
 Nimmt der Anbieter das Foto eines neuen Kontakts nicht an, steht der Kontakt
 ohne Foto, und Aperio sagt das.

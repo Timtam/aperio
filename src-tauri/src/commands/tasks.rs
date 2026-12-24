@@ -547,29 +547,38 @@ fn write_host(app: &AppHandle) -> TaskWriteHost<'_> {
 }
 
 /// Save an edited task, a move to another list included: the one write path
-/// both hosts share (`host_core::task_write::update_task`). Nothing waits yet:
-/// no view could show it.
+/// both hosts share (`host_core::task_write::update_task`). `before` is the task
+/// as it was shown when the edit began. With `may_wait` a task comes back that says
+/// so (`pending`) where the provider cannot take it now.
 #[tauri::command]
 pub async fn update_task(
     app: AppHandle,
     task: Task,
+    before: Task,
     previous_list_id: Option<String>,
+    may_wait: bool,
 ) -> CommandResult<Task> {
     let host = write_host(&app);
     let save = TaskSave {
         task,
-        before: None,
+        before,
         previous_list_id,
-        may_wait: false,
+        may_wait,
     };
     Ok(host_core::task_write::update_task(&host, save).await?)
 }
 
-/// Delete a task (`host_core::task_write::delete_task`).
+/// Delete a task of the list `list_id` (`host_core::task_write::delete_task`). With
+/// `may_wait` the task where the provider cannot take that now: it is shown so
+/// until the deletion arrives. `None` once the task is gone.
 #[tauri::command]
-pub async fn delete_task(app: AppHandle, id: String, list_id: Option<String>) -> CommandResult<()> {
-    host_core::task_write::delete_task(&write_host(&app), id, list_id, false).await?;
-    Ok(())
+pub async fn delete_task(
+    app: AppHandle,
+    id: String,
+    list_id: String,
+    may_wait: bool,
+) -> CommandResult<Option<Task>> {
+    Ok(host_core::task_write::delete_task(&write_host(&app), id, list_id, may_wait).await?)
 }
 
 // ── Section commands ────────────────────────────────────────────────

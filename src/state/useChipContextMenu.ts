@@ -1,6 +1,5 @@
 import { useCallback, useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 
 import {
   calendarWeekName,
@@ -17,6 +16,7 @@ import {
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import {
+  deleteTask,
   eventGroupsForEvents,
   getEventById,
   isCommandError,
@@ -49,6 +49,7 @@ import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { useTaskPriorityAction } from './useTaskPriority';
 import { useTaskStatusActions } from './useTaskStatusToggle';
 import { ViewStateContext } from './viewStateContext';
+import { deletedOrWaiting, withWaiting } from './waitingWords';
 
 /**
  * Native context menu for event chips and task rows. Mirrors the
@@ -540,8 +541,9 @@ export function useChipContextMenu(
         await setTaskPriority(task, next);
       } else if (selected === 'surface') {
         try {
-          await surfaceTaskNow(task);
-          announce(t('chipMenu.broughtToBacklog', { title: task.title }));
+          const saved = await surfaceTaskNow(task);
+          const said = t('chipMenu.broughtToBacklog', { title: task.title });
+          announce(await withWaiting(said, [saved], t));
           invalidateData();
         } catch (err) {
           invalidateData();
@@ -552,11 +554,10 @@ export function useChipContextMenu(
         // delete side (Phase 9.x leaves task recurrence as a future
         // wave), so this is a flat delete.
         try {
-          await invoke<void>('delete_task', {
-            id: task.id,
-            listId: task.list_id,
-          });
-          announce(t('dialogs.task.deleted', { title: task.title }));
+          const shown = await deleteTask(task, { mayWait: true });
+          announce(
+            await deletedOrWaiting(t('dialogs.task.deleted', { title: task.title }), shown, t),
+          );
           invalidateData();
         } catch (err) {
           // A delete whose answer was lost may have landed: the view reads

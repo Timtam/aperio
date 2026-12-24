@@ -4,6 +4,7 @@ import { AnnouncerProvider } from './a11y/Announcer';
 import { DayStartReviewChecker } from './components/DayStartReviewChecker';
 import { FirstLaunchWizardChecker } from './components/FirstLaunchWizardChecker';
 import { NotificationShortcutHintChecker } from './components/NotificationShortcutHintChecker';
+import { PendingNewsListener } from './components/PendingNewsListener';
 import { QuitQuestion } from './components/QuitQuestion';
 import { ReminderTapListener } from './components/ReminderTapListener';
 import { DialogHost } from './components/DialogHost';
@@ -110,6 +111,9 @@ export function App() {
                   {/* Mirrors the sidebar's calendar visibility to the reminder
                       scheduler so a hidden calendar fires no reminders. */}
                   <ReminderVisibilitySync />
+                  {/* Says once what became of the changes that waited for their
+                      provider. */}
+                  <PendingNewsListener />
                   <QuitQuestion />
                 </ToastProvider>
               </TaskCascadeProvider>

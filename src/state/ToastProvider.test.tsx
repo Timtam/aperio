@@ -46,6 +46,22 @@ describe('ToastProvider', () => {
     );
   });
 
+  it('is no second announcement of what was said already', async () => {
+    const roleOf = async (input: ToastInput) => {
+      const view = render(
+        <ToastProvider>
+          <Trigger input={input} />
+        </ToastProvider>,
+      );
+      await screen.findByText('Five tasks moved');
+      const live = screen.queryByRole('status') != null;
+      view.unmount();
+      return live;
+    };
+    expect(await roleOf({ message: 'Five tasks moved' })).toBe(true);
+    expect(await roleOf({ message: 'Five tasks moved', announced: true })).toBe(false);
+  });
+
   it('runs the undo action and dismisses on click', async () => {
     const undo = vi.fn().mockResolvedValue(undefined);
     render(

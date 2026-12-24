@@ -571,7 +571,12 @@ Move/Copy says so; a section you create there still shows in it. Aperio
 does not say how long the provider asks to wait; the log does. Until then,
 Aperio asks nothing of the account by itself.
 
-What you can do: wait a moment and try again.
+When you change or delete an existing task, Aperio keeps that and sends it
+later by itself, as soon as the provider answers; see
+[Changes that have not arrived yet](/guides/tutorial/04-tasks/#changes-that-have-not-arrived-yet).
+It also says what cannot wait.
+
+What you can do otherwise: wait a moment and try again.
 
 ## A change was only partly saved
 
@@ -584,6 +589,12 @@ saved, at which step it stopped, such as when saving the people or while
 updating the task's section, and why. What came after that step is missing too. The
 message only closes: saving again would create the item a second time. The
 view reloads and shows what the provider holds.
+
+For an existing task, Aperio makes up for the missing step itself when the
+provider was only busy or could not be reached. It then says that only part of
+the change is saved so far and that it sends the rest; you need not do
+anything. More under
+[Changes that have not arrived yet](/guides/tutorial/04-tasks/#changes-that-have-not-arrived-yet).
 
 When the provider does not take a new contact's photo, the contact stands
 without it, and Aperio says so.

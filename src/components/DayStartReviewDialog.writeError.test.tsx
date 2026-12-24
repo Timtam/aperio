@@ -66,8 +66,8 @@ const TASKS = { rows: [] as Task[], fetched: 0, version: 0 };
 const LISTS = new Map([
   ['L1', { id: 'L1', name: 'Haushalt', account_id: 'a', task_capabilities: {} }],
   ['L2', { id: 'L2', name: 'Arbeit', account_id: 'b', task_capabilities: {} }],
-  // A second list on L1's account: a busy provider holds back its account,
-  // not only its list.
+  // A second list on L1's account: a busy provider holds back what cannot wait
+  // of its account, not only of its list.
   ['L3', { id: 'L3', name: 'Garten', account_id: 'a', task_capabilities: {} }],
 ]);
 vi.mock('../state/useTasks', () => ({
@@ -94,8 +94,12 @@ const CASCADE = {
   deadlineCountdownDays: 3,
 };
 vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
+interface Say {
+  done: (sentence: string) => void;
+  failed: (sentence: string) => void;
+}
 const STATUS = {
-  set: async (_task: Task, _status: string, _say?: (sentence: string) => void) => true,
+  set: async (_task: Task, _status: string, _say?: Say) => true,
 };
 vi.mock('../state/useTaskStatusToggle', () => ({ useTaskStatusActions: () => STATUS }));
 const NOBODY = {};
@@ -182,7 +186,13 @@ describe('DayStartReviewDialog → a write that failed', () => {
     expect(invokeMock).toHaveBeenCalledTimes(2);
   });
 
-  it("holds back the rest of a busy provider's account, never another account's", async () => {
+  /** The tasks the review sent, in order. */
+  const sent = () =>
+    invokeMock.mock.calls
+      .filter(([cmd]) => cmd === 'update_task')
+      .map(([, args]) => (args as { task: Task }).task.id);
+
+  it('goes on after a busy provider: what cannot go now is kept on this device', async () => {
     invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
       args.task.id === 't1' ? Promise.reject(BUSY) : Promise.resolve(args.task),
     );
@@ -193,12 +203,61 @@ describe('DayStartReviewDialog → a write that failed', () => {
     ]);
     fireEvent.click(await screen.findByRole('button', { name: 'Alle auf heute' }));
     await waitFor(() => expect(announce).toHaveBeenCalledWith(PARTLY));
-    // t2 shares t1's busy account, in another list, and waits; t3 is another
-    // account's.
-    expect(invokeMock.mock.calls.map(([, args]) => (args as { task: Task }).task.id)).toEqual([
-      't1',
-      't3',
+    expect(sent()).toEqual(['t1', 't2', 't3']);
+  });
+
+  it("holds back a repeating task's check-off at a busy provider, never another account's", async () => {
+    // A turn of a repeating task never waits (F11), so sending it would only
+    // keep the provider busy longer.
+    const overdue = (id: string, title: string, list?: string, recurrence: unknown = null) =>
+      ({
+        ...slipped(id, title, list),
+        scheduled_date: null,
+        deadline_date: yesterday(),
+        recurrence,
+      }) as Task;
+    const daily = { frequency: 'daily', interval: 1 };
+    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
+      args.task.id === 't1' ? Promise.reject(BUSY) : Promise.resolve(args.task),
+    );
+    await open([
+      overdue('t1', 'Einkaufen'),
+      overdue('t2', 'Gießen', 'L3', daily),
+      overdue('t3', 'Putzen', 'L3'),
+      overdue('t4', 'Bericht', 'L2', daily),
     ]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle erledigt' }));
+    await waitFor(() => expect(announce).toHaveBeenCalledWith(PARTLY));
+    // t2 shares t1's busy account, in another list; t4 is another account's.
+    expect(sent()).toEqual(['t1', 't3', 't4']);
+  });
+
+  it('says how many of a batch are only on this device yet', async () => {
+    const waiting = (id: string) => ({ task_id: id, list_id: 'L1', account_id: 'a', state: 'waiting' });
+    invokeMock.mockImplementation((cmd: string, args: { task: Task }) => {
+      if (cmd === 'pending_changes') {
+        return Promise.resolve({
+          accounts: [{ account_id: 'a', paused: false, hold: null, next_at_ms: null }],
+          changes: [waiting('t1'), waiting('t2')],
+        });
+      }
+      if (cmd === 'list_accounts') return Promise.resolve([{ id: 'a', display_name: 'Google' }]);
+      return Promise.resolve(
+        args.task.list_id === 'L1' ? { ...args.task, pending: 'not_sent' } : args.task,
+      );
+    });
+    await open([
+      slipped('t1', 'Einkaufen'),
+      slipped('t2', 'Putzen'),
+      slipped('t3', 'Bericht', 'L2'),
+    ]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle auf heute' }));
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(
+        '3 Aufgaben auf heute übernommen. 2 Änderungen sind bisher nur auf diesem Gerät ' +
+          'gespeichert. Aperio schickt sie weiter, sobald Google antwortet.',
+      ),
+    );
   });
 
   it('names a refused row beside one whose answer was lost (TODO B14)', async () => {
@@ -226,7 +285,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
     // not. "All handled" would speak over the sentence and close with it
     // unseen; the dialog shows both with Close only (Toni, 2026-10-24).
     STATUS.set = async (_task, _status, say) => {
-      say?.(PARTLY);
+      say?.failed(PARTLY);
       return true;
     };
     const onClose = vi.fn();
@@ -245,7 +304,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
     TASKS.version = 5;
     TASKS.fetched = 4;
     STATUS.set = async (_task, _status, say) => {
-      say?.(PARTLY);
+      say?.failed(PARTLY);
       return true;
     };
     const lead = 'Zwei Aufgaben auf heute gelegt.';
@@ -279,7 +338,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
     // success: no row is resolved, the re-read no longer lists the task.
     // The phone shows the same notice.
     STATUS.set = async (_task, _status, say) => {
-      say?.(PARTLY);
+      say?.failed(PARTLY);
       TASKS.rows = [];
       return false;
     };
@@ -346,11 +405,46 @@ describe('DayStartReviewDialog → a write that failed', () => {
     expect(closes).toHaveBeenCalledTimes(1);
   });
 
-  it('closes as handled where the action that cleared the last row worked', async () => {
+  it('says an action once where a later read takes the other rows away', async () => {
+    // "Done" on a parent completes its subtask too, whose own row goes with the
+    // next read only: the sentence has been heard by then.
+    const said = '„Umzug“ erledigt. Eine weitere Aufgabe wurde mit aktualisiert.';
+    STATUS.set = async (_task, _status, say) => {
+      say?.done(said);
+      return true;
+    };
+    const onClose = vi.fn();
+    TASKS.rows = [slipped('p1', 'Umzug'), slipped('c1', 'Kartons')];
+    const { DayStartReviewDialog } = await import('./DayStartReviewDialog');
+    const view = render(<DayStartReviewDialog isOpen onClose={onClose} />);
+    const [first] = await screen.findAllByRole('button', { name: 'Erledigt' });
+    fireEvent.click(first);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Erledigt' })).toHaveLength(1));
+    // The announcer has written it two frames later, and the read follows closely.
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+    TASKS.rows = [];
+    view.rerender(<DayStartReviewDialog isOpen onClose={onClose} />);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announce.mock.calls.map(([text]) => text as string).filter((text) => text)).toEqual([
+      said,
+      'Alle Einträge bearbeitet.',
+    ]);
+    STATUS.set = async () => true;
+  });
+
+  it('closes as handled where the action that cleared the last row worked, its own words first', async () => {
+    // "All handled" alone would cut off what the last action said, also that it
+    // is only on this device yet.
+    const said = '„Einkaufen“ erledigt. Auf diesem Gerät gespeichert.';
+    STATUS.set = async (_task, _status, say) => {
+      say?.done(said);
+      return true;
+    };
     const onClose = vi.fn();
     await open([slipped('t1', 'Einkaufen')], onClose);
     fireEvent.click(await screen.findByRole('button', { name: 'Erledigt' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(announce).toHaveBeenCalledWith('Alle Einträge bearbeitet.');
+    expect(announce).toHaveBeenLastCalledWith(`${said} Alle Einträge bearbeitet.`);
+    STATUS.set = async () => true;
   });
 });

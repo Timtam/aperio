@@ -3263,20 +3263,23 @@ impl Host {
     }
 
     /// Update a task from a JSON `cal_core::Task`; returns the saved `Task` as
-    /// JSON. `previous_list_id` is the list the editor loaded the task from:
-    /// where it differs from the task's `list_id`, the save is a move. The one
-    /// write path both hosts share (`host_core::task_write::update_task`).
-    /// Nothing waits yet: no view could show it.
+    /// JSON. `before_json` is the task as it was shown when the edit began, and
+    /// `previous_list_id` the list the editor loaded it from: where it differs
+    /// from the task's `list_id`, the save is a move. The one write path both
+    /// hosts share (`host_core::task_write::update_task`). With `may_wait` a task
+    /// comes back that says so (`pending`) where the provider cannot take it now.
     pub fn update_task_json(
         &self,
         task_json: String,
+        before_json: String,
         previous_list_id: Option<String>,
+        may_wait: bool,
     ) -> Result<String, StoreError> {
         let save = host_core::task_write::TaskSave {
             task: from_json("task", &task_json)?,
-            before: None,
+            before: from_json("before", &before_json)?,
             previous_list_id,
-            may_wait: false,
+            may_wait,
         };
         let host = self.task_writes();
         let saved = self
@@ -3286,17 +3289,23 @@ impl Host {
         to_json(&saved)
     }
 
-    /// Delete a task (`host_core::task_write::delete_task`). Omitting `list_id`
-    /// for an external task can't route: it is looked for in the local store
-    /// and `NotFound`s; callers that listed the task pass its `list_id`.
-    pub fn delete_task(&self, id: String, list_id: Option<String>) -> Result<(), StoreError> {
+    /// Delete a task of the list `list_id` (`host_core::task_write::delete_task`).
+    /// With `may_wait` the task as JSON where the provider cannot take that now:
+    /// it is shown so until the deletion arrives. `None` once the task is gone.
+    pub fn delete_task_json(
+        &self,
+        id: String,
+        list_id: String,
+        may_wait: bool,
+    ) -> Result<Option<String>, StoreError> {
         let host = self.task_writes();
-        self.runtime
+        let shown = self
+            .runtime
             .block_on(host_core::task_write::delete_task(
-                &host, id, list_id, false,
+                &host, id, list_id, may_wait,
             ))
             .map_err(map_store_err)?;
-        Ok(())
+        shown.as_ref().map(to_json).transpose()
     }
 
     /// Sections of a list as a JSON array (`cal_core::Section[]`), routed to the
@@ -10147,6 +10156,7 @@ mod tests {
             "completed_at": null, "etag": null
         }))
         .unwrap();
+        let original_json = serde_json::to_string(&original).unwrap();
         host.cache
             .replace_list_tasks("acc-x", "L1", &[original])
             .unwrap();
@@ -10164,7 +10174,7 @@ mod tests {
             "completed_at": null, "etag": null
         });
         let moved = host
-            .update_task_json(task.to_string(), Some("L1".into()))
+            .update_task_json(task.to_string(), original_json, Some("L1".into()), false)
             .expect("the move stands");
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
         assert_eq!(moved["id"], "t-new");
@@ -10295,7 +10305,7 @@ mod tests {
         task["assignees"] = serde_json::json!([{ "id": "7", "name": "Ana", "email": null }]);
 
         let moved = host
-            .update_task_json(task.to_string(), Some(local.clone()))
+            .update_task_json(task.to_string(), created, Some(local.clone()), false)
             .unwrap();
 
         let named: Vec<String> = target
@@ -10356,7 +10366,7 @@ mod tests {
         task["assignees"] = serde_json::json!([{ "id": "7", "name": "Ana", "email": null }]);
 
         let moved = host
-            .update_task_json(task.to_string(), Some(local.clone()))
+            .update_task_json(task.to_string(), created, Some(local.clone()), false)
             .unwrap();
 
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
@@ -10534,12 +10544,17 @@ mod tests {
             "created_at": "2026-05-01T00:00:00Z", "updated_at": "2026-05-01T00:00:00Z",
             "completed_at": null, "etag": null
         });
-        assert!(host.update_task_json(task.to_string(), None).is_err());
+        let task = task.to_string();
+        assert!(host
+            .update_task_json(task.clone(), task, None, false)
+            .is_err());
         assert!(generation() > before, "a failed save reads the list again");
 
         // A delete whose answer was lost may have landed (277).
         let before = generation();
-        assert!(host.delete_task("t-1".into(), Some("L1".into())).is_err());
+        assert!(host
+            .delete_task_json("t-1".into(), "L1".into(), false)
+            .is_err());
         assert!(
             generation() > before,
             "a failed delete reads the list again"
@@ -11579,7 +11594,7 @@ mod tests {
             )
         );
         let err = host
-            .delete_task("t-1".into(), Some("L9".into()))
+            .delete_task_json("t-1".into(), "L9".into(), false)
             .unwrap_err();
         let not_found = |words: &str| {
             (
@@ -13985,7 +14000,7 @@ mod tests {
         // branch), which the local adapter resolves as a single SQL UPDATE on
         // the list_id column.
         task["list_id"] = serde_json::json!(list_b);
-        host.update_task_json(task.to_string(), Some(list_a.clone()))
+        host.update_task_json(task.to_string(), created, Some(list_a.clone()), false)
             .unwrap();
 
         // B now holds it; A no longer does.
@@ -14025,7 +14040,7 @@ mod tests {
             Err(StoreError::InvalidField { ref field, .. }) if field == "task"
         ));
         assert!(matches!(
-            host.update_task_json("{not json}".to_string(), None),
+            host.update_task_json("{not json}".into(), "{}".into(), None, false),
             Err(StoreError::InvalidField { ref field, .. }) if field == "task"
         ));
     }
@@ -14048,7 +14063,7 @@ mod tests {
         let task_id = task["id"].as_str().unwrap().to_string();
         // previous_list_id == list_id → in-place edit, not a move.
         task["title"] = serde_json::json!("Renamed");
-        host.update_task_json(task.to_string(), Some(list.clone()))
+        host.update_task_json(task.to_string(), created, Some(list.clone()), false)
             .unwrap();
         let reread: serde_json::Value =
             serde_json::from_str(&host.task_json(task_id).unwrap()).unwrap();
@@ -14090,7 +14105,8 @@ mod tests {
             "placement": "backlog"
         });
         // In-place edit (no move): previous == current.
-        host.update_task_json(task.to_string(), Some(list)).unwrap();
+        host.update_task_json(task.to_string(), created, Some(list), false)
+            .unwrap();
         let reread: serde_json::Value =
             serde_json::from_str(&host.task_json(task_id).unwrap()).unwrap();
         assert!(

@@ -46,6 +46,7 @@ import { useDialogState } from '../../state/dialogStateContext';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
+import { withWaiting } from '../../state/waitingWords';
 import type { Section, Task } from '../../api/types';
 import { duplicateTaskAndSay } from '../duplicateActions';
 import { suppressGroupHeaderKey } from './taskTreeKeys';
@@ -416,8 +417,9 @@ export function TaskView() {
       }
       try {
         let kept: string | null = null;
+        let saved: Task | null = null;
         if (task.list_id === sectionListId) {
-          await moveTaskToSection(task, sectionId);
+          saved = await moveTaskToSection(task, sectionId);
         } else {
           // The drop target IS a section, so the move files there
           // directly — no intermediate state where the task sits in the
@@ -434,7 +436,8 @@ export function TaskView() {
           );
         }
         invalidateData();
-        announce(kept ?? t('views.tasks.movedToSection', { title: task.title }));
+        const said = kept ?? t('views.tasks.movedToSection', { title: task.title });
+        announce(await withWaiting(said, [saved], t));
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
         // read. One that failed at a subtask says first what its rows that

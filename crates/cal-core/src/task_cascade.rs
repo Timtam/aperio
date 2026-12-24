@@ -51,6 +51,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::operation::{is_leaving, PendingMark};
 use crate::types::TaskStatus;
 
 /// What the planners read of a task — by the same field names as `Task`, so a
@@ -65,6 +66,9 @@ pub struct CascadeTask {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub scheduled_date: Option<String>,
+    /// What it says of a change that has not arrived.
+    #[serde(default)]
+    pub pending: Option<PendingMark>,
 }
 
 /// How the planners behave, decided by the surface.
@@ -227,17 +231,22 @@ pub fn derive_status_from_children(
 
 /// The rows, indexed: by id (the last row wins a duplicate id, as a JS `Map`
 /// built from the entries did), and children by parent in row order. An
-/// empty parent id is no parent.
+/// empty parent id is no parent. A task on its way out is nobody's child and
+/// nobody's parent any more, unless it is `pressed`: what you change yourself
+/// stays.
 struct Rows<'a> {
     by_id: HashMap<&'a str, &'a CascadeTask>,
     children: HashMap<&'a str, Vec<&'a CascadeTask>>,
 }
 
 impl<'a> Rows<'a> {
-    fn index(tasks: &'a [CascadeTask]) -> Self {
+    fn index(tasks: &'a [CascadeTask], pressed: Option<&str>) -> Self {
         let mut by_id = HashMap::new();
         let mut children: HashMap<&str, Vec<&CascadeTask>> = HashMap::new();
         for task in tasks {
+            if is_leaving(task.pending) && pressed != Some(task.id.as_str()) {
+                continue;
+            }
             by_id.insert(task.id.as_str(), task);
             if let Some(parent) = non_empty(task.parent_id.as_deref()) {
                 children.entry(parent).or_default().push(task);
@@ -290,7 +299,7 @@ pub fn plan_status_cascade(
     status: TaskStatus,
     options: &CascadeOptions,
 ) -> Vec<StatusWrite> {
-    let rows = Rows::index(tasks);
+    let rows = Rows::index(tasks, Some(task_id));
     let root = rows.by_id.get(task_id).copied();
 
     if !options.cascade_enabled {
@@ -409,7 +418,7 @@ pub fn plan_ancestor_recompute(
     if !options.cascade_enabled {
         return Vec::new();
     }
-    let rows = Rows::index(tasks);
+    let rows = Rows::index(tasks, None);
     let mut writes = Vec::new();
     let mut overrides: HashMap<&str, TaskStatus> = HashMap::new();
     let mut current_id = non_empty(Some(parent_id));
@@ -622,6 +631,64 @@ mod contract {
                 case["note"].as_str().unwrap_or("")
             );
         }
+    }
+
+    /// A subtask whose deletion waits is still in the list. Written with its
+    /// family it would stay, and it says nothing of its parent any more.
+    #[test]
+    fn a_task_on_its_way_out_is_no_family() {
+        for leaving in [PendingMark::Deleting, PendingMark::DeletionQuestion] {
+            no_family(Some(leaving));
+        }
+    }
+
+    fn no_family(leaving: Option<PendingMark>) {
+        let task = |id: &str, parent: Option<&str>, pending: Option<PendingMark>| CascadeTask {
+            id: id.into(),
+            status: TaskStatus::Open,
+            parent_id: parent.map(Into::into),
+            scheduled_date: None,
+            pending,
+        };
+        let ids = |writes: Vec<StatusWrite>| -> Vec<String> {
+            writes.into_iter().map(|write| write.task_id).collect()
+        };
+        let options = CascadeOptions::default();
+        let done = |tasks: &[CascadeTask], id: &str| {
+            ids(plan_status_cascade(
+                tasks,
+                id,
+                TaskStatus::Completed,
+                &options,
+            ))
+        };
+        let family = |b: Option<PendingMark>, p: Option<PendingMark>| {
+            [
+                task("p", None, p),
+                task("a", Some("p"), None),
+                task("b", Some("p"), b),
+                task("below", Some("b"), None),
+            ]
+        };
+        assert_eq!(done(&family(leaving, None), "p"), ["p", "a"]);
+        let parent = |b: Option<PendingMark>| {
+            let writes =
+                plan_status_cascade(&family(b, None), "a", TaskStatus::Completed, &options);
+            writes
+                .last()
+                .map(|write| (write.task_id.clone(), write.status))
+        };
+        assert_eq!(parent(leaving), Some(("p".into(), TaskStatus::Completed)));
+        assert_eq!(parent(None), Some(("p".into(), TaskStatus::InProgress)));
+        let recomputed = plan_ancestor_recompute(&family(leaving, None), "p", &options);
+        assert_eq!(recomputed, []);
+        // A parent on its way out is not written either.
+        assert_eq!(done(&family(None, leaving), "a"), ["a"]);
+        // What you check off yourself stays, and counts.
+        assert_eq!(done(&family(leaving, None), "b"), ["b", "below", "p"]);
+        // Any other mark says nothing about that.
+        let unsent = Some(PendingMark::NotSent);
+        assert_eq!(done(&family(unsent, None), "p"), ["p", "a", "b", "below"]);
     }
 
     #[test]

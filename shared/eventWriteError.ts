@@ -631,43 +631,53 @@ export const LEFT_ALONE: unique symbol = Symbol('left alone');
  * not set off the provider's throttling by itself. Every write is attempted,
  * except after a busy provider ({@link metBusyProvider}): it would turn the
  * rest of its lane away as well, and each of them would keep it busy longer,
- * so the rest of that lane is held back and counts as not written. Other
- * lanes go on. Without `laneOf` every item is in one lane. A write that left
- * its item alone says so ({@link LEFT_ALONE}). What landed comes back, and the failure reads as {@link failureOfWrites} says — never
- * "nothing was changed" while another write landed or may have. Where the
+ * so the rest of that lane is held back and counts as not written. Only what
+ * can wait (`canWait`) is written all the same: it is kept on this device, not
+ * sent. Other lanes go on. Without `laneOf` every item is in one lane. A write
+ * that left its item alone says so ({@link LEFT_ALONE}). What landed comes
+ * back, with what its write answered (`saved`, in the same order), and the
+ * failure reads as {@link failureOfWrites} says — never "nothing was changed"
+ * while another write landed or may have. Where the
  * busy provider held writes back, its failure is said first: the rest was
  * never tried, and "try again later" is what to say about it. `null` when
  * every write landed.
  */
-export async function writeAll<T>(
+export async function writeAll<T, R = unknown>(
   step: string,
   items: readonly T[],
-  write: (item: T) => Promise<unknown>,
-  { laneOf = () => '' }: { laneOf?: (item: T) => string } = {},
-): Promise<{ landed: T[]; failure: unknown }> {
+  write: (item: T) => Promise<R | typeof LEFT_ALONE>,
+  {
+    laneOf = () => '',
+    canWait = () => false,
+  }: { laneOf?: (item: T) => string; canWait?: (item: T) => boolean } = {},
+): Promise<{ landed: T[]; saved: R[]; failure: unknown }> {
   const landed: T[] = [];
+  const saved: R[] = [];
   const failures: unknown[] = [];
   // The busy failure that closed each lane.
   const closed = new Map<string, unknown>();
   let heldBack: { err: unknown } | null = null;
   for (const item of items) {
     const lane = laneOf(item);
-    if (closed.has(lane)) {
+    if (closed.has(lane) && !canWait(item)) {
       heldBack ??= { err: closed.get(lane) };
       continue;
     }
     try {
-      if ((await write(item)) !== LEFT_ALONE) landed.push(item);
+      const answer = await write(item);
+      if (answer === LEFT_ALONE) continue;
+      landed.push(item);
+      saved.push(answer);
     } catch (err) {
       failures.push(err);
-      if (metBusyProvider(err)) closed.set(lane, err);
+      if (metBusyProvider(err) && !closed.has(lane)) closed.set(lane, err);
     }
   }
-  if (failures.length === 0) return { landed, failure: null };
+  if (failures.length === 0) return { landed, saved, failure: null };
   const lead = heldBack?.err;
   const said =
     heldBack == null ? failures : [lead, ...failures.filter((err) => err !== lead)];
-  return { landed, failure: failureOfWrites(step, said, landed.length > 0) };
+  return { landed, saved, failure: failureOfWrites(step, said, landed.length > 0) };
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

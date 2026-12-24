@@ -32,6 +32,11 @@ reason: WriteError | null,
  */
 unsure: boolean, 
 /**
+ * A deletion whose task you saved again after its request went out: it is not
+ * sent once more.
+ */
+taken_back: boolean, 
+/**
  * It is a question because the account has other settings than when it was
  * made: the task there may be another one.
  */

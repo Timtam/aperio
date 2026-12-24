@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AppState } from 'react-native';
 
+import { announceAround } from '../a11y/speechHold';
 import { syncConflictCount, syncStatus, type SyncStatus } from '../api/sync';
 import { subscribeSyncActivity } from './syncActivity';
 
@@ -140,7 +141,7 @@ export function useSyncStatus(): SyncStatusInfo {
     prevTone.current = tone;
     if (first) return;
     if (tone === 'schema_too_old' || tone === 'conflict' || tone === 'error') {
-      AccessibilityInfo.announceForAccessibility(`${t('syncStatus.label')}: ${label}`);
+      announceAround(`${t('syncStatus.label')}: ${label}`);
     }
   }, [tone, label, t]);
 

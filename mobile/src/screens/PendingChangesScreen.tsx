@@ -35,6 +35,7 @@ import {
 } from '@aperio/shared';
 
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
+import { announceAround, sayWhole } from '../a11y/speechHold';
 import { listAccounts, type Account } from '../api/accounts';
 import {
   decidePendingChange,
@@ -53,6 +54,7 @@ import {
 import { isReordered, pendingFocusAfter } from '../state/pendingFocus';
 import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { useTaskStore } from '../state/taskStoreContext';
+import { whenAlertCanShow } from '../state/whenAlertCanShow';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Settings → Pending changes: what has not reached its provider yet, what needs
@@ -81,6 +83,10 @@ interface Acting {
   /** It is being sent. */
   sending?: boolean;
 }
+
+/** What an action says, from the list as read afterwards and whether Aperio was
+ *  away meanwhile; `null` where the news says it. */
+type Sentence = (now: PendingChanges | null, cameBack: boolean) => string | null;
 
 export default function PendingChangesScreen({
   navigation,
@@ -215,11 +221,12 @@ export default function PendingChangesScreen({
   }, [busy, settle]);
 
   /** Do something, show what is there afterwards, and say how it went: `work`
-   *  answers with the sentence, made from that list. */
+   *  answers with the sentence, made from that list, and from whether Aperio was
+   *  away meanwhile. `null`: the news says it. */
   const act = async (
     change: PendingChange,
     action: keyof PendingActions,
-    work: () => Promise<(now: PendingChanges | null) => string>,
+    work: () => Promise<Sentence>,
   ) => {
     if (busy) return;
     const { id, title } = change;
@@ -227,18 +234,24 @@ export default function PendingChangesScreen({
     const pressed = Date.now();
     const before = groups.flatMap((group) => group.items.map((change) => change.id));
     order.current = { before, moved: false };
-    let sentence: (now: PendingChanges | null) => string;
+    let sentence: Sentence;
     try {
       sentence = await work();
     } catch (err) {
       sentence = () => t('pendingChanges.failed', { reason: writeErrorMessage(err, t) });
     }
     await reloadPendingChanges();
-    const say = sentence(pendingListNow());
+    // Said only where you hear it, and never over the lock: the core takes the
+    // outcome as told, so nothing says it again.
+    const cameBack = await whenAlertCanShow();
+    const say = sentence(pendingListNow(), cameBack);
     const stillThere =
       !gone.current && navigation.isFocused() && Date.now() - pressed < STILL_THERE_MS;
-    if (stillThere) done.current = { before, id, action, say };
-    else AccessibilityInfo.announceForAccessibility(`${title}: ${say}`);
+    if (say != null) {
+      if (cameBack) void sayWhole(`${title}: ${say}`);
+      else if (stillThere) done.current = { before, id, action, say };
+      else announceAround(`${title}: ${say}`);
+    }
     setActing(null);
   };
 
@@ -246,7 +259,14 @@ export default function PendingChangesScreen({
     AccessibilityInfo.announceForAccessibility(t('pendingChanges.retrying'));
     void act(change, 'retry', async () => {
       const after = await retryPendingChange(change.id);
-      return () => retriedSentence(after, words);
+      // As it stands when it is said: that may be long after the answer.
+      return (now, cameBack) => {
+        const later = now?.changes.find(({ id }) => id === change.id) ?? after;
+        const isOver = later?.state !== 'waiting' && later?.state !== 'sending';
+        // What became of it while you were away is news, which is told next.
+        if (cameBack && isOver && later?.state !== after?.state) return null;
+        return retriedSentence(later, words);
+      };
     });
   };
   const drop = (change: PendingChange, action: 'discard' | 'remove') =>

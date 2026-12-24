@@ -22,6 +22,7 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLocalDate } from '../intl/dateTimeField';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -137,15 +138,15 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
           // editor's convention): a reopened task has no completion stamp.
           completed_at: nextStatus === 'completed' ? task.completed_at : null,
         };
-        await updateTask(updated);
-        AccessibilityInfo.announceForAccessibility(
+        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const said =
           choice.kind === 'date'
             ? t('dialogs.plan.plannedAnnouncement', {
                 title: task.title,
                 date: fmtDate(choice.iso),
               })
-            : t('dialogs.plan.backloggedAnnouncement', { title: task.title }),
-        );
+            : t('dialogs.plan.backloggedAnnouncement', { title: task.title });
+        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [saved], t));
         navigation.goBack();
       } catch (err) {
         const message = writeErrorMessage(err, t);

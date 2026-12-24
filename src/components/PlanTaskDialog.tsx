@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { updateTask } from '../api/client';
 import type { Task } from '../api/types';
 import {
   eventWriteLeftover,
@@ -14,6 +14,7 @@ import {
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { withWaiting } from '../state/waitingWords';
 import { Modal } from './Modal';
 
 /**
@@ -99,14 +100,13 @@ export function PlanTaskDialog({
           // data-loss bug.)
           deadline_date: task.deadline_date,
           deadline_time: task.deadline_time,
-          status:
-            choice.kind === 'backlog' && task.status === 'completed'
-              ? 'open'
-              : task.status,
+          ...(choice.kind === 'backlog' && task.status === 'completed'
+            ? { status: 'open', completed_at: null }
+            : {}),
           // Bump the timestamp so sync engines pick up the change.
           updated_at: new Date().toISOString(),
         };
-        await invoke<Task>('update_task', { task: updated });
+        const saved = await updateTask(updated, { before: task, mayWait: true });
         const announcement =
           choice.kind === 'date'
             ? t('dialogs.plan.plannedAnnouncement', {
@@ -116,7 +116,7 @@ export function PlanTaskDialog({
             : t('dialogs.plan.backloggedAnnouncement', {
                 title: task.title,
               });
-        announce(announcement);
+        announce(await withWaiting(announcement, [saved], t));
         onPlanned();
         onClose();
       } catch (err) {

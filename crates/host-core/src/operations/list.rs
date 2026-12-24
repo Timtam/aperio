@@ -67,6 +67,9 @@ pub struct PendingChange {
     pub reason: Option<WriteError>,
     /// A request went out whose answer never came: it may have arrived.
     pub unsure: bool,
+    /// A deletion whose task you saved again after its request went out: it is not
+    /// sent once more.
+    pub taken_back: bool,
     /// It is a question because the account has other settings than when it was
     /// made: the task there may be another one.
     pub account_changed: bool,
@@ -120,6 +123,8 @@ pub struct PendingNews {
     pub kind: OperationKind,
     pub state: OperationState,
     pub title: String,
+    /// Why it is not saved, or not all of it.
+    pub reason: Option<WriteError>,
 }
 
 impl Operations {
@@ -336,6 +341,7 @@ impl Operations {
                     kind: op.kind,
                     state: op.state,
                     title: op.title,
+                    reason: op.last_error,
                 });
             }
             Ok(news)
@@ -406,6 +412,7 @@ impl Operations {
             what: op.change.map(what),
             reason: op.last_error,
             unsure: op.unsure,
+            taken_back: op.taken_back,
             account_changed,
             behind_another: op.after.is_some(),
             hold: None,

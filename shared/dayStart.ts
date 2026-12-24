@@ -18,6 +18,7 @@
 // core reads), and the core's own contract test reads the same file.
 
 import { todayIsoKey } from './taskDay';
+import { isLeaving } from './taskSave';
 import type {
   CarryOverDefault,
   DayStartIdentity,
@@ -70,6 +71,7 @@ function wire(tasks: Task[]): DayStartTask[] {
     deadline_date: t.deadline_date ?? null,
     deadline_reminder_days: t.deadline_reminder_days ?? null,
     assignees: t.assignees.map((a) => a.id),
+    pending: t.pending ?? null,
   }));
 }
 
@@ -261,15 +263,16 @@ export function sameTaskDay(a: string | null | undefined, b: string | null | und
  * Whether a task still stands as a silent day-start batch (the carry-over,
  * the deadline pin) planned it: the same day, deadline and status. The batch
  * writes one task after the other, so a write can go out long after the plan;
- * a day the user set, a task completed or a deadline moved meanwhile is the
- * user's, and the batch leaves that task alone. Desktop and phone ask this
- * before each write.
+ * a day the user set, a task completed, deleted or a deadline moved meanwhile
+ * is the user's, and the batch leaves that task alone: a deletion that waits
+ * would be taken back. Desktop and phone ask this before each write.
  */
 export function standsAsPlanned(now: Task, planned: Task): boolean {
   return (
     sameTaskDay(now.scheduled_date, planned.scheduled_date) &&
     sameTaskDay(now.deadline_date, planned.deadline_date) &&
-    now.status === planned.status
+    now.status === planned.status &&
+    !isLeaving(now)
   );
 }
 

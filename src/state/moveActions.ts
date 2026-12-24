@@ -2,7 +2,6 @@
 // Move/Copy dialog and the drag-and-drop handlers so the two paths stay in
 // lock-step. Pure async functions over the Tauri commands — no React.
 
-import { invoke } from '@tauri-apps/api/core';
 import { differenceInCalendarDays } from 'date-fns';
 
 import {
@@ -52,6 +51,7 @@ import {
   getWholeSeries,
   setEventColor,
   updateEvent as apiUpdateEvent,
+  updateTask,
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
 
@@ -120,9 +120,7 @@ export async function moveTaskToSection(
   task: Task,
   sectionId: string | null,
 ): Promise<Task> {
-  return invoke<Task>('update_task', {
-    task: { ...task, section_id: sectionId },
-  });
+  return updateTask({ ...task, section_id: sectionId }, { before: task, mayWait: true });
 }
 
 /**
@@ -157,8 +155,8 @@ export async function moveTaskToList(
   options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
   const times = options.withoutTimes ? WITHOUT_TIMES : {};
-  const movedParent = await invoke<Task>('update_task', {
-    task: {
+  const movedParent = await updateTask(
+    {
       ...task,
       list_id: targetListId,
       section_id: sectionId,
@@ -166,13 +164,13 @@ export async function moveTaskToList(
       assignees: assigneesAfterMove(task, targetListId),
       ...times,
     },
-    previousListId: task.list_id,
-  });
+    { before: task, previousListId: task.list_id },
+  );
   const moved = [movedParent];
   try {
     for (const child of children) {
-      const movedChild = await invoke<Task>('update_task', {
-        task: {
+      const movedChild = await updateTask(
+        {
           ...child,
           list_id: targetListId,
           parent_id: movedParent.id,
@@ -181,8 +179,8 @@ export async function moveTaskToList(
           assignees: assigneesAfterMove(child, targetListId),
           ...times,
         },
-        previousListId: child.list_id,
-      });
+        { before: child, previousListId: child.list_id },
+      );
       moved.push(movedChild);
     }
   } catch (err) {
@@ -208,14 +206,19 @@ export async function moveTaskToList(
 export async function scheduleTaskOnDay(
   task: Task,
   dayKey: string,
+  /** Its time of day goes too: a drop on an hour of a list that keeps whole
+   *  days, which says that the time was not kept. */
+  { withoutTime = false }: { withoutTime?: boolean } = {},
 ): Promise<Task> {
-  return invoke<Task>('update_task', {
-    task: {
+  return updateTask(
+    {
       ...task,
+      ...(withoutTime ? { scheduled_time: null, scheduled_end_time: null } : {}),
       scheduled_date: dayKey,
       updated_at: new Date().toISOString(),
     },
-  });
+    { before: task, mayWait: true },
+  );
 }
 
 /**
@@ -231,8 +234,8 @@ export async function scheduleTaskAtTime(
 ): Promise<Task> {
   const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, '0');
   const mm = String(minuteOfDay % 60).padStart(2, '0');
-  return invoke<Task>('update_task', {
-    task: {
+  return updateTask(
+    {
       ...task,
       scheduled_date: dayKey,
       scheduled_time: `${hh}:${mm}:00`,
@@ -244,7 +247,8 @@ export async function scheduleTaskAtTime(
       scheduled_end_time: shiftedEnd(task, minuteOfDay),
       updated_at: new Date().toISOString(),
     },
-  });
+    { before: task, mayWait: true },
+  );
 }
 
 /** The block's end after a drag to `minuteOfDay`, keeping its LENGTH. `null`
@@ -274,13 +278,10 @@ function shiftedEnd(task: Task, minuteOfDay: number): string | null {
  * resurface day.
  */
 export async function surfaceTaskNow(task: Task): Promise<Task> {
-  return invoke<Task>('update_task', {
-    task: {
-      ...task,
-      resurface_date: null,
-      updated_at: new Date().toISOString(),
-    },
-  });
+  return updateTask(
+    { ...task, resurface_date: null, updated_at: new Date().toISOString() },
+    { before: task, mayWait: true },
+  );
 }
 
 /**
@@ -293,15 +294,16 @@ export async function surfaceTaskNow(task: Task): Promise<Task> {
  * the plan dialog's "back to backlog" — a completed task reopens to `open`.
  */
 export async function moveTaskToBacklog(task: Task): Promise<Task> {
-  return invoke<Task>('update_task', {
-    task: {
+  return updateTask(
+    {
       ...task,
       scheduled_date: null,
       scheduled_time: null,
-      status: task.status === 'completed' ? 'open' : task.status,
+      ...(task.status === 'completed' ? { status: 'open', completed_at: null } : {}),
       updated_at: new Date().toISOString(),
     },
-  });
+    { before: task, mayWait: true },
+  );
 }
 
 const anewReads: AnewReads<CalendarEvent> = { getEventById, getWholeSeries };

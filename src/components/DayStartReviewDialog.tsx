@@ -7,7 +7,6 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 
 import {
   actionableDescendants,
@@ -29,6 +28,7 @@ import {
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
 import type { Task } from '../api/types';
 import { todayIsoKey } from '../intl/taskDay';
 import { useCurrentUserByList } from '../state/currentUser';
@@ -36,6 +36,7 @@ import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { useTasks } from '../state/useTasks';
+import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
 import { snoozeDayStartReview } from './dayStartReview';
 import { Modal } from './Modal';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
@@ -286,11 +287,12 @@ export function DayStartReviewDialog({
   // and the × close without burning a snooze, and the intro copy swaps.
   const remindersOnly = totalRemaining === 0 && hasReminders;
 
-  // The last action's failure, said: where that action cleared the last rows,
-  // "All handled" would speak over it and the dialog close with it unseen.
-  // It then stays on screen with Close instead (Toni, 2026-10-24), as any save
-  // that landed in part does. Every action starts without one.
-  const lastFailure = useRef<{ sentence: string; until: number } | null>(null);
+  // What the last action said: where it cleared the last rows, "All handled"
+  // would speak over it, also over that its change only waits. It comes first
+  // then, in the same announcement. A failure would be gone with the dialog
+  // too: that stays on screen with Close instead (Toni, 2026-10-24), as any
+  // save that landed in part does. Every action starts without one.
+  const lastSaid = useRef<{ sentence: string; until: number; failed: boolean } | null>(null);
   // Whether this opening said a failure: the empty-state guard below must not
   // close over one before the effect shows it.
   const [failureSaid, setFailureSaid] = useState(false);
@@ -299,12 +301,30 @@ export function DayStartReviewDialog({
     (sentence: string) => {
       // Kept only while its re-read and the refresh after it may still clear
       // the rows: a later emptying, by another device say, is not its doing.
-      lastFailure.current = { sentence, until: Date.now() + FAILED_WRITE_WATCH_MS };
+      const until = Date.now() + FAILED_WRITE_WATCH_MS;
+      lastSaid.current = { sentence, until, failed: true };
       setFailureSaid(true);
       announce(sentence);
     },
     [announce],
   );
+  /** Say what an action did, before the rows it clears are gone. */
+  const sayDone = useCallback(
+    (sentence: string) => {
+      const until = Date.now() + FAILED_WRITE_WATCH_MS;
+      lastSaid.current = { sentence, until, failed: false };
+      announce(sentence);
+    },
+    [announce],
+  );
+  /** "All handled", behind what the last action said, and whether that failed. */
+  const allHandled = useCallback(() => {
+    const kept = lastSaid.current;
+    lastSaid.current = null;
+    const done = t('dialogs.dayStartReview.allHandled');
+    if (kept == null || Date.now() >= kept.until) return { said: done, failed: false };
+    return { said: `${kept.sentence} ${done}`, failed: kept.failed };
+  }, [t]);
 
   // Close when the actionable list empties out mid-session — the user just
   // cleared everything, no point keeping the modal up.
@@ -320,13 +340,11 @@ export function DayStartReviewDialog({
     if (hasReminders) return;
     // Also where the action resolved no row and only its re-read took the
     // last ones away — a write that failed but landed. Mirrors the phone.
-    const kept = lastFailure.current;
-    lastFailure.current = null;
-    if (kept != null && Date.now() < kept.until) {
+    const { said: done, failed } = allHandled();
+    if (failed) {
       // The pass's sentence first, where the opening has not said it.
       const opening = takeLead();
-      const failed = `${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`;
-      setNotice(opening != null ? `${opening} ${failed}` : failed);
+      setNotice(opening != null ? `${opening} ${done}` : done);
       return;
     }
     if (resolvedIds.size === 0) {
@@ -347,7 +365,6 @@ export function DayStartReviewDialog({
     // the way): the pass's sentence first, in the same announcement, as on
     // the phone.
     const opening = takeLead();
-    const done = t('dialogs.dayStartReview.allHandled');
     announce(opening != null ? `${opening} ${done}` : done);
     onClose();
   }, [
@@ -358,7 +375,7 @@ export function DayStartReviewDialog({
     readSinceOpening,
     announce,
     takeLead,
-    t,
+    allHandled,
     onClose,
   ]);
 
@@ -390,18 +407,12 @@ export function DayStartReviewDialog({
     }
     const opening = takeLead();
     if (remindersOnly && !wasRemindersOnly.current) {
-      // The action that cleared the last rows failed in part: its sentence
-      // first, in the same announcement — the live region keeps only the
-      // last of two in a frame. The reminders keep the dialog up.
-      const kept = lastFailure.current;
-      lastFailure.current = null;
-      const failure = kept != null && Date.now() < kept.until ? kept.sentence : null;
+      // What the action that cleared the last rows said comes first, in the
+      // same announcement — the live region keeps only the last of two in a
+      // frame. The reminders keep the dialog up, after a failure too.
+      const { said: done, failed } = allHandled();
       const said =
-        failure != null
-          ? `${failure} ${t('dialogs.dayStartReview.allHandled')}`
-          : resolvedIds.size > 0
-            ? t('dialogs.dayStartReview.allHandled')
-            : t('dialogs.dayStartReview.hintRemindersOnly');
+        failed || resolvedIds.size > 0 ? done : t('dialogs.dayStartReview.hintRemindersOnly');
       announce(opening != null ? `${opening} ${said}` : said);
     } else if (opening != null) {
       announce(opening);
@@ -414,8 +425,24 @@ export function DayStartReviewDialog({
     readSinceOpening,
     announce,
     takeLead,
+    allHandled,
     t,
   ]);
+
+  // After both effects above: once a row has gone and others are left, what
+  // succeeded is said by itself, and a read that takes those away moments later
+  // must not say it again. The announcer writes it two frames later (until then
+  // only the last of two is heard): these two come behind its own.
+  useEffect(() => {
+    const kept = lastSaid.current;
+    if (!kept || kept.failed) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (lastSaid.current === kept) lastSaid.current = null;
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [resolvedIds]);
 
   // Each per-row action unmounts the very button that was pressed, dropping
   // focus to <body> — outside #app-root's role="application", so NVDA leaves
@@ -450,7 +477,7 @@ export function DayStartReviewDialog({
     async (task: Task): Promise<void> => {
       // `busy` may never commit as true when the write answers at once.
       acted.current = true;
-      lastFailure.current = null;
+      lastSaid.current = null;
       setBusy(true);
       try {
         // Delegate to the shared status action — it runs the same
@@ -459,14 +486,15 @@ export function DayStartReviewDialog({
         // announcement, a failure's included. We just need to hide the
         // dialog row — only once the task is done: a row whose completion
         // was turned away stays, to be tried again (decision 273).
-        if (await setTaskStatus(task, 'completed', sayFailure)) {
+        const say = { done: sayDone, failed: sayFailure };
+        if (await setTaskStatus(task, 'completed', say)) {
           setResolvedIds((s) => new Set(s).add(task.id));
         }
       } finally {
         setBusy(false);
       }
     },
-    [setTaskStatus, sayFailure],
+    [setTaskStatus, sayDone, sayFailure],
   );
 
   // Delete a task that's no longer relevant. The ONLY irreversible action in
@@ -481,14 +509,19 @@ export function DayStartReviewDialog({
       ) {
         return;
       }
-      lastFailure.current = null;
+      lastSaid.current = null;
       setBusy(true);
       try {
-        await invoke<void>('delete_task', { id: task.id, listId: task.list_id });
-        setResolvedIds((s) => new Set(s).add(task.id));
-        announce(
+        const shown = await apiDeleteTask(task, { mayWait: true });
+        // Ready before the row goes, which may announce that all is handled:
+        // of two in a frame the last one is heard.
+        const said = await deletedOrWaiting(
           t('dialogs.dayStartReview.announceDeleted', { title: task.title }),
+          shown,
+          t,
         );
+        setResolvedIds((s) => new Set(s).add(task.id));
+        sayDone(said);
         invalidateData();
       } catch (err) {
         // The person pressed it: said, never only logged (decision 273). A
@@ -499,7 +532,7 @@ export function DayStartReviewDialog({
         setBusy(false);
       }
     },
-    [t, announce, invalidateData, sayFailure],
+    [t, sayDone, invalidateData, sayFailure],
   );
 
   // The row title + date were plain <span>s inside the role="application" Modal,
@@ -543,7 +576,7 @@ export function DayStartReviewDialog({
    */
   const deadlineToToday = useCallback(
     async (task: Task): Promise<void> => {
-      lastFailure.current = null;
+      lastSaid.current = null;
       setBusy(true);
       try {
         const moved = movedToToday(task);
@@ -552,16 +585,16 @@ export function DayStartReviewDialog({
           ...moved,
           updated_at: new Date().toISOString(),
         };
-        await invoke<Task>('update_task', { task: updated });
-        setResolvedIds((s) => new Set(s).add(task.id));
-        announce(
-          t(
-            planMoved
-              ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
-              : 'dialogs.dayStartReview.deadlines.announceDeadlineToday',
-            { title: task.title },
-          ),
+        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const said = t(
+          planMoved
+            ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
+            : 'dialogs.dayStartReview.deadlines.announceDeadlineToday',
+          { title: task.title },
         );
+        const sentence = await withWaiting(said, [saved], t);
+        setResolvedIds((s) => new Set(s).add(task.id));
+        sayDone(sentence);
         invalidateData();
       } catch (err) {
         // The person pressed it: said, never only logged (decision 273). A
@@ -572,12 +605,12 @@ export function DayStartReviewDialog({
         setBusy(false);
       }
     },
-    [t, announce, invalidateData, sayFailure],
+    [t, sayDone, invalidateData, sayFailure],
   );
 
   const backToBacklog = useCallback(
     async (task: Task): Promise<void> => {
-      lastFailure.current = null;
+      lastSaid.current = null;
       setBusy(true);
       try {
         const updated: Task = {
@@ -587,15 +620,16 @@ export function DayStartReviewDialog({
           deadline_date: null,
           deadline_time: null,
           status: 'open',
+          completed_at: null,
           updated_at: new Date().toISOString(),
         };
-        await invoke<Task>('update_task', { task: updated });
+        const saved = await updateTask(updated, { before: task, mayWait: true });
+        const said = t('dialogs.dayStartReview.deadlines.announceBackToBacklog', {
+          title: task.title,
+        });
+        const sentence = await withWaiting(said, [saved], t);
         setResolvedIds((s) => new Set(s).add(task.id));
-        announce(
-          t('dialogs.dayStartReview.deadlines.announceBackToBacklog', {
-            title: task.title,
-          }),
-        );
+        sayDone(sentence);
         invalidateData();
       } catch (err) {
         // The person pressed it: said, never only logged (decision 273). A
@@ -606,48 +640,61 @@ export function DayStartReviewDialog({
         setBusy(false);
       }
     },
-    [t, announce, invalidateData, sayFailure],
+    [t, sayDone, invalidateData, sayFailure],
   );
 
-  const completeAllOverdue = useCallback(async () => {
-    lastFailure.current = null;
-    setBusy(true);
-    try {
-      const now = new Date().toISOString();
-      const { landed, failure } = await writeAll(
-        'batch',
-        remainingOverdue,
-        (task) =>
-          invoke<Task>('update_task', {
-            task: {
-              ...task,
-              status: 'completed',
-              completed_at: now,
-              updated_at: now,
-            },
-          }),
-        { laneOf },
-      );
+  /** What a batch says and which rows it takes away: `sentence` once every
+   *  write went through, else what failed, with how many wait either way. */
+  const sayBatch = useCallback(
+    async (landed: Task[], saved: Task[], failure: unknown, sentence: string): Promise<void> => {
+      const said = failure === null ? sentence : writeErrorMessage(failure, t);
+      const full = await withWaiting(said, saved, t, { many: true });
       setResolvedIds((s) => {
         const next = new Set(s);
         landed.forEach((task) => next.add(task.id));
         return next;
       });
-      if (failure !== null) throw failure;
-      announce(
+      // After a failure too: the rows read again (decision 273).
+      invalidateData();
+      if (failure === null) sayDone(full);
+      else sayFailure(full);
+    },
+    [t, sayDone, invalidateData, sayFailure],
+  );
+
+  const completeAllOverdue = useCallback(async () => {
+    lastSaid.current = null;
+    setBusy(true);
+    try {
+      const now = new Date().toISOString();
+      const { landed, saved, failure } = await writeAll(
+        'batch',
+        remainingOverdue,
+        (task) =>
+          updateTask(
+            {
+              ...task,
+              status: 'completed',
+              completed_at: task.completed_at ?? now,
+              updated_at: now,
+            },
+            { before: task, mayWait: true },
+          ),
+        // A turn of a repeating task never waits (F11).
+        { laneOf, canWait: (task) => task.recurrence == null },
+      );
+      await sayBatch(
+        landed,
+        saved,
+        failure,
         t('dialogs.dayStartReview.deadlines.announceAllCompleted', {
           count: remainingOverdue.length,
         }),
       );
-      invalidateData();
-    } catch (err) {
-      // Said, never only logged (decision 273); the rows read again.
-      invalidateData();
-      sayFailure(writeErrorMessage(err, t));
     } finally {
       setBusy(false);
     }
-  }, [remainingOverdue, laneOf, t, announce, invalidateData, sayFailure]);
+  }, [remainingOverdue, laneOf, t, sayBatch]);
 
   // ── Carry-over section actions ──────────────────────────────────────
 
@@ -664,8 +711,9 @@ export function DayStartReviewDialog({
       newDate: string | null,
       announcementKey: string,
     ): Promise<void> => {
-      lastFailure.current = null;
+      lastSaid.current = null;
       setBusy(true);
+      const saved: Task[] = [];
       try {
         // Per-list cascade: descendants follow the action iff THIS
         // row's list has cascade on. A user with cascade off for
@@ -696,22 +744,20 @@ export function DayStartReviewDialog({
           );
           if (move.advanced) advanced = true;
           const write = () =>
-            invoke<Task>('update_task', {
-              task: {
+            updateTask(
+              {
                 ...target,
                 scheduled_date: move.date,
                 updated_at: now,
               },
-            });
+              { before: target, mayWait: true },
+            );
           // Once the row itself moved, a subtask's failure never reads as
           // "nothing was changed" (decision 277).
-          await (target === root ? write() : writeAfterLanded('subtasks', write));
+          saved.push(
+            await (target === root ? write() : writeAfterLanded('subtasks', write)),
+          );
         }
-        setResolvedIds((s) => {
-          const next = new Set(s);
-          targets.forEach((task) => next.add(task.id));
-          return next;
-        });
         // Says what HAPPENED, not what was asked for.
         const base = advanced
           ? t('dialogs.dayStartReview.carryOver.announceAdvancedSeries')
@@ -721,24 +767,31 @@ export function DayStartReviewDialog({
         // ("Aufgabe X erledigt. N weitere Aufgaben wurden mit
         // aktualisiert."). We piggy-back on it here so a coupled
         // carry-over move sounds identical to a coupled status flip.
-        announce(
+        const said =
           followers.length > 0
             ? `${base} ${t('views.tasks.cascadeSuffix', {
                 count: followers.length,
               })}`
-            : base,
-        );
+            : base;
+        const sentence = await withWaiting(said, saved, t);
+        setResolvedIds((s) => {
+          const next = new Set(s);
+          targets.forEach((task) => next.add(task.id));
+          return next;
+        });
+        sayDone(sentence);
         invalidateData();
       } catch (err) {
         // The person pressed it: said, never only logged (decision 273). A
         // failed write may still have landed, so the rows read again.
         invalidateData();
-        sayFailure(writeErrorMessage(err, t));
+        const said = writeErrorMessage(err, t);
+        sayFailure(await withWaiting(said, saved, t, { many: true }));
       } finally {
         setBusy(false);
       }
     },
-    [tasks, taskListById, effectiveForList, t, announce, invalidateData, sayFailure],
+    [tasks, taskListById, effectiveForList, t, sayDone, invalidateData, sayFailure],
   );
 
   const carryToToday = useCallback(
@@ -799,85 +852,71 @@ export function DayStartReviewDialog({
   }, [remainingSlipped, effectiveForList, meFor, tasks]);
 
   const allCarryToToday = useCallback(async () => {
-    lastFailure.current = null;
+    lastSaid.current = null;
     setBusy(true);
     try {
       const now = new Date().toISOString();
       const today = todayIsoKey();
       const targets = collectBulkCarryTargets();
-      const { landed, failure } = await writeAll(
+      const { landed, saved, failure } = await writeAll(
         'batch',
         targets,
         (task) =>
-          invoke<Task>('update_task', {
-            task: {
+          updateTask(
+            {
               ...task,
               scheduled_date: today,
               updated_at: now,
             },
-          }),
-        { laneOf },
+            { before: task, mayWait: true },
+          ),
+        { laneOf, canWait: () => true },
       );
-      setResolvedIds((s) => {
-        const next = new Set(s);
-        landed.forEach((task) => next.add(task.id));
-        return next;
-      });
-      if (failure !== null) throw failure;
-      announce(
+      await sayBatch(
+        landed,
+        saved,
+        failure,
         t('dialogs.dayStartReview.carryOver.announceAllToday', {
           count: remainingSlipped.length,
         }),
       );
-      invalidateData();
-    } catch (err) {
-      // Said, never only logged (decision 273); the rows read again.
-      invalidateData();
-      sayFailure(writeErrorMessage(err, t));
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, announce, invalidateData, sayFailure]);
+  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, sayBatch]);
 
   const allCarryToBacklog = useCallback(async () => {
-    lastFailure.current = null;
+    lastSaid.current = null;
     setBusy(true);
     try {
       const now = new Date().toISOString();
       const targets = collectBulkCarryTargets();
-      const { landed, failure } = await writeAll(
+      const { landed, saved, failure } = await writeAll(
         'batch',
         targets,
         (task) =>
-          invoke<Task>('update_task', {
-            task: {
+          updateTask(
+            {
               ...task,
               scheduled_date: null,
               updated_at: now,
             },
-          }),
-        { laneOf },
+            { before: task, mayWait: true },
+          ),
+        { laneOf, canWait: () => true },
       );
-      setResolvedIds((s) => {
-        const next = new Set(s);
-        landed.forEach((task) => next.add(task.id));
-        return next;
-      });
-      if (failure !== null) throw failure;
-      announce(
+      await sayBatch(
+        landed,
+        saved,
+        failure,
         t('dialogs.dayStartReview.carryOver.announceAllBacklog', {
           count: remainingSlipped.length,
         }),
       );
-      invalidateData();
-    } catch (err) {
-      // Said, never only logged (decision 273); the rows read again.
-      invalidateData();
-      sayFailure(writeErrorMessage(err, t));
     } finally {
       setBusy(false);
     }
-  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, announce, invalidateData, sayFailure]);
+  }, [remainingSlipped, collectBulkCarryTargets, laneOf, t, sayBatch]);
 
   // ── Snooze + empty state ────────────────────────────────────────────
 

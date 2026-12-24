@@ -19,6 +19,7 @@ import {
   type SeriesRowsRequest,
   type WholeSeries,
   type TapData,
+  type TaskSave,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
@@ -44,6 +45,7 @@ import type {
   NewEvent,
   PendingChange,
   PendingChanges,
+  PendingNews,
   PluginArchivePreview,
   PluginInfo,
   RemotePluginAnnouncement,
@@ -521,6 +523,20 @@ export interface CreateTaskRequest {
 export const createTask = (request: CreateTaskRequest) =>
   invoke<Task>('create_task', { request });
 
+/** Save an edited task. The one way in: it says what the edit was made from,
+ *  and whether it may wait. */
+export const updateTask = (
+  task: Task,
+  { before, previousListId, mayWait = false }: TaskSave,
+) => invoke<Task>('update_task', { task, before, previousListId, mayWait });
+
+/** Delete a task. The task as it is shown until then where the deletion waits,
+ *  which it may with `mayWait`; `null` where it is gone. */
+export const deleteTask = (
+  { id, list_id: listId }: Pick<Task, 'id' | 'list_id'>,
+  { mayWait = false }: Pick<TaskSave, 'mayWait'> = {},
+) => invoke<Task | null>('delete_task', { id, listId, mayWait });
+
 // ── Day markers ────────────────────────────────────────────────────────────
 //
 // The vocabulary of things worth noting about a day, and one record per day
@@ -641,6 +657,9 @@ export const listUpcomingReminders = () =>
 /** What has not reached its provider yet, what needs you, and the last changes
  *  that are over. That it changed arrives as the `pending-changes` event. */
 export const pendingChanges = () => invoke<PendingChanges>('pending_changes');
+
+/** What is over, or needs you, since this was last asked: each change once. */
+export const pendingNews = () => invoke<PendingNews[]>('pending_news');
 
 /** Send a change now, whatever holds it. The change as it stands then; `null`
  *  where it is not there any more. */

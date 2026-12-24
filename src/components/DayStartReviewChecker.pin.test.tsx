@@ -6,8 +6,8 @@ import { act, render } from '@testing-library/react';
  * one after the other, as the phone does (`runDeadlinePin` in
  * mobile/src/state/useDayStartChecks.ts): side by side, many pinned tasks set
  * off the provider's throttling by themselves. A refused task lets the others
- * go, a busy provider holds back the rest of its account, and each write reads
- * the task afresh: left alone while a dialog has it open, else written onto
+ * go, a busy provider too, as a write that cannot go now is kept on this
+ * device, and each write reads the task afresh: left alone while a dialog has it open, else written onto
  * that copy. Then the review plans from what the pin wrote.
  */
 
@@ -71,6 +71,8 @@ const h = vi.hoisted(() => {
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args: { task: Row }) => {
+    if (cmd === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
+    if (cmd === 'list_accounts') return Promise.resolve([]);
     if (cmd !== 'update_task') return Promise.resolve(null);
     h.sent.push(args.task);
     return new Promise((resolve, reject) =>
@@ -81,7 +83,8 @@ vi.mock('@tauri-apps/api/core', () => ({
     );
   },
 }));
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/client')>()),
   getTaskById: (id: string) =>
     Promise.resolve(h.local ? (h.store.find((task) => task.id === id) ?? null) : null),
   getTasks: (listId: string) => {
@@ -229,8 +232,8 @@ describe('the silent deadline pin', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it("holds back the rest of a busy provider's account, never another account's", async () => {
-    // A second list on the first account: holding back by account, not by list.
+  it('goes on after a busy provider: what cannot go now is kept on this device', async () => {
+    // A second list on the first account, whose provider is busy.
     h.lists.set('l3', { id: 'l3', account_id: 'a' });
     h.targets = [
       ...h.fresh(),
@@ -241,8 +244,10 @@ describe('the silent deadline pin', () => {
       render(<DayStartReviewChecker />);
       await settle();
       await answer(BUSY);
-      expect(ids()).toEqual(['t1', 't3']);
       await answer();
+      await answer();
+      await answer();
+      expect(ids()).toEqual(['t1', 't2', 't3', 't4']);
       expect(h.answers).toEqual([]);
       expect(h.said).toEqual([]);
     } finally {
@@ -349,6 +354,27 @@ describe('the silent deadline pin', () => {
     // first off.
     expect(h.said).toEqual([
       'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.reminders.untimedToday 1. dialogs.dayStartReview.carryOver.autoToday 1',
+    ]);
+  });
+
+  it('says once, for all it wrote, how many of it wait', async () => {
+    const slipped = {
+      id: 't9',
+      list_id: 'l1',
+      deadline_date: '2026-10-30',
+      scheduled_date: '2026-10-17',
+    };
+    h.store.push(slipped);
+    h.plan = { todayRows: [slipped], todayTargets: [slipped] };
+    h.saveAs = (task) =>
+      (task.id === 't2' ? task : { ...task, pending: 'not_sent' }) as Row;
+    render(<DayStartReviewChecker />);
+    await settle();
+    for (let write = 0; write < 4; write += 1) await answer();
+    await settle();
+    expect(h.said).toEqual([
+      'dialogs.deadlinePin.announce 3 dialogs.dayStartReview.carryOver.autoToday 1 ' +
+        'pendingChanges.saved.many 3',
     ]);
   });
 

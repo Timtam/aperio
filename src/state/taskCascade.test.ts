@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Task, TaskStatus } from '../api/types';
-import { autoDateOnStart, planAncestorRecompute, planStatusCascade } from '@aperio/shared';
+import {
+  autoDateOnStart,
+  cascadeWaits,
+  planAncestorRecompute,
+  planStatusCascade,
+} from '@aperio/shared';
+import { coreError, Facts } from '../testing/coreErrors';
 
 const baseTask: Task = {
   id: 'x',
@@ -37,6 +43,42 @@ const child = (id: string, parent: string, status: TaskStatus): Task => ({
   id,
   parent_id: parent,
   status,
+});
+
+describe('cascadeWaits', () => {
+  const family = [
+    { ...baseTask, id: 'top' },
+    child('mid', 'top', 'open'),
+    child('low', 'mid', 'open'),
+    child('beside', 'mid', 'open'),
+  ];
+  const kept = (waits: ReturnType<typeof cascadeWaits>) =>
+    family.map(({ id }) => id).filter((id) => waits.mayWait(id));
+
+  it('keeps nothing once the task you changed did not', () => {
+    const waits = cascadeWaits('mid', family);
+    expect(kept(waits)).toEqual(['top', 'mid', 'low', 'beside']);
+    waits.failed('mid', coreError(Facts.busy()));
+    expect(kept(waits)).toEqual([]);
+  });
+
+  it('keeps nothing above another one that did not', () => {
+    const waits = cascadeWaits('low', family);
+    waits.failed('mid', coreError(Facts.busy()));
+    expect(kept(waits)).toEqual(['mid', 'low', 'beside']);
+  });
+
+  it('goes on where the status stands all the same', () => {
+    const waits = cascadeWaits('mid', family);
+    waits.failed('mid', coreError(Facts.partlySaved('assignees', Facts.busy())));
+    expect(kept(waits)).toHaveLength(4);
+  });
+
+  it('ends at tasks that are each other\'s parents', () => {
+    const waits = cascadeWaits(null, [child('a', 'b', 'open'), child('b', 'a', 'open')]);
+    waits.failed('a', coreError(Facts.busy()));
+    expect([waits.mayWait('a'), waits.mayWait('b')]).toEqual([false, false]);
+  });
 });
 
 describe('autoDateOnStart', () => {

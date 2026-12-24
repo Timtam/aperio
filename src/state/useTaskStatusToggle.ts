@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
 import {
+  cascadeWaits,
   failureOfWrites,
   familyNotAllSentence,
   oncePerPress,
@@ -13,12 +13,14 @@ import {
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { updateTask } from '../api/client';
 import { todayIsoKey } from '../intl/taskDay';
 import { currentUserForPress } from './currentUser';
 import { useDialogState } from './dialogStateContext';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { canStoreInProgress } from './taskMoves';
 import { useTasks } from './useTasks';
+import { withWaiting } from './waitingWords';
 import type { Task, TaskStatus } from '../api/types';
 
 /**
@@ -48,9 +50,15 @@ export interface TaskStatusActions {
   toggle: (task: Task) => Promise<void>;
   /** `true` when the task holds `status` afterwards; `false` when its own
    *  write was turned away (said already), so a surface does not treat it as
-   *  done. A failure's sentence goes to `say` where given (a surface that
-   *  decides where it shows), else it is announced. */
-  set: (task: Task, status: TaskStatus, say?: (sentence: string) => void) => Promise<boolean>;
+   *  done. What it says goes to `say` where given (a surface that decides where
+   *  it shows), else it is announced. */
+  set: (task: Task, status: TaskStatus, say?: SayStatus) => Promise<boolean>;
+}
+
+/** Where a surface wants the sentences of a status change. */
+interface SayStatus {
+  done: (sentence: string) => void;
+  failed: (sentence: string) => void;
 }
 
 export function useTaskStatusActions(): TaskStatusActions {
@@ -82,10 +90,10 @@ export function useTaskStatusActions(): TaskStatusActions {
     async (
       task: Task,
       nextStatus: TaskStatus,
-      say?: (sentence: string) => void,
+      say?: SayStatus,
     ): Promise<boolean> => {
       if (task.status === nextStatus) return true;
-      const sayFailure = say ?? announce;
+      const { done: sayDone, failed: sayFailure } = say ?? { done: announce, failed: announce };
       const { cascade, autoDate } = effectiveForList(task.list_id);
       // Skip the auto-pin when the owning provider can't store
       // in_progress (e.g. Google Tasks / Todoist): the status reverts to
@@ -106,7 +114,10 @@ export function useTaskStatusActions(): TaskStatusActions {
         ...(autoDate && inProgressSticks ? { todayKey: todayIsoKey() } : {}),
       });
       if (writes.length === 0) return false;
-      const outcome = await applyCascade(writes, tasks, autoSelfAssign);
+      const outcome = await applyCascade(task.id, writes, tasks, autoSelfAssign);
+      // What of the family waits is said with whatever else is.
+      const said = (sentence: string) =>
+        withWaiting(sentence, outcome.saved, t, { many: writes.length > 1 });
       // ALWAYS, even on a failure: whatever landed before it is real, and a
       // view still showing the old state is a view that disagrees with the
       // store.
@@ -129,7 +140,7 @@ export function useTaskStatusActions(): TaskStatusActions {
           t,
         );
         const sentence = writeErrorMessage(rootFailure.err, t);
-        sayFailure(family ? `${sentence} ${family}` : sentence);
+        sayFailure(await said(family ? `${sentence} ${family}` : sentence));
         return true;
       }
       if (rootFailure) {
@@ -144,10 +155,12 @@ export function useTaskStatusActions(): TaskStatusActions {
           outcome.applied.length > 0,
         );
         sayFailure(
-          t('views.tasks.statusChangeFailed', {
-            title: task.title,
-            message: writeErrorMessage(err, t),
-          }),
+          await said(
+            t('views.tasks.statusChangeFailed', {
+              title: task.title,
+              message: writeErrorMessage(err, t),
+            }),
+          ),
         );
         return false;
       }
@@ -169,17 +182,19 @@ export function useTaskStatusActions(): TaskStatusActions {
           true,
         );
         sayFailure(
-          `${base} ${t('views.tasks.cascadePartial', {
-            count: othersFailed,
-            applied: others - othersFailed,
-            total: others,
-            failed: othersFailed,
-          })} ${writeErrorMessage(why, t)}`,
+          await said(
+            `${base} ${t('views.tasks.cascadePartial', {
+              count: othersFailed,
+              applied: others - othersFailed,
+              total: others,
+              failed: othersFailed,
+            })} ${writeErrorMessage(why, t)}`,
+          ),
         );
       } else if (others > 0) {
-        announce(`${base} ${t('views.tasks.cascadeSuffix', { count: others })}`);
+        sayDone(await said(`${base} ${t('views.tasks.cascadeSuffix', { count: others })}`));
       } else {
-        announce(base);
+        sayDone(await said(base));
       }
       return true;
     },
@@ -284,20 +299,25 @@ export function nextCycleStatus(
 interface CascadeOutcome {
   /** Task ids whose write reached the store. */
   applied: string[];
+  /** The tasks as those writes left them; one that waits says so. */
+  saved: Task[];
   /** Task ids whose write was rejected, with the first error seen. */
   failed: { taskId: string; err: unknown }[];
 }
 
 async function applyCascade(
+  pressed: string,
   writes: StatusWrite[],
   snapshot: Task[],
   autoSelfAssign: boolean,
 ): Promise<CascadeOutcome> {
   const applied: string[] = [];
+  const saved: Task[] = [];
   const failed: CascadeOutcome['failed'] = [];
   const byId = new Map(snapshot.map((row) => [row.id, row]));
   // One ask per list for the whole press, however many tasks it writes.
   const myPerson = oncePerPress(currentUserForPress);
+  const waits = cascadeWaits(pressed, snapshot);
   for (const w of writes) {
     const target = byId.get(w.taskId);
     if (!target) continue;
@@ -315,14 +335,17 @@ async function applyCascade(
     );
     // Every write is attempted, including the ones after a failure. Stopping
     // early would leave an arbitrary prefix applied and the rest not, with
-    // nothing anywhere recording where it stopped.
+    // nothing anywhere recording where it stopped. But not all of them may
+    // wait then (`cascadeWaits`).
     try {
-      await invoke<Task>('update_task', {
-        task: {
+      const row = await updateTask(
+        {
           ...target,
           status: w.status,
           completed_at:
-            w.status === 'completed' ? new Date().toISOString() : null,
+            w.status === 'completed'
+              ? (target.completed_at ?? new Date().toISOString())
+              : null,
           assignees: nextAssignees ?? target.assignees,
           // Honour the planner's auto-date companion write: when a task
           // transitions into in_progress without a scheduled_date, the
@@ -334,13 +357,16 @@ async function applyCascade(
               ? w.scheduledDate
               : target.scheduled_date,
         },
-      });
+        { before: target, mayWait: waits.mayWait(w.taskId) },
+      );
       applied.push(w.taskId);
+      saved.push(row);
     } catch (err) {
       failed.push({ taskId: w.taskId, err });
+      waits.failed(w.taskId, err);
     }
   }
-  return { applied, failed };
+  return { applied, saved, failed };
 }
 
 function announceFor(

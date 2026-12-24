@@ -1,14 +1,15 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { invoke } from '@tauri-apps/api/core';
 import { isRecurringProjection, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { deleteTask } from '../api/client';
 import type { Task } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
+import { deletedOrWaiting } from './waitingWords';
 
 /**
  * The Delete key on a task, in every place that lists tasks: the tasks view
@@ -54,11 +55,10 @@ export function useTaskDeleteRequest(): {
   const performDelete = useCallback(
     async (task: Task) => {
       try {
-        await invoke<void>('delete_task', {
-          id: task.id,
-          listId: task.list_id,
-        });
-        announce(t('dialogs.task.deleted', { title: task.title }));
+        const shown = await deleteTask(task, { mayWait: true });
+        announce(
+          await deletedOrWaiting(t('dialogs.task.deleted', { title: task.title }), shown, t),
+        );
         // The question is local view-state, so its close doesn't run
         // through DialogState — bump explicitly.
         invalidateData();

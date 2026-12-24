@@ -638,14 +638,20 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("updateTaskJson") { (taskJson: String, previousListId: String?) -> String in
+    AsyncFunction("updateTaskJson") {
+      (taskJson: String, beforeJson: String, previousListId: String?, mayWait: Bool) -> String in
       try self.hostCoded {
-        try self.host.updateTaskJson(taskJson: taskJson, previousListId: previousListId)
+        try self.host.updateTaskJson(
+          taskJson: taskJson, beforeJson: beforeJson, previousListId: previousListId,
+          mayWait: mayWait)
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("deleteTask") { (taskId: String, listId: String?) in
-      try self.hostCoded { try self.host.deleteTask(id: taskId, listId: listId) }
+    AsyncFunction("deleteTaskJson") {
+      (taskId: String, listId: String, mayWait: Bool) -> String? in
+      try self.hostCoded {
+        try self.host.deleteTaskJson(id: taskId, listId: listId, mayWait: mayWait)
+      }
     }.runOnQueue(writeQueue)
 
     AsyncFunction("sectionsJson") { (listId: String) -> String in

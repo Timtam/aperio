@@ -6,6 +6,7 @@ import {
   Alert,
   findNodeHandle,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -32,6 +33,7 @@ import {
   todayIsoKey,
   writeAfterLanded,
   writeAll,
+  writeErrorMessage,
 } from '@aperio/shared';
 import type { Task } from '@aperio/shared';
 
@@ -57,6 +59,7 @@ import {
   type TaskBehaviour,
 } from '../state/taskBehaviour';
 import { checkOffErrorMessage, setTaskStatusTo, statusAnnounce } from '../state/taskToggle';
+import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useTasks } from '../state/useTasks';
@@ -80,6 +83,10 @@ import { useThemedStyles, type ThemeColors } from '../theme';
  *  said anyway: a modal at the root that cannot present (iOS, over a page
  *  sheet) never calls onShow. */
 const SHOW_LATE_MS = 1500;
+/** How long after an action "All handled" says its sentence again, in one with
+ *  its own: VoiceOver drops what it is saying for the next announcement, and
+ *  TalkBack says both. */
+const JOIN_MS = Platform.OS === 'ios' ? 3_000 : FOCUS_SAY_DELAY_MS;
 
 export interface DayStartReviewModalProps {
   visible: boolean;
@@ -328,17 +335,25 @@ export default function DayStartReviewModal({
   const focusIfGone = useRef<FailedAction | null>(null);
   // The rows whose showing means the last action's button still shows.
   const actedIds = useRef<string[]>([]);
-  // The last action's failure, said: where the rows run out after it, "All
-  // handled" would speak over it and the review close with it unseen. It
-  // then stays on screen with Close instead (Toni, 2026-10-24), as any save
-  // that landed in part does. Mirrors the desktop.
-  const lastFailure = useRef<{ sentence: string; until: number } | null>(null);
+  // What the last action said: where the rows run out after it, "All handled"
+  // would speak over it, also over that its change only waits. It comes first
+  // then, in the same announcement. A failure would be gone with the review
+  // too: that stays on screen with Close instead (Toni, 2026-10-24), as any
+  // save that landed in part does. Mirrors the desktop.
+  // One that succeeded waits for the focus to move on (`sayDone`), and `drop`
+  // takes it back while it does.
+  const lastSaid = useRef<{
+    sentence: string;
+    until: number;
+    failed: boolean;
+    drop?: () => void;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The review stays mounted all session: a new opening starts with nothing
   // said, watched or acted on, as the desktop's dialog does by mounting anew.
   useEffect(() => {
     if (!visible) return;
-    lastFailure.current = null;
+    lastSaid.current = null;
     focusIfGone.current = null;
     actedIds.current = [];
     setNotice(null);
@@ -415,7 +430,7 @@ export default function DayStartReviewModal({
       const survivor = orderedIds.find((id) => !removed.has(id));
       actedIds.current = pressed;
       focusIfGone.current = null;
-      lastFailure.current = null;
+      lastSaid.current = null;
       pendingFocusId.current = survivor ?? null;
     },
     [orderedIds],
@@ -425,8 +440,8 @@ export default function DayStartReviewModal({
    *  (decision 273), and what may have landed reads again. Focus stays on the
    *  pressed button while it shows, and goes to the row queued for after it
    *  where a read in the next moments takes it away (`focusAfterFailedAction`). */
-  const failed = useCallback(
-    (err: unknown) => {
+  const sayFailed = useCallback(
+    (message: string) => {
       const acted = actedIds.current;
       focusIfGone.current =
         acted.length > 0
@@ -439,15 +454,36 @@ export default function DayStartReviewModal({
           : null;
       pendingFocusId.current = null;
       invalidateData();
-      // A check-off's own sentences, the family's after a status saved in
-      // part (review round 20 of #128); any other failure as itself.
-      const message = checkOffErrorMessage(err, t);
       // Kept only while its re-read and the refresh after it may still clear
       // the rows: a later emptying, by another device say, is not its doing.
-      lastFailure.current = { sentence: message, until: Date.now() + FAILED_FOCUS_WATCH_MS };
+      const until = Date.now() + FAILED_FOCUS_WATCH_MS;
+      lastSaid.current = { sentence: message, until, failed: true };
       announce(message);
     },
-    [announce, invalidateData, t],
+    [announce, invalidateData],
+  );
+  /** Say what an action did, before the rows it clears are gone: behind the
+   *  read-out of the row the focus goes to, or with "All handled" where none is
+   *  left. */
+  const sayDone = useCallback((sentence: string) => {
+    const drop = sayAfterFocusMoveEverywhere(sentence);
+    lastSaid.current = { sentence, until: Date.now() + JOIN_MS, failed: false, drop };
+  }, []);
+  /** "All handled", behind what the last action said, and whether that failed. */
+  const allHandled = useCallback(() => {
+    const kept = lastSaid.current;
+    lastSaid.current = null;
+    const done = t('dialogs.dayStartReview.allHandled');
+    if (kept == null || Date.now() >= kept.until) return { said: done, failed: false };
+    kept.drop?.();
+    return { said: `${kept.sentence} ${done}`, failed: kept.failed };
+  }, [t]);
+  /** [`sayFailed`] of `err`: a check-off's own sentences, the family's after a
+   *  status saved in part (review round 20 of #128); any other failure as
+   *  itself. */
+  const failed = useCallback(
+    async (err: unknown): Promise<void> => sayFailed(await checkOffErrorMessage(err, t)),
+    [sayFailed, t],
   );
 
   // Close + snooze when the user has cleared everything mid-session. The
@@ -477,21 +513,20 @@ export default function DayStartReviewModal({
     const withLead = (said: string) => (opening != null ? `${opening} ${said}` : said);
     // The action before failed — in part, as its re-read shows: its sentence
     // stays on screen with Close.
-    const kept = lastFailure.current;
-    lastFailure.current = null;
-    if (kept != null && Date.now() < kept.until) {
-      setNotice(withLead(`${kept.sentence} ${t('dialogs.dayStartReview.allHandled')}`));
+    const { said: done, failed: failedLast } = allHandled();
+    if (failedLast) {
+      setNotice(withLead(done));
       return;
     }
     if (resolvedIds.size > 0) {
-      announce(withLead(t('dialogs.dayStartReview.allHandled')));
+      announce(withLead(done));
       void snoozeDayStartReview(4);
       // Re-plan the pre-scheduled day-start notifications so none fires into
       // the fresh snooze window (the scheduler reads the snooze end).
       refreshRemindersSoon();
     } else if (requested) {
       // Asked for by a tap, and everything was handled earlier today.
-      announce(withLead(t('dialogs.dayStartReview.allHandled')));
+      announce(withLead(done));
     } else if (opening != null) {
       announce(opening);
     }
@@ -505,7 +540,7 @@ export default function DayStartReviewModal({
     requested,
     announce,
     leadOnClose,
-    t,
+    allHandled,
     onClose,
   ]);
 
@@ -528,18 +563,14 @@ export default function DayStartReviewModal({
       dropOpening.current();
       return;
     }
-    // What the switch into reminders only says: the action before failed in
-    // part, its sentence first; the user handled the last rows, "all
-    // handled"; a read took them away, the new hint.
+    // What the switch into reminders only says: the user handled the last
+    // rows, "all handled" behind what the last action said; a read took them
+    // away, the new hint.
     const remindersOnlySaid = () => {
-      const kept = lastFailure.current;
-      lastFailure.current = null;
-      const failure = kept != null && Date.now() < kept.until ? kept.sentence : null;
-      return failure != null
-        ? `${failure} ${t('dialogs.dayStartReview.allHandled')}`
-        : resolvedIds.size > 0
-          ? t('dialogs.dayStartReview.allHandled')
-          : t('dialogs.dayStartReview.hintRemindersOnly');
+      const { said, failed: failedLast } = allHandled();
+      return failedLast || resolvedIds.size > 0
+        ? said
+        : t('dialogs.dayStartReview.hintRemindersOnly');
     };
     if (!openingSaid.current) {
       if (!settled || !(shown || showLate)) return;
@@ -572,6 +603,7 @@ export default function DayStartReviewModal({
     resolvedIds.size,
     announce,
     takeLead,
+    allHandled,
     t,
   ]);
 
@@ -585,25 +617,29 @@ export default function DayStartReviewModal({
         // Completing a parent cascades to its open descendants; surface the
         // count the same way a coupled status flip does elsewhere, so a
         // screen-reader user hears that more than one task changed.
-        const extra = await setTaskStatusTo(
+        const saved = await setTaskStatusTo(
           task,
           'completed',
           taskListById.get(task.list_id),
           tasks,
         );
-        setResolvedIds((s) => new Set(s).add(task.id));
+        const extra = saved.length - 1;
         const base = statusAnnounce(t, 'completed', task.title);
-        announce(
+        const sentence = await withWaiting(
           extra > 0 ? `${base} ${t('views.tasks.cascadeSuffix', { count: extra })}` : base,
+          saved,
+          t,
         );
+        setResolvedIds((s) => new Set(s).add(task.id));
+        sayDone(sentence);
         invalidateData();
       } catch (err) {
-        failed(err);
+        await failed(err);
       } finally {
         setBusy(false);
       }
     },
-    [announce, failed, invalidateData, queueFocusAfter, t, tasks, taskListById],
+    [sayDone, failed, invalidateData, queueFocusAfter, t, tasks, taskListById],
   );
 
   /**
@@ -632,24 +668,24 @@ export default function DayStartReviewModal({
       try {
         const moved = movedToToday(task);
         const planMoved = moved.scheduled_date !== task.scheduled_date;
-        await updateTask(moved);
-        setResolvedIds((s) => new Set(s).add(task.id));
-        announce(
-          t(
-            planMoved
-              ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
-              : 'dialogs.dayStartReview.deadlines.announceDeadlineToday',
-            { title: task.title },
-          ),
+        const saved = await updateTask(moved, { before: task, mayWait: true });
+        const said = t(
+          planMoved
+            ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
+            : 'dialogs.dayStartReview.deadlines.announceDeadlineToday',
+          { title: task.title },
         );
+        const sentence = await withWaiting(said, [saved], t);
+        setResolvedIds((s) => new Set(s).add(task.id));
+        sayDone(sentence);
         invalidateData();
       } catch (err) {
-        failed(err);
+        await failed(err);
       } finally {
         setBusy(false);
       }
     },
-    [announce, failed, invalidateData, queueFocusAfter, t],
+    [sayDone, failed, invalidateData, queueFocusAfter, t],
   );
 
   const backToBacklog = useCallback(
@@ -657,26 +693,53 @@ export default function DayStartReviewModal({
       setBusy(true);
       queueFocusAfter([task.id]);
       try {
-        await updateTask({
-          ...task,
-          scheduled_date: null,
-          scheduled_time: null,
-          deadline_date: null,
-          deadline_time: null,
-          status: 'open',
-        });
-        setResolvedIds((s) => new Set(s).add(task.id));
-        announce(
-          t('dialogs.dayStartReview.deadlines.announceBackToBacklog', { title: task.title }),
+        const saved = await updateTask(
+          {
+            ...task,
+            scheduled_date: null,
+            scheduled_time: null,
+            deadline_date: null,
+            deadline_time: null,
+            status: 'open',
+            completed_at: null,
+          },
+          { before: task, mayWait: true },
         );
+        const said = t('dialogs.dayStartReview.deadlines.announceBackToBacklog', {
+          title: task.title,
+        });
+        const sentence = await withWaiting(said, [saved], t);
+        setResolvedIds((s) => new Set(s).add(task.id));
+        sayDone(sentence);
         invalidateData();
       } catch (err) {
-        failed(err);
+        await failed(err);
       } finally {
         setBusy(false);
       }
     },
-    [announce, failed, invalidateData, queueFocusAfter, t],
+    [sayDone, failed, invalidateData, queueFocusAfter, t],
+  );
+
+  /** What a batch says and which rows it takes away: `sentence` once every
+   *  write went through, else what failed, with how many wait either way. */
+  const sayBatch = useCallback(
+    async (landed: Task[], saved: Task[], failure: unknown, sentence: string): Promise<void> => {
+      const said = failure === null ? sentence : writeErrorMessage(failure, t);
+      const full = await withWaiting(said, saved, t, { many: true });
+      setResolvedIds((s) => {
+        const next = new Set(s);
+        landed.forEach((task) => next.add(task.id));
+        return next;
+      });
+      if (failure !== null) {
+        sayFailed(full);
+        return;
+      }
+      sayDone(full);
+      invalidateData();
+    },
+    [sayDone, invalidateData, sayFailed, t],
   );
 
   const completeAllOverdue = useCallback(async () => {
@@ -688,37 +751,35 @@ export default function DayStartReviewModal({
       const now = new Date().toISOString();
       // Bulk = a plain status flip (no cascade) — mirrors the desktop's
       // completeAllOverdue, which intentionally skips the per-row cascade here.
-      // One write after the other; a busy provider holds back the rest of
-      // its account (`writeAll`). What landed leaves the review.
-      const { landed, failure } = await writeAll(
+      // One write after the other. What landed leaves the review.
+      const { landed, saved, failure } = await writeAll(
         'batch',
         remainingOverdue,
         (task) =>
-          updateTask({
-            ...task,
-            status: 'completed',
-            completed_at: task.completed_at ?? now,
-          }),
-        { laneOf },
+          updateTask(
+            {
+              ...task,
+              status: 'completed',
+              completed_at: task.completed_at ?? now,
+            },
+            { before: task, mayWait: true },
+          ),
+        // A turn of a repeating task never waits (F11): a busy provider holds
+        // back the rest of those of its account (`writeAll`).
+        { laneOf, canWait: (task) => task.recurrence == null },
       );
-      setResolvedIds((s) => {
-        const next = new Set(s);
-        landed.forEach((task) => next.add(task.id));
-        return next;
-      });
-      if (failure !== null) throw failure;
-      announce(
+      await sayBatch(
+        landed,
+        saved,
+        failure,
         t('dialogs.dayStartReview.deadlines.announceAllCompleted', {
           count: remainingOverdue.length,
         }),
       );
-      invalidateData();
-    } catch (err) {
-      failed(err);
     } finally {
       setBusy(false);
     }
-  }, [announce, failed, invalidateData, laneOf, queueFocusAfter, remainingOverdue, t]);
+  }, [laneOf, queueFocusAfter, remainingOverdue, sayBatch, t]);
 
   // ── Carry-over section actions ──────────────────────────────────────────────
 
@@ -731,6 +792,7 @@ export default function DayStartReviewModal({
       const followers = cascadeFor(root.list_id) ? actionableDescendants(root.id, tasks) : [];
       const targets: Task[] = [root, ...followers];
       const ids = targets.map((task) => task.id);
+      const saved: Task[] = [];
       queueFocusAfter(ids, [root.id]);
       try {
         // Sequential so a first-row failure surfaces without a half-applied family.
@@ -749,35 +811,55 @@ export default function DayStartReviewModal({
               ?.reschedule_single_occurrence ?? true,
           );
           if (move.advanced) advanced = true;
-          const write = () => updateTask({ ...target, scheduled_date: move.date });
+          const write = () =>
+            updateTask(
+              { ...target, scheduled_date: move.date },
+              { before: target, mayWait: true },
+            );
           // Once the row itself moved, a subtask's failure never reads as
           // "nothing was changed" (decision 277). Mirrors the desktop.
-          await (target === root ? write() : writeAfterLanded('subtasks', write));
+          saved.push(
+            await (target === root ? write() : writeAfterLanded('subtasks', write)),
+          );
         }
-        setResolvedIds((s) => {
-          const next = new Set(s);
-          ids.forEach((id) => next.add(id));
-          return next;
-        });
         // Says what HAPPENED, not what was asked for. Advancing a series is not
         // the day that was tapped, and announcing the tap would be the same lie
         // in a politer form.
         const base = advanced
           ? t('dialogs.dayStartReview.carryOver.announceAdvancedSeries')
           : t(announcementKey, { title: root.title });
-        announce(
+        const sentence = await withWaiting(
           followers.length > 0
             ? `${base} ${t('views.tasks.cascadeSuffix', { count: followers.length })}`
             : base,
+          saved,
+          t,
         );
+        setResolvedIds((s) => {
+          const next = new Set(s);
+          ids.forEach((id) => next.add(id));
+          return next;
+        });
+        sayDone(sentence);
         invalidateData();
       } catch (err) {
-        failed(err);
+        // The row itself may wait, though a subtask's save was turned away.
+        const said = await checkOffErrorMessage(err, t);
+        sayFailed(await withWaiting(said, saved, t, { many: true }));
       } finally {
         setBusy(false);
       }
     },
-    [announce, cascadeFor, failed, invalidateData, queueFocusAfter, t, taskListById, tasks],
+    [
+      cascadeFor,
+      invalidateData,
+      queueFocusAfter,
+      sayDone,
+      sayFailed,
+      t,
+      taskListById,
+      tasks,
+    ],
   );
 
   const carryToToday = useCallback(
@@ -826,36 +908,24 @@ export default function DayStartReviewModal({
       const ids = targets.map((task) => task.id);
       queueFocusAfter(ids);
       try {
-        const { landed, failure } = await writeAll(
+        const { landed, saved, failure } = await writeAll(
           'batch',
           targets,
-          (task) => updateTask({ ...task, scheduled_date: newDate }),
-          { laneOf },
+          (task) =>
+            updateTask({ ...task, scheduled_date: newDate }, { before: task, mayWait: true }),
+          { laneOf, canWait: () => true },
         );
-        setResolvedIds((s) => {
-          const next = new Set(s);
-          landed.forEach((task) => next.add(task.id));
-          return next;
-        });
-        if (failure !== null) throw failure;
-        announce(t(announcementKey, { count: remainingSlipped.length }));
-        invalidateData();
-      } catch (err) {
-        failed(err);
+        await sayBatch(
+          landed,
+          saved,
+          failure,
+          t(announcementKey, { count: remainingSlipped.length }),
+        );
       } finally {
         setBusy(false);
       }
     },
-    [
-      announce,
-      collectBulkCarryTargets,
-      failed,
-      invalidateData,
-      laneOf,
-      queueFocusAfter,
-      remainingSlipped,
-      t,
-    ],
+    [collectBulkCarryTargets, laneOf, queueFocusAfter, remainingSlipped, sayBatch, t],
   );
 
   const allCarryToToday = useCallback(
@@ -890,14 +960,17 @@ export default function DayStartReviewModal({
                   setBusy(true);
                   queueFocusAfter([task.id]);
                   try {
-                    await apiDeleteTask(task.id, task.list_id);
-                    setResolvedIds((s) => new Set(s).add(task.id));
-                    announce(
+                    const shown = await apiDeleteTask(task, { mayWait: true });
+                    const sentence = await deletedOrWaiting(
                       t('dialogs.dayStartReview.announceDeleted', { title: task.title }),
+                      shown,
+                      t,
                     );
+                    setResolvedIds((s) => new Set(s).add(task.id));
+                    sayDone(sentence);
                     invalidateData();
                   } catch (err) {
-                    failed(err);
+                    await failed(err);
                   } finally {
                     setBusy(false);
                   }
@@ -917,7 +990,7 @@ export default function DayStartReviewModal({
           setBusy(false);
           queueFocusAfter([task.id]);
           setResolvedIds((s) => new Set(s).add(task.id));
-          announce(message);
+          sayDone(message);
           invalidateData();
         },
         (message) => {
@@ -931,7 +1004,7 @@ export default function DayStartReviewModal({
         () => setBusy(true),
       );
     },
-    [announce, failed, invalidateData, queueFocusAfter, t, taskListById],
+    [announce, sayDone, failed, invalidateData, queueFocusAfter, t, taskListById],
   );
 
   // ── Snooze ───────────────────────────────────────────────────────────────────

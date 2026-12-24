@@ -30,15 +30,18 @@ function whenAppActive(): Promise<void> {
 
 /**
  * Settles once a system alert that opens by itself (a notice, not an answer
- * to a tap) may open: the app in front, unlocked, and the lock's cover gone.
+ * to a tap) may open, or a late answer may be said: the app in front, unlocked, and the lock's cover gone.
  * A system alert has a window of its own above everything, the cover
  * included, so one opened under the cover would show its words before the
  * unlock; and one opened while the app is in the background has no scene to
  * show in on iOS and is lost. All of it is looked at again after the pause,
- * since the app may have left the front during it.
+ * since the app may have left the front during it. Answers whether that took
+ * a wait: the system has its own to say then, as you come back.
  */
-export async function whenAlertCanShow(): Promise<void> {
+export async function whenAlertCanShow(): Promise<boolean> {
+  let waited = false;
   for (;;) {
+    waited ||= AppState.currentState !== 'active';
     // Read before the return to the front clears it: the lock's gate takes
     // the cover down in an effect, a task after this one.
     const coveredBefore = isAppLockCoverVisible();
@@ -48,9 +51,10 @@ export async function whenAlertCanShow(): Promise<void> {
     // registered first and has run by now.
     const locked = await whenAppLockReleased();
     await whenAppLockCoverGone();
+    waited ||= locked || covered;
     if (locked || covered) await delay(AFTER_COVER_MS);
     if (AppState.currentState === 'active' && !isAppLockEngaged() && !isAppLockCoverVisible()) {
-      return;
+      return waited;
     }
     await delay(RETRY_MS);
   }

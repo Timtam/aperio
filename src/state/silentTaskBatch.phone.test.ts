@@ -19,7 +19,7 @@ interface Deps {
   laneOf: (task: Task) => string;
   current: (task: Task) => Promise<Task | null>;
   isOpen: (task: Task) => boolean;
-  write: (task: Task) => Promise<unknown>;
+  write: (task: Task, before: Task) => Promise<Task>;
   log: (level: 'info' | 'warn', line: string) => void;
 }
 type Batch = (
@@ -27,7 +27,7 @@ type Batch = (
   targets: readonly Task[],
   change: (task: Task) => Task,
   deps: Deps,
-) => Promise<{ written: Task[]; failure: unknown }>;
+) => Promise<{ written: Task[]; saved: Task[]; failure: unknown }>;
 
 async function batch(): Promise<Batch> {
   const phone = (await import(/* @vite-ignore */ PHONE_BATCH)) as { writeSilentBatch: Batch };
@@ -44,20 +44,22 @@ function fixture(
   opts: { open?: string[]; refuse?: Record<string, unknown>; accounts?: Record<string, string> } = {},
 ) {
   const sent: Task[] = [];
+  const shown: Task[] = [];
   const logged: string[] = [];
   const deps: Deps = {
     laneOf: (t) => `account:${opts.accounts?.[t.list_id] ?? 'a'}`,
     current: async (t) => tasks.find((now) => now.id === t.id) ?? null,
     isOpen: (t) => (opts.open ?? []).includes(t.id),
-    write: async (t) => {
+    write: async (t, before) => {
       sent.push(t);
+      shown.push(before);
       const refusal = opts.refuse?.[t.id];
       if (refusal !== undefined) throw refusal;
-      return t;
+      return { ...t, pending: 'not_sent' };
     },
     log: (_level, line) => logged.push(line),
   };
-  return { deps, sent, logged };
+  return { deps, sent, shown, logged };
 }
 
 const today = (t: Task): Task => ({ ...t, scheduled_date: '2026-10-18' });
@@ -66,9 +68,13 @@ describe('the phone silent day-start batch', () => {
   it("writes one after the other onto the bridge's copy", async () => {
     const planned = [task('t1'), task('t2')];
     const f = fixture([planned[0], { ...planned[1], title: 'renamed' }]);
-    const { written, failure } = await (await batch())('pin', planned, today, f.deps);
+    const { written, saved, failure } = await (await batch())('pin', planned, today, f.deps);
     expect(failure).toBeNull();
     expect(written).toEqual(planned);
+    // The tasks as saved, for the sentence to say which wait; and each save
+    // says what it was made from.
+    expect(saved.map((t) => t.pending)).toEqual(['not_sent', 'not_sent']);
+    expect(f.shown).toEqual([planned[0], { ...planned[1], title: 'renamed' }]);
     expect(f.sent).toEqual([
       expect.objectContaining({ id: 't1', scheduled_date: '2026-10-18' }),
       expect.objectContaining({ id: 't2', title: 'renamed', scheduled_date: '2026-10-18' }),
@@ -112,7 +118,7 @@ describe('the phone silent day-start batch', () => {
     expect(f.logged).toEqual(['day-start: carry-over to today left 6 task(s) alone (open or changed)']);
   });
 
-  it("lets the other tasks go after a refusal, and holds back a busy provider's account only", async () => {
+  it('lets the other tasks go after a refusal, and after a busy provider', async () => {
     const planned = [task('t1'), task('t2'), task('t3'), task('t4', 'l2')];
     const f = fixture(planned, {
       accounts: { l1: 'a', l2: 'b' },
@@ -122,11 +128,11 @@ describe('the phone silent day-start batch', () => {
       },
     });
     const { written, failure } = await (await batch())('pin', planned, today, f.deps);
-    // t3 shares t2's busy account; t4 is another account's.
-    expect(f.sent.map((t) => t.id)).toEqual(['t1', 't2', 't4']);
-    expect(written.map((t) => t.id)).toEqual(['t4']);
+    // t3 shares t2's busy account: what cannot go now is kept on this device.
+    expect(f.sent.map((t) => t.id)).toEqual(['t1', 't2', 't3', 't4']);
+    expect(written.map((t) => t.id)).toEqual(['t3', 't4']);
     expect(failure).not.toBeNull();
-    expect(f.logged[0]).toMatch(/^day-start: pin wrote 1 of 4: /);
+    expect(f.logged[0]).toMatch(/^day-start: pin wrote 2 of 4: /);
   });
 
   it('sees a screen that opened while it read the task', async () => {

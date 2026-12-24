@@ -226,6 +226,8 @@ struct Fixture {
     board: Arc<Board>,
     told: Arc<Told>,
     operations: Arc<Operations>,
+    /// Each task as the editor opened on it last showed it.
+    opened: Mutex<HashMap<String, Task>>,
 }
 
 impl Fixture {
@@ -254,6 +256,7 @@ impl Fixture {
             board,
             told,
             operations,
+            opened: Mutex::default(),
         }
     }
 
@@ -270,19 +273,28 @@ impl Fixture {
     /// What an editor opened on the task saves.
     fn edited(&self, id: &str, change: impl FnOnce(&mut Task)) -> Task {
         let mut task = self.shown(id);
+        let mut opened = self.opened.lock().unwrap();
+        opened.insert(id.to_owned(), task.clone());
         change(&mut task);
         task.pending = None;
         task
     }
 
+    /// The task as the last editor of it showed it; without one, as it is shown.
+    fn opened(&self, id: &str) -> Task {
+        let opened = self.opened.lock().unwrap().get(id).cloned();
+        opened.unwrap_or_else(|| self.shown(id))
+    }
+
     fn begin(&self, task: &Task) -> Begun {
-        self.begin_from(None, task)
+        self.begin_from(&self.opened(&task.id), task)
     }
 
     /// Save `task` from an editor that showed `before`.
-    fn begin_from(&self, before: Option<&Task>, task: &Task) -> Begun {
+    fn begin_from(&self, before: &Task, task: &Task) -> Begun {
         let next = Next::Edit(Box::new(task.clone()));
-        self.operations.begin(ACC, LIST, &task.id, next, before)
+        self.operations
+            .begin(ACC, LIST, &task.id, next, Some(before))
     }
 
     /// Save a new title as the shared write path does; it may wait.
@@ -759,6 +771,311 @@ async fn a_deletion_waits_and_arrives() {
     }
 }
 
+/// A task saved again stays, although nobody knows whether its deletion arrived:
+/// that is looked up, not sent once more.
+#[tokio::test]
+async fn a_save_takes_an_unsure_deletion_back() {
+    for arrived in [false, true] {
+        for changed in [true, false] {
+            let f = Fixture::new().await;
+            f.hold();
+            let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+            assert!(begun.waits().is_some());
+            f.let_go();
+            f.board.answers(match arrived {
+                true => Answer::Lost(lost()),
+                false => Answer::Fails(lost()),
+            });
+            f.run().await;
+            assert_eq!(f.board.asked(), ["read list-1", "delete t1"]);
+            assert!(f.journal()[0].unsure);
+            let as_it_was = f.shown("t1").title;
+            let title = if changed { "Mine" } else { &as_it_was };
+            let shown = f.save("t1", title).await.unwrap();
+            let mark = if changed {
+                PendingMark::NotSent
+            } else {
+                PendingMark::Unconfirmed
+            };
+            assert_eq!(shown.pending, Some(mark));
+            f.later();
+            f.run().await;
+            let mut asked = vec!["read list-1"];
+            let left: &[OperationState] = match (arrived, changed) {
+                // You are told that it is gone after all.
+                (true, false) => &[OperationState::Landed],
+                (true, true) => &[OperationState::Landed, OperationState::Refused],
+                (false, false) => &[],
+                (false, true) => {
+                    asked.push("save Mine");
+                    &[OperationState::Landed]
+                }
+            };
+            assert_eq!(f.board.asked(), asked, "{arrived} {changed}");
+            assert_eq!(f.states(), left, "{arrived} {changed}");
+        }
+    }
+}
+
+/// Saved again while its deletion is on its way, a task stays where that did not
+/// arrive.
+#[tokio::test]
+async fn a_save_takes_a_failed_deletion_back() {
+    // Without a connection it certainly did not arrive: nothing is left to look up.
+    let nowhere = Error::unreached("no route");
+    for (failed, unsure) in [(Some(lost()), true), (Some(nowhere), false), (None, true)] {
+        for changed in [true, false] {
+            let f = Fixture::new().await;
+            let deletion = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+            let Begun::Goes(deletion) = deletion else {
+                panic!("nothing holds the account");
+            };
+            let as_it_was = f.shown("t1").title;
+            let title = if changed { "Mine" } else { &as_it_was };
+            f.save("t1", title).await.unwrap();
+            assert_eq!(f.journal().len(), if changed { 2 } else { 1 });
+            match &failed {
+                Some(err) => {
+                    let shown = f.operations.failed(deletion, err).unwrap();
+                    let mark = match changed {
+                        true => Some(PendingMark::NotSent),
+                        false => unsure.then_some(PendingMark::Unconfirmed),
+                    };
+                    assert_eq!(shown.pending, mark, "{err} {changed}");
+                }
+                None => drop(deletion),
+            }
+            f.later();
+            f.run().await;
+            let asked: &[&str] = match (changed, unsure) {
+                (true, _) => &["read list-1", "save Mine"],
+                (false, true) => &["read list-1"],
+                (false, false) => &[],
+            };
+            assert_eq!(f.board.asked(), asked, "{failed:?} {changed}");
+            let left: &[OperationState] = if changed {
+                &[OperationState::Landed]
+            } else {
+                &[]
+            };
+            assert_eq!(f.states(), left, "{failed:?} {changed}");
+        }
+    }
+}
+
+/// Deleted twice, a task is deleted once. Saved after that, it stays, whatever
+/// came of the deletion so far.
+#[tokio::test]
+async fn a_save_takes_a_repeated_deletion_back() {
+    for by_hand in [true, false] {
+        for changed in [true, false] {
+            let f = Fixture::new().await;
+            f.hold();
+            let mut sent = None;
+            if by_hand {
+                f.let_go();
+            }
+            match f.operations.begin(ACC, LIST, "t1", Next::Delete, None) {
+                Begun::Goes(deletion) => sent = Some(deletion),
+                Begun::Waits(_) => {
+                    f.let_go();
+                    f.board.answers(Answer::Fails(lost()));
+                    f.run().await;
+                    f.board.asked();
+                }
+            }
+            assert_eq!(sent.is_some(), by_hand);
+            let again = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+            let shown = again.waits().unwrap();
+            assert_eq!(shown.pending, Some(PendingMark::Deleting));
+            assert_eq!(f.journal().len(), 1);
+            let title = if changed { "Mine" } else { "Task t1" };
+            f.save("t1", title).await.unwrap();
+            if let Some(deletion) = sent {
+                let nowhere = Error::unreached("no route");
+                let shown = f.operations.failed(deletion, &nowhere).unwrap();
+                assert_eq!(shown.pending, changed.then_some(PendingMark::NotSent));
+            }
+            f.later();
+            f.run().await;
+            let asked: &[&str] = match (changed, by_hand) {
+                (true, _) => &["read list-1", "save Mine"],
+                (false, true) => &[],
+                (false, false) => &["read list-1"],
+            };
+            assert_eq!(f.board.asked(), asked, "{by_hand} {changed}");
+        }
+    }
+}
+
+/// Deleted once more after it was saved, a task goes after all.
+#[tokio::test]
+async fn a_deletion_taken_back_is_wanted_again() {
+    let f = Fixture::new().await;
+    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    let Begun::Goes(deletion) = begun else {
+        panic!("nothing holds the account");
+    };
+    f.save("t1", "Task t1").await.unwrap();
+    assert!(f.journal()[0].taken_back);
+    let again = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    assert_eq!(again.waits().unwrap().pending, Some(PendingMark::Deleting));
+    let shown = f.operations.failed(deletion, &lost()).unwrap();
+    assert_eq!(shown.pending, Some(PendingMark::Deleting));
+    f.later();
+    f.run().await;
+    assert_eq!(f.board.asked(), ["read list-1", "delete t1"]);
+}
+
+/// A deletion that comes before other changes is taken back by a save that joins
+/// the last of them.
+#[tokio::test]
+async fn a_save_takes_back_what_was_deleted_before() {
+    let f = Fixture::new().await;
+    f.hold();
+    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    assert!(begun.waits().is_some());
+    f.let_go();
+    f.board.answers(Answer::Fails(read_only()));
+    f.run().await;
+    f.board.asked();
+    f.hold();
+    f.save("t1", "Mine").await.unwrap();
+    let deletion = f.journal()[0].id.clone();
+    let nowhere = Error::unreached("no route");
+    f.board.answers(Answer::Fails(nowhere));
+    f.operations.retry(&deletion).await.unwrap();
+    f.board.asked();
+    assert_eq!(f.states(), [OperationState::Waiting; 2]);
+    f.save("t1", "Better").await.unwrap();
+    f.let_go();
+    f.later();
+    f.run().await;
+    assert_eq!(f.board.asked(), ["read list-1", "save Better"]);
+}
+
+/// A check-off outside the queue that fails changed nothing: the task is deleted
+/// as you said before.
+#[tokio::test]
+async fn a_failed_check_off_leaves_a_deletion_alone() {
+    let f = Fixture::new().await;
+    f.repeats("t1").await;
+    f.hold();
+    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    assert!(begun.waits().is_some());
+    f.let_go();
+    f.board.answers(Answer::Fails(lost()));
+    f.run().await;
+    f.board.asked();
+    let turn = f.outside(&f.edited("t1", done));
+    let nowhere = Error::unreached("no route");
+    assert_eq!(f.operations.failed(turn, &nowhere), None);
+    assert_eq!(f.shown("t1").pending, Some(PendingMark::Deleting));
+    f.later();
+    f.run().await;
+    assert_eq!(f.board.asked(), ["read list-1", "delete t1"]);
+}
+
+/// Saved again, a task is not asked about any longer, although another save may
+/// still take the question with it.
+#[tokio::test]
+async fn a_save_answers_whether_to_delete() {
+    let f = Fixture::new().await;
+    f.repeats("t1").await;
+    f.hold();
+    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    assert!(begun.waits().is_some());
+    f.board.elsewhere("t1", |t| t.title = "Theirs".into());
+    f.let_go();
+    f.run().await;
+    f.board.asked();
+    assert_eq!(f.states(), [OperationState::Question]);
+    let turn = f.outside(&f.edited("t1", done));
+    f.save("t1", "Mine").await.unwrap();
+    assert_eq!(f.shown("t1").pending, Some(PendingMark::NotSent));
+    assert_eq!(f.operations.failed(turn, &read_only()), None);
+    f.run().await;
+    assert_eq!(f.board.asked(), ["read list-1", "save Mine"]);
+    assert_eq!(f.states(), [OperationState::Landed]);
+}
+
+/// Deleted again while another save may take the question along, the task is not
+/// asked about any longer either, and once discarded nothing deletes it.
+#[tokio::test]
+async fn a_second_deletion_answers_whether_to_delete() {
+    for discarded in [false, true] {
+        let f = Fixture::new().await;
+        f.repeats("t1").await;
+        f.hold();
+        let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+        assert!(begun.waits().is_some());
+        f.board.elsewhere("t1", |t| t.title = "Theirs".into());
+        f.let_go();
+        f.run().await;
+        f.board.asked();
+        let turn = f.outside(&f.edited("t1", done));
+        let again = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+        assert_eq!(again.waits().unwrap().pending, Some(PendingMark::Deleting));
+        assert_eq!(f.states(), [OperationState::Waiting; 2]);
+        assert_eq!(f.operations.failed(turn, &read_only()), None);
+        let mut asked = vec!["read list-1"];
+        if discarded {
+            let last = f.journal()[1].id.clone();
+            assert!(f.operations.discard(&last).unwrap());
+        } else {
+            asked.push("delete t1");
+        }
+        f.run().await;
+        assert_eq!(f.board.asked(), asked);
+        if discarded {
+            assert_eq!(f.shown("t1").pending, None);
+        }
+    }
+}
+
+/// Another save may take the deletion along, and it is taken back meanwhile. Once
+/// that save failed, the next one takes the deletion's place, and goes out.
+#[tokio::test]
+async fn a_save_in_the_place_of_a_deletion_goes_out() {
+    let f = Fixture::new().await;
+    f.repeats("t1").await;
+    f.hold();
+    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    assert!(begun.waits().is_some());
+    let turn = f.outside(&f.edited("t1", done));
+    let as_it_was = f.shown("t1").title;
+    f.save("t1", &as_it_was).await.unwrap();
+    assert!(f.journal()[0].taken_back);
+    let no_right = Error::Unsupported("no right".into());
+    assert_eq!(f.operations.failed(turn, &no_right), None);
+    f.save("t1", "Mine").await.unwrap();
+    f.let_go();
+    f.run().await;
+    assert_eq!(f.board.asked(), ["read list-1", "save Mine"]);
+}
+
+/// A deletion that was turned away and is tried anew goes out, although the task
+/// was saved in between: what you said last counts.
+#[tokio::test]
+async fn a_deletion_tried_anew_is_sent() {
+    let f = Fixture::new().await;
+    f.hold();
+    let begun = f.operations.begin(ACC, LIST, "t1", Next::Delete, None);
+    assert!(begun.waits().is_some());
+    f.let_go();
+    f.board
+        .answers(Answer::Fails(Error::Unsupported("no right".into())));
+    f.run().await;
+    assert_eq!(f.states(), [OperationState::Refused]);
+    f.board.asked();
+    f.hold();
+    f.save("t1", "Mine").await.unwrap();
+    f.let_go();
+    let deletion = f.journal()[0].id.clone();
+    f.operations.retry(&deletion).await.unwrap();
+    assert_eq!(f.board.asked(), ["read list-1", "delete t1"]);
+}
+
 /// Somebody else deleted the task a change waits for.
 #[tokio::test]
 async fn a_change_of_a_deleted_task_is_over() {
@@ -1047,7 +1364,7 @@ async fn a_save_outside_the_queue_leaves_what_was_refused() {
     let other = f.edited("t1", |t| t.description = Some("more".into()));
     assert!(matches!(f.begin(&other), Begun::Waits(_)));
     let task = f.edited("t1", |_| ());
-    let mut moved = f.operations.moving(ACC, LIST, &task, None);
+    let mut moved = f.operations.moving(ACC, LIST, &task, &f.opened(&task.id));
     f.operations.brought_up(task, &mut moved).unwrap();
     f.operations.saved(ACC, LIST, "t1", None, moved);
     assert_eq!(f.states(), [OperationState::Refused]);
@@ -1379,32 +1696,20 @@ async fn an_account_that_goes_gives_its_changes_up() {
 }
 
 /// An editor opened before a change of Aperio's own arrived holds the version
-/// from before it: its save goes over the one that change made. A version
-/// somebody else made is still the provider's to judge.
+/// from before it: its save goes over the one that change made.
 #[tokio::test]
 async fn an_editor_from_before_an_own_change_saves_over_it() {
     let f = Fixture::new().await;
     f.hold();
     f.save("t1", "Mine").await.unwrap();
-    let mut opened = f.shown("t1");
-    opened.pending = None;
+    let better = f.edited("t1", |t| t.title = "Better".into());
     f.let_go();
     f.run().await;
     assert_eq!(f.board.row("t1").etag.as_deref(), Some("2"));
-    assert_eq!(opened.etag.as_deref(), Some("1"));
-    opened.title = "Better".into();
-    let mut sent = f.kept(&opened);
-    let over = f.operations.brought_up(opened.clone(), &mut sent).unwrap();
+    assert_eq!(better.etag.as_deref(), Some("1"));
+    let mut sent = f.kept(&better);
+    let over = f.up(&better, &mut sent).unwrap();
     assert_eq!(over.etag.as_deref(), Some("2"));
-    drop(sent);
-
-    f.sql("DELETE FROM write_operations WHERE state <> 'landed'");
-    f.board
-        .elsewhere("t1", |t| t.description = Some("x".into()));
-    f.refresh().await;
-    let mut sent = f.outside(&opened);
-    let over = f.operations.brought_up(opened, &mut sent).unwrap();
-    assert_eq!(over.etag.as_deref(), Some("1"), "the provider says no");
 }
 
 /// The list shows the old row while a save is on its way, and a second one is
@@ -1534,35 +1839,6 @@ async fn a_change_taken_back_while_it_is_carried_is_sent() {
     f.save("t2", "Two").await.unwrap();
     f.save("t2", "Task t2").await.unwrap();
     assert_eq!(f.states(), [OperationState::Landed]);
-}
-
-/// The answer to a change was lost, and until it was looked up somebody else
-/// changed the task too: an editor from before that does not save over it.
-#[tokio::test]
-async fn a_version_somebody_else_made_is_none_of_aperios_own() {
-    for theirs in [true, false] {
-        let f = Fixture::new().await;
-        f.board.answers(Answer::Lost(lost()));
-        f.save("t1", "Mine").await.unwrap();
-        let opened = f.edited("t1", |t| t.section_id = Some("new".into()));
-        if theirs {
-            f.board
-                .elsewhere("t1", |t| t.description = Some("theirs".into()));
-        }
-        f.later();
-        f.run().await;
-        assert_eq!(f.states(), [OperationState::Landed]);
-        let base = f.journal()[0].change.clone().unwrap().base;
-        assert_eq!(base.title, "Task t1", "the list says what it was");
-        let mut sent = match f.begin(&opened) {
-            Begun::Goes(sent) => sent,
-            begun => panic!("nothing holds it: {begun:?}"),
-        };
-        assert_eq!(matches!(sent, OnItsWay::Kept(_)), !theirs);
-        let over = f.operations.brought_up(opened, &mut sent).unwrap();
-        let version = if theirs { "1" } else { "2" };
-        assert_eq!(over.etag.as_deref(), Some(version));
-    }
 }
 
 /// A save by hand that may have landed makes the list a run read unsure: what it
@@ -1880,7 +2156,7 @@ async fn a_move_takes_all_that_waits_along() {
         t.list_id = "list-2".into();
         t.section_id = Some("7".into());
     });
-    let mut taken = f.operations.moving(ACC, LIST, &moved, None);
+    let mut taken = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
     assert!(f.operations.failed(sent, &lost()).is_some());
     // The section it goes to is the move's to say.
     f.board.elsewhere("t1", |t| t.section_id = Some("5".into()));
@@ -1900,16 +2176,11 @@ async fn a_move_takes_all_that_waits_along() {
     f.save("t2", "Mine").await.unwrap();
     f.board.elsewhere("t2", |t| t.title = "Theirs".into());
     f.refresh().await;
-    let mut moved = f.edited("t2", |t| t.list_id = "list-2".into());
-    let mut taken = f.operations.moving(ACC, LIST, &moved, None);
-    let copy = f.operations.brought_up(moved.clone(), &mut taken).unwrap();
+    let moved = f.edited("t2", |t| t.list_id = "list-2".into());
+    let mut taken = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
+    let copy = f.operations.brought_up(moved, &mut taken).unwrap();
     assert_eq!(copy.title, "Mine");
-    // From a version nobody here knows it goes as it is, and nothing is left to
-    // change once the original is gone.
-    moved.etag = Some("0".into());
-    let mut taken = f.operations.moving(ACC, LIST, &moved, None);
-    let copy = f.operations.brought_up(moved.clone(), &mut taken).unwrap();
-    assert_eq!(copy, moved);
+    // Nothing is left to change once the original is gone.
     f.operations.saved(ACC, LIST, "t2", None, taken);
     assert_eq!(f.journal(), []);
 }
@@ -1925,7 +2196,7 @@ async fn an_editor_from_before_a_waiting_change_does_not_take_it_back() {
     save.priority = cal_core::TaskPriority::High;
     f.hold();
     f.save("t1", "Mine").await.unwrap();
-    let Begun::Waits(shown) = f.begin_from(Some(&opened), &save) else {
+    let Begun::Waits(shown) = f.begin_from(&opened, &save) else {
         panic!("it joins the one that waits");
     };
     assert_eq!(
@@ -1942,7 +2213,7 @@ async fn an_editor_from_before_a_waiting_change_does_not_take_it_back() {
     f.operations.failed(sent, &lost()).unwrap();
     let mut save = opened.clone();
     save.priority = cal_core::TaskPriority::High;
-    let begun = f.begin_from(Some(&opened), &save);
+    let begun = f.begin_from(&opened, &save);
     assert!(matches!(begun, Begun::Waits(_)));
     let next = f.journal().pop().unwrap().change.unwrap();
     assert_eq!(next.fields, [TaskField::Priority]);
@@ -1956,7 +2227,7 @@ async fn an_editor_from_before_a_waiting_change_does_not_take_it_back() {
     f.operations.failed(sent, &busy()).unwrap();
     let mut turn = opened.clone();
     done(&mut turn);
-    let Begun::Goes(sent) = f.begin_from(Some(&opened), &turn) else {
+    let Begun::Goes(sent) = f.begin_from(&opened, &turn) else {
         panic!("a turn never waits");
     };
     let row = f.arrives(turn, sent).await;
@@ -1978,7 +2249,7 @@ async fn an_editor_from_before_somebody_elses_change_keeps_theirs() {
             _ => t.description = Some("theirs".into()),
         });
         f.refresh().await;
-        let Begun::Goes(mut sent) = f.begin_from(Some(&opened), &save) else {
+        let Begun::Goes(mut sent) = f.begin_from(&opened, &save) else {
             panic!("nothing holds it");
         };
         let up = f.operations.brought_up(save, &mut sent).unwrap();
@@ -2038,7 +2309,7 @@ async fn a_change_made_during_a_move_is_not_lost() {
     let f = Fixture::new().await;
     let sent = f.kept(&f.edited("t1", |t| t.title = "First".into()));
     let moved = f.edited("t1", |t| t.list_id = "list-2".into());
-    let mut taken = f.operations.moving(ACC, LIST, &moved, None);
+    let mut taken = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
     f.operations.failed(sent, &lost()).unwrap();
     f.hold();
     f.save("t1", "Second").await.unwrap();
@@ -2095,18 +2366,18 @@ async fn nothing_is_sent_for_what_is_over() {
     assert!(is_conflict(&up), "{up:?}");
 
     let moved = f.edited("t2", |t| t.list_id = "list-2".into());
-    let first = f.operations.moving(ACC, LIST, &moved, None);
-    let mut second = f.operations.moving(ACC, LIST, &moved, None);
+    let first = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
+    let mut second = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
     f.operations.saved(ACC, LIST, "t2", None, first);
     let up = f.operations.brought_up(moved.clone(), &mut second);
     assert!(matches!(up, Err(Stopped::Fails(Error::NotFound(_)))));
     // Nor from a list that was not read since.
-    let mut late = f.operations.moving(ACC, LIST, &moved, None);
+    let mut late = f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
     let up = f.operations.brought_up(moved.clone(), &mut late);
     assert!(matches!(up, Err(Stopped::Fails(Error::NotFound(_)))));
     // Deleted elsewhere while its move waited, it does not come back.
     let gone = f.edited("t1", |t| t.list_id = "list-2".into());
-    let mut waited = f.operations.moving(ACC, LIST, &gone, None);
+    let mut waited = f.operations.moving(ACC, LIST, &gone, &f.opened(&gone.id));
     f.board.rows.lock().unwrap().retain(|row| row.id != "t1");
     f.refresh().await;
     let up = f.operations.brought_up(gone, &mut waited);
@@ -2116,7 +2387,7 @@ async fn nothing_is_sent_for_what_is_over() {
         id: "t7".into(),
         ..moved
     };
-    let mut unknown = f.operations.moving(ACC, LIST, &never, None);
+    let mut unknown = f.operations.moving(ACC, LIST, &never, &never);
     assert!(f.operations.brought_up(never, &mut unknown).is_ok());
 }
 
@@ -2228,15 +2499,19 @@ async fn nothing_follows_a_save_that_may_have_arrived() {
     f.up(&turn, &mut second).unwrap();
     // A title may be lost: it completes no turn.
     let titled = f.edited("t1", |t| t.title = "Again".into());
-    let first = f
-        .operations
-        .outside(ACC, LIST, "t1", Next::Edit(Box::new(titled)), None);
+    let first = f.operations.outside(
+        ACC,
+        LIST,
+        "t1",
+        Next::Edit(Box::new(titled)),
+        Some(&f.opened("t1")),
+    );
     let mut second = f.outside(&turn);
     f.operations.failed(first, &lost());
     f.up(&turn, &mut second).unwrap();
 
     let moved = f.edited("t2", |t| t.list_id = "list-2".into());
-    let moving = || f.operations.moving(ACC, LIST, &moved, None);
+    let moving = || f.operations.moving(ACC, LIST, &moved, &f.opened(&moved.id));
     let (first, mut second) = (moving(), moving());
     f.operations.failed(first, &busy());
     f.up(&moved, &mut second).unwrap();
@@ -2263,7 +2538,7 @@ async fn a_kept_check_off_does_not_bring_the_repeat_back() {
         t.scheduled_date = day(5);
     });
     f.refresh().await;
-    let Begun::Goes(mut sent) = f.begin_from(Some(&opened), &turn) else {
+    let Begun::Goes(mut sent) = f.begin_from(&opened, &turn) else {
         panic!("nothing holds it");
     };
     assert!(matches!(sent, OnItsWay::Kept(_)));
@@ -2304,7 +2579,7 @@ async fn a_deadline_goes_out_as_the_one_date_the_provider_keeps() {
         let kept = (!before).then(|| f.kept(&due));
         f.board.elsewhere("t1", |t| t.scheduled_date = day(1));
         f.refresh().await;
-        let mut sent = kept.unwrap_or_else(|| match f.begin_from(Some(&opened), &due) {
+        let mut sent = kept.unwrap_or_else(|| match f.begin_from(&opened, &due) {
             Begun::Goes(sent @ OnItsWay::Outside(_)) => sent,
             begun => panic!("both gave it a day: {begun:?}"),
         });
@@ -2313,7 +2588,7 @@ async fn a_deadline_goes_out_as_the_one_date_the_provider_keeps() {
         // Another list may keep both.
         let mut moved = due;
         (moved.scheduled_date, moved.list_id) = (day(2), "list-2".into());
-        let mut taken = f.operations.moving(ACC, LIST, &moved, Some(&opened));
+        let mut taken = f.operations.moving(ACC, LIST, &moved, &opened);
         let up = f.up(&moved, &mut taken).unwrap();
         assert_eq!((up.scheduled_date, up.deadline_date), (day(2), day(4)));
     }
@@ -2345,7 +2620,9 @@ async fn an_answer_of_the_server_before_is_not_kept() {
             f.run().await;
         } else {
             let next = Next::Edit(Box::new(save.clone()));
-            let sent = f.operations.outside(ACC, LIST, "t1", next, None);
+            let sent = f
+                .operations
+                .outside(ACC, LIST, "t1", next, Some(&f.opened("t1")));
             let kept = f.kept(&save);
             becomes_another(&f.db);
             f.cache.replace_list_tasks(ACC, LIST, &new_rows).unwrap();
@@ -2385,7 +2662,9 @@ async fn an_answer_is_kept_though_the_store_was_unreadable() {
     let save = f.edited("t1", |t| t.description = Some("by hand".into()));
     f.sql("ALTER TABLE write_operations RENAME TO elsewhere");
     let next = Next::Edit(Box::new(save.clone()));
-    let sent = f.operations.outside(ACC, LIST, "t1", next, None);
+    let sent = f
+        .operations
+        .outside(ACC, LIST, "t1", next, Some(&f.opened("t1")));
     f.sql("ALTER TABLE elsewhere RENAME TO write_operations");
     f.operations.saved(ACC, LIST, "t1", Some(&save), sent);
     assert_eq!(f.shown("t1").description.as_deref(), Some("by hand"));

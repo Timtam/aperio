@@ -51,6 +51,7 @@ import { useChipContextMenu } from '../state/useChipContextMenu';
 import { useViewState } from '../state/viewStateContext';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
+import { withWaiting } from '../state/waitingWords';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { backlogSectionNames } from '../intl/backlogSections';
 import { PendingGlyph } from './PendingGlyph';
@@ -352,9 +353,10 @@ export function BacklogRail() {
     const { task } = payload;
     if (!task.scheduled_date && !task.deadline_date) return; // already backlog
     try {
-      await moveTaskToBacklog(task);
+      const saved = await moveTaskToBacklog(task);
       invalidateData();
-      announce(t('views.backlog.movedToBacklog', { title: task.title }));
+      const said = t('views.backlog.movedToBacklog', { title: task.title });
+      announce(await withWaiting(said, [saved], t));
     } catch (err) {
       // A drop that failed may have landed in part — the date cleared, the
       // reopen turned away — so the views read again, as every other task

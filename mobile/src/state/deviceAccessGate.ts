@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Linking, PermissionsAndroid, Platform } from 'react-native';
+import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
@@ -22,7 +22,7 @@ import {
   requestDeviceCalendarAccess,
 } from '../api/accounts';
 import { refreshDeviceAccountCaches } from './deviceAccountRefresh';
-import { holdingSpeech } from '../a11y/speechHold';
+import { sayWhole } from '../a11y/speechHold';
 import {
   isAppLockEngaged,
   isOsSheetOpen,
@@ -57,14 +57,6 @@ import { settleExternalCaches } from './cacheSettle';
  *  answer an alert, reload and hear the sentence; a check that never settles
  *  must not cost the morning review. */
 const SETTLE_CAP_MS = 120_000;
-/** After an OS alert the system's own screen-change speech comes first, and a
- *  sentence spoken at once is cut off (the AppLockGate pattern). */
-const ANNOUNCE_DELAY_MS = 400;
-/** Past this, stop waiting for VoiceOver to report the sentence finished. The
- *  longest (a partial grant with the other store's way back) takes a few
- *  seconds, but the clock also runs while speech queued ahead of it is said,
- *  such as the focus read-out after an OS alert. */
-const SPEAK_CAP_MS = 20_000;
 
 let started = false;
 let startSettled = false;
@@ -216,42 +208,11 @@ function askedAndMissing(asked: AskFor, report: OsAccessReport): DeviceStores {
   return 'none';
 }
 
-/**
- * Say `message` and resolve once VoiceOver has finished it (iOS reports that),
- * or after a cap. Queued, so it follows whatever is being said rather than
- * cutting it off.
- *
- * Without a screen reader, and on Android, it resolves once the sentence is
- * handed over: only iOS reports a finished announcement, and TalkBack queues
- * announcements itself. Waiting there for a report that never comes only
- * held the flow busy for the whole cap, and with it the "Allow access…" the
- * sentence had just suggested pressing again.
- */
-async function sayAndWait(message: string): Promise<void> {
-  // Not under the unlock prompt: a slow answer to Android's permission
-  // dialog may have re-locked the app meanwhile.
+/** [`sayWhole`], but not under the unlock prompt: a slow answer to Android's
+ *  permission dialog may have re-locked the app meanwhile. */
+async function sayUnlocked(message: string): Promise<void> {
   await whenAppLockReleased();
-  const screenReader = await AccessibilityInfo.isScreenReaderEnabled().catch(() => false);
-  await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
-  if (!screenReader || Platform.OS !== 'ios') {
-    AccessibilityInfo.announceForAccessibility(message);
-    return;
-  }
-  await new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(cap);
-      subscription?.remove();
-      resolve();
-    };
-    const subscription = AccessibilityInfo.addEventListener('announcementFinished', (event) => {
-      if (event.announcement === message) finish();
-    });
-    const cap = setTimeout(finish, SPEAK_CAP_MS);
-    AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
-  });
+  await sayWhole(message);
 }
 
 /**
@@ -274,7 +235,7 @@ async function reloadAndSay(
     restoreKicked = true;
     await refreshDeviceAccountCaches().catch(() => {});
   }
-  await holdingSpeech(() => sayAndWait(sentence(outcome, report, name, asked, atStart)));
+  await sayUnlocked(sentence(outcome, report, name, asked, atStart));
   if (reload && settle) await settleExternalCaches(async () => {});
 }
 
@@ -368,7 +329,7 @@ export async function runDeviceAccessForegroundCheck(): Promise<void> {
     if (restore || (before != null && gainedAccess(before, after))) {
       await reloadAndSay(grantedOutcome(after), after, name, false);
     } else if (trip) {
-      await holdingSpeech(() => sayAndWait(stillMissingSentence(after)));
+      await sayUnlocked(stillMissingSentence(after));
     }
   } catch {
     // The next return to the front looks again.

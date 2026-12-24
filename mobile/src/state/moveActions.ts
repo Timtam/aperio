@@ -63,7 +63,7 @@ export type MoveCopyScope = 'occurrence' | 'series';
  * verbatim, so a null clears it (no dedicated bridge needed).
  */
 export async function surfaceTaskNow(task: Task): Promise<Task> {
-  return updateTask({ ...task, resurface_date: null });
+  return updateTask({ ...task, resurface_date: null }, { before: task, mayWait: true });
 }
 
 /**
@@ -100,7 +100,7 @@ export async function moveTaskToList(
       assignees: assigneesAfterMove(task, targetListId),
       ...times,
     },
-    task.list_id,
+    { before: task, previousListId: task.list_id },
   );
   const moved = [movedParent];
   try {
@@ -115,7 +115,7 @@ export async function moveTaskToList(
           assignees: assigneesAfterMove(child, targetListId),
           ...times,
         },
-        child.list_id,
+        { before: child, previousListId: child.list_id },
       );
       moved.push(movedChild);
     }

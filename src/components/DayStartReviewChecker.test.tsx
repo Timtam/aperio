@@ -99,7 +99,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 // A fresh read (`readTaskNow`) finds a local task by its id, any other in the
 // store's copy of its list.
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/client')>()),
   getTaskById: (id: string) =>
     Promise.resolve(local.tasks.find((task) => task.id === id) ?? null),
   getTasks: (listId: string) =>
@@ -330,8 +331,8 @@ describe('the silent carry-over batch', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it("holds back the rest of a busy provider's account, never another account's", async () => {
-    // t2 is in another list of t1's account: held back too.
+  it("goes on after a busy provider: what cannot go now is kept on this device", async () => {
+    // t2 is in another list of t1's account, whose provider is busy.
     planned.todayTargets = [
       { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' },
       { id: 't2', list_id: 'l3', scheduled_date: '2026-10-17' },
@@ -341,8 +342,10 @@ describe('the silent carry-over batch', () => {
     render(<DayStartReviewChecker />);
     await started();
     await answer(coreError(Facts.busy()));
-    expect(sent).toEqual(['t1', 't3']);
+    expect(sent).toEqual(['t1', 't2']);
     await answer();
+    await answer();
+    expect(sent).toEqual(['t1', 't2', 't3']);
     expect(answers).toEqual([]);
   });
 
@@ -711,6 +714,29 @@ describe('the undo of a silent carry-over', () => {
     await Promise.resolve(toast.last?.undo?.action());
     expect(sent).toEqual([]);
     expect(announced).toEqual([i18n.t('dialogs.dayStartReview.carryOver.undoNothing')]);
+  });
+
+  it('leaves alone a task whose deletion waits', async () => {
+    // Its row shows the day it had at the provider: written, it would stay.
+    const t1 = { id: 't1', list_id: 'l1', scheduled_date: '2026-10-17' };
+    planned.todayTargets = [t1];
+    const sent: string[] = [];
+    invokeMock.fn = (_cmd, args) => {
+      sent.push((args as { task: { id: string } }).task.id);
+      return Promise.resolve({});
+    };
+    for (const pending of ['deleting', 'deletion_question']) {
+      store.tasks = [t1];
+      const view = render(<DayStartReviewChecker />);
+      await settle();
+      expect(sent).toEqual(['t1']);
+      store.tasks = [{ ...t1, pending } as typeof t1];
+      view.rerender(<DayStartReviewChecker />);
+      sent.length = 0;
+      await Promise.resolve(toast.last?.undo?.action());
+      expect(sent).toEqual([]);
+      view.unmount();
+    }
   });
 
   it('names a refused undo as such where the other task was left alone', async () => {

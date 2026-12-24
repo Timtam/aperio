@@ -30,7 +30,6 @@ import {
   statusMarker,
   subtaskProgressSuffix,
   type TaskGroupBy,
-  writeAfterLanded,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -40,7 +39,7 @@ import {
   selectableRole,
 } from '../a11y/roles';
 import { ActionsMenu, type MenuAction } from '../components/ActionsMenu';
-import { deleteTask, duplicateTask } from '../api/client';
+import { duplicateTask } from '../api/client';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
@@ -59,10 +58,11 @@ import {
 } from '../state/reviewFocus';
 import {
   applyTaskToggle,
+  checkOffAnnounce,
   checkOffErrorMessage,
-  recomputeAncestors,
-  statusAnnounce,
+  deleteTaskOfFamily,
 } from '../state/taskToggle';
+import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';
@@ -415,9 +415,10 @@ export default function TasksScreen({
     async (task: Task) => {
       failedFocus.current = null;
       try {
-        await surfaceTaskNow(task);
+        const saved = await surfaceTaskNow(task);
         invalidateData();
-        announce(t('chipMenu.broughtToBacklog', { title: task.title }));
+        const said = t('chipMenu.broughtToBacklog', { title: task.title });
+        announce(await withWaiting(said, [saved], t));
       } catch (err) {
         // A save whose answer was lost may have landed: the list reads again,
         // as the desktop's menu does (277).
@@ -461,19 +462,19 @@ export default function TasksScreen({
       // status (or null if nothing changed).
       failedFocus.current = null;
       try {
-        const next = await applyTaskToggle(task, taskListById.get(task.list_id), tasks);
-        if (next == null) return;
+        const done = await applyTaskToggle(task, taskListById.get(task.list_id), tasks);
+        if (done == null) return;
         // Keep SR focus sensible after the refetch remounts the list: a task
         // that became completed slips into the (collapsed) Done group, so land
         // focus on a surviving sibling — or the Done header when it was the
         // only visible task; otherwise the row stays visible, so keep focus on
         // it. Set just before the refetch so the pending-focus effect picks it.
         pendingFocusId.current =
-          next === 'completed'
+          done.status === 'completed'
             ? (focusTargetAfterRemoving(entries, task.id) ?? DONE_GROUP_ID)
             : task.id;
         invalidateData();
-        announce(statusAnnounce(t, next, task.title));
+        announce(await checkOffAnnounce(t, done, task.title));
       } catch (err) {
         // A check-off that landed in part — the task, not its parent — is
         // real: the rows read again, as on the desktop (decision 277). Focus
@@ -488,7 +489,7 @@ export default function TasksScreen({
           until: Date.now() + FAILED_FOCUS_WATCH_MS,
         };
         invalidateData();
-        announce(t('mobile.error', { message: checkOffErrorMessage(err, t) }));
+        announce(t('mobile.error', { message: await checkOffErrorMessage(err, t) }));
       }
     },
     [announce, entries, invalidateData, t, tasks, taskListById],
@@ -508,23 +509,23 @@ export default function TasksScreen({
         }
         let deleted = false;
         try {
-          await deleteTask(task.id, task.list_id);
-          deleted = true;
           // A subtask's removal can change the parent's derived status (e.g. the
-          // last open child gone → parent completes). Recompute ancestors against
-          // the post-deletion snapshot, honouring the coupling knob.
-          // The task is gone by then: a failure there is a later step (277).
-          const parentId = task.parent_id;
-          if (parentId != null) {
-            await writeAfterLanded('cascade', () =>
-              recomputeAncestors(
-                parentId,
-                tasks.filter((t) => t.id !== task.id),
-              ),
-            );
+          // last open child gone → parent completes).
+          const { shown, above } = await deleteTaskOfFamily(task, tasks, () => {
+            deleted = true;
+          });
+          if (shown != null) {
+            // Its row stays until the deletion goes: so does focus.
+            pendingEmptyFocus.current = false;
+            pendingFocusId.current = task.id;
           }
           invalidateData();
-          announce(t('mobile.deleted', { title: task.title }));
+          const said = await deletedOrWaiting(
+            t('mobile.deleted', { title: task.title }),
+            shown,
+            t,
+          );
+          announce(await withWaiting(said, above, t, { many: true }));
         } catch (err) {
           // What landed shows (decision 277). A task that is gone leaves focus
           // to the sibling chosen above; one whose delete failed keeps it

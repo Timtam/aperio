@@ -24,6 +24,9 @@ export interface ToastInput {
    *  translated by the caller — the provider doesn't know the
    *  caller's i18n namespace. */
   message: string;
+  /** The caller announces the message itself: the toast shows it, and a screen
+   *  reader does not hear it a second time. */
+  announced?: boolean;
   /** Optional Undo button. When absent the toast is informational
    *  only (and auto-dismisses on the same timer). */
   undo?: ToastUndo;

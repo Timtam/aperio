@@ -43,6 +43,7 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
+import { withWaiting } from '../../state/waitingWords';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import {
@@ -1057,8 +1058,9 @@ export function DayView() {
         const keepsTime = canSetTaskTime(
           taskLists.find((l) => l.id === current.list_id),
         );
+        let saved: Task;
         if (keepsTime) {
-          await scheduleTaskAtTime(current, dayKey, minute);
+          saved = await scheduleTaskAtTime(current, dayKey, minute);
         } else {
           // The time goes with it. `scheduleTaskOnDay` keeps a time-of-day by
           // design — that is right for the week planner's day drop — but here
@@ -1067,19 +1069,18 @@ export function DayView() {
           // time behind would send the chip back to an hour nowhere near where
           // it was dropped while claiming otherwise. It is also the only way
           // left to clear a time the editor no longer offers on this list.
-          await scheduleTaskOnDay(
-            { ...current, scheduled_time: null, scheduled_end_time: null },
-            dayKey,
-          );
+          saved = await scheduleTaskOnDay(current, dayKey, { withoutTime: true });
         }
-        announce(
-          t(keepsTime ? 'views.taskScheduledAtTime' : 'views.taskScheduledDayOnly', {
+        const said = t(
+          keepsTime ? 'views.taskScheduledAtTime' : 'views.taskScheduledDayOnly',
+          {
             title: current.title,
             date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
             time: fmt.format(new Date(`${dayKey}T${clock}`), 'p'),
-          }),
+          },
         );
         invalidateData();
+        announce(await withWaiting(said, [saved], t));
       } catch (err) {
         // The person dropped it: said, never only logged (decision 273).
         invalidateData();
