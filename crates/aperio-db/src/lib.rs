@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 61;
+pub const CURRENT_SCHEMA_VERSION: u32 = 62;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -275,6 +275,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         target: 61,
         sql: include_str!("sql/0061_mail_waits_for_consent.sql"),
+    },
+    Migration {
+        target: 62,
+        sql: include_str!("sql/0062_new_items_wait.sql"),
     },
 ];
 
@@ -687,6 +691,40 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, ("Standup".to_owned(), 0, None));
+    }
+
+    /// What waited before 0062 changes what stands: it was never created by Aperio, and
+    /// nothing is looked for.
+    #[test]
+    fn migration_0062_keeps_what_waits() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 62) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            "INSERT INTO write_operations
+               (id, account_id, kind, list_id, item_id, state, title, version, base_json,
+                fields_json, queued, created_at_ms, changed_at_ms)
+               VALUES ('op', 'a', 'edit_task', 'l', 't', 'waiting', 'Bins', 1, '{}', '[]',
+                       1, 1, 2);",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0062_new_items_wait.sql"))
+            .unwrap();
+        let kept: (String, Option<String>, Option<String>, bool) = conn
+            .query_row(
+                "SELECT title, stands_as, known, looked FROM write_operations",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, ("Bins".to_owned(), None, None, false));
+        let names: i64 = conn
+            .query_row("SELECT count(*) FROM own_names", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(names, 0);
     }
 
     /// Migration 0006 collapses the old `deadline_type` enum into the

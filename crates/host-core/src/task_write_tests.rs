@@ -234,7 +234,9 @@ async fn a_new_task_is_told_or_read_again() {
     let provider = Provider::fine();
     f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let home = f.local_list("Home");
-    let made = create_task(&f.host(), &home, new_task(None)).await.unwrap();
+    let made = create_task(&f.host(), &home, new_task(None), false)
+        .await
+        .unwrap();
     assert_eq!(f.told().await, [format!("task.created {}", made.id)]);
     assert_eq!(f.heard(), ["changed"]);
 
@@ -242,7 +244,7 @@ async fn a_new_task_is_told_or_read_again() {
     for fails in [None, Some(Error::Network("reset".into()))] {
         let (before, failed) = (read(), fails.is_some());
         *provider.create_fails.lock().unwrap() = fails;
-        let made = create_task(&f.host(), "L1", new_task(None)).await;
+        let made = create_task(&f.host(), "L1", new_task(None), false).await;
         assert_eq!(made.is_err(), failed);
         assert!(read() > before);
         assert_eq!(f.heard(), ["written L1", "changed"]);
@@ -258,7 +260,7 @@ async fn a_new_task_that_aperio_brings_back_names_its_series() {
     let provider = Provider::fine();
     f.task_account(ACC, "caldav", provider.clone(), &["L1"]);
     let named = |new: NewTask| async {
-        create_task(&f.host(), "L1", new).await.unwrap();
+        create_task(&f.host(), "L1", new, false).await.unwrap();
         provider.created.lock().unwrap().pop().unwrap().series_id
     };
     assert_eq!(named(new_task(None)).await, None);

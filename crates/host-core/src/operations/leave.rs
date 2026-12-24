@@ -126,16 +126,29 @@ impl Operations {
         for op in &ops {
             if !matches!(op.state, OperationState::Waiting | OperationState::Sending)
                 // It may not be to come at all.
-                || (op.kind.creates() && is_put_off(&ops, op))
+                || (op.kind.is_of_a_turn() && is_put_off(&ops, op))
             {
                 continue;
             }
             let mut first = op;
-            while let Some(earlier) = before(first).filter(|_| !needs_you(first)) {
+            // Each step goes to another change, so there are no more than those.
+            for _ in 0..=ops.len() {
+                let Some(earlier) = before(first).filter(|_| !needs_you(first)) else {
+                    break;
+                };
                 first = earlier;
             }
+            // What it is a part of was turned away.
+            let needs_another = before(first).is_none() && is_put_off(&ops, first);
             let account = match goes_in[&(op.account.as_str(), op.kind.subject())] {
-                _ if first.state == OperationState::Question => continue,
+                // Or what it is made to: that is to be created first.
+                _ if !matches!(
+                    first.state,
+                    OperationState::Waiting | OperationState::Sending
+                ) || needs_another =>
+                {
+                    continue
+                }
                 Goes::NotByItself => continue,
                 Goes::In(account) if !first.wants_sign_in() => account,
                 Goes::In(_) | Goes::SignedIn => {

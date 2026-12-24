@@ -1,0 +1,775 @@
+//! What you create while its provider cannot take it, or nobody knows whether it did
+//! (stage 7 of the pending changes, `DESIGN-write-operations.md` §9.5).
+//!
+//! Until its provider has it, Aperio names the item itself ([`own_name`]). It stands in
+//! the journal alone and is shown from there ([`super::WaitingChanges::laid_over`]). What
+//! you change of it before it goes out is part of it; what you change while it may be on
+//! its way comes after it, like every other change.
+//!
+//! Once it stands, its container is read, and the row found there takes its place: what
+//! was saved over it goes on with that one, and what hangs on it (a subtask) goes out
+//! after it. Where the answer got lost, it is looked for among what is there of its name
+//! and was not there before. The name alone never says that it is the same.
+
+use cal_core::operation::{
+    is_own_name, kept_error, own_name, Change, Found, Item, Next, OperationState, SavedBy, Subject,
+    OF_THE_LIST,
+};
+use cal_core::task_diff::{completes_a_turn, TaskField};
+use cal_core::{Error, NewTask, Task, WriteError, WriteLeftover};
+use chrono::Utc;
+use rusqlite::Connection;
+
+use super::items::{First, Meant};
+use super::journal::{self, Operation};
+use super::runner::{Ready, Sending};
+use super::{
+    are_shown, clear_lane, family, given_back, go_on_without, hangs_on, key_of, landed, shown,
+    Begun, ItemBegun, ItemSent, Operations, Waits,
+};
+use crate::account_gate::now_ms;
+use crate::cache::{native_id, task_row};
+use crate::db::DbResult;
+
+/// The creation among `ops`, the changes of one item.
+pub(super) fn creation<T: Waits>(ops: &[Operation<Change<T>>]) -> Option<&Operation<Change<T>>> {
+    ops.iter().find(|op| op.kind.is_new())
+}
+
+/// The item Aperio named `id`, as it is to be created; `None` where that is over, or for
+/// an id of a provider.
+pub(super) fn not_yet_there<T: Waits>(
+    c: &Connection,
+    account: &str,
+    list: &str,
+    id: &str,
+) -> DbResult<Option<T>> {
+    if !is_own_name(id) {
+        return Ok(None);
+    }
+    let ops = journal::of_item::<Change<T>>(c, account, list, id)?;
+    let new = creation(&ops).filter(|op| op.state != OperationState::Landed);
+    let change = new.and_then(|op| op.change.as_ref());
+    Ok(change.map(|change| change.base.clone()))
+}
+
+/// What is still to be created of `items`, each the changes of one item, as it is shown
+/// beside `rows`, the provider's: the oldest first, and none that stands among them.
+pub(super) fn shown_beside<'a, T: Waits + 'a>(
+    items: impl IntoIterator<Item = &'a Vec<Operation<Change<T>>>>,
+    rows: &[T],
+) -> Vec<T> {
+    let to_come = |ops: &'a Vec<Operation<Change<T>>>| {
+        let op = creation(ops).filter(|op| op.state.is_open())?;
+        let stands = |id: &String| rows.iter().any(|row| stands_as(row.id(), id));
+        let is_there = op.stands_as.as_ref().is_some_and(stands);
+        (are_shown(ops) && !is_there).then_some((op, ops))
+    };
+    let mut new: Vec<_> = items.into_iter().filter_map(to_come).collect();
+    new.sort_by_key(|(op, _)| (op.created_at_ms, &op.id));
+    let new = new.into_iter().filter_map(|(op, ops)| {
+        let item = op.change.as_ref()?.base.clone();
+        Some(shown(item, ops))
+    });
+    new.collect()
+}
+
+/// Whether the row `row` is what a provider answered `created` for: some name an item by
+/// the address it is kept at as well, once it is read (`{address}|{id}`).
+pub(super) fn stands_as(row: &str, created: &str) -> bool {
+    let after = row.split_once('|').map(|(_, id)| id);
+    native_id(row) == native_id(created) || after == Some(created)
+}
+
+impl<T: Waits> Operation<Change<T>> {
+    /// Whether no request for the new item went out that may have arrived, so that it can
+    /// be dropped, or changed, here alone.
+    fn is_here_alone(&self) -> bool {
+        match self.state {
+            OperationState::Sending => false,
+            // What stands there of its name is what you are asked about.
+            OperationState::Question if self.looked => true,
+            _ => !self.may_stand(),
+        }
+    }
+
+    /// Whether its provider said that the new item stands, though not all of it.
+    fn stood_in_part(&self) -> bool {
+        let leftover = self.last_error.as_ref().and_then(|err| err.leftover);
+        leftover == Some(WriteLeftover::PartlySaved)
+    }
+
+    /// What is kept of `err`, for which its container could not be read. That something
+    /// new stood in part stays true.
+    pub(super) fn unread_for(&self, err: &Error) -> WriteError {
+        let unread = kept_error(err);
+        let before = self.last_error.as_ref();
+        match before.filter(|_| self.kind.is_new() && self.stood_in_part()) {
+            Some(before) => WriteError {
+                leftover: before.leftover,
+                step: before.step.clone(),
+                cause: Some(Box::new(unread.clone())),
+                ..unread
+            },
+            None => unread,
+        }
+    }
+
+    /// What its provider has of the name of the new item now.
+    fn of_its_name(&self, c: &Connection) -> DbResult<Vec<T>> {
+        let mut rows = T::rows(c, &self.account, &self.list)?;
+        let change = self.change.as_ref();
+        rows.retain(|row| change.is_some_and(|change| change.is_called_as(row)));
+        Ok(rows)
+    }
+
+    /// What the new item cannot have become, as it goes out while its provider has `rows`
+    /// of its name: any of those, or what another new one became.
+    fn note_known(&mut self, c: &Connection, rows: &[T]) -> DbResult<()> {
+        self.known = keys_of(rows);
+        for other in journal::of_list::<Change<T>>(c, &self.account, &self.list)? {
+            self.known.extend(other.stands_as);
+        }
+        let named = journal::own_names(c, &self.account, &self.list)?;
+        self.known.extend(named.into_keys());
+        self.known.sort_unstable();
+        self.known.dedup();
+        Ok(())
+    }
+
+    /// Whether the new item may have become `row`, whose name is its own.
+    fn may_have_become(&self, row: &T) -> bool {
+        !self.known.iter().any(|known| stands_as(row.id(), known))
+    }
+}
+
+/// The new item `op` stands as `id`: no other new one of its list became that.
+fn others_know<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, id: &str) -> DbResult<()> {
+    for mut other in journal::of_list::<Change<T>>(tx, &op.account, &op.list)? {
+        let is_out = other.unsure || other.state == OperationState::Sending;
+        if other.id != op.id && other.kind.is_new() && other.stands_as.is_none() && is_out {
+            other.known.push(id.to_owned());
+            journal::put(tx, &other)?;
+        }
+    }
+    Ok(())
+}
+
+/// `op` is not to be created any more, and nothing you saved over it counts. What hangs
+/// on it stands on its own.
+pub(super) fn drop_new<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<()> {
+    let place = (op.account.as_str(), op.list.as_str());
+    for one in journal::of_item::<Change<T>>(tx, place.0, place.1, &op.item)? {
+        journal::remove(tx, &one.id)?;
+    }
+    journal::remove(tx, &op.id)?;
+    T::hangs_on_now(tx, place, &op.item, None)
+}
+
+/// What is still to be created below the new item `op`, and never went out.
+fn never_sent_below<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+) -> DbResult<Vec<Operation<Change<T>>>> {
+    let is_below = |other: &Operation<Change<T>>| {
+        let new = other.change.as_ref().filter(|_| other.is_here_alone());
+        other.kind.is_new() && new.is_some_and(|new| new.base.waits_for() == Some(op.item.as_str()))
+    };
+    let mut below = journal::of_list::<Change<T>>(tx, &op.account, &op.list)?;
+    below.retain(is_below);
+    Ok(below)
+}
+
+/// [`drop_new`] as you deleted it, with all that is still to be created below it.
+fn drop_all_of<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<()> {
+    let below = never_sent_below(tx, op)?;
+    drop_new(tx, op)?;
+    below.iter().try_for_each(|one| drop_all_of(tx, one))
+}
+
+/// Whether you deleted the new item `op` since.
+fn is_deleted_since<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
+    let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
+    let last = ops.iter().rfind(|op| op.state.is_open());
+    Ok(last.is_some_and(|last| last.kind.is_deletion() && !last.taken_back))
+}
+
+/// [`drop_all_of`] where you deleted the item since: it did not arrive, so there is
+/// nothing to delete either. Whether it was dropped.
+pub(super) fn drop_new_if_over<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+) -> DbResult<bool> {
+    let is_over = op.kind.is_new() && is_deleted_since(tx, op)?;
+    if is_over {
+        drop_all_of(tx, op)?;
+    }
+    Ok(is_over)
+}
+
+/// The new item `op` is turned away: what you saved over it since becomes part of it, so
+/// that it is tried anew as you want it. What only counts for one that stands goes on
+/// waiting for it, with all that comes after that.
+pub(super) fn takes_in_the_rest<T: Waits>(
+    tx: &Connection,
+    op: &mut Operation<Change<T>>,
+) -> DbResult<()> {
+    let Some(new) = &op.change else {
+        return Ok(());
+    };
+    let mut item = new.base.clone();
+    let later = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
+    let mut later = later.into_iter().filter(|later| later.id != op.id);
+    let is_part = |later: &Operation<Change<T>>| {
+        let change = later.change.as_ref();
+        change.is_some_and(|change| !T::needs_it_to_stand(change))
+    };
+    let first_left = loop {
+        match later.next() {
+            Some(later) if is_part(&later) => {
+                item = later
+                    .change
+                    .map_or(item.clone(), |change| change.over(&item));
+                journal::remove(tx, &later.id)?;
+            }
+            left => break left,
+        }
+    };
+    if let Some(mut left) = first_left {
+        left.after = Some(op.id.clone());
+        journal::put(tx, &left)?;
+    }
+    op.set_change(Change::new_item(item));
+    Ok(())
+}
+
+/// You save the new item of which `ops` are the changes: where it was turned away, it is
+/// tried anew. Whether it is.
+pub(super) fn tried_anew<T: Waits>(
+    tx: &Connection,
+    ops: &[Operation<Change<T>>],
+    made_for: &Option<String>,
+    now: i64,
+) -> DbResult<bool> {
+    let refused = creation(ops).filter(|op| op.state == OperationState::Refused);
+    if let Some(mut op) = refused.cloned() {
+        op.made_for.clone_from(made_for);
+        op.start_over(now);
+        journal::put(tx, &op)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The new item `op` stands at its provider, as `row` where its container has it: what was
+/// saved over it goes on with that. What is `left` to tell the provider of it goes out as a
+/// change of its own.
+fn stands<T: Waits>(
+    tx: &Connection,
+    mut op: Operation<Change<T>>,
+    row: Option<&T>,
+    left: Option<Change<T>>,
+    now: i64,
+) -> DbResult<()> {
+    let Some(change) = op.change.clone() else {
+        return Ok(());
+    };
+    let (account, list, name) = (op.account.clone(), op.list.clone(), op.item.clone());
+    let place = (account.as_str(), list.as_str());
+    if is_deleted_since(tx, &op)? {
+        let below = never_sent_below(tx, &op)?;
+        below.iter().try_for_each(|one| drop_all_of(tx, one))?;
+    }
+    let named = op.stands_as.take();
+    let id = row.map(|row| row.id().to_owned()).or(named);
+    if let Some(id) = &id {
+        others_know(tx, &op, id)?;
+    }
+    op.known.clear();
+    op.unsure = false;
+    op.outdated = false;
+    if let Some(id) = &id {
+        op.item = T::key(tx, place, id)?;
+        journal::name_became(tx, &name, place, &op.item, now)?;
+        for mut later in journal::of_item::<Change<T>>(tx, place.0, place.1, &name)? {
+            if later.id == op.id {
+                continue;
+            }
+            later.item.clone_from(&op.item);
+            if let Some(row) = row {
+                later.starts_after(&change, row);
+            }
+            journal::put(tx, &later)?;
+        }
+        T::hangs_on_now(tx, place, &name, Some(id.as_str()))?;
+    }
+    match left {
+        Some(left) => {
+            op.set_change(left);
+            op.start_over(now);
+            op.queued = true;
+            journal::put(tx, &op)
+        }
+        None => landed(tx, op, row, now),
+    }
+}
+
+/// Whether `row`, which something else changed just now, is what the new item `op` became,
+/// whose answer got lost. `gone`: it was deleted there, or moved.
+pub(super) fn stands_after_all<T: Waits>(
+    tx: &Connection,
+    op: &Operation<Change<T>>,
+    row: &T,
+    gone: bool,
+    now: i64,
+) -> DbResult<bool> {
+    let is_lost = op.unsure && op.stands_as.is_none();
+    let Some(change) = op.change.as_ref().filter(|_| is_lost) else {
+        return Ok(false);
+    };
+    let rows = op.of_its_name(tx)?;
+    let may_be = rows.iter().filter(|row| op.may_have_become(row));
+    let is_it = matches!(change.found(may_be), Found::Is(found) if found.id() == row.id());
+    if is_it {
+        let left = change.left_of_new(row, false).filter(|_| !gone);
+        if gone {
+            let place = (op.account.as_str(), op.list.as_str());
+            T::hangs_on_now(tx, place, &op.item, None)?;
+        }
+        stands(tx, op.clone(), Some(row), left, now)?;
+    }
+    Ok(is_it)
+}
+
+/// The new item `op` stood, as its provider said, and is not where it was created any
+/// more: it is over, and what you saved over it since cannot arrive.
+fn went_again<T: Waits>(tx: &Connection, mut op: Operation<Change<T>>, now: i64) -> DbResult<()> {
+    let place = (op.account.as_str(), op.list.as_str());
+    T::hangs_on_now(tx, place, &op.item, None)?;
+    op.known.clear();
+    op.unsure = false;
+    landed(tx, op, None, now)
+}
+
+impl Operations {
+    /// `new` as a task of `list` that no provider has yet, under a name of Aperio's own,
+    /// the way the account will give it back.
+    pub(crate) fn new_task(&self, account: &str, list: &str, new: NewTask) -> Task {
+        let task = Task {
+            id: own_name(&uuid::Uuid::new_v4().to_string()),
+            ..new.not_yet_created(list, Utc::now())
+        };
+        given_back(task, self.keeps_one_date(account))
+    }
+
+    /// [`parent_in`] as the store stands now.
+    pub(crate) fn parent_now(&self, account: &str, list: &str, parent: String) -> Option<String> {
+        let now = |c: &Connection| parent_in(c, (account, list), &parent);
+        self.db.with_read_conn(now).unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "what became of a new parent is unknown");
+            Some(parent)
+        })
+    }
+
+    /// Keep that `item` is to be created. It is sent now, unless its account is held or
+    /// what it hangs on is not there yet. Where the journal cannot be used it goes out as
+    /// ever.
+    pub(crate) fn begin_new<T: Waits>(&self, account: &str, list: &str, item: T) -> ItemBegun<T> {
+        let told = self.told_to_wait(account, T::SUBJECT, now_ms());
+        let gated = told.is_some() || item.waits_for().is_some();
+        let id = item.id().to_owned();
+        let begun = self.db.with_immediate_tx(|tx| {
+            let item = item.hangs_now(tx, (account, list), None)?;
+            let next = Next::Own(Box::new(Change::new_item(item.clone())));
+            let first =
+                self.keep_first(tx, (account, list), item, next, Meant::default(), gated)?;
+            if let Some(First::Goes(flight)) = &first {
+                if let Some(mut op) = journal::get::<Change<T>>(tx, &flight.id)? {
+                    let of_its_name = op.of_its_name(tx)?;
+                    op.note_known(tx, &of_its_name)?;
+                    journal::put(tx, &op)?;
+                }
+            }
+            Ok(first)
+        });
+        let outside = |kept| ItemBegun::Goes {
+            sent: ItemSent {
+                kept,
+                ..self.item_outside::<T>(account, list, &id)
+            },
+            edit: None,
+        };
+        match begun {
+            Ok(Some(First::Waits(shown))) => {
+                self.list_changed();
+                self.wake.notify_one();
+                ItemBegun::Waits(shown)
+            }
+            Ok(Some(First::Goes(flight))) => outside(Some(flight)),
+            Ok(None) => outside(None),
+            Err(err) => {
+                tracing::warn!(account, %err, "a new item could not be kept; it is sent at once");
+                outside(None)
+            }
+        }
+    }
+
+    /// The new item `sent` stands at its provider as `id`.
+    pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, id: &str) {
+        let now = now_ms();
+        let account = sent.account.as_str();
+        let done = self.db.with_immediate_tx(|tx| {
+            clear_lane(tx, account, Some(family(T::SUBJECT)))?;
+            let op = match &sent.kept {
+                Some(flight) => journal::get::<Change<T>>(tx, &flight.id)?,
+                None => None,
+            };
+            let Some(op) = op.filter(|op| op.state.is_open()) else {
+                return Ok(false);
+            };
+            let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
+            if ops.len() == 1 && op.is_sent_by(&self.holder) {
+                others_know(tx, &op, id)?;
+                journal::remove(tx, &op.id)?;
+                return Ok(false);
+            }
+            // What came after it, and whoever took it for lost meanwhile, goes on once
+            // the list was read.
+            arrived(tx, op, id, now).map(|()| true)
+        });
+        match done {
+            Ok(true) => self.list_changed(),
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(account, %err, "a created item is looked for once more");
+            }
+        }
+        self.wake.notify_one();
+    }
+
+    /// The new item `op`, now that its container was read: it goes out, or it is seen what
+    /// became of it.
+    pub(super) fn prepared_new<T: Waits>(
+        &self,
+        tx: &Connection,
+        mut op: Operation<Change<T>>,
+        now: i64,
+    ) -> DbResult<Ready<T>> {
+        let Some(change) = op.change.clone() else {
+            return Ok(Ready::Left);
+        };
+        if let Some(id) = &op.stands_as {
+            let rows = T::rows(tx, &op.account, &op.list)?;
+            let row = rows.iter().find(|row| stands_as(row.id(), id));
+            let left = row.and_then(|row| change.left_of_new(row, true));
+            stands(tx, op, row, left, now)?;
+            return Ok(Ready::Settled);
+        }
+        let of_its_name = op.of_its_name(tx)?;
+        if op.unsure {
+            let may_be = |row: &&T| op.may_have_become(row);
+            match change.found(of_its_name.iter().filter(may_be)) {
+                Found::Is(row) => {
+                    let left = change.left_of_new(row, false);
+                    stands(tx, op, Some(row), left, now)?;
+                    return Ok(Ready::Settled);
+                }
+                Found::Maybe | Found::No if drop_new_if_over(tx, &op)? => {
+                    return Ok(Ready::Settled);
+                }
+                Found::Maybe => {
+                    op.ask(now);
+                    op.looked = true;
+                    journal::put(tx, &op)?;
+                    return Ok(Ready::Settled);
+                }
+                Found::No if op.stood_in_part() => {
+                    went_again(tx, op, now)?;
+                    return Ok(Ready::Settled);
+                }
+                Found::No => {}
+            }
+        }
+        op.note_known(tx, &of_its_name)?;
+        op.send_by(&self.holder);
+        op.changed_at_ms = now;
+        journal::put(tx, &op)?;
+        Ok(Ready::Send(Box::new(Sending {
+            kind: op.kind,
+            item: change.base,
+            over: None,
+            tells: op.tells,
+        })))
+    }
+
+    /// The id by which the task or the contact `id` goes now, where Aperio named it
+    /// itself: a surface may have been open since before it stood.
+    pub(crate) fn named_now<T: Waits>(&self, account: &str, list: &str, id: &str) -> String {
+        if !is_own_name(id) {
+            return id.to_owned();
+        }
+        let named = |c: &Connection| stands_by_now::<T>(c, (account, list), id);
+        let named = self.db.with_read_conn(named).unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "what became of a new item is unknown");
+            None
+        });
+        named.unwrap_or_else(|| id.to_owned())
+    }
+
+    /// Whether the new task `id` of `list` is still to be created. One of which nobody
+    /// knows is.
+    pub(crate) fn is_to_come(&self, account: &str, list: &str, id: &str) -> bool {
+        let row = |c: &Connection| Task::row(c, account, list, id);
+        self.db
+            .with_read_conn(row)
+            .map_or(true, |row| row.is_some())
+    }
+
+    /// The new task `task`, saved over `before`, as it is to be in the list it goes to
+    /// from the container `at` (account and list): first as it is created, then as you want
+    /// it, where that is a turn you completed. `None` where a request for it went out that
+    /// may have arrived, or it is not to come.
+    pub(crate) fn here_alone(
+        &self,
+        (account, list): (&str, &str),
+        task: &Task,
+        before: &Task,
+    ) -> Option<(Task, Task)> {
+        let kept = |c: &Connection| -> DbResult<Option<(Task, Task)>> {
+            let ops = journal::of_item::<Change<Task>>(c, account, list, &task.id)?;
+            let new = creation(&ops).filter(|op| op.is_here_alone());
+            let new = new.and_then(|op| op.change.as_ref());
+            let later = ops.iter().filter(|op| !op.kind.is_new());
+            let later = later.filter_map(|op| op.change.as_ref());
+            Ok(new.map(|new| {
+                let current = later.fold(new.base.clone(), |task, later| later.over(&task));
+                (new.base.clone(), current)
+            }))
+        };
+        let (new, current) = self.db.with_read_conn(kept).unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "whether a new task may be on its way is unknown");
+            None
+        })?;
+        let edit = Change::edit(before.clone(), task.clone());
+        let current = edit.map_or(current.clone(), |edit| edit.over(&current));
+        let whole = in_its_list(&current, task);
+        let open = match completes_a_turn(&whole, &new) {
+            true => Task::with(&whole, &new, &[TaskField::Status]),
+            false => whole.clone(),
+        };
+        Some((open, whole))
+    }
+
+    /// The new task `task`, saved over `before`, is to be created in its own list, of
+    /// `account`, and not in the container `from` (account and list) any more. All that
+    /// waits of it goes there in one step, so that it stands once and nothing you save
+    /// meanwhile is lost. The task as it is shown from here on; `None` as in
+    /// [`Self::here_alone`].
+    pub(crate) fn moved_here(
+        &self,
+        from: (&str, &str),
+        account: &str,
+        (task, before): (&Task, &Task),
+        by: SavedBy,
+    ) -> DbResult<Option<Task>> {
+        let now = now_ms();
+        let one_date = self.keeps_one_date(account);
+        let place = (account, task.list_id.as_str());
+        let moved = self.db.with_immediate_tx(|tx| {
+            let task = &task.clone().hangs_now(tx, place, None)?;
+            let there = |of: &Task| given_back(in_its_list(of, task), one_date);
+            let ops = journal::of_item::<Change<Task>>(tx, from.0, from.1, &task.id)?;
+            let is_here = creation(&ops).is_some_and(Operation::is_here_alone);
+            if !is_here || ops.iter().any(|op| op.change.is_none()) {
+                return Ok(None);
+            }
+            for op in &ops {
+                journal::remove(tx, &op.id)?;
+            }
+            Task::hangs_on_now(tx, from, &task.id, None)?;
+            let made_for = self.account_state(tx, account)?;
+            let mut before_it = None;
+            for mut op in ops {
+                let change = op.change.take().and_then(|change| match op.kind.is_new() {
+                    true => Some(Change::new_item(there(&change.base))),
+                    // The other account may keep a day as another field.
+                    false => Change::edit(there(&change.base), there(&change.over(&change.base))),
+                });
+                let Some(change) = change else {
+                    continue;
+                };
+                op.set_change(change);
+                (op.account, op.list) = (place.0.to_owned(), place.1.to_owned());
+                op.made_for.clone_from(&made_for);
+                // What the other list said does not count here.
+                op.known.clear();
+                op.unsure = false;
+                op.last_error = None;
+                op.start_over(now);
+                op.after = before_it.replace(op.id.clone());
+                journal::put(tx, &op)?;
+            }
+            let next = Next::Edit(Box::new(there(task)));
+            let at = (place.0, place.1, task.id.as_str());
+            let kept = self.keep(tx, at, &next, Some(&there(before)), by, true)?;
+            Ok(Some(match kept {
+                Some(Begun::Waits(shown)) => *shown,
+                _ => there(task),
+            }))
+        })?;
+        if moved.is_some() {
+            self.changed(Subject::Task, from.0, from.1);
+            self.wake.notify_one();
+        }
+        Ok(moved)
+    }
+
+    /// The new task `id` was created in another list instead.
+    pub(crate) fn went_elsewhere(&self, account: &str, list: &str, id: &str) {
+        let dropped = self.db.with_immediate_tx(|tx| {
+            let ops = journal::of_item::<Change<Task>>(tx, account, list, id)?;
+            match creation(&ops) {
+                Some(op) => drop_new(tx, op),
+                None => Ok(()),
+            }
+        });
+        if let Err(err) = dropped {
+            tracing::warn!(account, %err, "a new task that was moved is still to be created");
+        }
+        self.changed(Subject::Task, account, list);
+    }
+}
+
+/// The new item `op` arrived as `id`. Its container is read before it is over: only there
+/// it stands with all its provider made of it.
+pub(super) fn arrived<T: Waits>(
+    tx: &Connection,
+    mut op: Operation<Change<T>>,
+    id: &str,
+    now: i64,
+) -> DbResult<()> {
+    others_know(tx, &op, id)?;
+    op.stands_as = Some(id.to_owned());
+    op.rest(OperationState::Waiting, now);
+    op.queued = true;
+    op.unsure = true;
+    op.failures = 0;
+    op.pause = None;
+    op.last_error = None;
+    journal::put(tx, &op)
+}
+
+/// The keys of `rows`.
+fn keys_of<T: Waits>(rows: &[T]) -> Vec<String> {
+    let keys = rows.iter().map(|row| key_of(T::SUBJECT, row.id()));
+    keys.collect()
+}
+
+/// You delete the item of which `ops` are the changes: whether that was here alone, and is
+/// dropped with them.
+pub(super) fn deleted_here<T: Waits>(
+    tx: &Connection,
+    ops: &[Operation<Change<T>>],
+) -> DbResult<bool> {
+    let new = creation(ops).filter(|op| op.is_here_alone());
+    if let Some(op) = new {
+        drop_all_of(tx, op)?;
+    }
+    Ok(new.is_some())
+}
+
+/// `task` as it is to be in the list `saved` goes to: the save alone says what means
+/// something in that one only.
+fn in_its_list(task: &Task, saved: &Task) -> Task {
+    Task {
+        list_id: saved.list_id.clone(),
+        ..Task::with(task, saved, &OF_THE_LIST)
+    }
+}
+
+/// The id of what the item of `place` (account and list) Aperio named `name` became;
+/// `None` where that does not stand.
+pub(super) fn stands_by_now<T: Waits>(
+    c: &Connection,
+    (account, list): (&str, &str),
+    name: &str,
+) -> DbResult<Option<String>> {
+    if !is_own_name(name) {
+        return Ok(None);
+    }
+    let Some(item) = journal::became(c, account, name)? else {
+        return Ok(None);
+    };
+    let row = T::row(c, account, list, &item)?;
+    Ok(Some(row.map_or(item, |row| row.id().to_owned())))
+}
+
+/// The task `parent` of `place` (account and list) a task is saved as a subtask of, by the
+/// id it goes by now. `None` where it was a new one that is not to come any more.
+///
+/// Whoever keeps the task asks in the transaction that does: a parent that arrives just
+/// before it lets go only of those that are kept by then ([`tasks_hang_on`]).
+pub(super) fn parent_in(
+    c: &Connection,
+    place: (&str, &str),
+    parent: &str,
+) -> DbResult<Option<String>> {
+    if !is_own_name(parent) {
+        return Ok(Some(parent.to_owned()));
+    }
+    if let Some(now) = stands_by_now::<Task>(c, place, parent)? {
+        return Ok(Some(now));
+    }
+    let to_come = Task::row(c, place.0, place.1, parent)?;
+    Ok(to_come.map(|_| parent.to_owned()))
+}
+
+/// What makes the tasks of `place` (account and list) that hang on the new task `name`
+/// hang on `id` instead, or on what they did before.
+pub(super) fn tasks_hang_on(
+    tx: &Connection,
+    (account, list): (&str, &str),
+    name: &str,
+    id: Option<&str>,
+) -> DbResult<()> {
+    for op in journal::of_list::<Change<Task>>(tx, account, list)? {
+        // The one before it may have been dropped by now.
+        let Some(mut op) = journal::get::<Change<Task>>(tx, &op.id)? else {
+            continue;
+        };
+        let Some(mut change) = op.change.clone() else {
+            continue;
+        };
+        let was_there = hangs_on(&change.base) == Some(name);
+        let is_there = change.target.as_ref().and_then(hangs_on) == Some(name);
+        if is_there && !was_there && id.is_none() {
+            // It stays where it is.
+            if let Some(task) = &mut change.target {
+                task.parent_id.clone_from(&change.base.parent_id);
+            }
+            match change.less(&[TaskField::Parent]) {
+                Some(left) => {
+                    op.set_change(left);
+                    journal::put(tx, &op)?;
+                }
+                None => {
+                    go_on_without(tx, &op)?;
+                    journal::remove(tx, &op.id)?;
+                }
+            }
+        } else if is_there || was_there {
+            let parent = match id {
+                Some(id) => Some(id.to_owned()),
+                None => task_row(tx, account, list, &op.item)?.and_then(|row| row.parent_id),
+            };
+            for task in std::iter::once(&mut change.base).chain(&mut change.target) {
+                if hangs_on(task) == Some(name) {
+                    task.parent_id.clone_from(&parent);
+                }
+            }
+            op.set_change(change);
+            journal::put(tx, &op)?;
+        }
+    }
+    Ok(())
+}

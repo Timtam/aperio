@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cal_core::account_gate::GateEntry;
-use cal_core::operation::{Next, OperationState, PendingMark, SavedBy};
+use cal_core::operation::{is_own_name, Next, OperationState, PendingMark, SavedBy};
 use cal_core::{BusyDetail, BusyReach, Error, Section, Task, TaskList, TaskStatus, TasksFeature};
 use tempfile::TempDir;
 
@@ -20,6 +20,8 @@ use crate::cache::CacheRefreshStatus;
 mod leave;
 #[path = "list_tests.rs"]
 mod list;
+#[path = "new_items_tests.rs"]
+mod new_items;
 #[path = "turns_tests.rs"]
 mod turns;
 
@@ -65,8 +67,11 @@ struct Board {
     when_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// It moves a repeating task on to its next turn once one is completed.
     moves_on: AtomicBool,
-    /// It keeps no section the next time a task is saved.
+    /// It keeps no section the next time a task is saved, and files a new one elsewhere.
     half: AtomicBool,
+    /// It answers a creation with the id alone, and names a task by its address as well
+    /// once it is read.
+    addressed: AtomicBool,
 }
 
 impl Default for Board {
@@ -81,6 +86,7 @@ impl Default for Board {
             when_read: Mutex::default(),
             moves_on: AtomicBool::default(),
             half: AtomicBool::default(),
+            addressed: AtomicBool::default(),
         }
     }
 }
@@ -164,14 +170,26 @@ impl TasksFeature for Board {
             .lock()
             .unwrap()
             .push(format!("create {}", new.title));
+        let parent = new.parent_id.as_deref();
+        assert!(!parent.is_some_and(is_own_name), "only Aperio knows it");
         self.write(|| {
             let mut rows = self.rows.lock().unwrap();
-            let row = Task {
-                id: format!("new{}", rows.len()),
+            let id = format!("new{}", rows.len());
+            let mut row = Task {
+                id: id.clone(),
                 etag: Some("1".into()),
                 ..new.not_yet_created(list, chrono::Utc::now())
             };
-            rows.push(row.clone());
+            if self.half.swap(false, Ordering::SeqCst) {
+                row.section_id = Some("inbox".into());
+            }
+            rows.push(match self.addressed.load(Ordering::SeqCst) {
+                true => Task {
+                    id: format!("/list/{id}.ics|{id}"),
+                    ..row.clone()
+                },
+                false => row.clone(),
+            });
             Ok(row)
         })
     }
@@ -192,6 +210,8 @@ impl TasksFeature for Board {
                 return Err(Error::Conflict("another version".into()));
             }
             assert_eq!(task.pending, None, "never sent");
+            let parent = task.parent_id.as_deref();
+            assert!(!parent.is_some_and(is_own_name), "only Aperio knows it");
             let section_id = match self.half.swap(false, Ordering::SeqCst) {
                 true => row.section_id.clone(),
                 false => task.section_id.clone(),
@@ -267,7 +287,7 @@ impl Begun {
     fn waits(self) -> Option<Task> {
         match self {
             Self::Waits(shown) => Some(*shown),
-            Self::Goes(_) => None,
+            Self::Goes(_) | Self::Over | Self::Named(_) => None,
         }
     }
 }
@@ -356,6 +376,7 @@ impl Fixture {
         let mut sent = match self.begin(&task) {
             Begun::Waits(shown) => return Ok(*shown),
             Begun::Goes(sent) => sent,
+            Begun::Over | Begun::Named(_) => panic!("it is no new task"),
         };
         let task = self.operations.brought_up(task, &mut sent).unwrap();
         match self.board.update_task(task).await {
@@ -946,6 +967,7 @@ async fn a_save_takes_a_repeated_deletion_back() {
                 .begin(ACC, LIST, "t1", Next::Delete, None, SavedBy::You)
             {
                 Begun::Goes(deletion) => sent = Some(deletion),
+                Begun::Over | Begun::Named(_) => panic!("it is no new task"),
                 Begun::Waits(_) => {
                     f.let_go();
                     f.board.answers(Answer::Fails(lost()));

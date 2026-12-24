@@ -10,7 +10,9 @@ use cal_core::account_gate::GateEntry;
 use cal_core::attendee::MailTo;
 use cal_core::contact_diff::ContactField;
 use cal_core::event_change::EventPart;
-use cal_core::operation::{Change, Hold, MailConsent, OperationKind, OperationState, Subject};
+use cal_core::operation::{
+    is_own_name, Change, Hold, MailConsent, OperationKind, OperationState, Subject,
+};
 use cal_core::task_diff::TaskField;
 use cal_core::{Contact, Event, Task, WriteError};
 use chrono::{DateTime, Utc};
@@ -18,6 +20,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::journal::{self, AnyOperation, Kept, Lane, Operation};
+use super::new_items::drop_new;
 use super::runner::is_put_off;
 use super::{go_on_without, scope_of, whatever, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
@@ -373,6 +376,11 @@ impl Operations {
             };
             op.set_change(mine);
         }
+        if op.looked && op.made_for == made_for {
+            // Whatever there is of its name is not it. Asked about the account, you said
+            // nothing of that.
+            op.unsure = false;
+        }
         op.made_for = made_for;
         // From here on it is what you want.
         op.by_itself = false;
@@ -420,8 +428,10 @@ impl Operations {
     fn drop_change(&self, id: &str, may: impl Fn(OperationState) -> bool) -> DbResult<bool> {
         let now = now_ms();
         let dropped = self.db.with_immediate_tx(|tx| -> DbResult<_> {
-            // A save outside the queue may take it along, and be on its way.
-            let may = |op: &AnyOperation| may(op.state) && !self.is_carried(id);
+            // A save outside the queue may take it along, and be on its way. Nor is there
+            // anything left to drop of what was only just created.
+            let may =
+                |op: &AnyOperation| may(op.state) && !self.is_carried(id) && op.stands_as.is_none();
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };
@@ -459,7 +469,10 @@ impl Operations {
             && op.made_for != self.account_state(c, &op.account)?;
         let mails = self.mails(c, &op, row.as_ref())?;
         let asks_for_mail = op.asks_for_mail() && !account_changed;
-        let item_id = row.as_ref().map(|row| row.id().to_owned());
+        // What was turned away before it stood, nothing shows.
+        let is_shown = op.state.is_open() || !is_own_name(&op.item);
+        let item_id = row.as_ref().filter(|_| is_shown);
+        let item_id = item_id.map(|row| row.id().to_owned());
         let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
         let what = |change: Change<T>| {
             let mine = change.insisted(theirs.clone());
@@ -508,6 +521,9 @@ impl Operations {
 
 /// You drop `op`, and the one after it goes on without it.
 fn drop_one<T: Waits>(tx: &Connection, op: &Operation<Change<T>>, now: i64) -> DbResult<()> {
+    if op.kind.is_new() {
+        return drop_new(tx, op);
+    }
     if T::stays_when_dropped(tx, op, now)? {
         return Ok(());
     }

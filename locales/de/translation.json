@@ -533,6 +533,7 @@
       }
     },
     "kind": {
+      "create_task": "Aufgabe anlegen",
       "edit_task": "Aufgabe ändern",
       "delete_task": "Aufgabe löschen",
       "edit_contact": "Kontakt ändern",
@@ -598,6 +599,7 @@
       "landed": {
         "edit": "Die Änderung an „{{title}}“ ist beim Anbieter angekommen.",
         "delete": "„{{title}}“ ist jetzt auch beim Anbieter gelöscht.",
+        "create": "„{{title}}“ ist jetzt auch beim Anbieter angelegt.",
         "answer": "Deine Antwort auf die Einladung „{{title}}“ ist beim Anbieter angekommen.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist beim Anbieter angelegt.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist beim Anbieter angelegt.",
@@ -606,6 +608,7 @@
       "question": {
         "edit": "Deine Änderung an „{{title}}“ wartet auf deine Entscheidung.",
         "delete": "Die Löschung von „{{title}}“ wartet auf deine Entscheidung.",
+        "create": "„{{title}}“ ist beim Anbieter noch nicht angelegt und wartet auf deine Entscheidung.",
         "answer": "Deine Antwort auf die Einladung „{{title}}“ wartet auf deine Entscheidung.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wartet auf deine Entscheidung.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wartet auf deine Entscheidung.",
@@ -614,12 +617,14 @@
       "refused": {
         "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat.",
         "delete": "„{{title}}“ ist nicht gelöscht, weil der Anbieter es abgelehnt hat.",
+        "create": "„{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Anbieter sie abgelehnt hat.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "gone": {
           "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil es beim Anbieter nicht mehr zu finden ist.",
           "delete": "Die Löschung von „{{title}}“ ist nicht angekommen, weil es beim Anbieter nicht mehr zu finden ist.",
+          "create": "„{{title}}“ ist nicht angelegt, weil Aperio beim Anbieter nicht mehr findet, wohin es gehört.",
           "answer": "Deine Antwort auf die Einladung „{{title}}“ ist nicht angekommen, weil der Termin oder deine Einladung dazu beim Anbieter nicht mehr zu finden ist.",
           "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet.",
           "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet."
@@ -635,6 +640,7 @@
       "given_up": {
         "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
         "delete": "„{{title}}“ wird beim Anbieter nicht mehr gelöscht, weil das Konto entfernt wurde.",
+        "create": "„{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "answer": "Deine Antwort auf die Einladung „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
@@ -656,6 +662,7 @@
       "edit": "Seit du gespeichert hast, wurde „{{title}}“ auch beim Anbieter geändert, und beides passt nicht zusammen. Was soll gelten?",
       "invited": "Seit du gespeichert hast, wurde zu „{{title}}“ jemand eingeladen: {{guests}}. Sendest du deine Änderung, kann der Anbieter die Teilnehmer benachrichtigen. Was soll gelten?",
       "delete": "Seit du „{{title}}“ gelöscht hast, wurde beim Anbieter etwas daran geändert. Soll es trotzdem gelöscht werden?",
+      "create": "Ob „{{title}}“ beim Anbieter angekommen ist, ist unklar. Dort steht inzwischen etwas mit diesem Titel, das aber nicht genau so aussieht wie deins. Soll Aperio deins trotzdem anlegen?",
       "answer": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin beim Anbieter geändert. Soll Aperio deine Antwort trotzdem senden?",
       "answerCancelled": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin abgesagt. Soll Aperio deine Antwort trotzdem senden?",
       "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
@@ -754,6 +761,7 @@
       "mine": {
         "edit": "Meine Änderung senden",
         "delete": "Trotzdem löschen",
+        "create": "Trotzdem anlegen",
         "answer": "Trotzdem senden",
         "next_turn": "Trotzdem anlegen",
         "turn_record": "Trotzdem anlegen"
@@ -766,6 +774,7 @@
       "theirs": {
         "edit": "Stand des Anbieters behalten",
         "delete": "Stand des Anbieters behalten",
+        "create": "Nicht anlegen",
         "answer": "Nicht senden",
         "next_turn": "Nicht anlegen",
         "turn_record": "Nicht anlegen"
@@ -781,6 +790,7 @@
     "discardMessage": {
       "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder den Stand des Anbieters.",
       "delete": "„{{title}}“ wird nicht mehr gelöscht.",
+      "create": "„{{title}}“ wird nicht angelegt, und auf diesem Gerät geht es verloren.",
       "answer": "Deine Antwort auf die Einladung „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder die Antwort, die der Anbieter hat.",
       "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht angelegt.",
       "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht angelegt."

@@ -63,6 +63,7 @@ export type PendingSubject = PendingWhat['of'];
 /** What each kind of change is of, and which words it shares with its like of
  *  another subject. */
 const KINDS = {
+  create_task: { of: 'task', word: 'create' },
   edit_task: { of: 'task', word: 'edit' },
   delete_task: { of: 'task', word: 'delete' },
   // These two create a task beside the one that was completed, whose title they
@@ -93,7 +94,9 @@ export const pendingSubject = ({ kind }: Kinded): PendingSubject => KINDS[kind].
 const wordOf = ({ kind }: Kinded) => KINDS[kind].word;
 const deletes = (change: Kinded): boolean => wordOf(change) === 'delete';
 const answers = (change: Kinded): boolean => wordOf(change) === 'answer';
-const createsTask = (change: Kinded): boolean =>
+const isNew = (change: Kinded): boolean => wordOf(change) === 'create';
+/** It creates a task beside the one that was completed. */
+const isOfATurn = (change: Kinded): boolean =>
   wordOf(change) === 'next_turn' || wordOf(change) === 'turn_record';
 
 /** A task, contact or event as a surface shows it. */
@@ -339,7 +342,8 @@ function waitingText(change: PendingChange, paused: boolean, words: PendingWords
 function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
   // Nobody else has a hand in what is to be created.
-  if (change.account_changed || createsTask(change)) return 'accountChanged';
+  if (change.account_changed || isOfATurn(change)) return 'accountChanged';
+  if (isNew(change)) return 'create';
   if (change.what.theirs == null) return 'missing';
   if (deletes(change)) return 'delete';
   if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';
@@ -709,7 +713,8 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
   if (what == null) return [];
   if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
   if (what.of === 'event') return partsOf(change, what, EVENTS, words);
-  return createsTask(change) ? daysOf(what, words) : partsOf(change, what, TASKS, words);
+  const creates = isNew(change) || isOfATurn(change);
+  return creates ? daysOf(what, words) : partsOf(change, what, TASKS, words);
 }
 
 function partsOf<T, F, P>(
@@ -890,7 +895,7 @@ export function pendingActions(change: PendingChange): PendingActions {
     open:
       change.item_id != null &&
       // The task it knows is the one that was completed.
-      !createsTask(change) &&
+      !isOfATurn(change) &&
       change.state !== 'given_up' &&
       !(change.state === 'landed' && deletes(change)),
     decide,
@@ -926,7 +931,7 @@ export function pendingChoices(change: PendingChange, t: Translate): { mine: str
 export function pendingDiscardMessage(change: PendingChange, words: PendingWords): string {
   const { t } = words;
   const title = pendingTitle(change, words);
-  if (change.state === 'refused' && !createsTask(change)) {
+  if (change.state === 'refused' && !isNew(change) && !isOfATurn(change)) {
     const part = arrivedInPart(change.reason) ? 'discardPartlyMessage' : 'discardRefusedMessage';
     return t(`pendingChanges.${part}`, { title });
   }

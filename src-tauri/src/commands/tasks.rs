@@ -469,7 +469,7 @@ pub async fn get_task_by_id(
 #[tauri::command]
 pub async fn create_task(app: AppHandle, request: CreateTaskRequest) -> CommandResult<Task> {
     let CreateTaskRequest { list_id, task } = request;
-    Ok(task_write::create_task(&task_writes(&app), &list_id, task).await?)
+    Ok(task_write::create_task(&task_writes(&app), &list_id, task, false).await?)
 }
 
 /// Save an edited task, a move to another list included: the one write path
