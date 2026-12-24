@@ -1,4 +1,5 @@
 import {
+  goesBy,
   eventTapParams,
   isBirthdayEventId,
   type NoticeCalendar,
@@ -102,5 +103,5 @@ async function taskOf(taskId: string, listId: string, reads: TapReads): Promise<
   const stored = await reads.getTaskById(taskId).catch(() => null);
   if (stored != null) return stored;
   const tasks = await reads.getTasks(listId).catch(() => [] as Task[]);
-  return tasks.find((t) => t.id === taskId) ?? null;
+  return tasks.find((t) => goesBy(t, taskId)) ?? null;
 }

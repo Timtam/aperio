@@ -3063,16 +3063,18 @@ impl Host {
 
     /// Create a task from a JSON `cal_core::NewTask`; returns the created `Task` as JSON.
     /// The desktop's `create_task`; both go through `host_core::task_write::create_task`.
+    /// `may_wait` and what comes back then as for [`Self::update_task_json`].
     pub fn create_task_json(
         &self,
         list_id: String,
         new_task_json: String,
+        may_wait: bool,
     ) -> Result<String, StoreError> {
         let new: cal_core::NewTask = from_json("task", &new_task_json)?;
         let host = self.task_writes();
-        let created = self
-            .runtime
-            .block_on(host_core::task_write::create_task(&host, &list_id, new));
+        let created = self.runtime.block_on(host_core::task_write::create_task(
+            &host, &list_id, new, may_wait,
+        ));
         to_json(&created.map_err(map_store_err)?)
     }
 
@@ -6489,13 +6491,15 @@ impl Host {
     }
 
     /// Update a contact from a JSON [`UpdateContactRequest`]; returns the updated
-    /// `Contact` as JSON. Routed by the contact's `list_id`.
+    /// `Contact` as JSON. Routed by the contact's `list_id`. The phone's editor writes a
+    /// picture as soon as it is picked, so no save has one to take along.
     pub fn update_contact_json(&self, contact_json: String) -> Result<String, StoreError> {
         let request: UpdateContactRequest = from_json("contact", &contact_json)?;
         let updated = self.runtime.block_on(contact_save::update_contact(
             &self.contact_writes(),
             request.contact,
             request.before,
+            None,
         ));
         to_json(&updated.map_err(map_store_err)?)
     }
@@ -6528,20 +6532,9 @@ impl Host {
         id: String,
         list_id: Option<String>,
     ) -> Result<String, StoreError> {
-        let route = match list_id.as_deref() {
-            Some(lid) => self.route_contact_list(lid)?,
-            None => None,
-        };
-        let photo = self
-            .runtime
-            .block_on(async {
-                match route {
-                    None => self.adapter.get_contact_photo(&id).await,
-                    Some(ext) => ext.get_contact_photo(&id).await,
-                }
-            })
-            .map_err(map_store_err)?;
-        to_json(&photo)
+        let host = self.contact_writes();
+        let photo = contact_save::contact_photo(&host, &id, list_id.as_deref());
+        to_json(&self.runtime.block_on(photo).map_err(map_store_err)?)
     }
 
     /// Set (or replace) a contact's avatar from a JSON `ContactPhoto`
@@ -9279,6 +9272,7 @@ mod tests {
             Ok(cal_core::Task {
                 left_out: Vec::new(),
                 pending: None,
+                was: None,
                 original_left_in: None,
                 assignees: Vec::new(),
                 id: "t-new".into(),
@@ -9433,6 +9427,7 @@ mod tests {
             Ok(cal_core::Task {
                 left_out,
                 pending: None,
+                was: None,
                 original_left_in: None,
                 assignees,
                 id: "t-new".into(),
@@ -9501,7 +9496,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Plan the trip","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(local.clone(), new_task.to_string())
+            .create_task_json(local.clone(), new_task.to_string(), false)
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let original = task["id"].as_str().unwrap().to_string();
@@ -9568,7 +9563,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Plan the trip","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(local.clone(), new_task.to_string())
+            .create_task_json(local.clone(), new_task.to_string(), false)
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let original = task["id"].as_str().unwrap().to_string();
@@ -9741,7 +9736,7 @@ mod tests {
             "parent_id": null, "section_id": null, "color_label": null, "reminders": []
         });
         let err = host
-            .create_task_json("L1".into(), new.to_string())
+            .create_task_json("L1".into(), new.to_string(), false)
             .expect_err("the create failed");
         assert!(err.to_string().contains("partly-saved"), "{err}");
         assert!(
@@ -11256,7 +11251,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Across devices","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host_a
-            .create_task_json(list_id.clone(), new_task.to_string())
+            .create_task_json(list_id.clone(), new_task.to_string(), false)
             .unwrap();
         let task_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
             .as_str()
@@ -11336,7 +11331,7 @@ mod tests {
             .unwrap()
             .to_string();
         host_a
-            .create_task_json(list_id.clone(), task.to_string())
+            .create_task_json(list_id.clone(), task.to_string(), false)
             .unwrap();
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
@@ -11345,7 +11340,7 @@ mod tests {
         // B writes a task; both round so A catches up to B. Now BOTH hold
         // every log in the dataset (own-written + foreign-applied).
         host_b
-            .create_task_json(list_id.clone(), task.to_string())
+            .create_task_json(list_id.clone(), task.to_string(), false)
             .unwrap();
         wait_for_pending(&dir_b);
         host_b.sync_now_json("manual".to_string()).unwrap();
@@ -11402,7 +11397,7 @@ mod tests {
             .unwrap()
             .to_string();
         host_a
-            .create_task_json(list_id.clone(), task.to_string())
+            .create_task_json(list_id.clone(), task.to_string(), false)
             .unwrap();
         wait_for_pending(&dir_a);
         host_a.sync_now_json("manual".to_string()).unwrap();
@@ -12622,7 +12617,7 @@ mod tests {
             serde_json::from_str(&host.create_task_list_json("Work".to_string()).unwrap()).unwrap();
         let list_id = list["id"].as_str().unwrap().to_string();
         let new_task = r#"{"title":"Quarterly planning","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
-        host.create_task_json(list_id, new_task.to_string())
+        host.create_task_json(list_id, new_task.to_string(), false)
             .unwrap();
         // An event whose title matches.
         let cal: serde_json::Value = serde_json::from_str(
@@ -12673,7 +12668,7 @@ mod tests {
         let new_task = r#"{"title":"Local","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created: serde_json::Value = serde_json::from_str(
             &host
-                .create_task_json(list_id.clone(), new_task.to_string())
+                .create_task_json(list_id.clone(), new_task.to_string(), false)
                 .unwrap(),
         )
         .unwrap();
@@ -12939,6 +12934,7 @@ mod tests {
             all_day: false,
             sound: cal_core::SoundConfig::default(),
             absolute: false,
+            was: None,
         };
         // The plan absorbed the SECOND twin; the list keeps the first.
         let absorbed: std::collections::BTreeSet<_> = [cal_core::live_activity::LiveTriggerKey {
@@ -12979,6 +12975,7 @@ mod tests {
                 all_day: false,
                 sound: cal_core::SoundConfig::default(),
                 absolute: true,
+                was: None,
             }
         };
         // Scan order: the past occurrence first.
@@ -13127,7 +13124,7 @@ mod tests {
         let new_task = format!(
             r#"{{"title":"Ring at the start","description":null,"status":"open","priority":"medium","scheduled_date":"{yesterday}","scheduled_time":"12:00:00","deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[{{"kind":{{"type":"app_start"}},"sound":null}}],"sound":null}}"#
         );
-        let created = host.create_task_json(list_id, new_task).unwrap();
+        let created = host.create_task_json(list_id, new_task, false).unwrap();
         let task_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
             .as_str()
             .unwrap()
@@ -13169,7 +13166,7 @@ mod tests {
         let new_task = format!(
             r#"{{"title":"Ring me","description":null,"status":"open","priority":"medium","scheduled_date":"{tomorrow}","scheduled_time":"12:00:00","deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[{{"kind":{{"type":"relative","minutes_before":15}},"sound":null}}],"sound":null}}"#
         );
-        let created = host.create_task_json(list_id, new_task).unwrap();
+        let created = host.create_task_json(list_id, new_task, false).unwrap();
         let task_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
             .as_str()
             .unwrap()
@@ -13219,7 +13216,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Movable","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(list_a.clone(), new_task.to_string())
+            .create_task_json(list_a.clone(), new_task.to_string(), false)
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let task_id = task["id"].as_str().unwrap().to_string();
@@ -13270,7 +13267,7 @@ mod tests {
             .to_string();
 
         assert!(matches!(
-            host.create_task_json(list, "{not json}".to_string()),
+            host.create_task_json(list, "{not json}".to_string(), false),
             Err(StoreError::InvalidField { ref field, .. }) if field == "task"
         ));
         assert!(matches!(
@@ -13291,7 +13288,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Old","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(list.clone(), new_task.to_string())
+            .create_task_json(list.clone(), new_task.to_string(), false)
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         let task_id = task["id"].as_str().unwrap().to_string();
@@ -13327,7 +13324,7 @@ mod tests {
             .to_string();
         let new_task = r#"{"title":"Plain","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let created = host
-            .create_task_json(list.clone(), new_task.to_string())
+            .create_task_json(list.clone(), new_task.to_string(), false)
             .unwrap();
         let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
         assert!(

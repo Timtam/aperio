@@ -29,6 +29,7 @@ import {
   type ContextMenuItemRequest,
 } from '../api/client';
 import {
+  lastingKey,
   assigneeField,
   type AssigneePool,
   assigneePoolErrorMessage,
@@ -78,6 +79,9 @@ import {
   writeNeverLanded,
   writeStatusLanded,
   descendantsOf,
+  goesBy,
+  idNow,
+  isToBeCreated,
   type FamilyMove,
   moveDescendants,
 } from '@aperio/shared';
@@ -228,7 +232,14 @@ export function TaskDialog({
   // update, and the next Save makes the drafts still left under it (273;
   // Toni, 2026-10-24). Creating it again would make two.
   const [createdTask, setCreatedTask] = useState<Task | null>(null);
-  const task = taskProp ?? createdTask;
+  const opened = taskProp ?? createdTask;
+  // By the id its row has now: one made here while its provider could not take
+  // it goes by Aperio's own until it stands there, and its subtasks with it.
+  const taskId = opened && idNow(opened.id, tasks);
+  const task = useMemo(
+    () => (opened == null || taskId == null ? null : { ...opened, id: taskId }),
+    [opened, taskId],
+  );
   // The people the form held on each list it left, in this opening: arrow
   // keys on the list select change the list at every step, and coming back
   // to a list must not cost the people picked there, saved or not.
@@ -1049,28 +1060,31 @@ export function TaskDialog({
     setSubtaskBusy(true);
     let made = false;
     try {
-      const created = await apiCreateTask({
-        list_id: task.list_id,
-        title: trimmed,
-        description: null,
-        status: 'open',
-        priority: 'medium',
-        effort: 'medium',
-        scheduled_date: null,
-        scheduled_time: null,
-        deadline_date: null,
-        deadline_time: null,
-        // A fresh subtask uses the global countdown (no override).
-        deadline_reminder_days: null,
-        recurrence: null,
-        parent_id: task.id,
-        // Keep the subtask in its parent's section so it groups with it.
-        section_id: task.section_id,
-        color_label: null,
-        reminders: [],
-        assignees: [],
-        sound: null,
-      });
+      const created = await apiCreateTask(
+        {
+          list_id: task.list_id,
+          title: trimmed,
+          description: null,
+          status: 'open',
+          priority: 'medium',
+          effort: 'medium',
+          scheduled_date: null,
+          scheduled_time: null,
+          deadline_date: null,
+          deadline_time: null,
+          // A fresh subtask uses the global countdown (no override).
+          deadline_reminder_days: null,
+          recurrence: null,
+          parent_id: task.id,
+          // Keep the subtask in its parent's section so it groups with it.
+          section_id: task.section_id,
+          color_label: null,
+          reminders: [],
+          assignees: [],
+          sound: null,
+        },
+        { mayWait: true },
+      );
       made = true;
       // Cascade-up: if the parent was completed before this new
       // open child appeared, the parent should re-derive to
@@ -1078,13 +1092,16 @@ export function TaskDialog({
       // snapshot we hand the planner has to *include* the freshly
       // created row, since `tasks` is the pre-mutation cache. The
       // subtask stands by then: a failure here is a later step (277).
+      // Its parent may be named by its provider by now, and these rows not yet.
+      const parentId = idNow(task.id, tasks);
+      const rows = [...tasks, { ...created, parent_id: parentId }];
       const above = await writeAfterLanded('cascade', () =>
         applyAncestorWrites(
-          planAncestorRecompute(task.id, [...tasks, created], {
+          planAncestorRecompute(parentId, rows, {
             cascadeEnabled,
             ...(autoDate ? { todayKey: todayIsoKey() } : {}),
           }),
-          [...tasks, created],
+          rows,
         ),
       );
       // Clear only if the field still holds what we submitted. The input stays
@@ -1093,7 +1110,7 @@ export function TaskDialog({
       setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
       invalidateData();
       const said = t('dialogs.task.subtasks.added', { title: trimmed });
-      announce(await withWaiting(said, above, t, { many: true }));
+      announce(await withWaiting(said, [created, ...above], t));
     } catch (err) {
       // A subtask that stands leaves the field, so adding again does not make
       // it twice, and the rows read again (decision 277) — also one whose own
@@ -1435,6 +1452,8 @@ export function TaskDialog({
             )
           : undefined) ?? scheduled_date;
 
+      // Those of them made by this save: some may wait.
+      const drafts: Task[] = [];
       // The subtasks staged on the form, made under `parent` once it stands.
       // They inherit its section so they group with it, and default to
       // open/medium like the inline add — but a parent in a terminal state
@@ -1471,26 +1490,30 @@ export function TaskDialog({
         const left = [...draftSubtasks];
         while (left.length > 0) {
           try {
-            await apiCreateTask({
-              list_id: parent.list_id,
-              title: left[0],
-              description: null,
-              status: draftStatus,
-              priority: 'medium',
-              effort: 'medium',
-              scheduled_date: null,
-              scheduled_time: null,
-              deadline_date: null,
-              deadline_time: null,
-              deadline_reminder_days: null,
-              recurrence: null,
-              parent_id: parent.id,
-              section_id: parent.section_id,
-              color_label: null,
-              reminders: [],
-              assignees: [],
-              sound: null,
-            });
+            const draft = await apiCreateTask(
+              {
+                list_id: parent.list_id,
+                title: left[0],
+                description: null,
+                status: draftStatus,
+                priority: 'medium',
+                effort: 'medium',
+                scheduled_date: null,
+                scheduled_time: null,
+                deadline_date: null,
+                deadline_time: null,
+                deadline_reminder_days: null,
+                recurrence: null,
+                parent_id: parent.id,
+                section_id: parent.section_id,
+                color_label: null,
+                reminders: [],
+                assignees: [],
+                sound: null,
+              },
+              { mayWait: true },
+            );
+            drafts.push(draft);
           } catch (err) {
             invalidateData();
             // A draft that stands without a step of its own is made, and is
@@ -1505,9 +1528,12 @@ export function TaskDialog({
               partly != null ? t('actions.quotedTitle', { title: partly }) : '';
             const reason = eventWriteFailureReason(err, t);
             const partlyWhy = partlySavedCauseReason(err, t);
+            // What stands may wait on this device: the task, and those made.
+            const inFull = (sentence: string) =>
+              withWaiting(first(sentence), [parent, ...drafts], t, { many: true });
             if (left.length === 0) {
               showNotice(
-                first(
+                await inFull(
                   mayStand
                     ? t('dialogs.task.subtasks.draftMayStand', {
                         title: parent.title,
@@ -1576,7 +1602,7 @@ export function TaskDialog({
                       err,
                       t,
                     );
-            setError(first(message));
+            setError(await inFull(message));
             return false;
           }
           left.shift();
@@ -1613,7 +1639,7 @@ export function TaskDialog({
           // themselves — only then do we overwrite + cascade + self-assign.
           // Gating on `statusTouched` (rather than form-vs-snapshot) is robust
           // against the sync effect's render timing.
-          const liveRow = tasks.find((tt) => tt.id === task.id);
+          const liveRow = tasks.find((tt) => goesBy(tt, task.id));
           const liveStatusNow = liveRow?.status ?? task.status;
           const statusChanged =
             statusTouched.current && form.status !== liveStatusNow;
@@ -1670,14 +1696,16 @@ export function TaskDialog({
             statusChanged || movesFamily
               ? await readFamilyRows(task, tasks, taskLists)
               : tasks;
+          // Its provider may have named it since the editor opened.
+          const rootId = idNow(task.id, rows);
           const snapshot = rows.map((row) =>
-            row.id === task.id ? { ...row, status: form.status } : row,
+            row.id === rootId ? { ...row, status: form.status } : row,
           );
           const cascadeWrites = statusChanged
-            ? planStatusCascade(task.id, form.status, snapshot, {
+            ? planStatusCascade(rootId, form.status, snapshot, {
                 cascadeEnabled,
                 ...(autoDate ? { todayKey: todayIsoKey() } : {}),
-              }).filter((w) => w.taskId !== task.id)
+              }).filter((w) => w.taskId !== rootId)
             : [];
           statusLeft = cascadeWrites.length > 0;
           // Pass the *original* list_id as the move hint so the
@@ -1693,8 +1721,8 @@ export function TaskDialog({
             saved = await updateTask(updated, {
               before: task,
               previousListId: task.list_id,
-              // Neither a move nor what other writes build on can wait (F10).
-              mayWait: form.listId === task.list_id && draftSubtasks.length === 0,
+              // A move cannot wait (F10).
+              mayWait: form.listId === task.list_id,
             });
           } catch (err) {
             // Its save stood in part with the status — a later step of it
@@ -1727,8 +1755,8 @@ export function TaskDialog({
               // (`taskTimeLossQuestion` named it).
               withoutTimes,
             };
-            const all = descendantsOf(task.id, rows);
-            movedRows = await moveDescendants(task.id, all, target, updateTask, going);
+            const all = descendantsOf(rootId, rows);
+            movedRows = await moveDescendants(rootId, all, target, updateTask, going);
           }
           const family = statusChanged
             ? await writeAfterLanded('cascade', () =>
@@ -1753,37 +1781,41 @@ export function TaskDialog({
             return;
           }
           const said = t('dialogs.task.updated', { title: trimmedTitle });
-          announce(await withWaiting(said, [saved, ...family], t));
+          announce(await withWaiting(said, [...going.moved, ...family, ...drafts], t));
         } else {
-          const created = await apiCreateTask({
-            list_id: form.listId,
-            title: trimmedTitle,
-            description: form.description.trim() || null,
-            status: form.status,
-            priority: form.priority,
-            effort: form.effort,
-            scheduled_date: rootScheduledDate,
-            scheduled_time,
-            scheduled_end_time,
-            deadline_date,
-            deadline_time,
-            // Per-task reminder override only rides along with a real deadline;
-            // a deadline-less task always falls back to the global countdown.
-            deadline_reminder_days: deadline_date
-              ? form.deadlineReminderDays
-              : null,
-            recurrence: recurrenceToBackend(form.recurrence),
-            parent_id: null,
-            section_id: form.sectionId || null,
-            color_label: form.colorLabel,
-            reminders: form.reminders,
-            assignees: form.assignees,
-            sound: null,
-          });
+          const created = await apiCreateTask(
+            {
+              list_id: form.listId,
+              title: trimmedTitle,
+              description: form.description.trim() || null,
+              status: form.status,
+              priority: form.priority,
+              effort: form.effort,
+              scheduled_date: rootScheduledDate,
+              scheduled_time,
+              scheduled_end_time,
+              deadline_date,
+              deadline_time,
+              // Per-task reminder override only rides along with a real deadline;
+              // a deadline-less task always falls back to the global countdown.
+              deadline_reminder_days: deadline_date
+                ? form.deadlineReminderDays
+                : null,
+              recurrence: recurrenceToBackend(form.recurrence),
+              parent_id: null,
+              section_id: form.sectionId || null,
+              color_label: form.colorLabel,
+              reminders: form.reminders,
+              assignees: form.assignees,
+              sound: null,
+            },
+            { mayWait: true },
+          );
           // Remember for next time — only on create, not edit.
           writeLastUsedTaskList(created.list_id);
           if (createSupportsSubtasks && !(await makeDrafts(created))) return;
-          announce(t('dialogs.task.created', { title: trimmedTitle }));
+          const said = t('dialogs.task.created', { title: trimmedTitle });
+          announce(await withWaiting(said, [created, ...drafts], t));
         }
         onClose();
       } catch (err) {
@@ -2510,9 +2542,9 @@ export function TaskDialog({
         />
 
         {/* §14.4 per-task sound override. Edit-only — a new task has no
-            id to key the pref against; new tasks inherit the list /
-            global default. */}
-        {isEdit && task && (
+            id to key the pref against, nor has one that is still to be
+            created; new tasks inherit the list / global default. */}
+        {isEdit && task && !isToBeCreated(task) && (
           <SoundPrefField prefKey={`sound.item.${task.id}`} />
         )}
 
@@ -2573,7 +2605,7 @@ export function TaskDialog({
                   const stateLabel = t(statusI18nKey(sub.status));
                   return (
                     <li
-                      key={sub.id}
+                      key={lastingKey(sub)}
                       id={subtaskItemId(i)}
                       role="option"
                       aria-selected={focused}

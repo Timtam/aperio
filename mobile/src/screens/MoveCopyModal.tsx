@@ -57,6 +57,7 @@ import { canAssignSection, canSetTaskTime } from '../state/taskBehaviour';
 import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
@@ -434,6 +435,8 @@ export default function MoveCopyModal({
     setSubmitting(true);
     try {
       let moved: MovedRow[] = [];
+      // As on the desktop: some of them may wait in the list they went to.
+      let tasksMoved: Task[] = [];
       if (params.kind === 'event') {
         const row = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
           wait: stepWriteWait,
@@ -443,7 +446,7 @@ export default function MoveCopyModal({
         });
         if (row != null) moved = [row];
       } else if (task != null) {
-        moved = await moveOrCopyTask(
+        tasksMoved = await moveOrCopyTask(
           task,
           family,
           {
@@ -453,6 +456,7 @@ export default function MoveCopyModal({
           },
           mode,
         );
+        moved = tasksMoved;
       }
       invalidateData();
       // An original the provider was too busy to delete (277): said, and
@@ -469,11 +473,10 @@ export default function MoveCopyModal({
         showNotice(kept);
         return;
       }
-      AccessibilityInfo.announceForAccessibility(
-        t(mode === 'move' ? 'dialogs.moveCopy.moved' : 'dialogs.moveCopy.copied', {
-          title: itemTitle,
-        }),
-      );
+      const said = t(mode === 'move' ? 'dialogs.moveCopy.moved' : 'dialogs.moveCopy.copied', {
+        title: itemTitle,
+      });
+      AccessibilityInfo.announceForAccessibility(await withWaiting(said, tasksMoved, t));
       navigation.goBack();
     } catch (err) {
       // A failed move or copy may still have written at the target: it shows

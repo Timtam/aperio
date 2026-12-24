@@ -29,6 +29,7 @@ import {
   eventInstanceKey,
   eventWriteErrorMessage,
   exceptionsLossOf,
+  goesBy,
   groupBadge,
   invitationLocked,
   isSeriesOccurrence,
@@ -40,6 +41,7 @@ import {
   priorityMarker,
   prioritySuffix,
   seriesIdOf,
+  lastingKey,
   statusI18nKey,
   statusMarker,
   subtaskParentSuffix,
@@ -327,7 +329,7 @@ export function MonthView() {
       const taskItems: MonthDayItem[] = (tasksByDay.get(key) ?? []).map(
         ({ task, deadlineChip }) => ({
           kind: 'task',
-          id: `task-${task.id}`,
+          id: `task-${lastingKey(task)}`,
           title: task.title,
           task,
           // Whether this chip is the "due here" marker is the core's answer
@@ -433,7 +435,7 @@ export function MonthView() {
         (day) => {
           selectOnDay(
             keyOf(day),
-            (item) => item.kind === 'task' && item.task.id === seriesTask.id,
+            (item) => item.kind === 'task' && goesBy(item.task, seriesTask.id),
           );
           setAnchor(day);
         },

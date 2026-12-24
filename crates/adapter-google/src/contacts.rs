@@ -1174,6 +1174,7 @@ fn person_to_contact(person: Person, list_id: &str) -> Contact {
         updated_at: now,
         etag: person.etag,
         pending: None,
+        was: None,
     }
 }
 
@@ -1273,6 +1274,7 @@ fn group_to_contact(group: ContactGroup, members: Vec<GroupMember>, list_id: &st
         updated_at: now,
         etag: group.etag,
         pending: None,
+        was: None,
     }
 }
 
@@ -2179,6 +2181,7 @@ mod tests {
                 updated_at: now,
                 etag: Some("etag-1".into()),
                 pending: None,
+                was: None,
             },
             &[],
         );

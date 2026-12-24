@@ -17,7 +17,10 @@ interface Route {
   params?: object;
   state?: { routes: Route[]; index?: number };
 }
-type OpenIn = (state: { routes: Route[] } | undefined, task: { id: string; list_id: string }) => boolean;
+type OpenIn = (
+  state: { routes: Route[] } | undefined,
+  task: { id: string; list_id: string; was?: string },
+) => boolean;
 
 async function openIn(): Promise<OpenIn> {
   const phone = (await import(/* @vite-ignore */ PHONE_OPEN)) as { taskOpenIn: OpenIn };
@@ -44,6 +47,13 @@ describe('taskOpenIn', () => {
       const state = tabs([{ name: 'Events' }], [{ name: 'Tasks' }, screen, { name: 'Lists' }]);
       expect(open(state, t1)).toBe(true);
     }
+  });
+
+  it('finds one opened under the name Aperio gave it, whatever its provider calls it', async () => {
+    const open = await openIn();
+    const params = { taskId: 'aperio-new-1', listId: 'l1' };
+    const state = tabs([{ name: 'Tasks' }, { name: 'TaskEditor', params }]);
+    expect(open(state, { ...t1, was: 'aperio-new-1' })).toBe(true);
   });
 
   it('not another task, the same id in another list, a new task, or an event', async () => {

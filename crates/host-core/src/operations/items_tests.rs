@@ -1,7 +1,7 @@
 //! Changed and deleted contacts that wait, by the one write path of contacts and
 //! against a server that keeps versions.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -9,8 +9,8 @@ use cal_core::account_gate::Family;
 use cal_core::contact_diff::ContactField;
 use cal_core::operation::{Hold, PendingMark, Subject};
 use cal_core::{
-    BusyDetail, BusyReach, Contact, ContactList, ContactsFeature, ItemRef, NewContact, Task,
-    TaskList, TasksFeature,
+    BusyDetail, BusyReach, Contact, ContactList, ContactPhoto, ContactsFeature, ItemRef,
+    NewContact, Task, TaskList, TasksFeature,
 };
 
 use super::*;
@@ -22,6 +22,9 @@ use crate::cache::{
 use crate::contact_save::{delete_contact, update_contact, ContactWriteHost};
 use crate::operations::{PendingChange, PendingWhat, Run};
 use crate::write_fixture::Store;
+
+#[path = "new_contacts_tests.rs"]
+mod new_contacts;
 
 const ACC: &str = "acc-x";
 const BOOK: &str = "book-a";
@@ -44,6 +47,9 @@ struct People {
     weak: bool,
     /// Neither is none.
     stubborn: bool,
+    /// The pictures it has, but for those of new contacts where it is `blind`.
+    photos: Mutex<HashMap<String, ContactPhoto>>,
+    blind: bool,
 }
 
 impl People {
@@ -103,18 +109,50 @@ impl ContactsFeature for People {
     }
     async fn get_contacts(&self, book: &str) -> cal_core::Result<Vec<Contact>> {
         self.asked.lock().unwrap().push(format!("read {book}"));
-        Ok(self.rows.lock().unwrap().clone())
+        let mut rows = self.rows.lock().unwrap().clone();
+        rows.retain(|row| row.list_id == book);
+        Ok(rows)
     }
     async fn search_contacts(&self, _: &str) -> cal_core::Result<Vec<Contact>> {
         Ok(Vec::new())
     }
-    async fn create_contact(&self, _: &str, _: NewContact) -> cal_core::Result<Contact> {
-        unreachable!("nothing here creates a contact")
+    async fn create_contact(&self, book: &str, new: NewContact) -> cal_core::Result<Contact> {
+        let asked = format!("create {} in {book}", new.display_name);
+        self.asked.lock().unwrap().push(asked);
+        let answer = self.writes.lock().unwrap().pop_front();
+        if let Some(Answer::Fails(err)) = answer {
+            return Err(err);
+        }
+        let mut rows = self.rows.lock().unwrap();
+        let id = format!("new{}", rows.len());
+        let photo = new.photo.clone().filter(|_| !self.blind);
+        let row = Contact {
+            id: id.clone(),
+            etag: Some("1".into()),
+            has_photo: photo.is_some(),
+            ..new.not_yet_created(book, chrono::Utc::now())
+        };
+        rows.push(row.clone());
+        if let Some(photo) = photo {
+            self.photos.lock().unwrap().insert(id, photo);
+        }
+        match answer {
+            Some(Answer::Lost(err)) => Err(err),
+            _ => Ok(row),
+        }
+    }
+    async fn get_contact_photo(&self, id: &str) -> cal_core::Result<Option<ContactPhoto>> {
+        assert!(!is_own_name(id), "only Aperio knows it");
+        Ok(self.photos.lock().unwrap().get(id).cloned())
     }
     async fn update_contact(&self, contact: Contact) -> cal_core::Result<Contact> {
         let asked = format!("save {}", contact.display_name);
         self.asked.lock().unwrap().push(asked);
-        assert_eq!(contact.pending, None, "never sent");
+        assert_eq!(
+            (&contact.pending, &contact.was),
+            (&None, &None),
+            "never sent"
+        );
         let (id, version) = (contact.id.clone(), contact.etag.clone());
         self.write(&id, version.as_ref(), |rows, at| {
             let etag = rows[at].etag.clone();
@@ -238,7 +276,7 @@ impl Fixture {
     ) -> cal_core::Result<Contact> {
         let mut edit = opened.clone();
         change(&mut edit);
-        update_contact(&self.host(), edit, Some(opened)).await
+        update_contact(&self.host(), edit, Some(opened), None).await
     }
 
     async fn deletes(&self, id: &str) -> cal_core::Result<Option<Contact>> {

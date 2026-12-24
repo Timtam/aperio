@@ -14,7 +14,12 @@ import {
   showContextMenu,
   type ContextMenuItemRequest,
 } from '../../api/client';
-import { pendingSuffix, primaryChannelValue, writeErrorMessage } from '@aperio/shared';
+import {
+  lastingKey,
+  pendingSuffix,
+  primaryChannelValue,
+  writeErrorMessage,
+} from '@aperio/shared';
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { PendingGlyph } from '../PendingGlyph';
@@ -485,7 +490,7 @@ export function ContactsView() {
             const accessibleName = buildAriaLabel(entry.contact, list, t);
             return (
               <li
-                key={entry.contact.id}
+                key={lastingKey(entry.contact)}
                 id={optionId(entry.index)}
                 role="option"
                 aria-selected={listHasFocus ? focused : undefined}

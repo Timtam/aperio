@@ -1323,7 +1323,7 @@ impl ContactsFeature for EwsAdapter {
                 continue;
             };
             for c in rows {
-                if contacts::contact_matches(&c, &needle) {
+                if c.matches(&needle) {
                     out.push(c);
                 }
             }

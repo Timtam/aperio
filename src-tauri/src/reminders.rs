@@ -48,11 +48,21 @@ use host_core::reminders::{
 pub use host_core::reminders::{ItemKind, Trigger, UpcomingReminder};
 
 /// Identifier for a single fired reminder. Two reminders fire at the "same"
-/// trigger only if they share item id AND timestamp.
+/// trigger only if they share item id AND timestamp. An item Aperio named itself
+/// keeps that name here once its provider gave it another.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FiredKey {
     item_id: String,
     trigger_iso: String,
+}
+
+impl FiredKey {
+    fn of(trigger: &Trigger) -> Self {
+        Self {
+            item_id: trigger.was.as_ref().unwrap_or(&trigger.item_id).clone(),
+            trigger_iso: trigger.trigger_at.to_rfc3339(),
+        }
+    }
 }
 
 /// Cache slot for the external-adapter scan. The TTL keeps the scheduler from
@@ -723,12 +733,7 @@ impl ReminderScheduler {
         // Filter out anything we already fired in this process.
         let hidden = self.hidden_calendars_snapshot();
         let fired = self.fired.lock().expect("fired set poisoned");
-        out.retain(|t| {
-            !fired.contains(&FiredKey {
-                item_id: t.item_id.clone(),
-                trigger_iso: t.trigger_at.to_rfc3339(),
-            })
-        });
+        out.retain(|t| !fired.contains(&FiredKey::of(t)));
         // Hidden calendars (sidebar-unchecked) silence their event reminders.
         out.retain(|t| !Self::suppressed_by_visibility(t, &hidden));
         out
@@ -784,10 +789,7 @@ impl ReminderScheduler {
             }
         }
         let mut fired = self.fired.lock().expect("fired set poisoned");
-        fired.insert(FiredKey {
-            item_id: t.item_id.clone(),
-            trigger_iso: t.trigger_at.to_rfc3339(),
-        });
+        fired.insert(FiredKey::of(t));
     }
 
     /// Fire the `app_start` reminders due at this start, and remember them so
@@ -906,7 +908,22 @@ mod tests {
                 volume: 100,
             },
             absolute: false,
+            was: None,
         }
+    }
+
+    /// It rang while the item waited to be created, and has another id now.
+    #[test]
+    fn a_reminder_that_rang_does_not_ring_again_under_a_new_id() {
+        let at = "2026-11-09T09:00:00Z";
+        let named = |id: &str| Trigger {
+            item_id: id.into(),
+            was: Some("own".into()),
+            ..trigger(false, at, at, "09:00")
+        };
+        assert_eq!(FiredKey::of(&named("own")), FiredKey::of(&named("new")));
+        let another = trigger(false, at, at, "09:00");
+        assert_ne!(FiredKey::of(&named("new")), FiredKey::of(&another));
     }
 
     #[test]

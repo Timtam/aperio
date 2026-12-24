@@ -519,8 +519,8 @@ neben dem Feld, sie füllen es nicht von selbst aus.
 
 Nimmt ein Anbieter gerade nichts an, weil er ausgelastet ist, die Verbindung
 fehlt oder er eine neue Anmeldung verlangt, geht nichts verloren, was du an
-einer bestehenden Aufgabe änderst: Aperio speichert es auf diesem Gerät und
-schickt es von selbst weiter, sobald der Anbieter wieder antwortet. Beim
+einer Aufgabe änderst oder neu anlegst: Aperio speichert es auf diesem Gerät
+und schickt es von selbst weiter, sobald der Anbieter wieder antwortet. Beim
 Speichern sagt Aperio das dazu. Die Aufgabe zeigt deine Änderung sofort, und
 ihre Zeile sagt, wie es um sie steht:
 
@@ -538,13 +538,25 @@ ihre Zeile sagt, wie es um sie steht:
 - **Speichern fehlgeschlagen** – der Anbieter hat die Änderung abgelehnt, ganz
   oder zum Teil. Die Aufgabe zeigt wieder, was dort steht.
 
-So warten kann das Bearbeiten, Abhaken, Umplanen und Löschen einer Aufgabe,
-auch im Tagesstart und bei mehreren auf einmal. Nicht warten können eine neue
-Aufgabe und das Verschieben in eine andere Liste; dort sagt Aperio, dass es
-nicht ging, und du versuchst es später noch einmal. Das Bearbeiten und Löschen
-eines Termins ([Kapitel 03](/de/guides/tutorial/03-events/)) oder Kontakts
-([Kapitel 05](/de/guides/tutorial/05-contacts/)) wartet wie das einer Aufgabe;
-was dort nicht warten kann, steht im jeweiligen Kapitel.
+So warten kann das Anlegen, Duplizieren, Bearbeiten, Abhaken, Umplanen und
+Löschen einer Aufgabe, auch im Tagesstart und bei mehreren auf einmal. Nicht
+warten kann das Verschieben oder Kopieren in eine andere Liste; dort sagt
+Aperio, dass es nicht ging, und du versuchst es später noch einmal. Genauso
+warten das Bearbeiten und Löschen eines Termins
+([Kapitel 03](/de/guides/tutorial/03-events/)) und das Anlegen, Bearbeiten und
+Löschen eines Kontakts ([Kapitel 05](/de/guides/tutorial/05-contacts/)); was
+dort nicht warten kann, steht im jeweiligen Kapitel.
+
+Eine **neue Aufgabe**, die wartet, steht sofort mit ihren Unteraufgaben in
+ihrer Liste. Du kannst sie wie jede andere ändern und abhaken, und anders als
+eine, die der Anbieter schon hat, auch jetzt in eine andere Liste verschieben.
+Löschst du sie, bevor sie gesendet wurde, geht nichts hinaus, auch keine
+Unteraufgabe, die unter ihr noch wartete. Hat der Anbieter beim Anlegen nicht
+klar geantwortet, sieht Aperio dort nach, damit sie nicht doppelt entsteht.
+Findet es nur eine mit demselben Titel und anderem Inhalt, fragt es dich.
+Lehnt der Anbieter sie ab, steht sie nur noch in der Liste der ausstehenden
+Änderungen. Einen eigenen Benachrichtigungston bekommt sie erst, wenn sie
+angekommen ist.
 
 Wartet das Abhaken einer **wiederkehrenden Aufgabe**, steht sie als erledigt da.
 Die nächste Fälligkeit erscheint, sobald das Abhaken angekommen ist. Öffnest du

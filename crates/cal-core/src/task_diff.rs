@@ -28,8 +28,8 @@ use serde::Serialize;
 use crate::event_diff::same_reminders;
 use crate::signatures::same_text;
 use crate::{
-    RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Task, TaskRecurrence, TaskStatus,
-    Weekday,
+    RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Task, TaskEffort, TaskPriority,
+    TaskRecurrence, TaskStatus, Weekday,
 };
 
 /// A field of a task an edit can change. It is written as its
@@ -139,6 +139,32 @@ impl TaskField {
             Self::Reminders => same_reminders(&a.reminders, &b.reminders),
             Self::Sound => a.sound == b.sound,
             Self::Assignees => people(a) == people(b),
+        }
+    }
+
+    /// Whether a task says nothing here: it stands as one of which only the name was
+    /// ever told.
+    pub(crate) fn is_blank(self, task: &Task) -> bool {
+        match self {
+            Self::Title => task.title.trim().is_empty(),
+            Self::Description => same_text(task.description.as_deref(), None),
+            Self::Status => task.status == TaskStatus::Open,
+            Self::Priority => task.priority == TaskPriority::Medium,
+            Self::Effort => task.effort == TaskEffort::Medium,
+            Self::ScheduledDate => task.scheduled_date.is_none(),
+            Self::ScheduledTime => planned_time(task).is_none(),
+            Self::ScheduledEnd => planned_end(task).is_none(),
+            Self::DeadlineDate => task.deadline_date.is_none(),
+            Self::DeadlineTime => due_time(task).is_none(),
+            Self::DeadlineReminder => task.deadline_reminder_days.is_none(),
+            Self::Recurrence => task.recurrence.is_none(),
+            Self::Resurface => task.resurface_date.is_none(),
+            Self::Parent => task.parent_id.is_none(),
+            Self::Section => task.section_id.is_none(),
+            Self::Color => task.color_label.is_none(),
+            Self::Reminders => task.reminders.is_empty(),
+            Self::Sound => task.sound.is_none(),
+            Self::Assignees => task.assignees.is_empty(),
         }
     }
 
@@ -354,6 +380,7 @@ pub(crate) mod tests {
             completed_at: None,
             etag: Some("1".into()),
             pending: None,
+            was: None,
             original_left_in: None,
             left_out: Vec::new(),
         }

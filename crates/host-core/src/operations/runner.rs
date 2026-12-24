@@ -13,17 +13,18 @@ use std::time::{Duration, Instant};
 
 use cal_core::attendee::MailTo;
 use cal_core::operation::{
-    hold, kept_error, step_outcome, Change, Hold, OperationKind, OperationState, Remaining,
-    StepOutcome, Subject,
+    hold, is_own_name, kept_error, step_outcome, Change, Hold, OperationKind, OperationState,
+    Remaining, StepOutcome, Subject,
 };
 use cal_core::{
-    stands_already, CalendarFeature, Contact, ContactsFeature, Error, ErrorClass, ItemRef, Landed,
-    NewTask, Task, TaskStatus, TasksFeature,
+    stands_already, CalendarFeature, Contact, ContactPhoto, ContactsFeature, Error, ErrorClass,
+    ItemRef, Landed, NewContact, NewTask, Task, TaskStatus, TasksFeature,
 };
 use rusqlite::Connection;
 
 use super::items::drop_if_over;
 use super::journal::{AnyChange, AnyOperation, Container};
+use super::new_items::arrived;
 use super::{
     clear_lane, days, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, scope_of,
     taken_back, turn_ended, whatever, whole_of, Operation, Operations, Waits,
@@ -180,6 +181,8 @@ pub(crate) struct Sending<T> {
     pub over: Option<T>,
     /// Its guests are to be told of it.
     pub tells: bool,
+    /// The picture of a new contact.
+    pub photo: Option<ContactPhoto>,
 }
 
 /// What became of a change before it was sent.
@@ -708,13 +711,14 @@ impl Operations {
                 let Some(mut op) = journal::get(tx, &op.id)?.filter(waits) else {
                     continue;
                 };
-                if op.after.is_some() && !gone {
+                // What was saved over a new item waits for that, whatever becomes of it.
+                if op.after.is_some() && (!gone || is_own_name(&op.item)) {
                     continue;
                 }
                 if gone && taken_back(tx, &op)? {
                     continue;
                 }
-                op.last_error = Some(kept_error(err));
+                op.last_error = Some(op.unread_for(err));
                 if gone {
                     refuse(tx, &mut op, now)?;
                 } else {
@@ -736,7 +740,10 @@ impl Operations {
         let now = now_ms();
         self.db.with_immediate_tx(|tx| {
             let op = journal::get::<Change<T>>(tx, &seen.id)?;
-            let Some(mut op) = op.filter(|op| op.state == OperationState::Waiting) else {
+            let waits = |op: &Operation<Change<T>>| {
+                op.state == OperationState::Waiting && op.is_where(seen)
+            };
+            let Some(mut op) = op.filter(waits) else {
                 return Ok(false);
             };
             let another = op.made_for != self.account_state(tx, &op.account)?;
@@ -764,11 +771,18 @@ impl Operations {
             if run.is_held_by(&journal::lane(tx, &seen.account)?, now) {
                 return Ok(Ready::Left);
             }
-            let Some(op) = journal::get(tx, &seen.id)? else {
+            let Some(op) = journal::get::<Change<T>>(tx, &seen.id)? else {
                 return Ok(Ready::Settled);
             };
+            // You may have moved it meanwhile: this account has nothing to do with it any
+            // more, nor was the other list read.
+            let moved = !op.is_where(seen);
             let failed_since = (op.unsure || op.outdated) && op.changed_at_ms != seen.changed_at_ms;
-            if op.state != OperationState::Waiting || op.after.is_some() || failed_since {
+            // You may have made it a part of something meanwhile that is not there yet.
+            let target = op.change.as_ref().and_then(|change| change.target.as_ref());
+            let hangs = target.is_some_and(|target| target.waits_for().is_some());
+            let is_next = op.state == OperationState::Waiting && op.after.is_none();
+            if !is_next || moved || failed_since || hangs {
                 return Ok(Ready::Left);
             }
             self.what_is_left(tx, op, now)
@@ -785,7 +799,6 @@ impl Operations {
         if op.change.is_none() {
             return Ok(Ready::Left);
         }
-        let row = T::row(tx, &op.account, &op.list, &op.item)?;
         // Under other settings the same ids may name somebody else's item. They
         // may have come while the list was read.
         if op.made_for != self.account_state(tx, &op.account)? {
@@ -795,6 +808,10 @@ impl Operations {
             }
             return Ok(Ready::Settled);
         }
+        if op.kind.is_new() {
+            return self.prepared_new(tx, op, now);
+        }
+        let row = T::row(tx, &op.account, &op.list, &op.item)?;
         let mut op = match T::prepared(self, tx, op, row.as_ref(), now)? {
             ControlFlow::Continue(op) => op,
             ControlFlow::Break(ready) => return Ok(ready),
@@ -862,6 +879,7 @@ impl Operations {
                     over: Some(row),
                     // Not where the provider is to tell nobody by now.
                     tells: op.tells && mail == Some(MailTo::Guests),
+                    photo: None,
                 })));
             }
         }
@@ -869,8 +887,8 @@ impl Operations {
         Ok(Ready::Settled)
     }
 
-    /// [`Waits::prepared`] for a task: what is to be created is looked for first, and
-    /// so is whether the turn a change completes is over.
+    /// [`Waits::prepared`] for a task: what its turn left to create is looked for first,
+    /// and so is whether the turn a change completes is over.
     pub(super) fn prepared_task(
         &self,
         tx: &Connection,
@@ -897,6 +915,7 @@ impl Operations {
                 item: created,
                 over: None,
                 tells: false,
+                photo: None,
             };
             return Ok(ControlFlow::Break(Ready::Send(Box::new(send))));
         }
@@ -938,6 +957,11 @@ impl Operations {
                 };
                 // Another running Aperio took over and looks for itself.
                 if !op.is_sent_by(&self.holder) {
+                    return Ok(None);
+                }
+                if let Some(new) = row.as_ref().filter(|_| op.kind.is_new()) {
+                    clear_lane(tx, account, Some(family(T::SUBJECT)))?;
+                    arrived(tx, op, new, now)?;
                     return Ok(None);
                 }
                 // Another server by now, where the same ids name something else.
@@ -1042,12 +1066,14 @@ impl<C> Operation<C> {
 /// - The one that opens the turn again whose end `op` creates something for. Once that
 ///   arrived `op` is not to come; where it does not, it is.
 /// - The last one made to what the item of `op` is a part of ([`whole_of`]).
+/// - The one that creates the task `op` makes its own a part of.
 pub(super) fn put_off_by<'a>(
     ops: &'a [AnyOperation],
     op: &AnyOperation,
 ) -> Option<&'a AnyOperation> {
     let subject = op.kind.subject();
     let whole = whole_of(subject, &op.item);
+    let new = hangs_on(op);
     let holds = |other: &&AnyOperation| {
         let reopens = || other.change.as_ref().is_some_and(AnyChange::reopens);
         other.state.is_open()
@@ -1055,16 +1081,22 @@ pub(super) fn put_off_by<'a>(
             && (&other.account, &other.list) == (&op.account, &op.list)
             && match whole {
                 Some(whole) => other.item == whole,
-                None => op.kind.creates() && other.item == op.item && reopens(),
+                None if other.kind.is_new() => Some(other.item.as_str()) == new,
+                None => op.kind.is_of_a_turn() && other.item == op.item && reopens(),
             }
     };
     ops.iter().rev().find(holds)
 }
 
 /// Whether `op` waits for another change among `ops`, though it was not made after it
-/// ([`put_off_by`]).
+/// ([`put_off_by`]). Also for one that was turned away, where it cannot go without that.
 pub(super) fn is_put_off(ops: &[AnyOperation], op: &AnyOperation) -> bool {
-    put_off_by(ops, op).is_some()
+    hangs_on(op).is_some() || put_off_by(ops, op).is_some()
+}
+
+/// The new task `op` makes its own a part of.
+fn hangs_on(op: &AnyOperation) -> Option<&str> {
+    op.change.as_ref()?.hangs_on()
 }
 
 /// The change that has to arrive before `id` and all others in between: itself
@@ -1086,7 +1118,7 @@ fn first_before<'a>(ops: &'a [AnyOperation], id: &'a str) -> &'a str {
 }
 
 /// Save, create or delete a task. The provider's answer, `None` for one that is gone,
-/// or that was created: the id it has there may not be the one a read gives it.
+/// and for what a turn left to create: nothing here waits for that.
 pub(super) async fn send_task(
     ext: &dyn TasksFeature,
     sending: Sending<Task>,
@@ -1095,8 +1127,8 @@ pub(super) async fn send_task(
         kind, item: row, ..
     } = sending;
     if kind.creates() {
-        let new = NewTask::copy_of(&row);
-        return ext.create_task(&row.list_id, new).await.map(|_| None);
+        let created = ext.create_task(&row.list_id, NewTask::copy_of(&row)).await;
+        return created.map(|created| kind.is_new().then_some(created));
     }
     if kind.is_deletion() {
         return deleted(kind, ext.delete_task(&row.id).await);
@@ -1104,14 +1136,22 @@ pub(super) async fn send_task(
     ext.update_task(row).await.map(Some)
 }
 
-/// [`send_task`] for a contact, over the very version it was read in.
+/// [`send_task`] for a contact, over the very version it was read in. A new one takes its
+/// picture along.
 pub(super) async fn send_contact(
     ext: &dyn ContactsFeature,
     sending: Sending<Contact>,
 ) -> cal_core::Result<Option<Contact>> {
     let Sending {
-        kind, item: row, ..
+        kind,
+        item: row,
+        photo,
+        ..
     } = sending;
+    if kind.is_new() {
+        let new = NewContact::copy_of(&row, photo);
+        return ext.create_contact(&row.list_id, new).await.map(Some);
+    }
     if kind.is_deletion() {
         let contact = ItemRef::new(&row.list_id, &row.id).seen_as(row.etag);
         return deleted(kind, ext.delete_contact(&contact).await);

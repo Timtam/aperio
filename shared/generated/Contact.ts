@@ -115,4 +115,8 @@ addresses: Array<ContactAddress>, created_at: string, updated_at: string, etag: 
  * Transient read-only: a change of this contact has not reached its provider,
  * as [`Task::pending`].
  */
-pending?: PendingMark | null, };
+pending?: PendingMark | null, 
+/**
+ * Transient read-only: the name Aperio gave the contact, as [`Task::was`].
+ */
+was?: string | null, };

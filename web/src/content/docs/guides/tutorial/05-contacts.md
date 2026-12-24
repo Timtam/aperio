@@ -127,18 +127,27 @@ otherwise the first).
 ## Changes that have not arrived yet
 
 If the provider takes nothing at the moment, because it is busy, there is no
-connection or it wants you to sign in again, your change to an existing contact
-stays on this device, and Aperio sends it by itself as soon as it can. The same
-goes for deleting. Until then the contact's row says what is pending, such as
-“not sent yet” or “being deleted”, and its editor says it in a sentence.
+connection or it wants you to sign in again, your change to a contact stays on
+this device, and Aperio sends it by itself as soon as it can. The same goes for
+new contacts and for deleting. Until then the contact's row says what is
+pending, such as “not sent yet” or “being deleted”, and its editor says it in a
+sentence.
 
 Under **Settings → Pending changes** you see what it is waiting for, and you can
 try it now or discard it. It is the same list as for tasks, described in
 [chapter 04](/guides/tutorial/04-tasks/). If somebody else changed the same
 thing meanwhile, Aperio asks there which one should count.
 
-A new contact and a photo cannot wait. Aperio then says at once that it did not
-work.
+A **new contact** that waits stands in its address book at once, with its photo.
+You can change it, give it another photo or choose another address book for it.
+If you delete it before it was sent, nothing goes out. If the provider did not
+answer clearly, Aperio looks there, so that the contact is not created twice,
+and asks you if there is only a different one by the same name. If the provider
+takes the contact but not its photo, Aperio says so. If it turns the contact
+down, it stands only in the list of pending changes.
+
+A new photo for a contact the provider already has cannot wait. Aperio then says
+at once that it did not work.
 
 ## Birthdays in the calendar
 

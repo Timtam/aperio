@@ -665,7 +665,7 @@ describe('the shared rows, through both hosts and the core (stage 2-3d)', () => 
   it('says where a save stopped for every step the core names (PARTLY_SAVED_PARTS)', () => {
     // The fixture's words are the core's constants (checked in error.rs):
     // a renamed step in either language fails here.
-    expect(outcome.partly_saved_parts.length).toBeGreaterThanOrEqual(4);
+    expect(outcome.partly_saved_parts.length).toBeGreaterThanOrEqual(5);
     for (const step of outcome.partly_saved_parts) {
       const said = writeErrorMessage(afterLanded(coreError(Facts.plain('auth', 'no')), step), t);
       expect(said, step).toMatch(/^Die Änderung ist nur zum Teil gespeichert: Sie brach .+ ab\./);
@@ -989,7 +989,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
   });
 
   it('says a save that stands only in part, never as nothing written', () => {
-    for (const err of carriers(Facts.partlySaved('photo', Facts.busy()))) {
+    for (const err of carriers(Facts.partlySaved('color', Facts.busy()))) {
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
           'Prüfe sie und versuche den Rest später noch einmal.',

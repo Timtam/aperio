@@ -75,6 +75,8 @@ import {
 } from '../../state/invitationSendOffers';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import {
+  goesBy,
+  lastingKey,
   assigneeSuffix,
   calendarWeekLabel,
   calendarWeekName,
@@ -773,7 +775,7 @@ export function WeekView() {
         (day) => {
           selectOnDay(
             keyOf(day),
-            (item) => item.kind === 'task' && item.task.id === seriesTask.id,
+            (item) => item.kind === 'task' && goesBy(item.task, seriesTask.id),
           );
           setAnchor(day);
         },
@@ -830,7 +832,7 @@ export function WeekView() {
 
   const rescheduleTaskByDrop = useCallback(
     async (taskId: string, newDayKey: string) => {
-      const task = tasks.find((row) => row.id === taskId);
+      const task = tasks.find((row) => goesBy(row, taskId));
       if (!task) return;
       // No-op on same day — avoids a pointless round-trip and
       // matches the "drag a few pixels onto the source cell" misfire
@@ -891,7 +893,7 @@ export function WeekView() {
       // updated_at would silently revert another device's edit (the sibling
       // day-drop resolves from the store for the same reason).
       const current =
-        tasks.find((row) => row.id === payload.task.id) ?? payload.task;
+        tasks.find((row) => goesBy(row, payload.task.id)) ?? payload.task;
       void (async () => {
         try {
           // Google Tasks and Exchange keep whole days. Writing
@@ -1925,7 +1927,7 @@ export function WeekView() {
                         // otherwise look indistinguishable from open.
                         return (
                           <li
-                            key={`task-${task.id}`}
+                            key={`task-${lastingKey(task)}`}
                             role="listitem"
                             className={
                               'week-grid__task-item' +
@@ -2588,7 +2590,7 @@ function WeekDayTasks({
         const isFocused = focusedIndex === navIndex;
         return (
           <li
-            key={task.id}
+            key={lastingKey(task)}
             role="listitem"
             className="week-grid__task-item"
           >

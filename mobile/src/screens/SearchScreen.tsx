@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 
 import {
+  lastingKey,
   eventInstanceKey,
   pendingSuffix,
   readErrorMessage,
@@ -392,7 +393,7 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
             });
             return (
               <Pressable
-                key={`t-${task.id}`}
+                key={`t-${lastingKey(task)}`}
                 accessibilityRole="button"
                 accessibilityLabel={
                   t('dialogs.search.taskAria', { title: task.title, secondary }) +

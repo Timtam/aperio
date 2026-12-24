@@ -1727,6 +1727,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
     Task {
         left_out: Vec::new(),
         pending: None,
+        was: None,
         original_left_in: None,
         assignees: entry
             .assignees
@@ -3047,6 +3048,7 @@ mod tests {
         Task {
             left_out: Vec::new(),
             pending: None,
+            was: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: id.into(),

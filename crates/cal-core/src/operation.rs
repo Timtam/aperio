@@ -7,9 +7,10 @@
 //! These are the rules; they read no clock and keep nothing. The host stores
 //! the changes, one journal per device, and carries them out
 //! (`host_core::operations`). What waits so far is the edit and the deletion of
-//! a task, a contact or an event ([`crate::event_change`]), and what a completed
-//! turn of a repeating task leaves to create. What of a change is the same for all
-//! is [`crate::change`]'s; here stands what only a task knows, above all its turns.
+//! a task, a contact or an event ([`crate::event_change`]), a new task or contact, and
+//! what a completed turn of a repeating task leaves to create. What of a change is the
+//! same for all is [`crate::change`]'s; here stands what only a task knows, above all
+//! its turns.
 
 use std::time::Duration;
 
@@ -17,8 +18,8 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
-pub use crate::change::{changed, Change, Item, Next, Remaining};
-use crate::contact_diff::{contact_against_deletion, with_contact_fields, ContactField};
+pub use crate::change::{changed, is_own_name, own_name, Change, Found, Item, Next, Remaining};
+use crate::contact_diff::{self, contact_against_deletion, with_contact_fields, ContactField};
 use crate::spawn::{is_counted_down, next_trigger};
 use crate::task_diff::{
     brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
@@ -33,6 +34,7 @@ use crate::{
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum OperationKind {
+    CreateTask,
     EditTask,
     DeleteTask,
     /// The next turn of a repeating task you completed, where its provider cannot
@@ -41,6 +43,7 @@ pub enum OperationKind {
     /// The turn you completed, kept as done where the provider moves the task on
     /// to its next one.
     TurnRecord,
+    CreateContact,
     EditContact,
     DeleteContact,
     EditEvent,
@@ -63,11 +66,13 @@ impl Subject {
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
+        Self::CreateTask,
         Self::EditTask,
         Self::DeleteTask,
         Self::NextTurn,
         Self::TurnRecord,
+        Self::CreateContact,
         Self::EditContact,
         Self::DeleteContact,
         Self::EditEvent,
@@ -78,10 +83,12 @@ impl OperationKind {
     /// The word the journal names it by.
     pub const fn word(self) -> &'static str {
         match self {
+            Self::CreateTask => "task.create",
             Self::EditTask => "task.edit",
             Self::DeleteTask => "task.delete",
             Self::NextTurn => "task.turn",
             Self::TurnRecord => "task.record",
+            Self::CreateContact => "contact.create",
             Self::EditContact => "contact.edit",
             Self::DeleteContact => "contact.delete",
             Self::EditEvent => "event.edit",
@@ -93,8 +100,12 @@ impl OperationKind {
     /// What it is made to.
     pub const fn subject(self) -> Subject {
         match self {
-            Self::EditTask | Self::DeleteTask | Self::NextTurn | Self::TurnRecord => Subject::Task,
-            Self::EditContact | Self::DeleteContact => Subject::Contact,
+            Self::CreateTask
+            | Self::EditTask
+            | Self::DeleteTask
+            | Self::NextTurn
+            | Self::TurnRecord => Subject::Task,
+            Self::CreateContact | Self::EditContact | Self::DeleteContact => Subject::Contact,
             Self::EditEvent | Self::DeleteEvent | Self::AnswerEvent => Subject::Event,
         }
     }
@@ -106,10 +117,20 @@ impl OperationKind {
         )
     }
 
+    /// Whether its provider has nothing yet of what it is made to: you created that.
+    pub const fn is_new(self) -> bool {
+        matches!(self, Self::CreateTask | Self::CreateContact)
+    }
+
     /// Whether it creates a task beside the one that was completed. That one shows
     /// nothing of it, and its own changes go their way.
-    pub const fn creates(self) -> bool {
+    pub const fn is_of_a_turn(self) -> bool {
         matches!(self, Self::NextTurn | Self::TurnRecord)
+    }
+
+    /// Whether it creates something.
+    pub const fn creates(self) -> bool {
+        self.is_new() || self.is_of_a_turn()
     }
 
     /// Whether it goes to its provider in a request of its own, never as one with a save
@@ -248,7 +269,7 @@ pub fn is_leaving(mark: Option<PendingMark>) -> bool {
 }
 
 /// The mark of an item with a change of this kind in this state; `None` for one
-/// that is over, and for one that creates another item. `taken_back`: a deletion you
+/// that is over, and for one that creates another task beside it. `taken_back`: a deletion you
 /// do not want any more, so the item stays. `unsure`: a request of it went out that
 /// may have arrived.
 pub const fn pending_mark(
@@ -257,7 +278,7 @@ pub const fn pending_mark(
     state: OperationState,
     unsure: bool,
 ) -> Option<PendingMark> {
-    if kind.creates() {
+    if kind.is_of_a_turn() {
         return None;
     }
     match (state, kind.is_deletion() && !taken_back) {
@@ -334,7 +355,8 @@ pub enum StepOutcome {
 
 /// What `answer` makes of a change of `kind`. A deletion of something that is
 /// gone is done. A change that stands in part counts by what stopped the rest,
-/// but is never as good as unsent. What is to be created has no other version.
+/// but is never as good as unsent. What is to be created has no other version, and
+/// where it stands in part it is looked for, never created once more.
 pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutcome {
     let Err(err) = answer else {
         return StepOutcome::Landed;
@@ -342,16 +364,10 @@ pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutc
     if kind.is_deletion() && err.class() == ErrorClass::NotFound {
         return StepOutcome::Landed;
     }
-    let object = err.to_write_error();
     if err.landed() == Landed::Partly {
-        let turned_away = object.cause.is_some_and(|cause| {
-            let cause = Error::from(*cause);
-            hold(&cause).is_none() && cause.landed() == Landed::Never
-        });
-        return if turned_away {
-            StepOutcome::Refused
-        } else {
-            StepOutcome::Unsure
+        return match !kind.is_new() && rest_is_turned_away(err) {
+            true => StepOutcome::Refused,
+            false => StepOutcome::Unsure,
         };
     }
     if let Some(hold) = hold(err) {
@@ -384,14 +400,25 @@ pub fn hold(err: &Error) -> Option<Hold> {
     }
 }
 
+/// Whether part of a change stands (`err`), and its provider turned the rest away.
+fn rest_is_turned_away(err: &Error) -> bool {
+    let cause = err.to_write_error().cause;
+    err.landed() == Landed::Partly
+        && cause.is_some_and(|cause| {
+            let cause = Error::from(*cause);
+            hold(&cause).is_none() && cause.landed() == Landed::Never
+        })
+}
+
 /// Whether a save that met `err` can wait instead of failing: where the
 /// account is held, and where nobody knows whether it arrived. What the
 /// provider turned away is said at once, with the editor still open.
 pub fn can_wait(kind: OperationKind, err: &Error) -> bool {
-    matches!(
-        step_outcome(kind, Err(err)),
-        StepOutcome::Held(_) | StepOutcome::Unsure
-    )
+    match step_outcome(kind, Err(err)) {
+        StepOutcome::Held(_) => true,
+        StepOutcome::Unsure => !rest_is_turned_away(err),
+        StepOutcome::Landed | StepOutcome::Outdated | StepOutcome::Refused => false,
+    }
 }
 
 /// The first pause of Aperio's own.
@@ -429,7 +456,8 @@ const OF_THE_TURN: [TaskField; 5] = [
 ];
 
 /// What means something in one list only.
-const OF_THE_LIST: [TaskField; 3] = [TaskField::Section, TaskField::Parent, TaskField::Assignees];
+pub const OF_THE_LIST: [TaskField; 3] =
+    [TaskField::Section, TaskField::Parent, TaskField::Assignees];
 
 /// A change of a task, as it waits. Or a task to create beside it
 /// ([`Self::creation`]).
@@ -442,6 +470,17 @@ impl Item for Task {
     type Field = TaskField;
 
     const FIELDS: &'static [TaskField] = &TaskField::ALL;
+    const TITLE: TaskField = TaskField::Title;
+    /// As [`crate::TaskPart`].
+    const OF_THE_PARTS: &'static [TaskField] = &[
+        TaskField::Status,
+        TaskField::Parent,
+        TaskField::Section,
+        TaskField::Assignees,
+    ];
+
+    /// Vikunja puts every new task in its default bucket first, others in their inbox.
+    const FILED: &'static [TaskField] = &[TaskField::Section];
 
     fn token(field: TaskField) -> &'static str {
         field.token()
@@ -471,6 +510,7 @@ impl Item for Task {
         match &change.target {
             None => OperationKind::DeleteTask,
             Some(_) if !change.fields.is_empty() => OperationKind::EditTask,
+            Some(_) if is_own_name(&change.base.id) => OperationKind::CreateTask,
             Some(created) if created.status == TaskStatus::Completed => OperationKind::TurnRecord,
             Some(_) => OperationKind::NextTurn,
         }
@@ -499,6 +539,17 @@ impl Item for Task {
     /// The task is on another day: it would be completed for a turn you never saw.
     fn is_doubtful(change: &TaskChange, row: &Self, merged: &Self) -> bool {
         completes_a_turn(merged, row) && change.turn(row, false) != Turn::Same
+    }
+
+    fn is_blank(field: TaskField, task: &Self) -> bool {
+        field.is_blank(task)
+    }
+
+    fn may_be(row: &Self, created: &Self) -> bool {
+        let mut fields = TaskField::ALL.into_iter();
+        fields.all(|field| {
+            Self::FILED.contains(&field) || field.same(row, created) || field.is_blank(row)
+        })
     }
 
     /// After a turn was completed, a deletion starts from the next one: that came
@@ -532,6 +583,9 @@ impl Item for Contact {
     type Field = ContactField;
 
     const FIELDS: &'static [ContactField] = &ContactField::ALL;
+    const TITLE: ContactField = ContactField::Name;
+    /// Who is in a group.
+    const OF_THE_PARTS: &'static [ContactField] = &[ContactField::Members];
 
     fn token(field: ContactField) -> &'static str {
         field.token()
@@ -564,8 +618,21 @@ impl Item for Contact {
     fn kind(change: &ContactChange) -> OperationKind {
         match change.target {
             None => OperationKind::DeleteContact,
+            Some(_) if change.fields.is_empty() => OperationKind::CreateContact,
             Some(_) => OperationKind::EditContact,
         }
+    }
+
+    fn is_called_as(row: &Self, created: &Self) -> bool {
+        contact_diff::is_called_as(row, created)
+    }
+
+    fn may_be(row: &Self, created: &Self) -> bool {
+        contact_diff::may_be(row, created)
+    }
+
+    fn is_blank(field: ContactField, contact: &Self) -> bool {
+        field.is_blank(contact)
     }
 
     fn against_deletion(now: &Self, seen: &Self) -> Vec<ContactField> {

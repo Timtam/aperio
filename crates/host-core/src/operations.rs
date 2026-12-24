@@ -21,12 +21,15 @@ use cal_core::account_gate::{self, Family, GateScope};
 use cal_core::attendee::MailTo;
 use cal_core::contact_diff::ContactField;
 use cal_core::operation::{
-    self, can_wait, hold, kept_error, pause_after, pending_mark, step_outcome, BroughtUp, Change,
-    ContactChange, Hold, MadeFrom, MailConsent, Next, OperationKind, OperationState, PendingMark,
-    Remaining, SavedBy, StepOutcome, Subject, TaskChange, Turns,
+    self, can_wait, hold, is_own_name, kept_error, pause_after, pending_mark, step_outcome,
+    BroughtUp, Change, ContactChange, Hold, MadeFrom, MailConsent, Next, OperationKind,
+    OperationState, PendingMark, Remaining, SavedBy, StepOutcome, Subject, TaskChange, Turns,
 };
 use cal_core::task_diff::{completes_a_turn, on_one_date, TaskField};
-use cal_core::{recurrence_needs_extras, stands_already, Contact, Error, Landed, Task, TaskStatus};
+use cal_core::{
+    recurrence_needs_extras, stands_already, Contact, ContactPhoto, Error, ErrorClass, Landed,
+    Task, TaskStatus, WriteRefusal, PHOTO_STEP,
+};
 use rusqlite::Connection;
 use tokio::sync::{Notify, OwnedMutexGuard};
 
@@ -34,9 +37,9 @@ use crate::account_gate::now_ms;
 use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::task_capabilities_for_account;
 use crate::cache::{
-    contact_row, drop_contact, drop_task, event_key, family_of, native_id, put_contact, put_task,
-    reread_contacts, reread_tasks, series_of, task_row, CacheObserver, CacheStore,
-    CacheUpdatedPayload, SyncScope,
+    contact_row, contact_rows, drop_contact, drop_task, event_key, family_of, native_id,
+    put_contact, put_task, reread_contacts, reread_tasks, series_of, task_row, task_rows,
+    CacheObserver, CacheStore, CacheUpdatedPayload, SyncScope,
 };
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::event_log::EventLogWriter;
@@ -48,6 +51,7 @@ mod items;
 mod journal;
 mod leave;
 mod list;
+mod new_items;
 mod runner;
 mod turns;
 
@@ -94,6 +98,14 @@ fn whole_of(subject: Subject, item: &str) -> Option<&str> {
     }
 }
 
+/// The new task `task` is a subtask of, by the name Aperio gave that. It waits for it: a
+/// provider can only be told of a task it has.
+fn hangs_on(task: &Task) -> Option<&str> {
+    task.parent_id
+        .as_deref()
+        .filter(|parent| is_own_name(parent))
+}
+
 /// The family `subject` belongs to: one busy answer may hold all of it.
 fn family(subject: Subject) -> Family {
     family_of(scope_of(subject))
@@ -134,8 +146,68 @@ pub(crate) trait Waits: KeptItem {
         false
     }
 
-    /// The provider's copy in the store.
+    /// The provider's copy in the store; of one no provider has yet, as it is to be
+    /// created.
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>>;
+
+    /// All of the provider's copies in the store. Nothing for what cannot wait to be
+    /// created.
+    fn rows(_c: &Connection, _account: &str, _list: &str) -> DbResult<Vec<Self>> {
+        Ok(Vec::new())
+    }
+
+    /// The name of the new item this one waits for, as it is a part of that.
+    fn waits_for(&self) -> Option<&str> {
+        None
+    }
+
+    /// The item as a part of what it is one of by now, in the container `place` (account
+    /// and list). Where that was a new one that is not to come any more, it stays a part of
+    /// what it was `before`.
+    fn hangs_now(
+        self,
+        _c: &Connection,
+        _place: (&str, &str),
+        _before: Option<&Self>,
+    ) -> DbResult<Self> {
+        Ok(self)
+    }
+
+    /// The new item `name` of the container `place` (account and list) stands as `id`, or
+    /// is not to come (`None`): what hangs on it is a part of that, or stands on its own.
+    fn hangs_on_now(
+        _tx: &Connection,
+        _place: (&str, &str),
+        _name: &str,
+        _id: Option<&str>,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// The new item `op` arrived, and `row` says how it stands: what was to go with it is
+    /// kept only where that did not come through.
+    fn stands_as_told(
+        _tx: &Connection,
+        _op: &Operation<Change<Self>>,
+        _row: &Self,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// What of `op`, which is over, did not come through; it is not kept any longer.
+    fn left_out(_tx: &Connection, _op: &Operation<Change<Self>>) -> DbResult<Option<Error>> {
+        Ok(None)
+    }
+
+    /// The picture that goes out with the new item `op`.
+    fn photo(_c: &Connection, _op: &Operation<Change<Self>>) -> DbResult<Option<ContactPhoto>> {
+        Ok(None)
+    }
+
+    /// Whether `change` can only be made to an item that stands.
+    fn needs_it_to_stand(_change: &Change<Self>) -> bool {
+        false
+    }
 
     /// Put the provider's answer to a save of the item `id` in its place.
     fn put_row(&self, c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()>;
@@ -187,6 +259,11 @@ pub(crate) trait Waits: KeptItem {
 
     /// The copy with what it says of its change.
     fn marked(self, mark: Option<PendingMark>) -> Self;
+
+    /// The copy with the name Aperio gave the item until its provider has it.
+    fn that_was(self, _name: &str) -> Self {
+        self
+    }
 
     /// `row` with the change `op` laid over it.
     fn laid(op: &Operation<Change<Self>>, row: Self) -> Self {
@@ -320,7 +397,46 @@ pub(crate) trait Waits: KeptItem {
 
 impl Waits for Task {
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
-        task_row(c, account, list, id)
+        match is_own_name(id) {
+            true => new_items::not_yet_there(c, account, list, id),
+            false => task_row(c, account, list, id),
+        }
+    }
+
+    fn rows(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Self>> {
+        task_rows(c, account, list)
+    }
+
+    fn waits_for(&self) -> Option<&str> {
+        hangs_on(self)
+    }
+
+    fn hangs_now(
+        mut self,
+        c: &Connection,
+        place: (&str, &str),
+        before: Option<&Self>,
+    ) -> DbResult<Self> {
+        if let Some(parent) = hangs_on(&self) {
+            let now = new_items::parent_in(c, place, parent)?;
+            let stays = || before.and_then(|before| before.parent_id.clone());
+            self.parent_id = now.or_else(stays);
+        }
+        Ok(self)
+    }
+
+    fn hangs_on_now(
+        tx: &Connection,
+        place: (&str, &str),
+        name: &str,
+        id: Option<&str>,
+    ) -> DbResult<()> {
+        new_items::tasks_hang_on(tx, place, name, id)
+    }
+
+    /// Created as completed, a repeating task would have no turn to come.
+    fn needs_it_to_stand(change: &TaskChange) -> bool {
+        change.completes_a_turn()
     }
 
     fn put_row(&self, c: &Connection, account: &str, list: &str, _id: &str) -> DbResult<()> {
@@ -350,6 +466,13 @@ impl Waits for Task {
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
         Self { pending, ..self }
+    }
+
+    fn that_was(self, name: &str) -> Self {
+        Self {
+            was: Some(name.to_owned()),
+            ..self
+        }
     }
 
     /// The next turn is not completed.
@@ -412,10 +535,10 @@ impl Waits for Task {
         if let Some((change, row)) = op.change.as_ref().zip(row) {
             operations.did(&op.account, &op.item, |done| done.arrived(change, row));
         }
-        if op.kind.creates() {
+        if op.kind.is_of_a_turn() {
             return Ok(false);
         }
-        created_after_all(tx, &op.account, &op.list, &op.item, now)?;
+        created_after_all(tx, (&op.account, &op.list, &op.item), row.is_none(), now)?;
         Ok(true)
     }
 
@@ -447,7 +570,49 @@ impl Waits for Task {
 
 impl Waits for Contact {
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
-        contact_row(c, account, list, id)
+        match is_own_name(id) {
+            true => new_items::not_yet_there(c, account, list, id),
+            false => contact_row(c, account, list, id),
+        }
+    }
+
+    fn rows(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Self>> {
+        contact_rows(c, account, list)
+    }
+
+    /// Its picture is a request of its own at some providers.
+    fn stands_as_told(tx: &Connection, op: &Operation<ContactChange>, row: &Self) -> DbResult<()> {
+        // A group has none.
+        match row.has_photo || row.members.is_some() {
+            true => journal::keep_photo(tx, &op.id, None),
+            false => Ok(()),
+        }
+    }
+
+    fn left_out(tx: &Connection, op: &Operation<ContactChange>) -> DbResult<Option<Error>> {
+        if journal::photo_of(tx, &op.id)?.is_none() {
+            return Ok(None);
+        }
+        journal::keep_photo(tx, &op.id, None)?;
+        let detail = "the picture did not come through";
+        let why = Error::refused(ErrorClass::Forbidden, WriteRefusal::ServerRefused, detail);
+        Ok(Some(why.after_landed(PHOTO_STEP)))
+    }
+
+    fn answered(
+        _operations: &Operations,
+        tx: &Connection,
+        op: &Operation<ContactChange>,
+        row: Option<&Self>,
+        now: i64,
+    ) -> DbResult<bool> {
+        let place = (op.account.as_str(), op.list.as_str(), op.item.as_str());
+        new_items::arrived_after_all::<Self>(tx, place, row.is_none(), now)?;
+        Ok(true)
+    }
+
+    fn photo(c: &Connection, op: &Operation<ContactChange>) -> DbResult<Option<ContactPhoto>> {
+        journal::photo_of(c, &op.id)
     }
 
     fn put_row(&self, c: &Connection, account: &str, list: &str, _id: &str) -> DbResult<()> {
@@ -480,6 +645,13 @@ impl Waits for Contact {
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
         Self { pending, ..self }
+    }
+
+    fn that_was(self, name: &str) -> Self {
+        Self {
+            was: Some(name.to_owned()),
+            ..self
+        }
     }
 
     fn what(edit: PendingEdit<Self, ContactField>) -> PendingWhat {
@@ -581,6 +753,10 @@ pub(crate) enum Begun {
     Goes(OnItsWay),
     /// Nothing is sent now. The task as it is shown from here on.
     Waits(Box<Task>),
+    /// It is over already: you deleted a new task before its provider heard of it.
+    Over,
+    /// Nothing is kept: the new task stands by now, by this id. The save is one of that.
+    Named(String),
 }
 
 /// A save whose request goes out by hand. What became of it is told to
@@ -742,7 +918,9 @@ impl Carried {
             };
             let asks = change.target.is_some()
                 && matches!(change.remaining(Some(&current)), Remaining::Ask(_));
-            if self.moves || !asks {
+            // Nobody but Aperio knows the parent it names.
+            let hangs = change.target.as_ref().and_then(hangs_on).is_some();
+            if self.moves || !(asks || hangs) {
                 current = change.over(&current);
                 laid.insert(op.id.clone());
             }
@@ -982,7 +1160,7 @@ impl Operations {
         let next = self.as_given_back(account, next);
         match self.try_begin((account, list, id), &next, before, by) {
             Ok(begun) => {
-                if matches!(begun, Begun::Waits(_)) {
+                if matches!(begun, Begun::Waits(_) | Begun::Over) {
                     self.list_changed();
                     self.wake.notify_one();
                 }
@@ -1095,6 +1273,10 @@ impl Operations {
     ) -> DbResult<Begun> {
         let gated = self.told_to_wait(at.0, Subject::Task, now_ms()).is_some();
         self.db.with_immediate_tx(|tx| {
+            // It may have arrived while the save waited for the store.
+            if let Some(id) = new_items::stands_by_now::<Task>(tx, (at.0, at.1), at.2)? {
+                return Ok(Begun::Named(id));
+            }
             if let Some(begun) = self.keep(tx, at, next, before, by, gated)? {
                 return Ok(begun);
             }
@@ -1117,19 +1299,49 @@ impl Operations {
         let now = now_ms();
         let item = native_id(id);
         // Without the provider's copy there is nothing to compare with later.
-        let Some(row) = task_row(tx, account, list, id)? else {
+        let Some(row) = Task::row(tx, account, list, id)? else {
             return Ok(None);
         };
-        let ops = journal::of_item(tx, account, list, item)?;
+        let mut ops = journal::of_item(tx, account, list, item)?;
+        if matches!(next, Next::Delete) && new_items::deleted_here(tx, &ops)? {
+            return Ok(Some(Begun::Over));
+        }
         let made_for = self.account_state(tx, account)?;
         if ops.iter().any(|op| op.cannot_be_joined(&made_for)) {
             return Ok(None);
         }
+        let is_new = is_own_name(id);
+        let anew = match is_new {
+            true => new_items::tried_anew(&mut ops, &made_for, now),
+            false => None,
+        };
         let open: Vec<&Operation> = ops.iter().filter(|op| op.state.is_open()).collect();
         let current = laid(&row, &open);
+        // The save names its parent as it was before this.
+        let gated = gated || matches!(next, Next::Edit(task) if hangs_on(task).is_some());
+        let place = (account, list);
+        let before = before.map(|before| before.clone().hangs_now(tx, place, None));
+        let before = before.transpose()?;
+        let before = before.as_ref();
+        let next = match next {
+            Next::Edit(task) => {
+                let task = Task::clone(task).hangs_now(tx, place, before)?;
+                Next::Edit(Box::new(task))
+            }
+            Next::Own(_) | Next::Delete => next.clone(),
+        };
         let mut made = None;
         let then = self.done_to(account, item);
-        let next = match next {
+        let next = match &next {
+            // Nobody but you had a hand in it.
+            Next::Edit(task) if is_new => {
+                let edit = |before: &Task| TaskChange::edit(before.clone(), Task::clone(task));
+                Next::Edit(Box::new(match before.map(edit) {
+                    Some(Some(edit)) => edit.over(&current),
+                    Some(None) => current.clone(),
+                    None => Task::clone(task),
+                }))
+            }
             Next::Edit(task) => {
                 made = before.map(|before| made_from(before, &row, &ops));
                 let kept = made
@@ -1172,11 +1384,14 @@ impl Operations {
             leaves_a_next_turn(change) || (change.reopens() && open.iter().any(to_follow))
         };
         let turned = last.is_past(&row) || (!keeps && last.change.as_ref().is_some_and(says));
+        // Nor is a new task created as one whose turn is over.
+        let completes = |next: &Next<Task>| matches!(next, Next::Edit(task) if completes_a_turn(task, &current));
+        let turned = turned || (last.kind.is_new() && completes(&next));
         // Joined with one of yours, what Aperio does by itself would count as yours, and
         // end what you wanted and was turned away.
         let others = last.by_itself != (by == SavedBy::Aperio) && !last.is_deletion();
         let refused = |op: &Operation| op.state == OperationState::Refused && !op.by_itself;
-        let apart = keeps && others && ops.iter().any(refused);
+        let apart = keeps && others && !is_new && ops.iter().any(refused);
         // What a check-off you discarded wanted and you want once more counts from the task
         // without that. All else stays as you said it over the check-off, which may have
         // arrived.
@@ -1194,7 +1409,15 @@ impl Operations {
             apart: turned || apart,
             again,
         };
+        if let Some(op) = &anew {
+            journal::put(tx, op)?;
+        }
         keep_behind(tx, &row, &open, next, joins, now)?;
+        // Of a new task the row is what it is to be created as.
+        let row = match is_new {
+            true => Task::row(tx, account, list, id)?.unwrap_or(row),
+            false => row,
+        };
         let ops = journal::of_item(tx, account, list, item)?;
         Ok(Some(Begun::Waits(Box::new(shown(row, &ops)))))
     }
@@ -1343,7 +1566,7 @@ impl Operations {
                 if matches!(&sent, OnItsWay::Outside(carried) if carried.moves) {
                     self.did(account, id, Turns::moved_away);
                 }
-                created = created_after_all(tx, account, list, id, now)?;
+                created = created_after_all(tx, (account, list, id), row.is_none(), now)?;
                 put_or_drop(tx, account, list, id, row)?;
                 clear_lane(tx, account, Some(Family::Tasks))?;
             }
@@ -1582,6 +1805,7 @@ impl Operations {
         if op.made_for != self.account_state(tx, &op.account)? {
             // The server before said so. The one the account has now neither waits
             // for that, nor gets the change unasked.
+            op.unsure = err.landed() != Landed::Never;
             if !taken_back(tx, &op)? {
                 op.ask(now);
                 journal::put(tx, &op)?;
@@ -1607,6 +1831,9 @@ impl Operations {
             // the caller takes for done.
             StepOutcome::Refused | StepOutcome::Landed => {
                 clear_lane(tx, &op.account, Some(family(T::SUBJECT)))?;
+                if op.kind.is_new() && taken_back(tx, &op)? {
+                    return Ok(outcome);
+                }
                 T::refused(self, tx, &mut op, err, now)?;
                 refuse(tx, &mut op, now)?;
             }
@@ -1768,15 +1995,15 @@ fn landed<T: Waits>(
     row: Option<&T>,
     now: i64,
 ) -> DbResult<()> {
-    if !op.kind.creates() {
+    if !op.kind.is_of_a_turn() {
         others_go_on(tx, &op, row)?;
     }
     let change = op.change.clone();
     let (account, list, item) = (op.account.clone(), op.list.clone(), op.item.clone());
     if op.queued {
         op.rest(OperationState::Landed, now);
-        op.announced = op.kind.creates();
-        op.last_error = None;
+        op.announced = op.kind.is_of_a_turn();
+        op.last_error = T::left_out(tx, &op)?.as_ref().map(kept_error);
         journal::put(tx, &op)?;
         journal::trim_arrived(tx)?;
     } else {
@@ -1879,23 +2106,22 @@ fn turn_ended(tx: &Connection, op: &mut Operation, row: &Task, left: TaskChange)
     Ok(())
 }
 
-/// A change of the task `id` arrived, and its row is still as it was before. Where it
-/// is one whose creation got no answer, that arrived too: looked for later it would
-/// be completed, or gone, and come back. Nor is the next turn of a task to come that
-/// stood open again. Whether one was found.
+/// [`new_items::arrived_after_all`] for the task `id`; looked for later, one that was
+/// completed would come back as well. Nor is the next turn of a task to come that stood
+/// open again.
 fn created_after_all(
     tx: &Connection,
-    account: &str,
-    list: &str,
-    id: &str,
+    (account, list, id): (&str, &str, &str),
+    gone: bool,
     now: i64,
 ) -> DbResult<bool> {
-    let mut arrived = false;
+    let mut arrived = new_items::arrived_after_all::<Task>(tx, (account, list, id), gone, now)?;
     if let Some(row) = task_row(tx, account, list, id)? {
         let ops = journal::open_of(tx, account)?.into_iter();
-        for mut op in ops.filter_map(AnyOperation::of_a_task) {
+        let ops = ops.filter_map(AnyOperation::of_a_task);
+        for mut op in ops.filter(|op| op.list == list && op.unsure) {
             let created = op.change.as_ref().and_then(|change| change.target.as_ref());
-            let created = created.filter(|_| op.kind.creates() && op.unsure && op.list == list);
+            let created = created.filter(|_| op.kind.is_of_a_turn());
             if created.is_some_and(|created| stands_already(created, [&row])) {
                 op.unsure = false;
                 landed(tx, op, None, now)?;
@@ -1929,7 +2155,13 @@ fn turn_goes_on(tx: &Connection, account: &str, list: &str, item: &str) -> DbRes
 /// turned away before that it stands for ends: made every morning, the same change
 /// would fill the list. What Aperio makes by itself is said once, not every time.
 fn refuse<T: Waits>(tx: &Connection, op: &mut Operation<Change<T>>, now: i64) -> DbResult<()> {
-    go_on_without(tx, op)?;
+    match op.kind.is_new() {
+        // It is looked for as it was sent, and the others wait for that.
+        true if op.may_stand() => {}
+        // There is nothing the others could be made to.
+        true => new_items::takes_in_the_rest(tx, op)?,
+        false => go_on_without(tx, op)?,
+    }
     op.turned_away(now);
     let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
     let older = ops.iter().take_while(|old| old.id != op.id);
@@ -1992,9 +2224,14 @@ fn take_back<C: Kept + Clone>(tx: &Connection, open: &[&Operation<C>], now: i64)
     Ok(())
 }
 
-/// Whether `op` is a change you took back. It is dropped then: it did not arrive, or
-/// is not to be looked for any more, and what you saved since goes on without it.
+/// Whether `op` is a change you took back, or creates what you deleted since. It is
+/// dropped then: it did not arrive, or is not to be looked for any more, and what you
+/// saved since goes on without it. Something new that may stand is looked for all the
+/// same: it is to be deleted there.
 fn taken_back<T: Waits>(tx: &Connection, op: &Operation<Change<T>>) -> DbResult<bool> {
+    if op.kind.is_new() {
+        return Ok(!op.may_stand() && new_items::drop_new_if_over(tx, op)?);
+    }
     if op.taken_back {
         go_on_without(tx, op)?;
         journal::remove(tx, &op.id)?;
@@ -2107,8 +2344,11 @@ pub(crate) fn asks_about(db: &DbHandle, account: &str, list: Option<&str>) -> Db
 }
 
 /// What the tasks of one list, the contacts of one book, or the events of one calendar
-/// show of their changes.
-pub(crate) struct WaitingChanges<T: Waits>(HashMap<String, Vec<Operation<Change<T>>>>);
+/// show of their changes, and the names Aperio gave those it created, by their keys.
+pub(crate) struct WaitingChanges<T: Waits> {
+    changes: HashMap<String, Vec<Operation<Change<T>>>>,
+    names: HashMap<String, String>,
+}
 
 impl<T: Waits> WaitingChanges<T> {
     pub(crate) fn of(c: &Connection, account: &str, list: &str) -> DbResult<Self> {
@@ -2116,25 +2356,33 @@ impl<T: Waits> WaitingChanges<T> {
         for op in journal::of_list(c, account, list)? {
             waiting.entry(op.item.clone()).or_default().push(op);
         }
-        Ok(Self(waiting))
+        Ok(Self {
+            changes: waiting,
+            names: journal::own_names(c, account, list)?,
+        })
     }
 
     /// `rows`, the provider's items of the list, as they are shown: with their
     /// changes laid over, and what each says about its own. One that is gone from
-    /// the provider shows nothing.
+    /// the provider shows nothing. What it is still to create comes after them.
     pub(crate) fn laid_over(&self, rows: Vec<T>) -> Vec<T> {
-        if self.0.is_empty() {
+        if self.changes.is_empty() && self.names.is_empty() {
             return rows;
         }
-        rows.into_iter()
-            .map(|row| self.laid_over_one(row))
-            .collect()
+        let new = new_items::shown_beside(self.changes.values(), &rows);
+        let rows = rows.into_iter().map(|row| self.laid_over_one(row));
+        rows.chain(new).collect()
     }
 
     /// [`Self::laid_over`] for one of them.
     pub(crate) fn laid_over_one(&self, row: T) -> T {
-        let mut others = self.0.iter();
-        let ops = match self.0.get(&key_of(T::SUBJECT, row.id())) {
+        let key = key_of(T::SUBJECT, row.id());
+        let row = match self.names.get(&key) {
+            Some(name) => row.that_was(name),
+            None => row,
+        };
+        let mut others = self.changes.iter();
+        let ops = match self.changes.get(&key) {
             Some(ops) => Some(ops),
             None => others
                 .find(|(key, _)| row.is_named(key))
@@ -2147,23 +2395,23 @@ impl<T: Waits> WaitingChanges<T> {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.changes.is_empty()
     }
 
     /// The items with a change, by their keys.
     pub(crate) fn items(&self) -> HashSet<&str> {
-        self.0.keys().map(String::as_str).collect()
+        self.changes.keys().map(String::as_str).collect()
     }
 
     /// What the item with the key `item` says of its changes.
     pub(crate) fn mark(&self, item: &str) -> Option<PendingMark> {
-        mark_of(self.0.get(item)?)
+        mark_of(self.changes.get(item)?)
     }
 
     /// The provider's copy the oldest change of the item with the key `item` was made
     /// from, where one may still arrive.
     pub(crate) fn made_from(&self, item: &str) -> Option<T> {
-        let ops = self.0.get(item).filter(|ops| are_shown(ops))?;
+        let ops = self.changes.get(item).filter(|ops| are_shown(ops))?;
         let first = ops.iter().find(|op| op.state.is_open())?;
         Some(first.change.as_ref()?.base.clone())
     }
@@ -2188,7 +2436,11 @@ pub(crate) fn changed_items<T: Waits>(c: &Connection) -> DbResult<Vec<(String, S
             continue;
         };
         let (account, list) = (op.account.clone(), op.list.clone());
-        if let Some(row) = T::row(c, &account, &list, &op.item)? {
+        if is_own_name(&op.item) {
+            let rows = T::rows(c, &account, &list)?;
+            let new = new_items::shown_beside([&ops], &rows).into_iter();
+            changed.extend(new.map(|new| (account.clone(), list.clone(), new)));
+        } else if let Some(row) = T::row(c, &account, &list, &op.item)? {
             changed.push((account, list, shown(row, &ops)));
         }
     }
@@ -2228,7 +2480,12 @@ fn shown<T: Waits>(row: T, ops: &[Operation<Change<T>>]) -> T {
         }
         false => row,
     };
-    row.marked(Some(mark))
+    let own_name = is_own_name(row.id()).then(|| row.id().to_owned());
+    let row = row.marked(Some(mark));
+    match own_name {
+        Some(name) => row.that_was(&name),
+        None => row,
+    }
 }
 
 impl Operation {
@@ -2297,6 +2554,11 @@ impl<T: KeptItem> Operation<Change<T>> {
 }
 
 impl<C> Operation<C> {
+    /// Whether it is still a change of the list `seen`, a copy of it, was made in.
+    fn is_where(&self, seen: &Self) -> bool {
+        (&self.account, &self.list) == (&seen.account, &seen.list)
+    }
+
     fn is_deletion(&self) -> bool {
         self.kind.is_deletion()
     }
@@ -2322,23 +2584,33 @@ impl<C> Operation<C> {
         if !state.is_open() {
             self.after = None;
         }
+        self.looked = false;
         self.sent_by = None;
         self.announced = false;
         self.changed_at_ms = now;
     }
 
-    /// It was turned away for good.
-    fn turned_away(&mut self, now: i64) {
-        self.rest(OperationState::Refused, now);
-        self.unsure = false;
-        self.outdated = false;
+    /// Whether it creates something new of which nobody knows that it does not stand: its
+    /// answer got lost, or its container could not be read since.
+    fn may_stand(&self) -> bool {
+        self.kind.is_new() && (self.unsure || self.stands_as.is_some())
     }
 
-    /// Only you can tell whether it is to be sent. It waits for nothing else then.
-    fn ask(&mut self, now: i64) {
-        self.rest(OperationState::Question, now);
-        self.unsure = false;
+    /// It was turned away for good. Something new may stand all the same.
+    fn turned_away(&mut self, now: i64) {
+        self.unsure = self.may_stand();
+        self.stands_as = None;
         self.outdated = false;
+        self.rest(OperationState::Refused, now);
+    }
+
+    /// Only you can tell whether it is to be sent. It waits for nothing else then. Tried
+    /// anew, something new that may stand is looked for first.
+    fn ask(&mut self, now: i64) {
+        self.unsure = self.may_stand();
+        self.stands_as = None;
+        self.outdated = false;
+        self.rest(OperationState::Question, now);
         self.pause = None;
         // You agreed to the mail of something else than what you are asked about now.
         self.mail = None;

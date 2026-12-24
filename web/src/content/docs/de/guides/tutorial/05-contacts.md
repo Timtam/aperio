@@ -137,18 +137,27 @@ Exchange und Outlook genau eine (bevorzugt eine mit der Bezeichnung
 
 Nimmt der Anbieter gerade nichts an, weil er ausgelastet ist, die Verbindung
 fehlt oder er eine neue Anmeldung verlangt, bleibt deine Änderung an einem
-bestehenden Kontakt auf diesem Gerät, und Aperio schickt sie von selbst weiter,
-sobald es geht. Für das Löschen gilt dasselbe. Die Zeile des Kontakts sagt so
-lange, was aussteht, etwa „noch nicht gesendet“ oder „wird gelöscht“, und der
-Editor sagt es in einem Satz.
+Kontakt auf diesem Gerät, und Aperio schickt sie von selbst weiter, sobald es
+geht. Für neue Kontakte und das Löschen gilt dasselbe. Die Zeile des Kontakts
+sagt so lange, was aussteht, etwa „noch nicht gesendet“ oder „wird gelöscht“,
+und der Editor sagt es in einem Satz.
 
 Unter **Einstellungen → Ausstehende Änderungen** siehst du, worauf es wartet,
 und kannst es sofort versuchen oder verwerfen. Es ist dieselbe Liste wie bei
 den Aufgaben, beschrieben in [Kapitel 04](/de/guides/tutorial/04-tasks/). Hat
 jemand anderes inzwischen dasselbe geändert, fragt Aperio dort, was gelten soll.
 
-Ein neuer Kontakt und ein Foto können nicht warten. Aperio sagt dann gleich,
-dass es nicht ging.
+Ein **neuer Kontakt**, der wartet, steht mit seinem Foto sofort in seinem
+Adressbuch. Du kannst ihn ändern, ihm ein anderes Foto geben oder ein anderes
+Adressbuch für ihn wählen. Löschst du ihn, bevor er gesendet wurde, geht nichts
+hinaus. Hat der Anbieter nicht klar geantwortet, sieht Aperio nach, damit der
+Kontakt nicht doppelt entsteht, und fragt dich, wenn dort nur ein anderer mit
+demselben Namen steht. Nimmt der Anbieter den Kontakt an, das Foto aber nicht,
+sagt Aperio auch das. Lehnt er den Kontakt ab, steht er nur noch in der Liste
+der ausstehenden Änderungen.
+
+Nicht warten kann ein neues Foto für einen Kontakt, den der Anbieter schon hat.
+Aperio sagt dann gleich, dass es nicht ging.
 
 ## Geburtstage im Kalender
 

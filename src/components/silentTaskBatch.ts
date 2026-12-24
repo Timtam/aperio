@@ -1,5 +1,5 @@
 
-import { LEFT_ALONE, sameTaskDay, standsAsPlanned, writeAll } from '@aperio/shared';
+import { goesBy, lastingKey, LEFT_ALONE, sameTaskDay, standsAsPlanned, writeAll } from '@aperio/shared';
 
 import { getTaskById, getTasks, updateTask } from '../api/client';
 import type { Task } from '../api/types';
@@ -34,7 +34,7 @@ export async function readTaskNow(task: Pick<Task, 'id' | 'list_id'>): Promise<T
   const local = await getTaskById(task.id).catch(() => null);
   if (local != null) return local;
   const tasks = await getTasks(task.list_id).catch(() => null);
-  return tasks?.find((now) => now.id === task.id) ?? null;
+  return tasks?.find((now) => goesBy(now, task.id)) ?? null;
 }
 
 /** The task a dialog frame has open, if it has one. */
@@ -50,9 +50,9 @@ function taskOpenIn(mode: DialogMode): Task | null {
   }
 }
 
-/** The same task: one id in one list. */
+/** The same task: one id in one list, or one Aperio's own name for it. */
 function sameTask(a: Task, b: Task): boolean {
-  return a.id === b.id && a.list_id === b.list_id;
+  return a.list_id === b.list_id && (a.id === b.id || lastingKey(a) === lastingKey(b));
 }
 
 /**

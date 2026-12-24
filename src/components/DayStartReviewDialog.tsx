@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  lastingKey,
   actionableDescendants,
   actionableDescendantsOf,
   buildReminderGroups,
@@ -1033,7 +1034,7 @@ export function DayStartReviewDialog({
                   })
                 : null;
               return (
-                <li key={task.id} className="missed-tasks__row">
+                <li key={lastingKey(task)} className="missed-tasks__row">
                   <div
                     className="missed-tasks__title"
                     tabIndex={0}
@@ -1124,7 +1125,7 @@ export function DayStartReviewDialog({
                 <ul className="missed-tasks__list">
 
                   {group.tasks.map((task) => (
-                    <li key={task.id} className="missed-tasks__row">
+                    <li key={lastingKey(task)} className="missed-tasks__row">
                       <button
                         type="button"
                         className="day-start-review__reminder-task"
@@ -1161,7 +1162,7 @@ export function DayStartReviewDialog({
                   })
                 : null;
               return (
-                <li key={task.id} className="missed-tasks__row">
+                <li key={lastingKey(task)} className="missed-tasks__row">
                   <div
                     className="missed-tasks__title"
                     tabIndex={0}

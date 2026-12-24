@@ -44,7 +44,7 @@ impl Fixture {
     }
 
     /// A title that waits, by the title.
-    fn id_of(&self, title: &str) -> String {
+    pub(super) fn id_of(&self, title: &str) -> String {
         let ops = self.journal();
         let op = ops.iter().find(|op| op.title == title);
         op.unwrap().id.clone()
@@ -1160,6 +1160,7 @@ impl Fixture {
                 let err = self.board.update_task(task).await.unwrap_err();
                 assert_eq!(self.operations.failed(sent, &err), None);
             }
+            Begun::Over | Begun::Named(_) => panic!("it is no new task"),
             Begun::Waits(_) => {
                 self.let_go();
                 self.board.answers(Answer::Fails(read_only()));
@@ -1231,7 +1232,7 @@ async fn what_arrives_by_itself_ends_nothing_of_yours() {
         let sent = match could_wait {
             true => match operations.begin(ACC, LIST, "t1", next, Some(&before), by) {
                 Begun::Goes(sent) => sent,
-                Begun::Waits(_) => panic!("nothing holds it"),
+                begun => panic!("nothing holds it: {begun:?}"),
             },
             false => operations.outside(ACC, LIST, "t1", next, Some(&before), by),
         };

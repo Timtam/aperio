@@ -1,4 +1,6 @@
 import {
+  goesBy,
+  idNow,
   cascadeWaits,
   deletionMayWait,
   familyNotAllSentence,
@@ -222,15 +224,16 @@ export async function recomputeAncestors(
 
 /** The writes [`recomputeAncestors`] would make, with the self-assign knob. */
 async function planAncestors(
-  parentId: string,
+  parent: string,
   snapshot: Task[],
 ): Promise<{ writes: StatusWrite[]; autoSelfAssign: boolean }> {
   const behaviour = await readTaskBehaviour();
+  const parentId = idNow(parent, snapshot);
   // Resolve cascade/auto-date for the parent's OWN list (subtasks stay in it),
   // so a per-list override applies; fall back to globals if the parent is gone.
-  const parent = snapshot.find((tk) => tk.id === parentId);
-  const eff = parent
-    ? effectiveForList(behaviour, parent.list_id)
+  const row = snapshot.find((tk) => tk.id === parentId);
+  const eff = row
+    ? effectiveForList(behaviour, row.list_id)
     : { cascade: behaviour.cascadeEnabled, autoDate: behaviour.autoDate };
   const writes = eff.cascade
     ? planAncestorRecompute(parentId, snapshot, {
@@ -254,7 +257,7 @@ export async function deleteTaskOfFamily(
   family: Task[],
   gone: () => void,
 ): Promise<{ shown: Task | null; above: Task[] }> {
-  const rest = family.filter((row) => row.id !== task.id);
+  const rest = family.filter((row) => !goesBy(row, task.id));
   const { writes, autoSelfAssign } =
     task.parent_id == null
       ? { writes: [], autoSelfAssign: false }

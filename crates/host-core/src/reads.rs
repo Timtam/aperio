@@ -385,10 +385,13 @@ impl ReadHost<'_> {
     }
 
     /// The contacts of every account that match `query`: the local store's
-    /// first, then what each provider finds. An account that cannot answer adds
-    /// none.
+    /// first, then what each provider finds, and what it is still to create. An account
+    /// that cannot answer adds none of its own.
     pub async fn search_contacts(&self, query: &str) -> cal_core::Result<Vec<Contact>> {
         let mut found = self.local.search_contacts(query).await?;
+        let needle = query.trim().to_lowercase();
+        let mut new = self.cache.new_contacts();
+        new.retain(|(_, contact)| !needle.is_empty() && contact.matches(&needle));
         for (account, adapter) in self.registry.snapshot_contact_adapters() {
             match adapter.search_contacts(query).await {
                 Ok(hits) => found.extend(self.cache.shown_over_found(&account, hits)),
@@ -396,6 +399,8 @@ impl ReadHost<'_> {
                     tracing::warn!(account_id = %account, ?err, "a contact search failed");
                 }
             }
+            let of_it = new.iter().filter(|(at, _)| *at == account);
+            found.extend(of_it.map(|(_, contact)| contact.clone()));
         }
         Ok(found)
     }

@@ -141,6 +141,7 @@ impl Item for Event {
     type Field = EventPart;
 
     const FIELDS: &'static [EventPart] = &EventPart::ALL;
+    const TITLE: EventPart = EventPart::Title;
 
     fn token(part: EventPart) -> &'static str {
         part.token()

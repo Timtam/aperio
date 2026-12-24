@@ -1770,7 +1770,7 @@ impl ContactsFeature for CaldavAdapter {
                 continue;
             };
             for c in contacts {
-                if contact_matches(&c, &needle) {
+                if c.matches(&needle) {
                     out.push(c);
                 }
             }
@@ -1861,28 +1861,6 @@ impl ContactsFeature for CaldavAdapter {
 fn collection_of(item: &ItemRef) -> CoreResult<Url> {
     Url::parse(&item.container_id)
         .map_err(|e| CoreError::InvalidInput(format!("container id is not a URL: {e}")))
-}
-
-/// Case-insensitive substring match across the same fields the
-/// local adapter's `search_contacts` looks at. Kept inline since
-/// the predicate is small and self-contained.
-fn contact_matches(c: &Contact, needle_lower: &str) -> bool {
-    let probes = [
-        Some(c.display_name.as_str()),
-        c.given_name.as_deref(),
-        c.family_name.as_deref(),
-        c.organization.as_deref(),
-    ];
-    if probes
-        .iter()
-        .flatten()
-        .any(|s| s.to_lowercase().contains(needle_lower))
-    {
-        return true;
-    }
-    c.emails
-        .iter()
-        .any(|e| e.value.to_lowercase().contains(needle_lower))
 }
 
 #[cfg(test)]

@@ -1333,6 +1333,7 @@ pub fn to_contact(item: ParsedContact, list_id: &str) -> Contact {
         updated_at: item.last_modified.unwrap_or_else(Utc::now),
         etag: item.change_key,
         pending: None,
+        was: None,
     }
 }
 
@@ -2210,6 +2211,7 @@ fn build_contact_from_new(
         updated_at: now,
         etag: change_key,
         pending: None,
+        was: None,
     }
 }
 
@@ -2498,35 +2500,8 @@ fn persona_to_contact(p: ParsedPersona, list_id: &str) -> Contact {
         updated_at: now,
         etag: None,
         pending: None,
+        was: None,
     }
-}
-
-// ── Cross-list search ─────────────────────────────────────────────────
-
-/// Case-insensitive contains match used by `EwsAdapter::search_contacts`.
-/// EWS does support `Restriction` / `Contains` server-side but the
-/// query shape is wildly inconsistent across Exchange versions
-/// (CompanyName matching differs from EmailAddresses matching, which
-/// differs from PhoneNumbers matching), and Aperio's caches make a
-/// client-side grep cheap enough.
-pub fn contact_matches(contact: &Contact, needle_lower: &str) -> bool {
-    let probes = [
-        Some(contact.display_name.as_str()),
-        contact.given_name.as_deref(),
-        contact.family_name.as_deref(),
-        contact.organization.as_deref(),
-    ];
-    if probes
-        .iter()
-        .flatten()
-        .any(|s| s.to_lowercase().contains(needle_lower))
-    {
-        return true;
-    }
-    contact
-        .emails
-        .iter()
-        .any(|e| e.value.to_lowercase().contains(needle_lower))
 }
 
 #[cfg(test)]
@@ -3007,6 +2982,7 @@ mod tests {
             updated_at: Utc::now(),
             etag: Some("CK".into()),
             pending: None,
+            was: None,
         };
         let (set, del) = contact_to_update_field_xml(&contact);
         // SetItemField for slot 1, DeleteItemField for slots 2 and 3.
@@ -3042,59 +3018,10 @@ mod tests {
             updated_at: Utc::now(),
             etag: Some("CK".into()),
             pending: None,
+            was: None,
         };
         let (_set, del) = contact_to_update_field_xml(&contact);
         assert!(del.contains("contacts:Birthday"));
-    }
-
-    // ── contact_matches ─────────────────────────────────────────────
-
-    fn sample_contact() -> Contact {
-        Contact {
-            urls: Vec::new(),
-            anniversary: None,
-            job_title: None,
-            department: None,
-            name_prefix: None,
-            name_suffix: None,
-            id: "X".into(),
-            list_id: "L".into(),
-            display_name: "Max Mustermann".into(),
-            given_name: Some("Max".into()),
-            family_name: Some("Mustermann".into()),
-            organization: Some("Acme GmbH".into()),
-            emails: vec!["max@example.com".into()],
-            phone_numbers: vec![],
-            birthday: None,
-            notes: None,
-            members: None,
-            has_photo: false,
-            addresses: Vec::new(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-            etag: None,
-            pending: None,
-        }
-    }
-
-    #[test]
-    fn search_matches_substring_in_display_name() {
-        assert!(contact_matches(&sample_contact(), "muster"));
-    }
-
-    #[test]
-    fn search_matches_email_local_part() {
-        assert!(contact_matches(&sample_contact(), "max@"));
-    }
-
-    #[test]
-    fn search_matches_organization() {
-        assert!(contact_matches(&sample_contact(), "acme"));
-    }
-
-    #[test]
-    fn search_returns_false_on_no_match() {
-        assert!(!contact_matches(&sample_contact(), "schmidt"));
     }
 
     // ── Photo attachment helpers ──────────────────────────────────

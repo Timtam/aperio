@@ -154,7 +154,7 @@ impl Fixture {
         let host = self.host();
         match what {
             "create" => create_contact(&host, book, new_contact()).await.map(drop),
-            "update" => update_contact(&host, contact(id, book), None)
+            "update" => update_contact(&host, contact(id, book), None, None)
                 .await
                 .map(drop),
             "delete" => delete_contact(&host, id, Some(book)).await.map(drop),
@@ -191,13 +191,15 @@ async fn a_written_book_is_read_again() {
             });
             let before = f.generation();
             let written = f.write(write, "c-1", "book-a").await;
-            assert_eq!(written.is_err(), lost, "{write}: {written:?}");
+            // A new one waits until it is known whether it stands.
+            let waits = lost && write == "create";
+            assert_eq!(written.is_err(), lost && !waits, "{write}: {written:?}");
             assert!(f.generation() > before, "{write}");
             assert_eq!(f.read.recv().await.as_deref(), Some("book-a"), "{write}");
             assert_eq!(f.asked(), [sent, "read book-a"]);
-            let stored = !lost && write != "create";
+            let shown = waits || (!lost && write != "create");
             let heard = f.store.heard.take();
-            assert_eq!(!heard.is_empty(), stored, "{write}: {heard:?}");
+            assert_eq!(!heard.is_empty(), shown, "{write}: {heard:?}");
         }
     }
 }
@@ -221,7 +223,7 @@ async fn a_saved_contact_shows_at_once() {
             display_name: "Grace".into(),
             ..old.clone()
         };
-        let saved = update_contact(&f.host(), edit.clone(), None).await;
+        let saved = update_contact(&f.host(), edit.clone(), None, None).await;
         assert_eq!(saved.is_err(), lost);
         let mut shown = cache.read_contacts(ACC, "book-a").unwrap();
         shown.sort_by(|a, b| a.id.cmp(&b.id));
@@ -272,7 +274,7 @@ async fn a_local_contact_reaches_the_planner() {
     let id = made.id.clone();
 
     made.display_name = "Grace".into();
-    let saved = update_contact(&host, made, None).await.unwrap();
+    let saved = update_contact(&host, made, None, None).await.unwrap();
     assert_eq!(saved.display_name, "Grace");
     assert_eq!(f.store.heard.take(), ["contacts changed"]);
 

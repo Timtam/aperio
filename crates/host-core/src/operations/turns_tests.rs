@@ -71,7 +71,7 @@ impl Fixture {
         new.cloned().collect()
     }
 
-    fn kinds(&self) -> Vec<OperationKind> {
+    pub(super) fn kinds(&self) -> Vec<OperationKind> {
         self.journal().into_iter().map(|op| op.kind).collect()
     }
 

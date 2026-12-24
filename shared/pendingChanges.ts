@@ -63,12 +63,14 @@ export type PendingSubject = PendingWhat['of'];
 /** What each kind of change is of, and which words it shares with its like of
  *  another subject. */
 const KINDS = {
+  create_task: { of: 'task', word: 'create' },
   edit_task: { of: 'task', word: 'edit' },
   delete_task: { of: 'task', word: 'delete' },
   // These two create a task beside the one that was completed, whose title they
   // have.
   next_turn: { of: 'task', word: 'next_turn' },
   turn_record: { of: 'task', word: 'turn_record' },
+  create_contact: { of: 'contact', word: 'create' },
   edit_contact: { of: 'contact', word: 'edit' },
   delete_contact: { of: 'contact', word: 'delete' },
   edit_event: { of: 'event', word: 'edit' },
@@ -93,7 +95,9 @@ export const pendingSubject = ({ kind }: Kinded): PendingSubject => KINDS[kind].
 const wordOf = ({ kind }: Kinded) => KINDS[kind].word;
 const deletes = (change: Kinded): boolean => wordOf(change) === 'delete';
 const answers = (change: Kinded): boolean => wordOf(change) === 'answer';
-const createsTask = (change: Kinded): boolean =>
+const isNew = (change: Kinded): boolean => wordOf(change) === 'create';
+/** It creates a task beside the one that was completed. */
+const isOfATurn = (change: Kinded): boolean =>
   wordOf(change) === 'next_turn' || wordOf(change) === 'turn_record';
 
 /** A task, contact or event as a surface shows it. */
@@ -223,6 +227,10 @@ function arrivedInPart(reason: WriteError | null): boolean {
   return reason?.leftover === 'partly-saved';
 }
 
+/** Whether a new contact arrived without its photo (the core's `PHOTO_STEP`). */
+const lacksItsPhoto = ({ reason }: Pick<PendingChange, 'reason'>): boolean =>
+  arrivedInPart(reason) && reason?.step === 'photo';
+
 /** What holds an account, in words; `null` where nothing does. */
 export function pendingAccountState(account: PendingAccount, words: PendingWords): string | null {
   const { t } = words;
@@ -260,8 +268,10 @@ export function pendingStateText(
   switch (change.state) {
     case 'sending':
       return t('pendingChanges.state.sending');
-    case 'landed':
-      return t('pendingChanges.state.landed', { time: moment(change.changed_at_ms) });
+    case 'landed': {
+      const key = lacksItsPhoto(change) ? 'landedWithoutPhoto' : 'landed';
+      return t(`pendingChanges.state.${key}`, { time: moment(change.changed_at_ms) });
+    }
     case 'given_up':
       return t('pendingChanges.state.givenUp');
     case 'refused': {
@@ -339,7 +349,8 @@ function waitingText(change: PendingChange, paused: boolean, words: PendingWords
 function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
   // Nobody else has a hand in what is to be created.
-  if (change.account_changed || createsTask(change)) return 'accountChanged';
+  if (change.account_changed || isOfATurn(change)) return 'accountChanged';
+  if (isNew(change)) return 'create';
   if (change.what.theirs == null) return 'missing';
   if (deletes(change)) return 'delete';
   if (answers(change)) return cancelledSince(change) ? 'answerCancelled' : 'answer';
@@ -709,7 +720,8 @@ export function pendingParts(change: PendingChange, words: PendingWords): string
   if (what == null) return [];
   if (what.of === 'contact') return partsOf(change, what, CONTACTS, words);
   if (what.of === 'event') return partsOf(change, what, EVENTS, words);
-  return createsTask(change) ? daysOf(what, words) : partsOf(change, what, TASKS, words);
+  const creates = isNew(change) || isOfATurn(change);
+  return creates ? daysOf(what, words) : partsOf(change, what, TASKS, words);
 }
 
 function partsOf<T, F, P>(
@@ -837,8 +849,11 @@ export function pendingNewsSentence(
   words: Pick<PendingWords, 't' | 'day'>,
 ): { text: string; urgent: boolean } | null {
   const { t } = words;
+  const bare = news.filter((change) => change.state === 'landed' && lacksItsPhoto(change));
   const said = NEWS.flatMap((state) => {
-    const [first, ...more] = news.filter((change) => change.state === state);
+    const [first, ...more] = news.filter(
+      (change) => change.state === state && !bare.includes(change),
+    );
     if (first == null) return [];
     const key = `pendingChanges.news.${state}`;
     const refused = state === 'refused' ? [first, ...more].map(({ reason }) => reason) : [];
@@ -854,6 +869,13 @@ export function pendingNewsSentence(
     const word = partly ? 'partly' : `${kind}${wordOf(first)}`;
     return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];
   });
+  if (bare.length > 0) {
+    const names = joinNames(
+      bare.map((change) => t('pendingChanges.value.quoted', { text: change.title })),
+      t,
+    );
+    said.push(t('pendingChanges.news.landed.withoutPhoto', { count: bare.length, names }));
+  }
   if (said.length === 0) return null;
   const urgent = news.some((change) => change.state !== 'landed');
   if (urgent) said.push(t('pendingChanges.news.where'));
@@ -890,7 +912,7 @@ export function pendingActions(change: PendingChange): PendingActions {
     open:
       change.item_id != null &&
       // The task it knows is the one that was completed.
-      !createsTask(change) &&
+      !isOfATurn(change) &&
       change.state !== 'given_up' &&
       !(change.state === 'landed' && deletes(change)),
     decide,
@@ -926,7 +948,7 @@ export function pendingChoices(change: PendingChange, t: Translate): { mine: str
 export function pendingDiscardMessage(change: PendingChange, words: PendingWords): string {
   const { t } = words;
   const title = pendingTitle(change, words);
-  if (change.state === 'refused' && !createsTask(change)) {
+  if (change.state === 'refused' && !isNew(change) && !isOfATurn(change)) {
     const part = arrivedInPart(change.reason) ? 'discardPartlyMessage' : 'discardRefusedMessage';
     return t(`pendingChanges.${part}`, { title });
   }

@@ -911,6 +911,7 @@ pub fn to_task(item: ParsedTask, list_id: &str) -> EwsResult<Task> {
     Ok(Task {
         left_out: Vec::new(),
         pending: None,
+        was: None,
         original_left_in: None,
         assignees: Vec::new(),
         id,
@@ -1376,6 +1377,7 @@ fn build_task_from_new(
     Task {
         left_out: Vec::new(),
         pending: None,
+        was: None,
         original_left_in: None,
         assignees: Vec::new(),
         id: encode_task_id(item_id, change_key.as_deref()),
@@ -1917,6 +1919,7 @@ mod tests {
         let task = Task {
             left_out: Vec::new(),
             pending: None,
+            was: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "TID|TCK".into(),
@@ -2145,6 +2148,7 @@ mod tests {
         let starting = Task {
             left_out: Vec::new(),
             pending: None,
+            was: None,
             original_left_in: None,
             assignees: Vec::new(),
             id: "TID|TCK-V1".into(),

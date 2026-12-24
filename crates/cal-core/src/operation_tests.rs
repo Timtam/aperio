@@ -23,7 +23,7 @@ fn each_word_names_its_kind_and_its_state() {
     for state in OperationState::ALL {
         assert_eq!(OperationState::from_word(state.word()), Some(state));
     }
-    assert_eq!(OperationKind::from_word("task.create"), None);
+    assert_eq!(OperationKind::from_word("task.archive"), None);
     assert_eq!(OperationState::from_word("paused"), None);
 }
 
@@ -50,8 +50,15 @@ fn a_task_says_what_its_change_waits_for() {
             "{kind:?} {state:?}"
         );
     }
-    // A task beside it is to be created: this one was saved.
-    for kind in OperationKind::ALL.into_iter().filter(|kind| kind.creates()) {
+    // A task beside it is to be created: this one was saved. One you created yourself
+    // is shown as one you changed.
+    for state in OperationState::ALL {
+        for unsure in [false, true] {
+            let mark = |kind| pending_mark(kind, false, state, unsure);
+            assert_eq!(mark(OperationKind::CreateTask), mark(EditTask), "{state:?}");
+        }
+    }
+    for kind in [OperationKind::NextTurn, OperationKind::TurnRecord] {
         for state in OperationState::ALL {
             assert_eq!(
                 pending_mark(kind, false, state, true),
@@ -147,12 +154,21 @@ fn an_answer_says_what_becomes_of_the_change() {
     assert_eq!(step_outcome(EditTask, Err(&gone)), StepOutcome::Refused);
     assert_eq!(step_outcome(EditTask, Ok(())), StepOutcome::Landed);
     // What is to be created has no other version, and its list may be gone.
-    for kind in [OperationKind::NextTurn, OperationKind::TurnRecord] {
+    let creates = OperationKind::ALL.into_iter().filter(|kind| kind.creates());
+    for kind in creates {
         let conflict = Error::Conflict("409".into());
         assert_eq!(step_outcome(kind, Err(&conflict)), StepOutcome::Refused);
         assert_eq!(step_outcome(kind, Err(&gone)), StepOutcome::Refused);
         let held = StepOutcome::Held(Hold::Busy);
         assert_eq!(step_outcome(kind, Err(&busy())), held);
+        // One that stands in part is looked for: tried anew it would stand twice. You
+        // hear of the part that was turned away at once.
+        let refused = partly(Error::server_refused(403, "no"));
+        if kind.is_new() {
+            assert_eq!(step_outcome(kind, Err(&refused)), StepOutcome::Unsure);
+        }
+        assert!(!can_wait(kind, &refused));
+        assert!(can_wait(kind, &Error::Network("lost".into())));
     }
 }
 
@@ -1281,4 +1297,148 @@ fn a_consent_is_known_by_its_word() {
         assert_eq!(MailConsent::from_word(consent.word()), Some(consent));
     }
     assert_eq!(MailConsent::from_word("someday"), None);
+}
+
+/// A new task Aperio named itself, with all a provider might not keep.
+fn new_task() -> TaskChange {
+    TaskChange::new_item(Task {
+        id: own_name("1"),
+        priority: TaskPriority::High,
+        scheduled_date: day(3),
+        section_id: Some("s".into()),
+        parent_id: Some("p".into()),
+        ..task("")
+    })
+}
+
+/// `new` as its provider has it.
+fn created(new: &TaskChange, change: impl FnOnce(&mut Task)) -> Task {
+    let mut row = Task {
+        id: "t".into(),
+        ..new.base.clone()
+    };
+    change(&mut row);
+    row
+}
+
+/// What you change of a new task before it goes out is part of it; deleted, it is over.
+#[test]
+fn a_new_task_takes_in_what_you_change() {
+    let new = new_task();
+    assert_eq!(new.kind(), OperationKind::CreateTask);
+    assert!(new.changes_something());
+    let row = &new.base;
+    let renamed = Task {
+        title: "Bins in".into(),
+        ..row.clone()
+    };
+    let next = Next::Edit(Box::new(renamed.clone()));
+    let joined = new.joined(row, next).unwrap();
+    assert_eq!(joined, TaskChange::new_item(renamed));
+    assert_eq!(joined.kind(), OperationKind::CreateTask);
+    assert_eq!(new.joined(row, Next::Delete), None);
+}
+
+/// Without an answer, a new task is told by all it says. A provider that kept none of a
+/// field, or filed the task somewhere else, made it all the same; whatever says something
+/// else may be another one of that name.
+#[test]
+fn a_new_task_is_known_by_what_it_says() {
+    let new = new_task();
+    let exact = created(&new, |_| {});
+    let less = created(&new, |t| {
+        t.priority = TaskPriority::Medium;
+        t.section_id = None;
+    });
+    for row in [&exact, &less] {
+        assert_eq!(new.found([row]), Found::Is(row));
+    }
+    let other = created(&new, |t| t.description = Some("theirs".into()));
+    assert_eq!(new.found([&other]), Found::Maybe);
+    let elsewhere = created(&new, |t| t.section_id = Some("s2".into()));
+    assert_eq!(new.found([&elsewhere]), Found::Is(&elsewhere));
+    for row in [&other, &elsewhere] {
+        assert_eq!(new.found([row, &exact]), Found::Is(&exact));
+    }
+    assert_eq!(new.found([]), Found::No);
+
+    // The name alone never says so, nor where two say less than all of it.
+    let named = created(&new, |t| {
+        t.priority = TaskPriority::Medium;
+        t.scheduled_date = None;
+        t.section_id = None;
+        t.parent_id = None;
+        t.description = None;
+    });
+    assert_eq!(new.found([&named]), Found::Maybe);
+    assert_eq!(new.found([&named, &less]), Found::Maybe);
+    assert_eq!(new.found([&named, &less, &exact]), Found::Is(&exact));
+    // Of one that says no more itself it is enough.
+    let says_no_more = TaskChange::new_item(Task {
+        id: new.base.id.clone(),
+        ..named.clone()
+    });
+    assert_eq!(says_no_more.found([&named]), Found::Is(&named));
+    let nowhere = TaskChange::new_item(Task {
+        section_id: None,
+        ..new.base.clone()
+    });
+    assert_eq!(nowhere.found([&elsewhere]), Found::Is(&elsewhere));
+
+    assert!(new.is_called_as(&other));
+    assert!(!new.is_called_as(&created(&new, |t| t.title = "Other".into())));
+}
+
+/// Once it stands, what its provider writes in a request of its own is all that may still
+/// be sent. What it kept none of is not, but where nobody knows whether that is so.
+#[test]
+fn what_is_missing_of_a_new_task_is_told_afterwards() {
+    let new = new_task();
+    for named in [true, false] {
+        assert_eq!(new.left_of_new(&created(&new, |_| {}), named), None);
+    }
+    // It may stand in no section, or where its provider files what names none.
+    for section in [None, Some("inbox")] {
+        let row = created(&new, |t| {
+            t.priority = TaskPriority::Medium;
+            t.section_id = section.map(str::to_owned);
+        });
+        let left = new.left_of_new(&row, true).unwrap();
+        assert_eq!(left.kind(), OperationKind::EditTask);
+        assert_eq!(left.fields, [TaskField::Section]);
+        assert_eq!(
+            (&left.base, &left.over(&row).section_id),
+            (&row, &new.base.section_id)
+        );
+        let left = new.left_of_new(&row, false).unwrap();
+        assert_eq!(left.fields, [TaskField::Priority, TaskField::Section]);
+    }
+    // You named none: it stays where it was filed.
+    let nowhere = TaskChange::new_item(Task {
+        section_id: None,
+        ..new.base.clone()
+    });
+    let filed = created(&nowhere, |t| t.section_id = Some("inbox".into()));
+    assert_eq!(nowhere.left_of_new(&filed, true), None);
+}
+
+/// What you saved over a new task while it was on its way is a change of the one that
+/// stands by then, made from what its provider has.
+#[test]
+fn a_change_of_a_new_task_goes_on_with_the_one_that_stands() {
+    let new = new_task();
+    let renamed = edited(&new.base, |t| t.title = "Bins in".into());
+    let row = created(&new, |t| t.priority = TaskPriority::Medium);
+    let renamed = renamed.once_landed(&new, &row);
+    assert_eq!(renamed.base, row);
+    assert_eq!(renamed.fields, [TaskField::Title]);
+    assert_eq!(renamed.target.as_ref().unwrap().id, row.id);
+    let sent = Task {
+        title: "Bins in".into(),
+        ..row.clone()
+    };
+    assert_eq!(
+        renamed.remaining(Some(&row)),
+        Remaining::Send(Box::new(sent))
+    );
 }
