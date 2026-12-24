@@ -573,7 +573,17 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
   - **7-1 (gebaut 2026-12-24): Ein Weg für neue Aufgaben und Termine.** Bisher legten Desktop und Handy jeweils selbst an. Jetzt tun es `task_write::create_task` und `event_save::create_event` für beide, wie es bei Kontakten schon war.
     - **Eine neue wiederkehrende Aufgabe** in einer Liste, deren nächsten Termin Aperio selbst anlegt, bekommt jetzt auch am Handy ihre Serien-Kennung.
     - **Nach einem Fehler** wird die Liste oder der Kalender wie bisher neu gelesen: Ob die Anlage angekommen ist, weiß dann niemand.
-- **Stufe 8, zusammengesetzte Abläufe in den Kern (O3/O9/O10, 4-6 PRs):** Verschieben und Kopieren mit ganzer Familie, übrig gebliebenes Original, Gruppen-Übertrag, Teilen, Herauslösen.
+  - **7-2a (gebaut 2026-12-24): Neue Aufgaben warten, im Kern.**
+    - **Eigener Name:** Bis der Anbieter eine neue Aufgabe hat, benennt Aperio sie selbst (`aperio-new-…`). Der Name verlässt das Gerät nie: weder zum Anbieter noch in den Abgleich zwischen Geräten. Die Aufgabe steht nur im Journal und wird von dort in ihrer Liste gezeigt. `own_names` merkt sich einen Monat lang, was aus dem Namen wurde: Ein Editor, der noch offen ist, speichert dann in die echte Aufgabe.
+    - **Vor dem Senden** gehört alles, was du änderst, zum Anlegen. Löschst du sie, geht nichts hinaus, auch ihre Unteraufgaben nicht, die noch kein Anbieter hat. Verschiebst du sie, wird sie gleich in der anderen Liste angelegt. Nur das Abhaken einer wiederkehrenden Aufgabe bleibt für sich: Als erledigt angelegt hätte sie keine nächste Runde.
+    - **Unterwegs oder unklar:** Was du dann änderst, kommt danach, wie bei jeder anderen Änderung.
+    - **Unteraufgaben** einer wartenden Aufgabe warten auf sie und gehen mit ihrer echten Kennung hinaus. Verwirfst du die Hauptaufgabe, stehen sie für sich.
+    - **Nach dem Anlegen** wird die Liste gelesen, bevor der Vorgang endet. Erst dort steht die Aufgabe so, wie der Anbieter sie nennt (CalDAV antwortet mit der bloßen UID).
+    - **Verlorene Antwort:** Aperio sucht unter den Aufgaben gleichen Titels, die es beim Senden noch nicht gab. Sagt eine davon in jedem Feld dasselbe (oder nichts, wo ein Anbieter ein Feld nicht kennt), ist sie es. Ein anderer Abschnitt zählt dabei nicht: Vikunja sortiert selbst ein. Sagt sie etwas anderes, fragt Aperio. Ist keine da, wird noch einmal angelegt. Der Titel allein entscheidet nie.
+    - **Der Zweifel bleibt:** Ist eine Anlage vielleicht schon angekommen, gilt das in jedem Zustand danach, auch wenn der Anbieter sie später ablehnt oder das Konto inzwischen geändert wurde. Gesucht wird immer, bevor Aperio noch einmal anlegt. Bis dahin lässt sie sich nicht verschieben, und eine Löschung wartet, bis klar ist, ob es dort etwas zu löschen gibt.
+    - **Abgelehnt:** Sie steht nur noch unter „Ausstehende Änderungen“, mit allem, was du daran geändert hattest, bis du es noch einmal versuchst oder verwirfst.
+    - Bis 7-2b gibt keine Oberfläche das Warten frei; nur Unteraufgaben wartender Aufgaben warten immer.
+- **Stufe 8, zusammengesetzte Abläufe in den Kern (O3/O9/O10, 4-6 PRs):** Verschieben und Kopieren mit ganzer Familie (auch: wartende Unteraufgaben ziehen mit einer verschobenen Hauptaufgabe um, und ein Umzug auf dieses Gerät ist ein Schritt), übrig gebliebenes Original, Gruppen-Übertrag, Teilen, Herauslösen.
 - **Stufe 9, Schrittläufe der Plugins (O7/O8/O11, je Adapter 1 PR):** Serienläufe machen weiter, `restore_deletions`, App mitten im Lauf beendet.
 - **Stufe 10:** Meetings (O12), Markierungen (O13).
 

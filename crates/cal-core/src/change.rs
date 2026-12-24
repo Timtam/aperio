@@ -7,6 +7,7 @@
 use std::fmt::Debug;
 
 use crate::operation::OperationKind;
+use crate::signatures::same_text;
 
 /// What a change can wait for.
 pub trait Item: Clone + PartialEq {
@@ -15,6 +16,16 @@ pub trait Item: Clone + PartialEq {
 
     /// Every field.
     const FIELDS: &'static [Self::Field];
+
+    /// The one that names it.
+    const TITLE: Self::Field;
+
+    /// What a provider may write in a request of its own once a new one stands.
+    const OF_THE_PARTS: &'static [Self::Field] = &[];
+
+    /// What a provider fills in by itself, whatever it was told, until it is told so once
+    /// more.
+    const FILED: &'static [Self::Field] = &[];
 
     /// The word a stored change names `field` by.
     fn token(field: Self::Field) -> &'static str;
@@ -85,6 +96,18 @@ pub trait Item: Clone + PartialEq {
         changed(now, &change.base)
     }
 
+    /// Whether it says nothing in `field`: it stands as one of which only the name was
+    /// ever told.
+    fn is_blank(_field: Self::Field, _item: &Self) -> bool {
+        false
+    }
+
+    /// Whether `row`, which its provider has since, says nothing that `created` does not:
+    /// it may be what became of that. What a provider keeps none of may be missing.
+    fn may_be(row: &Self, created: &Self) -> bool {
+        changed(row, created).is_empty()
+    }
+
     /// [`Change::once_landed`].
     fn once_landed(change: Change<Self>, landed: &Change<Self>, row: &Self) -> Change<Self> {
         change.starts_from(row, |field| landed.fields.contains(&field))
@@ -112,6 +135,30 @@ pub struct Change<T: Item> {
     /// What you changed. Empty for a deletion, and for something to create: an edit
     /// changes something.
     pub fields: Vec<T::Field>,
+}
+
+/// What the id of an item begins with that no provider has yet.
+const OWN_NAME: &str = "aperio-new-";
+
+/// The id Aperio gives an item until its provider gives it one. `unique` tells it from
+/// every other.
+pub fn own_name(unique: &str) -> String {
+    format!("{OWN_NAME}{unique}")
+}
+
+/// Whether Aperio gave the item this id itself ([`own_name`]).
+pub fn is_own_name(id: &str) -> bool {
+    id.starts_with(OWN_NAME)
+}
+
+/// Whether something that was to be created stands, though its answer got lost.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Found<'a, T> {
+    /// This is it.
+    Is(&'a T),
+    /// Something of that name says something else. Only you can tell.
+    Maybe,
+    No,
 }
 
 /// What is left to do for a change, given the provider's copy as it is now.
@@ -154,6 +201,68 @@ impl<T: Item> Change<T> {
         })
     }
 
+    /// `item` to be created, under the name Aperio gave it ([`own_name`]). Both its
+    /// copies say the same: what is changed before it goes out is part of it.
+    pub fn new_item(item: T) -> Self {
+        Self {
+            base: item.clone(),
+            target: Some(item),
+            fields: Vec::new(),
+        }
+    }
+
+    /// Whether `row` is called as what is to be created.
+    pub fn is_called_as(&self, row: &T) -> bool {
+        let created = self.target.as_ref();
+        created.is_some_and(|created| same_text(Some(row.title()), Some(created.title())))
+    }
+
+    /// Whether it stands among `rows`, what the provider has of that name
+    /// ([`Self::is_called_as`]) and had not when it was sent. The name alone never says so:
+    /// one that says less has to share something else, and be the only one. Where the
+    /// provider filed it says nothing, but which of two that are the same otherwise it is.
+    pub fn found<'a>(&self, rows: impl IntoIterator<Item = &'a T>) -> Found<'a, T> {
+        let Some(created) = &self.target else {
+            return Found::No;
+        };
+        let rows: Vec<&T> = rows.into_iter().collect();
+        let may_be = rows.iter().copied().filter(|row| T::may_be(row, created));
+        let may_be: Vec<&T> = may_be.collect();
+        let says = |item: &T, field: T::Field| {
+            field != T::TITLE && !T::FILED.contains(&field) && !T::is_blank(field, item)
+        };
+        let said = T::FIELDS
+            .iter()
+            .copied()
+            .filter(|field| says(created, *field));
+        let said: Vec<T::Field> = said.collect();
+        let whole = |row: &&T| said.iter().all(|field| says(row, *field));
+        let filed = |row: &&T| T::FILED.iter().all(|field| T::same(*field, row, created));
+        let mut whole = may_be.iter().copied().filter(whole);
+        let is_it = whole.clone().find(filed).or_else(|| whole.next());
+        match (is_it, &may_be[..]) {
+            (Some(row), _) => Found::Is(row),
+            (None, [row]) if said.iter().any(|field| says(row, *field)) => Found::Is(row),
+            _ if rows.is_empty() => Found::No,
+            _ => Found::Maybe,
+        }
+    }
+
+    /// What is left of a creation once `row` stands: what its provider still has to be
+    /// told of it. `named`: that gave `row` as its answer. What it keeps none of is missing
+    /// there for good then, but for what it writes in a request of its own.
+    pub fn left_of_new(&self, row: &T, named: bool) -> Option<Self> {
+        let created = self.target.as_ref()?;
+        let missing = |field: &T::Field| {
+            *field != T::TITLE
+                && !T::same(*field, row, created)
+                && !T::is_blank(*field, created)
+                && (!named || T::OF_THE_PARTS.contains(field))
+        };
+        let missing: Vec<_> = T::FIELDS.iter().copied().filter(missing).collect();
+        Self::edit(row.clone(), T::with(row, created, &missing))
+    }
+
     /// The deletion of `base`.
     pub fn deletion(base: T) -> Self {
         Self {
@@ -191,8 +300,15 @@ impl<T: Item> Change<T> {
     /// what the provider held to what you want now. `None` where nothing is left of the
     /// two. `row` is the provider's copy as it is known now; what the two changes touch
     /// is still compared with the copy the first was made from. An edit comes laid over
-    /// this change.
+    /// this change. Of something no provider has yet nothing is left once it is deleted.
     pub fn joined(&self, row: &T, next: Next<T>) -> Option<Self> {
+        if self.kind().is_new() {
+            return match next {
+                Next::Edit(target) => Some(Self::new_item(*target)),
+                Next::Own(own) => Some(Self::new_item(own.over(row))),
+                Next::Delete => None,
+            };
+        }
         let base = T::with(row, &self.base, &self.fields);
         match next {
             Next::Edit(target) => Self::edit(base, *target),
@@ -220,9 +336,16 @@ impl<T: Item> Change<T> {
     /// This change once `landed`, another one of the same item, arrived and left
     /// `row` at the provider: in what that one changed it starts from `row`.
     /// Everything else is still compared with what the provider held before, so
-    /// that somebody else's change in between is seen.
+    /// that somebody else's change in between is seen. Of what was only just created all
+    /// is as `row` says.
     #[must_use]
     pub fn once_landed(self, landed: &Self, row: &T) -> Self {
+        if landed.kind().is_new() {
+            // It is no more what Aperio named itself.
+            let target = self.target.as_ref();
+            let target = target.map(|target| T::with(row, target, T::FIELDS));
+            return Self { target, ..self }.starts_from(row, |_| true);
+        }
         T::once_landed(self, landed, row)
     }
 

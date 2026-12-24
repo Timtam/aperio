@@ -50,6 +50,7 @@ import {
  *  both devices say them. */
 
 const KINDS = [
+  'create_task',
   'edit_task',
   'delete_task',
   'next_turn',
@@ -361,6 +362,11 @@ describe('where a change stands', () => {
         'Gehört diese Änderung noch dorthin?',
       );
     }
+    // Of a new one something is there that may be it. Asked first is whether the account
+    // is still the one.
+    const fresh = { kind: 'create_task', what: anEdit() } as const;
+    expect(ask(fresh)).toContain('Soll Aperio deins trotzdem anlegen?');
+    expect(ask({ ...fresh, account_changed: true })).toContain('noch dorthin?');
     // The task is not there: neither "changed there" nor "delete it anyway".
     for (const kind of ['edit_task', 'delete_task'] as const) {
       expect(ask({ kind, what: anEdit() })).toMatch(/^Aperio findet „Milch kaufen“ beim Anbieter/);
@@ -512,6 +518,13 @@ describe('an entry of the list', () => {
     expect(can({ state: 'landed', kind: 'delete_contact' })).toEqual([]);
     expect(can({ state: 'landed', kind: 'edit_event' })).toEqual(['open']);
     expect(can({ state: 'landed', kind: 'delete_event' })).toEqual([]);
+    expect(can({ state: 'waiting', kind: 'create_task' })).toEqual(['discard', 'open', 'retry']);
+    expect(can({ state: 'landed', kind: 'create_task' })).toEqual(['open']);
+    // Turned away, it is shown nowhere else.
+    expect(can({ state: 'refused', kind: 'create_task', item_id: null })).toEqual([
+      'discard',
+      'retry',
+    ]);
     // The task it knows is the completed one, not what is created.
     expect(can({ state: 'landed', kind: 'next_turn' })).toEqual([]);
     expect(can({ state: 'refused', kind: 'turn_record' })).toEqual(['discard', 'retry']);
@@ -858,6 +871,11 @@ describe('what a change changes', () => {
     expect(creates({ resurface_date: '2027-01-02' })).toEqual([
       'Taucht wieder auf am: Tag 2027-01-02.',
     ]);
+    // So of one you created yourself.
+    const what = anEdit({ after: aTask({ ...days }), fields: [] });
+    expect(pendingParts(aChange({ kind: 'create_task', what }), words)).toEqual([
+      'Geplant für: Tag 2026-12-24, 09:30.',
+    ]);
   });
 });
 
@@ -877,6 +895,9 @@ describe('what the buttons say', () => {
       expect(costs({ kind: 'next_turn', state })).toBe(
         'Die nächste Fälligkeit von „Milch kaufen“ wird nicht angelegt.',
       );
+      expect(costs({ kind: 'create_task', state })).toBe(
+        '„Milch kaufen“ wird nicht angelegt, und auf diesem Gerät geht es verloren.',
+      );
     }
   });
 
@@ -886,6 +907,7 @@ describe('what the buttons say', () => {
     expect(choices('edit_task')).toEqual({ mine: 'Meine Änderung senden', theirs: provider });
     expect(choices('delete_task')).toEqual({ mine: 'Trotzdem löschen', theirs: provider });
     expect(choices('next_turn')).toEqual({ mine: 'Trotzdem anlegen', theirs: 'Nicht anlegen' });
+    expect(choices('create_task')).toEqual(choices('next_turn'));
     expect(choices('edit_contact')).toEqual(choices('edit_task'));
     expect(choices('delete_contact')).toEqual(choices('delete_task'));
     expect(choices('edit_event')).toEqual(choices('edit_task'));

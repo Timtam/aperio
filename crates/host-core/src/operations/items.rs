@@ -86,11 +86,11 @@ pub(crate) enum ItemBegun<T> {
 /// [`Operations::item_saved`] or [`Operations::item_failed`].
 #[derive(Debug)]
 pub(crate) struct ItemSent {
-    account: String,
-    list: String,
-    item: String,
+    pub(super) account: String,
+    pub(super) list: String,
+    pub(super) item: String,
     /// `None` for one that cannot wait.
-    kept: Option<Box<Flight>>,
+    pub(super) kept: Option<Box<Flight>>,
 }
 
 impl ItemSent {
@@ -240,6 +240,9 @@ pub(super) fn keep_behind<T: Waits>(
             last.by_itself &= joins.by_itself;
             // It is another change than the one you agreed to.
             last.mail = None;
+            if !last.state.is_open() {
+                last.made_for = joins.made_for;
+            }
             last.start_over(now);
             journal::put(tx, &last)?;
             Ok(Some(last.id))

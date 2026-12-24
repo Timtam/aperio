@@ -1,8 +1,8 @@
-//! The rows of the waiting changes (migrations 0056 to 0061). Every function works
+//! The rows of the waiting changes (migrations 0056 to 0062). Every function works
 //! on the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use cal_core::account_gate::{Family, GateEntry, GateScope};
@@ -29,6 +29,9 @@ const VERSION: u32 = 1;
 /// What is read of a provider at once ([`Operation::read_with`]): a list, or an address
 /// book, or one event of a calendar.
 pub(super) type Container = (Subject, String, Option<String>);
+
+/// How long it is known what became of a name Aperio gave.
+const NAMES_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// How many changes that arrived stay in the list.
 pub(super) const ARRIVED_KEPT: i64 = 50;
@@ -142,6 +145,15 @@ impl AnyChange {
     pub(super) fn reopens(&self) -> bool {
         matches!(self, Self::Task(change) if change.reopens())
     }
+
+    /// What it has to wait for, as it makes its item a part of that: a new task no
+    /// provider has yet.
+    pub(super) fn hangs_on(&self) -> Option<&str> {
+        match self {
+            Self::Task(change) => super::hangs_on(change.target.as_ref()?),
+            Self::Contact(_) | Self::Event(_) => None,
+        }
+    }
 }
 
 impl Kept for AnyChange {
@@ -231,6 +243,13 @@ pub struct Operation<C = TaskChange> {
     pub tells: bool,
     /// Whether mail may go out with it, once you were asked.
     pub mail: Option<MailConsent>,
+    /// Of something new: the id its provider gave it, until its list was read.
+    pub stands_as: Option<String>,
+    /// Of something new: what its provider had of that name as it was sent, by key.
+    pub known: Vec<String>,
+    /// Of something new: you are asked since its container was read, and what that has of
+    /// its name may be it.
+    pub looked: bool,
     /// The change of the same item that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -270,6 +289,9 @@ impl<C: Kept> Operation<C> {
             by_itself: false,
             tells: false,
             mail: None,
+            stands_as: None,
+            known: Vec::new(),
+            looked: false,
             after: None,
             failures: 0,
             pause: None,
@@ -312,6 +334,9 @@ impl<C> Operation<C> {
             by_itself: self.by_itself,
             tells: self.tells,
             mail: self.mail,
+            stands_as: self.stands_as,
+            known: self.known,
+            looked: self.looked,
             after: self.after,
             failures: self.failures,
             pause: self.pause,
@@ -442,7 +467,7 @@ fn entry(not_before_ms: i64, anchored_at_ms: i64) -> GateEntry {
 const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, version, base_json,
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
-    changed_at_ms, taken_back, by_itself, tells, mail";
+    changed_at_ms, taken_back, by_itself, tells, mail, stands_as, known, looked";
 
 /// The changes that match `filter`, the oldest first. One made to something else
 /// than `C` is for is left out by the filter ([`of`]).
@@ -470,15 +495,15 @@ fn words(wanted: impl Fn(OperationState) -> bool) -> String {
     quoted(states.map(OperationState::word))
 }
 
-/// The changes made to what `C` is for. What is to be created is left out: the task
-/// beside which it is shows nothing of that, and no change of it has to do with that.
+/// The changes made to what `C` is for. What a turn leaves to create is left out: the
+/// task beside which it is shows nothing of that, and no change of it has to do with that.
 /// One of a kind this build does not know is among them: it may be made to any.
 fn of<C: Kept>() -> String {
     let other = |kind: OperationKind| match C::SUBJECT {
         Some(subject) => kind.subject() != subject,
         None => false,
     };
-    let others = kinds(|kind| kind.creates() || other(kind));
+    let others = kinds(|kind| kind.is_of_a_turn() || other(kind));
     format!("kind NOT IN {others}")
 }
 
@@ -638,7 +663,7 @@ pub(super) fn to_create(
     let filter = format!(
         "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {} AND kind IN {}",
         shown_states(),
-        kinds(OperationKind::creates)
+        kinds(OperationKind::is_of_a_turn)
     );
     select(c, &filter, params![account, list, item])
 }
@@ -699,12 +724,16 @@ pub(super) fn follower<C: Kept>(c: &Connection, id: &str) -> DbResult<Option<Ope
 /// build cannot read keeps what it says.
 pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
     let pause = op.pause.as_ref();
+    let known = (!op.known.is_empty())
+        .then(|| json(&op.known))
+        .transpose()?;
     let done = c.execute(
         "UPDATE write_operations SET
             state = ?2, queued = ?3, unsure = ?4, outdated = ?5, after_id = ?6, failures = ?7,
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
             made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15,
-            by_itself = ?16, item_id = ?17, tells = ?18, mail = ?19
+            by_itself = ?16, item_id = ?17, tells = ?18, mail = ?19, stands_as = ?20,
+            known = ?21, looked = ?22
           WHERE id = ?1",
         params![
             op.id,
@@ -726,6 +755,9 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.item,
             op.tells,
             op.mail.map(MailConsent::word),
+            op.stands_as,
+            known,
+            op.looked,
         ],
     )?;
     let Some(change) = &op.change else {
@@ -755,9 +787,10 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             (id, account_id, list_id, item_id, kind, state, title, version, base_json,
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
-             changed_at_ms, announced, taken_back, by_itself, tells, mail)
+             changed_at_ms, announced, taken_back, by_itself, tells, mail, stands_as, known,
+             looked)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)",
         params![
             op.id,
             op.account,
@@ -787,6 +820,9 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.by_itself,
             op.tells,
             op.mail.map(MailConsent::word),
+            op.stands_as,
+            known,
+            op.looked,
         ],
     )?;
     Ok(())
@@ -795,6 +831,45 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
 pub(super) fn remove(c: &Connection, id: &str) -> DbResult<()> {
     c.execute("DELETE FROM write_operations WHERE id = ?1", [id])?;
     Ok(())
+}
+
+/// The item Aperio named `name` stands as `item` in the container `place` (account and
+/// list).
+pub(super) fn name_became(
+    c: &Connection,
+    name: &str,
+    (account, list): (&str, &str),
+    item: &str,
+    now: i64,
+) -> DbResult<()> {
+    let old = now.saturating_sub(i64::try_from(NAMES_KEPT.as_millis()).unwrap_or(i64::MAX));
+    c.execute("DELETE FROM own_names WHERE named_at_ms < ?1", [old])?;
+    c.execute(
+        "INSERT OR REPLACE INTO own_names (name, account_id, list_id, item_id, named_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![name, account, list, item, now],
+    )?;
+    Ok(())
+}
+
+/// The names Aperio gave the items of `list` it created there, by the keys they go by now.
+pub(super) fn own_names(
+    c: &Connection,
+    account: &str,
+    list: &str,
+) -> DbResult<HashMap<String, String>> {
+    let sql = "SELECT item_id, name FROM own_names WHERE account_id = ?1 AND list_id = ?2";
+    let mut stmt = c.prepare_cached(sql)?;
+    let names = stmt.query_map([account, list], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(names.collect::<Result<_, _>>()?)
+}
+
+/// The key of what the item Aperio named `name` became; `None` where that never stood,
+/// or too long ago.
+pub(super) fn became(c: &Connection, account: &str, name: &str) -> DbResult<Option<String>> {
+    let sql = "SELECT item_id FROM own_names WHERE account_id = ?1 AND name = ?2";
+    let mut stmt = c.prepare_cached(sql)?;
+    Ok(stmt.query_row([account, name], |r| r.get(0)).optional()?)
 }
 
 /// Keep only the newest changes that arrived, and those you were not told of.
@@ -1014,7 +1089,7 @@ pub(crate) fn give_up_account(c: &Connection, account: &str) -> rusqlite::Result
     )?;
     let sql = format!(
         "UPDATE write_operations
-            SET state = ?2, sent_by = NULL, after_id = NULL,
+            SET state = ?2, sent_by = NULL, after_id = NULL, stands_as = NULL,
                 -- What was turned away before, and told, ends no other way now.
                 announced = CASE WHEN state = '{refused}' THEN announced ELSE 0 END
           WHERE account_id = ?1 AND state IN {shown}",
@@ -1061,6 +1136,7 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         _ => OperationState::Question,
     };
     let consent: Option<String> = r.get(28)?;
+    let known: Option<String> = r.get(30)?;
     Ok(Operation {
         id: r.get(0)?,
         account: r.get(1)?,
@@ -1087,6 +1163,11 @@ fn read<C: Kept>(r: &Row<'_>) -> rusqlite::Result<Operation<C>> {
         by_itself: r.get(26)?,
         tells: r.get(27)?,
         mail: consent.as_deref().and_then(MailConsent::from_word),
+        stands_as: r.get(29)?,
+        known: known
+            .and_then(|known| serde_json::from_str(&known).ok())
+            .unwrap_or_default(),
+        looked: r.get(31)?,
     })
 }
 

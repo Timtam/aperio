@@ -3070,9 +3070,9 @@ impl Host {
     ) -> Result<String, StoreError> {
         let new: cal_core::NewTask = from_json("task", &new_task_json)?;
         let host = self.task_writes();
-        let created = self
-            .runtime
-            .block_on(host_core::task_write::create_task(&host, &list_id, new));
+        let created = self.runtime.block_on(host_core::task_write::create_task(
+            &host, &list_id, new, false,
+        ));
         to_json(&created.map_err(map_store_err)?)
     }
 

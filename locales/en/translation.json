@@ -533,6 +533,7 @@
       }
     },
     "kind": {
+      "create_task": "create task",
       "edit_task": "edit task",
       "delete_task": "delete task",
       "edit_contact": "edit contact",
@@ -598,6 +599,7 @@
       "landed": {
         "edit": "The change to “{{title}}” has reached the provider.",
         "delete": "“{{title}}” is now deleted at the provider too.",
+        "create": "“{{title}}” has now been created at the provider too.",
         "answer": "Your response to the invitation “{{title}}” has reached the provider.",
         "next_turn": "The next due date of “{{title}}” has been created at the provider.",
         "turn_record": "The completed entry of “{{title}}” has been created at the provider.",
@@ -606,6 +608,7 @@
       "question": {
         "edit": "Your change to “{{title}}” is waiting for your decision.",
         "delete": "The deletion of “{{title}}” is waiting for your decision.",
+        "create": "“{{title}}” has not been created at the provider yet and is waiting for your decision.",
         "answer": "Your response to the invitation “{{title}}” is waiting for your decision.",
         "next_turn": "The next due date of “{{title}}” is waiting for your decision.",
         "turn_record": "The completed entry of “{{title}}” is waiting for your decision.",
@@ -614,12 +617,14 @@
       "refused": {
         "edit": "Your change to “{{title}}” is not saved because the provider turned it down.",
         "delete": "“{{title}}” is not deleted because the provider turned it down.",
+        "create": "“{{title}}” has not been created because the provider turned it down.",
         "answer": "Your response to the invitation “{{title}}” did not arrive because the provider turned it down.",
         "next_turn": "The next due date of “{{title}}” has not been created because the provider turned it down.",
         "turn_record": "The completed entry of “{{title}}” has not been created because the provider turned it down.",
         "gone": {
           "edit": "Your change to “{{title}}” is not saved because it can no longer be found at the provider.",
           "delete": "The deletion of “{{title}}” did not arrive because it can no longer be found at the provider.",
+          "create": "“{{title}}” has not been created because Aperio no longer finds the place it belongs to at the provider.",
           "answer": "Your response to the invitation “{{title}}” did not arrive because the event, or your invitation to it, can no longer be found at the provider.",
           "next_turn": "The next due date of “{{title}}” has not been created because Aperio no longer finds the list at the provider.",
           "turn_record": "The completed entry of “{{title}}” has not been created because Aperio no longer finds the list at the provider."
@@ -635,6 +640,7 @@
       "given_up": {
         "edit": "Your change to “{{title}}” will not be sent any more because the account was removed.",
         "delete": "“{{title}}” will not be deleted at the provider any more because the account was removed.",
+        "create": "“{{title}}” will not be created any more because the account was removed.",
         "answer": "Your response to the invitation “{{title}}” will not be sent any more because the account was removed.",
         "next_turn": "The next due date of “{{title}}” will not be created any more because the account was removed.",
         "turn_record": "The completed entry of “{{title}}” will not be created any more because the account was removed.",
@@ -656,6 +662,7 @@
       "edit": "“{{title}}” was also changed at the provider since you saved, and the two do not fit together. Which one should count?",
       "invited": "Since you saved, somebody was invited to “{{title}}”: {{guests}}. If you send your change, the provider may notify the attendees. Which one should count?",
       "delete": "“{{title}}” was changed at the provider since you deleted it. Should it be deleted anyway?",
+      "create": "It is unclear whether “{{title}}” arrived at the provider. By now there is something with this title, but it does not look exactly like yours. Should Aperio create yours anyway?",
       "answer": "The event was changed at the provider since you answered the invitation “{{title}}”. Should Aperio send your response anyway?",
       "answerCancelled": "The event was cancelled since you answered the invitation “{{title}}”. Should Aperio send your response anyway?",
       "accountChanged": "The settings of the account were changed since you saved. Does this change still belong there?",
@@ -754,6 +761,7 @@
       "mine": {
         "edit": "Send my change",
         "delete": "Delete anyway",
+        "create": "Create anyway",
         "answer": "Send anyway",
         "next_turn": "Create anyway",
         "turn_record": "Create anyway"
@@ -766,6 +774,7 @@
       "theirs": {
         "edit": "Keep the provider's version",
         "delete": "Keep the provider's version",
+        "create": "Do not create",
         "answer": "Do not send",
         "next_turn": "Do not create",
         "turn_record": "Do not create"
@@ -781,6 +790,7 @@
     "discardMessage": {
       "edit": "Your change to “{{title}}” will not be sent any more. Aperio then shows the provider's version again.",
       "delete": "“{{title}}” will not be deleted any more.",
+      "create": "“{{title}}” will not be created, and it is lost on this device.",
       "answer": "Your response to the invitation “{{title}}” will not be sent any more. Aperio then shows the response the provider has again.",
       "next_turn": "The next due date of “{{title}}” will not be created.",
       "turn_record": "The completed entry of “{{title}}” will not be created."
