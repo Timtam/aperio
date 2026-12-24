@@ -31,6 +31,8 @@ import {
   deriveDisplayName,
   eventWriteLeftover,
   fromContactValues,
+  goesBy,
+  isToBeCreated,
   pendingEditorNote,
   readErrorMessage,
   toContactValues,
@@ -247,8 +249,8 @@ export default function ContactEditorModal({
         // Writable books are the create/move targets; always include the
         // contact's current book even if read-only so editing still works.
         setLists(all.filter((l) => !l.read_only || l.id === listId));
-        if (editing) {
-          const found = (await getContacts(listId)).find((c) => c.id === contactId);
+        if (contactId != null) {
+          const found = (await getContacts(listId)).find((c) => goesBy(c, contactId));
           if (cancelled) return;
           // A miss (e.g. a directory hit the re-enumeration didn't return) must
           // NOT leave a silent blank form that would save as a junk create.
@@ -293,7 +295,7 @@ export default function ContactEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [contactId, editing, listId, t]);
+  }, [contactId, listId, t]);
 
   const listOptions = useMemo(
     () => lists.map((l) => ({ value: l.id, label: l.name })),
@@ -402,6 +404,7 @@ export default function ContactEditorModal({
           showNotice(t('dialogs.contact.createdWithoutPhoto', { name }));
           return;
         }
+        said = await withWaiting(said, [created], t);
       }
       announce(said);
       navigation.goBack();
@@ -460,6 +463,15 @@ export default function ContactEditorModal({
     }
   }, []);
 
+  // What became of the photo of `contact`: one still to be created takes it along.
+  const sayPhoto = useCallback(
+    async (key: string, contact: Contact) => {
+      const said = t(key, { name: contact.display_name });
+      announce(isToBeCreated(contact) ? await withWaiting(said, [contact], t) : said);
+    },
+    [announce, t],
+  );
+
   const removePhoto = useCallback(async () => {
     // A new (unsaved) contact's picked photo lives only in state — just clear it.
     if (original == null) {
@@ -472,7 +484,7 @@ export default function ContactEditorModal({
       await deleteContactPhoto(original.id, original.list_id);
       setPhoto(null);
       setOriginal({ ...original, has_photo: false });
-      announce(t('dialogs.contact.photoRemoved', { name: original.display_name }));
+      await sayPhoto('dialogs.contact.photoRemoved', original);
     } catch (err) {
       const message = writeErrorMessage(err, t);
       setError(message);
@@ -481,7 +493,7 @@ export default function ContactEditorModal({
     } finally {
       setBusy(false);
     }
-  }, [announce, original, rereadPhoto, t]);
+  }, [announce, original, rereadPhoto, sayPhoto, t]);
 
   // Pick an image from the device library → validate type + size → set it. For
   // an existing contact it's pushed immediately (setContactPhoto); for a new one
@@ -527,7 +539,7 @@ export default function ContactEditorModal({
         await setContactPhoto(original.id, picked, original.list_id);
         setPhoto(picked);
         setOriginal({ ...original, has_photo: true });
-        announce(t('dialogs.contact.photoUpdated', { name: original.display_name }));
+        await sayPhoto('dialogs.contact.photoUpdated', original);
       } catch (err) {
         const message = writeErrorMessage(err, t);
         setError(message);
@@ -542,7 +554,7 @@ export default function ContactEditorModal({
       setError(null);
       announce(t('dialogs.contact.photoUpdated', { name: displayName.trim() }));
     }
-  }, [announce, displayName, original, rereadPhoto, t]);
+  }, [announce, displayName, original, rereadPhoto, sayPhoto, t]);
 
   const addAddress = useCallback(() => {
     addressFocus.onAdd();

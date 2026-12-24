@@ -536,6 +536,7 @@
       "create_task": "Aufgabe anlegen",
       "edit_task": "Aufgabe ändern",
       "delete_task": "Aufgabe löschen",
+      "create_contact": "Kontakt anlegen",
       "edit_contact": "Kontakt ändern",
       "delete_contact": "Kontakt löschen",
       "edit_event": "Termin ändern",
@@ -603,6 +604,8 @@
         "answer": "Deine Antwort auf die Einladung „{{title}}“ ist beim Anbieter angekommen.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist beim Anbieter angelegt.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist beim Anbieter angelegt.",
+        "withoutPhoto_one": "{{names}} wurde nun auch beim Anbieter angelegt, aber ohne das Foto.",
+        "withoutPhoto_other": "{{names}} wurden nun auch beim Anbieter angelegt, aber ohne ihre Fotos.",
         "many": "{{count}} Änderungen sind beim Anbieter angekommen."
       },
       "question": {
@@ -656,13 +659,14 @@
       "refusedBecause": "Nicht gespeichert, denn {{reason}}.",
       "partlyBecause": "Nur zum Teil gespeichert, denn {{reason}}.",
       "givenUp": "Aufgegeben, weil das Konto entfernt wurde.",
-      "landed": "Beim Anbieter angekommen: {{time}}."
+      "landed": "Beim Anbieter angekommen: {{time}}.",
+      "landedWithoutPhoto": "Beim Anbieter angekommen, aber ohne das Foto: {{time}}."
     },
     "question": {
       "edit": "Seit du gespeichert hast, wurde „{{title}}“ auch beim Anbieter geändert, und beides passt nicht zusammen. Was soll gelten?",
       "invited": "Seit du gespeichert hast, wurde zu „{{title}}“ jemand eingeladen: {{guests}}. Sendest du deine Änderung, kann der Anbieter die Teilnehmer benachrichtigen. Was soll gelten?",
       "delete": "Seit du „{{title}}“ gelöscht hast, wurde beim Anbieter etwas daran geändert. Soll es trotzdem gelöscht werden?",
-      "create": "Ob „{{title}}“ beim Anbieter angekommen ist, ist unklar. Dort steht inzwischen etwas mit diesem Titel, das aber nicht genau so aussieht wie deins. Soll Aperio deins trotzdem anlegen?",
+      "create": "Ob „{{title}}“ beim Anbieter angekommen ist, ist unklar. Dort steht inzwischen etwas mit diesem Namen, das aber nicht genau so aussieht wie deins. Soll Aperio deins trotzdem anlegen?",
       "answer": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin beim Anbieter geändert. Soll Aperio deine Antwort trotzdem senden?",
       "answerCancelled": "Seit du die Einladung „{{title}}“ beantwortet hast, wurde der Termin abgesagt. Soll Aperio deine Antwort trotzdem senden?",
       "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
@@ -2540,6 +2544,7 @@
           "section": "bei der Zuordnung zum Abschnitt",
           "parent": "bei der Zuordnung zur übergeordneten Aufgabe",
           "members": "beim Speichern der Mitglieder",
+          "photo": "beim Speichern des Fotos",
           "subtasks": "bei den übrigen Unteraufgaben",
           "sectionColor": "beim Speichern der Farbe"
         },

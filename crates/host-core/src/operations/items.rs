@@ -10,12 +10,14 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use cal_core::operation::{
-    can_wait, Change, Item, Next, OperationKind, OperationState, Remaining, SavedBy, Subject,
+    can_wait, is_own_name, Change, Item, Next, OperationKind, OperationState, Remaining, SavedBy,
+    Subject,
 };
 use cal_core::{Error, ErrorClass, Landed, WriteRefusal};
 use rusqlite::Connection;
 
 use super::journal::{self, Operation};
+use super::new_items::{arrived_after_all, tried_anew};
 use super::{
     clear_lane, family, go_on_without, key_of, landed, put_or_drop, scope_of, shown, take_back,
     whole_of, Flight, Note, Operations, Run, Waits,
@@ -527,6 +529,25 @@ impl Operations {
         Ok(!ops.is_empty())
     }
 
+    /// Keep the save `item`, made from `before`, of an item of the container `place`
+    /// (account and list), which waits in any case. `false` where it cannot.
+    pub(super) fn keep_edit<T: Waits>(
+        &self,
+        tx: &Connection,
+        (account, list): (&str, &str),
+        item: &T,
+        before: &T,
+    ) -> DbResult<Result<bool, Error>> {
+        let save = ItemSave {
+            next: Next::Edit(Box::new(item.clone())),
+            before: Some(before),
+            tells: false,
+            gated: true,
+        };
+        let kept = self.keep_item(tx, (account, list, item.id()), save)?;
+        Ok(kept.map(|kept| kept.is_some()))
+    }
+
     /// [`Self::begin_item`]; `None` for a save that cannot wait.
     fn keep_item<T: Waits>(
         &self,
@@ -545,13 +566,14 @@ impl Operations {
             return Ok(Ok(None));
         };
         let item = &T::key(tx, (account, list), row.id())?;
-        let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, account, list, item)?;
+        let mut ops: Vec<Operation<Change<T>>> = journal::of_item(tx, account, list, item)?;
         let whole = whole_of(T::SUBJECT, item);
         let of_whole: Vec<Operation<Change<T>>> = match whole {
             Some(whole) => journal::of_item(tx, account, list, whole)?,
             None => Vec::new(),
         };
         let made_for = self.account_state(tx, account)?;
+        let anew = tried_anew(&mut ops, &made_for, now_ms());
         let mut all = ops.iter().chain(&of_whole);
         if all.any(|op| op.cannot_be_joined(&made_for)) {
             return Ok(Ok(None));
@@ -562,7 +584,9 @@ impl Operations {
         let mut says_something = true;
         let next = match next {
             Next::Edit(edit) => {
-                let is_seen = edit.version().is_some() && edit.version() == row.version();
+                // Of a new one nobody else says anything.
+                let is_seen = is_own_name(id)
+                    || (edit.version().is_some() && edit.version() == row.version());
                 let seen = before.or(is_seen.then_some(&current));
                 let Some(seen) = seen else {
                     return Ok(Ok(None));
@@ -642,6 +666,9 @@ impl Operations {
             apart: false,
             again: None,
         };
+        if let Some(op) = &anew {
+            journal::put(tx, op)?;
+        }
         let change = keep_behind(tx, &row, &open, next, joins, now_ms())?;
         let ops = journal::of_item(tx, account, list, item)?;
         let shown = Box::new(shown(row, &ops));
@@ -667,7 +694,10 @@ impl Operations {
                 Some(op) => op.made_for != self.account_state(tx, account)?,
                 None => false,
             };
+            let mut created = false;
             if !another {
+                let place = (account.as_str(), list.as_str(), sent.item.as_str());
+                created = arrived_after_all::<T>(tx, place, row.is_none(), now)?;
                 put_or_drop(tx, account, list, &sent.item, row)?;
                 clear_lane(tx, account, Some(family(T::SUBJECT)))?;
             }
@@ -682,7 +712,7 @@ impl Operations {
                 // Nothing is left to change.
                 self.end_all::<T>(tx, account, list, &sent.item)?;
             }
-            Ok(waited || is_listed(tx)?)
+            Ok(created || waited || is_listed(tx)?)
         });
         match done {
             Ok(true) => self.list_changed(),

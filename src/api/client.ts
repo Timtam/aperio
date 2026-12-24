@@ -1480,9 +1480,16 @@ export const createContact = (request: CreateContactRequest) =>
  *  where somebody else changed it since, the edit goes over what stands there
  *  now, unless both changed the same thing. The contact as it is shown from here
  *  on: where its provider cannot take the edit now, it waits, and `pending` says
- *  so. */
-export const updateContact = (contact: Contact, before: Contact) =>
-  invoke<Contact>('update_contact', { contact, before });
+ *  so.
+ *
+ *  `photo` is what the save makes of its photo (`to: null` takes it away). It goes
+ *  along only with a contact that is still to be created after the save
+ *  (`isToBeCreated`); of any other, `setContactPhoto` writes it afterwards. */
+export const updateContact = (
+  contact: Contact,
+  before: Contact,
+  photo: { to: ContactPhoto | null } | null = null,
+) => invoke<Contact>('update_contact', { contact, before, photo });
 
 /** Delete a contact. `listId` is an optional routing hint — the
  *  backend uses it to find the owning account without walking

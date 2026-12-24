@@ -17,8 +17,8 @@ use cal_core::operation::{
     Remaining, StepOutcome, Subject,
 };
 use cal_core::{
-    stands_already, CalendarFeature, Contact, ContactsFeature, Error, ErrorClass, ItemRef, Landed,
-    NewTask, Task, TaskStatus, TasksFeature,
+    stands_already, CalendarFeature, Contact, ContactPhoto, ContactsFeature, Error, ErrorClass,
+    ItemRef, Landed, NewContact, NewTask, Task, TaskStatus, TasksFeature,
 };
 use rusqlite::Connection;
 
@@ -181,6 +181,8 @@ pub(crate) struct Sending<T> {
     pub over: Option<T>,
     /// Its guests are to be told of it.
     pub tells: bool,
+    /// The picture of a new contact.
+    pub photo: Option<ContactPhoto>,
 }
 
 /// What became of a change before it was sent.
@@ -797,7 +799,6 @@ impl Operations {
         if op.change.is_none() {
             return Ok(Ready::Left);
         }
-        let row = T::row(tx, &op.account, &op.list, &op.item)?;
         // Under other settings the same ids may name somebody else's item. They
         // may have come while the list was read.
         if op.made_for != self.account_state(tx, &op.account)? {
@@ -807,6 +808,10 @@ impl Operations {
             }
             return Ok(Ready::Settled);
         }
+        if op.kind.is_new() {
+            return self.prepared_new(tx, op, now);
+        }
+        let row = T::row(tx, &op.account, &op.list, &op.item)?;
         let mut op = match T::prepared(self, tx, op, row.as_ref(), now)? {
             ControlFlow::Continue(op) => op,
             ControlFlow::Break(ready) => return Ok(ready),
@@ -874,6 +879,7 @@ impl Operations {
                     over: Some(row),
                     // Not where the provider is to tell nobody by now.
                     tells: op.tells && mail == Some(MailTo::Guests),
+                    photo: None,
                 })));
             }
         }
@@ -881,8 +887,8 @@ impl Operations {
         Ok(Ready::Settled)
     }
 
-    /// [`Waits::prepared`] for a task: what is to be created is looked for first, and
-    /// so is whether the turn a change completes is over.
+    /// [`Waits::prepared`] for a task: what its turn left to create is looked for first,
+    /// and so is whether the turn a change completes is over.
     pub(super) fn prepared_task(
         &self,
         tx: &Connection,
@@ -890,9 +896,6 @@ impl Operations {
         row: Option<&Task>,
         now: i64,
     ) -> DbResult<ControlFlow<Ready<Task>, Operation>> {
-        if op.kind.is_new() {
-            return self.prepared_new(tx, op, now).map(ControlFlow::Break);
-        }
         let created = op.change.as_ref().and_then(|change| change.target.clone());
         if let Some(created) = created.filter(|_| op.kind.creates()) {
             let rows = task_rows(tx, &op.account, &op.list)?;
@@ -912,6 +915,7 @@ impl Operations {
                 item: created,
                 over: None,
                 tells: false,
+                photo: None,
             };
             return Ok(ControlFlow::Break(Ready::Send(Box::new(send))));
         }
@@ -957,7 +961,7 @@ impl Operations {
                 }
                 if let Some(new) = row.as_ref().filter(|_| op.kind.is_new()) {
                     clear_lane(tx, account, Some(family(T::SUBJECT)))?;
-                    arrived(tx, op, new.id(), now)?;
+                    arrived(tx, op, new, now)?;
                     return Ok(None);
                 }
                 // Another server by now, where the same ids name something else.
@@ -1132,14 +1136,22 @@ pub(super) async fn send_task(
     ext.update_task(row).await.map(Some)
 }
 
-/// [`send_task`] for a contact, over the very version it was read in.
+/// [`send_task`] for a contact, over the very version it was read in. A new one takes its
+/// picture along.
 pub(super) async fn send_contact(
     ext: &dyn ContactsFeature,
     sending: Sending<Contact>,
 ) -> cal_core::Result<Option<Contact>> {
     let Sending {
-        kind, item: row, ..
+        kind,
+        item: row,
+        photo,
+        ..
     } = sending;
+    if kind.is_new() {
+        let new = NewContact::copy_of(&row, photo);
+        return ext.create_contact(&row.list_id, new).await.map(Some);
+    }
     if kind.is_deletion() {
         let contact = ItemRef::new(&row.list_id, &row.id).seen_as(row.etag);
         return deleted(kind, ext.delete_contact(&contact).await);

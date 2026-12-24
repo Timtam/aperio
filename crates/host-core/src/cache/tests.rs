@@ -202,6 +202,7 @@ pub(crate) fn contact(id: &str) -> Contact {
         updated_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
         etag: None,
         pending: None,
+        was: None,
     }
 }
 

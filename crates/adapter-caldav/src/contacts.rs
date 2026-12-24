@@ -233,6 +233,7 @@ pub async fn create_contact(
         updated_at: now,
         etag,
         pending: None,
+        was: None,
     })
 }
 

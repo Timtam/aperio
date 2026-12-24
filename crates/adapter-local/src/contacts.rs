@@ -303,6 +303,7 @@ impl ContactsFeature for LocalAdapter {
             updated_at: now,
             etag: None,
             pending: None,
+            was: None,
         })
     }
 
@@ -663,6 +664,7 @@ fn row_to_contact(row: &Row<'_>) -> rusqlite::Result<CoreResult<Contact>> {
             updated_at,
             etag,
             pending: None,
+            was: None,
         })
     })();
     Ok(row_result)
@@ -981,6 +983,7 @@ mod tests {
             updated_at: Utc::now(),
             etag: None,
             pending: None,
+            was: None,
         };
         let err = adapter.update_contact(ghost).await.unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)));

@@ -16,7 +16,10 @@ use cal_core::operation::{
     OF_THE_LIST,
 };
 use cal_core::task_diff::{completes_a_turn, TaskField};
-use cal_core::{Error, NewTask, Task, WriteError, WriteLeftover};
+use cal_core::{
+    Contact, ContactPhoto, Error, ErrorClass, NewContact, NewTask, Task, WriteError, WriteLeftover,
+    WriteRefusal,
+};
 use chrono::Utc;
 use rusqlite::Connection;
 
@@ -244,21 +247,17 @@ pub(super) fn takes_in_the_rest<T: Waits>(
 }
 
 /// You save the new item of which `ops` are the changes: where it was turned away, it is
-/// tried anew. Whether it is.
+/// tried anew. `Some`, its creation as it is to be written down once that save is kept.
 pub(super) fn tried_anew<T: Waits>(
-    tx: &Connection,
-    ops: &[Operation<Change<T>>],
+    ops: &mut [Operation<Change<T>>],
     made_for: &Option<String>,
     now: i64,
-) -> DbResult<bool> {
-    let refused = creation(ops).filter(|op| op.state == OperationState::Refused);
-    if let Some(mut op) = refused.cloned() {
-        op.made_for.clone_from(made_for);
-        op.start_over(now);
-        journal::put(tx, &op)?;
-        return Ok(true);
-    }
-    Ok(false)
+) -> Option<Operation<Change<T>>> {
+    let mut new = ops.iter_mut().filter(|op| op.kind.is_new());
+    let op = new.find(|op| op.state == OperationState::Refused)?;
+    op.made_for.clone_from(made_for);
+    op.start_over(now);
+    Some(op.clone())
 }
 
 /// The new item `op` stands at its provider, as `row` where its container has it: what was
@@ -279,11 +278,17 @@ fn stands<T: Waits>(
     if is_deleted_since(tx, &op)? {
         let below = never_sent_below(tx, &op)?;
         below.iter().try_for_each(|one| drop_all_of(tx, one))?;
+        // Nobody misses the picture of what you deleted.
+        journal::keep_photo(tx, &op.id, None)?;
     }
     let named = op.stands_as.take();
+    let is_named = named.is_some();
     let id = row.map(|row| row.id().to_owned()).or(named);
     if let Some(id) = &id {
         others_know(tx, &op, id)?;
+    }
+    if let Some(row) = row.filter(|_| !is_named) {
+        T::stands_as_told(tx, &op, row)?;
     }
     op.known.clear();
     op.unsure = false;
@@ -316,7 +321,7 @@ fn stands<T: Waits>(
 
 /// Whether `row`, which something else changed just now, is what the new item `op` became,
 /// whose answer got lost. `gone`: it was deleted there, or moved.
-pub(super) fn stands_after_all<T: Waits>(
+fn stands_after_all<T: Waits>(
     tx: &Connection,
     op: &Operation<Change<T>>,
     row: &T,
@@ -335,10 +340,40 @@ pub(super) fn stands_after_all<T: Waits>(
         if gone {
             let place = (op.account.as_str(), op.list.as_str());
             T::hangs_on_now(tx, place, &op.item, None)?;
+            // Nobody misses the picture of what you deleted.
+            journal::keep_photo(tx, &op.id, None)?;
         }
         stands(tx, op.clone(), Some(row), left, now)?;
     }
     Ok(is_it)
+}
+
+/// A change of the item `id` arrived, and its row is still as it was before. Where it is
+/// one whose creation got no answer, that arrived too, though it may have been turned away
+/// since: looked for later it would be gone, or be called something else, and come back.
+/// `gone`: it is not there any more now. Whether one was found.
+pub(super) fn arrived_after_all<T: Waits>(
+    tx: &Connection,
+    (account, list, id): (&str, &str, &str),
+    gone: bool,
+    now: i64,
+) -> DbResult<bool> {
+    let mut lost = journal::of_list::<Change<T>>(tx, account, list)?;
+    lost.retain(|op| op.kind.is_new() && op.unsure);
+    if lost.is_empty() {
+        return Ok(false);
+    }
+    let Some(row) = T::row(tx, account, list, id)? else {
+        return Ok(false);
+    };
+    let mut arrived = false;
+    for op in lost {
+        // The one before it may have become the row.
+        if let Some(op) = journal::get::<Change<T>>(tx, &op.id)? {
+            arrived |= stands_after_all(tx, &op, &row, gone, now)?;
+        }
+    }
+    Ok(arrived)
 }
 
 /// The new item `op` stood, as its provider said, and is not where it was created any
@@ -362,6 +397,14 @@ impl Operations {
         given_back(task, self.keeps_one_date(account))
     }
 
+    /// `new` as a contact of the book `list`, as [`Self::new_task`].
+    pub(crate) fn new_contact(&self, list: &str, new: NewContact) -> Contact {
+        Contact {
+            id: own_name(&uuid::Uuid::new_v4().to_string()),
+            ..new.not_yet_created(list, Utc::now())
+        }
+    }
+
     /// [`parent_in`] as the store stands now.
     pub(crate) fn parent_now(&self, account: &str, list: &str, parent: String) -> Option<String> {
         let now = |c: &Connection| parent_in(c, (account, list), &parent);
@@ -371,10 +414,16 @@ impl Operations {
         })
     }
 
-    /// Keep that `item` is to be created. It is sent now, unless its account is held or
-    /// what it hangs on is not there yet. Where the journal cannot be used it goes out as
-    /// ever.
-    pub(crate) fn begin_new<T: Waits>(&self, account: &str, list: &str, item: T) -> ItemBegun<T> {
+    /// Keep that `item` is to be created, and the picture `photo` with it. It is sent now,
+    /// unless its account is held or what it hangs on is not there yet. Where the journal
+    /// cannot be used it goes out as ever.
+    pub(crate) fn begin_new<T: Waits>(
+        &self,
+        account: &str,
+        list: &str,
+        item: T,
+        photo: Option<&ContactPhoto>,
+    ) -> ItemBegun<T> {
         let told = self.told_to_wait(account, T::SUBJECT, now_ms());
         let gated = told.is_some() || item.waits_for().is_some();
         let id = item.id().to_owned();
@@ -383,6 +432,14 @@ impl Operations {
             let next = Next::Own(Box::new(Change::new_item(item.clone())));
             let first =
                 self.keep_first(tx, (account, list), item, next, Meant::default(), gated)?;
+            let op = match &first {
+                Some(First::Goes(flight)) => Some(&flight.id),
+                Some(First::Waits((_, op))) => op.as_ref(),
+                None => None,
+            };
+            if let Some(op) = op.filter(|_| photo.is_some()) {
+                journal::keep_photo(tx, op, photo)?;
+            }
             if let Some(First::Goes(flight)) = &first {
                 if let Some(mut op) = journal::get::<Change<T>>(tx, &flight.id)? {
                     let of_its_name = op.of_its_name(tx)?;
@@ -414,8 +471,8 @@ impl Operations {
         }
     }
 
-    /// The new item `sent` stands at its provider as `id`.
-    pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, id: &str) {
+    /// The new item `sent` stands at its provider as `row`.
+    pub(crate) fn new_saved<T: Waits>(&self, sent: &ItemSent, row: &T) {
         let now = now_ms();
         let account = sent.account.as_str();
         let done = self.db.with_immediate_tx(|tx| {
@@ -429,13 +486,13 @@ impl Operations {
             };
             let ops = journal::of_item::<Change<T>>(tx, &op.account, &op.list, &op.item)?;
             if ops.len() == 1 && op.is_sent_by(&self.holder) {
-                others_know(tx, &op, id)?;
+                others_know(tx, &op, row.id())?;
                 journal::remove(tx, &op.id)?;
                 return Ok(false);
             }
             // What came after it, and whoever took it for lost meanwhile, goes on once
             // the list was read.
-            arrived(tx, op, id, now).map(|()| true)
+            arrived(tx, op, row, now).map(|()| true)
         });
         match done {
             Ok(true) => self.list_changed(),
@@ -499,6 +556,7 @@ impl Operations {
             item: change.base,
             over: None,
             tells: op.tells,
+            photo: T::photo(tx, &op)?,
         })))
     }
 
@@ -516,13 +574,112 @@ impl Operations {
         named.unwrap_or_else(|| id.to_owned())
     }
 
-    /// Whether the new task `id` of `list` is still to be created. One of which nobody
+    /// Whether the new item `id` of `list` is still to be created. One of which nobody
     /// knows is.
-    pub(crate) fn is_to_come(&self, account: &str, list: &str, id: &str) -> bool {
-        let row = |c: &Connection| Task::row(c, account, list, id);
+    pub(crate) fn is_to_come<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
+        let row = |c: &Connection| T::row(c, account, list, id);
         self.db
             .with_read_conn(row)
             .map_or(true, |row| row.is_some())
+    }
+
+    /// Why nothing about the item `id` of `list` can go out: Aperio named it itself, and
+    /// its provider knows nothing of that. `None` for one that stands.
+    pub(crate) fn not_there_yet<T: Waits>(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> Option<Error> {
+        if !is_own_name(id) {
+            return None;
+        }
+        Some(match self.is_to_come::<T>(account, list, id) {
+            true => {
+                let (class, why) = (ErrorClass::Conflict, WriteRefusal::EarlierChangeWaits);
+                Error::refused(class, why, "it is not created yet")
+            }
+            false => Error::NotFound("what was new is not to come any more".into()),
+        })
+    }
+
+    /// You delete the new item `id` of `list`: whether that was here alone, and is over.
+    pub(crate) fn drop_here<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
+        if !is_own_name(id) {
+            return false;
+        }
+        let dropped = self.db.with_immediate_tx(|tx| {
+            let ops = journal::of_item::<Change<T>>(tx, account, list, id)?;
+            deleted_here(tx, &ops)
+        });
+        let dropped = dropped.unwrap_or_else(|err| {
+            tracing::warn!(account, %err, "a new item could not be dropped");
+            false
+        });
+        if dropped {
+            self.list_changed();
+        }
+        dropped
+    }
+
+    /// The picture of the new contact `id` of the book `list`, as it waits with it.
+    pub(crate) fn new_photo(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+    ) -> DbResult<Option<ContactPhoto>> {
+        self.db.with_read_conn(|c| {
+            let ops = journal::of_item::<Change<Contact>>(c, account, list, id)?;
+            match creation(&ops) {
+                Some(op) => journal::photo_of(c, &op.id),
+                None => Ok(None),
+            }
+        })
+    }
+
+    /// `photo` is the picture of the new contact `id` of the book `list` from here on
+    /// (`None`: it has none any more). Whether it could be kept: not once a request for
+    /// the contact went out that may have arrived. One that was turned away is tried anew.
+    pub(crate) fn keep_new_photo(
+        &self,
+        account: &str,
+        list: &str,
+        id: &str,
+        photo: Option<&ContactPhoto>,
+    ) -> DbResult<bool> {
+        let place = (account, list, id);
+        let kept = self
+            .db
+            .with_immediate_tx(|tx| self.put_new_photo(tx, place, photo))?;
+        if kept {
+            self.changed(Subject::Contact, account, list);
+            self.wake.notify_one();
+        }
+        Ok(kept)
+    }
+
+    /// [`Self::keep_new_photo`], in one step with whatever else is done.
+    fn put_new_photo(
+        &self,
+        tx: &Connection,
+        (account, list, id): (&str, &str, &str),
+        photo: Option<&ContactPhoto>,
+    ) -> DbResult<bool> {
+        let mut ops = journal::of_item::<Change<Contact>>(tx, account, list, id)?;
+        tried_anew(&mut ops, &self.account_state(tx, account)?, now_ms());
+        let new = creation(&ops).filter(|op| op.is_here_alone());
+        let Some((mut op, change)) = new.and_then(|op| Some((op.clone(), op.change.clone()?)))
+        else {
+            return Ok(false);
+        };
+        journal::keep_photo(tx, &op.id, photo)?;
+        op.set_change(Change::new_item(Contact {
+            has_photo: photo.is_some(),
+            ..change.base
+        }));
+        journal::put(tx, &op)?;
+        Ok(true)
     }
 
     /// The new task `task`, saved over `before`, as it is to be in the list it goes to
@@ -583,32 +740,9 @@ impl Operations {
             if !is_here || ops.iter().any(|op| op.change.is_none()) {
                 return Ok(None);
             }
-            for op in &ops {
-                journal::remove(tx, &op.id)?;
-            }
             Task::hangs_on_now(tx, from, &task.id, None)?;
-            let made_for = self.account_state(tx, account)?;
-            let mut before_it = None;
-            for mut op in ops {
-                let change = op.change.take().and_then(|change| match op.kind.is_new() {
-                    true => Some(Change::new_item(there(&change.base))),
-                    // The other account may keep a day as another field.
-                    false => Change::edit(there(&change.base), there(&change.over(&change.base))),
-                });
-                let Some(change) = change else {
-                    continue;
-                };
-                op.set_change(change);
-                (op.account, op.list) = (place.0.to_owned(), place.1.to_owned());
-                op.made_for.clone_from(&made_for);
-                // What the other list said does not count here.
-                op.known.clear();
-                op.unsure = false;
-                op.last_error = None;
-                op.start_over(now);
-                op.after = before_it.replace(op.id.clone());
-                journal::put(tx, &op)?;
-            }
+            let ops = journal::of_item::<Change<Task>>(tx, from.0, from.1, &task.id)?;
+            self.taken_along(tx, ops, place, there, now)?;
             let next = Next::Edit(Box::new(there(task)));
             let at = (place.0, place.1, task.id.as_str());
             let kept = self.keep(tx, at, &next, Some(&there(before)), by, true)?;
@@ -624,32 +758,142 @@ impl Operations {
         Ok(moved)
     }
 
-    /// The new task `id` was created in another list instead.
-    pub(crate) fn went_elsewhere(&self, account: &str, list: &str, id: &str) {
+    /// `ops`, all changes of a new item of which nothing may have arrived, wait for the
+    /// container `place` (account and list) from here on, as `there` makes its copies fit
+    /// that.
+    fn taken_along<T: Waits>(
+        &self,
+        tx: &Connection,
+        ops: Vec<Operation<Change<T>>>,
+        place: (&str, &str),
+        there: impl Fn(&T) -> T,
+        now: i64,
+    ) -> DbResult<()> {
+        let made_for = self.account_state(tx, place.0)?;
+        let mut before_it = None;
+        for mut op in ops {
+            let change = op.change.take().and_then(|change| match op.kind.is_new() {
+                true => Some(Change::new_item(there(&change.base))),
+                // The other account may keep a day as another field.
+                false => Change::edit(there(&change.base), there(&change.over(&change.base))),
+            });
+            let Some(change) = change else {
+                journal::remove(tx, &op.id)?;
+                continue;
+            };
+            op.set_change(change);
+            journal::goes_to(tx, &op.id, place)?;
+            (op.account, op.list) = (place.0.to_owned(), place.1.to_owned());
+            op.made_for.clone_from(&made_for);
+            // What the other container said does not count here.
+            op.known.clear();
+            op.unsure = false;
+            op.last_error = None;
+            op.start_over(now);
+            op.after = before_it.replace(op.id.clone());
+            journal::put(tx, &op)?;
+        }
+        Ok(())
+    }
+
+    /// The new contact `contact`, saved over `before`, is to be created in its own book, of
+    /// `account`, and not in the container `from` (account and book) any more, as
+    /// [`Self::moved_here`]. `photo` is what the same save makes of its picture.
+    pub(crate) fn new_contact_moved(
+        &self,
+        from: (&str, &str),
+        account: &str,
+        (contact, before): (&Contact, &Contact),
+        photo: Option<Option<&ContactPhoto>>,
+    ) -> DbResult<Result<Option<Contact>, Error>> {
+        let now = now_ms();
+        let there = |of: &Contact| Contact {
+            list_id: contact.list_id.clone(),
+            ..of.clone()
+        };
+        let place = (account, contact.list_id.as_str());
+        let moved = self.db.with_immediate_tx(|tx| {
+            let of_it = || journal::of_item::<Change<Contact>>(tx, from.0, from.1, &contact.id);
+            if !creation(&of_it()?).is_some_and(Operation::is_here_alone) {
+                return Ok(Ok(None));
+            }
+            // First it is saved where it is, over what you saved of it before.
+            match self.keep_edit(tx, from, contact, before)? {
+                Ok(true) => {}
+                Ok(false) => return Ok(Ok(None)),
+                Err(err) => return Ok(Err(err)),
+            }
+            self.taken_along(tx, of_it()?, place, there, now)?;
+            if let Some(photo) = photo {
+                self.put_new_photo(tx, (place.0, place.1, &contact.id), photo)?;
+            }
+            let ops = journal::of_item::<Change<Contact>>(tx, place.0, place.1, &contact.id)?;
+            let row = Contact::row(tx, place.0, place.1, &contact.id)?;
+            Ok(Ok(row.map(|row| shown(row, &ops))))
+        })?;
+        if matches!(moved, Ok(Some(_))) {
+            self.changed(Subject::Contact, from.0, from.1);
+            self.wake.notify_one();
+        }
+        Ok(moved)
+    }
+
+    /// The new contact `contact`, saved over `before`, as it is to be in a book of this
+    /// device, with its picture. `None` where a request for it went out that may have
+    /// arrived, or it is not to come.
+    pub(crate) fn contact_here_alone(
+        &self,
+        (account, list): (&str, &str),
+        contact: &Contact,
+        before: &Contact,
+    ) -> DbResult<Option<NewContact>> {
+        self.db.with_read_conn(|c| {
+            let ops = journal::of_item::<Change<Contact>>(c, account, list, &contact.id)?;
+            let Some(op) = creation(&ops).filter(|op| op.is_here_alone()) else {
+                return Ok(None);
+            };
+            let photo = journal::photo_of(c, &op.id)?;
+            let changes = ops.iter().filter_map(|op| op.change.as_ref());
+            let mut current = None;
+            for change in changes {
+                current = Some(change.over(current.as_ref().unwrap_or(&change.base)));
+            }
+            let edit = Change::edit(before.clone(), contact.clone());
+            let saved = current.map(|current| match edit {
+                Some(edit) => edit.over(&current),
+                None => current,
+            });
+            Ok(saved.map(|saved| NewContact::copy_of(&saved, photo)))
+        })
+    }
+
+    /// The new item `id` was created in another container instead.
+    pub(crate) fn went_elsewhere<T: Waits>(&self, account: &str, list: &str, id: &str) {
         let dropped = self.db.with_immediate_tx(|tx| {
-            let ops = journal::of_item::<Change<Task>>(tx, account, list, id)?;
+            let ops = journal::of_item::<Change<T>>(tx, account, list, id)?;
             match creation(&ops) {
                 Some(op) => drop_new(tx, op),
                 None => Ok(()),
             }
         });
         if let Err(err) = dropped {
-            tracing::warn!(account, %err, "a new task that was moved is still to be created");
+            tracing::warn!(account, %err, "a new item that was moved is still to be created");
         }
-        self.changed(Subject::Task, account, list);
+        self.changed(T::SUBJECT, account, list);
     }
 }
 
-/// The new item `op` arrived as `id`. Its container is read before it is over: only there
+/// The new item `op` arrived as `row`. Its container is read before it is over: only there
 /// it stands with all its provider made of it.
 pub(super) fn arrived<T: Waits>(
     tx: &Connection,
     mut op: Operation<Change<T>>,
-    id: &str,
+    row: &T,
     now: i64,
 ) -> DbResult<()> {
-    others_know(tx, &op, id)?;
-    op.stands_as = Some(id.to_owned());
+    others_know(tx, &op, row.id())?;
+    T::stands_as_told(tx, &op, row)?;
+    op.stands_as = Some(row.id().to_owned());
     op.rest(OperationState::Waiting, now);
     op.queued = true;
     op.unsure = true;

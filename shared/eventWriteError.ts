@@ -863,6 +863,7 @@ const PARTLY_SAVED_PART_KEYS: Record<string, string> = {
   section: 'dialogs.event.writeError.part.section',
   parent: 'dialogs.event.writeError.part.parent',
   members: 'dialogs.event.writeError.part.members',
+  photo: 'dialogs.event.writeError.part.photo',
   subtasks: 'dialogs.event.writeError.part.subtasks',
   'section-color': 'dialogs.event.writeError.part.sectionColor',
 };

@@ -54,6 +54,44 @@ fn addresses(contact: &Contact) -> Option<BTreeSet<String>> {
     Some(members.iter().map(address).collect())
 }
 
+/// The parts of its name, without the one shown.
+fn name_parts(contact: &Contact) -> [&Option<String>; 4] {
+    [
+        &contact.given_name,
+        &contact.family_name,
+        &contact.name_prefix,
+        &contact.name_suffix,
+    ]
+}
+
+fn has_name_parts(contact: &Contact) -> bool {
+    name_parts(contact)
+        .into_iter()
+        .any(|part| !same(part, &None))
+}
+
+/// Whether `row` is called as `created`, which was to be created. A provider makes the name
+/// shown from the parts, or the parts from the name shown.
+pub(crate) fn is_called_as(row: &Contact, created: &Contact) -> bool {
+    let shown = |contact: &Contact| Some(contact.display_name.clone());
+    let parts = || {
+        let pairs = name_parts(row).into_iter().zip(name_parts(created));
+        has_name_parts(created) && pairs.into_iter().all(|(row, created)| same(row, created))
+    };
+    same(&shown(row), &shown(created)) || parts()
+}
+
+/// Whether `row` may be `created`, which is called so ([`is_called_as`]): a provider keeps
+/// none of some things, and nothing else says something else. A group is no person.
+pub(crate) fn may_be(row: &Contact, created: &Contact) -> bool {
+    let says_nothing_else = |field: ContactField| {
+        let named = field == ContactField::Name && is_called_as(row, created);
+        named || field.same(row, created) || field.is_blank(row)
+    };
+    row.members.is_some() == created.members.is_some()
+        && ContactField::ALL.into_iter().all(says_nothing_else)
+}
+
 impl ContactField {
     /// Every field.
     pub const ALL: [Self; 12] = [
@@ -93,11 +131,8 @@ impl ContactField {
     pub fn same(self, a: &Contact, b: &Contact) -> bool {
         match self {
             Self::Name => {
-                a.display_name.trim() == b.display_name.trim()
-                    && same(&a.given_name, &b.given_name)
-                    && same(&a.family_name, &b.family_name)
-                    && same(&a.name_prefix, &b.name_prefix)
-                    && same(&a.name_suffix, &b.name_suffix)
+                let mut parts = name_parts(a).into_iter().zip(name_parts(b));
+                a.display_name.trim() == b.display_name.trim() && parts.all(|(a, b)| same(a, b))
             }
             Self::Organization => same(&a.organization, &b.organization),
             Self::JobTitle => same(&a.job_title, &b.job_title),
@@ -110,6 +145,25 @@ impl ContactField {
             Self::Notes => same(&a.notes, &b.notes),
             Self::Addresses => alike(&a.addresses, &b.addresses),
             Self::Members => addresses(a) == addresses(b),
+        }
+    }
+
+    /// Whether a contact says nothing here: it stands as one of which only the name was
+    /// ever told.
+    pub(crate) fn is_blank(self, contact: &Contact) -> bool {
+        match self {
+            Self::Name => contact.display_name.trim().is_empty() && !has_name_parts(contact),
+            Self::Organization => same(&contact.organization, &None),
+            Self::JobTitle => same(&contact.job_title, &None),
+            Self::Department => same(&contact.department, &None),
+            Self::Emails => contact.emails.is_empty(),
+            Self::PhoneNumbers => contact.phone_numbers.is_empty(),
+            Self::Urls => contact.urls.is_empty(),
+            Self::Birthday => contact.birthday.is_none(),
+            Self::Anniversary => contact.anniversary.is_none(),
+            Self::Notes => same(&contact.notes, &None),
+            Self::Addresses => contact.addresses.is_empty(),
+            Self::Members => contact.members.as_ref().is_none_or(Vec::is_empty),
         }
     }
 
@@ -200,6 +254,7 @@ pub fn still_the_one_to_delete(now: &Contact, seen: &Contact) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::change::Found;
     use crate::{ContactAddress, ContactValue, GroupMember};
     use chrono::{NaiveDate, TimeZone, Utc};
 
@@ -243,6 +298,7 @@ mod tests {
             updated_at: at,
             etag: Some("1".into()),
             pending: None,
+            was: None,
         }
     }
 
@@ -373,5 +429,68 @@ mod tests {
         }
         let grown = with(&[|c| c.members = Some(vec![member("a@example.com")])]);
         assert!(still_the_one_to_delete(&grown, &with(&[CHANGES[11].0])));
+    }
+
+    /// A provider makes the name shown from the parts, or keeps only that.
+    #[test]
+    fn a_new_contact_is_looked_for_by_either_of_its_names() {
+        let new = Change::new_item(ada());
+        let shown_only: Set = |c| (c.given_name, c.family_name) = (None, None);
+        let parts_only: Set = |c| c.display_name = "Lovelace, Ada".into();
+        let other: Set = |c| c.family_name = Some("Byron".into());
+        assert!(new.is_called_as(&with(&[shown_only])));
+        assert!(new.is_called_as(&with(&[parts_only])));
+        assert!(!new.is_called_as(&with(&[parts_only, other])));
+        // Nobody has all of no name.
+        let nameless = Change::new_item(with(&[shown_only]));
+        assert!(!nameless.is_called_as(&with(&[shown_only, parts_only])));
+    }
+
+    /// The one that says the same, or says nothing of some of it, is it. One that says
+    /// something else may be somebody else's.
+    #[test]
+    fn a_new_contact_is_found_by_what_it_says() {
+        let new = Change::new_item(ada());
+        let version: Set = |c| {
+            c.id = "c-9".into();
+            c.has_photo = true;
+        };
+        for (at, (theirs, _)) in CHANGES.into_iter().enumerate() {
+            let row = with(&[theirs, version]);
+            // Another given name, but called the same; no organization, address, birthday
+            // or notes, which some providers keep none of.
+            let is_it = [0, 1, 4, 7, 9].contains(&at);
+            let found = if is_it { Found::Is(&row) } else { Found::Maybe };
+            assert_eq!(new.found([&row]), found, "{at}");
+        }
+        let group = Change::new_item(with(&[|c| c.members = Some(Vec::new())]));
+        assert_eq!(group.found([&ada()]), Found::Maybe, "a person is no group");
+    }
+
+    /// Who is in a group goes out in requests of its own at some providers. What else is
+    /// missing in the provider's own answer, it keeps none of.
+    #[test]
+    fn a_new_group_still_lacks_its_members() {
+        let group = with(&[CHANGES[11].1]);
+        let new = Change::new_item(group.clone());
+        assert_eq!(new.left_of_new(&group, true), None);
+        let empty = with(&[CHANGES[11].0, |c| c.notes = None]);
+        let left = new.left_of_new(&empty, true).unwrap();
+        assert_eq!(left.fields, [ContactField::Members]);
+        let left = new.left_of_new(&empty, false).unwrap();
+        assert_eq!(left.fields, [ContactField::Notes, ContactField::Members]);
+        // An empty group has nobody to add.
+        let new = Change::new_item(with(&[CHANGES[11].0]));
+        assert_eq!(new.left_of_new(&ada(), true), None);
+    }
+
+    #[test]
+    fn a_search_reads_names_organization_and_addresses() {
+        for needle in ["lovelace", "ada", "analytic", "ada@"] {
+            assert!(ada().matches(needle), "{needle}");
+        }
+        for needle in ["engine", "byron", "home"] {
+            assert!(!ada().matches(needle), "{needle}");
+        }
     }
 }

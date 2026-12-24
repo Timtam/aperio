@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { ContactList } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { afterLanded } from '@aperio/shared';
 
 /**
  * What the contact editor says when a save landed in part (decision 273): a
@@ -17,15 +18,24 @@ const { invokeMock, onFile, invalidateData } = vi.hoisted(() => {
     hasPhoto: boolean;
     deleteFails: unknown;
     photoFails: unknown;
+    updateFails: unknown;
     /** What is saved waits on this device. */
     waits: boolean;
-  } = { createFails: null, hasPhoto: true, deleteFails: null, photoFails: null, waits: false };
+  } = {
+    createFails: null,
+    hasPhoto: true,
+    deleteFails: null,
+    photoFails: null,
+    updateFails: null,
+    waits: false,
+  };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'delete_contact' && onFile.deleteFails != null) {
       return Promise.reject(onFile.deleteFails);
     }
     if (command === 'update_contact') {
       const { contact } = payload as { contact: Record<string, unknown> };
+      if (onFile.updateFails != null) return Promise.reject(onFile.updateFails);
       if (onFile.waits) return Promise.resolve({ ...contact, pending: 'not_sent' });
       return Promise.resolve({ ...contact, id: `${String(contact.id)}|2` });
     }
@@ -37,7 +47,8 @@ const { invokeMock, onFile, invalidateData } = vi.hoisted(() => {
     if (command === 'create_contact') {
       if (onFile.createFails != null) return Promise.reject(onFile.createFails);
       const request = (payload as { request: Record<string, unknown> }).request;
-      return Promise.resolve({ ...request, id: 'c-1', has_photo: onFile.hasPhoto });
+      const pending = onFile.waits ? { pending: 'not_sent' } : {};
+      return Promise.resolve({ ...request, id: 'c-1', has_photo: onFile.hasPhoto, ...pending });
     }
     return Promise.resolve(null);
   });
@@ -55,16 +66,19 @@ const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as unknown as C
 const STORE = { contactLists: [BOOK] };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => ({ invalidateData }) }));
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+const announce = vi.hoisted(() => vi.fn());
+vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   invalidateData.mockClear();
+  announce.mockClear();
   onFile.createFails = null;
   onFile.hasPhoto = true;
   onFile.deleteFails = null;
   onFile.photoFails = null;
+  onFile.updateFails = null;
   onFile.waits = false;
 });
 
@@ -111,6 +125,19 @@ describe('ContactDialog → a create that landed in part', () => {
     await waitFor(() => expect(document.activeElement).toBe(note));
     expect(onClose).not.toHaveBeenCalled();
     expect(invalidateData).toHaveBeenCalled();
+  });
+
+  it('says of a new contact that waits that it was not sent yet', async () => {
+    onFile.waits = true;
+    const onClose = vi.fn();
+    await createContact(onClose, true);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announce.mock.calls).toEqual([
+      [
+        'Kontakt Anna angelegt. Auf diesem Gerät gespeichert. ' +
+          'Aperio schickt es weiter, sobald der Anbieter antwortet.',
+      ],
+    ]);
   });
 
   it('creates a group without a photo, and closes as created', async () => {
@@ -185,10 +212,10 @@ describe('ContactDialog → a create that landed in part', () => {
     etag: '1',
   };
 
-  /** Give the open contact another name and a photo, and save it. */
-  async function saveWithPhoto(onClose: () => void) {
+  /** Give the open `contact` another name and a photo, and save it. */
+  async function saveWithPhoto(onClose: () => void, contact: object = person) {
     const { ContactDialog } = await import('./ContactDialog');
-    render(<ContactDialog isOpen onClose={onClose} contact={person as never} />);
+    render(<ContactDialog isOpen onClose={onClose} contact={contact as never} />);
     fireEvent.change(screen.getByLabelText('Vorname'), { target: { value: 'Hanna' } });
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'anna.jpg', {
@@ -223,6 +250,44 @@ describe('ContactDialog → a create that landed in part', () => {
       { contact: { id: 'c-1', given_name: 'Hanna', etag: '1' }, before: person },
     ]);
     expect(sent('set_contact_photo')).toMatchObject([{ id: 'c-1|2', listId: 'book-1' }]);
+  });
+
+  const photoWrites = () => {
+    const writes = invokeMock.mock.calls.filter((c) => /_contact/.test(c[0]));
+    return writes.map(([command, payload]) => [command, payload]);
+  };
+  const toBeCreated = { ...person, id: 'aperio-new-1', was: 'aperio-new-1' };
+
+  it('saves a contact still to be created with its photo in one step', async () => {
+    onFile.waits = true;
+    const onClose = vi.fn();
+    await saveWithPhoto(onClose, toBeCreated);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(photoWrites()).toMatchObject([
+      ['update_contact', { photo: { to: { content_type: 'image/jpeg' } } }],
+    ]);
+    expect(announce.mock.calls.flat().join(' ')).toMatch(/Foto für .* gespeichert\./);
+  });
+
+  it.each([
+    [toBeCreated, /^Kontakt .* gespeichert\. Das Foto ließ sich nicht ändern\. Grund: /],
+    [person, /nur zum Teil gespeichert: Sie brach beim Speichern des Fotos ab\. Grund: /],
+  ])('says that the photo was not kept, of %o', async (contact, sentence) => {
+    onFile.updateFails = afterLanded(coreError(Facts.plain('auth', 'no')), 'photo');
+    await saveWithPhoto(vi.fn(), contact);
+    const note = await screen.findByText(sentence);
+    expect(note.textContent).not.toContain('{{');
+    expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
+  });
+
+  it('writes the photo itself where the contact stands by then', async () => {
+    const onClose = vi.fn();
+    await saveWithPhoto(onClose, toBeCreated);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(photoWrites()).toMatchObject([
+      ['update_contact', {}],
+      ['set_contact_photo', { id: 'aperio-new-1|2', listId: 'book-1' }],
+    ]);
   });
 
   it('closes as before when the photo stands too', async () => {

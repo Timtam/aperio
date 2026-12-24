@@ -26,7 +26,10 @@ use cal_core::operation::{
     OperationState, PendingMark, Remaining, SavedBy, StepOutcome, Subject, TaskChange, Turns,
 };
 use cal_core::task_diff::{completes_a_turn, on_one_date, TaskField};
-use cal_core::{recurrence_needs_extras, stands_already, Contact, Error, Landed, Task, TaskStatus};
+use cal_core::{
+    recurrence_needs_extras, stands_already, Contact, ContactPhoto, Error, ErrorClass, Landed,
+    Task, TaskStatus, WriteRefusal, PHOTO_STEP,
+};
 use rusqlite::Connection;
 use tokio::sync::{Notify, OwnedMutexGuard};
 
@@ -34,9 +37,9 @@ use crate::account_gate::now_ms;
 use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::task_capabilities_for_account;
 use crate::cache::{
-    contact_row, drop_contact, drop_task, event_key, family_of, native_id, put_contact, put_task,
-    reread_contacts, reread_tasks, series_of, task_row, task_rows, CacheObserver, CacheStore,
-    CacheUpdatedPayload, SyncScope,
+    contact_row, contact_rows, drop_contact, drop_task, event_key, family_of, native_id,
+    put_contact, put_task, reread_contacts, reread_tasks, series_of, task_row, task_rows,
+    CacheObserver, CacheStore, CacheUpdatedPayload, SyncScope,
 };
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::event_log::EventLogWriter;
@@ -179,6 +182,26 @@ pub(crate) trait Waits: KeptItem {
         _id: Option<&str>,
     ) -> DbResult<()> {
         Ok(())
+    }
+
+    /// The new item `op` arrived, and `row` says how it stands: what was to go with it is
+    /// kept only where that did not come through.
+    fn stands_as_told(
+        _tx: &Connection,
+        _op: &Operation<Change<Self>>,
+        _row: &Self,
+    ) -> DbResult<()> {
+        Ok(())
+    }
+
+    /// What of `op`, which is over, did not come through; it is not kept any longer.
+    fn left_out(_tx: &Connection, _op: &Operation<Change<Self>>) -> DbResult<Option<Error>> {
+        Ok(None)
+    }
+
+    /// The picture that goes out with the new item `op`.
+    fn photo(_c: &Connection, _op: &Operation<Change<Self>>) -> DbResult<Option<ContactPhoto>> {
+        Ok(None)
     }
 
     /// Whether `change` can only be made to an item that stands.
@@ -547,7 +570,49 @@ impl Waits for Task {
 
 impl Waits for Contact {
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
-        contact_row(c, account, list, id)
+        match is_own_name(id) {
+            true => new_items::not_yet_there(c, account, list, id),
+            false => contact_row(c, account, list, id),
+        }
+    }
+
+    fn rows(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Self>> {
+        contact_rows(c, account, list)
+    }
+
+    /// Its picture is a request of its own at some providers.
+    fn stands_as_told(tx: &Connection, op: &Operation<ContactChange>, row: &Self) -> DbResult<()> {
+        // A group has none.
+        match row.has_photo || row.members.is_some() {
+            true => journal::keep_photo(tx, &op.id, None),
+            false => Ok(()),
+        }
+    }
+
+    fn left_out(tx: &Connection, op: &Operation<ContactChange>) -> DbResult<Option<Error>> {
+        if journal::photo_of(tx, &op.id)?.is_none() {
+            return Ok(None);
+        }
+        journal::keep_photo(tx, &op.id, None)?;
+        let detail = "the picture did not come through";
+        let why = Error::refused(ErrorClass::Forbidden, WriteRefusal::ServerRefused, detail);
+        Ok(Some(why.after_landed(PHOTO_STEP)))
+    }
+
+    fn answered(
+        _operations: &Operations,
+        tx: &Connection,
+        op: &Operation<ContactChange>,
+        row: Option<&Self>,
+        now: i64,
+    ) -> DbResult<bool> {
+        let place = (op.account.as_str(), op.list.as_str(), op.item.as_str());
+        new_items::arrived_after_all::<Self>(tx, place, row.is_none(), now)?;
+        Ok(true)
+    }
+
+    fn photo(c: &Connection, op: &Operation<ContactChange>) -> DbResult<Option<ContactPhoto>> {
+        journal::photo_of(c, &op.id)
     }
 
     fn put_row(&self, c: &Connection, account: &str, list: &str, _id: &str) -> DbResult<()> {
@@ -580,6 +645,13 @@ impl Waits for Contact {
 
     fn marked(self, pending: Option<PendingMark>) -> Self {
         Self { pending, ..self }
+    }
+
+    fn that_was(self, name: &str) -> Self {
+        Self {
+            was: Some(name.to_owned()),
+            ..self
+        }
     }
 
     fn what(edit: PendingEdit<Self, ContactField>) -> PendingWhat {
@@ -1230,7 +1302,7 @@ impl Operations {
         let Some(row) = Task::row(tx, account, list, id)? else {
             return Ok(None);
         };
-        let ops = journal::of_item(tx, account, list, item)?;
+        let mut ops = journal::of_item(tx, account, list, item)?;
         if matches!(next, Next::Delete) && new_items::deleted_here(tx, &ops)? {
             return Ok(Some(Begun::Over));
         }
@@ -1239,9 +1311,9 @@ impl Operations {
             return Ok(None);
         }
         let is_new = is_own_name(id);
-        let ops = match is_new && new_items::tried_anew(tx, &ops, &made_for, now)? {
-            true => journal::of_item(tx, account, list, item)?,
-            false => ops,
+        let anew = match is_new {
+            true => new_items::tried_anew(&mut ops, &made_for, now),
+            false => None,
         };
         let open: Vec<&Operation> = ops.iter().filter(|op| op.state.is_open()).collect();
         let current = laid(&row, &open);
@@ -1337,6 +1409,9 @@ impl Operations {
             apart: turned || apart,
             again,
         };
+        if let Some(op) = &anew {
+            journal::put(tx, op)?;
+        }
         keep_behind(tx, &row, &open, next, joins, now)?;
         // Of a new task the row is what it is to be created as.
         let row = match is_new {
@@ -1928,7 +2003,7 @@ fn landed<T: Waits>(
     if op.queued {
         op.rest(OperationState::Landed, now);
         op.announced = op.kind.is_of_a_turn();
-        op.last_error = None;
+        op.last_error = T::left_out(tx, &op)?.as_ref().map(kept_error);
         journal::put(tx, &op)?;
         journal::trim_arrived(tx)?;
     } else {
@@ -2031,26 +2106,17 @@ fn turn_ended(tx: &Connection, op: &mut Operation, row: &Task, left: TaskChange)
     Ok(())
 }
 
-/// A change of the task `id` arrived, and its row is still as it was before. Where it
-/// is one whose creation got no answer, that arrived too, though it may have been turned
-/// away since: looked for later it would be completed, or gone, and come back. Nor is
-/// the next turn of a task to come that stood open again. `gone`: it is not there any
-/// more now. Whether one was found.
+/// [`new_items::arrived_after_all`] for the task `id`; looked for later, one that was
+/// completed would come back as well. Nor is the next turn of a task to come that stood
+/// open again.
 fn created_after_all(
     tx: &Connection,
     (account, list, id): (&str, &str, &str),
     gone: bool,
     now: i64,
 ) -> DbResult<bool> {
-    let mut arrived = false;
+    let mut arrived = new_items::arrived_after_all::<Task>(tx, (account, list, id), gone, now)?;
     if let Some(row) = task_row(tx, account, list, id)? {
-        let new = journal::of_list::<TaskChange>(tx, account, list)?;
-        for op in new.iter().filter(|op| op.kind.is_new() && op.unsure) {
-            // The one before it may have become the row.
-            if let Some(op) = journal::get::<TaskChange>(tx, &op.id)? {
-                arrived |= new_items::stands_after_all(tx, &op, &row, gone, now)?;
-            }
-        }
         let ops = journal::open_of(tx, account)?.into_iter();
         let ops = ops.filter_map(AnyOperation::of_a_task);
         for mut op in ops.filter(|op| op.list == list && op.unsure) {

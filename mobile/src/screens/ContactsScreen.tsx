@@ -24,6 +24,7 @@ import {
   searchContacts,
 } from '../api/contacts';
 import {
+  lastingKey,
   pendingSuffix,
   primaryChannelValue,
   readErrorMessage,
@@ -510,7 +511,7 @@ export default function ContactsScreen({
         <SectionList
           accessibilityRole="list"
           sections={sections}
-          keyExtractor={(c) => c.id}
+          keyExtractor={lastingKey}
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
           refreshControl={
