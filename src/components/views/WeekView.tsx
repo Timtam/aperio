@@ -1041,7 +1041,12 @@ export function WeekView() {
           invalidateData();
           const kept =
             originalKeptSentence(
-              [{ title: err.title, original_left_in: err.calendarId }],
+              [
+                {
+                  title: err.title,
+                  original_left_in: { container: err.calendarId, deletion: 'busy' },
+                },
+              ],
               (id) => calendars.find((c) => c.id === id)?.name,
               t,
             ) ?? eventWriteErrorMessage(err, t);

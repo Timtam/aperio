@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cal_core::{
-    BusyDetail, NewTask, RecurrenceAnchor, RecurrenceFrequency, RecurrencePlacement, Section, Task,
-    TaskList, TaskRecurrence, TaskStatus, TasksFeature,
+    BusyDetail, NewTask, OriginalDeletion, RecurrenceAnchor, RecurrenceFrequency,
+    RecurrencePlacement, Section, Task, TaskList, TaskRecurrence, TaskStatus, TasksFeature,
 };
 
 use super::*;
@@ -387,7 +387,13 @@ async fn the_cache_drops_a_moved_original_only_where_its_delete_went_through() {
             .unwrap();
 
         assert_eq!(*provider.deleted.lock().unwrap(), ["t-old"]);
-        assert_eq!(saved.original_left_in.as_deref(), left_in);
+        let left = saved
+            .original_left_in
+            .map(|left| (left.container, left.deletion));
+        assert_eq!(
+            left,
+            left_in.map(|list| (list.into(), OriginalDeletion::Busy))
+        );
         let cached = f.cache.read_tasks(ACC, "L1").unwrap();
         assert_eq!(
             cached.iter().any(|t| t.id == "t-old"),

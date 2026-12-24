@@ -145,6 +145,26 @@ pub fn give_colour(
     }
 }
 
+/// An event a save moved lies under `to` now (calendar and id), and what was known here
+/// of its colour with it. The colour the save names is kept on this device where that
+/// calendar stores none; where the colour travels with the event, nothing is kept.
+pub(crate) fn colour_after_move(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    db: &SharedConn,
+    to: (&str, &str),
+    label: Option<&ColorLabelId>,
+) {
+    let (calendar, event) = to;
+    if external(registry, calendar).is_none() || stores_colours(registry, cache, calendar) {
+        return forget_colour(db, event);
+    }
+    let Some(label) = label else { return };
+    if let Err(err) = OverridesRepo::new(db).set_event_color_label(event, label.as_str()) {
+        tracing::warn!(?err, "a moved event's colour could not be kept here");
+    }
+}
+
 /// The external account a calendar belongs to.
 fn external(registry: &AdapterRegistry, calendar: &str) -> Option<String> {
     registry

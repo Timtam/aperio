@@ -3,7 +3,8 @@
 //! ([`crate::event_reminders`]).
 //!
 //! No provider knows of either. So every change is told to the user's other
-//! devices, and this is the one place that writes and tells: what the user
+//! devices. What only this device knows of an event, its colour and its meeting,
+//! moves along untold. This is the one place that writes and tells: what the user
 //! says about a group or a reminder, and what follows from an event that was
 //! moved, saved or deleted. Ids are the SERIES MASTER's; handing on the id of
 //! an occurrence finds no row and rightly changes nothing.
@@ -166,7 +167,8 @@ impl<'a> EventLinks<'a> {
     /// move is no unlinking, so its group and its private reminders go along.
     /// This cannot be derived from evidence every device has, so it travels:
     /// the moved rows, and the emptied old ones, so a peer still holding them
-    /// stops ringing.
+    /// stops ringing. What only this device knows of it goes along in silence: its
+    /// colour here, and the meeting Aperio made for it.
     ///
     /// `sent` is the id the save named, `held` the one the cache held
     /// (`EventWriteTicket::held_id`): an editor opened before a refresh
@@ -188,6 +190,18 @@ impl<'a> EventLinks<'a> {
         });
         for id in ids {
             self.reminders_moved((from, id), to);
+            self.known_here_moved((from, id), to);
+        }
+    }
+
+    /// What other devices never hear of an event follows it from `from` to `to`.
+    fn known_here_moved(&self, from: (&str, &str), to: (&str, &str)) {
+        let shared = self.db.shared();
+        if let Err(err) = OverridesRepo::new(&shared).event_color_moved(from, to) {
+            tracing::warn!(?err, "an event's colour on this device is lost");
+        }
+        if let Err(err) = MeetingsRepo::new(&shared).moved(from, to) {
+            tracing::warn!(?err, "an event's meeting is not known by it any more");
         }
     }
 
@@ -207,12 +221,7 @@ impl<'a> EventLinks<'a> {
             true => self.reminders_dropped(name),
             false => self.reminders_moved(name, to),
         }
-        if let Err(err) = OverridesRepo::new(&shared).heal_event_color(name.1, to.1) {
-            tracing::warn!(?err, "a new event's colour on this device is lost");
-        }
-        if let Err(err) = MeetingsRepo::new(&shared).heal(name.1, to.1) {
-            tracing::warn!(?err, "a new event's meeting is not known by it any more");
-        }
+        self.known_here_moved(name, to);
     }
 
     /// The event Aperio named `event_id` itself is not to come any more. Its meeting
@@ -257,12 +266,14 @@ impl<'a> EventLinks<'a> {
     }
 
     /// The rest of a save was written onto an event that a move had just put at
-    /// `landed` (calendar and id), and that gave it yet another id: both follow,
+    /// `landed` (calendar and id), and that gave it yet another id: all follows,
     /// the group with the saved title and start, the reminders told as those of
     /// the move were.
     pub fn saved_after_move(&self, landed: (&str, &str), saved: &Event) {
         self.saved(&saved.calendar_id, landed.1, None, saved);
-        self.reminders_moved(landed, (&saved.calendar_id, &saved.id));
+        let to = (saved.calendar_id.as_str(), saved.id.as_str());
+        self.reminders_moved(landed, to);
+        self.known_here_moved(landed, to);
     }
 
     /// An event was deleted. It cannot go on meaning the same appointment as

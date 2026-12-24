@@ -692,12 +692,22 @@ erneut zu.
 
 Verschiebst du eine Aufgabe oder einen Termin in eine andere Liste oder einen
 anderen Kalender — außer zwischen zwei lokalen von Aperio, auch innerhalb
-eines Kontos —, legt Aperio dort eine Kopie an und löscht dann das Original. Ist der Anbieter beim Löschen ausgelastet, steht das
-Verschobene am Ziel, und das Original bleibt, wo es war. Aperio nennt die
-Liste oder den Kalender, in dem es noch steht.
+eines Kontos —, legt Aperio dort eine Kopie an und löscht dann das Original.
+Geht das Löschen gerade nicht, steht das Verschobene am Ziel, und das Original
+bleibt vorerst, wo es war. Verschiebe es nicht noch einmal, denn das legte am
+Ziel eine zweite Kopie an.
 
-Was du tun kannst: Lösche das Original dort selbst. Verschiebe es nicht noch
-einmal, denn das legte am Ziel eine zweite Kopie an.
+**Bei einem Termin** löscht Aperio das Original selbst, sobald der Anbieter
+wieder antwortet. Bis dahin trägt es eine Markierung, und unter
+**Einstellungen → Ausstehende Änderungen** steht „Original eines verschobenen
+Termins löschen“. Hat jemand das Original inzwischen geändert oder könnte das
+Löschen Gäste benachrichtigen, fragt Aperio dich dort vorher. Lehnt der
+Anbieter das Löschen ab, steht dort, warum, und du kannst es noch einmal
+versuchen. Sagt Aperio, dass sich das Original nicht löschen ließ, lösche es
+selbst.
+
+**Bei einer Aufgabe** nennt Aperio die Liste, in der das Original noch steht,
+wenn der Anbieter ausgelastet war. Lösche es dort selbst.
 
 Bricht das Verschieben einer Aufgabe bei ihren Unteraufgaben ab, weil der
 Anbieter ausgelastet ist, nennt Aperio die Unteraufgaben, die nicht mitkamen.

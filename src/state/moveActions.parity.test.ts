@@ -102,6 +102,9 @@ const rowAt = (slot: string, extra: object = {}) =>
     ...extra,
   });
 
+const BUSY_IN_C1 = { container: 'c1', deletion: 'busy' };
+const BUSY_IN_L1 = { container: 'L1', deletion: 'busy' };
+
 const SHAPES = {
   // Exchange lists the changed 5 June's slot among the exceptions and keeps
   // its row; the 3 June is deleted.
@@ -311,7 +314,7 @@ describe('an occurrence moved: a busy cancel after its copy landed keeps the ori
         : Promise.resolve({ id: 'copy', title: 'Standup', calendar_id: 'c2' }),
     );
     await expect(desktopMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).resolves.toEqual(
-      expect.objectContaining({ id: 'copy', original_left_in: 'c1' }),
+      expect.objectContaining({ id: 'copy', original_left_in: BUSY_IN_C1 }),
     );
     expect(invokeMock.mock.calls.map((c) => c[0])).toEqual([
       'settle_event',
@@ -324,7 +327,7 @@ describe('an occurrence moved: a busy cancel after its copy landed keeps the ori
     phone.createEvent.mockResolvedValue({ id: 'copy', title: 'Standup', calendar_id: 'c2' });
     phone.addEventExdate.mockRejectedValue(busy);
     await expect(phoneMoveOrCopy(occurrence, 'c2', 'move', 'occurrence')).resolves.toEqual(
-      expect.objectContaining({ id: 'copy', original_left_in: 'c1' }),
+      expect.objectContaining({ id: 'copy', original_left_in: BUSY_IN_C1 }),
     );
     expect(phone.settleEvent).toHaveBeenCalledWith('e1', 'c1');
     expect(phone.createEvent).toHaveBeenCalledTimes(1);
@@ -709,7 +712,7 @@ describe('a task moved to another list leaves its people behind, on the desktop 
     const busy = coreError(Facts.busy());
     const kept = (row: Task) =>
       row.id === 't1'
-        ? Promise.resolve({ ...row, id: 't1-new', original_left_in: 'L1' })
+        ? Promise.resolve({ ...row, id: 't1-new', original_left_in: BUSY_IN_L1 })
         : Promise.reject(busy);
     invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => kept(args.task));
     phone.updateTask.mockImplementation(kept);
@@ -720,7 +723,7 @@ describe('a task moved to another list leaves its people behind, on the desktop 
       );
       expect(writeErrorOf(err)).toEqual(Facts.partlySaved('subtasks', Facts.busy()));
       expect(movedRowsOf(err)).toEqual([
-        expect.objectContaining({ id: 't1-new', original_left_in: 'L1' }),
+        expect.objectContaining({ id: 't1-new', original_left_in: BUSY_IN_L1 }),
       ]);
     }
   });

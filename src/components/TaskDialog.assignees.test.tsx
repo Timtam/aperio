@@ -50,7 +50,9 @@ const { invokeMock, members, saved } = vi.hoisted(() => {
         ...task,
         ...(saved.newId[task.id] ? { id: saved.newId[task.id] } : {}),
         ...(saved.leftOut[task.id] ? { left_out: saved.leftOut[task.id] } : {}),
-        ...(saved.keptIn[task.id] ? { original_left_in: saved.keptIn[task.id] } : {}),
+        ...(saved.keptIn[task.id]
+          ? { original_left_in: { container: saved.keptIn[task.id], deletion: 'busy' } }
+          : {}),
       });
     }
     if (command === 'task_list_members') {

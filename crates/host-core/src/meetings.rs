@@ -377,6 +377,17 @@ impl<'a> MeetingsRepo<'a> {
         Ok(changed > 0)
     }
 
+    /// The event lies under `to` now (calendar and id), and so does its meeting. In
+    /// another calendar it is described anew once it is seen there: by its old
+    /// description it would be taken for its look-alike in the calendar it left.
+    pub fn moved(&self, from: (&str, &str), to: (&str, &str)) -> Result<(), MeetingsError> {
+        let goes = from.1 == to.1 || self.heal(from.1, to.1)?;
+        match goes && from.0 != to.0 {
+            true => self.refresh_signature(to.1, to.0, "", ""),
+            false => Ok(()),
+        }
+    }
+
     pub fn unbind(&self, event_id: &str) -> Result<Option<EventMeeting>, MeetingsError> {
         let existing = self.get(event_id)?;
         if let Some(meeting) = &existing {

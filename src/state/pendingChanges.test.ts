@@ -127,6 +127,7 @@ describe('the news of the changes that waited', () => {
     account_id: 'google',
     account_name: null,
     kind,
+    of_a_move: false,
     state,
     title: 'Milch',
     occurrence: null as PendingNews['occurrence'],
@@ -147,6 +148,13 @@ describe('the news of the changes that waited', () => {
     expect(said(news('landed'), news('landed', 'delete_task'))?.text).toBe(
       '2 Änderungen sind beim Anbieter angekommen.',
     );
+  });
+
+  it('names the original of a moved event as that', () => {
+    const over = (state: 'landed' | 'refused') =>
+      said({ ...news(state, 'delete_event'), title: 'Yoga', of_a_move: true })?.text;
+    expect(over('landed')).toContain('„Yoga (Original)“');
+    expect(over('refused')).toContain('„Yoga (Original)“');
   });
 
   it('names the day of one occurrence: its siblings are called the same', () => {
@@ -497,6 +505,10 @@ describe('an entry of the list', () => {
     );
     expect(pendingSummary(aChange(), google({ paused: true }), words)).toBe(
       'Aufgabe ändern, pausiert',
+    );
+    const original = aChange({ kind: 'delete_event', of_a_move: true });
+    expect(pendingSummary(original, google(), words)).toBe(
+      'Original eines verschobenen Termins löschen, noch nicht gesendet',
     );
     // A pause holds only what waits.
     expect(
@@ -869,6 +881,11 @@ describe('what a change changes', () => {
     const gone = anEventEdit({ after: null, fields: [], theirs, their_fields: ['attendees'] });
     const deletion = aChange({ kind: 'delete_event', state: 'question', what: gone });
     expect(pendingStateText(deletion, google(), words)).toContain('trotzdem gelöscht');
+    // You did not delete an original: you moved the event.
+    expect(pendingStateText({ ...deletion, of_a_move: true }, google(), words)).toBe(
+      '„Zahnarzt (Original)“ wurde beim Anbieter geändert, seit du den Termin verschoben hast. ' +
+        'Soll es trotzdem gelöscht werden?',
+    );
   });
 
   it('says what you answered, and what of the event is another by now', () => {

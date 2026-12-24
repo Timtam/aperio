@@ -19,8 +19,11 @@ use std::sync::Arc;
 use adapter_local::LocalAdapter;
 use cal_core::event_change::{answer, is_another_to_answer, past_the_others};
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
-use cal_core::operation::{is_own_name, unique_part, Asked, Next, PendingMark, Subject};
-use cal_core::{AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed, NewEvent};
+use cal_core::operation::{is_own_name, unique_part, Asked, Next, PendingMark, SavedBy, Subject};
+use cal_core::{
+    AttendeeStatus, CalendarFeature, Error, Event, ItemRef, Landed, NewEvent, OriginalDeletion,
+    OriginalLeft,
+};
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
 use serde::{Deserialize, Serialize};
@@ -35,6 +38,7 @@ use crate::event_log::EventLogWriter;
 use crate::event_versions;
 use crate::event_write::{self, EventWriteTicket};
 use crate::invitation_mail::provider_may_cancel;
+use crate::moves::original_left;
 use crate::operations::{ItemBegun, ItemSent, Meant, Operations, Shown, Turn};
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::reminders::apply_default_reminder_policy;
@@ -171,6 +175,12 @@ impl<'a> EventWriteHost<'a> {
         (again, turn)
     }
 
+    /// The event a save moved lies under `to` now: [`calendar_facts::colour_after_move`].
+    fn colour_after_move(&self, to: (&str, &str), save: &Event) {
+        let label = save.color_label.as_ref();
+        calendar_facts::colour_after_move(self.registry, self.cache, &self.db.shared(), to, label);
+    }
+
     /// Why nothing about the event `id` can go out: its provider does not have it yet.
     fn not_there_yet(&self, account: &str, (calendar, id): (&str, &str)) -> Option<Error> {
         let operations = self.operations;
@@ -178,19 +188,19 @@ impl<'a> EventWriteHost<'a> {
     }
 
     /// Whether the save `next` of the event `id` waits, is sent now and may wait where
-    /// that fails, or is sent as ever. `tells`: its guests are to be told. The phone's own
-    /// calendar is at hand at any time, so nothing waits for it.
+    /// that fails, or is sent as ever. The phone's own calendar is at hand at any time, so
+    /// nothing waits for it.
     fn begin(
         &self,
         account: &str,
         (calendar, id): (&str, &str),
-        (next, tells): (Next<Event>, bool),
+        (next, how): (Next<Event>, Meant),
         before: Option<&Event>,
         may_wait: bool,
     ) -> cal_core::Result<ItemBegun<Event>> {
         let operations = self.operations;
         if may_wait && !operations.is_device_account(account) {
-            return operations.begin_item(account, calendar, id, next, before, tells);
+            return operations.begin_item(account, calendar, id, next, before, how);
         }
         Ok(ItemBegun::Goes {
             sent: operations.item_outside::<Event>(account, calendar, id),
@@ -312,6 +322,79 @@ impl<'a> EventWriteHost<'a> {
         }
         self.kept(calendar);
         shown.ok_or(err)
+    }
+
+    /// The event `id` of the calendar `from` (its account and that) stands somewhere else
+    /// by now: delete this original. `Some` where it is still there. Whoever asks holds its
+    /// turn.
+    ///
+    /// A move is no cancellation: nobody is mailed. Nor does the request name a version, as
+    /// an original kept for a change made meanwhile would stand beside the event. Sent only
+    /// later, it does: you may have changed the original by then because you want it.
+    async fn delete_original(&self, from: (&str, &str), id: &str) -> Option<OriginalLeft> {
+        let (account, calendar) = from;
+        let original = ItemRef::new(calendar, id);
+        let failed = |err: Error| {
+            tracing::warn!(account, %err, "the original of a moved event may still be there");
+            Some(original_left(calendar, &err))
+        };
+        if account == LOCAL_ID {
+            let deleted = self.local.delete_event(&original, false).await;
+            let left = match deleted {
+                Ok(()) | Err(Error::NotFound(_)) => {
+                    self.log_deleted(id);
+                    None
+                }
+                Err(err) => failed(err),
+            };
+            self.notice.changed();
+            return left;
+        }
+        let operations = self.operations;
+        operations.item_left::<Event>(account, calendar, id);
+        let gone = || {
+            self.read_again(account, calendar);
+            self.notice.changed();
+        };
+        let Some(ext) = self.registry.calendar_adapter(account) else {
+            // Its account went while the editor was open: nothing is left to clean up.
+            gone();
+            return None;
+        };
+        let left = |deletion| {
+            Some(OriginalLeft {
+                container: calendar.to_string(),
+                deletion,
+            })
+        };
+        let how = Meant {
+            by: SavedBy::Aperio,
+            tells: false,
+        };
+        let begun = self.begin(account, (calendar, id), (Next::Delete, how), None, true);
+        let sent = match begun {
+            Ok(ItemBegun::Goes { sent, .. }) => sent,
+            Ok(ItemBegun::Waits(_)) => {
+                self.kept(calendar);
+                return left(OriginalDeletion::Waits);
+            }
+            Err(err) => return failed(err),
+        };
+        let err = match ext.delete_event(&original, false).await {
+            Ok(()) | Err(Error::NotFound(_)) => {
+                operations.item_saved::<Event>(&sent, None);
+                gone();
+                return None;
+            }
+            Err(err) => err,
+        };
+        match self.failed(from, &sent, err) {
+            Ok(shown) if shown.pending == Some(PendingMark::NotSaved) => {
+                left(OriginalDeletion::Refused)
+            }
+            Ok(_) => left(OriginalDeletion::Waits),
+            Err(err) => failed(err),
+        }
     }
 }
 
@@ -492,8 +575,6 @@ struct Move {
     /// no cached row of the calendar the event was read from counts as an opened
     /// copy until a refresh has read it again (decision 106).
     write: EventWriteTicket,
-    /// Whether the event's calendar stores its colour itself.
-    stores_colour: bool,
 }
 
 /// Save an edited event.
@@ -571,11 +652,7 @@ pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_cor
     if source == LOCAL_ID && target == LOCAL_ID {
         return move_locally(host, event, &previous).await;
     }
-    let save = Move {
-        event,
-        write,
-        stores_colour,
-    };
+    let save = Move { event, write };
     if source == target {
         if let Some(moved) = move_at_provider(host, &save, &previous, &source).await? {
             return Ok(moved);
@@ -614,6 +691,7 @@ async fn create_elsewhere(
     // Before it goes from there, and what hangs on it with it.
     let to = (calendar, created.id.as_str());
     host.links().goes_by((previous, &event.id), to);
+    host.colour_after_move(to, &event);
     operations.went_elsewhere::<Event>(source, previous, &event.id);
     host.kept(previous);
     Ok(created)
@@ -684,7 +762,11 @@ async fn save_at_provider(
         before.id = host.named_now(account, &calendar, &before.id);
     }
     let changed = || Error::Conflict("what you change was changed since you opened it".into());
-    let next = (Next::Edit(Box::new(event.clone())), event.send_invitations);
+    let how = Meant {
+        tells: event.send_invitations,
+        ..Meant::default()
+    };
+    let next = (Next::Edit(Box::new(event.clone())), how);
     let seen = before.clone().map(|before| as_named(before, &id));
     let begun = host.begin(account, (&calendar, &id), next, seen.as_ref(), may_wait)?;
     let sent = match begun {
@@ -837,18 +919,16 @@ async fn move_at_provider(
     if saved.id != landed.id {
         host.links().saved_after_move(at, &saved);
     }
-    if save.stores_colour {
-        calendar_facts::forget_colour(&host.db.shared(), &saved.id);
-    }
+    host.colour_after_move((&saved.calendar_id, &saved.id), event);
     Ok(Some(saved))
 }
 
 /// A move with at least one external side, across providers too. The event is
 /// created at the target FIRST, so a move that fails halfway leaves two rather
-/// than none. The original's delete is best effort: the event stands at the
-/// target by then, and an error would invite moving it again. A busy provider
-/// that kept the original is said on the returned row (`original_left_in`,
-/// decision 277), never in the sync log.
+/// than none. The original goes after that, now or once its provider takes that
+/// ([`EventWriteHost::delete_original`]). One that is still there is said on the
+/// returned row (`original_left_in`), never in the sync log, and is no error, which would
+/// invite moving the event again.
 ///
 /// `from` is the calendar the event leaves and its account.
 async fn copy_and_delete(
@@ -858,7 +938,7 @@ async fn copy_and_delete(
     from: (&str, &str),
     target: &str,
 ) -> cal_core::Result<Event> {
-    let Move { event, write, .. } = save;
+    let Move { event, write } = save;
     let (previous, source) = from;
     let calendar = event.calendar_id.as_str();
     let mut copy = event_write::event_at_target(&event, changed, source != target);
@@ -873,29 +953,7 @@ async fn copy_and_delete(
     // nothing takes the event for a deleted one in between.
     let to = (calendar, created.id.as_str());
     host.links().moved(previous, &event.id, write.held_id(), to);
-    // A move is no cancellation: nobody is mailed. Nor does it name a version: the
-    // event stands at the target by now, and an original kept for a change made
-    // meanwhile would stand beside it.
-    let original = ItemRef::new(previous, &event.id);
-    let deleted = if source == LOCAL_ID {
-        host.local.delete_event(&original, false).await
-    } else {
-        match host.registry.calendar_adapter(source) {
-            Some(ext) => ext.delete_event(&original, false).await,
-            // Its account went while the editor was open: there is nothing left
-            // to clean up.
-            None => Ok(()),
-        }
-    };
-    if let Err(err) = &deleted {
-        tracing::warn!(
-            event_id = %event.id,
-            source = %previous,
-            target = %calendar,
-            %err,
-            "delete from source calendar failed after move; duplicate may exist",
-        );
-    }
+    host.colour_after_move(to, &event);
     // Each LOCAL side tells the other devices its own half; a provider brings
     // them the rest.
     if target == LOCAL_ID {
@@ -903,17 +961,7 @@ async fn copy_and_delete(
     } else {
         host.notice.external_calendar_written(calendar);
     }
-    if source == LOCAL_ID {
-        host.log_deleted(&event.id);
-    } else {
-        let operations = host.operations;
-        operations.item_left::<Event>(source, previous, &event.id);
-    }
-    host.read_again(source, previous);
-    host.notice.changed();
-    if crate::moves::original_kept(&deleted) {
-        created.original_left_in = Some(previous.to_string());
-    }
+    created.original_left_in = host.delete_original((source, previous), &event.id).await;
     Ok(created)
 }
 
@@ -951,7 +999,11 @@ pub async fn delete_event(
                 host.kept(calendar);
                 return Ok(None);
             }
-            let next = (Next::Delete, send_cancellations);
+            let how = Meant {
+                tells: send_cancellations,
+                ..Meant::default()
+            };
+            let next = (Next::Delete, how);
             let begun = host.begin(&account, (calendar, id), next, None, may_wait)?;
             let sent = match begun {
                 ItemBegun::Waits(kept) => {
@@ -1167,7 +1219,7 @@ pub async fn answer_event(
         .and_then(|(shown, you)| answer(&shown, &you, status));
     let begun = match change {
         Some(change) => {
-            let next = (Next::Own(Box::new(change)), false);
+            let next = (Next::Own(Box::new(change)), Meant::default());
             host.begin(&account, (calendar_id, id), next, None, true)?
         }
         None => ItemBegun::Goes {

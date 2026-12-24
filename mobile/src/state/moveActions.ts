@@ -104,8 +104,8 @@ export async function moveOrCopyTask(
  * the series started at that occurrence and could lose its rule.
  *
  * Returns the moved row of a whole-series move, the one write that deletes an
- * original: where it could not, the row carries `original_left_in` (decision
- * 277), for the surface to say. `null` for everything else.
+ * original: where that is still there, the row carries `original_left_in`
+ * (decision 277), for the surface to say. `null` for everything else.
  *
  * The row written takes the zones the core gives for `steps.target`
  * (`zonesWrittenInto`; a row with times none where the calendar stores none,
@@ -183,7 +183,10 @@ export async function moveOrCopyEvent(
       const removed = await removeOriginalAfterCopy('source-delete', () =>
         addEventExdate(seriesIdOf(event), occIso, event.calendar_id),
       );
-      if (!removed) return { ...created, original_left_in: event.calendar_id };
+      if (!removed) {
+        const left = { container: event.calendar_id, deletion: 'busy' as const };
+        return { ...created, original_left_in: left };
+      }
     }
   }
   return null;

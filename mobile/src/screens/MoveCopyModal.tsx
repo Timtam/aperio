@@ -90,7 +90,7 @@ export default function MoveCopyModal({
   const [scope, setScope] = useState<MoveCopyScope>('occurrence');
   // What a move or a copy left that doing it again would write twice: a new
   // series that may stand (210), a task without one of its follow-up steps
-  // (273), an original the provider was too busy to delete (277). Said in
+  // (273), an original that is still there (277). Said in
   // place of the form, focused, with only Close.
   const { notice, showNotice } = useCloseOnlyNotice();
   // Every way out of the notice is its Close, as in the editor's: the header
@@ -459,7 +459,7 @@ export default function MoveCopyModal({
         moved = tasksMoved;
       }
       invalidateData();
-      // An original the provider was too busy to delete (277): said, and
+      // An original that is still there (277): said, and
       // only closed — moving it again would make a second copy.
       // A moved task whose copy stands without its people or section says so
       // too.

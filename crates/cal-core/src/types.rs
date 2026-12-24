@@ -210,6 +210,32 @@ pub enum InvitationImport {
     KeptTentative,
 }
 
+/// The original of something moved: still where it came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct OriginalLeft {
+    /// The calendar or list it stands in.
+    pub container: String,
+    pub deletion: OriginalDeletion,
+}
+
+/// What becomes of the original of something moved ([`OriginalLeft`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum OriginalDeletion {
+    /// Aperio deletes it as soon as it can. Until then that is one of the changes that
+    /// wait.
+    Waits,
+    /// Its provider turned the deletion down. It stays among the changes that wait, where
+    /// you can try it again.
+    Refused,
+    /// Its provider was busy, and nobody tries again.
+    Busy,
+    /// It could not be deleted, or no answer says that it was, and nobody tries again.
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "ts-export",
@@ -340,14 +366,11 @@ pub struct Event {
     /// name them; empty everywhere else. NOT persisted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deletions_not_restored: Vec<DateTime<Utc>>,
-    /// Transient read-only result of a move to another calendar or list: the
-    /// container the original stayed in, because the provider was busy and
-    /// turned its delete away after the copy at the target landed (decision
-    /// 277; Toni, 2026-10-23). The move stands; the surfaces say to delete the
-    /// original and not to move again. Set only on the row a move returns;
-    /// `None` everywhere else. NOT persisted.
+    /// Transient read-only result of a move to another calendar: its original is
+    /// still in the one it came from. The move stands. Set only on the row a move
+    /// returns; `None` everywhere else. NOT persisted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub original_left_in: Option<String>,
+    pub original_left_in: Option<OriginalLeft>,
     /// Transient read-only result of a create: the new series stands, its
     /// deleted occurrences were proven and its invitees invited, but the last
     /// look at it brought no answer, and this is why (Toni, 2026-12-22). Taken
@@ -1044,14 +1067,9 @@ pub struct Task {
     pub updated_at: DateTime<Utc>,
     pub completed_at: Option<DateTime<Utc>>,
     pub etag: Option<String>,
-    /// Transient read-only result of a move to another calendar or list: the
-    /// container the original stayed in, because the provider was busy and
-    /// turned its delete away after the copy at the target landed (decision
-    /// 277; Toni, 2026-10-23). The move stands; the surfaces say to delete the
-    /// original and not to move again. Set only on the row a move returns;
-    /// `None` everywhere else. NOT persisted.
+    /// As [`Event::original_left_in`], of a move to another list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub original_left_in: Option<String>,
+    pub original_left_in: Option<OriginalLeft>,
     /// Transient read-only result of a create asked to keep what landed
     /// ([`NewTask::keep_what_landed`], a move's copy): the parts a later
     /// request of the create could not write after the task itself stood.
@@ -1956,7 +1974,8 @@ mod as_read_tests {
             "send_invitations": true, "truncate_tail_overrides": true,
             "accepts_exception_loss": true, "occurrence_shift_minutes": 60,
             "deletions_not_restored": ["2026-12-07T09:00:00Z"],
-            "original_left_in": "private", "keep_attendees": true,
+            "original_left_in": {"container": "private", "deletion": "busy"},
+            "keep_attendees": true,
             "last_look_error": {"code": "network", "message": "time"},
             "keep_fields": ["title"], "clear_attendees": true, "clear_recurrence": true,
             "clear_zone": true, "clear_end_zone": true, "zones_read_only": true,

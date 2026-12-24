@@ -273,7 +273,7 @@ export function prepareWrite(
  * drop the rule, so the master is loaded and moved as it is, with its real
  * deletions only (`prepareWrite`).
  *
- * Returns the moved row: where its original could not be deleted, it carries
+ * Returns the moved row: where its original is still there, it carries
  * `original_left_in` (decision 277), for the surface to say.
  *
  * `steps.source` is the calendar the series is moved from: its end is settled
@@ -396,7 +396,10 @@ export async function moveOrCopyEvent(
       const removed = await removeOriginalAfterCopy('source-delete', () =>
         addEventExdate(seriesIdOf(event), occIso, event.calendar_id),
       );
-      if (!removed) return { ...created, original_left_in: event.calendar_id };
+      if (!removed) {
+        const left = { container: event.calendar_id, deletion: 'busy' as const };
+        return { ...created, original_left_in: left };
+      }
     }
   }
   return null;

@@ -1,10 +1,12 @@
-// What a move says when its original stayed behind (decision 277).
+// What a move says when its original stayed behind.
 //
 // A move to another account writes the copy at the target and then deletes the
-// original. When the provider is busy for that delete, the move stands and the
-// host marks the returned row with `original_left_in`: the container the
-// original is still in. The person deletes it there; moving it again would
-// make a second copy at the target.
+// original. Where that is still there, the move stands and the host marks the
+// returned row with `original_left_in`: the container the original is still in, and
+// what comes of it. An event's original Aperio deletes itself, later; it says when
+// the provider turned that down, and when it cannot wait. A task's original the
+// person deletes (decision 277). Moving it again would make a second copy at the
+// target either way.
 
 import {
   eventWriteFailureReason,
@@ -14,6 +16,8 @@ import {
   metBusyProvider,
 } from './eventWriteError';
 import type { LeftOut } from './generated/LeftOut';
+import type { OriginalDeletion } from './generated/OriginalDeletion';
+import type { OriginalLeft } from './generated/OriginalLeft';
 import type { TaskPart } from './generated/TaskPart';
 import { joinNames } from './listWords';
 
@@ -24,7 +28,7 @@ export interface MovedRow {
   title: string;
   /** The list a task's copy stands in (the move's target); events have none. */
   list_id?: string | null;
-  original_left_in?: string | null;
+  original_left_in?: OriginalLeft | null;
   /** A task's copy that stands without some of its parts (`Task::left_out`). */
   left_out?: LeftOut[] | null;
 }
@@ -296,7 +300,7 @@ function subtasksStoppedSentence(
   const name = (id: string | null | undefined) => (id ? (containerName(id) ?? id) : '');
   const target = name(task.list_id);
   const kept = rows.filter((row) => row.original_left_in);
-  const source = name(kept[0]?.original_left_in);
+  const source = name(kept[0]?.original_left_in?.container);
   const count = missing.length;
   const said = [t('actions.subtasksStopped', { title: task.title, missing: quoted(missing), count })];
   // Right after the busy stop it follows from: its "for the same reason"
@@ -360,8 +364,16 @@ export function carvedOccurrenceKeptSentence(
   });
 }
 
+/** What a row says whose original no busy provider kept: that one has the
+ *  sentences of its own below, which take several rows at once. */
+const DELETION_KEYS: Record<Exclude<OriginalDeletion, 'busy'>, string> = {
+  waits: 'actions.originalWaits',
+  refused: 'actions.originalRefused',
+  failed: 'actions.originalFailed',
+};
+
 /**
- * The sentence for the rows of one move (the item, then the subtasks that
+ * The sentences for the rows of one move (the item, then the subtasks that
  * followed it) whose originals stayed, or `null` when every original went.
  * `containerName` names the list or calendar by its id.
  */
@@ -371,10 +383,33 @@ export function originalKeptSentence(
   t: Translate,
   options: { unfinished?: boolean } = {},
 ): string | null {
-  const kept = rows.filter((row) => row.original_left_in);
-  if (kept.length === 0) return null;
-  const sourceId = kept[0].original_left_in as string;
-  const source = containerName(sourceId) ?? sourceId;
+  const name = (id: string) => containerName(id) ?? id;
+  const said: string[] = [];
+  const kept: MovedRow[] = [];
+  for (const row of rows) {
+    const left = row.original_left_in;
+    if (!left) continue;
+    if (left.deletion === 'busy') kept.push(row);
+    else {
+      const source = name(left.container);
+      said.push(t(DELETION_KEYS[left.deletion], { title: row.title, source }));
+    }
+  }
+  const busy = busyKeptSentence(kept, name, t, options);
+  if (busy) said.unshift(busy);
+  return said.length > 0 ? said.join(' ') : null;
+}
+
+/** {@link originalKeptSentence} for the rows a busy provider kept. */
+function busyKeptSentence(
+  kept: readonly MovedRow[],
+  name: (id: string) => string,
+  t: Translate,
+  options: { unfinished?: boolean },
+): string | null {
+  const sourceId = kept[0]?.original_left_in?.container;
+  if (!sourceId) return null;
+  const source = name(sourceId);
   // A move that stopped part way: the original still holds the subtasks
   // that did not go, and deleting it would take them along.
   const unfinished = options.unfinished ? 'Unfinished' : '';

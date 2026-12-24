@@ -2128,7 +2128,7 @@ function LeafRow({
           prepared,
         });
         invalidateData();
-        // An original the provider was too busy to delete is said (277).
+        // An original that is still there is said (277).
         announce(
           originalKeptSentence(
             [moved],

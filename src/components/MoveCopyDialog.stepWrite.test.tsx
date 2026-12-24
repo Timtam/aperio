@@ -41,7 +41,8 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
       if (onFile.updateFails != null) return Promise.reject(onFile.updateFails);
       if (onFile.updateGate) return onFile.updateGate.then(() => event);
       if (onFile.originalLeftIn) {
-        return Promise.resolve({ ...event, original_left_in: onFile.originalLeftIn });
+        const left = { container: onFile.originalLeftIn, deletion: 'busy' };
+        return Promise.resolve({ ...event, original_left_in: left });
       }
       return Promise.resolve(event);
     }

@@ -22,6 +22,7 @@ use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::cache::{CacheStore, SyncScope};
 use crate::event_log::EventLogWriter;
+use crate::moves::original_left;
 use crate::operations::{Begun, ItemBegun, Meant, Operations, Stopped};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
@@ -466,7 +467,7 @@ async fn create_elsewhere(
 /// (`left_out`, see [`crate::moves::moved_task`]). The original's delete is
 /// best effort: the move stands either way, and an error would invite moving
 /// again. A busy provider that kept the original is said on the returned row
-/// (`original_left_in`, decision 277), never in the sync log.
+/// (`original_left_in`), never in the sync log.
 ///
 /// What waits for the original goes with it: the copy is made from the task as it
 /// is shown, once no other change of the original is on its way. Where the
@@ -588,9 +589,10 @@ async fn move_across(
         }
     }
     host.notice.changed();
-    if crate::moves::original_kept(&deleted) {
-        created.original_left_in = Some(previous);
-    }
+    // The copy may stand without every subtask of the original: only of a provider that
+    // was busy is it sure that it still has that.
+    let busy = deleted.err().filter(Error::is_provider_busy);
+    created.original_left_in = busy.map(|err| original_left(&previous, &err));
     Ok(created)
 }
 

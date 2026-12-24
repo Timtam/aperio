@@ -19,6 +19,7 @@ const de = i18n.getFixedT('de');
 const en = i18n.getFixedT('en');
 const names: Record<string, string> = { L1: 'Haushalt', L2: 'Arbeit' };
 const nameOf = (id: string) => names[id];
+const busyIn = (container: string) => ({ container, deletion: 'busy' as const });
 
 /**
  * A move whose original the provider was too busy to delete (decision 277):
@@ -34,7 +35,7 @@ describe('originalKeptSentence', () => {
   });
 
   it('names the one original and the list it stayed in', () => {
-    const rows = [{ title: 'Einkaufen', original_left_in: 'L1' }, { title: 'Milch' }];
+    const rows = [{ title: 'Einkaufen', original_left_in: busyIn('L1') }, { title: 'Milch' }];
     expect(originalKeptSentence(rows, nameOf, de)).toBe(
       '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Lösche es dort selbst; verschiebe es nicht noch einmal.',
     );
@@ -45,18 +46,36 @@ describe('originalKeptSentence', () => {
 
   it('names every original that stayed, a subtask among them', () => {
     const rows = [
-      { title: 'Einkaufen', original_left_in: 'L1' },
-      { title: 'Milch', original_left_in: 'L1' },
-      { title: 'Brot', original_left_in: 'L1' },
+      { title: 'Einkaufen', original_left_in: busyIn('L1') },
+      { title: 'Milch', original_left_in: busyIn('L1') },
+      { title: 'Brot', original_left_in: busyIn('L1') },
     ];
     expect(originalKeptSentence(rows, nameOf, de)).toBe(
       'Verschoben, aber diese Originale in „Haushalt“ ließen sich nicht entfernen, weil der Anbieter gerade ausgelastet ist: „Einkaufen“, „Milch“ und „Brot“. Lösche sie dort selbst; verschiebe sie nicht noch einmal.',
     );
   });
 
+  it('says what comes of an original that no busy provider kept', () => {
+    const says = (deletion: 'waits' | 'refused' | 'failed') =>
+      originalKeptSentence(
+        [{ title: 'Standup', original_left_in: { container: 'L1', deletion } }],
+        nameOf,
+        de,
+      );
+    expect(says('waits')).toBe(
+      '„Standup“ wurde verschoben. Das Original in „Haushalt“ ist noch da; Aperio löscht es, sobald das möglich ist. Verschiebe es nicht noch einmal.',
+    );
+    expect(says('refused')).toBe(
+      '„Standup“ wurde verschoben, aber der Anbieter hat das Löschen des Originals in „Haushalt“ abgelehnt. Unter „Ausstehende Änderungen“ steht, warum, und du kannst es dort noch einmal versuchen. Verschiebe es nicht noch einmal.',
+    );
+    expect(says('failed')).toBe(
+      '„Standup“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht löschen. Lösche es dort selbst, falls es noch da ist; verschiebe es nicht noch einmal.',
+    );
+  });
+
   it('falls back to the id of a list it cannot name', () => {
     expect(
-      originalKeptSentence([{ title: 'Einkaufen', original_left_in: 'L9' }], nameOf, en),
+      originalKeptSentence([{ title: 'Einkaufen', original_left_in: busyIn('L9') }], nameOf, en),
     ).toContain('"L9"');
   });
 });
@@ -190,7 +209,7 @@ describe('movedSentence', () => {
   };
 
   it('says a copy short of a part after its kept original, without saying the busy provider twice', () => {
-    const rows = [{ title: 'Einkaufen', original_left_in: 'L1', left_out: [people] }];
+    const rows = [{ title: 'Einkaufen', original_left_in: busyIn('L1'), left_out: [people] }];
     expect(movedSentence(rows, nameOf, de)).toBe(
       `${originalKeptSentence(rows, nameOf, de)} Die Kopie steht außerdem ohne die Personen. Setze das später im Editor erneut.`,
     );
@@ -198,7 +217,7 @@ describe('movedSentence', () => {
 
   it('names a subtask short of a part after its parent’s kept original', () => {
     const rows = [
-      { title: 'Einkaufen', original_left_in: 'L1' },
+      { title: 'Einkaufen', original_left_in: busyIn('L1') },
       { title: 'Milch', left_out: [people] },
     ];
     expect(movedSentence(rows, nameOf, de)).toContain(
@@ -208,7 +227,7 @@ describe('movedSentence', () => {
 
   it('says several short copies after a kept original as also not complete', () => {
     const rows = [
-      { title: 'Einkaufen', original_left_in: 'L1', left_out: [people] },
+      { title: 'Einkaufen', original_left_in: busyIn('L1'), left_out: [people] },
       { title: 'Milch', left_out: [people] },
     ];
     expect(movedSentence(rows, nameOf, de)).toBe(
@@ -224,13 +243,13 @@ describe('movedSentence', () => {
   });
 
   it('never asks to delete an original that still holds subtasks that did not go', () => {
-    const rows = [{ title: 'Einkaufen', original_left_in: 'L1' }];
+    const rows = [{ title: 'Einkaufen', original_left_in: busyIn('L1') }];
     const said = movedSentence(rows, nameOf, de, { unfinished: true });
     expect(said).toBe(
       '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal.',
     );
     expect(
-      movedSentence([...rows, { title: 'Milch', original_left_in: 'L1' }], nameOf, en, {
+      movedSentence([...rows, { title: 'Milch', original_left_in: busyIn('L1') }], nameOf, en, {
         unfinished: true,
       }),
     ).not.toContain('Delete');
@@ -246,7 +265,7 @@ describe('movedThenFailedSentence', () => {
     const err = withMovedRows(coreError(Facts.partlySaved('subtasks', Facts.busy())), [
       {
         title: 'Einkaufen',
-        original_left_in: 'L1',
+        original_left_in: busyIn('L1'),
         left_out: [
           { part: 'assignees', cause: Facts.plain('network', 'reset') },
         ],
@@ -303,7 +322,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
   it('names the missing subtasks, the kept original, and to add them again before deleting it', () => {
     const err = withMovedRows(
       busyStop,
-      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }],
+      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }],
       { missing: ['Milch', 'Brot'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
@@ -323,7 +342,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
   it('says one missing subtask in the singular', () => {
     const err = withMovedRows(
       busyStop,
-      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }],
+      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }],
       { missing: ['Milch'] },
     );
     const said = movedThenFailedSentence(err, 'FAILED.', nameOf, de);
@@ -336,8 +355,8 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
     const err = withMovedRows(
       busyStop,
       [
-        { title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' },
-        { title: 'Milch', list_id: 'L2', original_left_in: 'L1' },
+        { title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') },
+        { title: 'Milch', list_id: 'L2', original_left_in: busyIn('L1') },
       ],
       { missing: ['Brot'] },
     );
@@ -352,7 +371,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
       busyStop,
       [
         { title: 'Einkaufen', list_id: 'L2' },
-        { title: 'Milch', list_id: 'L2', original_left_in: 'L1' },
+        { title: 'Milch', list_id: 'L2', original_left_in: busyIn('L1') },
       ],
       { missing: ['Brot'] },
     );
@@ -379,7 +398,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
         {
           title: 'Einkaufen',
           list_id: 'L2',
-          original_left_in: 'L1',
+          original_left_in: busyIn('L1'),
           left_out: [{ part: 'assignees', cause: busy }],
         },
       ],
@@ -399,7 +418,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
       busyStop,
       [
         { title: 'Einkaufen', list_id: 'L2', left_out: [{ part: 'section', cause: busy }] },
-        { title: 'Milch', list_id: 'L2', original_left_in: 'L1' },
+        { title: 'Milch', list_id: 'L2', original_left_in: busyIn('L1') },
       ],
       { missing: ['Brot'] },
     );
@@ -429,7 +448,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
     // Right after the busy stop, never after another cause (review round
     // 3), and counting the moved subtasks too.
     const kept = [
-      { title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' },
+      { title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') },
       {
         title: 'Brot',
         list_id: 'L2',
@@ -454,7 +473,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
   it('keeps the plain sentence when a subtask still to go lost its parent already', () => {
     // The instructions would put it under the moved task, and its parent's
     // original may be gone (review round 1).
-    const rows = [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }];
+    const rows = [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }];
     expect(
       moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, {
         missing: ['Brot', 'Hafermilch'],
@@ -466,7 +485,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
   it('keeps the plain sentence and its reason for a stop that was not a busy provider', () => {
     const err = withMovedRows(
       coreError(Facts.partlySaved('subtasks', Facts.plain('auth', 'Vikunja HTTP 403'))),
-      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }],
+      [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }],
       { missing: ['Milch'] },
     );
     expect(movedThenFailedSentence(err, 'FAILED.', nameOf, de)).toBe(
@@ -475,7 +494,7 @@ describe('moveStoppedSentence: a busy stop at the subtasks', () => {
   });
 
   it('keeps the plain sentence when the stop names no missing subtask', () => {
-    const rows = [{ title: 'Einkaufen', list_id: 'L2', original_left_in: 'L1' }];
+    const rows = [{ title: 'Einkaufen', list_id: 'L2', original_left_in: busyIn('L1') }];
     expect(moveStoppedSentence(rows, busyStop, 'FAILED.', nameOf, de, { missing: [] })).toBe(
       `${movedSentence(rows, nameOf, de)} FAILED.`,
     );
