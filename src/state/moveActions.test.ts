@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SeriesNotLoadedError } from '@aperio/shared';
 
-import type { CalendarEvent, Task } from '../api/types';
+import type { CalendarEvent, Task, TaskList } from '../api/types';
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
@@ -126,11 +126,20 @@ describe('a meeting somebody else organizes', () => {
 });
 
 describe('moveActions drag payloads', () => {
-  it('round-trips a task drag (incl. children + legacy id)', () => {
+  it('round-trips a task drag (incl. its family + legacy id)', () => {
     const dt = fakeDataTransfer();
     const task = { id: 't1', list_id: 'L1', title: 'A' } as Task;
-    const child = { id: 't2', parent_id: 't1' } as Task;
-    setTaskDrag(dt, task, [child]);
+    const child = { id: 't2', list_id: 'L2', parent_id: 't1' } as Task;
+    const grandchild = { id: 't3', list_id: 'L1', parent_id: 't2' } as Task;
+    const other = { id: 't4', list_id: 'L1', parent_id: null } as Task;
+    // Another server's task may have the same number as this one.
+    const foreign = { id: 't5', list_id: 'M1', parent_id: 't1' } as Task;
+    const lists = [
+      { id: 'L1', account_id: 'home' },
+      { id: 'L2', account_id: 'home' },
+      { id: 'M1', account_id: 'work' },
+    ] as TaskList[];
+    setTaskDrag(dt, task, [grandchild, other, foreign, child, task], lists);
 
     // The custom type is visible on dragover (via `types`), and the legacy
     // text/aperio-task id keeps the week-planner day-drop working.
@@ -139,8 +148,7 @@ describe('moveActions drag payloads', () => {
 
     const payload = readTaskDrag(dt);
     expect(payload?.task.id).toBe('t1');
-    expect(payload?.children).toHaveLength(1);
-    expect(payload?.children[0].id).toBe('t2');
+    expect(payload?.family.map((row) => row.id)).toEqual(['t2', 't3']);
   });
 
   it('returns null for a missing/invalid task payload', () => {

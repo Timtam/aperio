@@ -333,7 +333,7 @@ describe('Sidebar → dropping a task with a time on a list that keeps whole day
       (el.textContent ?? '').includes('Exchange-Aufgaben'),
     );
     expect(row).toBeTruthy();
-    const payload = JSON.stringify({ task: TIMED_TASK, children: [] });
+    const payload = JSON.stringify({ task: TIMED_TASK, family: [] });
     const dataTransfer = {
       types: ['application/aperio-task'],
       getData: (type: string) => (type === 'application/aperio-task' ? payload : ''),

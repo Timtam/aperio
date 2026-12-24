@@ -4,16 +4,16 @@
 
 import type { Task } from '@aperio/shared';
 import {
-  WITHOUT_TIMES,
-  afterLanded,
   type AnewOptions,
   type AnewReads,
   type AnewWrite,
-  assigneesAfterMove,
   changedOccurrencesOf,
+  copyFamily,
   createsInSteps,
   colourOf,
+  type FamilyTarget,
   isSeriesOccurrence,
+  moveFamily,
   movesInSteps,
   occurrenceIsoOf,
   organizerOf,
@@ -22,7 +22,6 @@ import {
   type PreparedAnew,
   seriesIdOf,
   removeOriginalAfterCopy,
-  withMovedRows,
   writeWithoutWaiting,
   zonesWrittenInto,
 } from '@aperio/shared';
@@ -67,146 +66,20 @@ export async function surfaceTaskNow(task: Task): Promise<Task> {
 }
 
 /**
- * Move a task (and its direct children) to a different list. Passes the previous
- * `list_id` as the cross-adapter move hint (local stays a single UPDATE;
- * external adapters reroute as create-on-target + delete-from-source, which
- * changes the parent id), then re-threads each child onto the returned parent id
- * so the family stays connected.
+ * Move or copy a task with its whole family (`descendantsOf`) to another list:
+ * the phone's writes for `moveFamily` and `copyFamily`.
  *
- * Returns the rows as the host returned them, the task first, then each
- * child: one whose original could not be deleted carries `original_left_in`
- * (decision 277), for the surface to say.
- */
-export async function moveTaskToList(
-  task: Task,
-  targetListId: string,
-  children: Task[],
-  /** Where inside the target list it lands, or `null` for no section. The
-   *  task's existing `section_id` is not it: that id means something only
-   *  inside the list it just left. */
-  sectionId: string | null,
-  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
-   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
-   *  subtask that goes along. */
-  options: { withoutTimes?: boolean } = {},
-): Promise<Task[]> {
-  const times = options.withoutTimes ? WITHOUT_TIMES : {};
-  const movedParent = await updateTask(
-    {
-      ...task,
-      list_id: targetListId,
-      section_id: sectionId,
-      // The people of the list it leaves are not the target's.
-      assignees: assigneesAfterMove(task, targetListId),
-      ...times,
-    },
-    { before: task, previousListId: task.list_id },
-  );
-  const moved = [movedParent];
-  try {
-    for (const child of children) {
-      const movedChild = await updateTask(
-        {
-          ...child,
-          list_id: targetListId,
-          parent_id: movedParent.id,
-          // A family in two sections is the same surprise as one in two lists.
-          section_id: sectionId,
-          assignees: assigneesAfterMove(child, targetListId),
-          ...times,
-        },
-        { before: child, previousListId: child.list_id },
-      );
-      moved.push(movedChild);
-    }
-  } catch (err) {
-    // The task itself moved: a subtask's failure never reads as "nothing
-    // was changed" (decision 277). The rows that came back go along, so an
-    // original kept or a copy short of a part is still said, and the
-    // subtasks that did not go (`moved[0]` is the task itself: the failing
-    // child and every one after it) are named.
-    throw withMovedRows(
-      afterLanded(err, 'subtasks'),
-      moved,
-      children.slice(moved.length - 1).map((child) => child.title),
-    );
-  }
-  return moved;
-}
-
-/**
- * Move or copy a task to another list, and into a section of it. A move
- * re-uses the shared move primitive; a copy creates a fresh parent row on the
- * target, then re-parents each child copy onto the new id — the original
- * family stays put. Copies land in a list whose MEMBERS differ, so they still
- * start unassigned; the section is now asked for rather than assumed.
- *
- * Returns the moved rows (see `moveTaskToList`); a copy deletes nothing and
- * returns none.
+ * The moved rows, for what the surface says; a copy deletes nothing and gives
+ * none back.
  */
 export async function moveOrCopyTask(
   task: Task,
-  targetListId: string,
+  family: readonly Task[],
+  target: FamilyTarget,
   mode: MoveCopyMode,
-  children: Task[],
-  sectionId: string | null,
-  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
-   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
-   *  subtask that goes along. */
-  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
-  if (mode === 'move') {
-    return moveTaskToList(task, targetListId, children, sectionId, options);
-  }
-  const bare = options.withoutTimes === true;
-  const newParent = await createTask({
-    list_id: targetListId,
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    effort: task.effort,
-    scheduled_date: task.scheduled_date,
-    scheduled_time: bare ? null : task.scheduled_time,
-    deadline_date: task.deadline_date,
-    deadline_time: bare ? null : task.deadline_time,
-    deadline_reminder_days: task.deadline_reminder_days,
-    recurrence: task.recurrence,
-    parent_id: null,
-    section_id: sectionId,
-    color_label: task.color_label,
-    reminders: task.reminders,
-    assignees: [],
-    sound: task.sound,
-  });
-  // The copy of the task itself stands: a subtask's failure never reads as
-  // "nothing was changed" (decision 277).
-  try {
-    for (const child of children) {
-      await createTask({
-        list_id: targetListId,
-        title: child.title,
-        description: child.description,
-        status: child.status,
-        priority: child.priority,
-        effort: child.effort,
-        scheduled_date: child.scheduled_date,
-        scheduled_time: bare ? null : child.scheduled_time,
-        deadline_date: child.deadline_date,
-        deadline_time: bare ? null : child.deadline_time,
-        deadline_reminder_days: child.deadline_reminder_days,
-        recurrence: child.recurrence,
-        parent_id: newParent.id,
-        section_id: sectionId,
-        color_label: child.color_label,
-        reminders: child.reminders,
-        assignees: [],
-        sound: child.sound,
-      });
-    }
-  } catch (err) {
-    throw afterLanded(err, 'subtasks');
-  }
+  if (mode === 'move') return moveFamily(task, family, target, updateTask);
+  await copyFamily(task, family, target, createTask);
   return [];
 }
 

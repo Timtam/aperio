@@ -261,28 +261,6 @@ export async function deleteTaskOfFamily(
   return { shown, above };
 }
 
-/** All descendants of `parentId` (children, grandchildren, …) in `all` — the
- *  mobile twin of the desktop TaskDialog's collectDescendants. */
-export function collectDescendants(parentId: string, all: Task[]): Task[] {
-  const out: Task[] = [];
-  const stack: string[] = [parentId];
-  // Visit every task at most once — external providers can deliver a
-  // parent cycle, which would otherwise loop (and grow `out`) forever.
-  const seen = new Set<string>([parentId]);
-  while (stack.length > 0) {
-    const id = stack.pop();
-    if (id == null) continue;
-    for (const tk of all) {
-      if (tk.parent_id === id && !seen.has(tk.id)) {
-        seen.add(tk.id);
-        out.push(tk);
-        stack.push(tk.id);
-      }
-    }
-  }
-  return out;
-}
-
 /**
  * Cascade a status change made via the task EDITOR to the family — the mobile
  * twin of the desktop TaskDialog's planStatusCascade with the ROOT write

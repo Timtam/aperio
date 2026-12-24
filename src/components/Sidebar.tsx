@@ -1974,7 +1974,7 @@ function LeafRow({
             storable: canSetTaskTime(list),
             listName: list?.name ?? '',
             task: payload.task,
-            moved: payload.children,
+            moved: payload.family,
             action: 'move',
           },
           t,
@@ -1987,7 +1987,9 @@ function LeafRow({
       try {
         // No section: a drop onto a LIST names no place inside it, and
         // the section the task came from belongs to the list it left.
-        const moved = await moveTaskToList(payload.task, listId, payload.children, null, {
+        const moved = await moveTaskToList(payload.task, payload.family, {
+          listId,
+          sectionId: null,
           withoutTimes,
         });
         invalidateData();

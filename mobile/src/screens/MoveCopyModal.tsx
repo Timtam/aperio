@@ -14,6 +14,7 @@ import {
   SeriesNotLoadedError,
   taskTimeLossQuestion,
   writeErrorMessage,
+  descendantsOf,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -82,7 +83,7 @@ export default function MoveCopyModal({
   const showHiddenTaskListTargets = useShowHiddenTaskListTargets();
 
   const [task, setTask] = useState<Task | null>(null);
-  const [children, setChildren] = useState<Task[]>([]);
+  const [family, setFamily] = useState<Task[]>([]);
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [chosenMode, setMode] = useState<MoveCopyMode>('move');
   const [scope, setScope] = useState<MoveCopyScope>('occurrence');
@@ -123,7 +124,7 @@ export default function MoveCopyModal({
   const isRecurringOccurrence =
     params.kind === 'event' && isSeriesOccurrence(params.event);
 
-  // Load: a task is re-fetched by id (+ its direct children); event surfaces just
+  // Load: a task is re-fetched by id (+ its family); event surfaces just
   // need the calendar list (the event itself rode in via params).
   useEffect(() => {
     let cancelled = false;
@@ -141,7 +142,7 @@ export default function MoveCopyModal({
             return;
           }
           setTask(loaded);
-          setChildren(siblings.filter((row) => row.parent_id === params.taskId));
+          setFamily(descendantsOf(params.taskId, siblings));
         } else {
           const cals = await listCalendars();
           if (!cancelled) setCalendars(cals);
@@ -417,7 +418,7 @@ export default function MoveCopyModal({
           storable: canSetTaskTime(list),
           listName: list?.name ?? '',
           task,
-          moved: children,
+          moved: family,
           action: mode,
         },
         t,
@@ -444,11 +445,13 @@ export default function MoveCopyModal({
       } else if (task != null) {
         moved = await moveOrCopyTask(
           task,
-          targetContainerId,
+          family,
+          {
+            listId: targetContainerId,
+            sectionId: sectionsEnabled ? targetSectionId || null : null,
+            withoutTimes,
+          },
           mode,
-          children,
-          sectionsEnabled ? targetSectionId || null : null,
-          { withoutTimes },
         );
       }
       invalidateData();
@@ -516,7 +519,7 @@ export default function MoveCopyModal({
     initialContainerId,
     params,
     task,
-    children,
+    family,
     itemTitle,
     invalidateData,
     navigation,
@@ -672,9 +675,9 @@ export default function MoveCopyModal({
         </Text>
       )}
 
-      {params.kind === 'task' && children.length > 0 && (
+      {params.kind === 'task' && family.length > 0 && (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.moveCopy.subtasksIncluded', { count: children.length })}
+          {t('dialogs.moveCopy.subtasksIncluded', { count: family.length })}
         </Text>
       )}
 

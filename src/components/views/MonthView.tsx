@@ -1326,7 +1326,8 @@ export function MonthView() {
                                       setTaskDrag(
                                         dev.dataTransfer,
                                         task,
-                                        tasks.filter((c) => c.parent_id === task.id),
+                                        tasks,
+                                        taskListById.values(),
                                       );
                                       setDraggingTaskId(task.id);
                                     }

@@ -5,11 +5,9 @@
 import { differenceInCalendarDays } from 'date-fns';
 
 import {
-  afterLanded,
   type AnewOptions,
   type AnewReads,
   type AnewWrite,
-  assigneesAfterMove,
   carriedEnd,
   changedOccurrencesOf,
   createsInSteps,
@@ -38,10 +36,10 @@ import {
   type ShiftRefusal,
   SeriesNotLoadedError,
   shiftSeriesRule,
-  withMovedRows,
-  WITHOUT_TIMES,
   writeWithoutWaiting,
   zonesWrittenInto,
+  type FamilyTarget,
+  moveFamily,
 } from '@aperio/shared';
 
 import {
@@ -53,7 +51,8 @@ import {
   updateEvent as apiUpdateEvent,
   updateTask,
 } from '../api/client';
-import type { CalendarEvent, Task } from '../api/types';
+import type { CalendarEvent, Task, TaskList } from '../api/types';
+import { shownFamily } from './familyRows';
 
 // ── Drag-and-drop payloads ──────────────────────────────────────────────
 //
@@ -68,18 +67,21 @@ export const EVENT_DND_TYPE = 'application/aperio-event';
 
 export interface TaskDragPayload {
   task: Task;
-  /** Direct children, moved along with the parent on a cross-list drop. */
-  children: Task[];
+  /** All its subtasks, however deep: a drop on another list takes them along. */
+  family: Task[];
 }
 
-/** Arm a task drag. Also sets the legacy `text/aperio-task` id used by the
- *  week planner's day-drop (schedule-by-drop). */
+/** Arm a task drag with its family, which is among the tasks `shown` of `lists`.
+ *  Also sets the legacy `text/aperio-task` id used by the week planner's day-drop
+ *  (schedule-by-drop). */
 export function setTaskDrag(
   dt: DataTransfer,
   task: Task,
-  children: Task[],
+  shown: readonly Task[],
+  lists: Iterable<TaskList>,
 ): void {
-  dt.setData(TASK_DND_TYPE, JSON.stringify({ task, children }));
+  const payload: TaskDragPayload = { task, family: shownFamily(task, shown, lists) };
+  dt.setData(TASK_DND_TYPE, JSON.stringify(payload));
   dt.setData('text/aperio-task', task.id);
   dt.effectAllowed = 'move';
 }
@@ -124,78 +126,15 @@ export async function moveTaskToSection(
 }
 
 /**
- * Move a task (and its direct children) to a different **list**. Mirrors
- * the Move/Copy dialog: pass the previous `list_id` as the cross-adapter
- * move hint (local stays a single UPDATE; external adapters reroute as
- * create-on-target + delete-from-source, which changes the parent id), and
- * re-thread each child onto the returned parent id so the family stays
- * connected.
- *
- * Returns the rows as the host returned them, the task first, then each
- * child: one whose original could not be deleted carries `original_left_in`
- * (decision 277), for the surface to say.
+ * Move a task with its whole family (`descendantsOf`) to a different **list**:
+ * the desktop's saves for `moveFamily`.
  */
-export async function moveTaskToList(
+export function moveTaskToList(
   task: Task,
-  targetListId: string,
-  children: Task[],
-  /**
-   * Where inside the target list it lands — a section id, or `null` for none.
-   *
-   * Explicit, and required, because the old code carried the task's existing
-   * `section_id` across: an id that means something only inside the list the
-   * task just left. Every caller that has no section in mind says `null`,
-   * which is the honest answer for a drag onto a list; the move/copy dialog
-   * asks the user and passes what they chose.
-   */
-  sectionId: string | null,
-  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
-   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
-   *  subtask that goes along. */
-  options: { withoutTimes?: boolean } = {},
+  family: readonly Task[],
+  target: FamilyTarget,
 ): Promise<Task[]> {
-  const times = options.withoutTimes ? WITHOUT_TIMES : {};
-  const movedParent = await updateTask(
-    {
-      ...task,
-      list_id: targetListId,
-      section_id: sectionId,
-      // The people of the list it leaves are not the target's.
-      assignees: assigneesAfterMove(task, targetListId),
-      ...times,
-    },
-    { before: task, previousListId: task.list_id },
-  );
-  const moved = [movedParent];
-  try {
-    for (const child of children) {
-      const movedChild = await updateTask(
-        {
-          ...child,
-          list_id: targetListId,
-          parent_id: movedParent.id,
-          // A family in two sections is the same surprise as one in two lists.
-          section_id: sectionId,
-          assignees: assigneesAfterMove(child, targetListId),
-          ...times,
-        },
-        { before: child, previousListId: child.list_id },
-      );
-      moved.push(movedChild);
-    }
-  } catch (err) {
-    // The task itself moved: a subtask's failure never reads as "nothing
-    // was changed" (decision 277). The rows that came back go along, so an
-    // original kept or a copy short of a part is still said, and the
-    // subtasks that did not go (`moved[0]` is the task itself: the failing
-    // child and every one after it) are named.
-    throw withMovedRows(
-      afterLanded(err, 'subtasks'),
-      moved,
-      children.slice(moved.length - 1).map((child) => child.title),
-    );
-  }
-  return moved;
+  return moveFamily(task, family, target, updateTask);
 }
 
 /**

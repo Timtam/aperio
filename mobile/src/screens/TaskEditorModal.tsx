@@ -21,6 +21,9 @@ import {
   writeErrorMessage,
   writeNeverLanded,
   writeStatusLanded,
+  descendantsOf,
+  type FamilyMove,
+  moveDescendants,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -54,7 +57,6 @@ import {
   normalPriority,
   selectableTaskLists,
   assigneeField,
-  assigneesAfterMove,
   assigneePoolErrorMessage,
   clampAssignees,
   oncePerPress,
@@ -67,7 +69,6 @@ import {
   pendingEditorNote,
   prefillTarget,
   taskTimeLossQuestion,
-  WITHOUT_TIMES,
   toBackend,
   type AssigneePool,
   type CurrentUserRead,
@@ -117,7 +118,6 @@ import {
   cascadeEditorStatus,
   editorStatusFollows,
   followEditorStatus,
-  collectDescendants,
   recomputeAncestors,
 } from '../state/taskToggle';
 import { withWaiting } from '../state/waitingWords';
@@ -986,7 +986,7 @@ export default function TaskEditorModal({
       let moved: Task[] = [];
       if (movesFamily) {
         try {
-          moved = collectDescendants(loaded.id, await getTasks(loaded.list_id));
+          moved = descendantsOf(loaded.id, await getTasks(loaded.list_id));
         } catch {
           // Unread, the save reads it again; the question names the task.
           moved = [];
@@ -1055,11 +1055,10 @@ export default function TaskEditorModal({
     // they need said (an original kept, a copy short of a part); and the
     // subtasks still to go, named when it stops before every one went.
     // Mirrors the desktop.
-    const movedSoFar: Task[] = [];
+    const going: FamilyMove = { moved: [], left: [] };
     // What of the family a status change wrote: some of it may wait, also
     // where the rest failed.
     const familySaved: Task[] = [];
-    let subtasksLeft: Task[] = [];
     // Whether the subtasks were to take a new status after the move: a stop
     // before that says so. Mirrors the desktop.
     let statusLeft = false;
@@ -1376,58 +1375,30 @@ export default function TaskEditorModal({
         // the family (the root was just written above with its full field set).
         // The rows a list change moved: one whose original the provider was
         // too busy to delete says so (decision 277).
-        const movedRows = movedSoFar;
-        movedRows.push(saved);
+        going.moved.push(saved);
         // The same by the id the cascade below is planned under: it writes
         // each as the move returned it, a new id on an external list (review
         // round 20 of #128). Mirrors the desktop.
-        const movedById = new Map<string, Task>();
+        let movedById = new Map<string, Task>();
         if (listChanged) {
-          // Each subtask goes under its parent's new id, as on the desktop;
-          // parents come before their subtasks here.
-          const newIds = new Map([[loaded.id, saved.id]]);
-          const descendants = collectDescendants(loaded.id, familyTasks);
-          subtasksLeft = descendants;
-          for (const child of descendants) {
-            // The task itself was saved: a later write's failure never reads
-            // as "nothing was changed" (decision 277). Mirrors the desktop.
-            const row = await writeAfterLanded('subtasks', () =>
-              // Without its time too, as the user answered for the family.
-              updateTask(
-                {
-                  ...child,
-                  list_id: form.listId,
-                  parent_id:
-                    (child.parent_id && newIds.get(child.parent_id)) ?? child.parent_id,
-                  // Filed with its parent, as on the desktop.
-                  section_id: canSection ? form.sectionId || null : null,
-                  assignees: assigneesAfterMove(child, form.listId),
-                  ...(withoutTimes ? WITHOUT_TIMES : {}),
-                },
-                { before: child, previousListId: child.list_id },
-              ),
-            );
-            movedRows.push(row);
-            movedById.set(child.id, row);
-            newIds.set(child.id, row.id);
-            subtasksLeft = subtasksLeft.slice(1);
-          }
-          subtasksLeft = [];
+          const target = {
+            listId: form.listId,
+            sectionId: canSection ? form.sectionId || null : null,
+            // Without their time too, as the user answered for the family.
+            withoutTimes,
+          };
+          const all = descendantsOf(loaded.id, familyTasks);
+          movedById = await moveDescendants(loaded.id, all, target, updateTask, going);
         }
         let family: Task[] = [];
         if (statusChanged) {
-          const moved = new Set(
-            listChanged
-              ? collectDescendants(loaded.id, familyTasks).map((c) => c.id)
-              : [],
-          );
           // The cascade snapshot reflects the post-edit family (root's new
           // status + new list, moved descendants' new list) so its writes never
           // revert the list move.
           const cascadeSnapshot = familyTasks.map((row) =>
             row.id === loaded.id
               ? { ...row, status: form.status, list_id: form.listId }
-              : moved.has(row.id)
+              : movedById.has(row.id)
                 ? { ...row, list_id: form.listId }
                 : row,
           );
@@ -1446,7 +1417,7 @@ export default function TaskEditorModal({
         }
         const kept = listChanged
           ? movedSentence(
-              movedRows,
+              going.moved,
               (id) => taskLists.find((l) => l.id === id)?.name,
               t,
             )
@@ -1475,17 +1446,17 @@ export default function TaskEditorModal({
       // rows that came back need said, as on the desktop; one stopped at a
       // subtask by a busy provider says busy once.
       const failure = moveStoppedSentence(
-        movedSoFar,
+        going.moved,
         err,
         writeErrorMessage(err, t),
         (id) => taskLists.find((l) => l.id === id)?.name,
         t,
-        stoppedFamily(subtasksLeft, loaded?.id ?? '', statusLeft),
+        stoppedFamily(going.left, loaded?.id ?? '', statusLeft),
       );
       if (eventWriteLeftover(err)) {
         const sentence = await withWaiting(
           `${failure}${familyFailed}`,
-          [...movedSoFar, ...familySaved],
+          [...going.moved, ...familySaved],
           t,
           { many: true },
         );

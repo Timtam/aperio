@@ -22,6 +22,7 @@ import type {
   TaskSave,
   TaskUser,
 } from '@aperio/shared';
+import { taskCopy } from '@aperio/shared';
 
 import { scheduleBackgroundPush } from './syncTriggers';
 
@@ -171,28 +172,8 @@ export const createTask = async (request: CreateTaskRequest): Promise<Task> => {
  *  keeping its section / colour / recurrence / reminders / dates. Mirrors the
  *  desktop duplicateTask (Ctrl+D); `parent_id` is reset so the copy stands
  *  alone. Returns the created copy. */
-export const duplicateTask = async (task: Task): Promise<Task> =>
-  createTask({
-    list_id: task.list_id,
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    effort: task.effort,
-    scheduled_date: task.scheduled_date,
-    scheduled_time: task.scheduled_time,
-    scheduled_end_time: task.scheduled_end_time ?? null,
-    deadline_date: task.deadline_date,
-    deadline_time: task.deadline_time,
-    deadline_reminder_days: task.deadline_reminder_days,
-    recurrence: task.recurrence,
-    parent_id: null,
-    section_id: task.section_id,
-    color_label: task.color_label,
-    reminders: task.reminders,
-    assignees: task.assignees,
-    sound: task.sound,
-  });
+export const duplicateTask = (task: Task): Promise<Task> =>
+  createTask(taskCopy(task, { parent_id: null }));
 
 /** Full-overwrite update. Send the task exactly as read so the store-managed
  *  `series_id` / `resurface_date` round-trip. Completing a recurring task

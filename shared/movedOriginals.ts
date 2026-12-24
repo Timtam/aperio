@@ -156,28 +156,31 @@ export function movedSentence(
   return said.length > 0 ? said.join(' ') : null;
 }
 
+/** The subtasks a move did not move: their titles, and whether the
+ *  instructions how to add them again would put one at the wrong place
+ *  ({@link stoppedFamily}). */
+export interface StoppedSubtasks {
+  missing: readonly string[];
+  detached?: boolean;
+}
+
 /** A move's failure after some of its rows came back, carrying those rows
- *  and the titles of the subtasks that did not go. */
-export type MovedInPart<E> = E & { moved: readonly MovedRow[]; missing: readonly string[] };
+ *  and the subtasks that did not go. */
+export type MovedInPart<E> = E & { moved: readonly MovedRow[]; stopped: StoppedSubtasks };
 
 /** `err`, carrying the rows of the move that came back before it failed, and
- *  the titles of the subtasks it did not move (the failing one and every one
- *  after it). */
+ *  the subtasks it did not move (the failing one and every one after it). */
 export function withMovedRows<E extends object>(
   err: E,
   moved: readonly MovedRow[],
-  missing: readonly string[] = [],
+  stopped: StoppedSubtasks = { missing: [] },
 ): MovedInPart<E> {
-  return { ...err, moved, missing };
+  return { ...err, moved, stopped };
 }
 
-/** The titles of the subtasks a failed move did not move ({@link withMovedRows}),
- *  or none. */
-export function missingOf(err: unknown): readonly string[] {
-  const missing = (err as { missing?: unknown } | null)?.missing;
-  return Array.isArray(missing)
-    ? missing.filter((title): title is string => typeof title === 'string')
-    : [];
+/** The subtasks a failed move did not move ({@link withMovedRows}), or none. */
+export function stoppedOf(err: unknown): StoppedSubtasks {
+  return (err as { stopped?: StoppedSubtasks } | null)?.stopped ?? { missing: [] };
 }
 
 /** The rows a failed move carries ({@link withMovedRows}), or none. */
@@ -199,13 +202,13 @@ export function movedThenFailedSentence(
   t: Translate,
 ): string {
   return moveStoppedSentence(movedRowsOf(err), err, failure, containerName, t, {
-    missing: missingOf(err),
+    ...stoppedOf(err),
     unfinished: true,
   });
 }
 
-/** What an editor's move of a whole family hands {@link moveStoppedSentence}
- *  when it stopped: the subtasks still to go (`left`), the moved task's id,
+/** What the move of a whole family hands {@link moveStoppedSentence} when it
+ *  stopped: the subtasks still to go (`left`), the moved task's id,
  *  and whether the subtasks were to take a new status after the move (it
  *  never ran). `detached`: one still to go whose parent went
  *  already — it is no longer under the moved task's original, and that

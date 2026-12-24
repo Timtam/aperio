@@ -10,7 +10,6 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
-  afterLanded,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
@@ -28,6 +27,8 @@ import {
   taskTimeLossQuestion,
   writeErrorMessage,
   SeriesNotLoadedError,
+  copyFamily,
+  type FamilyTarget,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -45,6 +46,7 @@ import {
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
+import { shownFamily } from '../state/familyRows';
 import { canAssignSection, canSetTaskTime } from '../state/taskMoves';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
@@ -149,14 +151,14 @@ export function MoveCopyDialog({
   // list A with a subtask left behind in list B would split a
   // logical unit across two containers, which the rest of the app
   // (TaskDialog, TaskView, calendar filter) treats as impossible.
-  // The dialog still surfaces a one-line info when children exist
+  // The dialog still surfaces a one-line info when there are any
   // so the user knows the move/copy is going to touch more rows
   // than just the focused one.
   const { tasks } = useTasks();
-  const children = useMemo(() => {
+  const family = useMemo(() => {
     if (target.kind !== 'task') return [];
-    return tasks.filter((row) => row.parent_id === target.task.id);
-  }, [tasks, target]);
+    return shownFamily(target.task, tasks, taskLists);
+  }, [tasks, target, taskLists]);
 
   const containers = useMemo(() => {
     // Move / copy targets must accept writes — drop read-only
@@ -393,7 +395,7 @@ export function MoveCopyDialog({
             storable: canSetTaskTime(targetList),
             listName: targetList?.name ?? '',
             task: target.task,
-            moved: children,
+            moved: family,
             action: mode,
           },
           t,
@@ -419,11 +421,13 @@ export function MoveCopyDialog({
         } else {
           moved = await moveOrCopyTask(
             target.task,
-            targetContainerId,
+            family,
+            {
+              listId: targetContainerId,
+              sectionId: sectionsEnabled ? targetSectionId || null : null,
+              withoutTimes,
+            },
             mode,
-            children,
-            sectionsEnabled ? targetSectionId || null : null,
-            { withoutTimes },
           );
         }
         // A moved task whose copy stands without its people or section says
@@ -494,7 +498,7 @@ export function MoveCopyDialog({
       onClose,
       itemTitle,
       t,
-      children,
+      family,
       sectionsEnabled,
       targetSectionId,
       targetList,
@@ -724,7 +728,7 @@ export function MoveCopyDialog({
           </div>
         )}
 
-        {target.kind === 'task' && children.length > 0 && (
+        {target.kind === 'task' && family.length > 0 && (
           <p className="form__hint">
             {/* Subtasks always travel with their parent; the
                 checkbox went away once we settled the invariant
@@ -732,7 +736,7 @@ export function MoveCopyDialog({
                 list. The line still surfaces so the user isn't
                 surprised by an N-row mutation. */}
             {t('dialogs.moveCopy.subtasksIncluded', {
-              count: children.length,
+              count: family.length,
             })}
           </p>
         )}
@@ -800,82 +804,16 @@ export function MoveCopyDialog({
   );
 }
 
-/** Returns the moved rows (see `moveTaskToList`); a copy deletes nothing and
- *  returns none. */
+/** The moved rows, for what the dialog says; a copy deletes nothing and gives
+ *  none back. */
 async function moveOrCopyTask(
   task: Task,
-  targetListId: string,
+  family: readonly Task[],
+  target: FamilyTarget,
   mode: Mode,
-  children: Task[],
-  sectionId: string | null,
-  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
-   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
-   *  subtask that goes along. */
-  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
-  if (mode === 'move') {
-    // Reuses the shared move primitive (see moveActions.ts for the
-    // move-hint + child-re-threading rationale).
-    return moveTaskToList(task, targetListId, children, sectionId, options);
-  }
-  const bare = options.withoutTimes === true;
-
-  // Copy: create a fresh parent row, then re-parent each child copy
-  // onto the new id. The original parent and its children stay put.
-  const newParent = await apiCreateTask({
-    list_id: targetListId,
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    effort: task.effort,
-    scheduled_date: task.scheduled_date,
-    scheduled_time: bare ? null : task.scheduled_time,
-    deadline_date: task.deadline_date,
-    deadline_time: bare ? null : task.deadline_time,
-    deadline_reminder_days: task.deadline_reminder_days,
-    recurrence: task.recurrence,
-    parent_id: null,
-    // The section the user picked in the target list, or none. It used to be
-    // unconditionally null, with "another list's sections differ" as the
-    // reason — true, and the reason to ASK rather than to decide.
-    section_id: sectionId,
-    color_label: task.color_label,
-    reminders: task.reminders,
-    // Copy lands in another list whose members differ — start unassigned.
-    assignees: [],
-    sound: task.sound,
-  });
-  // The copy of the task itself stands: a subtask's failure never reads as
-  // "nothing was changed" (decision 277).
-  try {
-    for (const child of children) {
-      await apiCreateTask({
-        list_id: targetListId,
-        title: child.title,
-        description: child.description,
-        status: child.status,
-        priority: child.priority,
-        effort: child.effort,
-        scheduled_date: child.scheduled_date,
-        scheduled_time: bare ? null : child.scheduled_time,
-        deadline_date: child.deadline_date,
-        deadline_time: bare ? null : child.deadline_time,
-        deadline_reminder_days: child.deadline_reminder_days,
-        recurrence: child.recurrence,
-        parent_id: newParent.id,
-        // Children file where their parent does; a family split across
-        // sections is the same surprise as one split across lists.
-        section_id: sectionId,
-        color_label: child.color_label,
-        reminders: child.reminders,
-        assignees: [],
-        sound: child.sound,
-      });
-    }
-  } catch (err) {
-    throw afterLanded(err, 'subtasks');
-  }
+  if (mode === 'move') return moveTaskToList(task, family, target);
+  await copyFamily(task, family, target, apiCreateTask);
   return [];
 }
 
