@@ -2072,7 +2072,7 @@ export function CalendarDayList({
             importantForAccessibility="no"
             numberOfLines={grid ? 1 : undefined}
           >
-            <PendingGlyph task={task} />
+            <PendingGlyph item={task} />
             {task.parent_id ? '↳ ' : ''}
             {task.title}
           </Text>

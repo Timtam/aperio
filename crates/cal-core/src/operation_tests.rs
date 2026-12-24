@@ -44,18 +44,57 @@ fn a_task_says_what_its_change_waits_for() {
         (EditTask, Landed, None),
     ];
     for (kind, state, mark) in said {
-        assert_eq!(pending_mark(kind, state, false), mark, "{kind:?} {state:?}");
+        assert_eq!(
+            pending_mark(kind, false, state, false),
+            mark,
+            "{kind:?} {state:?}"
+        );
     }
     // A task beside it is to be created: this one was saved.
     for kind in OperationKind::ALL.into_iter().filter(|kind| kind.creates()) {
         for state in OperationState::ALL {
-            assert_eq!(pending_mark(kind, state, true), None, "{kind:?} {state:?}");
+            assert_eq!(
+                pending_mark(kind, false, state, true),
+                None,
+                "{kind:?} {state:?}"
+            );
         }
     }
     // A request that may have arrived: "not sent" would not be true.
-    let unsure = |kind| pending_mark(kind, Waiting, true);
+    let unsure = |kind| pending_mark(kind, false, Waiting, true);
     assert_eq!(unsure(EditTask), Some(PendingMark::Unconfirmed));
     assert_eq!(unsure(DeleteTask), Some(PendingMark::Deleting));
+    // One you do not want any more deletes nothing.
+    let taken_back = |state| pending_mark(DeleteTask, true, state, true);
+    assert_eq!(taken_back(Waiting), Some(PendingMark::Unconfirmed));
+    assert_eq!(taken_back(Sending), Some(PendingMark::Unconfirmed));
+}
+
+/// A contact is changed and deleted as a task is.
+#[test]
+fn a_contact_waits_as_a_task_does() {
+    use OperationKind::*;
+    for (contact, task) in [(EditContact, EditTask), (DeleteContact, DeleteTask)] {
+        assert_eq!(
+            (contact.subject(), task.subject()),
+            (Subject::Contact, Subject::Task)
+        );
+        for state in OperationState::ALL {
+            for (taken_back, unsure) in [(false, false), (false, true), (true, true)] {
+                assert_eq!(
+                    pending_mark(contact, taken_back, state, unsure),
+                    pending_mark(task, taken_back, state, unsure)
+                );
+            }
+        }
+        let gone = Error::NotFound("gone".into());
+        for err in [busy(), gone, Error::Conflict("412".into())] {
+            assert_eq!(
+                step_outcome(contact, Err(&err)),
+                step_outcome(task, Err(&err))
+            );
+        }
+    }
 }
 
 #[test]

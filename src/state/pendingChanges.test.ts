@@ -18,6 +18,7 @@ import {
   pendingReason,
   pendingStateText,
   pendingStatus,
+  pendingSubject,
   pendingSuffix,
   pendingSummary,
   retriedSentence,
@@ -32,12 +33,20 @@ import {
   type Task,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { aChange, anEdit, aTask } from '../testing/pendingChanges';
+import { aChange, aContact, aContactEdit, anEdit, aTask } from '../testing/pendingChanges';
 
 /** The words of the pending changes (`shared/pendingChanges.ts`), in German as
  *  both devices say them. */
 
-const KINDS = ['edit_task', 'delete_task', 'next_turn', 'turn_record'] as const;
+const KINDS = [
+  'edit_task',
+  'delete_task',
+  'next_turn',
+  'turn_record',
+  'edit_contact',
+  'delete_contact',
+] as const;
+const NEWS = ['landed', 'question', 'refused', 'given_up'] as const;
 const t = i18n.getFixedT('de') as PendingWords['t'];
 const words: PendingWords = {
   t,
@@ -58,7 +67,7 @@ const google = (over: Partial<PendingAccount> = {}): PendingAccount => ({
   ...over,
 });
 
-describe('a task with a pending change', () => {
+describe('a task or contact with a pending change', () => {
   it('says so after its name, and shows a mark', () => {
     const marks: [PendingMark, string, string][] = [
       ['not_sent', ', noch nicht gesendet', '⇡'],
@@ -77,14 +86,16 @@ describe('a task with a pending change', () => {
   });
 
   it('says it in a sentence in its editor', () => {
-    expect(pendingEditorNote(t, { pending: 'not_sent' })).toBe(
+    expect(pendingEditorNote(t, { pending: 'not_sent' }, 'task')).toBe(
       'Deine letzte Änderung an dieser Aufgabe ist noch nicht beim Anbieter angekommen. ' +
         'Hier siehst du sie schon.',
     );
-    for (const pending of ['deleting', 'question', 'deletion_question', 'not_saved'] as const) {
-      expect(pendingEditorNote(t, { pending })).toMatch(/\.$/);
+    const marks = ['not_sent', 'unconfirmed', 'deleting', 'question', 'deletion_question'] as const;
+    for (const pending of [...marks, 'not_saved'] as const) {
+      expect(pendingEditorNote(t, { pending }, 'task')).toMatch(/Aufgabe.*\.$/);
+      expect(pendingEditorNote(t, { pending }, 'contact')).toMatch(/Kontakt.*\.$/);
     }
-    expect(pendingEditorNote(t, { pending: null })).toBeNull();
+    expect(pendingEditorNote(t, { pending: null }, 'task')).toBeNull();
   });
 });
 
@@ -128,13 +139,13 @@ describe('the news of the changes that waited', () => {
   it('says why it is not saved, and that a part of it is', () => {
     const over = (reason: PendingNews['reason']) => said(news('refused', 'edit_task', reason))?.text;
     expect(over({ class: 'not_found' })).toBe(
-      'Deine Änderung an „Milch“ ist nicht gespeichert, weil Aperio die Aufgabe beim Anbieter ' +
-        `nicht mehr findet. ${WHERE}`,
+      'Deine Änderung an „Milch“ ist nicht gespeichert, weil es beim Anbieter nicht mehr ' +
+        `zu finden ist. ${WHERE}`,
     );
     // Deleted here, and its whole list there: no change to save.
     expect(said(news('refused', 'delete_task', { class: 'not_found' }))?.text).toBe(
-      'Die Löschung von „Milch“ ist nicht angekommen, weil Aperio die Aufgabe beim Anbieter ' +
-        `nicht mehr findet. ${WHERE}`,
+      'Die Löschung von „Milch“ ist nicht angekommen, weil es beim Anbieter nicht mehr ' +
+        `zu finden ist. ${WHERE}`,
     );
     const partly = { class: 'network', leftover: 'partly-saved', step: 'assignees' } as const;
     expect(over(partly)).toBe(`Deine Änderung an „Milch“ ist nur zum Teil gespeichert. ${WHERE}`);
@@ -147,16 +158,23 @@ describe('the news of the changes that waited', () => {
   });
 
   it('has words for every state and kind in both languages', () => {
-    for (const state of ['landed', 'question', 'refused', 'given_up'] as const) {
-      for (const kind of [...KINDS, 'many']) {
-        const key = `pendingChanges.news.${state}.${kind}`;
-        for (const lng of ['de', 'en']) expect(i18n.exists(key, { lng }), key).toBe(true);
-      }
-    }
-    for (const kind of KINDS) {
-      for (const part of ['kind', 'news.refused.gone', 'keep.mine', 'keep.theirs', 'discardMessage']) {
-        const key = `pendingChanges.${part}.${kind}`;
-        for (const lng of ['de', 'en']) expect(i18n.exists(key, { lng }), key).toBe(true);
+    for (const language of ['de', 'en']) {
+      const say = i18n.getFixedT(language) as PendingWords['t'];
+      for (const kind of KINDS) {
+        const change = aChange({ kind });
+        const { mine, theirs } = pendingChoices(change, say);
+        const news = NEWS.flatMap((state) =>
+          [null, { class: 'not_found' } as const].map((reason) => {
+            const one = { ...change, state, reason };
+            const [single, several] = [[one], [one, one]].map((of) => pendingNewsSentence(of, say));
+            return `${single?.text} ${several?.text}`;
+          }),
+        );
+        const open = say(`pendingChanges.open.${pendingSubject(change)}`);
+        const summary = pendingSummary(change, google(), { ...words, t: say, language });
+        const said = [...news, mine, theirs, open, summary, pendingDiscardMessage(change, say)];
+        // A text that is missing reads as its key.
+        expect(said.filter((text) => /pendingChanges\.|undefined/.test(text))).toEqual([]);
       }
     }
   });
@@ -218,7 +236,7 @@ describe('where a change stands', () => {
   it('says what else it waits for before that', () => {
     const behind = aChange({ behind_another: true, hold: 'busy' });
     expect(pendingStateText(behind, google(), words)).toBe(
-      'Wartet, bis eine andere Änderung derselben Aufgabe angekommen ist.',
+      'Wartet, bis eine andere Änderung daran angekommen ist.',
     );
     expect(pendingStateText(aChange({ hold: 'busy' }), google({ paused: true }), words)).toBe(
       'Noch nicht gesendet, weil du dieses Konto pausiert hast.',
@@ -228,7 +246,7 @@ describe('where a change stands', () => {
   it('says of a deletion taken back that it is not sent again', () => {
     const kept = aChange({ kind: 'delete_task', unsure: true, taken_back: true, next_at_ms: 5 });
     expect(pendingStateText(kept, google(), words)).toBe(
-      'Du hast die Aufgabe danach wieder gespeichert. Aperio sieht nach, ob die Löschung ' +
+      'Du hast „Milch kaufen“ danach wieder gespeichert. Aperio sieht nach, ob die Löschung ' +
         'schon angekommen ist, und schickt sie nicht noch einmal. Nächster Versuch: 5 Uhr.',
     );
     const said = (hold: PendingChange['hold'], paused = false) =>
@@ -307,7 +325,7 @@ describe('where a change stands', () => {
     }
     // The task is not there: neither "changed there" nor "delete it anyway".
     for (const kind of ['edit_task', 'delete_task'] as const) {
-      expect(ask({ kind, what: anEdit() })).toMatch(/^Aperio findet diese Aufgabe beim Anbieter/);
+      expect(ask({ kind, what: anEdit() })).toMatch(/^Aperio findet „Milch kaufen“ beim Anbieter/);
     }
   });
 
@@ -315,7 +333,7 @@ describe('where a change stands', () => {
     const why = (over: Partial<PendingChange>) =>
       pendingCannotKeep(aChange({ state: 'question', ...over }), t);
     expect(why({ what: anEdit() })).toBeNull();
-    expect(why({ what: anEdit(), account_changed: true })).toMatch(/^Aperio findet diese Aufgabe/);
+    expect(why({ what: anEdit(), account_changed: true })).toMatch(/^Aperio findet „Milch kaufen“ beim/);
     const there = anEdit({ theirs: aTask(), can_keep_mine: true });
     expect(why({ what: there, account_changed: true })).toBeNull();
     expect(why({ what: null })).toBeNull();
@@ -389,6 +407,8 @@ describe('an entry of the list', () => {
     expect(can({ state: 'sending' })).toEqual(['open']);
     expect(can({ state: 'landed' })).toEqual(['open']);
     expect(can({ state: 'landed', kind: 'delete_task' })).toEqual([]);
+    expect(can({ state: 'landed', kind: 'edit_contact' })).toEqual(['open']);
+    expect(can({ state: 'landed', kind: 'delete_contact' })).toEqual([]);
     // The task it knows is the completed one, not what is created.
     expect(can({ state: 'landed', kind: 'next_turn' })).toEqual([]);
     expect(can({ state: 'refused', kind: 'turn_record' })).toEqual(['discard', 'retry']);
@@ -396,7 +416,7 @@ describe('an entry of the list', () => {
     expect(can({ state: 'refused' })).toEqual(['discard', 'open', 'retry']);
     // What this version cannot read it cannot send either.
     expect(can({ state: 'refused', what: null })).toEqual(['discard', 'open']);
-    expect(can({ state: 'question', what: null, task_id: null })).toEqual(['discard']);
+    expect(can({ state: 'question', what: null, item_id: null })).toEqual(['discard']);
     expect(can({ state: 'question' })).toEqual(['decide', 'open']);
     expect(can({ state: 'question', what: anEdit({ can_keep_mine: true }) })).toEqual([
       'decide',
@@ -575,6 +595,66 @@ describe('what a change changes', () => {
     expect(pendingParts(aChange({ what: null }), words)).toEqual([]);
   });
 
+  it('says of a contact what its editor calls it', () => {
+    const labelled = (value: string, label?: string) => ({ value, label });
+    const what = aContactEdit({
+      before: aContact({ phone_numbers: ['030 1', labelled('0170 2', 'cell')] }),
+      after: aContact({
+        display_name: 'Ada King',
+        organization: ' Engines ',
+        phone_numbers: [labelled('030 1', 'work'), labelled('0170 2', 'Ferienhaus')],
+        birthday: '1815-12-10',
+        addresses: [
+          { label: 'home', street: 'Weg 1\nHof', postal_code: '10115', city: 'Berlin' },
+          { country: 'Italien' },
+        ],
+      }),
+      fields: ['name', 'organization', 'phone-numbers', 'birthday', 'addresses'],
+    });
+    expect(pendingParts(aChange({ kind: 'edit_contact', what }), words)).toEqual([
+      'Name: vorher „Ada Lovelace“, neu „Ada King“.',
+      'Organisation: vorher nichts, neu „Engines“.',
+      'Telefonnummern: vorher 030 1 und 0170 2 (Mobil), neu 030 1 (Dienstlich) und 0170 2 (Ferienhaus).',
+      'Geburtstag: vorher nichts, neu Tag 1815-12-10.',
+      'Postanschriften: vorher nichts, neu „Weg 1, Hof, 10115 Berlin“ und „Italien“.',
+    ]);
+  });
+
+  it('says of a contact only that it changed where the words are the same', () => {
+    const what = aContactEdit({ after: aContact({ family_name: 'Lovelace' }), fields: ['name'] });
+    expect(pendingParts(aChange({ kind: 'edit_contact', what }), words)).toEqual(['Name: geändert.']);
+  });
+
+  it('names the members of a group, and counts many', () => {
+    const group = (count: number) =>
+      aContact({
+        members: Array.from({ length: count }, (_, at) => ({
+          name: at === 0 ? 'Ada' : null,
+          email: `m${at}@example.com`,
+        })),
+      });
+    const what = aContactEdit({ before: group(2), after: group(12), fields: ['members'] });
+    expect(pendingParts(aChange({ kind: 'edit_contact', what }), words)).toEqual([
+      'Mitglieder: vorher Ada und m1@example.com, neu 12 Mitglieder.',
+    ]);
+  });
+
+  it('of a contact you decide about names what is there now', () => {
+    const theirs = aContact({ notes: 'London' });
+    const what = aContactEdit({ theirs, their_fields: ['notes'], can_keep_mine: true });
+    const asks = aChange({ kind: 'edit_contact', state: 'question', what });
+    expect(pendingParts(asks, words)).toEqual([
+      'Notizen: vorher nichts, von dir „Turin“, beim Anbieter „London“.',
+    ]);
+    expect(pendingStateText(asks, google(), words)).toMatch(/^Seit du gespeichert hast, wurde „Ada/);
+    const gone = aContactEdit({ after: null, fields: [], theirs, their_fields: ['notes'] });
+    const deletion = aChange({ kind: 'delete_contact', state: 'question', what: gone });
+    expect(pendingParts(deletion, words)).toEqual([
+      'Notizen: vorher nichts, beim Anbieter „London“.',
+    ]);
+    expect(pendingStateText(deletion, google(), words)).toContain('trotzdem gelöscht');
+  });
+
   it('of a task to be created says its days', () => {
     const creates = (over: Partial<Task>) => {
       const what = anEdit({ after: aTask(over), fields: [] });
@@ -596,7 +676,8 @@ describe('what the buttons say', () => {
   it('names what giving a change up costs', () => {
     const costs = (over: Partial<PendingChange>) => pendingDiscardMessage(aChange(over), t);
     expect(costs({})).toBe(
-      'Deine Änderung an „Milch kaufen“ wird nicht mehr gesendet, und die Aufgabe zeigt wieder den Stand des Anbieters.',
+      'Deine Änderung an „Milch kaufen“ wird nicht mehr gesendet. ' +
+        'Aperio zeigt dann wieder den Stand des Anbieters.',
     );
     expect(costs({ unsure: true })).toMatch(/schon angekommen\.$/);
     expect(costs({ kind: 'delete_task' })).toBe('„Milch kaufen“ wird nicht mehr gelöscht.');
@@ -616,6 +697,8 @@ describe('what the buttons say', () => {
     expect(choices('edit_task')).toEqual({ mine: 'Meine Änderung senden', theirs: provider });
     expect(choices('delete_task')).toEqual({ mine: 'Trotzdem löschen', theirs: provider });
     expect(choices('next_turn')).toEqual({ mine: 'Trotzdem anlegen', theirs: 'Nicht anlegen' });
+    expect(choices('edit_contact')).toEqual(choices('edit_task'));
+    expect(choices('delete_contact')).toEqual(choices('delete_task'));
   });
 
   it('says where a change stands after you sent it, or that it is gone', () => {

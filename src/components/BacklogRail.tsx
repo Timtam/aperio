@@ -674,7 +674,7 @@ export function BacklogList({
       >
         <span className="backlog-rail__chip-main">
           <span className="backlog-rail__chip-title">{task.title}</span>
-          <PendingGlyph task={task} />
+          <PendingGlyph item={task} />
           {priorityGlyph && (
             <span
               className="backlog-rail__chip-priority"

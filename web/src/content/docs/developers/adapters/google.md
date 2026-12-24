@@ -384,8 +384,8 @@ reaches through `series_steps::Provider`:
     over them. A group's version is compared with the group just read, as
     `members:modify` takes none. Deleting a contact takes none either.
   - A contact edit reads the contact's other dates first, as the PATCH
-    replaces the whole list. A busy answer there changes nothing; any other
-    failure still saves the edit, without them.
+    replaces the whole list. Where that fails nothing is written, and the edit
+    waits or is refused as the read was.
   - A new contact with a photo is created first, then gets its photo. A
     photo turned away, by a busy provider too, leaves the contact without
     one, and the create succeeds: the editors cannot yet stay on a created

@@ -870,7 +870,7 @@ export default function TasksScreen({
             style={[styles.taskTitle, done && styles.taskTitleDone]}
             importantForAccessibility="no"
           >
-            <PendingGlyph task={task} />
+            <PendingGlyph item={task} />
             {task.title}
           </Text>
           <Text style={styles.taskMeta} importantForAccessibility="no">

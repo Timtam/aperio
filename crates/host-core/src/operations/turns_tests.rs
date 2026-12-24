@@ -471,7 +471,7 @@ async fn a_next_turn_asks_where_its_account_became_another() {
     f.runs_later().await;
     assert_eq!(f.states(), [OperationState::Question]);
     let listed = f.operations.list().unwrap().changes.remove(0);
-    let what = listed.what.unwrap();
+    let what = listed.what.unwrap().task();
     assert!(listed.account_changed && what.can_keep_mine);
     assert_eq!((what.theirs, what.their_fields), (None, vec![]));
     assert!(f.operations.decide(&listed.id, true).unwrap());

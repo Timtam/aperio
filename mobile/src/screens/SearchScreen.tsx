@@ -408,7 +408,7 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
                 style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               >
                 <Text style={styles.rowTitle} importantForAccessibility="no">
-                  <PendingGlyph task={task} />
+                  <PendingGlyph item={task} />
                   {task.title}
                 </Text>
                 <Text style={styles.rowSecondary} importantForAccessibility="no">

@@ -133,7 +133,7 @@ describe('the news of the changes that waited, on the phone', () => {
     h.news.push(news('landed', 'Milch'));
     await start();
     await pass(2_000);
-    const text = 'landed.edit_task Milch';
+    const text = 'landed.edit Milch';
     expect(h.said).toEqual([[text, { queue: true }]]);
     announceAround('Refreshed.');
     expect(h.said.at(-1)).toEqual(['Refreshed.', { queue: true }]);
@@ -158,7 +158,7 @@ describe('the news of the changes that waited, on the phone', () => {
     h.app.currentState = 'active';
     h.toApp();
     await pass(2_000);
-    expect(h.said).toEqual([['question.edit_task Milch where', { queue: true }]]);
+    expect(h.said).toEqual([['question.edit Milch where', { queue: true }]]);
   });
 
   it('waits behind the lock, which would let titles through', async () => {
@@ -170,6 +170,6 @@ describe('the news of the changes that waited, on the phone', () => {
     h.locked = false;
     hook.rerender();
     await pass(2_000);
-    expect(h.said).toEqual([['refused.edit_task Milch where', { queue: true }]]);
+    expect(h.said).toEqual([['refused.edit Milch where', { queue: true }]]);
   });
 });

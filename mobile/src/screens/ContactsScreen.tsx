@@ -23,14 +23,21 @@ import {
   listContactLists,
   searchContacts,
 } from '../api/contacts';
-import { primaryChannelValue, readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import {
+  pendingSuffix,
+  primaryChannelValue,
+  readErrorMessage,
+  writeErrorMessage,
+} from '@aperio/shared';
 
 import { expandedA11y } from '../a11y/roles';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
 import { useContactVisibility } from '../state/contactVisibility';
 import { usePullRefresh } from '../state/usePullRefresh';
+import { deletedOrWaiting } from '../state/waitingWords';
 import { MagicTapView } from '../components/MagicTapView';
+import { PendingGlyph } from '../components/PendingGlyph';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { SaidText } from '../components/SaidText';
 
@@ -281,9 +288,10 @@ export default function ContactsScreen({
             onPress: () => {
               void (async () => {
                 try {
-                  await apiDeleteContact(c.id, c.list_id);
+                  const shown = await apiDeleteContact(c.id, c.list_id);
                   setWriteError(null);
-                  announce(t('dialogs.contact.deleted', { name: c.display_name }));
+                  const said = t('dialogs.contact.deleted', { name: c.display_name });
+                  announce(await deletedOrWaiting(said, shown, t));
                   await load();
                   // Re-run any active search so the deleted row leaves the
                   // overlay (load() only refreshes the browse groups).
@@ -371,7 +379,9 @@ export default function ContactsScreen({
     <View
       accessible
       accessibilityRole="button"
-      accessibilityLabel={subtitle(c) ? `${c.display_name}, ${subtitle(c)}` : c.display_name}
+      accessibilityLabel={
+        [c.display_name, subtitle(c)].filter(Boolean).join(', ') + pendingSuffix(t, c)
+      }
       accessibilityHint={t('mobile.contactHint')}
       accessibilityActions={
         list.read_only
@@ -388,7 +398,10 @@ export default function ContactsScreen({
       style={styles.row}
     >
       <Pressable accessible={false} onPress={() => editContact(c)} style={styles.rowText}>
-        <Text style={styles.contactName}>{c.display_name}</Text>
+        <Text style={styles.contactName}>
+          <PendingGlyph item={c} />
+          {c.display_name}
+        </Text>
         {subtitle(c) !== '' && <Text style={styles.contactSub}>{subtitle(c)}</Text>}
       </Pressable>
       {/* Read-only book (a directory / GAL): view-only — no delete. */}

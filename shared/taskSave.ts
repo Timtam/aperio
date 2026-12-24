@@ -1,7 +1,7 @@
-/** A task's save or deletion as a surface hands it on, and what it says of one
- *  that waits (`DESIGN-write-operations.md` §9.4.7). */
+/** A task's save as a surface hands it on, and what it says of a save or a
+ *  deletion that waits (`DESIGN-write-operations.md` §9.4.7). */
 
-import type { PendingChange, PendingChanges, SavedBy, Task } from './types';
+import type { Contact, PendingChange, PendingChanges, SavedBy, Task } from './types';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -29,25 +29,29 @@ export interface WaitingFacts {
   accounts: readonly { id: string; display_name: string }[];
 }
 
-type Saved = Task | null | undefined;
+/** What can wait; both name their container `list_id`. */
+type Item = Task | Contact;
+type Saved = Item | null | undefined;
 
-/** Whether `task` is on its way out, its deletion still to arrive or to be
- *  decided on: written again it would stay, and it counts for its family no more
- *  (the core's `is_leaving`). */
-export const isLeaving = (task: Pick<Task, 'pending'>): boolean =>
-  task.pending === 'deleting' || task.pending === 'deletion_question';
+/** Whether `item` is on its way out, its deletion still to arrive or to be
+ *  decided on: written again it would stay, and a task counts for its family no
+ *  more (the core's `is_leaving`). */
+export const isLeaving = (item: Pick<Item, 'pending'>): boolean =>
+  item.pending === 'deleting' || item.pending === 'deletion_question';
 
-/** Whether something of `task` is still to be sent. A change that failed is not,
+/** Whether something of `item` is still to be sent. A change that failed is not,
  *  and says nothing of the save that just came through. */
-const waits = (task: Saved): task is Task =>
-  task?.pending != null && task.pending !== 'not_saved';
+const waits = (item: Saved): item is Item =>
+  item?.pending != null && item.pending !== 'not_saved';
 
-/** The open changes of `task`. */
-function openOf(task: Task, facts: WaitingFacts | null): PendingChange[] {
+const titleOf = (item: Item): string => ('title' in item ? item.title : item.display_name);
+
+/** The open changes of `item`. */
+function openOf(item: Item, facts: WaitingFacts | null): PendingChange[] {
   const open: PendingChange['state'][] = ['waiting', 'sending', 'question'];
   const changes = facts?.list.changes.filter(
     (change) =>
-      change.task_id === task.id && change.list_id === task.list_id && open.includes(change.state),
+      change.item_id === item.id && change.list_id === item.list_id && open.includes(change.state),
   );
   return changes ?? [];
 }
@@ -55,7 +59,7 @@ function openOf(task: Task, facts: WaitingFacts | null): PendingChange[] {
 type Reason = 'question' | 'paused' | 'signIn' | 'answers';
 
 /** Those of `changes` that wait for something themselves: one behind another
- *  change of its task waits for that one alone. */
+ *  change of its item waits for that one alone. */
 function first(changes: PendingChange[]): PendingChange[] {
   const own = changes.filter((change) => !change.behind_another);
   return own.length > 0 ? own : changes;
@@ -68,19 +72,19 @@ function reasonOf(change: PendingChange, facts: WaitingFacts): Reason {
   return lane?.hold === 'sign_in' || change.hold === 'sign_in' ? 'signIn' : 'answers';
 }
 
-/** What `tasks` wait for, as the end of a sentence ("sobald Google antwortet"),
+/** What `items` wait for, as the end of a sentence ("sobald Google antwortet"),
  *  and the account's name where it is one that is known. */
 function until(
   t: Translate,
-  tasks: readonly Task[],
+  items: readonly Item[],
   facts: WaitingFacts | null,
 ): { account: string | null; until: string } {
   const accounts = new Set<string>();
   const reasons = new Set<Reason>();
-  for (const task of tasks) {
-    const asks = task.pending === 'question' || task.pending === 'deletion_question';
+  for (const item of items) {
+    const asks = item.pending === 'question' || item.pending === 'deletion_question';
     if (asks) reasons.add('question');
-    for (const change of first(openOf(task, facts))) {
+    for (const change of first(openOf(item, facts))) {
       accounts.add(change.account_id);
       if (facts && !asks) reasons.add(reasonOf(change, facts));
     }
@@ -100,19 +104,19 @@ function until(
   return account == null ? say('unknown') : say(reason ?? 'answers', account);
 }
 
-/** Which sentence says that `tasks` wait. Of one that went out without a clear
+/** Which sentence says that `items` wait. Of one that went out without a clear
  *  answer, "saved on this device" alone would not be true. */
 function waitingKey(
-  tasks: readonly Task[],
+  items: readonly Item[],
   facts: WaitingFacts | null,
   many: boolean,
   account: string | null,
 ): string {
-  const unconfirmed = tasks.filter((task) => task.pending === 'unconfirmed');
+  const unconfirmed = items.filter((item) => item.pending === 'unconfirmed');
   if (unconfirmed.length === 0) return many ? 'many' : account == null ? 'one' : 'oneTo';
   if (many) return 'manyUnsure';
   const partly = (change: PendingChange) => change.reason?.leftover === 'partly-saved';
-  return unconfirmed.some((task) => openOf(task, facts).some(partly)) ? 'partly' : 'unsure';
+  return unconfirmed.some((item) => openOf(item, facts).some(partly)) ? 'partly' : 'unsure';
 }
 
 async function factsOf(read: () => Promise<WaitingFacts>): Promise<WaitingFacts | null> {
@@ -131,8 +135,8 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
     /**
      * `sentence`, what an action says once its saves are through, with what
      * waits of them: nothing more where every one arrived. `saved` are the
-     * tasks as the saves gave them back. An action on several tasks (`many`)
-     * says how many of them wait.
+     * items as the saves gave them back. An action on several (`many`) says how
+     * many of them wait.
      */
     async withWaiting(
       sentence: string,
@@ -150,15 +154,16 @@ export function waitingWords(read: () => Promise<WaitingFacts>) {
     },
 
     /**
-     * What a deletion says: `sentence` where the task is gone. Where the
-     * deletion waits, `shown` is the task as it stays until then (F1); where you
+     * What a deletion says: `sentence` where the item is gone. Where the
+     * deletion waits, `shown` is the item as it stays until then (F1); where you
      * saved it again meanwhile, it is not tried once more.
      */
     async deletedOrWaiting(sentence: string, shown: Saved, t: Translate): Promise<string> {
       if (shown == null) return sentence;
-      if (!isLeaving(shown)) return t('pendingChanges.saved.keptAfterAll', { title: shown.title });
+      const title = titleOf(shown);
+      if (!isLeaving(shown)) return t('pendingChanges.saved.keptAfterAll', { title });
       const { until: when } = until(t, [shown], await factsOf(read));
-      return t('pendingChanges.saved.deletion', { title: shown.title, until: when });
+      return t('pendingChanges.saved.deletion', { title, until: when });
     },
   };
 }

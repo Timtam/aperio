@@ -17,6 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::account_traffic::AccountTraffic;
 use crate::db::{DbHandle, DbResult};
+use crate::operations::Waits;
 
 /// The order of the gate's notes, successes and busy answers without a
 /// wait on one database, per account ([`DbHandle`] keeps one for all its
@@ -166,16 +167,21 @@ impl AccountGates {
         })
     }
 
-    /// A call for the tasks of `account` that started at `started_ms`
-    /// succeeded: the changes that wait for a connection or a sign-in need
-    /// not stand back any longer.
+    /// A call for the tasks or the contacts of `account` that started at
+    /// `started_ms` succeeded: the changes that wait for a connection or a
+    /// sign-in need not stand back any longer.
     pub(crate) fn reached(&self, account: &str, started_ms: i64) -> DbResult<()> {
         crate::operations::reached(&self.db, account, started_ms)
     }
 
-    /// The tasks of `list` were read by such a call ([`Self::reached`]).
-    pub(crate) fn list_was_read(&self, account: &str, list: &str, started_ms: i64) -> DbResult<()> {
-        crate::operations::list_was_read(&self.db, account, list, started_ms)
+    /// The items `T` of `list` were read by such a call ([`Self::reached`]).
+    pub(crate) fn list_was_read<T: Waits>(
+        &self,
+        account: &str,
+        list: &str,
+        started_ms: i64,
+    ) -> DbResult<()> {
+        crate::operations::list_was_read::<T>(&self.db, account, list, started_ms)
     }
 
     /// Whether the gate holds a read of `family` at `account`: the scope and

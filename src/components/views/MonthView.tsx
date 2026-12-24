@@ -1363,7 +1363,7 @@ export function MonthView() {
                                 {task.parent_id ? '↳ ' : ''}
                                 {task.title}
                               </span>
-                              <PendingGlyph task={task} />
+                              <PendingGlyph item={task} />
                               {priorityGlyph && (
                                 <span
                                   className="month-task__priority"

@@ -115,12 +115,6 @@ impl TaskField {
         }
     }
 
-    /// The field a [`token`](Self::token) names; `None` for one this build does
-    /// not know.
-    pub fn from_token(token: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|field| field.token() == token)
-    }
-
     /// Whether two copies of a task say the same here.
     pub fn same(self, a: &Task, b: &Task) -> bool {
         match self {
@@ -324,6 +318,7 @@ fn people(task: &Task) -> std::collections::BTreeSet<&str> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::change::Item;
     use crate::{
         ColorLabelId, Reminder, ReminderKind, SoundConfig, SoundSource, TaskPriority, TaskUser,
     };
@@ -524,10 +519,10 @@ pub(crate) mod tests {
     #[test]
     fn each_word_names_its_field() {
         for field in TaskField::ALL {
-            assert_eq!(TaskField::from_token(field.token()), Some(field));
+            assert_eq!(Task::field_of(field.token()), Some(field));
             assert_eq!(serde_json::json!(field), field.token());
         }
-        assert_eq!(TaskField::from_token("colour"), None);
+        assert_eq!(Task::field_of("colour"), None);
     }
 
     /// The row's id, version tag and time stamps stay, whatever the change was

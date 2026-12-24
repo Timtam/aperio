@@ -1,0 +1,312 @@
+//! A change of something a provider keeps, as it waits for that provider: what was
+//! there when it was made, what you want, and what is still to be sent once
+//! somebody else changed the same thing meanwhile. The part of
+//! [`crate::operation`] that is the same for a task and a contact; what only one
+//! of them knows, its [`Item`] says.
+
+use std::fmt::Debug;
+
+use crate::operation::OperationKind;
+
+/// What a change can wait for.
+pub trait Item: Clone + PartialEq {
+    /// What of it changes as one thing.
+    type Field: Copy + Debug + PartialEq + 'static;
+
+    /// Every field.
+    const FIELDS: &'static [Self::Field];
+
+    /// The word a stored change names `field` by.
+    fn token(field: Self::Field) -> &'static str;
+
+    /// The field a [`token`](Self::token) names; `None` for one this build does not
+    /// know.
+    fn field_of(token: &str) -> Option<Self::Field> {
+        let mut fields = Self::FIELDS.iter().copied();
+        fields.find(|field| Self::token(*field) == token)
+    }
+
+    /// Whether two copies say the same in `field`.
+    fn same(field: Self::Field, a: &Self, b: &Self) -> bool;
+
+    /// Whether two copies say it in the same way, too: an edit may change no more
+    /// than the order of a list.
+    fn alike(field: Self::Field, a: &Self, b: &Self) -> bool {
+        Self::same(field, a, b)
+    }
+
+    /// `row` with what `from` says in `fields`; everything else, the id and the
+    /// version tag included, stays the row's.
+    fn with(row: &Self, from: &Self, fields: &[Self::Field]) -> Self;
+
+    /// What its provider names it by.
+    fn id(&self) -> &str;
+
+    /// The version tag of this copy.
+    fn version(&self) -> Option<&str>;
+
+    /// What it is called.
+    fn title(&self) -> &str;
+
+    /// What `change` does.
+    fn kind(change: &Change<Self>) -> OperationKind;
+
+    /// What of the copy `now` speaks against deleting it, for somebody who saw
+    /// `seen`.
+    fn against_deletion(now: &Self, seen: &Self) -> Vec<Self::Field> {
+        changed(now, seen)
+    }
+
+    /// What fits together in `a` and in `b`, but not in what was `merged` of the
+    /// two.
+    fn torn(_a: &Self, _b: &Self, _merged: &Self) -> Vec<Self::Field> {
+        Vec::new()
+    }
+
+    /// Whether only you can tell if `change` is still meant, laid over `row` as
+    /// `merged`, though nobody else said anything in its fields.
+    fn is_doubtful(_change: &Change<Self>, _row: &Self, _merged: &Self) -> bool {
+        false
+    }
+
+    /// [`Change::once_landed`].
+    fn once_landed(change: Change<Self>, landed: &Change<Self>, row: &Self) -> Change<Self> {
+        change.starts_from(row, |field| landed.fields.contains(&field))
+    }
+}
+
+/// The fields in which `now` says something else than `before`, in the order of
+/// [`Item::FIELDS`].
+pub fn changed<T: Item>(now: &T, before: &T) -> Vec<T::Field> {
+    let fields = T::FIELDS.iter().copied();
+    fields
+        .filter(|field| !T::same(*field, now, before))
+        .collect()
+}
+
+/// A change as it waits: what the provider held when it was made, and what it
+/// should hold.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Change<T: Item> {
+    /// The provider's copy the change was made from. Its values in the changed
+    /// fields tell somebody else's change from one that has not arrived yet.
+    pub base: T,
+    /// The copy as you saved it, or one to create; `None` for a deletion.
+    pub target: Option<T>,
+    /// What you changed. Empty for a deletion, and for something to create: an edit
+    /// changes something.
+    pub fields: Vec<T::Field>,
+}
+
+/// What is left to do for a change, given the provider's copy as it is now.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Remaining<T: Item> {
+    /// Nothing: the provider holds what the change wants.
+    Nothing,
+    /// Send this row, or delete it: the provider's copy, with its id and its
+    /// version tag, and the change laid over it.
+    Send(Box<T>),
+    /// You decide: somebody else changed these fields too, or, for a deletion,
+    /// fields that speak against it.
+    Ask(Vec<T::Field>),
+    /// What was to be changed is gone.
+    Gone,
+}
+
+/// What you want of an item, before anything is decided about it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Next<T> {
+    /// It is to be as you saved it now.
+    Edit(Box<T>),
+    Delete,
+}
+
+impl<T: Item> Change<T> {
+    /// `target` saved over `base`; `None` where that changes nothing.
+    pub fn edit(base: T, target: T) -> Option<Self> {
+        let fields = T::FIELDS.iter().copied();
+        let fields: Vec<_> = fields
+            .filter(|field| !T::alike(*field, &target, &base))
+            .collect();
+        (!fields.is_empty()).then_some(Self {
+            base,
+            target: Some(target),
+            fields,
+        })
+    }
+
+    /// The deletion of `base`.
+    pub fn deletion(base: T) -> Self {
+        Self {
+            base,
+            target: None,
+            fields: Vec::new(),
+        }
+    }
+
+    pub fn kind(&self) -> OperationKind {
+        T::kind(self)
+    }
+
+    /// The copy as it is shown while the change waits: what you saved, laid over
+    /// the provider's. A deletion changes nothing about it.
+    pub fn over(&self, row: &T) -> T {
+        match &self.target {
+            Some(target) => T::with(row, target, &self.fields),
+            None => row.clone(),
+        }
+    }
+
+    /// This change with `next`, a later one of the same item, where nothing of
+    /// this one was sent: one change from what the provider held to what you want
+    /// now. `None` where nothing is left of the two. `row` is the provider's copy
+    /// as it is known now; what the two changes touch is still compared with the
+    /// copy the first was made from. An edit comes laid over this change.
+    pub fn joined(&self, row: &T, next: Next<T>) -> Option<Self> {
+        let base = T::with(row, &self.base, &self.fields);
+        match next {
+            Next::Edit(target) => Self::edit(base, *target),
+            Next::Delete => Some(Self::deletion(base)),
+        }
+    }
+
+    /// This change made from `row` instead, the provider's copy it is about to be
+    /// sent over: what is changed later is compared with that one.
+    #[must_use]
+    pub fn made_from(self, row: T) -> Self {
+        Self { base: row, ..self }
+    }
+
+    /// This change once `landed`, another one of the same item, arrived and left
+    /// `row` at the provider: in what that one changed it starts from `row`.
+    /// Everything else is still compared with what the provider held before, so
+    /// that somebody else's change in between is seen.
+    #[must_use]
+    pub fn once_landed(self, landed: &Self, row: &T) -> Self {
+        T::once_landed(self, landed, row)
+    }
+
+    /// This change made from `row` in the fields that `came` with another change,
+    /// and from what it was made from in all others.
+    #[must_use]
+    pub(crate) fn starts_from(self, row: &T, came: impl Fn(T::Field) -> bool) -> Self {
+        let before = T::FIELDS.iter().copied().filter(|field| !came(*field));
+        let before: Vec<_> = before.collect();
+        let base = T::with(row, &self.base, &before);
+        Self { base, ..self }
+    }
+
+    /// Whether this change, a later one of the same item, says something about
+    /// all that `earlier` wanted. After a deletion nothing is left to want.
+    pub fn covers(&self, earlier: &Self) -> bool {
+        self.target.is_none()
+            || (earlier.target.is_some()
+                && earlier
+                    .fields
+                    .iter()
+                    .all(|field| self.fields.contains(field)))
+    }
+
+    /// Whether this change and `other`, another one of the same item, want the same.
+    pub fn wants_the_same(&self, other: &Self) -> bool {
+        let targets = self.target.as_ref().zip(other.target.as_ref());
+        let same = |field: &T::Field| targets.is_none_or(|(one, two)| T::same(*field, one, two));
+        self.kind() == other.kind() && self.fields == other.fields && self.fields.iter().all(same)
+    }
+
+    /// What is left of this change once a later one decided about `fields`;
+    /// `None` where that is nothing.
+    #[must_use]
+    pub fn less(mut self, fields: &[T::Field]) -> Option<Self> {
+        if self.target.is_none() {
+            return Some(self);
+        }
+        self.fields.retain(|field| !fields.contains(field));
+        (!self.fields.is_empty()).then_some(self)
+    }
+
+    /// What of this change `item` wants as well.
+    #[must_use]
+    pub fn wanted_by(mut self, item: &T) -> Self {
+        let target = self.target.as_ref();
+        let wanted = |field: &T::Field| target.is_some_and(|target| T::same(*field, target, item));
+        let fields = self.fields.iter().copied().filter(wanted).collect();
+        self.fields = fields;
+        self
+    }
+
+    /// This change once the one before it was given up without arriving: what
+    /// that wanted and this one was made over is compared with what the provider
+    /// held before either. One turned away and tried anew stands before changes
+    /// that were never made over it.
+    #[must_use]
+    pub fn without(self, given_up: &Self) -> Self {
+        let wanted = given_up.target.as_ref();
+        let over = |field: &T::Field| wanted.is_some_and(|item| T::same(*field, &self.base, item));
+        let fields: Vec<_> = given_up.fields.iter().copied().filter(over).collect();
+        let base = T::with(&self.base, &given_up.base, &fields);
+        Self { base, ..self }
+    }
+
+    /// What is left to do, given the provider's copy as it is now (`None`: it has
+    /// none). What only the provider's copy changed stays as it is there. Fields
+    /// the provider cannot keep read as not arrived, so the change is sent once
+    /// more and its answer ends it.
+    pub fn remaining(&self, row: Option<&T>) -> Remaining<T> {
+        let Some(target) = &self.target else {
+            let Some(row) = row else {
+                return Remaining::Nothing;
+            };
+            let against = T::against_deletion(row, &self.base);
+            return if against.is_empty() {
+                Remaining::Send(Box::new(row.clone()))
+            } else {
+                Remaining::Ask(against)
+            };
+        };
+        let Some(row) = row else {
+            return Remaining::Gone;
+        };
+        if self
+            .fields
+            .iter()
+            .all(|field| T::alike(*field, row, target))
+        {
+            return Remaining::Nothing;
+        }
+        let theirs =
+            |field: &T::Field| !T::same(*field, row, target) && !T::same(*field, row, &self.base);
+        let theirs: Vec<_> = self.fields.iter().copied().filter(theirs).collect();
+        if !theirs.is_empty() {
+            return Remaining::Ask(theirs);
+        }
+        let merged = self.over(row);
+        // Each side changed half of what only fits together.
+        if T::is_doubtful(self, row, &merged) || !T::torn(target, row, &merged).is_empty() {
+            return Remaining::Ask(self.fields.clone());
+        }
+        Remaining::Send(Box::new(merged))
+    }
+
+    /// This change sent after all over `row`, the provider's copy you were asked
+    /// about (`None`: it has none any more, and then there is nothing to change or
+    /// delete): yours counts, whatever somebody else said in the same fields. Where
+    /// the two do not fit together, the other half is yours as well.
+    #[must_use]
+    pub fn insisted(&self, row: Option<T>) -> Option<Self> {
+        if self.kind().creates() {
+            return Some(self.clone());
+        }
+        let mut change = self.clone().made_from(row?);
+        let Some(target) = &change.target else {
+            return Some(change);
+        };
+        let merged = change.over(&change.base);
+        let torn = T::torn(target, &change.base, &merged);
+        if !torn.is_empty() {
+            let yours = |field: &T::Field| change.fields.contains(field) || torn.contains(field);
+            change.fields = T::FIELDS.iter().copied().filter(yours).collect();
+        }
+        Some(change)
+    }
+}

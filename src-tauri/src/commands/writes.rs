@@ -52,6 +52,7 @@ pub(super) fn contact_writes(app: &AppHandle) -> ContactWriteHost<'_> {
         registry: app.state::<Arc<AdapterRegistry>>().inner(),
         cache: app.state::<Arc<CacheStore>>().inner(),
         coord: app.state::<Arc<RefreshCoordinator>>().inner(),
+        operations: app.state::<Arc<Operations>>().inner(),
         runtime: tauri::async_runtime::handle().inner().clone(),
         observer: Arc::new(TauriCacheObserver { app: app.clone() }),
         notice: &**app.state::<SchedulerHandle>().inner(),

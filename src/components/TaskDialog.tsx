@@ -1878,7 +1878,7 @@ export function TaskDialog({
   const title = isEdit
     ? t('dialogs.task.editTitle')
     : t('dialogs.task.newTitle');
-  const pendingNote = task && pendingEditorNote(t, task);
+  const pendingNote = task && pendingEditorNote(t, task, 'task');
 
   if (notice) {
     return <CloseOnlyNotice title={title} sentence={notice} onClose={onClose} />;
@@ -2624,7 +2624,7 @@ export function TaskDialog({
                             {priorityMarker(sub.priority, priorityScale)}
                           </span>
                         )}
-                        <PendingGlyph task={sub} />
+                        <PendingGlyph item={sub} />
                       </span>
                     </li>
                   );

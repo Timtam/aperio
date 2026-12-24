@@ -1332,6 +1332,7 @@ pub fn to_contact(item: ParsedContact, list_id: &str) -> Contact {
         created_at: item.created.unwrap_or_else(Utc::now),
         updated_at: item.last_modified.unwrap_or_else(Utc::now),
         etag: item.change_key,
+        pending: None,
     }
 }
 
@@ -2208,6 +2209,7 @@ fn build_contact_from_new(
         created_at: now,
         updated_at: now,
         etag: change_key,
+        pending: None,
     }
 }
 
@@ -2495,6 +2497,7 @@ fn persona_to_contact(p: ParsedPersona, list_id: &str) -> Contact {
         created_at: now,
         updated_at: now,
         etag: None,
+        pending: None,
     }
 }
 
@@ -3003,6 +3006,7 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             etag: Some("CK".into()),
+            pending: None,
         };
         let (set, del) = contact_to_update_field_xml(&contact);
         // SetItemField for slot 1, DeleteItemField for slots 2 and 3.
@@ -3037,6 +3041,7 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             etag: Some("CK".into()),
+            pending: None,
         };
         let (_set, del) = contact_to_update_field_xml(&contact);
         assert!(del.contains("contacts:Birthday"));
@@ -3068,6 +3073,7 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             etag: None,
+            pending: None,
         }
     }
 

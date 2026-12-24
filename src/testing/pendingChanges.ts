@@ -1,7 +1,9 @@
 // Fixtures of the pending changes, for the tests of their words and of the page
 // that shows them.
 
-import type { PendingChange, PendingEdit, Task } from '@aperio/shared';
+import type { Contact, PendingChange, PendingWhat, Task } from '@aperio/shared';
+
+type EditOf<S extends PendingWhat['of']> = Extract<PendingWhat, { of: S }>;
 
 export function aTask(over: Partial<Task> = {}): Task {
   return {
@@ -35,9 +37,52 @@ export function aTask(over: Partial<Task> = {}): Task {
   };
 }
 
-/** An edit from Medium to High, as the list says it. */
-export function anEdit(over: Partial<PendingEdit> = {}): PendingEdit {
+export function aContact(over: Partial<Contact> = {}): Contact {
   return {
+    id: 'contact-1',
+    list_id: 'book-1',
+    display_name: 'Ada Lovelace',
+    given_name: null,
+    family_name: null,
+    name_prefix: null,
+    name_suffix: null,
+    organization: null,
+    emails: [],
+    phone_numbers: [],
+    urls: [],
+    birthday: null,
+    anniversary: null,
+    job_title: null,
+    department: null,
+    notes: null,
+    members: null,
+    has_photo: false,
+    addresses: [],
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    etag: null,
+    ...over,
+  };
+}
+
+/** An edit that adds a note, as the list says it. */
+export function aContactEdit(over: Partial<EditOf<'contact'>> = {}): EditOf<'contact'> {
+  return {
+    of: 'contact',
+    before: aContact(),
+    after: aContact({ notes: 'Turin' }),
+    fields: ['notes'],
+    theirs: null,
+    their_fields: [],
+    can_keep_mine: false,
+    ...over,
+  };
+}
+
+/** An edit from Medium to High, as the list says it. */
+export function anEdit(over: Partial<EditOf<'task'>> = {}): EditOf<'task'> {
+  return {
+    of: 'task',
     before: aTask(),
     after: aTask({ priority: 'high' }),
     fields: ['priority'],
@@ -48,15 +93,21 @@ export function anEdit(over: Partial<PendingEdit> = {}): PendingEdit {
   };
 }
 
-/** A waiting change of `google`; with `kind: 'delete_task'` a deletion. */
+/** A waiting change of `google`, what its `kind` says. */
 export function aChange(over: Partial<PendingChange> = {}): PendingChange {
+  if (over.kind === 'edit_contact' || over.kind === 'delete_contact') {
+    const { kind, ...rest } = over;
+    const gone = kind === 'delete_contact' ? { after: null, fields: [] } : {};
+    const of = { list_id: 'book-1', item_id: 'contact-1', title: 'Ada Lovelace' };
+    return { ...aChange({ ...of, what: aContactEdit(gone), ...rest }), kind };
+  }
   const edit = over.kind === 'delete_task' ? anEdit({ after: null, fields: [] }) : anEdit();
   return {
     id: 'change-1',
     account_id: 'google',
     account_name: null,
     list_id: 'list-1',
-    task_id: 'task-1',
+    item_id: 'task-1',
     kind: 'edit_task',
     state: 'waiting',
     title: 'Milch kaufen',

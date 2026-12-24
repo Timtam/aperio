@@ -8,6 +8,7 @@ pub mod adapter;
 pub mod attendee;
 pub mod calendar_week;
 mod calendar_zones;
+pub mod change;
 // Behind the `collation` feature: it carries about a megabyte of baked ICU
 // data, and the twelve adapter repositories that compile this crate never
 // sort a list a person reads. Only the two frontend bindings switch it on.

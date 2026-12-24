@@ -448,7 +448,7 @@ export function SubtaskSection({
                   {statusMarker(sub.status)}
                 </Text>
                 <Text style={styles.rowTitle} importantForAccessibility="no">
-                  <PendingGlyph task={sub} />
+                  <PendingGlyph item={sub} />
                   {sub.title}
                 </Text>
               </Pressable>

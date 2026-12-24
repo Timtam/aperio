@@ -133,6 +133,23 @@ Exchange und Outlook genau eine (bevorzugt eine mit der Bezeichnung
 > kann sie dort weder lesen noch speichern – nach der nächsten Synchronisation
 > sind sie wieder leer. Alle anderen Kontoarten behalten beide.
 
+## Änderungen, die noch nicht angekommen sind
+
+Nimmt der Anbieter gerade nichts an, weil er ausgelastet ist, die Verbindung
+fehlt oder er eine neue Anmeldung verlangt, bleibt deine Änderung an einem
+bestehenden Kontakt auf diesem Gerät, und Aperio schickt sie von selbst weiter,
+sobald es geht. Für das Löschen gilt dasselbe. Die Zeile des Kontakts sagt so
+lange, was aussteht, etwa „noch nicht gesendet“ oder „wird gelöscht“, und der
+Editor sagt es in einem Satz.
+
+Unter **Einstellungen → Ausstehende Änderungen** siehst du, worauf es wartet,
+und kannst es sofort versuchen oder verwerfen. Es ist dieselbe Liste wie bei
+den Aufgaben, beschrieben in [Kapitel 04](/de/guides/tutorial/04-tasks/). Hat
+jemand anderes inzwischen dasselbe geändert, fragt Aperio dort, was gelten soll.
+
+Ein neuer Kontakt und ein Foto können nicht warten. Aperio sagt dann gleich,
+dass es nicht ging.
+
 ## Geburtstage im Kalender
 
 Jedes Adressbuch, in dem Geburtstage stehen, erscheint zusätzlich als

@@ -2084,7 +2084,7 @@ export function WeekView() {
                                   {task.parent_id ? '↳ ' : ''}
                                   {task.title}
                                 </span>
-                                <PendingGlyph task={task} />
+                                <PendingGlyph item={task} />
                                 {priorityGlyph && (
                                   <span
                                     className="week-task__priority"
@@ -2669,7 +2669,7 @@ function WeekDayTasks({
                   {task.parent_id ? '↳ ' : ''}
                   {task.title}
                 </span>
-                <PendingGlyph task={task} />
+                <PendingGlyph item={task} />
                 {priorityGlyph && (
                   <span className="week-task__priority" aria-hidden="true">
                     {priorityGlyph}

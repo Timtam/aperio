@@ -1042,7 +1042,7 @@ export function DayStartReviewDialog({
                     <span className="missed-tasks__name" aria-hidden="true">
                       {task.title}
                     </span>
-                    <PendingGlyph task={task} />
+                    <PendingGlyph item={task} />
                     {priorityMarker(task.priority, priorityScale) && (
                       <span className="missed-tasks__priority" aria-hidden="true">
                         {priorityMarker(task.priority, priorityScale)}
@@ -1132,7 +1132,7 @@ export function DayStartReviewDialog({
                         aria-label={`${task.title}, ${group.why(task)}${pendingSuffix(t, task)}`}
                       >
                         <span aria-hidden="true">{task.title}</span>
-                        <PendingGlyph task={task} />
+                        <PendingGlyph item={task} />
                       </button>
                     </li>
                   ))}
@@ -1170,7 +1170,7 @@ export function DayStartReviewDialog({
                     <span className="missed-tasks__name" aria-hidden="true">
                       {task.title}
                     </span>
-                    <PendingGlyph task={task} />
+                    <PendingGlyph item={task} />
                     {priorityMarker(task.priority, priorityScale) && (
                       <span className="missed-tasks__priority" aria-hidden="true">
                         {priorityMarker(task.priority, priorityScale)}

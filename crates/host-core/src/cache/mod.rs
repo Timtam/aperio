@@ -239,12 +239,12 @@ pub use own_identity::{own_address, own_person, Lookup};
 pub(crate) use own_saves::{same_event, OwnCopy};
 pub use refresh::{CacheRefresher, Forcing, PREF_CACHE_LAST_REFRESHED_AT};
 pub use series::{series_rows, SeriesReach, SeriesRows};
-pub(crate) use swr::reread_tasks;
 pub use swr::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
     refresh_tasks, sections_unless_held, spawn_item_refresh, spawn_read_refresh, spawn_refresh,
     ReadRefresh, SWR_TTL_SECS,
 };
+pub(crate) use swr::{reread_contacts, reread_tasks};
 
 /// The "unbounded" snapshot window recorded for folder-complete containers
 /// (their cache holds the WHOLE collection, so any view range is covered).
@@ -1436,6 +1436,37 @@ impl CacheStore {
         })
     }
 
+    /// The contacts of a book as they are shown, as [`Self::shown_tasks`].
+    pub(crate) fn shown_contacts(&self, account: &str, list: &str) -> DbResult<Vec<Contact>> {
+        self.db.with_read_conn(|c| {
+            let tx = c.unchecked_transaction()?;
+            let rows = rows_by_list(&tx, "cache_contacts", account, list)?;
+            Ok(WaitingChanges::of(&tx, account, list)?.laid_over(rows))
+        })
+    }
+
+    /// `rows`, contacts of any book of the account their provider found a moment
+    /// ago, as they are shown. As they came where the changes that wait cannot be
+    /// read.
+    pub(crate) fn shown_over_found(&self, account: &str, rows: Vec<Contact>) -> Vec<Contact> {
+        let mut books: HashMap<String, Option<WaitingChanges<Contact>>> = HashMap::new();
+        let lay = |row: Contact| {
+            let waiting =
+                books.entry(row.list_id.clone()).or_insert_with(|| {
+                    let waiting = |c: &Connection| WaitingChanges::of(c, account, &row.list_id);
+                    let waiting = self.db.with_read_conn(waiting);
+                    waiting.map_err(|err| {
+                    tracing::warn!(account, %err, "the changes that wait could not be read");
+                }).ok()
+                });
+            match waiting {
+                Some(waiting) => waiting.laid_over_one(row),
+                None => row,
+            }
+        };
+        rows.into_iter().map(lay).collect()
+    }
+
     /// `rows`, read from the provider a moment ago, as they are shown. As they
     /// came where the changes that wait cannot be read.
     pub(crate) fn shown_over(&self, account: &str, list: &str, rows: Vec<Task>) -> Vec<Task> {
@@ -1509,10 +1540,21 @@ impl CacheStore {
         list: &str,
         change: impl FnOnce(&Connection) -> DbResult<R>,
     ) -> DbResult<R> {
+        self.changing(SyncScope::Tasks, account, list, change)
+    }
+
+    /// [`Self::changing_tasks`] for what a container holds of any `scope`.
+    pub(crate) fn changing<R>(
+        &self,
+        scope: SyncScope,
+        account: &str,
+        list: &str,
+        change: impl FnOnce(&Connection) -> DbResult<R>,
+    ) -> DbResult<R> {
         self.db.with_immediate_tx(|tx| {
             let out = change(tx)?;
-            self.bump_refresh_generation(account, SyncScope::Tasks, list);
-            mark_stale(tx, account, SyncScope::Tasks, list)?;
+            self.bump_refresh_generation(account, scope, list);
+            mark_stale(tx, account, scope, list)?;
             Ok(out)
         })
     }
@@ -1603,6 +1645,9 @@ impl CacheStore {
 
     // ── Contacts ─────────────────────────────────────────────────────
 
+    /// The rows as the provider had them: what a write is compared with. What
+    /// is shown is [`Self::shown_contacts`].
+    #[cfg(test)]
     pub(crate) fn read_contacts(&self, account: &str, list: &str) -> DbResult<Vec<Contact>> {
         self.read_by_list("cache_contacts", account, list)
     }
@@ -1623,22 +1668,43 @@ impl CacheStore {
         )
     }
 
-    pub fn apply_contacts_delta(
+    /// [`Self::replace_list_contacts`] on the terms of
+    /// [`Self::replace_list_tasks_if_current`].
+    pub fn replace_list_contacts_if_current(
+        &self,
+        account: &str,
+        list: &str,
+        contacts: &[Contact],
+        generation: u64,
+    ) -> DbResult<Option<bool>> {
+        self.replace_by_list_checked(
+            "cache_contacts",
+            SyncScope::Contacts,
+            account,
+            list,
+            contacts,
+            |c| c.id.as_str(),
+            Some(generation),
+        )
+    }
+
+    /// A delta that began at refresh generation `generation`, on the same terms.
+    pub fn apply_contacts_delta_if_current(
         &self,
         account: &str,
         list: &str,
         delta: &Delta<Contact>,
-    ) -> DbResult<bool> {
-        let changed = self.apply_by_list_delta(
+        generation: u64,
+    ) -> DbResult<Option<bool>> {
+        self.apply_by_list_delta(
             "cache_contacts",
             SyncScope::Contacts,
             account,
             list,
             delta,
             |c| c.id.as_str(),
-            None,
-        )?;
-        Ok(changed.unwrap_or(false))
+            Some(generation),
+        )
     }
 
     // ── Container listings ───────────────────────────────────────────
@@ -1697,47 +1763,15 @@ impl CacheStore {
     // against an external provider, so the snapshot reflects it at once
     // instead of showing stale data until the next background refresh.
 
-    /// The cached row of the contact `id` names, by its native id: an Exchange id
-    /// carries the version of its contact, which moves with every save.
+    /// [`contact_row`] on a reader of its own.
     pub(crate) fn read_contact(
         &self,
         account: &str,
         list: &str,
         id: &str,
     ) -> DbResult<Option<Contact>> {
-        let contacts: Vec<Contact> = self.db.with_read_conn(|c| {
-            let mut stmt = c.prepare(
-                "SELECT payload FROM cache_contacts
-                  WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3
-                  ORDER BY cached_at DESC LIMIT 1",
-            )?;
-            let rows = stmt.query_map(params![account, list, native_id(id)], |r| r.get(0))?;
-            rows_to_structs(rows, "cache_contacts")
-        })?;
-        Ok(contacts.into_iter().next())
-    }
-
-    /// Put `contact`, as its provider answered a save of it, in the place of its row.
-    /// Until the book has been read again a surface would show the contact from
-    /// before the save, and a second change of it would be made from a version that
-    /// is over. Nothing where the book has no such row.
-    pub(crate) fn put_contact(&self, account: &str, contact: &Contact) -> DbResult<()> {
-        let payload = to_json(contact, "cache_contacts")?;
-        self.db.with_conn(|c| {
-            c.execute(
-                "UPDATE cache_contacts SET id = ?4, payload = ?5, cached_at = ?6
-                  WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3",
-                params![
-                    account,
-                    contact.list_id,
-                    native_id(&contact.id),
-                    contact.id,
-                    payload,
-                    now_ts()
-                ],
-            )?;
-            Ok(())
-        })
+        self.db
+            .with_read_conn(|c| contact_row(c, account, list, id))
     }
 
     /// The cached row of one event, by its id, if the cache holds it.
@@ -2895,13 +2929,34 @@ pub(crate) fn task_row(
     list: &str,
     id: &str,
 ) -> DbResult<Option<Task>> {
-    let mut stmt = c.prepare(
-        "SELECT payload FROM cache_tasks
+    row_by_native(c, "cache_tasks", account, list, id)
+}
+
+/// The provider's row of the contact `id` names, by its native id: an Exchange id
+/// carries the version of its contact, which moves with every save.
+pub(crate) fn contact_row(
+    c: &Connection,
+    account: &str,
+    list: &str,
+    id: &str,
+) -> DbResult<Option<Contact>> {
+    row_by_native(c, "cache_contacts", account, list, id)
+}
+
+fn row_by_native<T: DeserializeOwned>(
+    c: &Connection,
+    table: &str,
+    account: &str,
+    list: &str,
+    id: &str,
+) -> DbResult<Option<T>> {
+    let mut stmt = c.prepare(&format!(
+        "SELECT payload FROM {table}
           WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3
-          ORDER BY cached_at DESC LIMIT 1",
-    )?;
+          ORDER BY cached_at DESC LIMIT 1"
+    ))?;
     let rows = stmt.query_map(params![account, list, native_id(id)], |r| r.get(0))?;
-    Ok(rows_to_structs(rows, "cache_tasks")?.into_iter().next())
+    Ok(rows_to_structs(rows, table)?.into_iter().next())
 }
 
 /// Put `task`, as the provider answered a save of it, in the place of the rows
@@ -2915,24 +2970,47 @@ pub(crate) fn task_row(
 ///
 /// Nothing for a list without rows: a lone row would pass for the whole list.
 pub(crate) fn put_task(c: &Connection, account: &str, list: &str, task: &Task) -> DbResult<()> {
+    put_row(c, "cache_tasks", (account, list, &task.id), task)
+}
+
+/// [`put_task`] for a contact. Until its book has been read again a surface would
+/// show it from before the save, and a second change of it would be made from a
+/// version that is over.
+pub(crate) fn put_contact(
+    c: &Connection,
+    account: &str,
+    list: &str,
+    contact: &Contact,
+) -> DbResult<()> {
+    put_row(c, "cache_contacts", (account, list, &contact.id), contact)
+}
+
+fn put_row<T: Serialize>(
+    c: &Connection,
+    table: &str,
+    (account, list, id): (&str, &str, &str),
+    item: &T,
+) -> DbResult<()> {
     let has_rows: bool = c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM cache_tasks WHERE account_id = ?1 AND list_id = ?2)",
+        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE account_id = ?1 AND list_id = ?2)"),
         params![account, list],
         |r| r.get(0),
     )?;
     if !has_rows {
         return Ok(());
     }
-    drop_task(c, account, list, &task.id)?;
+    drop_row(c, table, account, list, id)?;
     c.execute(
-        "INSERT INTO cache_tasks (account_id, list_id, id, native_id, payload, cached_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        &format!(
+            "INSERT INTO {table} (account_id, list_id, id, native_id, payload, cached_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+        ),
         params![
             account,
             list,
-            task.id,
-            native_id(&task.id),
-            to_json(task, "cache_tasks")?,
+            id,
+            native_id(id),
+            to_json(item, table)?,
             now_ts()
         ],
     )?;
@@ -2941,8 +3019,17 @@ pub(crate) fn put_task(c: &Connection, account: &str, list: &str, task: &Task) -
 
 /// Take the rows with the native id of `id` out of the store.
 pub(crate) fn drop_task(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
+    drop_row(c, "cache_tasks", account, list, id)
+}
+
+/// [`drop_task`] for a contact.
+pub(crate) fn drop_contact(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
+    drop_row(c, "cache_contacts", account, list, id)
+}
+
+fn drop_row(c: &Connection, table: &str, account: &str, list: &str, id: &str) -> DbResult<()> {
     c.execute(
-        "DELETE FROM cache_tasks WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3",
+        &format!("DELETE FROM {table} WHERE account_id = ?1 AND list_id = ?2 AND native_id = ?3"),
         params![account, list, native_id(id)],
     )?;
     Ok(())

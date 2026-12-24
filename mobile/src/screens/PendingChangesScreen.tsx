@@ -22,6 +22,7 @@ import {
   pendingGroups,
   pendingParts,
   pendingStateText,
+  pendingSubject,
   pendingSummary,
   readErrorMessage,
   retriedSentence,
@@ -64,14 +65,14 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // desktop's settings page (DESIGN-write-operations.md §9.4.7); the rules are the
 // core's, the words are shared (shared/pendingChanges.ts).
 //
-// Screen-reader-first: each entry is a card headed by its task's title, what the
-// change does, where it stands and when it goes, so the headings alone tell the
-// whole list. The buttons name the task again. The list follows the changes by
+// Screen-reader-first: each entry is a card headed by the title of its item, what
+// the change does, where it stands and when it goes, so the headings alone tell
+// the whole list. The buttons name the item again. The list follows the changes by
 // itself; after a button did something, the focus goes to what is there now, and
 // only then the sentence is said.
 
 /** How long after the press the reader is taken to still stand on the button.
- *  Later only the sentence is said, and it names the task: moving the focus would
+ *  Later only the sentence is said, and it names the item: moving the focus would
  *  pull the reader away from where it is by then. */
 const STILL_THERE_MS = 3000;
 
@@ -301,6 +302,14 @@ export default function PendingChangesScreen({
           : t('pendingChanges.decidedTheirs');
       };
     });
+  const open = (change: PendingChange) => {
+    const { item_id: id, list_id: listId } = change;
+    if (pendingSubject(change) === 'contact') {
+      navigation.navigate('ContactEditor', { contactId: id, listId });
+    } else {
+      navigation.navigate('TaskEditor', { taskId: id, listId });
+    }
+  };
   const pause = async (account: PendingAccount, name: string) => {
     if (busy) return;
     setActing({ id: account.account_id });
@@ -324,7 +333,7 @@ export default function PendingChangesScreen({
     }
   };
 
-  /** `of`: the task or account it is about, for a name that says so. */
+  /** `of`: the item or account it is about, for a name that says so. */
   const button = (label: string, of: string | null, onPress: () => void) => (
     <Pressable
       accessibilityRole="button"
@@ -388,12 +397,7 @@ export default function PendingChangesScreen({
           {can.keepMine && button(choices.mine, title, () => decide(change, true))}
           {can.decide && button(choices.theirs, title, () => decide(change, false))}
           {can.open &&
-            button(t('pendingChanges.open'), title, () =>
-              navigation.navigate('TaskEditor', {
-                taskId: change.task_id,
-                listId: change.list_id,
-              }),
-            )}
+            button(t(`pendingChanges.open.${pendingSubject(change)}`), title, () => open(change))}
           {can.discard && button(t('pendingChanges.discard'), title, () => void discard(change))}
           {can.remove &&
             button(t('pendingChanges.remove'), title, () => void drop(change, 'remove'))}

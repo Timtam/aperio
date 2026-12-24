@@ -64,7 +64,15 @@ export type { PendingChanges } from './generated/PendingChanges';
 export type { PendingEdit } from './generated/PendingEdit';
 export type { PendingMark } from './generated/PendingMark';
 export type { PendingNews } from './generated/PendingNews';
+export type { PendingWhat } from './generated/PendingWhat';
 export type { TaskField } from './generated/TaskField';
+
+// Contacts
+export type { Contact } from './generated/Contact';
+export type { ContactAddress } from './generated/ContactAddress';
+export type { ContactField } from './generated/ContactField';
+export type { GroupMember } from './generated/GroupMember';
+export type { WireContactValue } from './generated/WireContactValue';
 
 // Reminders and sounds
 export type { Reminder } from './generated/Reminder';

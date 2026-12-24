@@ -7,12 +7,14 @@
 use std::sync::Arc;
 
 use adapter_local::LocalAdapter;
-use cal_core::{Contact, ContactPhoto, ContactsFeature, ItemRef, NewContact};
+use cal_core::operation::{Next, Subject};
+use cal_core::{Contact, ContactPhoto, ContactsFeature, Error, ItemRef, Landed, NewContact};
 
 use crate::cache::{
     refresh_contacts, spawn_item_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
 };
 use crate::contact_versions;
+use crate::operations::{ItemBegun, ItemSent, Operations, Turn};
 use crate::registry::{contact_list_not_routable, AdapterRegistry, LOCAL_ID};
 use crate::write_notice::WriteNotice;
 
@@ -22,6 +24,8 @@ pub struct ContactWriteHost<'a> {
     pub registry: &'a AdapterRegistry,
     pub cache: &'a Arc<CacheStore>,
     pub coord: &'a Arc<RefreshCoordinator>,
+    /// The changes that wait for their provider.
+    pub operations: &'a Operations,
     /// Where a written book is read again, and who hears of it.
     pub runtime: tokio::runtime::Handle,
     pub observer: Arc<dyn CacheObserver>,
@@ -68,6 +72,39 @@ impl ContactWriteHost<'_> {
             account,
             ext,
         }))
+    }
+
+    /// The right to write the contact `id`: no other change of it is on its way.
+    async fn turn(&self, book: &Book<'_>, id: &str) -> Turn {
+        let operations = self.operations;
+        operations
+            .turn_of(Subject::Contact, &book.account, id)
+            .await
+    }
+
+    fn begin(
+        &self,
+        book: &Book<'_>,
+        id: &str,
+        next: Next<Contact>,
+        before: Option<&Contact>,
+    ) -> cal_core::Result<ItemBegun<Contact>> {
+        let operations = self.operations;
+        operations.begin_item(&book.account, book.list_id, id, next, before)
+    }
+
+    /// The write `sent` failed with `err`. `Some`, the contact as it is shown,
+    /// where it waits now. The book is read again unless nothing can have changed
+    /// there.
+    fn failed(&self, book: Book<'_>, sent: &ItemSent, err: &Error) -> Option<Contact> {
+        let shown = self.operations.item_failed(sent, err);
+        if shown.is_some() {
+            self.notice.contacts_changed();
+        }
+        if shown.is_none() || err.landed() != Landed::Never {
+            self.read_again(book);
+        }
+        shown
     }
 
     /// What the cache holds of a book counts as old: the next read asks its
@@ -125,49 +162,98 @@ pub async fn create_contact(
 /// one. `before` is the contact as the editor opened it: where somebody else
 /// changed it since, the edit goes over what stands there now, and is refused with
 /// nothing written where both changed the same thing ([`contact_versions`]).
+///
+/// Where its provider cannot be reached the edit waits ([`Operations`]): the
+/// contact as it is shown from here on, which says so ([`Contact::pending`]).
 pub async fn update_contact(
     host: &ContactWriteHost<'_>,
     contact: Contact,
     before: Option<Contact>,
 ) -> cal_core::Result<Contact> {
-    let list_id = contact.list_id.clone();
+    let contact = as_kept(contact);
+    let before = before.map(as_kept);
+    let (list_id, id) = (contact.list_id.clone(), contact.id.clone());
     let Some(book) = host.external(Some(&list_id))? else {
         let updated = host.local.update_contact(contact).await?;
         host.notice.contacts_changed();
         return Ok(updated);
     };
     let (ext, cache) = (book.ext.as_ref(), host.cache.as_ref());
-    let updated = contact_versions::save(ext, cache, &book.account, contact, before).await;
-    if let Ok(updated) = &updated {
-        // Shown at once, and the next change is made from this version. The book,
-        // read again, may bring nothing new then, and tell nobody.
-        if let Err(err) = host.cache.put_contact(&book.account, updated) {
-            tracing::warn!(?err, "a saved contact did not reach the cache");
+    let _turn = host.turn(&book, &id).await;
+    let next = Next::Edit(Box::new(contact.clone()));
+    let begun = host.begin(&book, &id, next, before.as_ref())?;
+    let (sent, contact, before) = match begun {
+        ItemBegun::Waits(shown) => {
+            host.notice.contacts_changed();
+            return Ok(*shown);
         }
-        host.notice.contacts_changed();
+        ItemBegun::Goes { sent, edit } => match edit {
+            Some(made) => (sent, made.0, Some(made.1)),
+            None => (sent, contact, before),
+        },
+    };
+    match contact_versions::save(ext, cache, &book.account, contact, before).await {
+        Ok(saved) => {
+            // Shown at once, and the next change is made from this version. The book,
+            // read again, may bring nothing new then, and tell nobody.
+            host.operations.item_saved(&sent, Some(&saved));
+            host.notice.contacts_changed();
+            host.read_again(book);
+            Ok(saved)
+        }
+        Err(err) => match host.failed(book, &sent, &err) {
+            Some(shown) => Ok(shown),
+            None => Err(err),
+        },
     }
-    host.read_again(book);
-    updated
 }
 
 /// Delete a contact. `list_id` is its book; without one it is the local
 /// store's. Not where somebody made another one of it meanwhile
-/// ([`contact_versions`]).
+/// ([`contact_versions`]). One that is gone already counts as deleted.
+///
+/// `Some`, the contact as it is shown, where the deletion waits: it stays in sight
+/// until it arrived.
 pub async fn delete_contact(
     host: &ContactWriteHost<'_>,
     id: &str,
     list_id: Option<&str>,
-) -> cal_core::Result<()> {
+) -> cal_core::Result<Option<Contact>> {
     let Some(book) = host.external(list_id)? else {
         let contact = local_contact(list_id, id);
         host.local.delete_contact(&contact).await?;
         host.notice.contacts_changed();
-        return Ok(());
+        return Ok(None);
     };
     let (ext, cache) = (book.ext.as_ref(), host.cache.as_ref());
-    let deleted = contact_versions::delete(ext, cache, &book.account, book.list_id, id).await;
-    host.read_again(book);
-    deleted
+    let _turn = host.turn(&book, id).await;
+    let sent = match host.begin(&book, id, Next::Delete, None)? {
+        ItemBegun::Waits(shown) => {
+            host.notice.contacts_changed();
+            return Ok(Some(*shown));
+        }
+        ItemBegun::Goes { sent, .. } => sent,
+    };
+    match contact_versions::delete(ext, cache, &book.account, book.list_id, id).await {
+        Ok(()) | Err(Error::NotFound(_)) => {
+            host.operations.item_saved::<Contact>(&sent, None);
+            host.notice.contacts_changed();
+            host.read_again(book);
+            Ok(None)
+        }
+        Err(err) => match host.failed(book, &sent, &err) {
+            Some(shown) => Ok(Some(shown)),
+            None => Err(err),
+        },
+    }
+}
+
+/// `contact` without what only the views say of it.
+fn as_kept(contact: Contact) -> Contact {
+    Contact {
+        pending: None,
+        ..contact
+    }
 }
 
 /// Set or replace a contact's picture. The cached contact says whether there
@@ -182,6 +268,7 @@ pub async fn set_contact_photo(
         let contact = local_contact(list_id, id);
         return host.local.set_contact_photo(&contact, photo).await;
     };
+    let _turn = host.turn(&book, id).await;
     let set = book.ext.set_contact_photo(&book.contact(id), photo).await;
     host.outdated(&book);
     set
@@ -198,6 +285,7 @@ pub async fn delete_contact_photo(
         let contact = local_contact(list_id, id);
         return host.local.delete_contact_photo(&contact).await;
     };
+    let _turn = host.turn(&book, id).await;
     let deleted = book.ext.delete_contact_photo(&book.contact(id)).await;
     host.outdated(&book);
     deleted

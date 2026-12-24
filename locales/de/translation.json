@@ -506,16 +506,28 @@
       "not_saved": "Speichern fehlgeschlagen"
     },
     "editor": {
-      "not_sent": "Deine letzte Änderung an dieser Aufgabe ist noch nicht beim Anbieter angekommen. Hier siehst du sie schon.",
-      "unconfirmed": "Deine letzte Änderung an dieser Aufgabe ist noch nicht bestätigt: Aperio sendet sie gerade, der Anbieter hat nicht klar geantwortet, oder es ist erst ein Teil gespeichert. Hier siehst du sie schon ganz.",
-      "deleting": "Du hast diese Aufgabe gelöscht. Beim Anbieter ist das noch nicht angekommen. Speicherst du sie hier, bleibt sie bestehen.",
-      "question": "Eine Änderung an dieser Aufgabe wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“.",
-      "deletion_question": "Du hast diese Aufgabe gelöscht. Die Löschung wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“. Speicherst du die Aufgabe hier, bleibt sie bestehen.",
-      "not_saved": "Eine Änderung an dieser Aufgabe wurde nicht oder nur zum Teil gespeichert. Den Grund findest du in den Einstellungen unter „Ausstehende Änderungen“."
+      "task": {
+        "not_sent": "Deine letzte Änderung an dieser Aufgabe ist noch nicht beim Anbieter angekommen. Hier siehst du sie schon.",
+        "unconfirmed": "Deine letzte Änderung an dieser Aufgabe ist noch nicht bestätigt: Aperio sendet sie gerade, der Anbieter hat nicht klar geantwortet, oder es ist erst ein Teil gespeichert. Hier siehst du sie schon ganz.",
+        "deleting": "Du hast diese Aufgabe gelöscht. Beim Anbieter ist das noch nicht angekommen. Speicherst du sie hier, bleibt sie bestehen.",
+        "question": "Eine Änderung an dieser Aufgabe wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“.",
+        "deletion_question": "Du hast diese Aufgabe gelöscht. Die Löschung wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“. Speicherst du die Aufgabe hier, bleibt sie bestehen.",
+        "not_saved": "Eine Änderung an dieser Aufgabe wurde nicht oder nur zum Teil gespeichert. Den Grund findest du in den Einstellungen unter „Ausstehende Änderungen“."
+      },
+      "contact": {
+        "not_sent": "Deine letzte Änderung an diesem Kontakt ist noch nicht beim Anbieter angekommen. Hier siehst du sie schon.",
+        "unconfirmed": "Deine letzte Änderung an diesem Kontakt ist noch nicht bestätigt: Aperio sendet sie gerade, der Anbieter hat nicht klar geantwortet, oder es ist erst ein Teil gespeichert. Hier siehst du sie schon ganz.",
+        "deleting": "Du hast diesen Kontakt gelöscht. Beim Anbieter ist das noch nicht angekommen. Speicherst du ihn hier, bleibt er bestehen.",
+        "question": "Eine Änderung an diesem Kontakt wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“.",
+        "deletion_question": "Du hast diesen Kontakt gelöscht. Die Löschung wartet auf deine Entscheidung: in den Einstellungen unter „Ausstehende Änderungen“. Speicherst du den Kontakt hier, bleibt er bestehen.",
+        "not_saved": "Eine Änderung an diesem Kontakt wurde nicht oder nur zum Teil gespeichert. Den Grund findest du in den Einstellungen unter „Ausstehende Änderungen“."
+      }
     },
     "kind": {
       "edit_task": "Aufgabe ändern",
       "delete_task": "Aufgabe löschen",
+      "edit_contact": "Kontakt ändern",
+      "delete_contact": "Kontakt löschen",
       "next_turn": "nächste Fälligkeit anlegen",
       "turn_record": "Erledigt-Eintrag anlegen"
     },
@@ -544,7 +556,7 @@
       "sign_in": "Noch nicht gesendet, weil der Anbieter eine neue Anmeldung verlangt.",
       "unsure": "Ob die letzte Anfrage angekommen ist, ist unklar. Bevor Aperio die Änderung noch einmal schickt, sieht es nach.",
       "partly": "Bisher ist nur ein Teil gespeichert. Aperio sieht nach, was noch fehlt, und schickt den Rest.",
-      "takenBack": "Du hast die Aufgabe danach wieder gespeichert. Aperio sieht nach, ob die Löschung schon angekommen ist, und schickt sie nicht noch einmal.",
+      "takenBack": "Du hast „{{title}}“ danach wieder gespeichert. Aperio sieht nach, ob die Löschung schon angekommen ist, und schickt sie nicht noch einmal.",
       "because": "Noch nicht gesendet, denn {{reason}}.",
       "none": "Noch nicht gesendet."
     },
@@ -571,27 +583,27 @@
     },
     "news": {
       "landed": {
-        "edit_task": "Die Änderung an „{{title}}“ ist beim Anbieter angekommen.",
-        "delete_task": "„{{title}}“ ist jetzt auch beim Anbieter gelöscht.",
+        "edit": "Die Änderung an „{{title}}“ ist beim Anbieter angekommen.",
+        "delete": "„{{title}}“ ist jetzt auch beim Anbieter gelöscht.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist beim Anbieter angelegt.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist beim Anbieter angelegt.",
         "many": "{{count}} Änderungen sind beim Anbieter angekommen."
       },
       "question": {
-        "edit_task": "Deine Änderung an „{{title}}“ wartet auf deine Entscheidung.",
-        "delete_task": "Die Löschung von „{{title}}“ wartet auf deine Entscheidung.",
+        "edit": "Deine Änderung an „{{title}}“ wartet auf deine Entscheidung.",
+        "delete": "Die Löschung von „{{title}}“ wartet auf deine Entscheidung.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wartet auf deine Entscheidung.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wartet auf deine Entscheidung.",
         "many": "{{count}} Änderungen warten auf deine Entscheidung."
       },
       "refused": {
-        "edit_task": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat.",
-        "delete_task": "„{{title}}“ ist nicht gelöscht, weil der Anbieter es abgelehnt hat.",
+        "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat.",
+        "delete": "„{{title}}“ ist nicht gelöscht, weil der Anbieter es abgelehnt hat.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "gone": {
-          "edit_task": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil Aperio die Aufgabe beim Anbieter nicht mehr findet.",
-          "delete_task": "Die Löschung von „{{title}}“ ist nicht angekommen, weil Aperio die Aufgabe beim Anbieter nicht mehr findet.",
+          "edit": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil es beim Anbieter nicht mehr zu finden ist.",
+          "delete": "Die Löschung von „{{title}}“ ist nicht angekommen, weil es beim Anbieter nicht mehr zu finden ist.",
           "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet.",
           "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet."
         },
@@ -600,8 +612,8 @@
         "manyPartly": "{{count}} Änderungen sind nicht oder nur zum Teil gespeichert."
       },
       "given_up": {
-        "edit_task": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
-        "delete_task": "„{{title}}“ wird beim Anbieter nicht mehr gelöscht, weil das Konto entfernt wurde.",
+        "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
+        "delete": "„{{title}}“ wird beim Anbieter nicht mehr gelöscht, weil das Konto entfernt wurde.",
         "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "many": "{{count}} Änderungen werden nicht mehr gesendet, weil das Konto entfernt wurde."
@@ -611,7 +623,7 @@
     "state": {
       "sending": "Wird gerade gesendet.",
       "paused": "Noch nicht gesendet, weil du dieses Konto pausiert hast.",
-      "behindAnother": "Wartet, bis eine andere Änderung derselben Aufgabe angekommen ist.",
+      "behindAnother": "Wartet, bis eine andere Änderung daran angekommen ist.",
       "refused": "Nicht gespeichert: Der Anbieter hat die Änderung abgelehnt.",
       "refusedBecause": "Nicht gespeichert, denn {{reason}}.",
       "partlyBecause": "Nur zum Teil gespeichert, denn {{reason}}.",
@@ -619,10 +631,10 @@
       "landed": "Beim Anbieter angekommen: {{time}}."
     },
     "question": {
-      "edit": "Seit du gespeichert hast, wurde die Aufgabe auch beim Anbieter geändert, und beides passt nicht zusammen. Was soll gelten?",
-      "delete": "Seit du diese Aufgabe gelöscht hast, wurde sie beim Anbieter geändert. Soll sie trotzdem gelöscht werden?",
+      "edit": "Seit du gespeichert hast, wurde „{{title}}“ auch beim Anbieter geändert, und beides passt nicht zusammen. Was soll gelten?",
+      "delete": "Seit du „{{title}}“ gelöscht hast, wurde beim Anbieter etwas daran geändert. Soll es trotzdem gelöscht werden?",
       "accountChanged": "Die Einstellungen des Kontos wurden geändert, seit du gespeichert hast. Gehört diese Änderung noch dorthin?",
-      "missing": "Aperio findet diese Aufgabe beim Anbieter nicht: Dort ist sie gelöscht, oder Aperio hat sie noch nicht wieder gelesen. Deine Änderung kann deshalb gerade nicht gesendet werden.",
+      "missing": "Aperio findet „{{title}}“ beim Anbieter nicht: Dort ist es gelöscht, oder Aperio hat es noch nicht wieder gelesen. Deine Änderung kann deshalb gerade nicht gesendet werden.",
       "unreadable": "Diese Änderung hat eine andere Version von Aperio gespeichert. Diese hier kann sie nicht lesen und deshalb nicht senden."
     },
     "reason": {
@@ -654,13 +666,15 @@
       "color": "Farb-Label",
       "reminders": "Erinnerungen",
       "sound": "Klang",
-      "assignees": "Zugewiesen an"
+      "assignees": "Zugewiesen an",
+      "name": "Name"
     },
     "value": {
       "none": "nichts",
       "dayTime": "{{day}}, {{time}}",
       "dayTimes": "{{day}}, {{time}} bis {{end}}",
       "quoted": "„{{text}}“",
+      "labelled": "{{value}} ({{label}})",
       "yes": "ja",
       "no": "nein"
     },
@@ -677,17 +691,20 @@
     "retrying": "Wird gesendet …",
     "discard": "Verwerfen",
     "remove": "Aus der Liste entfernen",
-    "open": "Aufgabe öffnen",
+    "open": {
+      "task": "Aufgabe öffnen",
+      "contact": "Kontakt öffnen"
+    },
     "keep": {
       "mine": {
-        "edit_task": "Meine Änderung senden",
-        "delete_task": "Trotzdem löschen",
+        "edit": "Meine Änderung senden",
+        "delete": "Trotzdem löschen",
         "next_turn": "Trotzdem anlegen",
         "turn_record": "Trotzdem anlegen"
       },
       "theirs": {
-        "edit_task": "Stand des Anbieters behalten",
-        "delete_task": "Stand des Anbieters behalten",
+        "edit": "Stand des Anbieters behalten",
+        "delete": "Stand des Anbieters behalten",
         "next_turn": "Nicht anlegen",
         "turn_record": "Nicht anlegen"
       }
@@ -700,8 +717,8 @@
     "quit": "Beenden",
     "discardTitle": "Änderung verwerfen",
     "discardMessage": {
-      "edit_task": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, und die Aufgabe zeigt wieder den Stand des Anbieters.",
-      "delete_task": "„{{title}}“ wird nicht mehr gelöscht.",
+      "edit": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet. Aperio zeigt dann wieder den Stand des Anbieters.",
+      "delete": "„{{title}}“ wird nicht mehr gelöscht.",
       "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht angelegt.",
       "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht angelegt."
     },
@@ -712,7 +729,7 @@
     "removed": "Aus der Liste entfernt.",
     "decidedMine": "Deine Änderung wird gesendet.",
     "decidedTheirs": "Der Stand des Anbieters bleibt.",
-    "taskGone": "Aperio findet diese Aufgabe nicht. Vielleicht ist sie gelöscht, oder ihr Konto ist gerade nicht verfügbar.",
+    "itemGone": "Aperio findet „{{title}}“ nicht. Vielleicht ist es gelöscht, oder das Konto ist gerade nicht verfügbar.",
     "gone": "Diese Änderung steht nicht mehr aus.",
     "failed": "Das hat nicht geklappt: {{reason}}",
     "button_one": "Ausstehende Änderungen, 1 Änderung",
@@ -959,6 +976,7 @@
       "photoTooLarge": "Bild ist größer als {{limit}}.",
       "photoUpdated": "Foto für {{name}} gespeichert.",
       "photoRemoved": "Foto für {{name}} entfernt.",
+      "photoNotChanged": "Das Foto ließ sich nicht ändern. Grund: {{reason}}. Versuche es später noch einmal.",
       "readOnly": "schreibgeschützt",
       "displayNameLabel": "Anzeigename",
       "givenNameLabel": "Vorname",

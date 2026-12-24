@@ -343,7 +343,7 @@ impl ReadHost<'_> {
         Ok(sections)
     }
 
-    /// The contacts of one address book.
+    /// The contacts of one address book, with the changes that wait laid over them.
     pub async fn contacts(&self, list: &str) -> cal_core::Result<Vec<Contact>> {
         let account = owner(self.registry.account_for_contact_list(list));
         if account == LOCAL_ID {
@@ -352,7 +352,7 @@ impl ReadHost<'_> {
         let Some(adapter) = self.registry.contact_adapter(&account) else {
             return Err(crate::registry::contact_list_not_routable(list));
         };
-        let rows = self.cache.read_contacts(&account, list);
+        let rows = self.cache.shown_contacts(&account, list);
         let (cache, acc, id) = (Arc::clone(self.cache), account.clone(), list.to_owned());
         self.refresh_if_old(SyncScope::Contacts, account, list, move || async move {
             refresh_contacts(&cache, adapter.as_ref(), &acc, &id).await
@@ -385,7 +385,7 @@ impl ReadHost<'_> {
         let mut found = self.local.search_contacts(query).await?;
         for (account, adapter) in self.registry.snapshot_contact_adapters() {
             match adapter.search_contacts(query).await {
-                Ok(hits) => found.extend(hits),
+                Ok(hits) => found.extend(self.cache.shown_over_found(&account, hits)),
                 Err(err) => {
                     tracing::warn!(account_id = %account, ?err, "a contact search failed");
                 }

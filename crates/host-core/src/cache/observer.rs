@@ -32,7 +32,7 @@ pub trait CacheObserver: Send + Sync {
 
 /// Tell that a refresh wrote something else for one container. The list of the
 /// pending changes shows the provider's copy beside a change you decide about, so
-/// it is another one too where such a task is in the container, or may be in a list
+/// it is another one too where such an item is in the container, or may be in a list
 /// that is not there any more.
 pub(crate) fn tell_refreshed(
     observer: &dyn CacheObserver,
@@ -48,7 +48,8 @@ pub(crate) fn tell_refreshed(
     });
     let asks = match scope {
         SyncScope::Tasks => cache.asks_about(account, Some(container)),
-        SyncScope::TaskLists => cache.asks_about(account, None),
+        SyncScope::Contacts => cache.asks_about(account, Some(container)),
+        SyncScope::TaskLists | SyncScope::ContactLists => cache.asks_about(account, None),
         _ => false,
     };
     if asks {

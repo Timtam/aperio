@@ -50,6 +50,7 @@ use vc_core::{Meeting, MeetingId, MeetingRemoval, NewMeeting, VcAdapter, VcError
 
 use crate::account_gate::{now_ms, AccountGates};
 use crate::account_traffic::{AccountTraffic, Rank, Turn};
+use crate::operations::Waits;
 
 /// Whether a success says the provider answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,17 +141,19 @@ impl Watch {
         result.map(|read| (read, started))
     }
 
-    /// [`Self::ask`] for a read of the tasks of `list`: what waits there for a
-    /// sign-in goes on.
-    async fn ask_list<T>(
+    /// [`Self::ask`] for a read of the items `T` of `list`: what waits there for a
+    /// sign-in goes on. It does too where the adapter answered from what it kept: the
+    /// next try finds out.
+    async fn ask_list<T: Waits, R>(
         &self,
         family: Option<Family>,
         answer: Answer,
         list: &str,
-        call: impl Future<Output = Result<T>>,
-    ) -> Result<T> {
+        call: impl Future<Output = Result<R>>,
+    ) -> Result<R> {
         let (read, started) = self.ask_at(family, answer, call).await?;
-        if let Err(db) = self.gates.list_was_read(&self.account, list, started) {
+        let gates = &self.gates;
+        if let Err(db) = gates.list_was_read::<T>(&self.account, list, started) {
             tracing::warn!(account = %self.account, error = %db, "the changes of a list still stand back");
         }
         Ok(read)
@@ -196,7 +199,7 @@ impl Watch {
         if let Err(db) = self.gates.succeeded(&self.account, family, started_ms) {
             tracing::warn!(account = %self.account, error = %db, "the account gate could not be lifted");
         }
-        if family == TASKS {
+        if family == TASKS || family == CONTACTS {
             if let Err(db) = self.gates.reached(&self.account, started_ms) {
                 tracing::warn!(account = %self.account, error = %db, "the changes that wait still stand back");
             }
@@ -388,7 +391,7 @@ impl TasksFeature for ObservedTasks {
     async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>> {
         let call = self.inner.get_tasks(list_id);
         self.watch
-            .ask_list(TASKS, Answer::Provider, list_id, call)
+            .ask_list::<Task, _>(TASKS, Answer::Provider, list_id, call)
             .await
     }
 
@@ -462,7 +465,7 @@ impl TasksFeature for ObservedTasks {
     ) -> Result<ChangeSet<Task>> {
         let call = self.inner.get_tasks_delta(list_id, since_token);
         self.watch
-            .ask_list(TASKS, Answer::Provider, list_id, call)
+            .ask_list::<Task, _>(TASKS, Answer::Provider, list_id, call)
             .await
     }
 
@@ -542,7 +545,9 @@ impl ContactsFeature for ObservedContacts {
 
     async fn get_contacts(&self, list_id: &str) -> Result<Vec<Contact>> {
         let call = self.inner.get_contacts(list_id);
-        self.watch.ask(CONTACTS, Answer::Maybe, call).await
+        self.watch
+            .ask_list::<Contact, _>(CONTACTS, Answer::Maybe, list_id, call)
+            .await
     }
 
     async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>> {
@@ -580,7 +585,9 @@ impl ContactsFeature for ObservedContacts {
         since_token: Option<&str>,
     ) -> Result<ChangeSet<Contact>> {
         let call = self.inner.get_contacts_delta(list_id, since_token);
-        self.watch.ask(CONTACTS, Answer::Provider, call).await
+        self.watch
+            .ask_list::<Contact, _>(CONTACTS, Answer::Provider, list_id, call)
+            .await
     }
 
     async fn get_contact_photo(&self, contact_id: &str) -> Result<Option<ContactPhoto>> {

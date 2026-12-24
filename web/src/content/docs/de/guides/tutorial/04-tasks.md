@@ -541,8 +541,9 @@ ihre Zeile sagt, wie es um sie steht:
 So warten kann das Bearbeiten, Abhaken, Umplanen und Löschen einer Aufgabe,
 auch im Tagesstart und bei mehreren auf einmal. Nicht warten können eine neue
 Aufgabe und das Verschieben in eine andere Liste; dort sagt Aperio, dass es
-nicht ging, und du versuchst es später noch einmal. Ebenso bei Terminen und
-Kontakten.
+nicht ging, und du versuchst es später noch einmal. Ebenso bei Terminen. Das
+Bearbeiten und Löschen eines Kontakts wartet wie das einer Aufgabe
+([Kapitel 05](/de/guides/tutorial/05-contacts/)).
 
 Wartet das Abhaken einer **wiederkehrenden Aufgabe**, steht sie als erledigt da.
 Die nächste Fälligkeit erscheint, sobald das Abhaken angekommen ist. Öffnest du
@@ -565,11 +566,11 @@ wartet und wann Aperio es das nächste Mal versucht. Dort kannst du:
 
 - **Jetzt versuchen**, ohne die Wartezeit abzuwarten. Das geht auch bei einer
   abgelehnten Änderung.
-- **Verwerfen**, was du doch nicht willst. Die Aufgabe zeigt dann wieder den
-  Stand des Anbieters.
+- **Verwerfen**, was du doch nicht willst. Aperio zeigt dann wieder den Stand
+  des Anbieters.
 - **Entscheiden**, wenn beide Seiten dasselbe geändert haben: **Meine Änderung
   senden** oder **Stand des Anbieters behalten**. Der Eintrag nennt beides.
-- **Aufgabe öffnen**.
+- **Aufgabe öffnen** oder **Kontakt öffnen**.
 - Ein Konto **pausieren** und später **fortsetzen**. Solange es pausiert ist,
   schickt Aperio von selbst keine wartende Änderung dorthin; angezeigt und
   aktualisiert wird es weiter.

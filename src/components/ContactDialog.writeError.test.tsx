@@ -12,18 +12,27 @@ import { Facts, coreError } from '../testing/coreErrors';
  */
 
 const { invokeMock, onFile, invalidateData } = vi.hoisted(() => {
-  const onFile: { createFails: unknown; hasPhoto: boolean; deleteFails: unknown } = {
-    createFails: null,
-    hasPhoto: true,
-    deleteFails: null,
-  };
+  const onFile: {
+    createFails: unknown;
+    hasPhoto: boolean;
+    deleteFails: unknown;
+    photoFails: unknown;
+    /** What is saved waits on this device. */
+    waits: boolean;
+  } = { createFails: null, hasPhoto: true, deleteFails: null, photoFails: null, waits: false };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'delete_contact' && onFile.deleteFails != null) {
       return Promise.reject(onFile.deleteFails);
     }
     if (command === 'update_contact') {
       const { contact } = payload as { contact: Record<string, unknown> };
+      if (onFile.waits) return Promise.resolve({ ...contact, pending: 'not_sent' });
       return Promise.resolve({ ...contact, id: `${String(contact.id)}|2` });
+    }
+    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
+    if (command === 'list_accounts') return Promise.resolve([]);
+    if (command === 'set_contact_photo' && onFile.photoFails != null) {
+      return Promise.reject(onFile.photoFails);
     }
     if (command === 'create_contact') {
       if (onFile.createFails != null) return Promise.reject(onFile.createFails);
@@ -55,6 +64,8 @@ afterEach(() => {
   onFile.createFails = null;
   onFile.hasPhoto = true;
   onFile.deleteFails = null;
+  onFile.photoFails = null;
+  onFile.waits = false;
 });
 
 async function createContact(
@@ -160,30 +171,51 @@ describe('ContactDialog → a create that landed in part', () => {
     expect(invokeMock.mock.calls.filter((c) => c[0] === 'set_contact_photo')).toHaveLength(0);
   });
 
-  it('hands on the contact it opened, and the photo to the one it saved', async () => {
-    const person = {
-      id: 'c-1',
-      list_id: 'book-1',
-      display_name: 'Anna',
-      given_name: 'Anna',
-      emails: [],
-      phone_numbers: [],
-      urls: [],
-      addresses: [],
-      members: null,
-      has_photo: false,
-      etag: '1',
-    };
-    const onClose = vi.fn();
+  const person = {
+    id: 'c-1',
+    list_id: 'book-1',
+    display_name: 'Anna',
+    given_name: 'Anna',
+    emails: [],
+    phone_numbers: [],
+    urls: [],
+    addresses: [],
+    members: null,
+    has_photo: false,
+    etag: '1',
+  };
+
+  /** Give the open contact another name and a photo, and save it. */
+  async function saveWithPhoto(onClose: () => void) {
     const { ContactDialog } = await import('./ContactDialog');
     render(<ContactDialog isOpen onClose={onClose} contact={person as never} />);
     fireEvent.change(screen.getByLabelText('Vorname'), { target: { value: 'Hanna' } });
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    fireEvent.change(input, {
-      target: { files: [new File([new Uint8Array([0xff, 0xd8, 0xff])], 'anna.jpg', { type: 'image/jpeg' })] },
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'anna.jpg', {
+      type: 'image/jpeg',
     });
+    fireEvent.change(input, { target: { files: [file] } });
     await screen.findByRole('button', { name: 'Foto ersetzen' });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  }
+
+  it('says of a contact that waits that its photo did not change', async () => {
+    onFile.waits = true;
+    onFile.photoFails = coreError(Facts.busy());
+    const onClose = vi.fn();
+    await saveWithPhoto(onClose);
+    const note = await screen.findByText(/Auf diesem Gerät gespeichert/);
+    expect(note.textContent).toContain('Das Foto ließ sich nicht ändern. Grund: der Anbieter ist');
+    expect(note.textContent).not.toContain('zum Teil');
+    expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
+    expect(invalidateData).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands on the contact it opened, and the photo to the one it saved', async () => {
+    const onClose = vi.fn();
+    await saveWithPhoto(onClose);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     const sent = (command: string) =>
       invokeMock.mock.calls.filter((c) => c[0] === command).map((c) => c[1]);

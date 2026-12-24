@@ -1106,7 +1106,7 @@ function renderTreeItem(
             {priorityGlyph}
           </span>
         )}
-        <PendingGlyph task={task} />
+        <PendingGlyph item={task} />
       </span>
       {task.assignees.length > 0 && (
         // Decorative: the assignee is announced via the row's aria-label

@@ -295,7 +295,7 @@ pub async fn list_birthday_calendars(
     for (account_id, _adapter) in registry.snapshot_contact_adapters() {
         let lists = cache.read_contact_lists(&account_id);
         for list in rows_or_logged_empty(lists, "contact lists", &account_id) {
-            let contacts = cache.read_contacts(&account_id, &list.id);
+            let contacts = cache.shown_contacts(&account_id, &list.id);
             let contacts = rows_or_logged_empty(contacts, "contacts", &list.id);
             if contacts.iter().any(|c| c.birthday.is_some()) {
                 out.push((
@@ -343,7 +343,7 @@ pub async fn synthesise_birthday_events(
                 .collect()
         });
     for account_id in accounts {
-        let contacts = cache.read_contacts(&account_id, list_id);
+        let contacts = cache.shown_contacts(&account_id, list_id);
         let contacts = rows_or_logged_empty(contacts, "contacts", list_id);
         if !contacts.is_empty() {
             return Some(events_for_contacts(
@@ -391,6 +391,7 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             etag: None,
+            pending: None,
         }
     }
 

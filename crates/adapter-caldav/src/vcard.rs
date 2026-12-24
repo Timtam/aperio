@@ -407,6 +407,7 @@ pub fn parse_vcard(
         created_at: now,
         updated_at: updated_at.unwrap_or(now),
         etag,
+        pending: None,
     })
 }
 
@@ -1433,6 +1434,7 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             etag: Some("etag-1".into()),
+            pending: None,
         };
         let body = rebuild_vcard("uid-2", &original, None);
         let reparsed = parse(&body);
@@ -1548,6 +1550,7 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             etag: None,
+            pending: None,
         };
         let photo = ContactPhoto {
             content_type: "image/png".into(),

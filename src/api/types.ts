@@ -10,7 +10,9 @@
 
 import type {
   CalendarEvent,
+  ContactAddress,
   ContainerColor,
+  GroupMember,
   Task,
   WireContactValue,
 } from '@aperio/shared';
@@ -46,79 +48,6 @@ export interface ContactList {
   color_label: string | null;
   read_only: boolean;
   account_id: string;
-}
-
-/** One row inside a distribution list. Matches the cal-core
- *  `GroupMember` type. The picker needs an email to be useful;
- *  the name is optional and survives round-trips through
- *  EWS (`<t:Mailbox>`) and vCard (`MEMBER;CN=…`). */
-export interface GroupMember {
-  name: string | null;
-  email: string;
-}
-
-export interface Contact {
-  id: string;
-  list_id: string;
-  display_name: string;
-  given_name: string | null;
-  family_name: string | null;
-  /** Honorific name prefix ("Prof. Dr.") and suffix ("jun.") — vCard `N`
-   *  components 4/5, Google honorificPrefix/Suffix, Graph title/generation.
-   *  EWS surfaces neither (read-only CompleteName), so they stay null there. */
-  name_prefix: string | null;
-  name_suffix: string | null;
-  organization: string | null;
-  /** See `WireContactValue`: an object with a label, or a bare string for
-   *  anything stored before labels existed. Normalise with
-   *  `toContactValues` from `@aperio/shared` before rendering. */
-  emails: WireContactValue[];
-  phone_numbers: WireContactValue[];
-  /** Websites. Same labelled shape; CardDAV and Google carry several,
-   *  Exchange and Graph exactly one. */
-  urls: WireContactValue[];
-  /** ISO date (YYYY-MM-DD) or null. */
-  birthday: string | null;
-  /** Wedding / partnership anniversary as an ISO date, or null. Not every
-   *  provider has a field for it — Microsoft Graph notably does not. */
-  anniversary: string | null;
-  job_title: string | null;
-  department: string | null;
-  notes: string | null;
-  /** Distribution-list membership marker. `null` ⇒ regular
-   *  person-contact (the default). A non-null array (possibly
-   *  empty) ⇒ this row is a group / distribution list.
-   *  Aperio surfaces the distinction in the dialog (member
-   *  editor) and in the list view (group badge). */
-  members: GroupMember[] | null;
-  /** Avatar presence flag (Phase 10g). `true` ⇒ the contact has
-   *  a photo we can fetch via `get_contact_photo`; the listing
-   *  doesn't carry the bytes themselves so a thousand-row pull
-   *  stays cheap. The dialog and the attendees picker probe
-   *  `has_photo` to decide whether to issue a follow-up fetch
-   *  or render the initials placeholder. */
-  has_photo: boolean;
-  /** Postal addresses (Phase 10l / vCard ADR). One entry per
-   *  address; empty list ⇒ no postal addresses on record. */
-  addresses: ContactAddress[];
-  created_at: string;
-  updated_at: string;
-  etag: string | null;
-}
-
-/** One postal address attached to a contact. Wire shape matches
- *  cal_core::ContactAddress — every field optional because vCard
- *  ADR allows arbitrary subsets and the four adapters round-trip
- *  the same flexibility. */
-export interface ContactAddress {
-  /** `"home"` / `"work"` / `"other"` — free-form for forward
-   *  compatibility with custom vCard 4.0 TYPE values. */
-  label?: string | null;
-  street?: string | null;
-  city?: string | null;
-  region?: string | null;
-  postal_code?: string | null;
-  country?: string | null;
 }
 
 /** Avatar bytes attached to a contact. Round-tripped on

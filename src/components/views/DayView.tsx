@@ -1652,7 +1652,7 @@ export function DayView() {
                         {priorityGlyph}
                       </span>
                     )}
-                    <PendingGlyph task={task} />
+                    <PendingGlyph item={task} />
                   </span>
                 </li>
               );
@@ -2161,7 +2161,7 @@ function DayUntimedTasks({
                   {task.parent_id ? '↳ ' : ''}
                   {task.title}
                 </span>
-                <PendingGlyph task={task} />
+                <PendingGlyph item={task} />
                 {priorityGlyph && (
                   <span className="day-task__priority" aria-hidden="true">
                     {priorityGlyph}

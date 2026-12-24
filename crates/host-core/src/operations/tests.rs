@@ -252,6 +252,15 @@ impl CacheObserver for Told {
     }
 }
 
+impl PendingWhat {
+    fn task(self) -> PendingEdit<Task, TaskField> {
+        match self {
+            Self::Task(edit) => *edit,
+            Self::Contact(edit) => panic!("a contact: {edit:?}"),
+        }
+    }
+}
+
 impl Begun {
     /// The task as it is shown, where the save waits.
     fn waits(self) -> Option<Task> {
@@ -1530,6 +1539,23 @@ async fn a_change_asks_where_the_account_became_another() {
     assert_eq!(f.shown("t2").pending, Some(PendingMark::Question));
 }
 
+/// The version one before it left was never refused either.
+#[tokio::test]
+async fn a_change_behind_one_that_arrives_goes_over_its_version() {
+    let f = Fixture::new().await;
+    f.board.answers(Answer::Lost(lost()));
+    f.save("t1", "Mine").await.unwrap();
+    let more = f.edited("t1", |t| t.description = Some("Later".into()));
+    f.begin(&more).waits().unwrap();
+    f.sql("UPDATE write_operations SET outdated = 1 WHERE after_id IS NOT NULL");
+    f.later();
+    f.run().await;
+    assert_eq!(f.states(), [OperationState::Landed; 2]);
+    let row = f.board.row("t1");
+    let left = (row.title.as_str(), row.description.as_deref());
+    assert_eq!(left, ("Mine", Some("Later")));
+}
+
 /// Changed again after a conflict, a change is new: the version it is made from
 /// now was never refused.
 #[tokio::test]
@@ -2208,6 +2234,22 @@ async fn the_runner_sleeps_until_something_is_due() {
     // What cannot be read may be due.
     f.sql("ALTER TABLE write_operations RENAME TO elsewhere");
     assert_eq!(sleep(anchor), 60);
+}
+
+/// Nor does one that is due and could not go hide another's beside it.
+#[tokio::test]
+async fn one_that_cannot_go_hides_no_others_pause() {
+    let f = Fixture::new().await;
+    f.hold();
+    f.save("t1", "Mine").await.unwrap();
+    f.save("t2", "Two").await.unwrap();
+    f.let_go();
+    let now = now_ms();
+    f.sql(&format!(
+        "UPDATE write_operations SET anchored_at_ms = {now}, not_before_ms = {now} + 30000
+          WHERE title = 'Two'"
+    ));
+    assert_eq!(f.operations.next_sleep(now).as_secs(), 30);
 }
 
 /// Only one change of a task is on its way at a time.

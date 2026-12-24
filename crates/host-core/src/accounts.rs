@@ -481,7 +481,7 @@ pub(crate) fn forget_another(
     if another {
         crate::cache::drop_account(c, id)?;
         crate::account_gate::forget_gates(c, id)?;
-        crate::operations::clear_lane(c, id)?;
+        crate::operations::clear_lane(c, id, None)?;
     }
     Ok(())
 }

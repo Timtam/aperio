@@ -1436,14 +1436,18 @@ public class CalFfiModule: Module {
     }.runOnQueue(writeQueue)
 
     AsyncFunction("updateContactJson") { (contactJson: String) -> String in
-      try self.hostCoded {
-        try self.host.updateContactJson(contactJson: contactJson)
+      try self.inBackgroundTask("aperio.updateContact") {
+        try self.hostCoded {
+          try self.host.updateContactJson(contactJson: contactJson)
+        }
       }
     }.runOnQueue(writeQueue)
 
-    AsyncFunction("deleteContact") { (id: String, listId: String?) in
-      try self.hostCoded {
-        try self.host.deleteContact(id: id, listId: listId)
+    AsyncFunction("deleteContactJson") { (id: String, listId: String?) -> String? in
+      try self.inBackgroundTask("aperio.deleteContact") {
+        try self.hostCoded {
+          try self.host.deleteContactJson(id: id, listId: listId)
+        }
       }
     }.runOnQueue(writeQueue)
 
