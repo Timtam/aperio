@@ -47,7 +47,7 @@ impl WriteNotice for Heard {
 }
 
 /// Nobody shows anything here.
-struct NoViews;
+pub struct NoViews;
 
 impl CacheObserver for NoViews {
     fn cache_updated(&self, _: &CacheUpdatedPayload) {}

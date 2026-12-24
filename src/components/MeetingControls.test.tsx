@@ -71,6 +71,20 @@ afterEach(() => {
   holdNext.on = false;
 });
 
+describe('MeetingControls → an event that is still to be created', () => {
+  it('says why there is no meeting to make yet, and offers none', async () => {
+    const waiting = { ...EVENT, id: 'aperio-new-1', was: 'aperio-new-1' };
+    render(<MeetingControls event={waiting} onEventChanged={() => {}} />);
+    await screen.findByText(/noch nicht beim Anbieter angekommen/);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('offers one once it stands', async () => {
+    render(<MeetingControls event={{ ...EVENT, was: 'aperio-new-1' }} onEventChanged={() => {}} />);
+    await screen.findByRole('button', { name: 'Meeting entfernen' });
+  });
+});
+
 describe('MeetingControls → removing a meeting asks first', () => {
   it('asks before removing, and removes nothing on "Abbrechen"', async () => {
     render(<MeetingControls event={EVENT} onEventChanged={() => {}} />);

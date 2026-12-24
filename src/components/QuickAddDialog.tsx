@@ -38,6 +38,7 @@ import {
   rankEventSuggestions,
   useTitleSuggestions,
 } from '../state/useTitleSuggestions';
+import { withWaiting } from '../state/waitingWords';
 
 /**
  * Quick-add dialog (DESIGN.md section 7.4).
@@ -205,7 +206,7 @@ export function QuickAddDialog({
 
       setSubmitting(true);
       try {
-        await apiCreateEvent({
+        const created = await apiCreateEvent({
           calendar_id: calendarId,
           title: trimmed,
           description: null,
@@ -222,8 +223,10 @@ export function QuickAddDialog({
           // No reminder field here, so the calendar's default-reminder mode
           // decides whether the new appointment carries the defaults.
           use_calendar_defaults: true,
+          may_wait: true,
         });
-        announce(t('dialogs.event.created', { title: trimmed }));
+        const said = t('dialogs.event.created', { title: trimmed });
+        announce(await withWaiting(said, [created], t));
         onClose();
       } catch (err) {
         // Something stands that saving again would write twice: an item saved

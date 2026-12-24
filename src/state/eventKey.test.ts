@@ -23,4 +23,10 @@ describe('eventInstanceKey', () => {
     const two = eventInstanceKey({ id: 'b', calendar_id: 'primary' });
     expect(one).not.toBe(two);
   });
+
+  it('keeps the row of a new event once its provider has named it', () => {
+    const waiting = { id: 'aperio-new-1', calendar_id: 'primary' };
+    const stands = { id: 'evt-1', was: 'aperio-new-1', calendar_id: 'primary' };
+    expect(eventInstanceKey(stands)).toBe(eventInstanceKey(waiting));
+  });
 });

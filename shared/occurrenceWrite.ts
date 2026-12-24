@@ -59,11 +59,14 @@ export interface ExceptionCalendar {
 /**
  * The copy an edit of `row` was made from, for the host to compare with what the
  * provider holds (`EventSaveOptions.before`): the row itself. An occurrence a
- * surface expanded goes under the id of its series, as which it was shown; its own
- * id means nothing outside the surface.
+ * surface expanded goes under the id of its series, as which it was shown, and under
+ * the name that had before; its own id means nothing outside the surface.
  */
 export function openedCopy<E extends RecurringEventLike>(row: E): E {
-  return isExpandedOccurrence(row) ? { ...row, id: row.series_id } : row;
+  if (!isExpandedOccurrence(row)) return row;
+  const series = { ...row, id: row.series_id };
+  const slot = row.id.length - row.series_id.length;
+  return row.was == null ? series : { ...series, was: row.was.slice(0, row.was.length - slot) };
 }
 
 /** The texts of an event a meeting's link was put into, or taken out of. */

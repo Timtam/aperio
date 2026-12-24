@@ -42,6 +42,7 @@ import {
   writeLastUsedCalendar,
 } from '../state/lastUsedCalendar';
 import { quickAddTimes } from '../state/quickAddZones';
+import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -224,7 +225,7 @@ export default function QuickAddEventModal({
         );
         return;
       }
-      await createEvent({
+      const created = await createEvent({
         calendar_id: calId,
         title: trimmed,
         description: null,
@@ -242,11 +243,13 @@ export default function QuickAddEventModal({
         // No reminder field here, so the calendar's default-reminder mode
         // decides whether the new appointment carries the defaults.
         use_calendar_defaults: true,
+        may_wait: true,
       });
       // Remember the calendar for the next new-event open (see the editor).
       void writeLastUsedCalendar(calId);
+      const said = t('dialogs.event.created', { title: trimmed });
       AccessibilityInfo.announceForAccessibility(
-        t('dialogs.event.created', { title: trimmed }),
+        await withWaiting(said, [created], t),
       );
       navigation.goBack();
     } catch (err) {

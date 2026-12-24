@@ -1472,6 +1472,7 @@ mod tests {
             zone_changed: false,
             end_zone_changed: false,
             pending: None,
+            was: None,
             zones_read_only: false,
             organized_elsewhere: false,
             id: id.into(),

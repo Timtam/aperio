@@ -131,9 +131,14 @@ export const getEventById = async (
  *  says the caller made no reminder choice at all (an untouched editor, a
  *  quick-add): a calendar whose default reminders are set to "attach" then
  *  writes them into the new appointment. Leave it off when `reminders` IS the
- *  choice — including an emptied list. */
+ *  choice — including an emptied list. With `may_wait` an event its provider
+ *  cannot take now comes back as it is shown until it stands there (`pending`). */
 export const createEvent = async (
-  request: { calendar_id: string; use_calendar_defaults?: boolean } & NewEvent,
+  request: {
+    calendar_id: string;
+    use_calendar_defaults?: boolean;
+    may_wait?: boolean;
+  } & NewEvent,
 ): Promise<CalendarEvent> => {
   // The zones go as `request` names them: every caller names its own (the
   // editors, quick add and a series' tail the core's: E1 for a new event;

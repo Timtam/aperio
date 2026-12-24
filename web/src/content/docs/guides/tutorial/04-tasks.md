@@ -482,9 +482,9 @@ your change at once, and its row says how things stand with it:
 Creating, duplicating, editing, completing, rescheduling and deleting a task can
 wait like this, in the day start and with several tasks at once too. Moving or
 copying a task to another list cannot; Aperio then says that it did not work,
-and you try again later. Editing and deleting an event
-([chapter 03](/guides/tutorial/03-events/)) and creating, editing and deleting a
-contact ([chapter 05](/guides/tutorial/05-contacts/)) wait in the same way; each
+and you try again later. Creating, editing and deleting an event
+([chapter 03](/guides/tutorial/03-events/)) or a contact
+([chapter 05](/guides/tutorial/05-contacts/)) waits in the same way; each
 chapter says what cannot wait there.
 
 A **new task** that waits is in its list at once, with its subtasks. You can

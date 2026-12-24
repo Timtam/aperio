@@ -62,6 +62,7 @@ pub use leave::Left;
 pub use list::{
     PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingWhat,
 };
+pub(crate) use new_items::still_to_come;
 pub use runner::Run;
 pub(crate) use turns::NextTurn;
 
@@ -276,8 +277,12 @@ pub(crate) trait Waits: KeptItem {
     fn marked(self, mark: Option<PendingMark>) -> Self;
 
     /// The copy with the name Aperio gave the item until its provider has it.
-    fn that_was(self, _name: &str) -> Self {
-        self
+    fn that_was(self, name: &str) -> Self;
+
+    /// The name Aperio gave the item, among `names`, those it gave by the keys of what
+    /// they became.
+    fn name_among(&self, names: &HashMap<String, String>) -> Option<String> {
+        names.get(&key_of(Self::SUBJECT, self.id())).cloned()
     }
 
     /// `row` with the change `op` laid over it.
@@ -2400,7 +2405,7 @@ impl<T: Waits> WaitingChanges<T> {
     /// changes laid over, and what each says about its own. One that is gone from
     /// the provider shows nothing. What it is still to create comes after them.
     pub(crate) fn laid_over(&self, rows: Vec<T>) -> Vec<T> {
-        if self.changes.is_empty() && self.names.is_empty() {
+        if self.is_empty() {
             return rows;
         }
         let new = new_items::shown_beside(self.changes.values(), &rows);
@@ -2411,8 +2416,8 @@ impl<T: Waits> WaitingChanges<T> {
     /// [`Self::laid_over`] for one of them.
     pub(crate) fn laid_over_one(&self, row: T) -> T {
         let key = key_of(T::SUBJECT, row.id());
-        let row = match self.names.get(&key) {
-            Some(name) => row.that_was(name),
+        let row = match row.name_among(&self.names) {
+            Some(name) => row.that_was(&name),
             None => row,
         };
         let mut others = self.changes.iter();
@@ -2428,8 +2433,9 @@ impl<T: Waits> WaitingChanges<T> {
         }
     }
 
+    /// Whether the rows of the list say nothing of any change, nor of a name.
     pub(crate) fn is_empty(&self) -> bool {
-        self.changes.is_empty()
+        self.changes.is_empty() && self.names.is_empty()
     }
 
     /// The items with a change, by their keys.

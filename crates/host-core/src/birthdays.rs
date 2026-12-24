@@ -143,6 +143,11 @@ fn birthday_start_instant<Tz: TimeZone>(date: NaiveDate, tz: &Tz) -> Option<Date
     )
 }
 
+/// The id of the event made for the birthday of the contact `contact_id` in `year`.
+fn event_id(contact_id: &str, year: i32) -> String {
+    format!("{BIRTHDAY_EVENT_PREFIX}{contact_id}:{year}")
+}
+
 /// Materialise one all-day event per (contact, occurrence-year) overlapping
 /// `range`. Yearly expansion in-place (rather than an RRULE master) so the rest
 /// of the codebase — chip rendering, ARIA labels, navigation — doesn't have to
@@ -193,6 +198,7 @@ pub fn events_for_contacts(
                 zone_changed: false,
                 end_zone_changed: false,
                 pending: None,
+                was: contact.was.as_deref().map(|was| event_id(was, year)),
                 zones_read_only: false,
                 organized_elsewhere: false,
                 send_invitations: false,
@@ -201,7 +207,7 @@ pub fn events_for_contacts(
                 occurrence_shift_minutes: None,
                 deletions_not_restored: Vec::new(),
                 last_look_error: None,
-                id: format!("{BIRTHDAY_EVENT_PREFIX}{}:{}", contact.id, year),
+                id: event_id(&contact.id, year),
                 calendar_id: calendar_id.to_string(),
                 // The age rides IN the title when the birth year is known —
                 // "Max (41)" — because the title is what every surface shows:
@@ -405,6 +411,25 @@ mod tests {
         assert_eq!(underlying_contact_list_id(&id), Some("list-1234"));
         assert!(!is_birthday_calendar_id("calendar-x"));
         assert!(underlying_contact_list_id("calendar-x").is_none());
+    }
+
+    #[test]
+    fn a_birthday_still_says_the_name_its_contact_had() {
+        let contact = Contact {
+            was: Some("aperio-new-1".into()),
+            ..make_contact("Max", NaiveDate::from_ymd_opt(1985, 4, 17))
+        };
+        let start = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
+        let range = DateRange::new(start, start + chrono::Duration::days(200));
+        let events = events_for_contacts(vec![contact], "cal", range);
+        let named = |ev: &Event| (ev.id.clone(), ev.was.clone().unwrap());
+        assert_eq!(
+            events.iter().map(named).collect::<Vec<_>>(),
+            [(
+                "aperio-birthday:c-Max:2024".to_string(),
+                "aperio-birthday:aperio-new-1:2024".to_string()
+            )]
+        );
     }
 
     #[test]

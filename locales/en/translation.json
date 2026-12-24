@@ -194,6 +194,7 @@
     "meetingAccount": "Account for the meeting",
     "meetingOwned": "A meeting was created for this event.",
     "saveEventFirst": "Save the event, then you can create a meeting for it.",
+    "eventNotThereYet": "This event has not reached its provider yet. Once it is there, you can open it and create a meeting for it.",
     "meetingCreated": "Meeting created and attached to the event.",
     "meetingRemoved": "Meeting removed.",
     "meetingNotOwned": "This event already has a meeting that Aperio did not create. Take it over to be able to remove it as well.",

@@ -6684,7 +6684,7 @@ impl Host {
 
         let event = self
             .reads()
-            .event(&req.event_id, Some(&req.calendar_id))
+            .event_for_meeting(&req.event_id, &req.calendar_id)
             .map_err(map_store_err)?
             .ok_or(StoreError::NotFound)?;
 
@@ -6819,6 +6819,9 @@ impl Host {
                     &binding.account_id,
                 ))
             })?;
+        self.reads()
+            .event_for_meeting(&req.event_id, &req.calendar_id)
+            .map_err(map_store_err)?;
         // Whether the provider announces the cancellation. Deliberately not
         // asked of the event's attendee list: an adopted meeting has invitees
         // the event never knew, and by now the event may be gone or unreadable
@@ -10591,6 +10594,7 @@ mod tests {
                 zone_changed: false,
                 end_zone_changed: false,
                 pending: None,
+                was: None,
                 zones_read_only: false,
                 organized_elsewhere: false,
                 id: id.to_string(),

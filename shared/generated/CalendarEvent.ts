@@ -325,4 +325,9 @@ invites_by_file?: boolean,
  * Transient read-only: a change of this event has not reached its provider, as
  * [`Task::pending`]. On a series it goes for every occurrence shown of it.
  */
-pending?: PendingMark | null, };
+pending?: PendingMark | null, 
+/**
+ * Transient read-only: the name Aperio gave the event, as [`Task::was`]. A changed
+ * occurrence of a series goes by the series' name, with its own slot.
+ */
+was?: string | null, };

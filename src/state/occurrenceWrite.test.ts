@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { occurrenceWrite, overrideIdFor } from '@aperio/shared';
+import {
+  expandAll,
+  isToBeCreated,
+  occurrenceWrite,
+  openedCopy,
+  overrideIdFor,
+} from '@aperio/shared';
 
 /**
  * Decision 79b: "only this occurrence" writes a real exception inside the
@@ -131,6 +137,35 @@ describe('occurrenceWrite', () => {
         destination: 'another-calendar',
       }),
     ).toEqual({ kind: 'carve-out', seriesId: SERIES, occurrence: SLOT });
+  });
+});
+
+describe('openedCopy', () => {
+  const series = {
+    id: 'aperio-new-1',
+    was: 'aperio-new-1',
+    start: SLOT,
+    end: '2026-06-15T08:00:00.000Z',
+    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    tzid: null,
+  };
+  const days = { start: new Date('2026-06-20'), end: new Date('2026-06-24') };
+
+  it('goes by both names of its series', () => {
+    const [toCome] = expandAll([series], days);
+    expect(toCome.id).not.toBe(series.id);
+    const { id, was } = openedCopy(toCome);
+    expect([id, was]).toEqual([series.id, series.was]);
+    expect(isToBeCreated(openedCopy(toCome))).toBe(true);
+
+    const [stands] = expandAll([{ ...series, id: SERIES }], days);
+    const copy = openedCopy(stands);
+    expect([copy.id, copy.was]).toEqual([SERIES, series.was]);
+  });
+
+  it('is any other row itself', () => {
+    expect(openedCopy(series)).toBe(series);
+    expect(openedCopy(occurrence())).not.toHaveProperty('was');
   });
 });
 

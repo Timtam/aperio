@@ -92,6 +92,10 @@ If you open one event of a series, the meeting belongs to the whole series: the
 link is in all of its events afterwards, except those you have already changed
 on their own. For such an event you create a meeting of its own.
 
+If a new event has not reached its provider yet, for example because you are
+without a connection, a note stands in place of the buttons. Once the event is
+there, open it again and create the meeting.
+
 The block carries everything Webex will tell us, one labelled line each:
 
 ```

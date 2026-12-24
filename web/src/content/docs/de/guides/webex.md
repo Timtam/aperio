@@ -95,6 +95,10 @@ Antwort kennst. In beiden Fällen
 Link steht danach in allen ihren Terminen, außer in denen, die du schon einzeln
 geändert hast. Für einen solchen Termin legst du ein eigenes Meeting an.
 
+Ist ein neuer Termin noch nicht bei seinem Anbieter angekommen, zum Beispiel
+weil du ohne Verbindung bist, steht statt der Knöpfe ein Hinweis. Sobald er
+dort steht, öffnest du ihn wieder und erzeugst das Meeting.
+
 Der Block enthält alles, was Webex herausgibt, je Angabe eine beschriftete
 Zeile:
 

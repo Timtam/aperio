@@ -481,6 +481,7 @@ fn map_event(
         zone_changed: false,
         end_zone_changed: false,
         pending: None,
+        was: None,
         zones_read_only: false,
         organized_elsewhere: people.organized_elsewhere,
         send_invitations: false,

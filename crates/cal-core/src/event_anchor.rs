@@ -101,6 +101,7 @@ pub fn override_id(series_id: &str, slot: DateTime<Utc>) -> String {
 pub fn occurrence_of(series: &Event, slot: DateTime<Utc>) -> Event {
     Event {
         id: override_id(&series.id, slot),
+        was: series.was.as_deref().map(|was| override_id(was, slot)),
         start: slot,
         end: slot + (series.end - series.start),
         recurrence: None,
@@ -428,6 +429,7 @@ mod tests {
             zone_changed: false,
             end_zone_changed: false,
             pending: None,
+            was: None,
             zones_read_only: false,
             organized_elsewhere: false,
             id: id.into(),

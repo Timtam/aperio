@@ -69,7 +69,7 @@ export async function resolveReminderTap(tap: ReminderTap, reads: TapReads): Pro
         end: new Date(at + 2 * DAY_MS).toISOString(),
       })
       .catch(() => [] as CalendarEvent[]);
-    const row = rows.find((r) => r.id === tap.eventId);
+    const row = rows.find((r) => goesBy(r, tap.eventId));
     return row == null ? { kind: 'notFound' } : { kind: 'event', event: row };
   }
   const row = await reads.getEventById(tap.eventId, tap.calendarId).catch(() => null);

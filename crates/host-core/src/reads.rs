@@ -31,6 +31,7 @@ use std::sync::Arc;
 use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
 use cal_core::event_change::keeps_occurrences;
 use cal_core::event_diff::takes_place_alike;
+use cal_core::operation::is_own_name;
 use cal_core::{
     Calendar, CalendarFeature, ColorLabelId, Contact, ContactList, ContactsFeature, DateRange,
     Event, Section, Task, TaskList, TasksFeature,
@@ -54,7 +55,8 @@ use crate::db::{DbHandle, DbResult};
 use crate::event_groups::{heal_event_group_anchors, EventGroupsRepo};
 use crate::event_log::EventLogWriter;
 use crate::meetings::{heal_event_meeting_anchors, MeetingsRepo};
-use crate::operations::links::follow;
+use crate::operations::links::{event_by_now, follow};
+use crate::operations::still_to_come;
 use crate::overrides::{
     apply_color_to_calendars, apply_color_to_contact_lists, apply_color_to_events,
     apply_color_to_sections, apply_color_to_task_lists, apply_to_calendars, apply_to_task_lists,
@@ -301,8 +303,14 @@ impl ReadHost<'_> {
     /// An external calendar answers from the snapshot, whether or not its
     /// adapter runs: no provider is asked for one event. An id from before a
     /// save or a refresh minted a new one still finds its event (Exchange folds
-    /// a ChangeKey into the id).
+    /// a ChangeKey into the id), and so does the name Aperio gave a new one before
+    /// its provider had it, in the calendar it stands in by now.
     pub fn event(&self, id: &str, calendar: Option<&str>) -> cal_core::Result<Option<Event>> {
+        let by_now = self.db.with_read_conn(|c| event_by_now(c, id));
+        let (id, calendar) = match &by_now {
+            Some((calendar, id)) => (id.as_str(), Some(calendar.as_str())),
+            None => (id, calendar),
+        };
         let account = owner(calendar.and_then(|c| self.registry.account_for_calendar(c)));
         let Some(calendar) = calendar.filter(|_| account != LOCAL_ID) else {
             return self.local.get_event_by_id(id);
@@ -314,6 +322,18 @@ impl ReadHost<'_> {
         let mut events = rows_or_logged_empty(rows, "events", calendar);
         self.colour(&OverridesRepo::new(&self.db.shared()), &mut events);
         Ok(self.cache.pick_event(&account, calendar, id, events))
+    }
+
+    /// The event a meeting is created for, or removed from ([`Self::event`]).
+    ///
+    /// One that is still to be created is refused: the meeting's provider would act right
+    /// away, and tell the guests, while there is no event yet to write the link into.
+    pub fn event_for_meeting(&self, id: &str, calendar: &str) -> cal_core::Result<Option<Event>> {
+        let event = self.event(id, Some(calendar))?;
+        match event.as_ref().is_some_and(|event| is_own_name(&event.id)) {
+            true => Err(still_to_come()),
+            false => Ok(event),
+        }
     }
 
     /// The tasks of one list, those of an external one with the changes that
@@ -419,7 +439,38 @@ impl ReadHost<'_> {
     /// It comes as it is shown, with what you changed of it and has not arrived.
     /// Its colour label is that of the colour it has now, which another device
     /// may have changed since the caller read it.
+    ///
+    /// A series of Aperio's own naming ([`is_own_name`]) that is still to be created is all
+    /// here: nobody has changed an occurrence of it. One that stands by now is read as what
+    /// it became, and comes back under the name it was asked by.
     pub async fn whole_series(&self, event: Event, live: bool) -> cal_core::Result<WholeSeries> {
+        if !is_own_name(&event.id) {
+            return self.series_that_stands(event, live).await;
+        }
+        let by_now = self.event(&event.id, Some(&event.calendar_id))?;
+        let by_now = by_now.ok_or_else(|| {
+            cal_core::Error::NotFound("the new series is not to come any more".into())
+        })?;
+        let Event { id, sound, .. } = event.clone();
+        if is_own_name(&by_now.id) {
+            let pending = None;
+            let series = Event {
+                pending,
+                sound,
+                ..by_now
+            };
+            let rows = Vec::new();
+            return Ok(WholeSeries { series, rows });
+        }
+        let stands = Event {
+            id: by_now.id,
+            calendar_id: by_now.calendar_id,
+            ..event
+        };
+        Ok(self.series_that_stands(stands, live).await?.under(&id))
+    }
+
+    async fn series_that_stands(&self, event: Event, live: bool) -> cal_core::Result<WholeSeries> {
         let mut read = whole_series(self.registry, self.cache, event, live).await?;
         let account = owner(self.registry.account_for_calendar(&read.series.calendar_id));
         if account != LOCAL_ID {

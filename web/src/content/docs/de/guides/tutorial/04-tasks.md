@@ -542,10 +542,10 @@ So warten kann das Anlegen, Duplizieren, Bearbeiten, Abhaken, Umplanen und
 Löschen einer Aufgabe, auch im Tagesstart und bei mehreren auf einmal. Nicht
 warten kann das Verschieben oder Kopieren in eine andere Liste; dort sagt
 Aperio, dass es nicht ging, und du versuchst es später noch einmal. Genauso
-warten das Bearbeiten und Löschen eines Termins
-([Kapitel 03](/de/guides/tutorial/03-events/)) und das Anlegen, Bearbeiten und
-Löschen eines Kontakts ([Kapitel 05](/de/guides/tutorial/05-contacts/)); was
-dort nicht warten kann, steht im jeweiligen Kapitel.
+warten das Anlegen, Bearbeiten und Löschen eines Termins
+([Kapitel 03](/de/guides/tutorial/03-events/)) oder Kontakts
+([Kapitel 05](/de/guides/tutorial/05-contacts/)); was dort nicht warten kann,
+steht im jeweiligen Kapitel.
 
 Eine **neue Aufgabe**, die wartet, steht sofort mit ihren Unteraufgaben in
 ihrer Liste. Du kannst sie wie jede andere ändern und abhaken, und anders als

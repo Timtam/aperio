@@ -63,6 +63,9 @@ pub const MAX_LEAD_MINUTES: i64 = 120;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveOccurrence {
     pub item_id: String,
+    /// The id that stays the same once a new event stands at its provider and goes by
+    /// the name it gave it ([`crate::Event::was`]).
+    pub lasting_id: String,
     pub calendar_id: String,
     /// The series master id group membership is keyed by (`EventGroupMember`).
     pub series_id: String,
@@ -219,10 +222,10 @@ fn occurrence_key(occ: &LiveOccurrence) -> String {
         Some(at) => format!(
             "{}|{}|{}",
             occ.calendar_id,
-            occ.item_id,
+            occ.lasting_id,
             at.timestamp_millis()
         ),
-        None => format!("{}|{}", occ.calendar_id, occ.item_id),
+        None => format!("{}|{}", occ.calendar_id, occ.lasting_id),
     }
 }
 
@@ -637,6 +640,7 @@ mod tests {
     fn event(id: &str, start: DateTime<Utc>, end: DateTime<Utc>) -> LiveOccurrence {
         LiveOccurrence {
             item_id: id.to_string(),
+            lasting_id: id.to_string(),
             calendar_id: "work".to_string(),
             series_id: id.to_string(),
             original_start: None,
@@ -1010,6 +1014,21 @@ mod tests {
         assert_eq!(live_activity_plan(&input).chains.len(), 1);
         input.now = at(11, 0);
         assert!(live_activity_plan(&input).chains.is_empty());
+    }
+
+    #[test]
+    fn a_new_event_keeps_its_key_once_its_provider_named_it() {
+        let new = event("aperio-new-1", at(10, 0), at(11, 0));
+        let there = LiveOccurrence {
+            lasting_id: new.lasting_id.clone(),
+            ..event("there", at(10, 0), at(11, 0))
+        };
+        let keys = [new, there].map(|occurrence| {
+            let triggers = vec![reminder(&occurrence, at(9, 50))];
+            let plan = live_activity_plan(&input(vec![occurrence], triggers));
+            plan.chains[0].keys.clone()
+        });
+        assert_eq!(keys[0], keys[1]);
     }
 
     #[test]

@@ -16,6 +16,11 @@
 // Shared with the mobile calendar list keyExtractors so both platforms key rows
 // identically.
 
+// An event you create while its provider cannot take it goes by a name Aperio gave it
+// first (`shared/ownNames.ts`). The key keeps that one, so the row the focus is on
+// stays the same row once the event stands there.
+import { lastingKey } from './ownNames';
+
 // Separator between calendar id and event id. No provider's calendar id or event
 // id contains a space (they are URLs, emails, UUIDs, hrefs, or `{href}|{uid}` /
 // `{master}@{iso}` composites), so two keys collide only for the genuinely same
@@ -25,6 +30,8 @@ const SEP = ' ';
 /** The minimal event shape needed to key a row: its id plus owning calendar. */
 export interface EventKeyFields {
   id: string;
+  /** The name it had until its provider gave it one. */
+  was?: string | null;
   calendar_id: string;
 }
 
@@ -33,5 +40,5 @@ export interface EventKeyFields {
  *  expanded recurring events (`{master}@{iso}`), so this is unique per rendered
  *  instance. */
 export function eventInstanceKey(ev: EventKeyFields): string {
-  return `${ev.calendar_id}${SEP}${ev.id}`;
+  return `${ev.calendar_id}${SEP}${lastingKey(ev)}`;
 }
