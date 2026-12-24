@@ -117,8 +117,17 @@ describe('the news of the changes that waited', () => {
     state: 'landed' | 'question' | 'refused' | 'given_up',
     kind: PendingNews['kind'] = 'edit_task',
     reason: PendingNews['reason'] = null,
-  ) => ({ id: state, account_id: 'google', account_name: null, kind, state, title: 'Milch', reason });
-  const said = (...of: ReturnType<typeof news>[]) => pendingNewsSentence(of, t);
+  ) => ({
+    id: state,
+    account_id: 'google',
+    account_name: null,
+    kind,
+    state,
+    title: 'Milch',
+    occurrence: null as PendingNews['occurrence'],
+    reason,
+  });
+  const said = (...of: ReturnType<typeof news>[]) => pendingNewsSentence(of, words);
   const WHERE = 'Mehr dazu in den Einstellungen unter „Ausstehende Änderungen“.';
 
   it('names the one task, and counts several', () => {
@@ -132,6 +141,19 @@ describe('the news of the changes that waited', () => {
     );
     expect(said(news('landed'), news('landed', 'delete_task'))?.text).toBe(
       '2 Änderungen sind beim Anbieter angekommen.',
+    );
+  });
+
+  it('names the day of one occurrence: its siblings are called the same', () => {
+    const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
+    const over = (state: 'landed' | 'refused', kind: PendingNews['kind']) =>
+      said({ ...news(state, kind), title: 'Yoga', occurrence })?.text;
+    expect(over('landed', 'delete_event')).toBe(
+      '„Yoga am Tag 2026-12-24“ ist jetzt auch beim Anbieter gelöscht.',
+    );
+    expect(over('refused', 'edit_event')).toBe(
+      'Deine Änderung an „Yoga am Tag 2026-12-24“ ist nicht gespeichert, weil der Anbieter sie ' +
+        `abgelehnt hat. ${WHERE}`,
     );
   });
 
@@ -173,19 +195,20 @@ describe('the news of the changes that waited', () => {
   it('has words for every state and kind in both languages', () => {
     for (const language of ['de', 'en']) {
       const say = i18n.getFixedT(language) as PendingWords['t'];
+      const inIt = { ...words, t: say, language };
       for (const kind of KINDS) {
         const change = aChange({ kind });
         const { mine, theirs } = pendingChoices(change, say);
         const news = NEWS.flatMap((state) =>
           [null, { class: 'not_found' } as const].map((reason) => {
             const one = { ...change, state, reason };
-            const [single, several] = [[one], [one, one]].map((of) => pendingNewsSentence(of, say));
+            const [single, several] = [[one], [one, one]].map((of) => pendingNewsSentence(of, inIt));
             return `${single?.text} ${several?.text}`;
           }),
         );
         const open = say(`pendingChanges.open.${pendingSubject(change)}`);
-        const summary = pendingSummary(change, google(), { ...words, t: say, language });
-        const said = [...news, mine, theirs, open, summary, pendingDiscardMessage(change, say)];
+        const summary = pendingSummary(change, google(), inIt);
+        const said = [...news, mine, theirs, open, summary, pendingDiscardMessage(change, inIt)];
         // A text that is missing reads as its key.
         expect(said.filter((text) => /pendingChanges\.|undefined/.test(text))).toEqual([]);
       }
@@ -315,7 +338,7 @@ describe('where a change stands', () => {
       'Nur zum Teil gespeichert, denn der Server hat es abgelehnt.',
     );
     expect(pendingSummary(some, google(), words)).toBe('Aufgabe ändern, nur zum Teil gespeichert');
-    expect(pendingDiscardMessage(some, t)).toBe(
+    expect(pendingDiscardMessage(some, words)).toBe(
       'Was der Anbieter von deiner Änderung an „Milch kaufen“ abgelehnt hat, geht verloren. ' +
         'Was schon gespeichert ist, bleibt.',
     );
@@ -344,13 +367,13 @@ describe('where a change stands', () => {
 
   it('says why yours cannot be kept, unless the question does', () => {
     const why = (over: Partial<PendingChange>) =>
-      pendingCannotKeep(aChange({ state: 'question', ...over }), t);
+      pendingCannotKeep(aChange({ state: 'question', ...over }), words);
     expect(why({ what: anEdit() })).toBeNull();
     expect(why({ what: anEdit(), account_changed: true })).toMatch(/^Aperio findet „Milch kaufen“ beim/);
     const there = anEdit({ theirs: aTask(), can_keep_mine: true });
     expect(why({ what: there, account_changed: true })).toBeNull();
     expect(why({ what: null })).toBeNull();
-    expect(pendingCannotKeep(aChange(), t)).toBeNull();
+    expect(pendingCannotKeep(aChange(), words)).toBeNull();
   });
 
   it('never shows the hole of a provider text it did not keep', () => {
@@ -755,7 +778,7 @@ describe('what a change changes', () => {
 
 describe('what the buttons say', () => {
   it('names what giving a change up costs', () => {
-    const costs = (over: Partial<PendingChange>) => pendingDiscardMessage(aChange(over), t);
+    const costs = (over: Partial<PendingChange>) => pendingDiscardMessage(aChange(over), words);
     expect(costs({})).toBe(
       'Deine Änderung an „Milch kaufen“ wird nicht mehr gesendet. ' +
         'Aperio zeigt dann wieder den Stand des Anbieters.',

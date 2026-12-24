@@ -63,7 +63,7 @@ fn an_event_is_found_under_any_version_of_its_id() {
     ];
     let store = with(&rows);
     let found = |id: &str| {
-        let row = store.db.with_conn(|c| event_row(c, ACC, CAL, id));
+        let row = store.db.with_conn(|c| event_row(c, ACC, CAL, id, Ok));
         row.unwrap().map(|row| row.id)
     };
     for id in ["M:A|ck1", "M:A|ck7", "S:A|ck1", "A"] {

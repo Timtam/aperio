@@ -4,31 +4,68 @@
 //! An event that waits has nobody else in it ([`event_change::can_wait`]). Before it
 //! goes out only it is read, not its calendar, so "not in the store" says nothing
 //! before that: the store may hold no more than some months of a calendar.
+//!
+//! An occurrence of a series waits by itself, after what waits of its series. Its
+//! provider need not have a row of it: it stands as its series has it then, and what
+//! goes out makes one.
 
 use cal_core::event_change::{self, EventChange, EventPart};
 use cal_core::operation::PendingMark;
 use cal_core::{Error, Event, ItemRef};
 use rusqlite::Connection;
 
-use super::journal::Operation;
+use super::items::laid;
+use super::journal::{self, Operation};
 use super::runner::{deleted, Adapters, Sending};
 use super::{Operations, PendingEdit, PendingWhat, Waits};
 use crate::cache::{
-    drop_event, event_key, event_row, has_occurrences_apart, put_event, CacheStore, SyncScope,
+    drop_event, event_key, event_row, has_occurrences_apart, names_the_same, put_event, series_of,
+    CacheStore, SyncScope,
 };
 use crate::calendar_facts;
 use crate::db::DbResult;
 use crate::event_links::EventLinks;
+use crate::event_versions;
 use crate::event_write;
 
 impl Waits for Event {
+    /// An occurrence of a series of days may be spelled in another way than when it was
+    /// changed: its slot names a day, as an instant every writer chooses for itself.
+    fn key(c: &Connection, (account, list): (&str, &str), id: &str) -> DbResult<String> {
+        let key = event_key(id);
+        let Some(series) = series_of(&key) else {
+            return Ok(key);
+        };
+        let parts = journal::of_occurrences::<EventChange>(c, account, list, series)?;
+        if parts.iter().any(|op| op.item == key) {
+            return Ok(key);
+        }
+        let of_days = |op: &&Operation<EventChange>| {
+            op.change
+                .as_ref()
+                .is_some_and(|change| change.base.is_named(&op.item))
+        };
+        let same = |op: &&Operation<EventChange>| names_the_same(&op.item, &key, true);
+        let known = parts.iter().filter(of_days).find(same);
+        Ok(known.map_or(key, |op| op.item.clone()))
+    }
+
+    fn is_named(&self, key: &str) -> bool {
+        self.all_day && series_of(&self.id).is_some() && names_the_same(key, &self.id, true)
+    }
+
     fn row(c: &Connection, account: &str, list: &str, id: &str) -> DbResult<Option<Self>> {
-        event_row(c, account, list, id)
+        event_row(c, account, list, id, |series| {
+            let ops: Vec<Operation<EventChange>> =
+                journal::of_item(c, account, list, &event_key(&series.id))?;
+            let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
+            Ok(laid(&series, &open))
+        })
     }
 
     /// A changed occurrence that became an event of its own answers as that.
     fn put_row(&self, c: &Connection, account: &str, list: &str, id: &str) -> DbResult<()> {
-        if event_key(id) != event_key(&self.id) {
+        if !names_the_same(id, &self.id, self.all_day) {
             drop_event(c, account, list, id)?;
         }
         put_event(c, account, list, self)
@@ -44,7 +81,12 @@ impl Waits for Event {
         row: &Self,
         edit: Option<(&Self, &[EventPart])>,
     ) -> DbResult<bool> {
-        let apart = has_occurrences_apart(c, account, list, &row.id)?;
+        let is_to_have = |parts: Vec<Operation<EventChange>>| {
+            let mut parts = parts.iter();
+            parts.any(|part| part.state.is_open())
+        };
+        let apart = has_occurrences_apart(c, account, list, &row.id)?
+            || is_to_have(Self::of_parts(c, account, list, &event_key(&row.id))?);
         Ok(event_change::can_wait(row, edit, apart))
     }
 
@@ -60,13 +102,17 @@ impl Waits for Event {
         };
         let (account, calendar) = (op.account.as_str(), op.list.as_str());
         let generation = cache.refresh_generation(account, SyncScope::Events, calendar);
-        let rows = match ext.get_series_rows(&change.base).await {
+        // An occurrence is read with its series.
+        let whole = Event {
+            id: cal_core::series_master_id(&change.base.id).to_owned(),
+            ..change.base.clone()
+        };
+        let rows = match ext.get_series_rows(&whole).await {
             Ok(rows) => rows,
             Err(Error::NotFound(_)) => Vec::new(),
             Err(err) => return Err(err),
         };
-        let id = &change.base.id;
-        Ok(cache.keep_event_if_current(account, calendar, id, &rows, generation))
+        Ok(cache.keep_event_if_current(account, calendar, &whole.id, &rows, generation))
     }
 
     async fn send(
@@ -82,8 +128,15 @@ impl Waits for Event {
             over,
         } = sending;
         if kind.is_deletion() {
-            let item = ItemRef::new(&event.calendar_id, &event.id).seen_as(event.etag);
-            return deleted(kind, ext.delete_event(&item, false).await);
+            let has_row = event.etag.is_some();
+            let mut item = ItemRef::new(&event.calendar_id, &event.id);
+            if series_of(&event.id).is_none() {
+                item = item.seen_as(event.etag);
+            }
+            return deleted(
+                kind,
+                event_versions::remove(ext, &item, has_row, false).await,
+            );
         }
         // Held over the request, as for a save by hand.
         let calendar = event.calendar_id.clone();
@@ -125,6 +178,22 @@ impl Waits for Event {
         if calendar_facts::stores_colours(&operations.registry, &operations.cache, list) {
             calendar_facts::forget_colour(&operations.db.shared(), &saved.id);
         }
+    }
+
+    fn of_parts(
+        c: &Connection,
+        account: &str,
+        list: &str,
+        item: &str,
+    ) -> DbResult<Vec<Operation<EventChange>>> {
+        match series_of(item) {
+            Some(_) => Ok(Vec::new()),
+            None => journal::of_occurrences(c, account, list, item),
+        }
+    }
+
+    fn is_one_of_more(&self) -> bool {
+        self.recurrence.is_some() || series_of(&self.id).is_some()
     }
 
     fn marked(self, pending: Option<PendingMark>) -> Self {

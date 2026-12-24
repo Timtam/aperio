@@ -364,7 +364,7 @@ export function useChipContextMenu(
         // The colour read goes too: where no label is named, the host keeps
         // it, and "none" would take nothing away.
         const color = { color_label: next, color_hex: null };
-        let saved: CalendarEvent | null = null;
+        const saved: CalendarEvent[] = [];
         try {
           if (storesColorNatively) {
             // The series as stored, with only its colour changed: the row of
@@ -379,12 +379,12 @@ export function useChipContextMenu(
                 t('dialogs.event.seriesLoadFailed', { title: event.title }),
               );
             }
-            // It waits for a busy provider, unless the chip's own row follows:
-            // that one is written against what this write left.
-            saved = await apiUpdateEvent({ ...series, ...color }, event.calendar_id, {
-              before: series,
-              mayWait: !isProviderOverride(event),
-            });
+            saved.push(
+              await apiUpdateEvent({ ...series, ...color }, event.calendar_id, {
+                before: series,
+                mayWait: true,
+              }),
+            );
             // A single change of the series keeps a colour of its own, so the
             // chip that was used would not show it: that row too, by its own
             // id and with only its colour changed. A CalDAV server keeps both
@@ -395,9 +395,11 @@ export function useChipContextMenu(
             // just checked the user's view against that same resource
             // (review rounds 2 and 3).
             if (isProviderOverride(event)) {
-              await apiUpdateEvent(
-                { ...event, ...color, etag: null },
-                event.calendar_id,
+              saved.push(
+                await apiUpdateEvent({ ...event, ...color, etag: null }, event.calendar_id, {
+                  before: event,
+                  mayWait: true,
+                }),
               );
             }
           } else {
@@ -409,7 +411,9 @@ export function useChipContextMenu(
             }
           }
           announce(
-            await withWaiting(t('chipMenu.colorSet', { title: event.title }), [saved], t),
+            await withWaiting(t('chipMenu.colorSet', { title: event.title }), saved, t, {
+              many: false,
+            }),
           );
           invalidateData();
         } catch (err) {

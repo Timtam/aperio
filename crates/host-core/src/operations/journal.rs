@@ -10,13 +10,15 @@ use cal_core::event_change::EventChange;
 use cal_core::operation::{
     hold, Change, ContactChange, Hold, Item, OperationKind, OperationState, Subject, TaskChange,
 };
-use cal_core::{Contact, Error, Event, Task, WriteError};
+use cal_core::{split_override_id, Contact, Error, Event, Task, WriteError};
+use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use crate::account_setup::{declared_schema, settings_digest};
+use crate::cache::prefix_end;
 use crate::db::{DbError, DbResult};
 
 /// The form of the three JSON columns this build writes, and the only one it
@@ -40,6 +42,9 @@ pub trait Kept: Sized {
     /// What the item is called with the change.
     fn title(&self) -> String;
 
+    /// When it takes place, of one occurrence of a series, as you found it.
+    fn occurrence(&self) -> Option<DateTime<Utc>>;
+
     /// What stands in the row.
     fn written(&self) -> DbResult<Written>;
 
@@ -59,6 +64,11 @@ pub struct Written {
 /// Something a change can wait for, as this journal keeps it.
 pub trait KeptItem: Item + Serialize + DeserializeOwned {
     const SUBJECT: Subject;
+
+    /// When it takes place, of one occurrence of a series.
+    fn occurrence(&self) -> Option<DateTime<Utc>> {
+        None
+    }
 }
 
 impl KeptItem for Task {
@@ -71,6 +81,11 @@ impl KeptItem for Contact {
 
 impl KeptItem for Event {
     const SUBJECT: Subject = Subject::Event;
+
+    fn occurrence(&self) -> Option<DateTime<Utc>> {
+        let slot = split_override_id(&self.id).ok()?;
+        slot.map(|_| self.start)
+    }
 }
 
 impl<T: KeptItem> Kept for Change<T> {
@@ -82,6 +97,10 @@ impl<T: KeptItem> Kept for Change<T> {
 
     fn title(&self) -> String {
         self.over(&self.base).title().to_owned()
+    }
+
+    fn occurrence(&self) -> Option<DateTime<Utc>> {
+        self.base.occurrence()
     }
 
     fn written(&self) -> DbResult<Written> {
@@ -140,6 +159,14 @@ impl Kept for AnyChange {
             Self::Task(change) => Kept::title(change),
             Self::Contact(change) => Kept::title(change),
             Self::Event(change) => Kept::title(change.as_ref()),
+        }
+    }
+
+    fn occurrence(&self) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Task(change) => change.occurrence(),
+            Self::Contact(change) => change.occurrence(),
+            Self::Event(change) => change.occurrence(),
         }
     }
 
@@ -290,12 +317,16 @@ impl<C> Operation<C> {
     }
 
     /// What is read of its provider before it goes out, for all that reads the same:
-    /// its list or its address book. Of an event only itself: a calendar may hold years.
+    /// its list or its address book. Of an event only itself, with its series where it is
+    /// an occurrence: a calendar may hold years.
     pub(super) fn read_with(&self) -> Container {
         let subject = self.kind.subject();
         let only = match subject {
             Subject::Task | Subject::Contact => None,
-            Subject::Event => Some(self.item.clone()),
+            Subject::Event => {
+                let whole = super::whole_of(subject, &self.item);
+                Some(whole.unwrap_or(&self.item).to_owned())
+            }
         };
         (subject, self.list.clone(), only)
     }
@@ -550,7 +581,12 @@ pub(super) fn of_every_list<C: Kept>(c: &Connection) -> DbResult<Vec<Operation<C
     select(c, &filter, params![])
 }
 
-/// What one task or contact shows of its changes.
+/// All changes made to `C`, whatever became of them.
+pub(super) fn of_all<C: Kept>(c: &Connection) -> DbResult<Vec<Operation<C>>> {
+    select(c, &of::<C>(), params![])
+}
+
+/// What one item shows of its changes.
 pub(super) fn of_item<C: Kept>(
     c: &Connection,
     account: &str,
@@ -563,6 +599,23 @@ pub(super) fn of_item<C: Kept>(
         of::<C>()
     );
     select(c, &filter, params![account, list, item])
+}
+
+/// What the occurrences of the series `item` show of their changes ([`of_item`]).
+pub(super) fn of_occurrences<C: Kept>(
+    c: &Connection,
+    account: &str,
+    list: &str,
+    item: &str,
+) -> DbResult<Vec<Operation<C>>> {
+    let from = format!("{item}{}", cal_core::OVERRIDE_ID_MARKER);
+    let until = prefix_end(&from);
+    let filter = format!(
+        "account_id = ?1 AND list_id = ?2 AND item_id >= ?3 AND item_id < ?4 AND state IN {} AND {}",
+        shown_states(),
+        of::<C>()
+    );
+    select(c, &filter, params![account, list, from, until])
 }
 
 /// What is still to be created since a turn of the task was completed, or was
@@ -642,7 +695,7 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             state = ?2, queued = ?3, unsure = ?4, outdated = ?5, after_id = ?6, failures = ?7,
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
             made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15,
-            by_itself = ?16
+            by_itself = ?16, item_id = ?17
           WHERE id = ?1",
         params![
             op.id,
@@ -661,6 +714,7 @@ pub(super) fn put<C: Kept>(c: &Connection, op: &Operation<C>) -> DbResult<()> {
             op.announced,
             op.taken_back,
             op.by_itself,
+            op.item,
         ],
     )?;
     let Some(change) = &op.change else {

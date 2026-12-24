@@ -497,6 +497,7 @@
     "empty": "Nichts steht aus.",
     "listLabel": "Änderungen",
     "optionLabel": "{{account}} › {{name}}, {{summary}}",
+    "occurrence": "{{title}} am {{day}}",
     "mark": {
       "not_sent": "noch nicht gesendet",
       "unconfirmed": "noch nicht bestätigt",
@@ -585,6 +586,7 @@
       "many_one": "1 Änderung ist bisher nur auf diesem Gerät gespeichert. Aperio schickt sie weiter, {{until}}.",
       "many_other": "{{count}} Änderungen sind bisher nur auf diesem Gerät gespeichert. Aperio schickt sie weiter, {{until}}.",
       "deletion": "„{{title}}“ wird gelöscht, {{until}}.",
+      "occurrenceDeletion": "Dieser Einzeltermin von „{{title}}“ wird gelöscht, {{until}}.",
       "keptAfterAll": "Du hast „{{title}}“ inzwischen wieder gespeichert. Aperio versucht das Löschen deshalb nicht noch einmal.",
       "unsure": "Ob es angekommen ist, ist noch unklar. Aperio sieht nach, {{until}}.",
       "partly": "Bisher ist nur ein Teil gespeichert. Aperio schickt den Rest, {{until}}.",

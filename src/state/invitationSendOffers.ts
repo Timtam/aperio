@@ -111,28 +111,37 @@ export async function deleteEventByUser(
  * offered the cancellation of that occurrence alone once the gap is written
  * (Toni, 2026-11-29: "Absage nur dieses Vorkommens"), to its guests: `row` is
  * the occurrence as the user saw it — a changed occurrence's own row, with
- * its own guests — else the series at that slot.
+ * its own guests — else the series at that slot. `mayWait` and what comes back as
+ * for {@link deleteEventByUser}.
  */
 export async function skipOccurrenceByUser(
   seriesId: string,
   occurrence: string,
   calendarId: string,
-  sendCancellations?: boolean,
-  row?: CalendarEvent,
-): Promise<void> {
+  sendCancellations: boolean | undefined,
+  row: CalendarEvent | undefined,
+  options: { mayWait?: boolean } = {},
+): Promise<CalendarEvent | null> {
   const meeting = await byFileMeeting(seriesId, calendarId);
-  await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
-  if (!meeting) return;
+  const shown = await addEventExdate(
+    seriesId,
+    occurrence,
+    calendarId,
+    sendCancellations,
+    options,
+  );
+  if (!meeting || shown != null) return shown;
   // A changed occurrence's own row, with its own guests and times; any other
   // row the user acted on may be the series itself (the phone's editor
   // holds it), whose start is not this occurrence's (review round 1).
   const cancelled =
     row != null && isProviderOverride(row) ? row : occurrenceOfSeries(meeting, occurrence);
   // Nobody with an address to tell: nothing to offer (review round 1).
-  if (!cancelled.attendees.some((entry) => entry.includes('@'))) return;
+  if (!cancelled.attendees.some((entry) => entry.includes('@'))) return null;
   offerInvitationSend({
     event: meeting,
     offer: 'cancel',
     occurrence: { slot: occurrence, row: cancelled },
   });
+  return null;
 }

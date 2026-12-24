@@ -12,10 +12,11 @@ use cal_core::event_change::EventPart;
 use cal_core::operation::{changed, Change, Hold, OperationKind, OperationState, Subject};
 use cal_core::task_diff::TaskField;
 use cal_core::{Contact, Event, Task, WriteError};
+use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::journal::{self, AnyOperation, Lane, Operation};
+use super::journal::{self, AnyOperation, Kept, Lane, Operation};
 use super::runner::is_put_off;
 use super::{go_on_without, scope_of, whatever, Note, Operations, Run, Waits};
 use crate::account_gate::now_ms;
@@ -62,6 +63,9 @@ pub struct PendingChange {
     pub kind: OperationKind,
     pub state: OperationState,
     pub title: String,
+    /// Of one occurrence of a series: when it took place as you changed it, which
+    /// tells it from its siblings of the same name.
+    pub occurrence: Option<DateTime<Utc>>,
     /// What it changes; `None` where another version of Aperio wrote it in a
     /// form this one does not know. Such a change can only be discarded.
     pub what: Option<PendingWhat>,
@@ -135,6 +139,8 @@ pub struct PendingNews {
     pub kind: OperationKind,
     pub state: OperationState,
     pub title: String,
+    /// As [`PendingChange::occurrence`].
+    pub occurrence: Option<DateTime<Utc>>,
     /// Why it is not saved, or not all of it.
     pub reason: Option<WriteError>,
 }
@@ -376,6 +382,7 @@ impl Operations {
                     kind: op.kind,
                     state: op.state,
                     title: op.title,
+                    occurrence: op.change.as_ref().and_then(Kept::occurrence),
                     reason: op.last_error,
                 });
             }
@@ -458,6 +465,7 @@ impl Operations {
             kind: op.kind,
             state: op.state,
             title: op.title,
+            occurrence: op.change.as_ref().and_then(Kept::occurrence),
             what: op.change.map(what),
             reason: op.last_error,
             unsure: op.unsure,

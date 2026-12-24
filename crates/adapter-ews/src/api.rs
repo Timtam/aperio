@@ -1633,7 +1633,17 @@ pub async fn delete_event(
     send_cancellations: bool,
 ) -> EwsResult<()> {
     let decoded = decode_event_id(event_id);
-    let mut target = resolve_write_target(client, &decoded).await?;
+    let mut target = match decoded.recurrence_id {
+        Some(slot) => match exception_target(client, &decoded, slot).await? {
+            Some(target) => target,
+            // It is no exception any more: gone, or as its series has it.
+            None => {
+                let (id, key) = (&decoded.item_id, decoded.change_key.as_deref());
+                return delete_series_occurrence(client, id, key, slot, send_cancellations).await;
+            }
+        },
+        None => resolve_write_target(client, &decoded).await?,
+    };
     if let (Some(seen), false) = (seen_key(seen), decoded.kind.is_occurrence_like()) {
         let held = current_change_key(client, &target.item_id).await?;
         still_as_seen(Some(seen), held.as_deref())?;
@@ -1701,9 +1711,12 @@ pub async fn add_event_exdate(
     Ok(())
 }
 
+/// The code of an occurrence that was deleted from its series.
+pub(crate) const DELETED_OCCURRENCE: &str = "ErrorCalendarOccurrenceIsDeletedFromRecurrence";
+
 /// The slot occurrence `index` (1-based) of a recurring master fills: its
 /// `OriginalStart` for an exception, which stays put when the exception is
-/// moved, else its `Start`. `Ok(None)` when the index is past the end of the
+/// moved, else its `Start`. `Ok(None)` when there is none, as past the end of the
 /// series (EWS returns a per-item `ResponseClass="Error"`, which parses to no
 /// CalendarItem). Uses `post_soap_raw` so that out-of-range Error doesn't abort
 /// via `check_for_fault`.
@@ -1764,7 +1777,7 @@ async fn probe_occurrence(client: &EwsClient, master_id: &str, index: u32) -> Pr
         });
     match start {
         Some(start) => Probe::At(start),
-        None if xml.contains("ErrorCalendarOccurrenceIsDeletedFromRecurrence") => Probe::Deleted,
+        None if xml.contains(DELETED_OCCURRENCE) => Probe::Deleted,
         None if xml.contains("ErrorCalendarOccurrenceIndexIsOutOfRecurrenceRange") => {
             Probe::PastEnd
         }
@@ -1793,10 +1806,13 @@ fn candidate_indices(candidate: u32) -> Vec<u32> {
 /// (`candidate`), and the probed occurrence whose slot lands within the
 /// tolerance of `target`, with its index and its own item — `None` where none
 /// does. See [`delete_series_occurrence`] for why the index is computed and
-/// then verified.
+/// then verified. `is_deleted`: the series names it among those that were deleted. What
+/// Exchange answers for the computed index says nothing of that: the index may be
+/// another occurrence's.
 struct Located {
     candidate: u32,
     found: Option<(u32, crate::mapping::ParsedItem)>,
+    is_deleted: bool,
 }
 
 async fn locate_occurrence(
@@ -1851,14 +1867,19 @@ async fn locate_occurrence(
     } else {
         None
     };
+    let away = |slot: DateTime<Utc>| {
+        let slot = match &day_zone {
+            Some(zone) => crate::mapping::all_day_anchor(slot, Some(zone)),
+            None => slot,
+        };
+        (slot - target).num_seconds().abs()
+    };
+    let mut deleted = master.deleted_occurrence_starts.iter();
+    let is_deleted = deleted.any(|slot| away(*slot) <= TOLERANCE_SECS);
     let mut best: Option<(u32, i64, crate::mapping::ParsedItem)> = None;
     for index in candidate_indices(candidate) {
-        if let Some((s, item)) = occurrence_item(client, master_id, change_key, index).await? {
-            let slot = match &day_zone {
-                Some(zone) => crate::mapping::all_day_anchor(s, Some(zone)),
-                None => s,
-            };
-            let delta = (slot - target).num_seconds().abs();
+        if let Some((slot, item)) = occurrence_item(client, master_id, change_key, index).await? {
+            let delta = away(slot);
             if best.as_ref().map(|(_, bd, _)| delta < *bd).unwrap_or(true) {
                 best = Some((index, delta, item));
             }
@@ -1869,6 +1890,7 @@ async fn locate_occurrence(
         found: best
             .filter(|(_, delta, _)| *delta <= TOLERANCE_SECS)
             .map(|(index, _, item)| (index, item)),
+        is_deleted,
     })
 }
 
@@ -1888,8 +1910,8 @@ async fn locate_occurrence(
 /// UTC-vs-local off-by-one — against the SERVER: only if a probed occurrence's
 /// slot (an exception's `OriginalStart`, else its real Start) lands within a few
 /// hours of `target` do we delete it, otherwise we ABORT rather than risk
-/// removing the wrong date. With `send_cancellations` the
-/// deleted occurrence emails a per-occurrence CANCEL to attendees.
+/// removing the wrong date. One that is deleted already is [`EwsError::Gone`]. With
+/// `send_cancellations` the deleted occurrence emails a per-occurrence CANCEL to attendees.
 pub async fn delete_series_occurrence(
     client: &EwsClient,
     master_id: &str,
@@ -1911,6 +1933,9 @@ pub async fn delete_series_occurrence(
                 .await?;
             Ok(())
         }
+        None if located.is_deleted => Err(EwsError::Gone(format!(
+            "the occurrence at {target} is deleted already"
+        ))),
         None => Err(EwsError::Protocol(format!(
             "could not confirm the occurrence at {target} on the server \
              (nearest computed index {}); not deleting to avoid removing the wrong date",
@@ -2000,7 +2025,34 @@ async fn resolve_write_target(
     })
 }
 
-/// The exception item behind a `…::rid::…` override id.
+/// The exception item behind a `…::rid::…` override id ([`exception_target`]). Where there
+/// is none, the write is refused, not widened. The occurrence is gone from the series —
+/// someone deleted it, or the series was rewritten — and the only other thing this function
+/// could return is the series head, which would turn "edit this one" into "edit all of
+/// them". Nothing was sent, and it would end the same way again: a refusal, never an answer
+/// that may have landed.
+async fn resolve_override_target(
+    client: &EwsClient,
+    decoded: &DecodedEventId,
+    original_start: chrono::DateTime<chrono::Utc>,
+) -> EwsResult<WriteTarget> {
+    let target = exception_target(client, decoded, original_start).await?;
+    target.ok_or_else(|| {
+        tracing::warn!(
+            target: "adapter_ews::write",
+            series = %decoded.item_id,
+            slot = %original_start.to_rfc3339(),
+            "the occurrence is no longer an exception in the series; nothing is written",
+        );
+        EwsError::refused(
+            cal_core::WriteRefusal::OccurrenceNotWritable,
+            "no-exception",
+        )
+    })
+}
+
+/// The exception item behind a `…::rid::…` override id; `None` where its series has none
+/// in that slot.
 ///
 /// One `GetItem` against the series head, whose `ModifiedOccurrences` carry
 /// each exception's own ItemId and ChangeKey — already parsed, see
@@ -2012,11 +2064,11 @@ async fn resolve_write_target(
 /// optimistic-concurrency token that goes stale the moment anything else
 /// touches the item, and an id that carried one would start failing writes
 /// after any unrelated edit from Outlook.
-async fn resolve_override_target(
+async fn exception_target(
     client: &EwsClient,
     decoded: &DecodedEventId,
     original_start: chrono::DateTime<chrono::Utc>,
-) -> EwsResult<WriteTarget> {
+) -> EwsResult<Option<WriteTarget>> {
     // The series head's own ChangeKey rides along: GetItem accepts it and a
     // stale one is answered with the current item rather than a failure, so it
     // costs nothing and saves a round trip when it is fresh.
@@ -2033,24 +2085,12 @@ async fn resolve_override_target(
         .iter()
         .flat_map(|item| item.modified_occurrences.iter().map(move |ov| (item, ov)))
         .find(|(item, ov)| crate::mapping::names_override(item, ov, original_start));
-    match occurrence {
-        Some((master, ov)) => Ok(WriteTarget {
-            kind: EventIdKind::Exception,
-            item_id: ov.item_id.clone(),
-            change_key: ov.change_key.clone(),
-            series_zones: Some(crate::mapping::SeriesZones::of(master)),
-        }),
-        // Refused, not widened. The occurrence is gone from the series — someone
-        // deleted it, or the series was rewritten — and the only other thing
-        // this function could return is the series head, which would turn "edit
-        // this one" into "edit all of them".
-        None => Err(EwsError::Protocol(format!(
-            "the occurrence of {} at {} is no longer an exception in the series; \
-             refusing to write to the whole series instead",
-            decoded.item_id,
-            original_start.to_rfc3339(),
-        ))),
-    }
+    Ok(occurrence.map(|(master, ov)| WriteTarget {
+        kind: EventIdKind::Exception,
+        item_id: ov.item_id.clone(),
+        change_key: ov.change_key.clone(),
+        series_zones: Some(crate::mapping::SeriesZones::of(master)),
+    }))
 }
 
 /// The provider's current copy of the item this update will write.
@@ -4973,6 +5013,28 @@ mod tests {
         requests
     }
 
+    /// The series has no exception at that slot: nothing is written, not the
+    /// series either, and the refusal is final.
+    #[tokio::test]
+    async fn an_occurrence_that_is_no_exception_is_refused() {
+        let mut server = Server::new_async().await;
+        let requests = read_exception_with(&mut server, String::new()).await;
+        let slot = "2026-10-27T08:00:00Z".parse().unwrap();
+        let event = Event {
+            id: crate::mapping::encode_override_event_id("M:MASTER-ID|MCK-V1", slot),
+            ..exception_moved_to_thursday()
+        };
+        let err = update_event(&client_for(&server), &event, None)
+            .await
+            .unwrap_err();
+        let core = crate::to_core_error_for_tests(err);
+        let refusal = Some(cal_core::WriteRefusal::OccurrenceNotWritable);
+        assert_eq!(core.refusal(), refusal, "{core:?}");
+        assert!(core.never_landed());
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1, "only the series is read");
+    }
+
     /// An exception is the one kind where a full write is the measured defect
     /// (live round 5): without its own copy, every field written is the
     /// SERIES'. When the server answers without that copy, the write is
@@ -5510,6 +5572,126 @@ mod tests {
             .await
             .unwrap();
         del.assert_async().await;
+    }
+
+    /// The occurrences 2 to 4 of the weekly series, the third as `third` answers.
+    async fn mock_occurrences(server: &mut Server, third: String) -> Vec<mockito::Mock> {
+        let mut mocks = Vec::new();
+        for (index, answer) in [
+            (2, occurrence_get_response("2026-07-13T09:00:00Z")),
+            (3, third),
+            (4, occurrence_get_response("2026-07-27T09:00:00Z")),
+        ] {
+            let mock = server
+                .mock("POST", "/")
+                .match_body(mockito::Matcher::AllOf(vec![
+                    mockito::Matcher::Regex("m:GetItem".into()),
+                    mockito::Matcher::Regex(format!(r#"InstanceIndex="{index}""#)),
+                ]))
+                .with_status(200)
+                .with_body(answer);
+            mocks.push(mock.create_async().await);
+        }
+        mocks
+    }
+
+    /// [`mock_master`] of a series from which the occurrence at `slot` was deleted.
+    async fn mock_master_without(server: &mut Server, slot: &str) -> mockito::Mock {
+        let deleted = format!(
+            "</t:Recurrence><t:DeletedOccurrences><t:DeletedOccurrence><t:Start>{slot}</t:Start>\
+             </t:DeletedOccurrence></t:DeletedOccurrences>"
+        );
+        let master = master_weekly_response().replace("</t:Recurrence>", &deleted);
+        server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("m:GetItem".into()),
+                mockito::Matcher::Regex(r#"ItemId Id="MASTER""#.into()),
+            ]))
+            .with_status(200)
+            .with_body(master)
+            .create_async()
+            .await
+    }
+
+    /// The computed index may be another occurrence's, one that was deleted: that says
+    /// nothing of the one to delete, which may stand.
+    #[tokio::test]
+    async fn a_deleted_neighbour_is_not_the_occurrence() {
+        let mut server = Server::new_async().await;
+        let _master = mock_master_without(&mut server, "2026-07-22T09:00:00Z").await;
+        let _occurrences = mock_occurrences(&mut server, read_fault(DELETED_OCCURRENCE)).await;
+        let target = "2026-07-20T09:00:00Z".parse().unwrap();
+        let client = client_for(&server);
+        let err = delete_series_occurrence(&client, "MASTER", Some("CK"), target, false).await;
+        assert!(matches!(err, Err(EwsError::Protocol(_))), "{err:?}");
+    }
+
+    /// The series names the occurrence among those that were deleted: it is gone, which
+    /// whoever wanted to delete it takes for done, whatever stands at the computed index.
+    /// Its neighbours stay.
+    #[tokio::test]
+    async fn an_occurrence_deleted_before_is_gone() {
+        let mut server = Server::new_async().await;
+        let _master = mock_master_without(&mut server, "2026-07-20T09:00:00Z").await;
+        let other = occurrence_get_response("2026-07-22T09:00:00Z");
+        let _occurrences = mock_occurrences(&mut server, other).await;
+        let deletes = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("DeleteType".into()))
+            .expect(0)
+            .create_async()
+            .await;
+
+        let (client, slot) = (client_for(&server), "2026-07-20T09:00:00Z");
+        let target = slot.parse().unwrap();
+        let err = delete_series_occurrence(&client, "MASTER", Some("CK"), target, false).await;
+        let core = crate::to_core_error_for_tests(err.unwrap_err());
+        assert!(matches!(core, cal_core::Error::NotFound(_)), "{core:?}");
+        // The same for one that was changed on its own before, by the id of its row.
+        let id = crate::mapping::encode_override_event_id("M:MASTER|CK", target);
+        let err = delete_event(&client, &id, None, false).await;
+        let core = crate::to_core_error_for_tests(err.unwrap_err());
+        assert!(matches!(core, cal_core::Error::NotFound(_)), "{core:?}");
+        deletes.assert_async().await;
+    }
+
+    /// The row of a changed occurrence that is as its series has it again: the occurrence
+    /// is deleted, by its slot, and never its series.
+    #[tokio::test]
+    async fn an_occurrence_that_is_no_exception_is_deleted_by_its_slot() {
+        let mut server = Server::new_async().await;
+        let _master = mock_master(&mut server).await;
+        let third = occurrence_get_response("2026-07-20T09:00:00Z");
+        let _occurrences = mock_occurrences(&mut server, third).await;
+        let deletes = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("DeleteType".into()),
+                mockito::Matcher::Regex(r#"InstanceIndex="3""#.into()),
+            ]))
+            .with_status(200)
+            .with_body(
+                r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages">
+  <s:Body><m:DeleteItemResponse><m:ResponseMessages>
+    <m:DeleteItemResponseMessage ResponseClass="Success">
+      <m:ResponseCode>NoError</m:ResponseCode>
+    </m:DeleteItemResponseMessage>
+  </m:ResponseMessages></m:DeleteItemResponse></s:Body>
+</s:Envelope>"#,
+            )
+            .expect(1)
+            .create_async()
+            .await;
+
+        let slot = "2026-07-20T09:00:00Z".parse().unwrap();
+        let id = crate::mapping::encode_override_event_id("M:MASTER|CK", slot);
+        delete_event(&client_for(&server), &id, None, false)
+            .await
+            .unwrap();
+        deletes.assert_async().await;
     }
 
     /// Probes a busy server answered say nothing about the occurrence: the

@@ -24,6 +24,7 @@ import {
   pendingStateText,
   pendingSubject,
   pendingSummary,
+  pendingTitle,
   readErrorMessage,
   retriedSentence,
   standsNowSentence,
@@ -238,7 +239,8 @@ export default function PendingChangesScreen({
     work: () => Promise<Sentence>,
   ) => {
     if (busy) return;
-    const { id, title } = change;
+    const { id } = change;
+    const title = pendingTitle(change, words);
     setActing({ id, can: pendingActions(change), sending: action === 'retry' });
     const pressed = Date.now();
     const before = groups.flatMap((group) => group.items.map((change) => change.id));
@@ -287,7 +289,7 @@ export default function PendingChangesScreen({
   const discard = async (change: PendingChange) => {
     const question = {
       title: t('pendingChanges.discardTitle'),
-      message: pendingDiscardMessage(change, t),
+      message: pendingDiscardMessage(change, words),
       confirm: t('pendingChanges.discard'),
     };
     if (await askNative(question, t('mobile.cancel'), true)) await drop(change, 'discard');
@@ -359,9 +361,9 @@ export default function PendingChangesScreen({
     const can = now?.can ?? pendingActions(change);
     const account = accountOfChange(list, change);
     const summary = pendingSummary(change, account, words);
-    const cannotKeep = pendingCannotKeep(change, t);
+    const cannotKeep = pendingCannotKeep(change, words);
     const choices = pendingChoices(change, t);
-    const { title } = change;
+    const title = pendingTitle(change, words);
     return (
       <View key={change.id} style={styles.card}>
         <Text

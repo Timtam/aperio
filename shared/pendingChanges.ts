@@ -75,6 +75,16 @@ const KINDS = {
   delete_event: { of: 'event', word: 'delete' },
 } as const satisfies Record<OperationKind, { of: PendingSubject; word: string }>;
 
+/** What the item of `change` is called: of one occurrence of a series with its day,
+ *  since its siblings have the same name. */
+export function pendingTitle(
+  { title, occurrence }: Pick<PendingChange, 'title' | 'occurrence'>,
+  { t, day }: Pick<PendingWords, 't' | 'day'>,
+): string {
+  if (occurrence == null) return title;
+  return t('pendingChanges.occurrence', { title, day: day(localDateKey(new Date(occurrence))) });
+}
+
 type Kinded = Pick<PendingChange, 'kind'>;
 
 /** What `change` is of, also where Aperio cannot read it. */
@@ -259,22 +269,23 @@ export function pendingStateText(
     }
     case 'question':
       return t(`pendingChanges.question.${questionOf(change)}`, {
-        title: change.title,
+        title: pendingTitle(change, words),
         guests: joinNames(guestsSince(change), t),
       });
     case 'waiting':
-      return withNext(waitingText(change, account?.paused === true, t), change.next_at_ms, words);
+      return withNext(waitingText(change, account?.paused === true, words), change.next_at_ms, words);
   }
 }
 
 /** Why a change that waits does. */
-function waitingText(change: PendingChange, paused: boolean, t: Translate): string {
+function waitingText(change: PendingChange, paused: boolean, words: PendingWords): string {
+  const { t } = words;
   if (change.behind_another) return t('pendingChanges.state.behindAnother');
   if (change.taken_back || change.unsure) {
     // Something went out: "not sent yet" would not be true.
     const known = arrivedInPart(change.reason) ? 'partly' : 'unsure';
     const key = change.taken_back ? 'takenBack' : known;
-    const said = [t(`pendingChanges.waiting.${key}`, { title: change.title })];
+    const said = [t(`pendingChanges.waiting.${key}`, { title: pendingTitle(change, words) })];
     if (paused) said.push(t('pendingChanges.account.paused'));
     else if (change.hold) said.push(t(`pendingChanges.hold.${change.hold}`));
     return said.join(' ');
@@ -304,11 +315,11 @@ function guestsSince({ what }: PendingChange): string[] {
 
 /** Why yours cannot be kept, for a change that asks; `null` where it can, or
  *  where the question says it already. */
-export function pendingCannotKeep(change: PendingChange, t: Translate): string | null {
+export function pendingCannotKeep(change: PendingChange, words: PendingWords): string | null {
   const { what } = change;
   if (change.state !== 'question' || what == null || what.can_keep_mine) return null;
   return change.account_changed
-    ? t('pendingChanges.question.missing', { title: change.title })
+    ? words.t('pendingChanges.question.missing', { title: pendingTitle(change, words) })
     : null;
 }
 
@@ -771,8 +782,9 @@ const NEWS = ['question', 'refused', 'given_up', 'landed'] as const;
  */
 export function pendingNewsSentence(
   news: readonly PendingNews[],
-  t: Translate,
+  words: Pick<PendingWords, 't' | 'day'>,
 ): { text: string; urgent: boolean } | null {
+  const { t } = words;
   const said = NEWS.flatMap((state) => {
     const [first, ...more] = news.filter((change) => change.state === state);
     if (first == null) return [];
@@ -788,7 +800,7 @@ export function pendingNewsSentence(
     const outdated = why === 'conflict' && wordOf(first) === 'edit';
     const kind = why === 'not_found' ? 'gone.' : outdated ? 'outdated.' : '';
     const word = partly ? 'partly' : `${kind}${wordOf(first)}`;
-    return [t(`${key}.${word}`, { title: first.title })];
+    return [t(`${key}.${word}`, { title: pendingTitle(first, words) })];
   });
   if (said.length === 0) return null;
   const urgent = news.some((change) => change.state !== 'landed');
@@ -856,8 +868,9 @@ export function pendingChoices(change: PendingChange, t: Translate): { mine: str
 }
 
 /** What giving a change up costs, for the question before it. */
-export function pendingDiscardMessage(change: PendingChange, t: Translate): string {
-  const { title } = change;
+export function pendingDiscardMessage(change: PendingChange, words: PendingWords): string {
+  const { t } = words;
+  const title = pendingTitle(change, words);
   if (change.state === 'refused' && !createsTask(change)) {
     const part = arrivedInPart(change.reason) ? 'discardPartlyMessage' : 'discardRefusedMessage';
     return t(`pendingChanges.${part}`, { title });

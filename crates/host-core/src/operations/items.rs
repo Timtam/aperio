@@ -6,6 +6,7 @@
 //! ([`Operations::turn_of`]) from before it begins until its answer is kept, so
 //! no other change of the item comes in between.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use cal_core::operation::{can_wait, Change, Item, Next, OperationState, Remaining, SavedBy};
@@ -15,7 +16,7 @@ use rusqlite::Connection;
 use super::journal::{self, Operation};
 use super::{
     clear_lane, family, go_on_without, key_of, landed, put_or_drop, scope_of, shown, take_back,
-    Flight, Operations, Run, Waits,
+    whole_of, Flight, Operations, Run, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
@@ -183,7 +184,7 @@ impl Operations {
             },
             Next::Delete => Change::deletion(row.clone()),
         };
-        let item = key_of(T::SUBJECT, row.id());
+        let item = T::key(tx, (account, list), row.id())?;
         let mut op = Operation::new(account, list, &item, change, now);
         op.made_for = self.account_state(tx, account)?;
         op.by_itself = by == SavedBy::Aperio;
@@ -243,23 +244,30 @@ impl Operations {
         }
     }
 
-    /// The last change of the item `id` that may still arrive, among those a view shows.
+    /// The last change that may still arrive, among those a view shows, of the item `id`,
+    /// of its parts or of what it is a part of ([`whole_of`]).
     fn last_open<T: Waits>(
         &self,
         account: &str,
         list: &str,
         id: &str,
     ) -> DbResult<Option<Operation<Change<T>>>> {
-        let item = key_of(T::SUBJECT, id);
         self.db.with_read_conn(|c| {
+            let item = T::key(c, (account, list), id)?;
             let made_for = self.account_state(c, account)?;
-            let mut ops = journal::of_item::<Change<T>>(c, account, list, &item)?;
+            let mut ops: Vec<Operation<Change<T>>> = match whole_of(T::SUBJECT, &item) {
+                Some(whole) => journal::of_item(c, account, list, whole)?,
+                None => Vec::new(),
+            };
+            ops.extend(journal::of_item(c, account, list, &item)?);
+            ops.extend(T::of_parts(c, account, list, &item)?);
             ops.retain(|op| op.state.is_open() && !op.cannot_be_joined(&made_for));
             Ok(ops.pop())
         })
     }
 
-    /// Whether a change of the item `id` waits, or is on its way.
+    /// Whether a change of the item `id` waits, or is on its way, or one that has to
+    /// arrive with it ([`Self::last_open`]).
     pub(crate) fn has_waiting<T: Waits>(&self, account: &str, list: &str, id: &str) -> bool {
         let last = self.last_open::<T>(account, list, id);
         last.unwrap_or_else(|err| {
@@ -271,8 +279,9 @@ impl Operations {
 
     /// What waits for the item `id` goes out now, before a save of it that cannot
     /// wait: that one was made over it. With `keeps`, the save of an item that stays, a
-    /// deletion does not go out but is taken back. An error where some of it still
-    /// waits. Whoever asks does not hold the item's turn.
+    /// deletion does not go out but is taken back. The same for its parts and for what it
+    /// is a part of. An error where some of it still waits. Whoever asks does not hold the
+    /// item's turn.
     pub(crate) async fn send_first<T: Waits>(
         self: &Arc<Self>,
         account: &str,
@@ -284,19 +293,26 @@ impl Operations {
         let last = || self.last_open::<T>(account, list, id).map_err(unread);
         if keeps {
             let called_off = self.db.with_immediate_tx(|tx| {
-                let item = key_of(T::SUBJECT, id);
-                call_off::<T>(tx, account, list, &item)
+                let item = T::key(tx, (account, list), id)?;
+                let whole = match whole_of(T::SUBJECT, &item) {
+                    Some(whole) => call_off::<T>(tx, account, list, whole)?,
+                    None => false,
+                };
+                Ok(call_off::<T>(tx, account, list, &item)? || whole)
             });
             if called_off.map_err(unread)? {
                 self.list_changed();
             }
         }
-        let Some(op) = last()? else {
-            return Ok(());
-        };
-        self.run(Run::Operation(op.id)).await;
-        let Some(op) = last()? else {
-            return Ok(());
+        let mut sent = HashSet::new();
+        let op = loop {
+            let Some(op) = last()? else {
+                return Ok(());
+            };
+            if !sent.insert(op.id.clone()) {
+                break op;
+            }
+            self.run(Run::Operation(op.id)).await;
         };
         let lane = self.db.with_read_conn(|c| journal::lane(c, account));
         let why = op.last_error.or(lane.ok().and_then(|lane| lane.last_error));
@@ -324,8 +340,8 @@ impl Operations {
         }
     }
 
-    /// End every change of `item` made for the account as it is now. Whether there was
-    /// one.
+    /// End every change of `item` and its parts made for the account as it is now. Whether
+    /// there was one.
     fn end_all<T: Waits>(
         &self,
         tx: &Connection,
@@ -335,6 +351,7 @@ impl Operations {
     ) -> DbResult<bool> {
         let made_for = self.account_state(tx, account)?;
         let mut ops = journal::of_item::<Change<T>>(tx, account, list, item)?;
+        ops.extend(T::of_parts(tx, account, list, item)?);
         ops.retain(|op| op.made_for == made_for && op.state != OperationState::Landed);
         for op in &ops {
             journal::remove(tx, &op.id)?;
@@ -351,14 +368,20 @@ impl Operations {
         before: Option<&T>,
         gated: bool,
     ) -> DbResult<Result<Option<ItemBegun<T>>, Error>> {
-        let item = &key_of(T::SUBJECT, id);
         // Without the provider's copy there is nothing to compare with later.
         let Some(row) = T::row(tx, account, list, id)? else {
             return Ok(Ok(None));
         };
+        let item = &T::key(tx, (account, list), row.id())?;
         let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, account, list, item)?;
+        let whole = whole_of(T::SUBJECT, item);
+        let of_whole: Vec<Operation<Change<T>>> = match whole {
+            Some(whole) => journal::of_item(tx, account, list, whole)?,
+            None => Vec::new(),
+        };
         let made_for = self.account_state(tx, account)?;
-        if ops.iter().any(|op| op.cannot_be_joined(&made_for)) {
+        let mut all = ops.iter().chain(&of_whole);
+        if all.any(|op| op.cannot_be_joined(&made_for)) {
             return Ok(Ok(None));
         }
         let open: Vec<_> = ops.iter().filter(|op| op.state.is_open()).collect();
@@ -392,12 +415,29 @@ impl Operations {
             Next::Delete if T::can_wait(tx, place, &row, None)? => Next::Delete,
             Next::Delete => return Ok(Ok(None)),
         };
+        let mut gated = gated;
+        if let Some(whole) = whole {
+            // Kept, an occurrence keeps its series.
+            if matches!(next, Next::Edit(_)) {
+                call_off::<T>(tx, account, list, whole)?;
+            }
+            // It goes after what waits of that.
+            let ops: Vec<Operation<Change<T>>> = journal::of_item(tx, account, list, whole)?;
+            gated |= ops.iter().any(|op| op.state.is_open());
+        }
         if open.is_empty() {
             let edit = match &next {
                 Next::Edit(edit) => Some(Box::new((T::clone(edit), row.clone()))),
                 Next::Delete => None,
             };
-            let first = self.keep_first(tx, (account, list), row, next, SavedBy::You, gated)?;
+            let first = self.keep_first(tx, place, row.clone(), next, SavedBy::You, gated)?;
+            if first.is_none() {
+                // Saved without a change it would only send what waits of its parts first,
+                // which nobody asked for.
+                let parts = T::of_parts(tx, account, list, item)?;
+                let waits = parts.iter().any(|part| part.state.is_open());
+                return Ok(Ok(waits.then(|| ItemBegun::Waits(Box::new(row)))));
+            }
             return Ok(Ok(first.map(|first| match first {
                 First::Waits(item) => ItemBegun::Waits(item),
                 First::Goes(flight) => ItemBegun::Goes {

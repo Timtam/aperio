@@ -466,9 +466,12 @@ pub async fn add_event_exdate(
     occurrence: DateTime<Utc>,
     calendar_id: String,
     send_cancellations: Option<bool>,
-) -> CommandResult<()> {
+    may_wait: Option<bool>,
+) -> CommandResult<Option<Event>> {
     let (host, tell) = (event_writes(&app), send_cancellations.unwrap_or(false));
-    Ok(event_save::skip_occurrence(&host, &id, occurrence, &calendar_id, tell).await?)
+    let waits = may_wait.unwrap_or(false);
+    let skipped = event_save::skip_occurrence(&host, &id, occurrence, &calendar_id, tell, waits);
+    Ok(skipped.await?)
 }
 
 // ────────────────────────────────────────────────────────────────────────────

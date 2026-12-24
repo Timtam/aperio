@@ -218,8 +218,32 @@ fn what_somebody_else_is_in_does_not_wait() {
     for edit in &once {
         assert!(!waits(&event, Some(edit), false));
     }
-    let occurrence = with(|event| event.id = "e1::rid::2026-12-28T09:00:00Z".into());
-    assert!(!waits(&occurrence, None, false));
+}
+
+/// One occurrence waits as its series does, and cannot repeat by itself.
+#[test]
+fn an_occurrence_waits_by_itself() {
+    let named = |id: &str| Event {
+        id: id.into(),
+        ..event()
+    };
+    let occurrence = named("e1::rid::2026-12-28T09:00:00Z");
+    let moved = Event {
+        start: at(29, 9),
+        end: at(29, 10),
+        ..occurrence.clone()
+    };
+    assert!(waits(&occurrence, None, false));
+    assert!(waits(&occurrence, Some(&moved), false));
+    let repeats = Event {
+        recurrence: Some(EventRecurrence {
+            rrule: "FREQ=WEEKLY".into(),
+            exceptions: Vec::new(),
+        }),
+        ..moved
+    };
+    assert!(!waits(&occurrence, Some(&repeats), false));
+    assert!(!waits(&named("e1::rid::no slot"), None, false));
 }
 
 /// Somebody was invited while your change waited: they may be mailed, so it is yours to

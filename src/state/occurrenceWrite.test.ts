@@ -65,6 +65,23 @@ describe('occurrenceWrite', () => {
     ).toEqual({ kind: 'in-place', id: override().id, occurrence: SLOT });
   });
 
+  it('writes one only this device shows as its calendar can', () => {
+    // Its deletion waits, or was turned away: the provider has no row of it.
+    for (const pending of ['deleting', 'not_saved']) {
+      const row = { ...override(), etag: null, pending };
+      const carve = { kind: 'carve-out', seriesId: SERIES, occurrence: SLOT };
+      const write = (calendar: { stores_occurrence_exceptions: boolean }) =>
+        occurrenceWrite({ row, occurrence: SLOT, calendar, scope: 'occurrence' });
+      expect(write(carves)).toEqual(carve);
+      expect(write(holds)).toEqual({ kind: 'in-place', id: override().id, occurrence: SLOT });
+    }
+    // One the provider holds is written through its own id, whatever waits of it.
+    const row = { ...override(), etag: '7', pending: 'not_sent' };
+    expect(
+      occurrenceWrite({ row, occurrence: SLOT, calendar: carves, scope: 'occurrence' }),
+    ).toEqual({ kind: 'in-place', id: override().id, occurrence: SLOT });
+  });
+
   it('takes the slot the phone carries beside its row', () => {
     // The phone's editor opens the SERIES MASTER and remembers the slot next
     // to it, so the row alone says nothing about which occurrence is meant.

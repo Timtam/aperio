@@ -15,6 +15,7 @@ import {
   pendingStateText,
   pendingSubject,
   pendingSummary,
+  pendingTitle,
   retriedSentence,
   standsNowSentence,
   writeErrorMessage,
@@ -264,7 +265,7 @@ export function PendingChangesPanel() {
   const open = (change: PendingChange) =>
     void act(on(change), async () => {
       if (await openItem(change)) return null;
-      return () => t('pendingChanges.itemGone', { title: change.title });
+      return () => t('pendingChanges.itemGone', { title: pendingTitle(change, words) });
     });
   const pause = (account: PendingAccount, name: string) =>
     void act({ id: account.account_id }, async () => {
@@ -320,7 +321,7 @@ export function PendingChangesPanel() {
         <SettingsSelectorDetail<PendingChange>
           groups={groups}
           getItemId={changeId}
-          getItemName={(change) => change.title}
+          getItemName={(change) => pendingTitle(change, words)}
           getItemSummary={(change) =>
             pendingSummary(change, accountOfChange(list, change), words)
           }
@@ -337,7 +338,7 @@ export function PendingChangesPanel() {
             const now = acting?.id === change.id ? acting : null;
             const can = now?.can ?? pendingActions(change);
             const parts = pendingParts(change, words);
-            const cannotKeep = pendingCannotKeep(change, t);
+            const cannotKeep = pendingCannotKeep(change, words);
             const choices = pendingChoices(change, t);
             return (
               <>
@@ -399,7 +400,7 @@ export function PendingChangesPanel() {
           if (discarding) discard(discarding, 'pendingChanges.discarded');
         }}
         title={t('pendingChanges.discardTitle')}
-        message={discarding ? pendingDiscardMessage(discarding, t) : ''}
+        message={discarding ? pendingDiscardMessage(discarding, words) : ''}
         confirmLabel={t('pendingChanges.discard')}
       />
     </div>

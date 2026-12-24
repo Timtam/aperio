@@ -236,16 +236,26 @@ export const settleEvent = (
 /** Exclude ONE occurrence of a recurring event — append `occurrence` (its
  *  RFC-3339 instant) to the series master's EXDATE so the expansion engine skips
  *  it (the "delete / edit this occurrence only" flow). `calendarId` routes (a
- *  calendar no account claims is local). A local change syncs (EventUpdated). */
+ *  calendar no account claims is local). A local change syncs (EventUpdated).
+ *  With `mayWait` the occurrence comes back where its deletion waits, as an event
+ *  does from `deleteEvent`. */
 export const addEventExdate = async (
   id: string,
   occurrence: string,
   calendarId: string,
   sendCancellations = false,
-): Promise<void> => {
-  await CalFfi.addEventExdateJson(id, occurrence, calendarId, sendCancellations);
+  { mayWait = false }: { mayWait?: boolean } = {},
+): Promise<CalendarEvent | null> => {
+  const shown = await CalFfi.addEventExdateJson(
+    id,
+    occurrence,
+    calendarId,
+    sendCancellations,
+    mayWait,
+  );
   scheduleBackgroundPush();
   notifyCalendarChanged();
+  return shown == null ? null : (JSON.parse(shown) as CalendarEvent);
 };
 
 /** Parse a free-form attendee entry ("Name <email>" or a bare email) into its

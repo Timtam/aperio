@@ -388,21 +388,26 @@ export const settleEvent = (
  *  the user deletes or overrides a single occurrence — the master row
  *  stays intact and the expansion engine simply skips that date.
  *  `calendarId` lets the backend route the update to the right
- *  adapter (CalDAV / iCloud / local). */
-export const addEventExdate = (
+ *  adapter (CalDAV / iCloud / local). With `mayWait` the occurrence comes
+ *  back where its deletion waits, as an event does from `deleteEventById`. */
+export const addEventExdate = async (
   id: string,
   occurrence: string,
   calendarId: string,
   sendCancellations?: boolean,
-) =>
-  invoke<void>('add_event_exdate', {
+  { mayWait }: { mayWait?: boolean } = {},
+): Promise<CalendarEvent | null> => {
+  const shown = await invoke<CalendarEvent | null>('add_event_exdate', {
     id,
     occurrence,
     calendarId,
     // Only the organizer's "cancel this occurrence + notify attendees" choice
     // passes true; the plain "delete only this occurrence" omits it.
     sendCancellations: sendCancellations ?? null,
+    ...(mayWait ? { mayWait } : {}),
   });
+  return shown ?? null;
+};
 
 // ── Task lists & tasks ─────────────────────────────────────────────────────
 

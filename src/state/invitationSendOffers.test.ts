@@ -175,7 +175,7 @@ describe('skipOccurrenceByUser', () => {
   it('takes the series at that slot where no row is given', async () => {
     stored.event = meeting();
     const seen = await offersOf((m) =>
-      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false),
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, undefined),
     );
     const offered = seen[0] as { occurrence: { slot: string; row: { attendees: string[] } } };
     expect(offered.occurrence.slot).toBe('2026-12-08T09:00:00Z');

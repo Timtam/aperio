@@ -11,6 +11,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cal_core::change::changed;
 use cal_core::operation::{
     hold, kept_error, step_outcome, Change, Hold, OperationKind, OperationState, Remaining,
     StepOutcome, Subject,
@@ -23,8 +24,8 @@ use rusqlite::Connection;
 
 use super::journal::{AnyChange, AnyOperation, Container};
 use super::{
-    clear_lane, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, scope_of, taken_back,
-    turn_ended, whatever, Operation, Operations, Waits,
+    clear_lane, days, family, hold_lane, is_busy_with, landed, put_or_drop, refuse, scope_of,
+    taken_back, turn_ended, whatever, whole_of, Operation, Operations, Waits,
 };
 use crate::account_gate::now_ms;
 use crate::account_traffic::for_the_queue;
@@ -376,12 +377,16 @@ impl Operations {
             // marked, and is marked only after it was noted here.
             let flying = self.flying.lock().expect("flying changes poison");
             let flying: HashSet<String> = flying.keys().cloned().collect();
-            journal::free_lost(tx, &self.holder, &flying, now)
+            let freed = journal::free_lost(tx, &self.holder, &flying, now)?;
+            let respelled = days::zone_here().map(|zone| days::settle(tx, &chrono::Local, zone));
+            Ok((freed, respelled.transpose()?.unwrap_or_default()))
         });
         match freed {
-            Ok(freed) => {
+            Ok((freed, respelled)) => {
                 let of = |op: AnyOperation| (op.kind.subject(), op.account, op.list);
-                let lists: HashSet<_> = freed.into_iter().map(of).collect();
+                let mut lists: HashSet<_> = freed.into_iter().map(of).collect();
+                let calendar = |(account, list)| (Subject::Event, account, list);
+                lists.extend(respelled.into_iter().map(calendar));
                 for (subject, account, list) in lists {
                     self.changed(subject, &account, &list);
                 }
@@ -538,9 +543,11 @@ impl Operations {
                 *went.tries.entry(op.id.clone()).or_default() += 1;
                 self.list_changed();
                 let (kind, sent) = (sending.kind, sending.item.id().to_owned());
+                let is_one_of_more = sending.item.is_one_of_more();
                 let answer = T::send(&self.cache, adapters, account, *sending).await;
-                // What was created is not in the store.
-                if answer.is_err() || kind.creates() {
+                // What was created is not in the store, and what stands beside the
+                // item may have another version now.
+                if answer.is_err() || kind.creates() || is_one_of_more {
                     went.read.remove(&container);
                 }
                 if let Err(err) = &answer {
@@ -816,11 +823,11 @@ impl Operations {
                 };
                 // The provider refused this very version as if it were another: that
                 // will not change by sending it again. It goes once more without a
-                // version, and no more where it did already.
+                // version, and no more where it went out so over this very copy.
                 let known = change.base.version();
                 let sent = match op.outdated {
-                    true if known.is_none() => None,
-                    true if known == row.version() => {
+                    true if known.is_none() && changed(&row, &change.base).is_empty() => None,
+                    true if known.is_some() && known == row.version() => {
                         (*send).unversioned().zip(row.clone().unversioned())
                     }
                     _ => Some((*send, row.clone())),
@@ -1012,18 +1019,31 @@ impl<C> Operation<C> {
     }
 }
 
-/// The change among `ops` that opens the turn again whose end `op` creates
-/// something for. Once that arrived it is not to come; where it does not, it is.
-fn put_off_by<'a>(ops: &'a [AnyOperation], op: &AnyOperation) -> Option<&'a AnyOperation> {
-    let reopens = |other: &&AnyOperation| {
-        (&other.account, &other.list, &other.item) == (&op.account, &op.list, &op.item)
-            && other.state.is_open()
-            && other.change.as_ref().is_some_and(AnyChange::reopens)
+/// The change among `ops` that `op` waits for, though it was not made after it:
+///
+/// - The one that opens the turn again whose end `op` creates something for. Once that
+///   arrived `op` is not to come; where it does not, it is.
+/// - The last one made to what the item of `op` is a part of ([`whole_of`]).
+pub(super) fn put_off_by<'a>(
+    ops: &'a [AnyOperation],
+    op: &AnyOperation,
+) -> Option<&'a AnyOperation> {
+    let subject = op.kind.subject();
+    let whole = whole_of(subject, &op.item);
+    let holds = |other: &&AnyOperation| {
+        let reopens = || other.change.as_ref().is_some_and(AnyChange::reopens);
+        other.state.is_open()
+            && other.kind.subject() == subject
+            && (&other.account, &other.list) == (&op.account, &op.list)
+            && match whole {
+                Some(whole) => other.item == whole,
+                None => op.kind.creates() && other.item == op.item && reopens(),
+            }
     };
-    ops.iter().filter(|_| op.kind.creates()).find(reopens)
+    ops.iter().rev().find(holds)
 }
 
-/// Whether `op` waits for a change among `ops` to tell whether it is to come at all
+/// Whether `op` waits for another change among `ops`, though it was not made after it
 /// ([`put_off_by`]).
 pub(super) fn is_put_off(ops: &[AnyOperation], op: &AnyOperation) -> bool {
     put_off_by(ops, op).is_some()

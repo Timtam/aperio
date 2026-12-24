@@ -156,6 +156,7 @@ export function aChange(over: Partial<PendingChange> = {}): PendingChange {
     kind: 'edit_task',
     state: 'waiting',
     title: 'Milch kaufen',
+    occurrence: null,
     what: edit,
     reason: null,
     unsure: false,

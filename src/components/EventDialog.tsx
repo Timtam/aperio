@@ -3422,8 +3422,10 @@ export function EventDialog({
             // an exception past a neighbouring occurrence, so the colour and
             // the carry follow the row that came back. The private reminders
             // stay on the series, where an override's belong.
+            // It can wait for its provider as a whole event does.
             const landed = await apiUpdateEvent(overrideRow, event.calendar_id, {
               before: openedWithLink(openedCopy(event), linkedRef.current),
+              mayWait: await isUngrouped(event, eventGroupsForEvents),
             });
             // The occurrence stays in its series: the series keeps its key.
             await savePrivate(overrideRow, { oldKeyLivesOn: true });
@@ -3442,9 +3444,8 @@ export function EventDialog({
                 ).catch(() => undefined);
               }
             }
-            announce(
-              t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
-            );
+            const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
+            announce(await withWaiting(said, [landed], t));
             // The other copies have a series each, so carrying this means
             // carving the same occurrence out of them — not updating a row.
             // `offerToCarry` closes the editor itself when it asks; when it
@@ -4724,18 +4725,18 @@ export function EventDialog({
       setError(null);
       setSubmitting(true);
       try {
-        await skipOccurrenceByUser(
+        const kept = await skipOccurrenceByUser(
           seriesIdOf(event),
           occIso,
           event.calendar_id,
           sendCancellations,
           event,
+          { mayWait: true },
         );
-        announce(
-          sendCancellations
-            ? t('dialogs.event.occurrenceCancelled', { title: event.title })
-            : t('dialogs.event.occurrenceDeleted', { title: event.title }),
-        );
+        const said = sendCancellations
+          ? t('dialogs.event.occurrenceCancelled', { title: event.title })
+          : t('dialogs.event.occurrenceDeleted', { title: event.title });
+        announce(await deletedOrWaiting(said, kept, t));
         onClose();
       } catch (err) {
         setError(

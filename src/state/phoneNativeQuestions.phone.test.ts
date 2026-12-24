@@ -19,7 +19,7 @@ const { alert, platform, sends, facts } = vi.hoisted(() => ({
   platform: { OS: 'ios' as 'ios' | 'android' },
   sends: {
     deleteEventByUser: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve(null)),
-    skipOccurrenceByUser: vi.fn((..._args: unknown[]) => Promise.resolve()),
+    skipOccurrenceByUser: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve(null)),
     deleteThisAndFuture: vi.fn((..._args: unknown[]) => Promise.resolve({ kind: 'cut' })),
   },
 }));
@@ -167,6 +167,22 @@ describe('deleting an event', () => {
 });
 
 describe('deleting an occurrence', () => {
+  it('says of a deletion that waits that only this one goes', async () => {
+    const id = 'event-1::rid::2026-12-24T08:30:00Z';
+    facts.changes = [aChange({ kind: 'delete_event', item_id: id })];
+    sends.skipOccurrenceByUser.mockResolvedValueOnce(anEvent({ id, pending: 'deleting' }));
+    const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
+    const said = vi.fn();
+    const plain = { ...OCCURRENCE, attendees: [] };
+    confirmDeleteEvent(plain, de, said, vi.fn(), { calendar: PLAIN, language: 'de' });
+    press(0, 'Nur diesen Termin');
+    await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
+    expect(sends.skipOccurrenceByUser.mock.calls[0][5]).toEqual({ mayWait: true });
+    expect(said).toHaveBeenCalledWith(
+      'Dieser Einzeltermin von „Zahnarzt“ wird gelöscht, sobald Google antwortet.',
+    );
+  });
+
   it("asks an organizer the scope, then whether to notify, and cancels for the guests on yes", async () => {
     const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
     confirmDeleteEvent(OCCURRENCE, de, vi.fn(), vi.fn(), { calendar: SCHEDULING, language: 'de' });

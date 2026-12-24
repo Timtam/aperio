@@ -497,6 +497,7 @@
     "empty": "Nothing is pending.",
     "listLabel": "Changes",
     "optionLabel": "{{account}} › {{name}}, {{summary}}",
+    "occurrence": "{{title}} on {{day}}",
     "mark": {
       "not_sent": "not sent yet",
       "unconfirmed": "not confirmed yet",
@@ -585,6 +586,7 @@
       "many_one": "1 change is only saved on this device so far. Aperio sends it on {{until}}.",
       "many_other": "{{count}} changes are only saved on this device so far. Aperio sends them on {{until}}.",
       "deletion": "“{{title}}” will be deleted {{until}}.",
+      "occurrenceDeletion": "This occurrence of “{{title}}” will be deleted {{until}}.",
       "keptAfterAll": "You saved “{{title}}” again in the meantime, so Aperio does not try to delete it again.",
       "unsure": "It is not clear yet whether it arrived. Aperio checks {{until}}.",
       "partly": "Only part of it is saved so far. Aperio sends the rest {{until}}.",

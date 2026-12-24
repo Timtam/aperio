@@ -10,7 +10,7 @@ use cal_core::operation::{Hold, OperationState, Subject};
 use tokio::time::Instant;
 
 use super::journal::{self, AnyOperation, Lane};
-use super::runner::is_put_off;
+use super::runner::{is_put_off, put_off_by};
 use super::Operations;
 use crate::account_gate::now_ms;
 use crate::db::DbResult;
@@ -115,6 +115,7 @@ impl Operations {
         let before = |op: &AnyOperation| {
             let mut all = ops.iter().chain(&by_hand).chain(&dropped);
             all.find(|one| Some(&one.id) == op.after.as_ref())
+                .or_else(|| put_off_by(&ops, op))
         };
         let answered_in = |op: &AnyOperation| match op.is_sent_by(&self.holder) {
             true => Duration::ZERO,
@@ -124,7 +125,8 @@ impl Operations {
             |op: &AnyOperation| op.state == OperationState::Question || op.wants_sign_in();
         for op in &ops {
             if !matches!(op.state, OperationState::Waiting | OperationState::Sending)
-                || is_put_off(&ops, op)
+                // It may not be to come at all.
+                || (op.kind.creates() && is_put_off(&ops, op))
             {
                 continue;
             }

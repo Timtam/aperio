@@ -154,6 +154,26 @@ impl CacheStore {
         Some(OwnCopy { saved, others })
     }
 
+    /// [`Self::own_save`] of an occurrence the user saw as `shown`, as its series has it.
+    /// That names no version, and a change that waited went over the occurrence as its
+    /// provider had it by then: what was different there already is somebody else's too.
+    pub(crate) fn own_save_of_shown(
+        &self,
+        account: &str,
+        calendar: &str,
+        shown: &Event,
+    ) -> Option<OwnCopy> {
+        let mut own = self.own_save(account, calendar, &shown.id, None)?;
+        let saves = self.own_saves.lock().expect("own saves poisoned");
+        let first = saves
+            .get(&(account.to_string(), calendar.to_string()))
+            .and_then(|of_calendar| of_calendar.get(&event_key(&shown.id)))
+            .and_then(|own| own.replaced.first());
+        let already = first.map(|first| changed_since(&first.copy, shown));
+        own.others.extend(already.unwrap_or_default());
+        Some(own)
+    }
+
     /// The calendar has been read whole, from `writes_seen` ended writes on: every
     /// save remembered before that shows in its rows by now.
     pub(super) fn own_saves_read(&self, account: &str, calendar: &str, writes_seen: u64) {

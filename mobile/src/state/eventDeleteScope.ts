@@ -109,10 +109,17 @@ export function confirmDeleteEvent(
   const removeOccurrence = (sendCancellations: boolean) =>
     run(
       () =>
-        skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations, ev),
-      sendCancellations
-        ? t('dialogs.event.occurrenceCancelled', { title: ev.title })
-        : t('dialogs.event.occurrenceDeleted', { title: ev.title }),
+        skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations, ev, {
+          mayWait: true,
+        }),
+      (kept) =>
+        deletedOrWaiting(
+          sendCancellations
+            ? t('dialogs.event.occurrenceCancelled', { title: ev.title })
+            : t('dialogs.event.occurrenceDeleted', { title: ev.title }),
+          kept,
+          t,
+        ),
     );
 
   // Remove this occurrence AND all following ones: truncate the series, or

@@ -5242,7 +5242,7 @@ fn the_noted_identity_outlives_a_restart_not_an_edit() {
 /// never over what a write is compared with, written from or stored again
 /// (DESIGN-write-operations.md §9.5): a new reader says here which of them it
 /// is.
-const READS_ROWS: [(&str, &str); 21] = [
+const READS_ROWS: [(&str, &str); 22] = [
     ("reads.rs", "shows them"),
     ("birthdays.rs", "shows them"),
     (
@@ -5286,6 +5286,10 @@ const READS_ROWS: [(&str, &str); 21] = [
     ("operations/items.rs", "lays what waits over a row"),
     ("operations/events.rs", "what the rows of an event are"),
     (
+        "operations/days.rs",
+        "spells the days of what waits as its series",
+    ),
+    (
         "operations/list.rs",
         "shows the provider's copy beside a change you decide about",
     ),
@@ -5321,6 +5325,8 @@ fn only_these_read_rows() {
         "contact_row",
         "T::row",
         "read_series_rows",
+        "kept_series_rows",
+        "shown_occurrences",
         "search_events_fts",
         "search_tasks_fts",
     ];

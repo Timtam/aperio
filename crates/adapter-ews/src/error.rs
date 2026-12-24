@@ -65,6 +65,11 @@ pub enum EwsError {
     #[error("changed since it was read: {0}")]
     Conflict(String),
 
+    /// Exchange says that what was to be written is not there any more, in an answer that
+    /// is no fault: an occurrence somebody deleted ([`cal_core::Error::NotFound`]).
+    #[error("gone: {0}")]
+    Gone(String),
+
     /// Aperio turned the write down before sending anything, for a reason
     /// the core names: an all-day day or a cut on a zone it cannot read, a
     /// copy it could not read. It reaches the core as these facts, never as

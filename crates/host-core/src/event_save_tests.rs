@@ -458,7 +458,9 @@ async fn a_failed_write_reads_the_calendar_again() {
             "delete" => delete_event(&host, "ev-1", Some("cal-a"), false, false)
                 .await
                 .map(drop),
-            _ => skip_occurrence(&host, "ev-1", at, "cal-a", false).await,
+            _ => skip_occurrence(&host, "ev-1", at, "cal-a", false, false)
+                .await
+                .map(drop),
         };
         assert!(matches!(failed, Err(Error::Network(_))), "{write}");
         assert!(provider.asked()[0].starts_with(write));
@@ -476,7 +478,9 @@ async fn a_failed_write_reads_the_calendar_again() {
         delete_event(&host, "ev-1", Some("cal-gone"), false, false)
             .await
             .map(drop),
-        skip_occurrence(&host, "ev-1", at, "cal-gone", false).await,
+        skip_occurrence(&host, "ev-1", at, "cal-gone", false, false)
+            .await
+            .map(drop),
     ] {
         assert!(matches!(refused, Err(Error::NotFound(_))), "{refused:?}");
     }
@@ -833,7 +837,8 @@ async fn a_deletion_ends_what_hangs_on_the_event() {
     let host = host(&store);
     let at = "2026-08-10T08:00:00Z".parse().unwrap();
     for id in ["ev-1", "ev-2"] {
-        skip_occurrence(&host, id, at, "cal-a", true).await.unwrap();
+        let skipped = skip_occurrence(&host, id, at, "cal-a", true, false).await;
+        assert_eq!(skipped.unwrap(), None);
         assert_eq!(store.heard.take(), ["written cal-a", "changed"]);
     }
     assert_eq!(tied(&store), both("cal-a ev-1"));
@@ -869,7 +874,8 @@ async fn a_local_deletion_and_a_skip_are_told() {
     let id = store.local.update_event(series).await.unwrap().id;
     let host = host(&store);
     let at: DateTime<Utc> = "2026-08-10T08:00:00Z".parse().unwrap();
-    skip_occurrence(&host, &id, at, &home, false).await.unwrap();
+    let skipped = skip_occurrence(&host, &id, at, &home, false, true).await;
+    assert_eq!(skipped.unwrap(), None, "a local calendar takes it at once");
     let there = store.local.get_event_by_id(&id).unwrap().unwrap();
     assert_eq!(there.recurrence.unwrap().exceptions, [at]);
     delete_event(&host, &id, None, false, false).await.unwrap();

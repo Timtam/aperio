@@ -1569,7 +1569,7 @@ pub(crate) fn names_sign_in_or_gone(err: &EwsError) -> bool {
         EwsError::Soap { code, .. } => {
             SIGN_IN_SOAP_CODES.contains(&code.as_str()) || GONE_SOAP_CODES.contains(&code.as_str())
         }
-        EwsError::DiscoveryFailed(_) => true,
+        EwsError::DiscoveryFailed(_) | EwsError::Gone(_) => true,
         EwsError::Busy { .. }
         | EwsError::Network(_)
         | EwsError::Unreached(_)
@@ -1707,6 +1707,7 @@ fn to_core_error(err: EwsError) -> CoreError {
         ),
         Protocol(m) => CoreError::Protocol(m),
         Conflict(m) => CoreError::Conflict(m),
+        Gone(m) => CoreError::NotFound(m),
         // Turned down before anything was sent; the update and create
         // mappers name the ones a caller reads as refused by the account.
         Refused { refusal, detail } => {

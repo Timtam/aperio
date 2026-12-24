@@ -1139,21 +1139,21 @@ export function WeekView() {
           // Mark just this date with an EXDATE on the master so the
           // expansion engine skips it. The master row stays alive
           // and every other occurrence keeps appearing.
-          await skipOccurrenceByUser(
+          const kept = await skipOccurrenceByUser(
             seriesIdOf(ev),
             occIso,
             ev.calendar_id,
             sendCancellations,
             ev,
+            { mayWait: true },
           );
-          announce(
-            t(
-              sendCancellations
-                ? 'dialogs.event.occurrenceCancelled'
-                : 'dialogs.event.occurrenceDeleted',
-              { title: ev.title },
-            ),
+          const said = t(
+            sendCancellations
+              ? 'dialogs.event.occurrenceCancelled'
+              : 'dialogs.event.occurrenceDeleted',
+            { title: ev.title },
           );
+          announce(await deletedOrWaiting(said, kept, t));
         } else if (scope === 'this_and_future' && occIso) {
           // Truncate the series so it ends just before this occurrence.
           const done = await deleteThisAndFuture(ev, occIso, sendCancellations);

@@ -996,8 +996,8 @@ class CalFfiModule : Module() {
       hostCoded { host.settleEvent(id, calendarId, openedJson) }
     }.runOnQueue(writeScope)
 
-    AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean ->
-      hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations) }
+    AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean, mayWait: Boolean ->
+      hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations, mayWait) }
     }.runOnQueue(writeScope)
   }
 

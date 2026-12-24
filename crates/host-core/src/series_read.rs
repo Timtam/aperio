@@ -11,7 +11,7 @@
 use cal_core::{Event, OVERRIDE_ID_MARKER};
 use serde::Serialize;
 
-use crate::cache::{series_rows, CacheStore, SeriesReach};
+use crate::cache::{kept_series_rows, CacheStore, SeriesReach};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 
 /// How fresh the answer has to be.
@@ -81,7 +81,7 @@ pub(crate) async fn stored_series(
         None => event.clone(),
     };
     let cached = cached.filter(|row| row.recurrence.is_some());
-    let rows = series_rows(registry, cache, &probe.calendar_id, &probe.id)?;
+    let rows = kept_series_rows(registry, cache, &probe.calendar_id, &probe.id)?;
     if trust == Trust::CompleteCache && rows.reach == SeriesReach::Complete {
         return Ok((cached.unwrap_or(event), rows.rows));
     }

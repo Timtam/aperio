@@ -466,13 +466,15 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  the master's EXDATE) — the "this occurrence only" delete/edit primitive.
    *  `calendarId` routes (a calendar no account claims is local).
    *  `sendCancellations` = the organizer chose to cancel just this occurrence
-   *  AND notify attendees (vs a silent skip). */
+   *  AND notify attendees (vs a silent skip). `mayWait` and what comes back as for
+   *  `deleteEventJson`. */
   addEventExdateJson(
     id: string,
     occurrence: string,
     calendarId: string,
     sendCancellations: boolean,
-  ): Promise<void>;
+    mayWait: boolean,
+  ): Promise<string | null>;
 
   // ── Sync (full desktop peer: same engine, statically-embedded adapters) ──
   /** Point this device at an account it ALREADY has, and sync through it — the
