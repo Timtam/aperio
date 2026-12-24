@@ -10,10 +10,13 @@
 //! day-of-month) and the `COUNT` / `UNTIL` end modes. Relative patterns
 //! (`BYDAY=2MO`, "third Wednesday") and other RRULE parts (`BYSETPOS`,
 //! `BYHOUR`, `BYMONTH`, …) have no slot in the structured model and are
-//! dropped on read.
+//! dropped on read. An adapter that writes such a rule back keeps its text
+//! ([`rule_beyond`]).
 
 use chrono::NaiveDate;
 
+use crate::rrule_parts::{parse_parts, part, Part};
+use crate::task_diff::same_but_for_the_end;
 use crate::types::{
     RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, TaskRecurrence,
     Weekday,
@@ -84,14 +87,54 @@ pub fn task_recurrence_to_rrule(rec: &TaskRecurrence) -> String {
             parts.push(format!("BYMONTHDAY={dom}"));
         }
     }
-    match &rec.end {
-        Some(RecurrenceEnd::After { occurrences }) => parts.push(format!("COUNT={occurrences}")),
-        Some(RecurrenceEnd::OnDate { date }) => {
-            parts.push(format!("UNTIL={}", date.format("%Y%m%d")));
-        }
-        Some(RecurrenceEnd::Never) | None => {}
-    }
+    parts.extend(end_part(rec));
     parts.join(";")
+}
+
+fn end_part(rec: &TaskRecurrence) -> Option<String> {
+    match rec.end.as_ref()? {
+        RecurrenceEnd::After { occurrences } => Some(format!("COUNT={occurrences}")),
+        RecurrenceEnd::OnDate { date } => Some(format!("UNTIL={}", date.format("%Y%m%d"))),
+        RecurrenceEnd::Never => None,
+    }
+}
+
+/// `rrule`, the text of a provider's rule, for a task that goes by `rec` now, where
+/// it says more than Aperio reads of it: the second Monday, the last day of the
+/// month. It ends as `rec` does. `None` where [`task_recurrence_to_rrule`] says all
+/// of it, and where `rec` is another rule than the provider's.
+pub fn rule_beyond(rrule: &str, rec: &TaskRecurrence) -> Option<String> {
+    let read = rrule_to_task_recurrence(rrule)?;
+    if !same_but_for_the_end(&read, rec) {
+        return None;
+    }
+    let (_, theirs) = parse_parts(rrule).ok()?;
+    let own = task_recurrence_to_rrule(&read);
+    let (_, own) = parse_parts(&own).ok()?;
+    let values = |text: &str| {
+        let values = text.split(',').map(|value| value.trim().to_uppercase());
+        values.collect::<std::collections::BTreeSet<_>>()
+    };
+    let ends = |rule: &&Part| matches!(rule.key.as_str(), "COUNT" | "UNTIL");
+    let goes_without_saying = |rule: &Part| {
+        matches!(
+            (rule.key.as_str(), &*rule.value),
+            ("INTERVAL", "1") | ("WKST", "MO")
+        )
+    };
+    let is_read = |rule: &Part| {
+        ends(&rule)
+            || goes_without_saying(rule)
+            || part(&own, &rule.key).map(values) == Some(values(&rule.value))
+    };
+    if theirs.iter().all(is_read) {
+        return None;
+    }
+    let (now, before) = (end_part(rec), end_part(&read));
+    let kept = theirs.iter().filter(|rule| now == before || !ends(rule));
+    let kept = kept.map(|rule| rule.raw.trim().to_owned());
+    let end = now.clone().filter(|_| now != before);
+    Some(kept.chain(end).collect::<Vec<_>>().join(";"))
 }
 
 /// Parse an RFC 5545 `RRULE` value into a [`TaskRecurrence`]. Tolerates a
@@ -325,5 +368,56 @@ mod tests {
 
         // No FREQ → not a usable recurrence.
         assert!(rrule_to_task_recurrence("INTERVAL=2").is_none());
+    }
+
+    /// The text of a rule Aperio reads only in part stays as it is, but for its end.
+    #[test]
+    fn a_rule_that_says_more_keeps_its_text() {
+        let more = [
+            "FREQ=MONTHLY;BYDAY=2MO",
+            "FREQ=MONTHLY;BYMONTHDAY=1,15",
+            "FREQ=MONTHLY;BYMONTHDAY=-1",
+            "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR",
+            "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=24",
+            "FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=1",
+            "freq=weekly;interval=2;byday=TU,SU;wkst=SU",
+        ];
+        let after = |occurrences| Some(RecurrenceEnd::After { occurrences });
+        for text in more {
+            let read = rrule_to_task_recurrence(text).unwrap();
+            assert_eq!(rule_beyond(text, &read).as_deref(), Some(text));
+            // One turn less, and the end taken away.
+            let counted = format!("RRULE:{text};COUNT=5");
+            let mut read = rrule_to_task_recurrence(&counted).unwrap();
+            assert_eq!(
+                rule_beyond(&counted, &read),
+                Some(format!("{text};COUNT=5"))
+            );
+            read.end = after(4);
+            assert_eq!(
+                rule_beyond(&counted, &read),
+                Some(format!("{text};COUNT=4"))
+            );
+            read.end = Some(RecurrenceEnd::Never);
+            assert_eq!(rule_beyond(&counted, &read).as_deref(), Some(text));
+            // Another rule by now.
+            read.interval += 1;
+            assert_eq!(rule_beyond(&counted, &read), None);
+        }
+        let until = "FREQ=MONTHLY;UNTIL=20261231T225959Z;BYDAY=2MO";
+        let read = rrule_to_task_recurrence(until).unwrap();
+        assert_eq!(rule_beyond(until, &read).as_deref(), Some(until));
+
+        // Aperio's own words say all of these.
+        for text in [
+            "FREQ=DAILY",
+            "FREQ=WEEKLY;INTERVAL=1;BYDAY=WE,MO;WKST=MO;COUNT=3",
+            "FREQ=MONTHLY;BYMONTHDAY=10;UNTIL=20261231T225959Z",
+        ] {
+            let read = rrule_to_task_recurrence(text).unwrap();
+            assert_eq!(rule_beyond(text, &read), None, "{text}");
+        }
+        let daily = rrule_to_task_recurrence("FREQ=DAILY").unwrap();
+        assert_eq!(rule_beyond("BYDAY=2MO", &daily), None);
     }
 }

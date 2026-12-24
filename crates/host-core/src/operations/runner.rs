@@ -2,7 +2,8 @@
 //! account one after the other, the oldest first (E3). Before a change is sent
 //! its list is read, once per run and account: what the provider holds now
 //! decides what is left of the change ([`TaskChange::remaining`]), and whether
-//! one whose answer never came arrived after all.
+//! one whose answer never came arrived after all. What is to be created is looked
+//! for in it ([`stands_already`]).
 //!
 //! [`TaskChange::remaining`]: cal_core::operation::TaskChange::remaining
 
@@ -13,15 +14,21 @@ use std::time::{Duration, Instant};
 
 use cal_core::operation::{
     hold, kept_error, step_outcome, Hold, OperationKind, OperationState, Remaining, StepOutcome,
+    TaskChange,
 };
-use cal_core::{Error, ErrorClass, Landed, Task, TasksFeature};
+use cal_core::{
+    stands_already, Error, ErrorClass, Landed, NewTask, Task, TaskStatus, TasksFeature,
+};
 use rusqlite::Connection;
 
-use super::{clear_lane, hold_lane, landed, refuse, taken_back, Operation, Operations};
+use super::{
+    clear_lane, created_after_all, hold_lane, landed, refuse, taken_back, turn_ended, Operation,
+    Operations,
+};
 use crate::account_gate::now_ms;
 use crate::account_traffic::for_the_queue;
 use crate::cache::{
-    drop_task, put_task, reread_tasks, task_row, tell_refreshed, Forcing, SyncScope,
+    drop_task, put_task, reread_tasks, task_row, task_rows, tell_refreshed, Forcing, SyncScope,
 };
 use crate::db::DbResult;
 use crate::operations::journal;
@@ -105,7 +112,7 @@ struct Went {
 
 /// What became of a change before it was sent.
 enum Ready {
-    /// Save this row, or delete it.
+    /// Save this row, create it, or delete it.
     Send(OperationKind, Box<Task>),
     /// It was decided without a request.
     Settled,
@@ -436,7 +443,8 @@ impl Operations {
                     *went.tries.entry(op.id.clone()).or_default() += 1;
                     self.list_changed();
                     let answer = send(&*ext, kind, *row).await;
-                    if answer.is_err() {
+                    // What was created is not in the store.
+                    if answer.is_err() || kind.creates() {
                         went.read.remove(&op.list);
                     }
                     if self.finish_step(&op.id, &op.list, account, answer) {
@@ -478,15 +486,16 @@ impl Operations {
             };
             let ops = journal::open_of(c, account)?;
             let first = one.map(|id| first_before(&ops, id).to_owned());
-            let due = ops.into_iter().find(|op| {
+            let due = ops.iter().find(|op| {
                 op.state == OperationState::Waiting
                     && op.after.is_none()
+                    && !is_put_off(&ops, op)
                     && (asked || !op.holds(now))
                     && !went.unread.contains(&op.list)
                     && went.tries.get(&op.id).is_none_or(|tries| *tries < TRIES)
                     && first.as_ref().is_none_or(|first| *first == op.id)
             });
-            Ok(due.map_or(Step::Nothing, |op| Step::Look(Box::new(op))))
+            Ok(due.map_or(Step::Nothing, |op| Step::Look(Box::new(op.clone()))))
         })
     }
 
@@ -548,6 +557,9 @@ impl Operations {
                     continue;
                 };
                 if op.list != list || (op.after.is_some() && !gone) {
+                    continue;
+                }
+                if gone && taken_back(tx, &op)? {
                     continue;
                 }
                 op.last_error = Some(kept_error(err));
@@ -614,7 +626,7 @@ impl Operations {
     /// [`Self::begin_step`] for `op`, which nothing speaks against.
     fn what_is_left(&self, tx: &Connection, mut op: Operation, now: i64) -> DbResult<Ready> {
         let row = task_row(tx, &op.account, &op.list, &op.item)?;
-        let Some(change) = op.change.clone() else {
+        let Some(mut change) = op.change.clone() else {
             return Ok(Ready::Left);
         };
         // Under other settings the same ids may name somebody else's task. They
@@ -626,11 +638,44 @@ impl Operations {
             }
             return Ok(Ready::Settled);
         }
-        if row.is_some() && taken_back(tx, &op)? {
+        if let Some(created) = change.target.as_ref().filter(|_| op.kind.creates()) {
+            let rows = task_rows(tx, &op.account, &op.list)?;
+            // The turn goes on where the task itself stands open, or does again.
+            let open = |row: &Task| matches!(row.status, TaskStatus::Open | TaskStatus::InProgress);
+            let goes_on = op.kind == OperationKind::NextTurn && row.as_ref().is_some_and(open);
+            if goes_on || stands_already(created, &rows) {
+                op.unsure = false;
+                landed(tx, op, None, now)?;
+                return Ok(Ready::Settled);
+            }
+            let send = Box::new(created.clone());
+            op.send_by(&self.holder);
+            op.changed_at_ms = now;
+            journal::put(tx, &op)?;
+            return Ok(Ready::Send(op.kind, send));
+        }
+        let after = row.as_ref().and_then(|row| op.after_its_turn(row));
+        // The task stands there still. Of a check-off you discarded only the turn
+        // counts, and that is not over.
+        if after.is_none() && (row.is_some() || op.is_dropped_unsure()) && taken_back(tx, &op)? {
             return Ok(Ready::Settled);
+        }
+        if let Some((row, left)) = after {
+            // Sent as it is, it would complete the next turn too. Made over a task
+            // that is done, it would complete none any more.
+            self.what_follows(tx, &op, true, now)?;
+            let Some(left) = left.filter(|_| !op.taken_back) else {
+                op.unsure = false;
+                op.outdated = false;
+                landed(tx, op, Some(row), now)?;
+                return Ok(Ready::Settled);
+            };
+            turn_ended(tx, &mut op, row, left.clone())?;
+            change = left;
         }
         match change.remaining(row.as_ref()) {
             Remaining::Nothing => {
+                self.what_follows(tx, &op, true, now)?;
                 op.unsure = false;
                 op.outdated = false;
                 landed(tx, op, row.as_ref(), now)?;
@@ -670,6 +715,19 @@ impl Operations {
         account: &str,
         answer: Result<Option<Task>, Error>,
     ) -> bool {
+        let ends = self.keep_answer(id, list, account, answer);
+        self.changed(account, list);
+        ends
+    }
+
+    /// [`Self::finish_step`] without telling anyone.
+    pub(super) fn keep_answer(
+        &self,
+        id: &str,
+        list: &str,
+        account: &str,
+        answer: Result<Option<Task>, Error>,
+    ) -> bool {
         let now = now_ms();
         let kept = match &answer {
             Ok(row) => self.cache.changing_tasks(account, list, |tx| {
@@ -685,11 +743,17 @@ impl Operations {
                     if let Some((change, row)) = op.change.as_ref().zip(row.as_ref()) {
                         self.did(account, &op.item, |done| done.arrived(change, row));
                     }
-                    match row {
-                        Some(row) => put_task(tx, account, list, row)?,
-                        None => drop_task(tx, account, list, &op.item)?,
+                    // What is created stands beside its task, which stays as it is. The
+                    // list is read again.
+                    if !op.kind.creates() {
+                        created_after_all(tx, account, list, &op.item, now)?;
+                        match row {
+                            Some(row) => put_task(tx, account, list, row)?,
+                            None => drop_task(tx, account, list, &op.item)?,
+                        }
                     }
                     clear_lane(tx, account)?;
+                    self.what_follows(tx, &op, true, now)?;
                 }
                 landed(tx, op, row.as_ref(), now)?;
                 Ok(None)
@@ -709,15 +773,13 @@ impl Operations {
         if answer.is_err_and(|err| err.landed() != Landed::Never) {
             let _ = self.cache.invalidate(account, SyncScope::Tasks, list);
         }
-        let ends = match kept {
+        match kept {
             Ok(outcome) => matches!(outcome, Some(StepOutcome::Held(_))),
             Err(err) => {
                 tracing::warn!(account, %err, "what became of a change could not be kept");
                 true
             }
-        };
-        self.changed(account, list);
-        ends
+        }
     }
 
     /// How long to sleep until something is due, or may be.
@@ -780,33 +842,58 @@ impl Operation {
     }
 }
 
+/// The change among `ops` that opens the turn again whose end `op` creates
+/// something for. Once that arrived it is not to come; where it does not, it is.
+fn put_off_by<'a>(ops: &'a [Operation], op: &Operation) -> Option<&'a Operation> {
+    let reopens = |other: &&Operation| {
+        (&other.account, &other.list, &other.item) == (&op.account, &op.list, &op.item)
+            && other.state.is_open()
+            && other.change.as_ref().is_some_and(TaskChange::reopens)
+    };
+    ops.iter().filter(|_| op.kind.creates()).find(reopens)
+}
+
+/// Whether `op` waits for a change among `ops` to tell whether it is to come at all
+/// ([`put_off_by`]).
+pub(super) fn is_put_off(ops: &[Operation], op: &Operation) -> bool {
+    put_off_by(ops, op).is_some()
+}
+
 /// The change that has to arrive before `id` and all others in between: itself
 /// where it waits for none.
 fn first_before<'a>(ops: &'a [Operation], id: &'a str) -> &'a str {
     let mut first = id;
     // Each step goes to another change, so there are no more than those.
     for _ in ops {
-        let before = ops.iter().find(|op| op.id == first);
-        let Some(after) = before.and_then(|op| op.after.as_deref()) else {
+        let Some(op) = ops.iter().find(|op| op.id == first) else {
             break;
         };
-        first = after;
+        let other = put_off_by(ops, op).map(|other| other.id.as_str());
+        let Some(before) = op.after.as_deref().or(other) else {
+            break;
+        };
+        first = before;
     }
     first
 }
 
-/// Send `row`: save it, or delete it. The provider's answer, `None` for a task
-/// that is gone.
+/// Send `row`: save it, create it, or delete it. The provider's answer, `None` for
+/// a task that is gone, or that was created: the id it has there may not be the one
+/// a read gives it.
 async fn send(
     ext: &dyn TasksFeature,
     kind: OperationKind,
     row: Task,
 ) -> Result<Option<Task>, Error> {
-    if kind == OperationKind::EditTask {
-        return ext.update_task(row).await.map(Some);
-    }
-    match ext.delete_task(&row.id).await {
-        Err(err) if step_outcome(kind, Err(&err)) != StepOutcome::Landed => Err(err),
-        _ => Ok(None),
+    match kind {
+        OperationKind::EditTask => ext.update_task(row).await.map(Some),
+        OperationKind::NextTurn | OperationKind::TurnRecord => {
+            let new = NewTask::copy_of(&row);
+            ext.create_task(&row.list_id, new).await.map(|_| None)
+        }
+        OperationKind::DeleteTask => match ext.delete_task(&row.id).await {
+            Err(err) if step_outcome(kind, Err(&err)) != StepOutcome::Landed => Err(err),
+            _ => Ok(None),
+        },
     }
 }

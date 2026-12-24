@@ -296,12 +296,25 @@ monatlich, jährlich). Hakst du eine wiederkehrende Aufgabe ab, erzeugt
 Aperio automatisch die nächste Fälligkeit.
 
 > **Wann die Serie endet:** Eine Wiederholung kann **nie** enden, **nach einer
-> Anzahl** von Durchgängen aufhören, oder **bis zu einem Datum** laufen. „Nach
-> Anzahl" gab es bisher nur bei Terminen; im Aufgaben-Editor fehlte es. Eine
-> Serie, die vom Anbieter mit „endet nach zehn Malen" kam, wurde deshalb beim
-> nächsten Speichern still endlos — auch beim Anbieter. Das ist behoben. Wie
-> bei den übrigen Feldern wird ein Endmodus nur dort angeboten, wo die Liste
-> ihn auch speichern kann.
+> Anzahl** von Durchgängen aufhören, oder **bis zu einem Datum** laufen. Bei
+> einer Anzahl zählt Aperio den Durchgang mit, auf dem die Aufgabe gerade
+> steht, und mit jedem Haken wird die Zahl kleiner: Im Editor steht also, wie
+> viele noch bleiben. Durchgänge, die du verpasst hast, zählen auch. Nach dem
+> letzten bleibt die Aufgabe erledigt. Wie bei den übrigen Feldern wird ein
+> Endmodus nur dort angeboten, wo die Liste ihn auch speichern kann.
+
+> **Planung und Frist:** Hat eine Aufgabe einen geplanten Tag und eine Frist,
+> bleibt der Abstand zwischen beiden bei jedem Durchgang gleich. Was du für
+> Montag planst und bis Freitag fertig haben musst, ist auch in der nächsten
+> Woche am Freitag fällig. Nennt die Wiederholung ihren Tag, etwa „jeden
+> Montag“, gilt das auch, wenn du einen Durchgang auf einen anderen Tag gelegt
+> hast: Der nächste steht wieder auf dem Montag. Die Frist rückt mit jedem
+> Abhaken weiter, auch wenn du die Aufgabe vor ihren Tag gezogen hast und dort
+> abhakst. Danach liegt sie einen Durchgang weiter von der Planung weg als
+> vorher; setz sie in diesem Fall neu. Gezählt wird trotzdem ab dem Tag, auf
+> dem die Aufgabe zuletzt geplant war. Das merkst du bei „alle zwei Wochen“,
+> wenn du sie in die nächste Woche verschiebst, und immer dann, wenn die
+> Wiederholung keinen Tag nennt.
 
 > **Wenn du Tage übersprungen hast:** Die nächste Fälligkeit ist der **letzte
 > Durchgang, der fällig war** – nicht der nächste der versäumten Tage, und auch
@@ -527,9 +540,21 @@ ihre Zeile sagt, wie es um sie steht:
 
 So warten kann das Bearbeiten, Abhaken, Umplanen und Löschen einer Aufgabe,
 auch im Tagesstart und bei mehreren auf einmal. Nicht warten können eine neue
-Aufgabe, das Verschieben in eine andere Liste und das Abhaken einer
-wiederkehrenden Aufgabe; dort sagt Aperio, dass es nicht ging, und du versuchst
-es später noch einmal. Ebenso bei Terminen und Kontakten.
+Aufgabe und das Verschieben in eine andere Liste; dort sagt Aperio, dass es
+nicht ging, und du versuchst es später noch einmal. Ebenso bei Terminen und
+Kontakten.
+
+Wartet das Abhaken einer **wiederkehrenden Aufgabe**, steht sie als erledigt da.
+Die nächste Fälligkeit erscheint, sobald das Abhaken angekommen ist. Öffnest du
+die Aufgabe vorher wieder, kommt keine. Hat inzwischen jemand anderes dieselbe
+Fälligkeit abgehakt, bleibt die nächste offen. Löschst du die Aufgabe, bevor ihr
+Abhaken angekommen ist, wird bei einem Anbieter, der sie selbst zur nächsten
+Fälligkeit weiterschiebt, die ganze Wiederholung gelöscht.
+
+Nach dem Abhaken legt Aperio beim Anbieter noch etwas an: die nächste Fälligkeit
+oder, wo der Anbieter die Aufgabe selbst weiterschiebt, einen Eintrag unter
+**Erledigt**. Kommt nur dieser zweite Schritt nicht an, wartet er und steht als
+eigener Eintrag in der Liste.
 
 ### Die Liste der ausstehenden Änderungen
 
@@ -550,9 +575,11 @@ wartet und wann Aperio es das nächste Mal versucht. Dort kannst du:
   aktualisiert wird es weiter.
 
 Kommt eine wartende Änderung an, scheitert sie oder braucht sie deine
-Entscheidung, sagt Aperio das einmal. Am Handy steht außerdem am Tab
-**Einstellungen**, wie viele Änderungen gescheitert sind oder auf dich warten,
-und der Knopf für Aktualisieren und Abgleich nennt, wie viele ausstehen.
+Entscheidung, sagt Aperio das einmal. Das gilt auch für das, was Aperio von
+selbst ändert, etwa wenn es am Morgen Aufgaben auf heute überträgt. Am Handy
+steht außerdem am Tab **Einstellungen**, wie viele Änderungen gescheitert sind
+oder auf dich warten, und der Knopf für Aktualisieren und Abgleich nennt, wie
+viele ausstehen.
 
 > **Nur auf diesem Gerät:** Deine anderen Geräte sehen eine wartende Änderung
 > erst, wenn sie beim Anbieter angekommen ist. Am Computer schickt Aperio sie

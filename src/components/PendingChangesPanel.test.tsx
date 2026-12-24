@@ -299,13 +299,14 @@ describe('PendingChangesPanel', () => {
     ]);
     unmount();
 
+    // Nothing is left there to send it to.
     host.list = listOf(
-      aChange({ state: 'question', what: { ...what, can_keep_mine: false } }),
+      aChange({ state: 'question', what: anEdit(), account_changed: true }),
     );
     render(<PendingChangesPanel />);
     await listbox();
     expect(screen.queryByRole('button', { name: 'Meine Änderung senden' })).toBeNull();
-    expect(screen.getByText(/kann hier nicht mehr gesendet werden/)).toBeTruthy();
+    expect(screen.getByText(/^Aperio findet diese Aufgabe/)).toBeTruthy();
   });
 
   it('opens the task as it stands now', async () => {

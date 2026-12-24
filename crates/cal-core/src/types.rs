@@ -1090,6 +1090,72 @@ pub struct NewTask {
     pub keep_what_landed: bool,
 }
 
+impl NewTask {
+    /// All that `task` says, as a task to create. It asks for the task back once
+    /// it stands ([`Self::keep_what_landed`]).
+    pub fn copy_of(task: &Task) -> Self {
+        Self {
+            keep_what_landed: true,
+            assignees: task.assignees.clone(),
+            title: task.title.clone(),
+            description: task.description.clone(),
+            status: task.status,
+            priority: task.priority,
+            effort: task.effort,
+            scheduled_date: task.scheduled_date,
+            scheduled_time: task.scheduled_time,
+            scheduled_end_time: task.scheduled_end_time,
+            deadline_date: task.deadline_date,
+            deadline_time: task.deadline_time,
+            deadline_reminder_days: task.deadline_reminder_days,
+            recurrence: task.recurrence.clone(),
+            resurface_date: task.resurface_date,
+            series_id: task.series_id.clone(),
+            parent_id: task.parent_id.clone(),
+            section_id: task.section_id.clone(),
+            color_label: task.color_label.clone(),
+            reminders: task.reminders.clone(),
+            sound: task.sound.clone(),
+        }
+    }
+
+    /// The task this will be in the list `list_id`, before its provider gave it an
+    /// id. `now` is when that was decided.
+    pub fn not_yet_created(self, list_id: &str, now: DateTime<Utc>) -> Task {
+        Task {
+            id: String::new(),
+            list_id: list_id.to_owned(),
+            completed_at: (self.status == TaskStatus::Completed).then_some(now),
+            title: self.title,
+            description: self.description,
+            status: self.status,
+            priority: self.priority,
+            effort: self.effort,
+            scheduled_date: self.scheduled_date,
+            scheduled_time: self.scheduled_time,
+            scheduled_end_time: self.scheduled_end_time,
+            deadline_date: self.deadline_date,
+            deadline_time: self.deadline_time,
+            deadline_reminder_days: self.deadline_reminder_days,
+            recurrence: self.recurrence,
+            resurface_date: self.resurface_date,
+            series_id: self.series_id,
+            parent_id: self.parent_id,
+            section_id: self.section_id,
+            color_label: self.color_label,
+            reminders: self.reminders,
+            sound: self.sound,
+            assignees: self.assignees,
+            created_at: now,
+            updated_at: now,
+            etag: None,
+            original_left_in: None,
+            left_out: Vec::new(),
+            pending: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]

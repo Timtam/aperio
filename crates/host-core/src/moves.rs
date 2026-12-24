@@ -26,29 +26,7 @@ pub fn original_kept(delete: &cal_core::Result<()>) -> bool {
 /// longer stops the move. The original goes as on any move, and the row names
 /// what the copy is without (Toni, 2026-12-16).
 pub fn moved_task(task: &cal_core::Task) -> cal_core::NewTask {
-    cal_core::NewTask {
-        keep_what_landed: true,
-        assignees: task.assignees.clone(),
-        title: task.title.clone(),
-        description: task.description.clone(),
-        status: task.status,
-        priority: task.priority,
-        effort: task.effort,
-        scheduled_date: task.scheduled_date,
-        scheduled_time: task.scheduled_time,
-        scheduled_end_time: task.scheduled_end_time,
-        deadline_date: task.deadline_date,
-        deadline_time: task.deadline_time,
-        deadline_reminder_days: task.deadline_reminder_days,
-        recurrence: task.recurrence.clone(),
-        resurface_date: task.resurface_date,
-        series_id: task.series_id.clone(),
-        parent_id: task.parent_id.clone(),
-        section_id: task.section_id.clone(),
-        color_label: task.color_label.clone(),
-        reminders: task.reminders.clone(),
-        sound: task.sound.clone(),
-    }
+    cal_core::NewTask::copy_of(task)
 }
 
 #[cfg(test)]

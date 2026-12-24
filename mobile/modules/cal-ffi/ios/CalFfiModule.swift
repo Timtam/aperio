@@ -643,12 +643,15 @@ public class CalFfiModule: Module {
     }.runOnQueue(writeQueue)
 
     AsyncFunction("updateTaskJson") {
-      (taskJson: String, beforeJson: String, previousListId: String?, mayWait: Bool) -> String in
+      (
+        taskJson: String, beforeJson: String, previousListId: String?, mayWait: Bool,
+        byJson: String
+      ) -> String in
       try self.inBackgroundTask("aperio.updateTask") {
         try self.hostCoded {
           try self.host.updateTaskJson(
             taskJson: taskJson, beforeJson: beforeJson, previousListId: previousListId,
-            mayWait: mayWait)
+            mayWait: mayWait, byJson: byJson)
         }
       }
     }.runOnQueue(writeQueue)

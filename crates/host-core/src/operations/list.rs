@@ -13,6 +13,8 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::journal::{self, Lane, Operation};
+use super::runner::is_put_off;
+use super::turns::stays_for_its_turn;
 use super::{go_on_without, Note, Operations, Run};
 use crate::account_gate::now_ms;
 use crate::cache::{task_row, SyncScope};
@@ -72,7 +74,7 @@ pub struct PendingChange {
     /// It is a question because the account has other settings than when it was
     /// made: the task there may be another one.
     pub account_changed: bool,
-    /// It waits for an earlier change of the same task.
+    /// It waits for another change of the same task.
     pub behind_another: bool,
     /// Why it does not go now: what holds its account, or what its own last try met
     /// that would meet it again.
@@ -132,8 +134,24 @@ impl Operations {
         let now = now_ms();
         let (mut accounts, mut changes) = self.db.with_read_conn(|c| -> DbResult<_> {
             let tx = c.unchecked_transaction()?;
-            let ops = journal::every(&tx)?.into_iter();
-            let changes: DbResult<Vec<_>> = ops.map(|op| self.listed(&tx, op, now)).collect();
+            let ops = journal::every(&tx)?;
+            let listed = |op: &Operation| {
+                let before = match &op.after {
+                    Some(before) => journal::get(&tx, before)?,
+                    None => None,
+                };
+                let mut op = op.clone();
+                let mut behind = before.is_some() || is_put_off(&ops, &op);
+                if let Some(before) = before.filter(Operation::is_dropped_unsure) {
+                    // The list says nothing of a check-off you discarded, but what holds
+                    // that holds this one.
+                    behind = false;
+                    op.pause = op.pause.or(before.pause);
+                    op.last_error = op.last_error.or(before.last_error);
+                }
+                self.listed(&tx, op, behind, now)
+            };
+            let changes: DbResult<Vec<_>> = ops.iter().map(listed).collect();
             Ok((accounts(&tx, now)?, changes?))
         })?;
         for account in &mut accounts {
@@ -274,12 +292,14 @@ impl Operations {
                 return Ok(None);
             }
             let row = task_row(tx, &op.account, &op.list, &op.item)?;
-            let mine = op.change.as_ref().zip(row);
-            let Some(mine) = mine.and_then(|(change, row)| change.insisted(row)) else {
+            let mine = op.change.as_ref();
+            let Some(mine) = mine.and_then(|change| change.insisted(row)) else {
                 return Ok(None);
             };
             op.set_change(mine);
             op.made_for = self.account_state(tx, &op.account)?;
+            // From here on it is what you want.
+            op.by_itself = false;
             op.start_over(now);
             journal::put(tx, &op)?;
             Ok(Some(op))
@@ -324,16 +344,20 @@ impl Operations {
     }
 
     /// Drop the change `id` where it stands as `may` says. The one after it goes
-    /// on without it.
+    /// on without it, once a check-off that may have arrived was looked up
+    /// ([`stays_for_its_turn`]).
     fn drop_change(&self, id: &str, may: impl Fn(OperationState) -> bool) -> DbResult<bool> {
+        let now = now_ms();
         let dropped = self.db.with_immediate_tx(|tx| -> DbResult<_> {
             // A save outside the queue may take it along, and be on its way.
             let may = |op: &Operation| may(op.state) && !self.is_carried(id);
             let Some(op) = journal::get(tx, id)?.filter(may) else {
                 return Ok(None);
             };
-            go_on_without(tx, &op)?;
-            journal::remove(tx, id)?;
+            if !stays_for_its_turn(tx, &op, now)? {
+                go_on_without(tx, &op)?;
+                journal::remove(tx, id)?;
+            }
             Ok(Some(op))
         })?;
         let Some(op) = dropped else {
@@ -353,16 +377,23 @@ impl Operations {
         Ok(true)
     }
 
-    /// `op` as the list shows it. What its account adds to `next_at_ms` comes later.
-    fn listed(&self, c: &Connection, op: Operation, now: i64) -> DbResult<PendingChange> {
+    /// `op` as the list shows it, which stands `behind` another change of its task.
+    /// What its account adds to `next_at_ms` comes later.
+    fn listed(
+        &self,
+        c: &Connection,
+        op: Operation,
+        behind: bool,
+        now: i64,
+    ) -> DbResult<PendingChange> {
         let row = task_row(c, &op.account, &op.list, &op.item)?;
         let account_changed = op.state == OperationState::Question
             && op.change.is_some()
             && op.made_for != self.account_state(c, &op.account)?;
         let task_id = row.as_ref().map(|row| row.id.clone());
-        let theirs = row.filter(|_| op.state == OperationState::Question);
+        let theirs = row.filter(|_| op.state == OperationState::Question && !op.kind.creates());
         let what = |change: TaskChange| {
-            let mine = theirs.clone().and_then(|row| change.insisted(row));
+            let mine = change.insisted(theirs.clone());
             let their_fields = theirs.as_ref();
             let their_fields = their_fields.map(|row| changed_task_fields(row, &change.base));
             PendingEdit {
@@ -389,7 +420,7 @@ impl Operations {
             unsure: op.unsure,
             taken_back: op.taken_back,
             account_changed,
-            behind_another: op.after.is_some(),
+            behind_another: behind,
             hold: None,
             next_at_ms: None,
             created_at_ms: op.created_at_ms,
@@ -403,19 +434,21 @@ impl Operations {
     }
 }
 
-/// The change `op`, which was turned away, waits again, in its place among those
-/// of the same task: after the one made before it, and before the one made
-/// after.
+/// The change `op`, which was turned away, waits again, as you want it now, in its
+/// place among those of the same task: after the one made before it, and before the
+/// one made after. What is to be created has no place among them.
 fn start_again(tx: &Connection, mut op: Operation, now: i64) -> DbResult<Operation> {
     let ops = journal::of_item(tx, &op.account, &op.list, &op.item)?;
-    let at = ops.iter().position(|other| other.id == op.id);
-    let (before, after) = ops.split_at(at.unwrap_or(ops.len()));
-    let open = |other: &&Operation| other.state.is_open();
-    op.after = before.iter().rev().find(open).map(|op| op.id.clone());
-    if let Some(mut next) = after.iter().find(open).cloned() {
-        next.after = Some(op.id.clone());
-        journal::put(tx, &next)?;
+    if let Some(at) = ops.iter().position(|other| other.id == op.id) {
+        let (before, after) = ops.split_at(at);
+        let open = |other: &&Operation| other.state.is_open();
+        op.after = before.iter().rev().find(open).map(|op| op.id.clone());
+        if let Some(mut next) = after.iter().find(open).cloned() {
+            next.after = Some(op.id.clone());
+            journal::put(tx, &next)?;
+        }
     }
+    op.by_itself = false;
     op.start_over(now);
     journal::put(tx, &op)?;
     Ok(op)

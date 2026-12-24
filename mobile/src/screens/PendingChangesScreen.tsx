@@ -17,6 +17,7 @@ import {
   pendingAccountState,
   pendingActions,
   pendingCannotKeep,
+  pendingChoices,
   pendingDiscardMessage,
   pendingGroups,
   pendingParts,
@@ -348,6 +349,7 @@ export default function PendingChangesScreen({
     const account = accountOfChange(list, change);
     const summary = pendingSummary(change, account, words);
     const cannotKeep = pendingCannotKeep(change, t);
+    const choices = pendingChoices(change, t);
     const { title } = change;
     return (
       <View key={change.id} style={styles.card}>
@@ -383,18 +385,8 @@ export default function PendingChangesScreen({
         {cannotKeep && <Text style={styles.text}>{cannotKeep}</Text>}
         <View style={styles.buttons}>
           {can.retry && button(t('pendingChanges.retry'), title, () => retry(change))}
-          {can.keepMine &&
-            button(
-              t(
-                change.kind === 'delete_task'
-                  ? 'pendingChanges.deleteAnyway'
-                  : 'pendingChanges.keepMine',
-              ),
-              title,
-              () => decide(change, true),
-            )}
-          {can.decide &&
-            button(t('pendingChanges.keepTheirs'), title, () => decide(change, false))}
+          {can.keepMine && button(choices.mine, title, () => decide(change, true))}
+          {can.decide && button(choices.theirs, title, () => decide(change, false))}
           {can.open &&
             button(t('pendingChanges.open'), title, () =>
               navigation.navigate('TaskEditor', {

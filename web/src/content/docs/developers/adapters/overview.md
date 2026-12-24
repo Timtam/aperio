@@ -472,6 +472,14 @@ starts with a token or names a wait; text built from pieces it cannot see.
   that change is still due, since the status was not sent either. The hosts
   read any other step as a status that went out with the fields (a completed
   recurring task still gets its next turn).
+- **Whoever stores the repeat rule moves the task on.** For a rule an adapter
+  keeps in its provider's own field (`cal_core::recurrence_needs_extras` says no),
+  Aperio creates no next turn. `update_task` with a completed turn has to leave
+  the task open on its next one, and answers with it. Vikunja and Exchange do
+  that on the server; where the provider only stores the rule, as CalDAV does,
+  the adapter writes `cal_core::moved_on`. Aperio then creates a completed copy
+  as a record of the turn, unless a completed task of that title stands on those
+  days: the task itself after its last turn, or a copy the provider made.
 - **A request that never left** (no connection could be made) is
   `Error::unreached(detail)`, of the kind `ErrorClass::Unreached`. It reads as
   "nothing was changed", so an editor stays open and a change to a task waits

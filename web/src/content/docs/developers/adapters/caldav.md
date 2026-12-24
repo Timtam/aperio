@@ -151,6 +151,22 @@ Apple's well-known endpoints.
   fails the delta fails too (token not advanced) rather than caching a
   falsified flat parent. Writes strip the composite id back to the UID;
   removing the parent just regenerates the VTODO without the property.
+- **A completed turn moves a repeating VTODO on.** The server only keeps the
+  `RRULE`; whoever completes a turn has to move the task on, and other clients
+  (Nextcloud Tasks among them) do. So `update_task` writes the check-off of a
+  task that repeats natively as the task on its next turn
+  (`cal_core::moved_on`): `NEEDS-ACTION`, `DTSTART` and `DUE` as far apart as
+  before, `COUNT` lowered by the turns that are over. After the last turn it
+  stays `COMPLETED`. Every save of such a task reads its resource first: an
+  edit of a task that stands completed already must not open it again, and the
+  rule has to be seen as it is written there.
+- **A task's rule may say more than Aperio reads.** Another client can write
+  "the second Monday" (`BYDAY=2MO`) or `BYSETPOS`; Aperio's own model has no
+  place for them. The next turn is then taken from the text of the rule (the
+  `rrule` crate), and the text goes back unchanged as long as nobody edits the
+  repeat. Only an end that changed, such as a lowered `COUNT`, is replaced in it
+  (`cal_core::rule_beyond`). The calendar's preview of later turns still shows
+  the reduced rule.
 - **A changed occurrence lives in its series' resource.** The server keeps it
   as a second VEVENT beside the master, with the same UID and a
   `RECURRENCE-ID` naming its slot. A PUT replaces the whole resource, so any

@@ -14,6 +14,7 @@ import {
 } from '@aperio/shared';
 import type {
   CurrentUserRead,
+  SavedBy,
   StatusWrite,
   Task,
   TaskList,
@@ -82,6 +83,7 @@ async function tryStatusWrites(
   pressed: string | null,
   since: Map<string, Task> = new Map(),
   myPerson: CurrentUserRead = oncePerPress(currentUserForPress),
+  by: SavedBy = 'you',
 ): Promise<{ failures: { taskId: string; err: unknown }[]; saved: Task[] }> {
   const failures: { taskId: string; err: unknown }[] = [];
   const saved: Task[] = [];
@@ -123,7 +125,7 @@ async function tryStatusWrites(
           scheduled_date:
             w.scheduledDate !== undefined ? w.scheduledDate : target.scheduled_date,
         },
-        { before: target, mayWait: waits.mayWait(w.taskId) },
+        { before: target, mayWait: waits.mayWait(w.taskId), by },
       );
       saved.push(row);
     } catch (err) {
@@ -168,12 +170,16 @@ async function applyCheckOff(
   writes: StatusWrite[],
   snapshot: Task[],
   autoSelfAssign: boolean,
+  by: SavedBy = 'you',
 ): Promise<Task[]> {
   const { failures, saved } = await tryStatusWrites(
     writes,
     snapshot,
     autoSelfAssign,
     task.id,
+    undefined,
+    undefined,
+    by,
   );
   if (failures.length === 0) return saved;
   const own = failures.find((failure) => failure.taskId === task.id);
@@ -382,16 +388,19 @@ const underWay = new Set<string>();
  *
  * `list` is the task's owning list (for the `supports_in_progress` capability);
  * `allTasks` is the full snapshot the planner walks for parents/children.
+ * `by` says where the tap was: what the provider turns away of one on the home
+ * screen's widget stays in the list of the pending changes.
  */
 export async function applyTaskToggle(
   task: Task,
   list: TaskList | undefined,
   allTasks: Task[],
+  { by = 'you' }: { by?: SavedBy } = {},
 ): Promise<CheckedOff | null> {
   if (underWay.has(task.id)) return null;
   underWay.add(task.id);
   try {
-    return await checkOff(task, list, allTasks);
+    return await checkOff(task, list, allTasks, by);
   } finally {
     underWay.delete(task.id);
   }
@@ -401,6 +410,7 @@ async function checkOff(
   task: Task,
   list: TaskList | undefined,
   allTasks: Task[],
+  by: SavedBy,
 ): Promise<CheckedOff | null> {
   // The moment of the tap, for measuring how long the write takes to leave:
   // the host logs the provider request, this line the start (TODO B13, 218).
@@ -421,7 +431,13 @@ async function checkOff(
     ...(eff.autoDate && canInProgress ? { todayKey: todayIsoKey() } : {}),
   });
   if (writes.length === 0) return null;
-  const saved = await applyCheckOff(task, writes, allTasks, behaviour.autoSelfAssign);
+  const saved = await applyCheckOff(
+    task,
+    writes,
+    allTasks,
+    behaviour.autoSelfAssign,
+    by,
+  );
   return { status: nextStatus, saved };
 }
 

@@ -41,6 +41,13 @@ vi.mock('../../mobile/src/api/client', () => ({
 }));
 vi.mock('../../mobile/src/state/lastUsedCalendar', () => ({ readLastUsedCalendar: async () => null }));
 vi.mock('../../mobile/src/state/lastUsedTaskList', () => ({ readLastUsedTaskList: async () => null }));
+vi.mock('../../mobile/i18n', () => ({ default: { t: (key: string) => key } }));
+vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
+vi.mock('../../mobile/src/state/requestNotice', () => ({
+  forgetRequest: async () => undefined,
+  tellOfRequest: async () => undefined,
+  tellRequestWaits: async () => undefined,
+}));
 vi.mock('../../mobile/src/state/taskToggle', () => ({ applyTaskToggle: async () => null }));
 
 interface Queue {

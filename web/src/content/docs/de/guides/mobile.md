@@ -320,6 +320,10 @@ den Speicher noch den Zugriff, um das selbst zu tun. Termine haben keinen Knopf,
 und künftige Vorkommen einer wiederkehrenden Aufgabe auch nicht: abgehakt wird
 das aktuelle, denn das schaltet die Reihe weiter.
 
+Kann der Anbieter den Haken gerade nicht annehmen, wartet er bei den
+[ausstehenden Änderungen](/de/guides/tutorial/04-tasks/). Lehnt der Anbieter ihn
+ab, steht er dort als fehlgeschlagen, und Aperio sagt es dir.
+
 Kalender, die du auf diesem Gerät ausgeblendet hast, bleiben auch im Widget
 ausgeblendet. Aufgaben kommen aus **allen** Listen, nicht nur aus den gerade in
 der Aufgabenansicht ausgewählten – aber nie eine, die jemand anderem zugewiesen
@@ -356,6 +360,17 @@ noch eine Farbe für sich allein sagen kann.
 Der Countdown selbst wird nicht mitgesprochen, während er läuft. Eine Zahl, die
 sich jede Sekunde ändert, würde ununterbrochen unterbrechen; gesprochen wird die
 grobe Form, die du beim Fokussieren hörst.
+
+## Termine und Aufgaben mit Siri anlegen (iPhone)
+
+Sag zum Beispiel **„Neuer Termin in Aperio“** oder **„Neue Aufgabe in
+Aperio“**. Siri fragt nach dem Titel, bei einem Termin nach dem Zeitpunkt, und
+dann nach dem Kalender oder der Liste. Danach öffnet sich Aperio und legt an,
+was du gesagt hast.
+
+Ist der Anbieter gerade nicht erreichbar oder ausgelastet, sagt Aperio das
+einmal und versucht es von selbst wieder, spätestens wenn du die App das nächste
+Mal öffnest. Klappt es gar nicht, sagt Aperio, warum.
 
 ## Widget auf dem Startbildschirm (Android)
 

@@ -59,7 +59,6 @@ pub mod sync;
 pub mod sync_log;
 pub mod sync_target;
 pub mod task_write;
-pub mod tasks;
 pub mod user_prefs;
 pub mod vc_calendar;
 pub mod wire;

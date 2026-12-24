@@ -7,7 +7,7 @@
 //! These are the rules; they read no clock and keep nothing. The host stores
 //! the changes, one journal per device, and carries them out
 //! (`host_core::operations`). What waits so far is the edit and the deletion of
-//! a task.
+//! a task, and what a completed turn of a repeating one leaves to create.
 
 use std::time::Duration;
 
@@ -15,10 +15,14 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
+use crate::spawn::{is_counted_down, next_trigger};
 use crate::task_diff::{
     brought_times, changed_task_fields, completes_a_turn, unfit_times, with_task_fields, TaskField,
 };
-use crate::{Error, ErrorClass, Landed, Task, TaskStatus, WriteError};
+use crate::{
+    recurrence_needs_extras, Error, ErrorClass, Landed, Task, TaskRecurrence, TaskStatus,
+    WriteError,
+};
 
 /// What a waiting change does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -27,24 +31,66 @@ use crate::{Error, ErrorClass, Landed, Task, TaskStatus, WriteError};
 pub enum OperationKind {
     EditTask,
     DeleteTask,
+    /// The next turn of a repeating task you completed, where its provider cannot
+    /// hold the rule ([`crate::follows_completion`]).
+    NextTurn,
+    /// The turn you completed, kept as done where the provider moves the task on
+    /// to its next one.
+    TurnRecord,
 }
 
 impl OperationKind {
     /// Every kind.
-    pub const ALL: [Self; 2] = [Self::EditTask, Self::DeleteTask];
+    pub const ALL: [Self; 4] = [
+        Self::EditTask,
+        Self::DeleteTask,
+        Self::NextTurn,
+        Self::TurnRecord,
+    ];
 
     /// The word the journal names it by.
     pub const fn word(self) -> &'static str {
         match self {
             Self::EditTask => "task.edit",
             Self::DeleteTask => "task.delete",
+            Self::NextTurn => "task.turn",
+            Self::TurnRecord => "task.record",
         }
+    }
+
+    /// Whether it creates a task beside the one that was completed. That one shows
+    /// nothing of it, and its own changes go their way.
+    pub const fn creates(self) -> bool {
+        matches!(self, Self::NextTurn | Self::TurnRecord)
     }
 
     /// The kind a stored word names; `None` for a word this build does not
     /// know.
     pub fn from_word(word: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.word() == word)
+    }
+}
+
+/// Who makes a save, and so whether anybody is there to be told that it was turned
+/// away.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum SavedBy {
+    /// You, where a surface says what becomes of it.
+    #[default]
+    You,
+    /// You, where none does: on the home screen's widget.
+    Widget,
+    /// Aperio by itself, as with what the morning carries over.
+    Aperio,
+}
+
+impl SavedBy {
+    /// Whether it is said at once that the save was turned away. Any other stays in
+    /// the list, which says so.
+    pub const fn is_told(self) -> bool {
+        matches!(self, Self::You)
     }
 }
 
@@ -148,13 +194,15 @@ pub fn is_leaving(mark: Option<PendingMark>) -> bool {
 }
 
 /// The mark of a task with a change of this kind in this state; `None` for one
-/// that is over. `unsure`: a request of it went out that may have arrived.
+/// that is over, and for one that creates another task. `unsure`: a request of it
+/// went out that may have arrived.
 pub const fn pending_mark(
     kind: OperationKind,
     state: OperationState,
     unsure: bool,
 ) -> Option<PendingMark> {
     match (state, kind) {
+        (_, OperationKind::NextTurn | OperationKind::TurnRecord) => None,
         (OperationState::Waiting, OperationKind::EditTask) if !unsure => Some(PendingMark::NotSent),
         (OperationState::Waiting | OperationState::Sending, OperationKind::EditTask) => {
             Some(PendingMark::Unconfirmed)
@@ -204,7 +252,7 @@ pub enum StepOutcome {
 
 /// What `answer` makes of a change of `kind`. A deletion of something that is
 /// gone is done. A change that stands in part counts by what stopped the rest,
-/// but is never as good as unsent.
+/// but is never as good as unsent. What is to be created has no other version.
 pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutcome {
     let Err(err) = answer else {
         return StepOutcome::Landed;
@@ -231,7 +279,11 @@ pub fn step_outcome(kind: OperationKind, answer: Result<(), &Error>) -> StepOutc
         Landed::Maybe | Landed::Partly => StepOutcome::Unsure,
         // A conflict that names its reason is another one, such as a UID that is
         // taken.
-        Landed::Never if err.class() == ErrorClass::Conflict && err.refusal().is_none() => {
+        Landed::Never
+            if err.class() == ErrorClass::Conflict
+                && err.refusal().is_none()
+                && !kind.creates() =>
+        {
             StepOutcome::Outdated
         }
         Landed::Never => StepOutcome::Refused,
@@ -298,15 +350,16 @@ const OF_THE_TURN: [TaskField; 5] = [
 const OF_THE_LIST: [TaskField; 3] = [TaskField::Section, TaskField::Parent, TaskField::Assignees];
 
 /// A change of a task, as it waits: what the provider held when it was made, and
-/// what it should hold.
+/// what it should hold. Or a task to create beside it ([`Self::creation`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskChange {
     /// The provider's copy the change was made from. Its values in the changed
     /// fields tell somebody else's change from one that has not arrived yet.
     pub base: Task,
-    /// The task as you saved it; `None` for a deletion.
+    /// The task as you saved it, or the one to create; `None` for a deletion.
     pub target: Option<Task>,
-    /// What you changed. Empty for a deletion.
+    /// What you changed. Empty for a deletion, and for a task to create: an edit
+    /// changes something.
     pub fields: Vec<TaskField>,
 }
 
@@ -345,19 +398,103 @@ impl TaskChange {
         }
     }
 
+    /// `created` to be created, now that the turn `completed` of a repeating task
+    /// is over ([`crate::follows_completion`]).
+    pub fn creation(completed: Task, created: Task) -> Self {
+        Self {
+            base: completed,
+            target: Some(created),
+            fields: Vec::new(),
+        }
+    }
+
     pub fn kind(&self) -> OperationKind {
-        match self.target {
-            Some(_) => OperationKind::EditTask,
+        match &self.target {
             None => OperationKind::DeleteTask,
+            Some(_) if !self.fields.is_empty() => OperationKind::EditTask,
+            Some(created) if created.status == TaskStatus::Completed => OperationKind::TurnRecord,
+            Some(_) => OperationKind::NextTurn,
         }
     }
 
     /// Whether it completes a turn of a repeating task, whose next turn comes
-    /// with it: such a change never waits (F11).
+    /// with it (F11).
     pub fn completes_a_turn(&self) -> bool {
-        self.target
-            .as_ref()
-            .is_some_and(|target| completes_a_turn(target, &self.base))
+        completes_a_turn(&self.over(&self.base), &self.base)
+    }
+
+    /// The turn of a repeating task it completes, as that stands then; `None` for a
+    /// change that completes none.
+    pub fn completed_turn(&self) -> Option<Task> {
+        self.completes_a_turn().then(|| self.over(&self.base))
+    }
+
+    /// What became of the turn this change completes, now that its provider has
+    /// `row`. Where that keeps the rule itself, it moves the task on to the next
+    /// turn once one is completed: then the task is open, on a later day. `sent`: a
+    /// request for the change went out, and nobody knows whether it arrived.
+    ///
+    /// A later day the rule comes to is another turn, whoever completed the last
+    /// one. Any other is none the change itself can tell apart from a task somebody
+    /// moved, unless it was `sent`: then it arrived.
+    pub fn turn(&self, row: &Task, sent: bool) -> Turn {
+        let on = days(row);
+        let from = [Some(days(&self.base)), self.target.as_ref().map(days)];
+        if from.contains(&Some(on)) {
+            return Turn::Same;
+        }
+        let rule = row.recurrence.as_ref();
+        let Some(rule) = rule.filter(|rule| !recurrence_needs_extras(rule)) else {
+            // Nobody moves it on.
+            return Turn::Same;
+        };
+        let day = |(planned, due): Days| planned.or(due);
+        let mut from = from.into_iter().flatten().filter_map(day);
+        let next = |from| self.completes_a_turn() && comes_to(rule, from, day(on));
+        let later = |from| sent && day(on).is_some_and(|on| on > from);
+        if from.any(|from| next(from) || later(from)) {
+            Turn::Over
+        } else {
+            Turn::Unknown
+        }
+    }
+
+    /// Whether the turn this change completes is over at its provider, which has
+    /// `row` ([`Self::turn`]).
+    pub fn is_past(&self, row: &Task, sent: bool) -> bool {
+        completes_a_turn(&self.over(row), row) && self.turn(row, sent) == Turn::Over
+    }
+
+    /// What is left of this change once the turn it completes is over, and the
+    /// provider has `row`: the days it says are that turn's, and its rule stands
+    /// there where only fewer turns are left of it. `None` where that is
+    /// nothing.
+    #[must_use]
+    pub fn past_its_turn(self, row: &Task) -> Option<Self> {
+        let counted = |then: &Task| {
+            let rules = row.recurrence.as_ref().zip(then.recurrence.as_ref());
+            rules.is_some_and(|(now, then)| is_counted_down(now, then))
+        };
+        // Where it is the number from before, or may be what is left of that, yours is
+        // still to come.
+        let before = TaskField::Recurrence.same(row, &self.base) || counted(&self.base);
+        let counted = self.target.as_ref().is_some_and(counted) && !before;
+        let mut over = vec![
+            TaskField::Status,
+            TaskField::ScheduledDate,
+            TaskField::DeadlineDate,
+        ];
+        over.extend(counted.then_some(TaskField::Recurrence));
+        self.less(&over)
+    }
+
+    /// Whether it opens a task again that was completed: the turn goes on, and the
+    /// next one is not to come yet.
+    pub fn reopens(&self) -> bool {
+        let done = |task: &Task| task.status == TaskStatus::Completed;
+        self.kind() == OperationKind::EditTask
+            && done(&self.base)
+            && !self.target.as_ref().is_some_and(done)
     }
 
     /// The task as it is shown while the change waits: what you saved, laid over
@@ -395,11 +532,28 @@ impl TaskChange {
     /// Everything else is still compared with what the provider held before, so
     /// that somebody else's change in between is seen.
     ///
-    /// A deletion after a turn was completed starts from the next one: that came
-    /// with the change that arrived, not from somebody else.
+    /// After a turn was completed, a deletion starts from the next one: that came
+    /// with the change that arrived, not from somebody else. So does the change that
+    /// opens the task again, which takes it back to the turn it was on, with as many
+    /// left as there were.
     #[must_use]
-    pub fn once_landed(self, landed: &TaskChange, row: &Task) -> Self {
-        let turned = self.target.is_none() && landed.completes_a_turn();
+    pub fn once_landed(mut self, landed: &TaskChange, row: &Task) -> Self {
+        let moved_on = row.status != TaskStatus::Completed;
+        let back = moved_on && self.reopens();
+        let turned = landed.completes_a_turn() && (back || self.target.is_none());
+        if let Some(target) = self.target.as_ref().filter(|_| turned) {
+            let day = |field: &TaskField| {
+                matches!(field, TaskField::ScheduledDate | TaskField::DeadlineDate)
+                    && !field.same(target, row)
+            };
+            let rules = row.recurrence.as_ref().zip(target.recurrence.as_ref());
+            let counted = rules.is_some_and(|(now, then)| is_counted_down(now, then));
+            let wants = |field: &TaskField| {
+                let turns = *field == TaskField::Recurrence && counted;
+                self.fields.contains(field) || day(field) || turns
+            };
+            self.fields = TaskField::ALL.into_iter().filter(wants).collect();
+        }
         let came = |field: &TaskField| {
             landed.fields.contains(field) || (turned && OF_THE_TURN.contains(field))
         };
@@ -422,6 +576,13 @@ impl TaskChange {
                     .all(|field| self.fields.contains(field)))
     }
 
+    /// Whether this change and `other`, another one of the same task, want the same.
+    pub fn wants_the_same(&self, other: &TaskChange) -> bool {
+        let targets = self.target.as_ref().zip(other.target.as_ref());
+        let same = |field: &TaskField| targets.is_none_or(|(one, two)| field.same(one, two));
+        self.kind() == other.kind() && self.fields == other.fields && self.fields.iter().all(same)
+    }
+
     /// What is left of this change once a later one decided about `fields`;
     /// `None` where that is nothing.
     #[must_use]
@@ -431,6 +592,16 @@ impl TaskChange {
         }
         self.fields.retain(|field| !fields.contains(field));
         (!self.fields.is_empty()).then_some(self)
+    }
+
+    /// What of this change `task` wants as well.
+    #[must_use]
+    pub fn wanted_by(mut self, task: &Task) -> Self {
+        let target = self.target.as_ref();
+        let wanted = |field: &TaskField| target.is_some_and(|target| field.same(target, task));
+        let fields = self.fields.iter().copied().filter(wanted).collect();
+        self.fields = fields;
+        self
     }
 
     /// This change once the one before it was given up without arriving: what
@@ -485,25 +656,29 @@ impl TaskChange {
         }
         let merged = self.over(row);
         // Each side changed half of what only fits together: a time whose day
-        // went, a repeat that came to a task you checked off (its next turn
-        // would have to come with it, F11). Times that do not fit on one side
-        // alone are nobody's clash: a task taken off its day keeps its time, and
-        // the provider drops that.
-        if !torn(target, row, &merged).is_empty() || completes_a_turn(&merged, row) {
+        // went. Times that do not fit on one side alone are nobody's clash: a task
+        // taken off its day keeps its time, and the provider drops that. Or the
+        // task is on another day: it would be completed for a turn you never saw.
+        let another = completes_a_turn(&merged, row) && self.turn(row, false) != Turn::Same;
+        if another || !torn(target, row, &merged).is_empty() {
             return Remaining::Ask(self.fields.clone());
         }
         Remaining::Send(Box::new(merged))
     }
 
     /// This change sent after all over `row`, the provider's copy you were asked
-    /// about: yours counts, whatever somebody else said in the same fields.
+    /// about (`None`: it has none any more, and then there is nothing to change or
+    /// delete): yours counts, whatever somebody else said in the same fields.
     /// Where the day is yours and its time theirs, or the other way round, and
     /// the two do not fit, both are yours; the deadline and the day it is planned
-    /// for do not touch each other. `None` where it would complete a turn of a
-    /// repeating task, whose next turn would have to come with it (F11).
+    /// for do not touch each other. A check-off completes the turn the task is on by
+    /// then.
     #[must_use]
-    pub fn insisted(&self, row: Task) -> Option<Self> {
-        let mut change = self.clone().made_from(row);
+    pub fn insisted(&self, row: Option<Task>) -> Option<Self> {
+        if self.kind().creates() {
+            return Some(self.clone());
+        }
+        let mut change = self.clone().made_from(row?);
         let Some(target) = &change.target else {
             return Some(change);
         };
@@ -513,8 +688,7 @@ impl TaskChange {
             let yours = |field: &TaskField| change.fields.contains(field) || torn.contains(field);
             change.fields = TaskField::ALL.into_iter().filter(yours).collect();
         }
-        let merged = change.over(&change.base);
-        (!completes_a_turn(&merged, &change.base)).then_some(change)
+        Some(change)
     }
 }
 
@@ -550,6 +724,14 @@ fn days(task: &Task) -> Days {
     (task.scheduled_date, task.deadline_date)
 }
 
+/// Whether the days `rule` gives after `from` come to `on`.
+fn comes_to(rule: &TaskRecurrence, from: NaiveDate, on: Option<NaiveDate>) -> bool {
+    let later = |day: &NaiveDate| next_trigger(*day, rule).filter(|next| next > day);
+    std::iter::successors(later(&from), later)
+        .take_while(|day| on.is_some_and(|on| *day <= on))
+        .any(|day| Some(day) == on)
+}
+
 /// What the saves of a running Aperio did to the turns of one task. The task
 /// itself does not say why it is on another day: you may have moved the turn it
 /// is on, or completed it.
@@ -568,14 +750,14 @@ pub struct Turns {
     last: Vec<Days>,
 }
 
-/// What became of the turn a save was made from.
+/// What became of the turn a change was made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
     /// The task is still on it.
     Same,
     /// It was completed.
     Over,
-    /// The task is on another day, and Aperio did not put it there.
+    /// The task is on another day, and nobody knows why.
     Unknown,
 }
 
@@ -647,6 +829,12 @@ impl MadeFrom {
     /// What the save `task` changes itself.
     pub fn own_fields(&self, task: &Task) -> Vec<TaskField> {
         changed_task_fields(task, &self.shown)
+    }
+
+    /// Whether the save `task` itself completes a turn, kept as `kept` over `row`,
+    /// the provider's copy.
+    pub fn completes_a_turn(&self, task: &Task, row: &Task, kept: &Task) -> bool {
+        !TaskField::Status.same(task, &self.shown) && completes_a_turn(kept, row)
     }
 
     /// What became of the turn the save `task` was made from, now that the store

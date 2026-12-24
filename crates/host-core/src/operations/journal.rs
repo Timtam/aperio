@@ -1,5 +1,5 @@
-//! The rows of the waiting changes (migrations 0056 and 0057). Every function works on
-//! the connection it is given, so that reading a change, deciding and writing
+//! The rows of the waiting changes (migrations 0056 to 0058). Every function works
+//! on the connection it is given, so that reading a change, deciding and writing
 //! it back stay one transaction of the caller's.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -46,8 +46,11 @@ pub struct Operation {
     /// The provider said it has another version, and nobody has looked since.
     pub outdated: bool,
     /// You saved the task again after the request of this deletion went out: you
-    /// keep the task. It is not sent once more.
+    /// keep the task. Or you discarded this check-off after its request went out.
+    /// It is not sent once more, only looked for.
     pub taken_back: bool,
+    /// Aperio made it by itself, and nothing you wanted is in it.
+    pub by_itself: bool,
     /// The change of the same task that has to arrive first.
     pub after: Option<String>,
     /// Failures in a row that were this change's own.
@@ -84,6 +87,7 @@ impl Operation {
             unsure: false,
             outdated: false,
             taken_back: false,
+            by_itself: false,
             after: None,
             failures: 0,
             pause: None,
@@ -179,7 +183,7 @@ fn entry(not_before_ms: i64, anchored_at_ms: i64) -> GateEntry {
 const COLUMNS: &str = "id, account_id, list_id, item_id, kind, state, title, version, base_json,
     target_json, fields_json, queued, unsure, outdated, after_id, failures, not_before_ms,
     anchored_at_ms, sent_by, last_error, made_for, account_name, announced, created_at_ms,
-    changed_at_ms, taken_back";
+    changed_at_ms, taken_back, by_itself";
 
 /// The changes that match `filter`, the oldest first.
 fn select(
@@ -199,13 +203,28 @@ fn shown_states() -> String {
     words(|state| state.is_open() || state == OperationState::Refused)
 }
 
-/// The states whose changes may still arrive.
+/// The states `wanted` names.
 fn words(wanted: impl Fn(OperationState) -> bool) -> String {
-    let words: Vec<String> = OperationState::ALL
-        .into_iter()
-        .filter(|state| wanted(*state))
-        .map(|state| format!("'{}'", state.word()))
-        .collect();
+    let states = OperationState::ALL.into_iter();
+    let states = states.filter(|state| wanted(*state));
+    quoted(states.map(OperationState::word))
+}
+
+/// Leaves out what is to be created: the task beside which it is shows nothing of
+/// that, and no change of it has to do with that.
+fn of_the_task() -> String {
+    format!("kind NOT IN {}", kinds(OperationKind::creates))
+}
+
+/// The kinds `wanted` names.
+fn kinds(wanted: impl Fn(OperationKind) -> bool) -> String {
+    let kinds = OperationKind::ALL.into_iter().filter(|kind| wanted(*kind));
+    quoted(kinds.map(OperationKind::word))
+}
+
+/// `words` as a list of SQL.
+fn quoted(words: impl Iterator<Item = &'static str>) -> String {
+    let words: Vec<String> = words.map(|word| format!("'{word}'")).collect();
     format!("({})", words.join(", "))
 }
 
@@ -219,6 +238,14 @@ pub(super) fn every(c: &Connection) -> DbResult<Vec<Operation>> {
 pub(super) fn by_hand(c: &Connection) -> DbResult<Vec<Operation>> {
     let sent = OperationState::Sending.word();
     select(c, "queued = 0 AND state = ?1", params![sent])
+}
+
+/// The changes you took back and that are looked up once more, which the list does not
+/// show either.
+pub(super) fn dropped(c: &Connection) -> DbResult<Vec<Operation>> {
+    let waits = OperationState::Waiting.word();
+    let what = "queued = 0 AND taken_back = 1 AND state = ?1";
+    select(c, what, params![waits])
 }
 
 /// The changes that need you, or are over, and of which you were not told. One
@@ -254,8 +281,9 @@ pub(super) fn open_accounts(c: &Connection) -> DbResult<BTreeSet<String>> {
 /// What the tasks of a list show of their changes.
 pub(super) fn of_list(c: &Connection, account: &str, list: &str) -> DbResult<Vec<Operation>> {
     let filter = format!(
-        "account_id = ?1 AND list_id = ?2 AND state IN {}",
-        shown_states()
+        "account_id = ?1 AND list_id = ?2 AND state IN {} AND {}",
+        shown_states(),
+        of_the_task()
     );
     select(c, &filter, params![account, list])
 }
@@ -271,7 +299,8 @@ pub(super) fn asks_about(c: &Connection, account: &str, list: Option<&str>) -> D
 
 /// [`of_list`] for every list.
 pub(super) fn of_every_list(c: &Connection) -> DbResult<Vec<Operation>> {
-    select(c, &format!("state IN {}", shown_states()), params![])
+    let filter = format!("state IN {} AND {}", shown_states(), of_the_task());
+    select(c, &filter, params![])
 }
 
 /// What one task shows of its changes.
@@ -282,8 +311,25 @@ pub(super) fn of_item(
     item: &str,
 ) -> DbResult<Vec<Operation>> {
     let filter = format!(
-        "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {}",
-        shown_states()
+        "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {} AND {}",
+        shown_states(),
+        of_the_task()
+    );
+    select(c, &filter, params![account, list, item])
+}
+
+/// What is still to be created since a turn of the task was completed, or was
+/// turned away.
+pub(super) fn to_create(
+    c: &Connection,
+    account: &str,
+    list: &str,
+    item: &str,
+) -> DbResult<Vec<Operation>> {
+    let filter = format!(
+        "account_id = ?1 AND list_id = ?2 AND item_id = ?3 AND state IN {} AND kind IN {}",
+        shown_states(),
+        kinds(OperationKind::creates)
     );
     select(c, &filter, params![account, list, item])
 }
@@ -348,7 +394,8 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
         "UPDATE write_operations SET
             state = ?2, queued = ?3, unsure = ?4, outdated = ?5, after_id = ?6, failures = ?7,
             not_before_ms = ?8, anchored_at_ms = ?9, sent_by = ?10, last_error = ?11,
-            made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15
+            made_for = ?12, changed_at_ms = ?13, announced = ?14, taken_back = ?15,
+            by_itself = ?16
           WHERE id = ?1",
         params![
             op.id,
@@ -366,6 +413,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.changed_at_ms,
             op.announced,
             op.taken_back,
+            op.by_itself,
         ],
     )?;
     let Some(change) = &op.change else {
@@ -399,9 +447,9 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             (id, account_id, list_id, item_id, kind, state, title, version, base_json,
              target_json, fields_json, queued, unsure, outdated, after_id, failures,
              not_before_ms, anchored_at_ms, sent_by, last_error, made_for, created_at_ms,
-             changed_at_ms, announced, taken_back)
+             changed_at_ms, announced, taken_back, by_itself)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             op.id,
             op.account,
@@ -428,6 +476,7 @@ pub(super) fn put(c: &Connection, op: &Operation) -> DbResult<()> {
             op.changed_at_ms,
             op.announced,
             op.taken_back,
+            op.by_itself,
         ],
     )?;
     Ok(())
@@ -686,6 +735,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Operation> {
         created_at_ms: r.get(23)?,
         changed_at_ms: r.get(24)?,
         taken_back: r.get(25)?,
+        by_itself: r.get(26)?,
     })
 }
 

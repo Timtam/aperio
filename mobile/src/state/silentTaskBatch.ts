@@ -28,13 +28,14 @@ export interface SilentBatchDeps {
 
 /**
  * Write a silent batch as the desktop does (`writeAll`): `change` applied to
- * a fresh read of each target, one task after the other; a failure is logged
- * and lets the other tasks go. What the provider cannot take now is kept on
- * this device, as on the desktop. A task that is gone, in another list, open on a screen (asked
- * after the read, right before the write, as on the desktop), or no longer as
- * the batch planned it (`standsAsPlanned`) is left alone, and so is one whose
- * day the change would leave as it is. What was written comes back (the
- * planned copies, and the tasks as `saved`), and the failure, if any.
+ * a fresh read of each target, one task after the other; a failure is logged,
+ * said by the list of the pending changes, and lets the other tasks go. What
+ * the provider cannot take now is kept on this device, as on the desktop. A
+ * task that is gone, in another list, open on a screen (asked after the read,
+ * right before the write, as on the desktop), or no longer as the batch planned
+ * it (`standsAsPlanned`) is left alone, and so is one whose day the change would
+ * leave as it is. What was written comes back (the planned copies, and the
+ * tasks as `saved`), and the failure, if any.
  */
 export async function writeSilentBatch(
   what: string,

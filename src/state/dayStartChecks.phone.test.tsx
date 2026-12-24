@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import type { Task } from '@aperio/shared';
+import type { Task, TaskSave } from '@aperio/shared';
 
 /**
  * The phone's morning pass (`mobile/src/state/useDayStartChecks.ts`): the
@@ -125,9 +125,10 @@ vi.mock('../../mobile/src/api/client', () => ({
     });
   },
   listTaskLists: () => Promise.resolve([{ id: 'l1', account_id: 'a' }]),
-  updateTask: (task: Task) => {
+  updateTask: (task: Task, { mayWait, by }: TaskSave) => {
     const land = () => {
-      h.written.push(task.id);
+      // Turned away it stays in the list of the pending changes.
+      if (mayWait && by === 'aperio') h.written.push(task.id);
       h.tasks = h.tasks.map((now) => (now.id === task.id ? task : now));
       return task;
     };

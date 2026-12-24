@@ -17,6 +17,8 @@ icalendar.workspace = true
 ical-mapping.workspace = true
 quick-xml.workspace = true
 reqwest.workspace = true
+# The next day of a task's rule that says more than Aperio reads.
+rrule.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

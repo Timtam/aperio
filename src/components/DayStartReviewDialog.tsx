@@ -680,8 +680,7 @@ export function DayStartReviewDialog({
             },
             { before: task, mayWait: true },
           ),
-        // A turn of a repeating task never waits (F11).
-        { laneOf, canWait: (task) => task.recurrence == null },
+        { laneOf, canWait: () => true },
       );
       await sayBatch(
         landed,

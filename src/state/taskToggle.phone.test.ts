@@ -293,6 +293,7 @@ describe('a phone check-off that waits', () => {
       task: Task,
       list: undefined,
       all: Task[],
+      how?: { by: string },
     ) => Promise<{ status: string; saved: Task[] } | null>;
     checkOffAnnounce: (
       t: (key: string, values?: Record<string, unknown>) => string,
@@ -311,11 +312,24 @@ describe('a phone check-off that waits', () => {
     updateTask.mockImplementation(async (row: Task) => waiting(row));
     const phoneModule = await phone();
     const done = await phoneModule.applyTaskToggle(root, undefined, [root]);
-    expect(updateTask.mock.calls[0][1]).toEqual({ before: root, mayWait: true });
+    expect(updateTask.mock.calls[0][1]).toEqual({
+      before: root,
+      mayWait: true,
+      by: 'you',
+    });
     expect(done?.status).toBe('completed');
     expect(await phoneModule.checkOffAnnounce(key, done!, 'root')).toBe(
       'mobile.completed pendingChanges.saved.one',
     );
+  });
+
+  it('says of each save who made it', async () => {
+    const kid = { ...task('kid'), parent_id: 'root' } as unknown as Task;
+    updateTask.mockImplementation(async (row: Task) => row);
+    const all = [task('root'), kid];
+    await (await phone()).applyTaskToggle(all[0], undefined, all, { by: 'widget' });
+    const saves = updateTask.mock.calls.map(([, save]) => (save as TaskSave).by);
+    expect(saves).toEqual(['widget', 'widget']);
   });
 
   it('says what of the family waits after the failure of another', async () => {
@@ -349,8 +363,8 @@ describe('a phone check-off that waits', () => {
   });
 
   it('keeps nothing above one of the family that did not follow', async () => {
-    // The parent repeats: its turn cannot wait. The one above it must not be
-    // done later while it still stands.
+    // The parent was turned away and nothing of it waits. The one above it
+    // must not be done later while it still stands.
     const top = task('top');
     const mid = { ...task('mid'), parent_id: 'top' } as unknown as Task;
     const low = { ...task('low'), parent_id: 'mid' } as unknown as Task;

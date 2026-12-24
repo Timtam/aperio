@@ -3,4 +3,4 @@
 /**
  * What a waiting change does.
  */
-export type OperationKind = "edit_task" | "delete_task";
+export type OperationKind = "edit_task" | "delete_task" | "next_turn" | "turn_record";

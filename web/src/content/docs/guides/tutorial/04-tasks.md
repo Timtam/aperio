@@ -262,11 +262,21 @@ Like events, tasks can recur (daily, weekly, monthly, yearly). When you
 check off a recurring task, Aperio automatically creates the next due date.
 
 > **When the series ends:** a repeat can end **never**, stop **after a number**
-> of turns, or run **until a date**. "After count" existed only for events; the
-> task editor did not have it. A series that arrived from a provider as "ends
-> after ten times" therefore became endless, silently, on the next save — at
-> the provider too. That is fixed. As with the other fields, an end mode is
-> only offered where the list can store it.
+> of turns, or run **until a date**. A number counts the turn the task stands on
+> now, and every tick lowers it, so the editor shows how many are left. Turns
+> you missed count too. After the last one the task stays done. As with the
+> other fields, an end mode is only offered where the list can store it.
+
+> **Plan and deadline:** if a task has both a scheduled day and a deadline,
+> they stay as far apart on every turn. What you plan for Monday and have to
+> finish by Friday is due on Friday next week too. Where the repeat names its
+> day, such as "every Monday", this holds even if you moved one turn to
+> another day: the next one is back on Monday. The deadline moves on with
+> every check-off, even if you moved the task ahead of its day and check it
+> off there. After that it is one turn further from the plan than before; set
+> it anew in that case. The count still goes on from the day the task was last
+> planned for. You notice that with "every two weeks", when you move it into
+> the next week, and whenever the repeat names no day.
 
 > **When you have missed days:** the next turn is the **last one that was
 > due** — not the next of the days you missed, and not the first one still
@@ -470,9 +480,21 @@ change at once, and its row says how things stand with it:
   The task shows again what the provider has.
 
 Editing, completing, rescheduling and deleting a task can wait like this, in
-the day start and with several tasks at once too. A new task, moving a task to
-another list and completing a repeating task cannot; Aperio then says that it
-did not work, and you try again later. The same goes for events and contacts.
+the day start and with several tasks at once too. A new task and moving a task
+to another list cannot; Aperio then says that it did not work, and you try again
+later. The same goes for events and contacts.
+
+While the check-off of a **repeating task** waits, the task shows as completed.
+Its next due date appears once the check-off has arrived. If you reopen the task
+before that, none is created. If somebody else has completed the same due date
+meanwhile, the next one stays open. If you delete the task before its check-off
+has arrived, a provider that moves it on to the next due date by itself deletes
+the whole repeating task.
+
+After the check-off Aperio creates something else at the provider: the next due
+date or, where the provider moves the task on by itself, an entry under
+**Done**. If only this second step does not arrive, it waits and has its own
+entry in the list.
 
 ### The list of pending changes
 
@@ -491,9 +513,10 @@ what it changes, why it is waiting and when Aperio tries next. There you can:
   sends no waiting change there by itself; it is still shown and refreshed.
 
 When a waiting change arrives, fails or needs your decision, Aperio says so
-once. On the phone, the **Settings** tab also shows how many changes failed or
-are waiting for you, and the button for refreshing and syncing says how many
-are pending.
+once. That includes what Aperio changes by itself, such as carrying tasks over
+to today in the morning. On the phone, the **Settings** tab also shows how many
+changes failed or are waiting for you, and the button for refreshing and
+syncing says how many are pending.
 
 > **On this device only:** your other devices see a waiting change once it has
 > reached the provider. On the computer, Aperio only sends it while it is

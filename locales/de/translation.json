@@ -147,6 +147,21 @@
       "openSettings": "Systemeinstellungen öffnen",
       "allowedDone": "Benachrichtigungen erlaubt.",
       "stillNotAllowed": "Benachrichtigungen sind weiterhin nicht erlaubt."
+    },
+    "spoken": {
+      "title": "Anfrage an Siri",
+      "event": {
+        "failed": "Der Termin „{{title}}“ wurde nicht angelegt: {{reason}}.",
+        "unsure": "Ob der Termin „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh im Kalender nach, bevor du ihn noch einmal anlegst.",
+        "later": "Der Termin „{{title}}“ ist noch nicht angelegt: {{reason}}. Aperio versucht es von selbst noch einmal.",
+        "nowhere": "Der Termin „{{title}}“ wurde nicht angelegt: Aperio kann in keinen deiner Kalender schreiben."
+      },
+      "task": {
+        "failed": "Die Aufgabe „{{title}}“ wurde nicht angelegt: {{reason}}.",
+        "unsure": "Ob die Aufgabe „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh in der Liste nach, bevor du sie noch einmal anlegst.",
+        "later": "Die Aufgabe „{{title}}“ ist noch nicht angelegt: {{reason}}. Aperio versucht es von selbst noch einmal.",
+        "nowhere": "Die Aufgabe „{{title}}“ wurde nicht angelegt: Du hast noch keine Aufgabenliste."
+      }
     }
   },
   "common": {
@@ -499,7 +514,9 @@
     },
     "kind": {
       "edit_task": "Aufgabe ändern",
-      "delete_task": "Aufgabe löschen"
+      "delete_task": "Aufgabe löschen",
+      "next_turn": "nächste Fälligkeit anlegen",
+      "turn_record": "Erledigt-Eintrag anlegen"
     },
     "short": {
       "waiting": "noch nicht gesendet",
@@ -555,19 +572,27 @@
       "landed": {
         "edit_task": "Die Änderung an „{{title}}“ ist beim Anbieter angekommen.",
         "delete_task": "„{{title}}“ ist jetzt auch beim Anbieter gelöscht.",
+        "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist beim Anbieter angelegt.",
+        "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist beim Anbieter angelegt.",
         "many": "{{count}} Änderungen sind beim Anbieter angekommen."
       },
       "question": {
         "edit_task": "Deine Änderung an „{{title}}“ wartet auf deine Entscheidung.",
         "delete_task": "Die Löschung von „{{title}}“ wartet auf deine Entscheidung.",
+        "next_turn": "Die nächste Fälligkeit von „{{title}}“ wartet auf deine Entscheidung.",
+        "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wartet auf deine Entscheidung.",
         "many": "{{count}} Änderungen warten auf deine Entscheidung."
       },
       "refused": {
         "edit_task": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil der Anbieter sie abgelehnt hat.",
         "delete_task": "„{{title}}“ ist nicht gelöscht, weil der Anbieter es abgelehnt hat.",
+        "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
+        "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil der Anbieter es abgelehnt hat.",
         "gone": {
           "edit_task": "Deine Änderung an „{{title}}“ ist nicht gespeichert, weil Aperio die Aufgabe beim Anbieter nicht mehr findet.",
-          "delete_task": "Die Löschung von „{{title}}“ ist nicht angekommen, weil Aperio die Aufgabe beim Anbieter nicht mehr findet."
+          "delete_task": "Die Löschung von „{{title}}“ ist nicht angekommen, weil Aperio die Aufgabe beim Anbieter nicht mehr findet.",
+          "next_turn": "Die nächste Fälligkeit von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet.",
+          "turn_record": "Der Erledigt-Eintrag von „{{title}}“ ist nicht angelegt, weil Aperio die Liste beim Anbieter nicht mehr findet."
         },
         "partly": "Deine Änderung an „{{title}}“ ist nur zum Teil gespeichert.",
         "many": "{{count}} Änderungen sind nicht gespeichert.",
@@ -576,6 +601,8 @@
       "given_up": {
         "edit_task": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, weil das Konto entfernt wurde.",
         "delete_task": "„{{title}}“ wird beim Anbieter nicht mehr gelöscht, weil das Konto entfernt wurde.",
+        "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
+        "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht mehr angelegt, weil das Konto entfernt wurde.",
         "many": "{{count}} Änderungen werden nicht mehr gesendet, weil das Konto entfernt wurde."
       },
       "where": "Mehr dazu in den Einstellungen unter „Ausstehende Änderungen“."
@@ -583,7 +610,7 @@
     "state": {
       "sending": "Wird gerade gesendet.",
       "paused": "Noch nicht gesendet, weil du dieses Konto pausiert hast.",
-      "behindAnother": "Wartet, bis eine frühere Änderung derselben Aufgabe angekommen ist.",
+      "behindAnother": "Wartet, bis eine andere Änderung derselben Aufgabe angekommen ist.",
       "refused": "Nicht gespeichert: Der Anbieter hat die Änderung abgelehnt.",
       "refusedBecause": "Nicht gespeichert, denn {{reason}}.",
       "partlyBecause": "Nur zum Teil gespeichert, denn {{reason}}.",
@@ -642,17 +669,28 @@
       "hereAndThere": "{{label}}: von dir und beim Anbieter geändert.",
       "both": "{{label}}: vorher {{from}}, von dir {{to}}, beim Anbieter {{now}}.",
       "there": "{{label}}: beim Anbieter geändert.",
-      "thereFrom": "{{label}}: vorher {{from}}, beim Anbieter {{now}}."
+      "thereFrom": "{{label}}: vorher {{from}}, beim Anbieter {{now}}.",
+      "created": "{{label}}: {{value}}."
     },
     "retry": "Jetzt versuchen",
     "retrying": "Wird gesendet …",
     "discard": "Verwerfen",
     "remove": "Aus der Liste entfernen",
     "open": "Aufgabe öffnen",
-    "keepMine": "Meine Änderung senden",
-    "deleteAnyway": "Trotzdem löschen",
-    "keepTheirs": "Stand des Anbieters behalten",
-    "cannotKeepMine": "Deine Änderung kann hier nicht mehr gesendet werden, weil sie eine wiederkehrende Aufgabe abhaken würde. Behalte den Stand des Anbieters und hake die Aufgabe dann ab.",
+    "keep": {
+      "mine": {
+        "edit_task": "Meine Änderung senden",
+        "delete_task": "Trotzdem löschen",
+        "next_turn": "Trotzdem anlegen",
+        "turn_record": "Trotzdem anlegen"
+      },
+      "theirs": {
+        "edit_task": "Stand des Anbieters behalten",
+        "delete_task": "Stand des Anbieters behalten",
+        "next_turn": "Nicht anlegen",
+        "turn_record": "Nicht anlegen"
+      }
+    },
     "removeAccount_one": "Dort ist noch 1 Änderung nicht angekommen. Aperio sendet sie dann nicht mehr; unter „Ausstehende Änderungen“ kannst du sie weiter nachlesen.",
     "removeAccount_other": "Dort sind noch {{count}} Änderungen nicht angekommen. Aperio sendet sie dann nicht mehr; unter „Ausstehende Änderungen“ kannst du sie weiter nachlesen.",
     "quitTitle": "Aperio trotzdem beenden?",
@@ -660,8 +698,12 @@
     "quitMessage_other": "{{count}} Änderungen sind noch nicht fertig gesendet. Aperio macht damit erst weiter, wenn du es wieder startest.",
     "quit": "Beenden",
     "discardTitle": "Änderung verwerfen",
-    "discardMessage": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, und die Aufgabe zeigt wieder den Stand des Anbieters.",
-    "discardDeletionMessage": "„{{title}}“ wird nicht mehr gelöscht.",
+    "discardMessage": {
+      "edit_task": "Deine Änderung an „{{title}}“ wird nicht mehr gesendet, und die Aufgabe zeigt wieder den Stand des Anbieters.",
+      "delete_task": "„{{title}}“ wird nicht mehr gelöscht.",
+      "next_turn": "Die nächste Fälligkeit von „{{title}}“ wird nicht angelegt.",
+      "turn_record": "Der Erledigt-Eintrag von „{{title}}“ wird nicht angelegt."
+    },
     "discardRefusedMessage": "Deine Änderung an „{{title}}“ geht verloren. Der Anbieter hat sie abgelehnt.",
     "discardPartlyMessage": "Was der Anbieter von deiner Änderung an „{{title}}“ abgelehnt hat, geht verloren. Was schon gespeichert ist, bleibt.",
     "discardUnsure": "Möglicherweise ist die Änderung aber schon angekommen.",

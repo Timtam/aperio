@@ -52,6 +52,7 @@ import { useWidgetSnapshot } from './state/widgetSnapshot';
 import { useDayStartChecks } from './state/useDayStartChecks';
 import { usePendingValue, watchPendingChanges } from './state/pendingChanges';
 import { usePendingInBackground } from './state/pendingNotice';
+import { showRequestNotices } from './state/requestNotice';
 import { usePendingNews } from './state/usePendingNews';
 import { startRefreshErrorsWatcher } from './state/useRefreshErrors';
 import { useStoredLanguage } from './settings/language';
@@ -668,6 +669,8 @@ function AppContent() {
   useEffect(() => watchPendingChanges(), []);
   // Says once what became of the changes that waited for their provider.
   usePendingNews();
+  // What was asked of Siri and failed, where the app ended before it said so.
+  useEffect(() => void showRequestNotices(), []);
   // Sends them on as the app is left, and says what is left then.
   usePendingInBackground();
   const pending = usePendingValue(pendingNeedsYou);

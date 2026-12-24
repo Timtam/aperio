@@ -276,15 +276,13 @@ Siehe DESIGN §4.2.
         beim ersten `Ok`. Liegt der Kontakt im zweiten Adressbuch, sagt
         Aperio „gelöscht“ und löscht nichts. Wie bei Terminen und Aufgaben
         sollte das Löschen ein `DeleteOutcome` liefern und der Lauf weitergehen.
-      - [ ] **Automatische Schreibvorgänge sagen ihr Scheitern nicht**
-        (gefunden in PR 7, Entscheidung 273): Was eine Person auslöst, sagt
-        jetzt jeden Fehlschlag (Tagesstart-Knöpfe, Strg+D, Ziehen, Rückgängig
-        im Hinweis). Still bleiben die Vorgänge ohne Knopfdruck: der
-        automatische Übertrag des Tagesstarts (`DayStartReviewChecker`), das
-        Anheften einer fälligen Frist (`pinToToday`, im selben Durchgang) und die
-        Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
-        ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
-        nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
+      - [x] **Automatische Schreibvorgänge sagen ihr Scheitern**
+        (gefunden in PR 7, Entscheidung 273; Stufe 5-3 der ausstehenden
+        Änderungen, 2026-12-23): Der Übertrag am Morgen, das Anheften einer
+        Frist und der Haken im Widget stehen nach einer Ablehnung als
+        fehlgeschlagen in der Liste der ausstehenden Änderungen. Eine Anfrage
+        an Siri wartet, oder Aperio sagt, warum sie scheiterte
+        (DESIGN-write-operations.md §9.5).
     - [~] **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
       2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
       Schreiben hängen bleibt (Drosselung, Internetausfall, halb
@@ -804,7 +802,7 @@ gewollt (dieselben 700 ms) und kommt nach der Ansage.
   was das Speichern nicht geändert hat, samt Id und Fassung. Den Weg für die
   mitgegebene Zeile gibt es dort schon (`TaskSave::before`), noch gibt sie keine
   Oberfläche mit. Beim Erledigen einer wiederkehrenden Aufgabe liest er die ganze
-  Liste (`record_external_recurrence_completion`).
+  Liste (`Operations::still_missing`).
   Jeder Adapter darf damit nur senden, was sich geändert hat.
   Vikunja spart so `PUT assignees/bulk` und den `GET /tasks/{id}` für
   `reconcile_parent`, wenn Zuweisungen und Eltern gleich bleiben: zwei
@@ -863,6 +861,51 @@ Vorschläge in Claude Code, die mit dem Screenreader kaum erreichbar sind und
 von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
+
+- [ ] **Beim Verschieben abgehakt: keine nächste Runde** (Nebenbefund aus
+      Stufe 5-1 der ausstehenden Änderungen, geprüft 2026-12-23): Hakst du im
+      Editor eine wiederkehrende Aufgabe ab und wählst im selben Speichern eine
+      andere Liste, und eine der beiden liegt bei einem Anbieter, kommt die
+      Aufgabe dort erledigt an, aber die nächste Runde oder der Eintrag unter
+      „Erledigt“ entsteht nicht (`move_across` in
+      crates/host-core/src/task_write.rs). Zwischen zwei lokalen Listen geht es.
+      Nach dem Anlegen der Kopie dasselbe anlegen wie nach einem Abhaken an Ort
+      und Stelle (`cal_core::follows_completion`).
+
+- [ ] **Wiederkehrende Aufgabe: vom eigentlichen Tag aus weiterzählen**
+      (Prüfrunden 2 und 3 der Stufe 5, geprüft 2026-12-23): Der nächste
+      Durchgang zählt ab dem Tag, auf dem die Aufgabe gerade geplant ist, nicht
+      ab dem, für den der Durchgang gedacht war (`next_turn` in
+      crates/cal-core/src/spawn.rs). Den hält heute niemand fest, und aus Plan,
+      Frist und Regel lässt er sich nicht immer erraten. Die Folgen, wenn der
+      Tagesstart die Aufgabe überträgt, sie an ihre Frist heftet oder jemand sie
+      zieht:
+      - Alle zwei Wochen freitags, auf Montag übertragen und dort abgehakt:
+        Sie kommt schon am Freitag darauf wieder und läuft danach in den
+        anderen Wochen.
+      - Monatlich am 28., auf den 1. übertragen: Ein Monat fällt aus.
+      - Montags, auf den Sonntag davor gezogen und dort abgehakt: Sie kommt am
+        Montag gleich wieder, nur eine Frist steht schon auf der nächsten
+        Woche. Von da an liegt die Frist eine Woche zu weit hinter der
+        Planung, und jedes weitere Mal legt eine Woche dazu.
+      - Nennt die Regel keinen Wochentag oder Monatstag, läuft die ganze Serie
+        ab dem neuen Tag weiter.
+      - Nennt sie den Tag der Frist statt den der Planung (geplant Mittwoch,
+        fällig jeden Freitag), kommt die nächste Planung zu früh.
+      Vorschlag: den eigentlichen Tag des Durchgangs an der Aufgabe merken
+      (gesetzt beim Anlegen der Runde, geändert nur im Editor) und von ihm aus
+      rechnen, auch in `comes_to` (operation.rs) und in der Vorschau des
+      Kalenders (task_occurrences.rs), sonst zeigen beide andere Tage.
+
+- [ ] **Zweimal ohne Verbindung abgehakt und wieder geöffnet: Das letzte Öffnen
+      geht verloren** (Prüfrunde 5 der Stufe 5, gelesen 2026-12-23): Kam ein
+      Abhaken an, aber die Antwort ging verloren, und du öffnest die Aufgabe
+      wieder, verwirfst in der Liste das unklare Abhaken, hakst noch einmal ab
+      und öffnest noch einmal, bevor Aperio nachsehen konnte, bleibt die
+      Aufgabe beim Anbieter erledigt und der nächste Durchgang entsteht
+      (`keep` in crates/host-core/src/operations.rs verrechnet das zweite
+      Abhaken mit dem Öffnen davor). Das Öffnen müsste bleiben, solange das
+      verworfene Abhaken noch nachgesehen wird.
 
 - [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
       Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft
@@ -1349,9 +1392,7 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **Teilzählung beim Abhaken auch am Handy.** Seit PR 7 sagen alle
       Aufgaben-Änderungen am Desktop, die eine Person auslöst, ihr Scheitern
       (Tagesstart, Ziehen, Abschnitte, Abschnitts- und Behälterfarbe, Liste
-      umhängen und löschen) und lesen nach einem Teilerfolg neu; das
-      automatische Anheften einer Frist (`pinToToday`) steht unter
-      „Automatische Schreibvorgänge sagen ihr Scheitern nicht“. Offen ist
+      umhängen und löschen) und lesen nach einem Teilerfolg neu. Offen ist
       nur, die Teilzählung des Desktops beim Abhaken
       (`views.tasks.cascadePartial`: „2 von 3 weiteren Aufgaben mit
       aktualisiert“) auch mobil nachzuziehen. Vorschlag vom 2026-09-09.

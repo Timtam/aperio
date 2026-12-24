@@ -147,6 +147,21 @@
       "openSettings": "Open system settings",
       "allowedDone": "Notifications allowed.",
       "stillNotAllowed": "Notifications are still not allowed."
+    },
+    "spoken": {
+      "title": "Request to Siri",
+      "event": {
+        "failed": "The event \"{{title}}\" was not created: {{reason}}.",
+        "unsure": "It is unclear whether the event \"{{title}}\" was created, because {{reason}}. Check the calendar before you create it again.",
+        "later": "The event \"{{title}}\" has not been created yet: {{reason}}. Aperio will try again by itself.",
+        "nowhere": "The event \"{{title}}\" was not created: Aperio cannot write to any of your calendars."
+      },
+      "task": {
+        "failed": "The task \"{{title}}\" was not created: {{reason}}.",
+        "unsure": "It is unclear whether the task \"{{title}}\" was created, because {{reason}}. Check the list before you create it again.",
+        "later": "The task \"{{title}}\" has not been created yet: {{reason}}. Aperio will try again by itself.",
+        "nowhere": "The task \"{{title}}\" was not created: you have no task list yet."
+      }
     }
   },
   "common": {
@@ -499,7 +514,9 @@
     },
     "kind": {
       "edit_task": "edit task",
-      "delete_task": "delete task"
+      "delete_task": "delete task",
+      "next_turn": "create next due date",
+      "turn_record": "create completed entry"
     },
     "short": {
       "waiting": "not sent yet",
@@ -555,19 +572,27 @@
       "landed": {
         "edit_task": "The change to “{{title}}” has reached the provider.",
         "delete_task": "“{{title}}” is now deleted at the provider too.",
+        "next_turn": "The next due date of “{{title}}” has been created at the provider.",
+        "turn_record": "The completed entry of “{{title}}” has been created at the provider.",
         "many": "{{count}} changes have reached the provider."
       },
       "question": {
         "edit_task": "Your change to “{{title}}” is waiting for your decision.",
         "delete_task": "The deletion of “{{title}}” is waiting for your decision.",
+        "next_turn": "The next due date of “{{title}}” is waiting for your decision.",
+        "turn_record": "The completed entry of “{{title}}” is waiting for your decision.",
         "many": "{{count}} changes are waiting for your decision."
       },
       "refused": {
         "edit_task": "Your change to “{{title}}” is not saved because the provider turned it down.",
         "delete_task": "“{{title}}” is not deleted because the provider turned it down.",
+        "next_turn": "The next due date of “{{title}}” has not been created because the provider turned it down.",
+        "turn_record": "The completed entry of “{{title}}” has not been created because the provider turned it down.",
         "gone": {
           "edit_task": "Your change to “{{title}}” is not saved because Aperio no longer finds the task at the provider.",
-          "delete_task": "The deletion of “{{title}}” did not arrive because Aperio no longer finds the task at the provider."
+          "delete_task": "The deletion of “{{title}}” did not arrive because Aperio no longer finds the task at the provider.",
+          "next_turn": "The next due date of “{{title}}” has not been created because Aperio no longer finds the list at the provider.",
+          "turn_record": "The completed entry of “{{title}}” has not been created because Aperio no longer finds the list at the provider."
         },
         "partly": "Your change to “{{title}}” is only saved in part.",
         "many": "{{count}} changes are not saved.",
@@ -576,6 +601,8 @@
       "given_up": {
         "edit_task": "Your change to “{{title}}” will not be sent any more because the account was removed.",
         "delete_task": "“{{title}}” will not be deleted at the provider any more because the account was removed.",
+        "next_turn": "The next due date of “{{title}}” will not be created any more because the account was removed.",
+        "turn_record": "The completed entry of “{{title}}” will not be created any more because the account was removed.",
         "many": "{{count}} changes will not be sent any more because the account was removed."
       },
       "where": "More about it in the settings under “Pending changes”."
@@ -583,7 +610,7 @@
     "state": {
       "sending": "Being sent right now.",
       "paused": "Not sent yet, because you paused this account.",
-      "behindAnother": "Waiting until an earlier change of the same task has arrived.",
+      "behindAnother": "Waiting until another change of the same task has arrived.",
       "refused": "Not saved: the provider refused the change.",
       "refusedBecause": "Not saved, because {{reason}}.",
       "partlyBecause": "Saved only in part, because {{reason}}.",
@@ -642,17 +669,28 @@
       "hereAndThere": "{{label}}: changed by you and at the provider.",
       "both": "{{label}}: was {{from}}, yours {{to}}, at the provider {{now}}.",
       "there": "{{label}}: changed at the provider.",
-      "thereFrom": "{{label}}: was {{from}}, at the provider {{now}}."
+      "thereFrom": "{{label}}: was {{from}}, at the provider {{now}}.",
+      "created": "{{label}}: {{value}}."
     },
     "retry": "Try now",
     "retrying": "Sending …",
     "discard": "Discard",
     "remove": "Remove from the list",
     "open": "Open task",
-    "keepMine": "Send my change",
-    "deleteAnyway": "Delete anyway",
-    "keepTheirs": "Keep the provider's version",
-    "cannotKeepMine": "Your change can no longer be sent here, because it would complete a repeating task. Keep the provider's version, then complete the task.",
+    "keep": {
+      "mine": {
+        "edit_task": "Send my change",
+        "delete_task": "Delete anyway",
+        "next_turn": "Create anyway",
+        "turn_record": "Create anyway"
+      },
+      "theirs": {
+        "edit_task": "Keep the provider's version",
+        "delete_task": "Keep the provider's version",
+        "next_turn": "Do not create",
+        "turn_record": "Do not create"
+      }
+    },
     "removeAccount_one": "1 change has not arrived there yet. Aperio will then not send it any more; you can still read it under “Pending changes”.",
     "removeAccount_other": "{{count}} changes have not arrived there yet. Aperio will then not send them any more; you can still read them under “Pending changes”.",
     "quitTitle": "Quit Aperio anyway?",
@@ -660,8 +698,12 @@
     "quitMessage_other": "{{count}} changes have not been fully sent yet. Aperio only goes on with them once you start it again.",
     "quit": "Quit",
     "discardTitle": "Discard change",
-    "discardMessage": "Your change to “{{title}}” will not be sent any more, and the task shows the provider's version again.",
-    "discardDeletionMessage": "“{{title}}” will not be deleted any more.",
+    "discardMessage": {
+      "edit_task": "Your change to “{{title}}” will not be sent any more, and the task shows the provider's version again.",
+      "delete_task": "“{{title}}” will not be deleted any more.",
+      "next_turn": "The next due date of “{{title}}” will not be created.",
+      "turn_record": "The completed entry of “{{title}}” will not be created."
+    },
     "discardRefusedMessage": "Your change to “{{title}}” will be lost. The provider refused it.",
     "discardPartlyMessage": "What the provider turned away of your change to “{{title}}” is lost. What is saved already stays.",
     "discardUnsure": "The change may have arrived already, though.",

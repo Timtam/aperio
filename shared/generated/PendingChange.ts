@@ -42,7 +42,7 @@ taken_back: boolean,
  */
 account_changed: boolean, 
 /**
- * It waits for an earlier change of the same task.
+ * It waits for another change of the same task.
  */
 behind_another: boolean, 
 /**

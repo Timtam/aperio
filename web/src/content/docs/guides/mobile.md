@@ -292,6 +292,10 @@ memory nor the access to do that work itself. Events have no button, and neither
 do future occurrences of a recurring task: completion belongs on the current
 one, which is what moves the series forward.
 
+If the provider cannot take the tick right now, it waits with the
+[pending changes](/guides/tutorial/04-tasks/). If the provider turns it down, it
+is listed there as failed, and Aperio tells you.
+
 Calendars you have hidden on this device stay hidden in the widget too. Tasks
 come from **all** your lists, not only the ones currently selected in the task
 view – but never one assigned to somebody else. A task on a shared list that
@@ -325,6 +329,16 @@ event or a task – something neither the icon nor a colour can say on its own.
 The countdown itself is not spoken as it ticks. A number that changes every
 second would interrupt continuously; the spoken form is the coarse one you hear
 when you focus the widget.
+
+## Creating events and tasks with Siri (iPhone)
+
+Say **"New event in Aperio"** or **"New task in Aperio"**, for example. Siri asks
+for the title, for an event also for the time, and then for the calendar or the
+list. Aperio then opens and creates what you said.
+
+If the provider cannot be reached or is busy, Aperio says so once and tries again
+by itself, at the latest the next time you open the app. If it does not work at
+all, Aperio says why.
 
 ## Home-screen widget (Android)
 

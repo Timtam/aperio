@@ -1,11 +1,23 @@
-import { localDateKey, newEventZones } from '@aperio/shared';
+import {
+  codeOf,
+  errorWireText,
+  eventWriteFailureReason,
+  isProviderBusy,
+  localDateKey,
+  neverSent,
+  newEventZones,
+  writeNeverLanded,
+} from '@aperio/shared';
 import type { Task, TaskList } from '@aperio/shared';
 
+import i18n from '../../i18n';
 import CalFfi from '../../modules/cal-ffi';
 import { createEvent, listCalendars } from '../api/calendar';
 import { createTask, getTasks, listTaskLists } from '../api/client';
+import { logLine } from '../api/logs';
 import { readLastUsedCalendar } from './lastUsedCalendar';
 import { readLastUsedTaskList } from './lastUsedTaskList';
+import { forgetRequest, tellOfRequest, tellRequestWaits } from './requestNotice';
 import { applyTaskToggle } from './taskToggle';
 
 // The app's end of the action queue — requests other processes leave for it.
@@ -68,6 +80,28 @@ interface QueuedAction {
  *  survives the update between them. */
 const SUPPORTED_VERSION = 1;
 
+/** The tasks a check-off is planned with. */
+interface Catalogue {
+  lists: TaskList[];
+  tasks: Task[];
+  /** The lists that could not be read. */
+  unread: Set<string>;
+}
+
+async function readCatalogue(): Promise<Catalogue> {
+  const unread = new Set<string>();
+  const lists = await listTaskLists();
+  const tasks = await Promise.all(
+    lists.map((l) =>
+      getTasks(l.id).catch(() => {
+        unread.add(l.id);
+        return [] as Task[];
+      }),
+    ),
+  );
+  return { lists, tasks: tasks.flat(), unread };
+}
+
 async function readPending(): Promise<QueuedAction[]> {
   try {
     const raw = JSON.parse(await CalFfi.pendingWidgetActionsJson()) as QueuedAction[];
@@ -98,14 +132,76 @@ export function consumeQueuedActionsApplied(): boolean {
 // nothing left to do that this pass will not already have done.
 let draining = false;
 
+/** There is nothing a spoken request could be created in. */
+class NoHome extends Error {}
+
+/** Where it could go was not readable: nothing was asked for yet. */
+class HomeUnread extends Error {}
+const unread = (err: unknown): never => {
+  throw new HomeUnread(errorWireText(err));
+};
+
+/** Whether a request that failed with `err` changed nothing and may succeed
+ *  later: the provider is busy, was not reached, or wants a new sign-in. */
+const mayComeLater = (err: unknown): boolean =>
+  writeNeverLanded(err) && (isProviderBusy(err) || neverSent(err) || codeOf(err) === 'auth');
+
+/** How long a request that waits is left alone. The queue is drained after every
+ *  change in the app, also after the one a failed request reports itself, and each
+ *  try can hold up what you save meanwhile. */
+const REST_MS = 5 * 60_000;
+
+/** When each request that waits was tried last. */
+const triedAt = new Map<string, number>();
+
+const rests = (id: string): boolean => {
+  const since = Date.now() - (triedAt.get(id) ?? -Infinity);
+  // A clock set back does not make it wait longer.
+  return since >= 0 && since < REST_MS;
+};
+
+/** The next drain tries everything that waits once more: you opened the app, or the
+ *  system gave it a moment in the background. */
+export function retryWaitingRequests(): void {
+  triedAt.clear();
+}
+
+/** Say what became of a spoken request that failed. Whether it stays queued. */
+async function spokenFailed(action: QueuedAction, err: unknown): Promise<boolean> {
+  void logLine('warn', `queued ${action.action} failed: ${errorWireText(err)}`);
+  if (err instanceof HomeUnread) return true;
+  const what = action.action === 'createTask' ? 'task' : 'event';
+  const say = (how: string) =>
+    i18n.t(`mobile.spoken.${what}.${how}`, {
+      title: action.title?.trim(),
+      reason: eventWriteFailureReason(err, i18n.t),
+    });
+  if (mayComeLater(err)) {
+    // It stays also where that could not be kept to be said.
+    await tellRequestWaits(action.id, say('later')).catch(() => undefined);
+    return true;
+  }
+  await tellOfRequest(
+    action.id,
+    say(err instanceof NoHome ? 'nowhere' : writeNeverLanded(err) ? 'failed' : 'unsure'),
+  );
+  return false;
+}
+
 /**
- * Perform every queued widget tap, then clear it. Never throws.
+ * Perform every queued request, then clear it. Never throws.
  *
- * An action is cleared after being ATTEMPTED, not only after succeeding. A tap
- * that cannot be carried out — the task deleted meanwhile, its list gone — would
+ * A tap is cleared after being ATTEMPTED, not only after succeeding. One that
+ * cannot be carried out — the task deleted meanwhile, its list gone — would
  * otherwise sit in the queue forever, and because the widget hides anything
- * queued, that row would stay invisible for good. A dropped tap is recoverable:
- * the task is still there in the app.
+ * queued, that row would stay invisible for good. Where the provider cannot
+ * take it now it waits with the pending changes, and what it turns away stays
+ * there as failed. Only a task whose list could not be read is looked for once
+ * more.
+ *
+ * What was asked of Siri stays queued while nothing of it went out and it may
+ * succeed later, and is tried again every few minutes at most (`REST_MS`).
+ * Anything else that fails is said (`requestNotice.ts`).
  *
  * Returns true when something was applied, so the caller knows the snapshot is
  * now out of date.
@@ -120,40 +216,45 @@ export async function drainQueuedActions(): Promise<boolean> {
     // The task catalogue is only needed to plan a check-off cascade, so it is
     // loaded only when a tap is actually queued — a spoken "new event" must not
     // pay for a full fan-out, nor be dropped because one failed.
-    let lists: TaskList[] = [];
-    let allTasks: Task[] = [];
-    if (pending.some((a) => a.action === 'toggle')) {
-      try {
-        lists = await listTaskLists();
-        allTasks = (
-          await Promise.all(lists.map((l) => getTasks(l.id).catch(() => [] as Task[])))
-        ).flat();
-      } catch {
-        // Could not read the catalogue at all — leave the queue for the next
-        // pass rather than clearing taps nothing was even attempted for.
-        return false;
-      }
-    }
-    const byId = new Map(allTasks.map((t) => [t.id, t]));
-    const listById = new Map(lists.map((l) => [l.id, l]));
+    let catalogue: Catalogue | null = null;
 
     let applied = false;
     for (const action of pending) {
+      if (rests(action.id)) continue;
+      if (action.action === 'toggle' && catalogue == null) {
+        try {
+          catalogue = await readCatalogue();
+        } catch {
+          // Could not read the catalogue at all — leave the taps for the next
+          // pass rather than clearing what was not even attempted.
+          continue;
+        }
+      }
       try {
-        if (action.version === SUPPORTED_VERSION && action.action === 'toggle') {
+        if (
+          action.version === SUPPORTED_VERSION &&
+          action.action === 'toggle' &&
+          catalogue != null
+        ) {
+          const { tasks, lists, unread: listsUnread } = catalogue;
           // `itemId` is optional on the union — a `toggle` without one is a
           // malformed entry, not a task that happens to be missing.
-          const task = action.itemId != null ? byId.get(action.itemId) : undefined;
+          const task = tasks.find((t) => t.id === action.itemId);
+          const list = action.containerId;
+          if (task == null && list != null && listsUnread.has(list)) continue;
           // Gone, or already terminal: both are a state the tap cannot improve
           // on, so neither is a failure.
           if (task != null && task.status !== 'completed' && task.status !== 'cancelled') {
             // Reads the synced check-off mode fresh and applies the cascade —
             // exactly what a tap on the row in the app would have done.
-            const done = await applyTaskToggle(task, listById.get(task.list_id), allTasks);
-            if (done != null) {
-              applied = true;
-              appliedUnseen = true;
-            }
+            // Counted before: one that failed may have changed some of the family.
+            applied = true;
+            appliedUnseen = true;
+            // The next tap may be on the same family, which stands otherwise now.
+            catalogue = null;
+            await applyTaskToggle(task, lists.find((l) => l.id === task.list_id), tasks, {
+              by: 'widget',
+            });
           }
         } else if (action.version === SUPPORTED_VERSION && action.action === 'createEvent') {
           if (await createSpokenEvent(action)) {
@@ -166,9 +267,14 @@ export async function drainQueuedActions(): Promise<boolean> {
             appliedUnseen = true;
           }
         }
-      } catch {
-        // Attempted and failed. Cleared below all the same — see the note above.
+        if (action.action !== 'toggle') await forgetRequest(action.id).catch(() => undefined);
+      } catch (err) {
+        if (action.action !== 'toggle' && (await spokenFailed(action, err).catch(() => false))) {
+          triedAt.set(action.id, Date.now());
+          continue;
+        }
       }
+      triedAt.delete(action.id);
       await CalFfi.clearWidgetAction(action.id).catch(() => undefined);
     }
     return applied;
@@ -207,13 +313,12 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
   const start = action.startsAt ? new Date(action.startsAt) : null;
   if (!title || start == null || Number.isNaN(start.getTime())) return false;
 
-  const calendars = await listCalendars();
+  const calendars = await listCalendars().catch(unread);
   const writable = calendars.filter((c) => !c.read_only);
-  if (writable.length === 0) return false;
+  if (writable.length === 0) throw new NoHome();
   const spoken = action.calendarId ? writable.find((c) => c.id === action.calendarId) : undefined;
   const preferred = spoken ? null : await readLastUsedCalendar().catch(() => null);
-  const target = spoken ?? writable.find((c) => c.id === preferred) ?? writable[0];
-  if (target == null) return false;
+  const target = spoken ?? writable.find((c) => c.id === preferred) ?? writable[0]!;
 
   await createEvent({
     calendar_id: target.id,
@@ -254,12 +359,11 @@ async function createSpokenTask(action: QueuedAction): Promise<boolean> {
   const title = action.title?.trim();
   if (!title) return false;
 
-  const lists = await listTaskLists();
-  if (lists.length === 0) return false;
+  const lists = await listTaskLists().catch(unread);
+  if (lists.length === 0) throw new NoHome();
   const spoken = action.listId ? lists.find((l) => l.id === action.listId) : undefined;
   const preferred = spoken ? null : await readLastUsedTaskList().catch(() => null);
-  const target = spoken ?? lists.find((l) => l.id === preferred) ?? lists[0];
-  if (target == null) return false;
+  const target = spoken ?? lists.find((l) => l.id === preferred) ?? lists[0]!;
 
   const asked = action.scheduledAt ? new Date(action.scheduledAt) : null;
   const day = asked != null && !Number.isNaN(asked.getTime()) ? asked : null;

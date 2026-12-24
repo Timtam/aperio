@@ -231,10 +231,17 @@ function waitingText(change: PendingChange, paused: boolean, t: Translate): stri
   return t('pendingChanges.waiting.because', { reason: pendingReason(change.reason, t) });
 }
 
+/** Whether it creates a task beside the one that was completed, whose title it
+ *  has. */
+function createsTask({ kind }: Pick<PendingChange, 'kind'>): boolean {
+  return kind === 'next_turn' || kind === 'turn_record';
+}
+
 /** What the change asks you. */
 function questionOf(change: PendingChange): string {
   if (change.what == null) return 'unreadable';
-  if (change.account_changed) return 'accountChanged';
+  // Nobody else has a hand in what is to be created.
+  if (change.account_changed || createsTask(change)) return 'accountChanged';
   if (change.what.theirs == null) return 'missing';
   return change.kind === 'delete_task' ? 'delete' : 'edit';
 }
@@ -244,7 +251,6 @@ function questionOf(change: PendingChange): string {
 export function pendingCannotKeep(change: PendingChange, t: Translate): string | null {
   const { what } = change;
   if (change.state !== 'question' || what == null || what.can_keep_mine) return null;
-  if (what.theirs != null) return t('pendingChanges.cannotKeepMine');
   return change.account_changed ? t('pendingChanges.question.missing') : null;
 }
 
@@ -398,16 +404,32 @@ function clockOf(time: string, language: string): string {
  * what, and for one you decide about also what the provider has now. Of a
  * deletion you decide about: what somebody else changed there. Where the
  * account changed, all that is different there comes first: it says whether that
- * is your task at all.
+ * is your task at all. Of a task to be created: its days.
  */
 export function pendingParts(change: PendingChange, words: PendingWords): string[] {
   const { what } = change;
   if (what == null) return [];
+  if (createsTask(change)) return daysOf(what, words);
   const yours = new Set(what.fields.map(partOf));
   const theirs = new Set(what.their_fields.map(partOf));
   const only = [...theirs].filter((part) => !yours.has(part));
   const parts = what.after == null || change.account_changed ? [...only, ...yours] : [...yours];
   return parts.map((part) => partSentence(part, what, theirs.has(part), words));
+}
+
+/** The days a task to be created has. */
+function daysOf({ after }: PendingEdit, words: PendingWords): string[] {
+  if (after == null) return [];
+  const days = [
+    ['planned', after.scheduled_date],
+    ['deadline', after.deadline_date],
+    ['resurface', after.resurface_date],
+  ] as const;
+  return days.flatMap(([part, day]) => {
+    const value = day == null ? null : partText(part, after, words);
+    const label = words.t(`pendingChanges.part.${part}`);
+    return value == null ? [] : [words.t('pendingChanges.changed.created', { label, value })];
+  });
 }
 
 /** `there`: somebody else changed the part too. */
@@ -550,6 +572,8 @@ export function pendingActions(change: PendingChange): PendingActions {
     remove: change.state === 'given_up',
     open:
       change.task_id != null &&
+      // The task it knows is the one that was completed.
+      !createsTask(change) &&
       change.state !== 'given_up' &&
       !(change.state === 'landed' && change.kind === 'delete_task'),
     decide,
@@ -574,19 +598,20 @@ export function accountRemovalMessage(
   return `${question} ${t('pendingChanges.removeAccount', { count: open.length })}`;
 }
 
+/** The two answers to a change that asks: yours or theirs. */
+export function pendingChoices(change: PendingChange, t: Translate): { mine: string; theirs: string } {
+  const choice = (whose: string) => t(`pendingChanges.keep.${whose}.${change.kind}`);
+  return { mine: choice('mine'), theirs: choice('theirs') };
+}
+
 /** What giving a change up costs, for the question before it. */
 export function pendingDiscardMessage(change: PendingChange, t: Translate): string {
   const { title } = change;
-  if (change.state === 'refused') {
+  if (change.state === 'refused' && !createsTask(change)) {
     const part = arrivedInPart(change.reason) ? 'discardPartlyMessage' : 'discardRefusedMessage';
     return t(`pendingChanges.${part}`, { title });
   }
-  const costs = t(
-    change.kind === 'delete_task'
-      ? 'pendingChanges.discardDeletionMessage'
-      : 'pendingChanges.discardMessage',
-    { title },
-  );
+  const costs = t(`pendingChanges.discardMessage.${change.kind}`, { title });
   return change.unsure ? `${costs} ${t('pendingChanges.discardUnsure')}` : costs;
 }
 

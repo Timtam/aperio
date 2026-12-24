@@ -57,6 +57,7 @@ export type { WriteRefusal } from './generated/WriteRefusal';
 // are in `shared/pendingChanges.ts`.
 export type { OperationKind } from './generated/OperationKind';
 export type { OperationState } from './generated/OperationState';
+export type { SavedBy } from './generated/SavedBy';
 export type { PendingAccount } from './generated/PendingAccount';
 export type { PendingChange } from './generated/PendingChange';
 export type { PendingChanges } from './generated/PendingChanges';

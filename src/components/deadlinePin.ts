@@ -35,7 +35,7 @@ import { writeSilentBatch, type SilentBatchReads } from './silentTaskBatch';
  * go; a busy provider holds back the rest of its account. What it wrote comes
  * back (the planned copies, and each task as its write left it, in the same
  * order), and its sentence for the announcement: only when every write
- * landed, as on the phone (a failure is in the log). What of it waits, the
+ * landed, as on the phone (the list of the pending changes says a failure). What of it waits, the
  * pass says once for all it wrote. `today` is the pass's
  * day: one day for its plans, writes and markers, also where it runs past
  * midnight.

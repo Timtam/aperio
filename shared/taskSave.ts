@@ -1,7 +1,7 @@
 /** A task's save or deletion as a surface hands it on, and what it says of one
  *  that waits (`DESIGN-write-operations.md` §9.4.7). */
 
-import type { PendingChange, PendingChanges, Task } from './types';
+import type { PendingChange, PendingChanges, SavedBy, Task } from './types';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -17,6 +17,10 @@ export interface TaskSave {
    *  now, it is kept on this device and the task comes back with `pending`.
    *  Without it such a save fails, as it must where a later step needs it. */
   mayWait?: boolean;
+  /** Who makes it; you, where nothing else is said. Turned away, one that Aperio
+   *  makes by itself or that you made on the widget stays in the list of the
+   *  pending changes, which says so. The save fails all the same. */
+  by?: SavedBy;
 }
 
 /** What the sentences about waiting changes need to know of them. */

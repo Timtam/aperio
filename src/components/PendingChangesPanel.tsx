@@ -8,6 +8,7 @@ import {
   pendingAccountState,
   pendingActions,
   pendingCannotKeep,
+  pendingChoices,
   pendingDiscardMessage,
   pendingGroups,
   pendingParts,
@@ -319,6 +320,7 @@ export function PendingChangesPanel() {
             const can = now?.can ?? pendingActions(change);
             const parts = pendingParts(change, words);
             const cannotKeep = pendingCannotKeep(change, t);
+            const choices = pendingChoices(change, t);
             return (
               <>
                 <FocusableNote>
@@ -332,17 +334,8 @@ export function PendingChangesPanel() {
                 {cannotKeep && <FocusableNote>{cannotKeep}</FocusableNote>}
                 <div className="settings-panel__actions">
                   {can.retry && button(t('pendingChanges.retry'), () => retry(change))}
-                  {can.keepMine &&
-                    button(
-                      t(
-                        change.kind === 'delete_task'
-                          ? 'pendingChanges.deleteAnyway'
-                          : 'pendingChanges.keepMine',
-                      ),
-                      () => decide(change, true),
-                    )}
-                  {can.decide &&
-                    button(t('pendingChanges.keepTheirs'), () => decide(change, false))}
+                  {can.keepMine && button(choices.mine, () => decide(change, true))}
+                  {can.decide && button(choices.theirs, () => decide(change, false))}
                   {can.open && button(t('pendingChanges.open'), () => openTask(change))}
                   {can.discard && button(t('pendingChanges.discard'), () => setDiscarding(change))}
                   {can.remove &&
