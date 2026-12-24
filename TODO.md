@@ -1752,6 +1752,18 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       ersten Lesen neu angelegt oder umgeschrieben werden, ist beim Bau zu
       klären. Messbar erst mit einem Todoist-Testkonto.
 
+### B18 · Ein Kalender, den zwei Konten führen `[ ]`
+
+- [ ] **Er steht zweimal da, unter demselben Konto.** Google vergibt für einen
+      Feiertags- oder Teamkalender in jedem Konto dieselbe Kennung. Aperio
+      zeigt dann zwei Zeilen, und beide nennen das Konto, über das Aperio ihn
+      liest und schreibt; das andere fehlt. Welches das ist, kann nach jedem
+      Start wechseln (die Registry kennt je Kennung ein Konto, das zuletzt
+      gelistete gilt). Am Desktop war das schon so, am Handy seit Stufe 3-1
+      des Vorgangs-Bogens (vorher nannte jede Zeile ihr eigenes Konto).
+      Vorschlag: den Kalender einmal zeigen, mit fester Wahl des Kontos (eines
+      mit Schreibrecht zuerst). Gefunden in der Prüfrunde von 3-1.
+
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
 ### C1 · Task-Recurrence in EWS & Todoist (§9.1)

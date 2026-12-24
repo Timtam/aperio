@@ -42,7 +42,7 @@ mod series;
 mod swr;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Bumped whenever the adapter event-mapping changes in a way that requires
 /// RE-FETCHING already-cached external events — i.e. when the same provider data

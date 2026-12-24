@@ -1,74 +1,28 @@
 //! Task list and task commands.
 
 use adapter_local::LocalAdapter;
-use cal_core::{
-    MemberRight, NewTask, Section, Task, TaskList, TaskListShare, TaskUser, TasksFeature,
-};
+use cal_core::{MemberRight, NewTask, Section, Task, TaskListShare, TaskUser, TasksFeature};
 use serde::Deserialize;
 use std::sync::Arc;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 use tauri::{AppHandle, State};
 
-use plugin_core::{PluginManager, TaskCapabilities};
+use host_core::builtin_adapters::task_capabilities_for_account;
+use plugin_core::PluginManager;
 // The row shape is declared once, in host-core, so the desktop and the mobile
 // bridge cannot answer with different fields — see `host_core::wire`.
 use host_core::wire::TaskListRow;
 
 use super::cache_swr;
-use super::cache_swr::TauriCacheObserver;
+use super::reads::read_host;
 use super::{CommandError, CommandResult};
 use crate::accounts::{AccountsRepo, AdapterKind};
-use crate::cache::{own_person, CacheObserver, CacheStore, Lookup, RefreshCoordinator, SyncScope};
+use crate::cache::{own_person, CacheStore, Lookup, SyncScope};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
-use crate::overrides::{
-    apply_color_to_sections, apply_color_to_task_lists, apply_to_task_lists, OverridesRepo,
-};
+use crate::overrides::{apply_color_to_sections, OverridesRepo};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
 use crate::reminders::SchedulerHandle;
-
-/// The local SQLite store's task capabilities. Unlike a plugin-backed
-/// account it has no manifest, so we hard-code what the store actually
-/// supports: it nests projects (`task_lists.parent_id`) and groups
-/// tasks into sections, on top of the cal-core-native subtasks /
-/// recurrence / cross-list-move support the default already carries.
-fn local_task_capabilities() -> TaskCapabilities {
-    TaskCapabilities {
-        nested_projects: true,
-        sections: true,
-        manageable_sections: true,
-        create_lists: true,
-        delete_lists: true,
-        // Its own column, so the planned block round-trips exactly.
-        task_span: true,
-        ..TaskCapabilities::default()
-    }
-}
-
-/// Resolve an account's task capabilities from its plugin manifest: the
-/// local store reports its own capabilities; accounts whose plugin we can't
-/// resolve fall back to the permissive cal-core-native default. Unlike
-/// `host_core::builtin_adapters::recurrence_capabilities_for_account`, the
-/// built-in manifests are not asked: besides the local store, the only one
-/// is the phone's own calendar, which has no account on the desktop.
-fn task_caps_for_account(
-    account_id: &str,
-    account_kinds: &std::collections::HashMap<String, AdapterKind>,
-    plugin_manager: &PluginManager,
-) -> TaskCapabilities {
-    if account_id == LOCAL_ID {
-        return local_task_capabilities();
-    }
-    let Some(kind) = account_kinds.get(account_id) else {
-        return TaskCapabilities::default();
-    };
-    // Which plugin serves this kind is the PLUGIN's own statement, read from
-    // its manifest; a kind with no plugin gets the defaults.
-    plugin_manager
-        .plugin_for_adapter_kind(kind.as_str())
-        .map(|p| p.manifest.tasks.clone())
-        .unwrap_or_default()
-}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateTaskListRequest {
@@ -91,119 +45,14 @@ pub struct CreateTaskListRequest {
     pub color_label: Option<String>,
 }
 
+/// Every task list with its account and what it keeps
+/// (`host_core::reads::ReadHost::task_lists`, the phone's `task_lists_json`).
 #[tauri::command]
 pub async fn list_task_lists(
     app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
-    db: State<'_, DbHandle>,
 ) -> CommandResult<Vec<TaskListRow>> {
-    let registry = Arc::clone(&registry);
-    let cache = Arc::clone(&cache);
-    let coord = Arc::clone(&coord);
-    let local = adapter.list_task_lists().await?;
-    for l in &local {
-        registry.note_task_list_route(&l.id, LOCAL_ID);
-    }
-    // External task lists: serve from the snapshot cache, refresh in the
-    // background (stale-while-revalidate) so the sidebar isn't gated on
-    // the slowest provider at startup.
-    let mut external = external_task_lists_swr(&app, &registry, &cache, &coord).await;
-    let mut out = local;
-    out.append(&mut external);
-    let shared = db.shared();
-    let repo = OverridesRepo::new(&shared);
-    apply_to_task_lists(&repo, &mut out);
-    apply_color_to_task_lists(&repo, &mut out);
-    // Snapshot account_id → adapter_kind once so the per-row caps
-    // lookup is a cheap map hit. Same permissive-on-failure default
-    // as the calendar path: a read failure degrades to "every account
-    // looks local" → full cal-core-native capabilities.
-    let account_kinds: std::collections::HashMap<String, AdapterKind> = AccountsRepo::new(&shared)
-        .list()
-        .map(|accounts| {
-            accounts
-                .into_iter()
-                .map(|a| (a.id, a.adapter_kind))
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(out
-        .into_iter()
-        .map(|list| {
-            let account_id = registry
-                .account_for_task_list(&list.id)
-                .unwrap_or_else(|| LOCAL_ID.to_string());
-            let task_capabilities =
-                task_caps_for_account(&account_id, &account_kinds, &plugin_manager);
-            TaskListRow {
-                inner: list,
-                account_id,
-                task_capabilities,
-            }
-        })
-        .collect())
-}
-
-/// Cache-first aggregation of every external account's task lists. Serves
-/// the snapshot instantly (registering routes so `get_tasks` can resolve
-/// them), refreshing past the freshness window. On a cold miss it fetches
-/// synchronously and writes through; on a network error it falls back to
-/// any stale snapshot.
-async fn external_task_lists_swr(
-    app: &AppHandle,
-    registry: &Arc<AdapterRegistry>,
-    cache: &Arc<CacheStore>,
-    coord: &Arc<RefreshCoordinator>,
-) -> Vec<TaskList> {
-    let mut out = Vec::new();
-    for (account, adapter) in registry.snapshot_task_adapters() {
-        let state = cache
-            .get_sync_state(&account, SyncScope::TaskLists, "")
-            .ok()
-            .flatten();
-        // Cache-first, never blocking — see `external_calendars_swr` for
-        // the rationale (a slow provider's catalog enumeration must not gate
-        // `storeLoading` and therefore the whole UI at startup). Serve the
-        // snapshot (empty on first run) and spawn a deduplicated background
-        // refresh when missing or stale; `cache-updated` re-runs this listing
-        // and re-fetches items once it lands.
-        let cached = cache_swr::rows_or_logged_empty(
-            cache.read_task_lists(&account),
-            "task-lists listing",
-            &account,
-        );
-        for l in &cached {
-            registry.note_task_list_route(&l.id, &account);
-        }
-        if cache_swr::is_stale(&state, cache_swr::SWR_TTL_SECS) {
-            let adapter_bg = Arc::clone(&adapter);
-            let reg = Arc::clone(registry);
-            let acc = account.clone();
-            let rt = tauri::async_runtime::handle();
-            cache_swr::spawn_refresh(
-                rt.inner(),
-                Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-                Arc::clone(cache),
-                Arc::clone(coord),
-                SyncScope::TaskLists,
-                account.clone(),
-                String::new(),
-                move || async move { adapter_bg.list_task_lists().await },
-                move |c, lists: &[TaskList]| {
-                    for l in lists {
-                        reg.note_task_list_route(&l.id, &acc);
-                    }
-                    c.replace_task_lists(&acc, lists)
-                },
-            );
-        }
-        out.extend(cached);
-    }
-    out
+    Ok(read_host(&app).task_lists(&plugin_manager).await?)
 }
 
 #[tauri::command]
@@ -241,7 +90,11 @@ pub async fn create_task_list(
         return Ok(TaskListRow {
             inner: list,
             account_id: LOCAL_ID.to_string(),
-            task_capabilities: local_task_capabilities(),
+            task_capabilities: task_capabilities_for_account(
+                &plugin_manager,
+                LOCAL_ID,
+                &Default::default(),
+            ),
         });
     }
 
@@ -272,7 +125,8 @@ pub async fn create_task_list(
                 .collect()
         })
         .unwrap_or_default();
-    let task_capabilities = task_caps_for_account(&account, &account_kinds, &plugin_manager);
+    let task_capabilities =
+        task_capabilities_for_account(&plugin_manager, &account, &account_kinds);
     Ok(TaskListRow {
         inner: list,
         account_id: account,
@@ -390,83 +244,11 @@ pub async fn reparent_task_list(
     Ok(())
 }
 
+/// The tasks of one list (`host_core::reads::ReadHost::tasks`, the phone's
+/// `tasks_json`).
 #[tauri::command]
-pub async fn get_tasks(
-    app: AppHandle,
-    adapter: State<'_, LocalAdapter>,
-    registry: State<'_, Arc<AdapterRegistry>>,
-    cache: State<'_, Arc<CacheStore>>,
-    coord: State<'_, Arc<RefreshCoordinator>>,
-    list_id: String,
-) -> CommandResult<Vec<Task>> {
-    let account = registry
-        .account_for_task_list(&list_id)
-        .unwrap_or_else(|| LOCAL_ID.to_string());
-    if account == LOCAL_ID {
-        return Ok(adapter.get_tasks(&list_id).await?);
-    }
-    let Some(ext) = registry.task_adapter(&account) else {
-        return Err(CommandError::from(
-            host_core::registry::task_list_not_routable(&list_id),
-        ));
-    };
-
-    // Stale-while-revalidate: serve the snapshot instantly when we have
-    // one, refreshing in the background past the freshness window.
-    let state = cache
-        .get_sync_state(&account, SyncScope::Tasks, &list_id)
-        .ok()
-        .flatten();
-    if cache_swr::has_snapshot(&state) {
-        let cached = cache_swr::rows_or_logged_empty(
-            cache.read_tasks(&account, &list_id),
-            "tasks",
-            &list_id,
-        );
-        if cache_swr::is_stale(&state, cache_swr::SWR_TTL_SECS) {
-            let ext_bg = Arc::clone(&ext);
-            let cache_bg = Arc::clone(&cache);
-            let acc = account.clone();
-            let list = list_id.clone();
-            let rt = tauri::async_runtime::handle();
-            cache_swr::spawn_item_refresh(
-                rt.inner(),
-                Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-                Arc::clone(&cache),
-                Arc::clone(&coord),
-                SyncScope::Tasks,
-                account.clone(),
-                list_id.clone(),
-                move || async move {
-                    cache_swr::refresh_tasks(&cache_bg, ext_bg.as_ref(), &acc, &list).await
-                },
-            );
-        }
-        return Ok(cached);
-    }
-
-    // Cold path: no snapshot yet. Don't block the first paint on the
-    // network — serve whatever rows exist now (usually none on a genuine
-    // cold start) and refresh in the background; `cache-updated` fills the
-    // list in when the fetch lands.
-    let snapshot =
-        cache_swr::rows_or_logged_empty(cache.read_tasks(&account, &list_id), "tasks", &list_id);
-    let ext_bg = Arc::clone(&ext);
-    let cache_bg = Arc::clone(&cache);
-    let acc = account.clone();
-    let list = list_id.clone();
-    let rt = tauri::async_runtime::handle();
-    cache_swr::spawn_item_refresh(
-        rt.inner(),
-        Arc::new(TauriCacheObserver { app: app.clone() }) as Arc<dyn CacheObserver>,
-        Arc::clone(&cache),
-        Arc::clone(&coord),
-        SyncScope::Tasks,
-        account.clone(),
-        list_id.clone(),
-        move || async move { cache_swr::refresh_tasks(&cache_bg, ext_bg.as_ref(), &acc, &list).await },
-    );
-    Ok(snapshot)
+pub async fn get_tasks(app: AppHandle, list_id: String) -> CommandResult<Vec<Task>> {
+    Ok(read_host(&app).tasks(&list_id).await?)
 }
 
 /// List the sections (Vikunja buckets / Todoist sections) of one

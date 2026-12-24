@@ -1,0 +1,595 @@
+//! The one read path, against the real local store and cache, with a provider
+//! that notes what it is asked.
+
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use cal_core::{FreeBusy, NewContact, NewEvent, NewTask};
+use chrono::{NaiveDate, TimeZone, Utc};
+use rusqlite::params;
+
+use super::*;
+use crate::birthdays::birthday_calendar_id;
+use crate::cache::tests::{
+    calendar, contact, contact_list, event, logged, task, task_list, ACC, CAL, LIST,
+};
+use crate::cache::{CacheRefreshStatus, CacheUpdatedPayload};
+use crate::event_groups::NewMember;
+use crate::event_write::event_at_target;
+use crate::overrides::ContainerKind as Named;
+
+/// One account behind all three traits: what it holds, and what it was asked.
+#[derive(Default)]
+struct Provider {
+    calendars: Vec<Calendar>,
+    task_lists: Vec<TaskList>,
+    books: Vec<ContactList>,
+    events: Vec<Event>,
+    tasks: Vec<Task>,
+    contacts: Vec<Contact>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl Provider {
+    fn note(&self, call: String) {
+        self.asked.lock().unwrap().push(call);
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl CalendarFeature for Provider {
+    async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+        self.note("calendars".into());
+        Ok(self.calendars.clone())
+    }
+    async fn get_events(&self, id: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+        self.note(format!("events {id}"));
+        Ok(self.events.clone())
+    }
+    async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
+        unreachable!("reads write nothing")
+    }
+    async fn update_event(&self, _: Event) -> cal_core::Result<Event> {
+        unreachable!("reads write nothing")
+    }
+    async fn delete_event(&self, _: &str, _: bool) -> cal_core::Result<()> {
+        unreachable!("reads write nothing")
+    }
+    async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
+        unreachable!("no view asks for it here")
+    }
+    fn moves_events(&self) -> bool {
+        true
+    }
+}
+
+#[async_trait]
+impl TasksFeature for Provider {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        self.note("task lists".into());
+        Ok(self.task_lists.clone())
+    }
+    async fn get_tasks(&self, id: &str) -> cal_core::Result<Vec<Task>> {
+        self.note(format!("tasks {id}"));
+        Ok(self.tasks.clone())
+    }
+    async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
+        unreachable!("reads write nothing")
+    }
+    async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
+        unreachable!("reads write nothing")
+    }
+    async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+        unreachable!("reads write nothing")
+    }
+}
+
+#[async_trait]
+impl ContactsFeature for Provider {
+    async fn list_contact_lists(&self) -> cal_core::Result<Vec<ContactList>> {
+        self.note("books".into());
+        Ok(self.books.clone())
+    }
+    async fn get_contacts(&self, id: &str) -> cal_core::Result<Vec<Contact>> {
+        self.note(format!("contacts {id}"));
+        Ok(self.contacts.clone())
+    }
+    async fn search_contacts(&self, _: &str) -> cal_core::Result<Vec<Contact>> {
+        unreachable!("no view asks for it here")
+    }
+    async fn create_contact(&self, _: &str, _: NewContact) -> cal_core::Result<Contact> {
+        unreachable!("reads write nothing")
+    }
+    async fn update_contact(&self, _: Contact) -> cal_core::Result<Contact> {
+        unreachable!("reads write nothing")
+    }
+    async fn delete_contact(&self, _: &str) -> cal_core::Result<()> {
+        unreachable!("reads write nothing")
+    }
+}
+
+/// What the host was told to read again.
+#[derive(Default)]
+struct Heard(Mutex<Vec<String>>);
+
+impl CacheObserver for Heard {
+    fn cache_updated(&self, payload: &CacheUpdatedPayload) {
+        let heard = format!("{} {}", payload.scope, payload.container_id);
+        self.0.lock().unwrap().push(heard.trim_end().to_owned());
+    }
+    fn refresh_status(&self, _: &CacheRefreshStatus) {}
+}
+
+/// A host with one external account, `ACC`, that `provider` answers for.
+struct Fixture {
+    db: DbHandle,
+    local: LocalAdapter,
+    plugins: Arc<PluginManager>,
+    registry: Arc<AdapterRegistry>,
+    cache: Arc<CacheStore>,
+    coord: Arc<RefreshCoordinator>,
+    heard: Arc<Heard>,
+    provider: Arc<Provider>,
+}
+
+impl Fixture {
+    fn new(kind: &str, provider: Provider) -> Self {
+        let db = DbHandle::open_in_memory().unwrap();
+        db.with_conn(|c| {
+            c.execute(
+                "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                 VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                params![ACC, kind],
+            )
+        })
+        .unwrap();
+        let plugins = Arc::new(PluginManager::new("0.1.0"));
+        let secrets = Arc::new(sync_engine::test_support::FakeSecrets::default());
+        let registry = Arc::new(AdapterRegistry::new(Arc::clone(&plugins), secrets));
+        let provider = Arc::new(provider);
+        registry.register_host_adapter(
+            ACC,
+            Some(Arc::clone(&provider) as Arc<dyn CalendarFeature>),
+            Some(Arc::clone(&provider) as Arc<dyn TasksFeature>),
+        );
+        registry.register_host_contacts(ACC, Arc::clone(&provider) as Arc<dyn ContactsFeature>);
+        Self {
+            local: LocalAdapter::new(db.shared()),
+            plugins,
+            registry,
+            cache: Arc::new(CacheStore::new(db.clone())),
+            coord: Arc::new(RefreshCoordinator::new()),
+            heard: Arc::default(),
+            provider,
+            db,
+        }
+    }
+
+    fn reads(&self) -> ReadHost<'_> {
+        ReadHost {
+            local: &self.local,
+            registry: &self.registry,
+            cache: &self.cache,
+            coord: &self.coord,
+            db: &self.db,
+            runtime: tokio::runtime::Handle::current(),
+            observer: Arc::clone(&self.heard) as Arc<dyn CacheObserver>,
+        }
+    }
+
+    /// Make every snapshot kept so far this many seconds old.
+    fn age(&self, seconds: i64) {
+        let at = (Utc::now() - chrono::Duration::seconds(seconds)).to_rfc3339();
+        self.db
+            .with_conn(|c| c.execute("UPDATE cache_sync_state SET last_refreshed_at = ?1", [at]))
+            .unwrap();
+    }
+
+    /// The next read of this cache table fails.
+    fn break_table(&self, table: &str) {
+        self.db
+            .with_conn(|c| c.execute(&format!("ALTER TABLE {table} RENAME TO gone_{table}"), []))
+            .unwrap();
+    }
+
+    fn heard(&self) -> Vec<String> {
+        self.heard.0.lock().unwrap().clone()
+    }
+}
+
+/// Let what a read queued run to its end: on this one thread the refreshes
+/// wait for nothing but their turn.
+async fn settled() {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
+fn day(d: u32) -> DateRange {
+    let at = |d| Utc.with_ymd_and_hms(2026, 5, d, 0, 0, 0).unwrap();
+    DateRange::new(at(d), at(d + 1))
+}
+
+fn ids<T>(rows: &[T], id: impl Fn(&T) -> &str) -> Vec<String> {
+    rows.iter().map(|row| id(row).to_owned()).collect()
+}
+
+#[tokio::test]
+async fn calendars_come_from_the_store_and_the_cache_and_ask_nobody() {
+    let f = Fixture::new("caldav", Provider::default());
+    let home = f.local.create_calendar("Home", None, None, None).unwrap();
+    f.cache.replace_calendars(ACC, &[calendar(CAL)]).unwrap();
+    let shared = f.db.shared();
+    OverridesRepo::new(&shared)
+        .set(CAL, Named::Calendar, "My name for it")
+        .unwrap();
+
+    let rows = f.reads().calendars(&f.plugins).await.unwrap();
+
+    let shown = rows
+        .iter()
+        .filter(|r| r.account_id == ACC || r.inner.id == home.id)
+        .map(|r| (r.inner.name.as_str(), r.account_id.as_str(), r.moves_events))
+        .collect::<Vec<_>>();
+    let expected = [("Home", LOCAL_ID, false), ("My name for it", ACC, true)];
+    assert_eq!(shown, expected);
+    assert_eq!(f.registry.account_for_calendar(CAL).as_deref(), Some(ACC));
+    let local = f.registry.account_for_calendar(&home.id);
+    assert_eq!(local.as_deref(), Some(LOCAL_ID));
+    settled().await;
+    assert_eq!(f.provider.asked(), [""; 0], "the snapshot is fresh");
+}
+
+#[tokio::test]
+async fn containers_never_listed_are_asked_for_and_the_host_hears_of_them() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            calendars: vec![calendar(CAL)],
+            task_lists: vec![task_list(LIST)],
+            books: vec![contact_list("book-1")],
+            ..Provider::default()
+        },
+    );
+    let reads = f.reads();
+    let calendars = reads.calendars(&f.plugins).await.unwrap();
+    let lists = reads.task_lists(&f.plugins).await.unwrap();
+    let books = reads.contact_lists().await.unwrap();
+    // The answer does not wait for the provider.
+    assert!(calendars.iter().all(|r| r.account_id == LOCAL_ID));
+    assert!(lists.iter().all(|r| r.account_id == LOCAL_ID));
+    assert!(books.iter().all(|r| r.account_id == LOCAL_ID));
+    assert_eq!(f.provider.asked(), [""; 0]);
+
+    settled().await;
+
+    assert_eq!(f.provider.asked(), ["calendars", "task lists", "books"]);
+    assert_eq!(f.heard(), ["calendars", "task_lists", "contact_lists"]);
+    // The refresh says whose they are too: their items can be read at once.
+    let registry = &f.registry;
+    assert_eq!(registry.account_for_calendar(CAL).as_deref(), Some(ACC));
+    assert_eq!(registry.account_for_task_list(LIST).as_deref(), Some(ACC));
+    let book = registry.account_for_contact_list("book-1");
+    assert_eq!(book.as_deref(), Some(ACC));
+    let calendars = reads.calendars(&f.plugins).await.unwrap();
+    assert!(calendars.iter().any(|r| r.inner.id == CAL));
+    let lists = reads.task_lists(&f.plugins).await.unwrap();
+    assert!(lists.iter().any(|r| r.inner.id == LIST));
+    let books = reads.contact_lists().await.unwrap();
+    assert!(books.iter().any(|r| r.inner.id == "book-1"));
+}
+
+#[tokio::test]
+async fn an_address_book_that_knows_a_birthday_is_a_calendar_too() {
+    let f = Fixture::new("caldav", Provider::default());
+    let mut max = contact("max");
+    max.birthday = NaiveDate::from_ymd_opt(1985, 5, 12);
+    f.cache
+        .replace_contact_lists(ACC, &[contact_list(LIST)])
+        .unwrap();
+    f.cache.replace_list_contacts(ACC, LIST, &[max]).unwrap();
+
+    let rows = f.reads().calendars(&f.plugins).await.unwrap();
+
+    let id = birthday_calendar_id(LIST);
+    let row = rows.last().unwrap();
+    assert_eq!(row.inner.id, id, "after every other calendar");
+    assert_eq!(row.account_id, ACC);
+    assert_eq!(f.registry.account_for_calendar(&id).as_deref(), Some(ACC));
+    assert!(row.inner.read_only && row.birthdays.is_some());
+    // Its days are made, not read: no calendar of that name exists anywhere.
+    let year = DateRange::new(
+        Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+        Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
+    );
+    let events = f.reads().events(&id, year).await.unwrap();
+    assert_eq!(ids(&events, |e| &e.title), ["Person max (41)"]);
+    // Its book is gone: no days, and no error.
+    let gone = birthday_calendar_id("gone");
+    assert!(f.reads().events(&gone, year).await.unwrap().is_empty());
+    settled().await;
+    let asked = f.provider.asked();
+    assert!(!asked.iter().any(|a| a.starts_with("events")), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_container_wears_the_colour_given_to_it_here() {
+    let f = Fixture::new("caldav", Provider::default());
+    f.cache.replace_calendars(ACC, &[calendar(CAL)]).unwrap();
+    f.cache.replace_task_lists(ACC, &[task_list(LIST)]).unwrap();
+    f.cache
+        .replace_contact_lists(ACC, &[contact_list("book-1")])
+        .unwrap();
+    let label = f.local.create_color_label("Home", "#4285f4").unwrap().id;
+    let shared = f.db.shared();
+    let overrides = OverridesRepo::new(&shared);
+    for (id, kind) in [
+        (CAL, Named::Calendar),
+        (LIST, Named::TaskList),
+        ("book-1", Named::ContactList),
+    ] {
+        overrides.set_color_label(id, kind, label.as_str()).unwrap();
+    }
+    let reads = f.reads();
+
+    let calendars = reads.calendars(&f.plugins).await.unwrap();
+    let lists = reads.task_lists(&f.plugins).await.unwrap();
+    let books = reads.contact_lists().await.unwrap();
+
+    let calendar = calendars.iter().find(|r| r.inner.id == CAL).unwrap();
+    let list = lists.iter().find(|r| r.inner.id == LIST).unwrap();
+    let book = books.iter().find(|r| r.inner.id == "book-1").unwrap();
+    for worn in [
+        &calendar.inner.color_label,
+        &list.inner.color_label,
+        &book.inner.color_label,
+    ] {
+        assert_eq!(worn.as_ref(), Some(&label));
+    }
+}
+
+/// The phone's own reminders keep no subtasks, and their adapter is linked,
+/// not loaded: only its built-in manifest says so. The phone once asked the
+/// loaded plugins alone, and offered subtasks the reminders dropped.
+#[tokio::test]
+async fn a_linked_adapter_says_what_its_lists_keep() {
+    for (kind, subtasks) in [(AdapterKind::DEVICE_CALENDAR, false), ("nobody", true)] {
+        let f = Fixture::new(kind, Provider::default());
+        let home = f.local.create_task_list("Home", None, None, None, None);
+        let home = home.unwrap().id;
+        f.cache.replace_task_lists(ACC, &[task_list(LIST)]).unwrap();
+        let shared = f.db.shared();
+        OverridesRepo::new(&shared)
+            .set(LIST, Named::TaskList, "My name for it")
+            .unwrap();
+        let rows = f.reads().task_lists(&f.plugins).await.unwrap();
+        let row = |id: &str| rows.iter().find(|r| r.inner.id == id).unwrap();
+        assert_eq!(row(LIST).task_capabilities.subtasks, subtasks, "{kind}");
+        assert_eq!(row(LIST).inner.name, "My name for it");
+        assert_eq!(row(LIST).account_id, ACC);
+        assert!(row(&home).task_capabilities.subtasks);
+        assert_eq!(row(&home).account_id, LOCAL_ID);
+    }
+}
+
+#[tokio::test]
+async fn events_are_served_at_once_and_asked_for_where_the_snapshot_falls_short() {
+    let provider = || Provider {
+        events: vec![event("new", 10, 11)],
+        ..Provider::default()
+    };
+    let old = [event("old", 8, 9)];
+    // How old the snapshot of 30 May is, the day asked for, and whether the
+    // provider is asked for it.
+    for (age, asked_day, asks) in [
+        (0, 30, false),
+        (30, 30, false),
+        (90, 30, true),
+        (30, 29, true),
+        // Just written: asking again at once would not reach further.
+        (0, 29, false),
+    ] {
+        let f = Fixture::new("caldav", provider());
+        f.registry.note_calendar_route(CAL, ACC);
+        f.cache
+            .replace_calendar_events(ACC, CAL, day(30), &old)
+            .unwrap();
+        f.age(age);
+        let events = f.reads().events(CAL, day(asked_day)).await.unwrap();
+        let shown: &[&str] = if asked_day == 30 { &["old"] } else { &[] };
+        assert_eq!(ids(&events, |e| &e.id), shown, "{age} s, day {asked_day}");
+        settled().await;
+        let expected: &[&str] = if asks { &["events cal-1"] } else { &[] };
+        assert_eq!(f.provider.asked(), expected, "{age} s, day {asked_day}");
+        assert_eq!(f.heard(), expected, "{age} s, day {asked_day}");
+    }
+}
+
+#[tokio::test]
+async fn an_events_colour_is_the_providers_before_the_one_given_here() {
+    let f = Fixture::new("caldav", Provider::default());
+    f.registry.note_calendar_route(CAL, ACC);
+    let label = |name, hex| f.local.create_color_label(name, hex).unwrap().id;
+    let (travel, home) = (label("Travel", "#fb8c00"), label("Home", "#4285f4"));
+    let plain = event("plain", 8, 9);
+    let mut coloured = event("coloured", 10, 11);
+    coloured.color_hex = Some("#FB8C00".into());
+    f.cache
+        .replace_calendar_events(ACC, CAL, day(30), &[plain, coloured])
+        .unwrap();
+    let shared = f.db.shared();
+    let overrides = OverridesRepo::new(&shared);
+    for id in ["plain", "coloured"] {
+        overrides.set_event_color_label(id, home.as_str()).unwrap();
+    }
+
+    let events = f.reads().events(CAL, day(30)).await.unwrap();
+    let alone = f.reads().event("coloured", Some(CAL)).unwrap().unwrap();
+
+    assert_eq!(events[0].color_label.as_ref(), Some(&home));
+    assert_eq!(events[1].color_label.as_ref(), Some(&travel));
+    assert_eq!(alone.color_label.as_ref(), Some(&travel));
+}
+
+#[tokio::test]
+async fn what_hangs_on_an_event_follows_it_to_its_new_id() {
+    let f = Fixture::new("exchange", Provider::default());
+    f.registry.note_calendar_route(CAL, ACC);
+    let shared = f.db.shared();
+    let label = f.local.create_color_label("Home", "#4285f4").unwrap().id;
+    let (before, after) = ("M:item|ck1", "M:item|ck2");
+    let overrides = OverridesRepo::new(&shared);
+    overrides
+        .set_event_color_label(before, label.as_str())
+        .unwrap();
+    let meetings = MeetingsRepo::new(&shared);
+    meetings
+        .bind(before, "acc-zoom", "meeting", "https://example.org/j")
+        .unwrap();
+    let groups = EventGroupsRepo::new(&shared);
+    let member = |calendar: &str, event: &str| NewMember {
+        calendar_id: calendar.into(),
+        event_id: event.into(),
+        title: String::new(),
+        starts_at: String::new(),
+    };
+    groups
+        .group(&[member(CAL, before), member("cal-2", "copy")])
+        .unwrap();
+
+    // The first read learns what the event looks like, the second finds it
+    // again under the id a change gave it.
+    for id in [before, after] {
+        f.cache
+            .replace_calendar_events(ACC, CAL, day(30), &[event(id, 8, 9)])
+            .unwrap();
+        let events = f.reads().events(CAL, day(30)).await.unwrap();
+        assert_eq!(events[0].color_label.as_ref(), Some(&label), "{id}");
+        assert!(meetings.get(id).unwrap().is_some(), "{id}");
+        let grouped = groups.for_events(&[(CAL.to_owned(), id.to_owned())]);
+        assert_eq!(grouped.unwrap().len(), 1, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_container_whose_adapter_does_not_run_is_an_error_not_an_empty_one() {
+    let f = Fixture::new("caldav", Provider::default());
+    f.registry.note_calendar_route(CAL, "acc-2");
+    f.registry.note_task_list_route(LIST, "acc-2");
+    f.registry.note_contact_list_route("book-1", "acc-2");
+    let reads = f.reads();
+    assert!(reads.events(CAL, day(30)).await.is_err());
+    assert!(reads.tasks(LIST).await.is_err());
+    assert!(reads.contacts("book-1").await.is_err());
+    // One nobody named is the local store's, which has nothing of it.
+    assert!(reads.events("unheard", day(30)).await.unwrap().is_empty());
+    assert!(reads.tasks("unheard").await.unwrap().is_empty());
+    assert!(reads.contacts("unheard").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn one_event_is_found_by_the_id_it_has_or_had() {
+    let f = Fixture::new("caldav", Provider::default());
+    let home = f.local.create_calendar("Home", None, None, None).unwrap();
+    let new = event_at_target(&event("own", 8, 9), Vec::new(), true);
+    let own = f.local.create_event(&home.id, new).await.unwrap();
+    let moved = "M:item|ck2::rid::20260530T080000Z";
+    f.cache
+        .replace_calendar_events(
+            ACC,
+            CAL,
+            day(30),
+            &[event("M:item|ck2", 8, 9), event(moved, 12, 13)],
+        )
+        .unwrap();
+    // No provider is asked for one event, so its adapter need not run.
+    f.registry.unregister(ACC);
+    f.registry.note_calendar_route(CAL, ACC);
+    let reads = f.reads();
+    let found = |id: &str, calendar: Option<&str>| {
+        let event = reads.event(id, calendar).unwrap();
+        event.map(|e| e.id)
+    };
+
+    assert_eq!(found(&own.id, None).as_ref(), Some(&own.id));
+    assert_eq!(found(&own.id, Some(&home.id)).as_ref(), Some(&own.id));
+    let series = Some("M:item|ck2");
+    assert_eq!(found("M:item|ck2", Some(CAL)).as_deref(), series);
+    assert_eq!(found("M:item|ck1", Some(CAL)).as_deref(), series);
+    let before = "M:item|ck1::rid::20260530T080000Z";
+    assert_eq!(found(before, Some(CAL)).as_deref(), Some(moved));
+    assert_eq!(found("M:other|ck1", Some(CAL)), None);
+    assert_eq!(found("M:item|ck2", None), None, "the local store has none");
+}
+
+#[tokio::test]
+async fn tasks_and_contacts_are_served_at_once_and_asked_for_when_old() {
+    for (age, asks) in [(0, false), (90, true)] {
+        let f = Fixture::new(
+            "caldav",
+            Provider {
+                tasks: vec![task("new")],
+                contacts: vec![contact("new")],
+                ..Provider::default()
+            },
+        );
+        f.registry.note_task_list_route(LIST, ACC);
+        f.registry.note_contact_list_route(LIST, ACC);
+        f.cache
+            .replace_list_tasks(ACC, LIST, &[task("old")])
+            .unwrap();
+        f.cache
+            .replace_list_contacts(ACC, LIST, &[contact("old")])
+            .unwrap();
+        f.age(age);
+        let reads = f.reads();
+        let tasks = reads.tasks(LIST).await.unwrap();
+        assert_eq!(ids(&tasks, |t| &t.id), ["old"]);
+        let contacts = reads.contacts(LIST).await.unwrap();
+        assert_eq!(ids(&contacts, |c| &c.id), ["old"]);
+        settled().await;
+        let expected: &[&str] = if asks {
+            &["tasks list-1", "contacts list-1"]
+        } else {
+            &[]
+        };
+        assert_eq!(f.provider.asked(), expected, "{age} s old");
+        let now = if asks { "new" } else { "old" };
+        let tasks = reads.tasks(LIST).await.unwrap();
+        assert_eq!(ids(&tasks, |t| &t.id), [now]);
+        let contacts = reads.contacts(LIST).await.unwrap();
+        assert_eq!(ids(&contacts, |c| &c.id), [now]);
+    }
+}
+
+/// A cache that cannot be read shows its container empty rather than taking
+/// the whole view with it: the other calendars and lists are still there.
+#[tokio::test]
+async fn a_cache_that_cannot_be_read_leaves_its_containers_empty() {
+    let f = Fixture::new("caldav", Provider::default());
+    let home = f.local.create_calendar("Home", None, None, None).unwrap();
+    f.cache.replace_calendars(ACC, &[calendar(CAL)]).unwrap();
+    f.break_table("cache_calendars");
+    let rows = f.reads().calendars(&f.plugins).await.unwrap();
+    assert!(rows.iter().any(|r| r.inner.id == home.id));
+    assert!(rows.iter().all(|r| r.inner.id != CAL));
+    let f = Fixture::new("caldav", Provider::default());
+    f.registry.note_calendar_route(CAL, ACC);
+    f.registry.note_task_list_route(LIST, ACC);
+    f.registry.note_contact_list_route("book-1", ACC);
+    for table in ["cache_events", "cache_tasks", "cache_contacts"] {
+        f.break_table(table);
+    }
+    let reads = f.reads();
+    assert!(reads.events(CAL, day(30)).await.unwrap().is_empty());
+    assert_eq!(reads.event("any", Some(CAL)).unwrap(), None);
+    assert!(reads.tasks(LIST).await.unwrap().is_empty());
+    assert!(reads.contacts("book-1").await.unwrap().is_empty());
+    // Empty without a word would read as an empty calendar.
+    let log = logged(|| assert!(reads.event("any", Some(CAL)).unwrap().is_none()));
+    assert!(log.contains("cache read failed"), "{log}");
+}

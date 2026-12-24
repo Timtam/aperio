@@ -1,0 +1,461 @@
+//! One read path for both hosts (stage 3-1 of the pending changes,
+//! `DESIGN-write-operations.md` §9.5): what a view shows of calendars, task
+//! lists, address books, events, tasks and contacts is read here, by the
+//! desktop's commands and by the phone's `Host` alike. A change that waits
+//! will be laid over these rows, so there must be one place they come from.
+//!
+//! The local store is read directly. An external account is served from the
+//! snapshot cache and never waits for its provider: a slow one would hold up
+//! the first paint, and on the phone every other read behind it. Where the
+//! snapshot is old, missing or does not reach far enough, one deduplicated
+//! refresh is queued, and the host's [`CacheObserver`] says when it brought
+//! something new.
+//!
+//! What stays with the hosts: how a command or a JSON call hands the request
+//! in and the rows out, and the phone's switch that hides cancelled events,
+//! which the desktop applies in its views.
+//!
+//! A task list's sections are not here. The desktop asks the provider for them
+//! ([`crate::cache::sections_unless_held`]), as the read after a section was
+//! written has to show it; the phone serves them from the cache.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::Arc;
+
+use adapter_local::LocalAdapter;
+use cal_core::{
+    Calendar, CalendarFeature, ColorLabelId, Contact, ContactList, ContactsFeature, DateRange,
+    Event, Task, TaskList, TasksFeature,
+};
+use plugin_core::{PluginManager, RecurrenceCapabilities, ReminderCapabilities};
+
+use crate::accounts::{AccountsRepo, AdapterKind};
+use crate::birthdays::{
+    is_birthday_calendar_id, list_birthday_calendars, synthesise_birthday_events,
+};
+use crate::builtin_adapters::{
+    recurrence_capabilities_for_account, reminder_capabilities_for_account,
+    task_capabilities_for_account,
+};
+use crate::cache::{
+    event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_tasks, spawn_item_refresh,
+    spawn_read_refresh, spawn_refresh, CacheObserver, CacheStore, RefreshCoordinator, SyncScope,
+    SWR_TTL_SECS,
+};
+use crate::db::{DbHandle, DbResult};
+use crate::event_groups::{heal_event_group_anchors, EventGroupsRepo};
+use crate::meetings::{heal_event_meeting_anchors, MeetingsRepo};
+use crate::overrides::{
+    apply_color_to_calendars, apply_color_to_contact_lists, apply_color_to_events,
+    apply_color_to_task_lists, apply_to_calendars, apply_to_task_lists, heal_event_color_anchors,
+    OverridesRepo,
+};
+use crate::registry::{AdapterRegistry, LOCAL_ID};
+use crate::wire::{CalendarRow, ContactListRow, TaskListRow};
+
+/// What a read needs from its host.
+pub struct ReadHost<'a> {
+    pub local: &'a LocalAdapter,
+    pub registry: &'a Arc<AdapterRegistry>,
+    pub cache: &'a Arc<CacheStore>,
+    pub coord: &'a Arc<RefreshCoordinator>,
+    pub db: &'a DbHandle,
+    /// Where the refreshes run, and who hears of them.
+    pub runtime: tokio::runtime::Handle,
+    pub observer: Arc<dyn CacheObserver>,
+}
+
+/// One external account's containers, as [`ReadHost::external_containers`]
+/// reads them.
+struct ContainerKind<T> {
+    scope: SyncScope,
+    what: &'static str,
+    read: fn(&CacheStore, &str) -> DbResult<Vec<T>>,
+    replace: fn(&CacheStore, &str, &[T]) -> DbResult<bool>,
+    /// Tell the registry which account a container belongs to, so that its
+    /// items can be read and written.
+    route: fn(&AdapterRegistry, &T, &str),
+}
+
+impl ReadHost<'_> {
+    /// Every calendar of the local store and the external accounts, with the
+    /// names and colours given to it on this device, and one read-only calendar
+    /// for each address book that knows a birthday (DESIGN.md §10.3). Reading
+    /// them tells the registry which account each belongs to, so it comes
+    /// before any read or write of their events.
+    pub async fn calendars(&self, plugins: &PluginManager) -> cal_core::Result<Vec<CalendarRow>> {
+        // Local first: that account stays at the top of the list.
+        let mut calendars = self.local.list_calendars().await?;
+        for calendar in &calendars {
+            self.registry.note_calendar_route(&calendar.id, LOCAL_ID);
+        }
+        calendars.extend(self.external_containers(
+            self.registry.snapshot_calendar_adapters(),
+            &ContainerKind {
+                scope: SyncScope::Calendars,
+                what: "calendars listing",
+                read: CacheStore::read_calendars,
+                replace: CacheStore::replace_calendars,
+                route: |registry, calendar: &Calendar, account| {
+                    registry.note_calendar_route(&calendar.id, account)
+                },
+            },
+            |adapter| async move { adapter.list_calendars().await },
+        ));
+        let shared = self.db.shared();
+        let overrides = OverridesRepo::new(&shared);
+        apply_to_calendars(&overrides, &mut calendars);
+        apply_color_to_calendars(&overrides, &mut calendars);
+        let birthdays = list_birthday_calendars(self.local, self.registry, self.cache).await;
+        for (calendar, account) in &birthdays {
+            self.registry.note_calendar_route(&calendar.id, account);
+        }
+        let kinds = self.account_kinds();
+        let mut rows: Vec<CalendarRow> = calendars
+            .into_iter()
+            .map(|calendar| {
+                let account = owner(self.registry.account_for_calendar(&calendar.id));
+                let repeats = recurrence_capabilities_for_account(plugins, &account, &kinds);
+                let reminders = reminder_capabilities_for_account(plugins, &account, &kinds);
+                let moves_events = self.registry.moves_events(&account);
+                CalendarRow::new(calendar, account, repeats, reminders, moves_events)
+            })
+            .collect();
+        rows.extend(birthdays.into_iter().map(|(calendar, account)| {
+            // Nothing repeats in it but what Aperio makes, and `new` gives it
+            // every reminder a birthday calendar keeps.
+            CalendarRow::new(
+                calendar,
+                account,
+                RecurrenceCapabilities::default(),
+                ReminderCapabilities::default(),
+                false,
+            )
+        }));
+        Ok(rows)
+    }
+
+    /// Every task list of the local store and the external accounts, as
+    /// [`Self::calendars`] reads calendars.
+    pub async fn task_lists(&self, plugins: &PluginManager) -> cal_core::Result<Vec<TaskListRow>> {
+        let mut lists = self.local.list_task_lists().await?;
+        for list in &lists {
+            self.registry.note_task_list_route(&list.id, LOCAL_ID);
+        }
+        lists.extend(self.external_containers(
+            self.registry.snapshot_task_adapters(),
+            &ContainerKind {
+                scope: SyncScope::TaskLists,
+                what: "task-lists listing",
+                read: CacheStore::read_task_lists,
+                replace: CacheStore::replace_task_lists,
+                route: |registry, list: &TaskList, account| {
+                    registry.note_task_list_route(&list.id, account)
+                },
+            },
+            |adapter| async move { adapter.list_task_lists().await },
+        ));
+        let shared = self.db.shared();
+        let overrides = OverridesRepo::new(&shared);
+        apply_to_task_lists(&overrides, &mut lists);
+        apply_color_to_task_lists(&overrides, &mut lists);
+        let kinds = self.account_kinds();
+        Ok(lists
+            .into_iter()
+            .map(|inner| {
+                let account_id = owner(self.registry.account_for_task_list(&inner.id));
+                TaskListRow {
+                    task_capabilities: task_capabilities_for_account(plugins, &account_id, &kinds),
+                    inner,
+                    account_id,
+                }
+            })
+            .collect())
+    }
+
+    /// Every address book of the local store and the external accounts, as
+    /// [`Self::calendars`] reads calendars.
+    pub async fn contact_lists(&self) -> cal_core::Result<Vec<ContactListRow>> {
+        let mut lists = self.local.list_contact_lists().await?;
+        for list in &lists {
+            self.registry.note_contact_list_route(&list.id, LOCAL_ID);
+        }
+        lists.extend(self.external_containers(
+            self.registry.snapshot_contact_adapters(),
+            &ContainerKind {
+                scope: SyncScope::ContactLists,
+                what: "contact-lists listing",
+                read: CacheStore::read_contact_lists,
+                replace: CacheStore::replace_contact_lists,
+                route: |registry, list: &ContactList, account| {
+                    registry.note_contact_list_route(&list.id, account)
+                },
+            },
+            |adapter| async move { adapter.list_contact_lists().await },
+        ));
+        apply_color_to_contact_lists(&OverridesRepo::new(&self.db.shared()), &mut lists);
+        Ok(lists
+            .into_iter()
+            .map(|inner| ContactListRow {
+                account_id: owner(self.registry.account_for_contact_list(&inner.id)),
+                inner,
+            })
+            .collect())
+    }
+
+    /// The events of one calendar that touch `range`, a series as its one row
+    /// and its changed occurrences. A birthday calendar's are made from its
+    /// address book; one whose book is gone has none.
+    ///
+    /// The rows of an external calendar carry the colour label of the
+    /// provider's own colour, or else the one given to them on this device. The
+    /// tables that hang on their ids — colours, meetings, groups — are anchored
+    /// again here, where the rows and the window they were read for are at
+    /// hand.
+    pub async fn events(&self, calendar: &str, range: DateRange) -> cal_core::Result<Vec<Event>> {
+        if is_birthday_calendar_id(calendar) {
+            let events =
+                synthesise_birthday_events(self.local, self.registry, self.cache, calendar, range);
+            return Ok(events.await.unwrap_or_default());
+        }
+        let account = owner(self.registry.account_for_calendar(calendar));
+        if account == LOCAL_ID {
+            return self.local.get_events(calendar, range).await;
+        }
+        let Some(adapter) = self.registry.calendar_adapter(&account) else {
+            tracing::warn!(
+                calendar_id = %calendar,
+                account_id = %account,
+                "the calendar's account has no adapter running",
+            );
+            return Err(crate::registry::calendar_not_routable(calendar));
+        };
+        let state = self.state(&account, SyncScope::Events, calendar);
+        let mut events = rows_or_logged_empty(
+            self.cache.read_events(&account, calendar, range),
+            "events",
+            calendar,
+        );
+        let shared = self.db.shared();
+        let overrides = OverridesRepo::new(&shared);
+        let window = (range.start, range.end);
+        heal_event_color_anchors(&overrides, calendar, &events, window);
+        heal_event_meeting_anchors(&MeetingsRepo::new(&shared), calendar, &events, window);
+        heal_event_group_anchors(&EventGroupsRepo::new(&shared), calendar, &events, window);
+        self.colour(&overrides, &mut events);
+        // A range the window never reached is asked for too, not only an old
+        // snapshot: without that, days would stay empty when the view moves
+        // (issue #1). `event_self_warm` keeps that from going round in circles.
+        let refresh = event_self_warm(&state, range);
+        // At info: a report of missing events is read from this line.
+        tracing::info!(
+            target: "aperio::cache",
+            calendar_id = %calendar,
+            account_id = %account,
+            start = %range.start,
+            end = %range.end,
+            count = events.len(),
+            ?refresh,
+            "events served from the cache",
+        );
+        if let Some(why) = refresh {
+            let (cache, acc, cal) = (Arc::clone(self.cache), account.clone(), calendar.to_owned());
+            spawn_read_refresh(
+                &self.runtime,
+                Arc::clone(&self.observer),
+                Arc::clone(self.cache),
+                Arc::clone(self.coord),
+                SyncScope::Events,
+                account,
+                calendar.to_owned(),
+                why,
+                move || async move { refresh_events(&cache, adapter.as_ref(), &acc, &cal, range).await },
+            );
+        }
+        Ok(events)
+    }
+
+    /// One event by its id: the series master, or a changed occurrence by its
+    /// own `{series}::rid::{slot}`. `calendar` says where to look; without one,
+    /// or with one nobody named, it is the local store.
+    ///
+    /// An external calendar answers from the snapshot, whether or not its
+    /// adapter runs: no provider is asked for one event. An id from before a
+    /// save or a refresh minted a new one still finds its event (Exchange folds
+    /// a ChangeKey into the id).
+    pub fn event(&self, id: &str, calendar: Option<&str>) -> cal_core::Result<Option<Event>> {
+        let account = owner(calendar.and_then(|c| self.registry.account_for_calendar(c)));
+        let Some(calendar) = calendar.filter(|_| account != LOCAL_ID) else {
+            return self.local.get_event_by_id(id);
+        };
+        // Years of four digits: the cache compares times as text.
+        let bound = |at: &str| at.parse().expect("a bound of the whole cache parses");
+        let whole = DateRange::new(bound("0001-01-01T00:00:00Z"), bound("9999-12-31T23:59:59Z"));
+        let rows = self.cache.read_events(&account, calendar, whole);
+        let mut events = rows_or_logged_empty(rows, "events", calendar);
+        self.colour(&OverridesRepo::new(&self.db.shared()), &mut events);
+        Ok(self.cache.pick_event(&account, calendar, id, events))
+    }
+
+    /// The tasks of one list.
+    pub async fn tasks(&self, list: &str) -> cal_core::Result<Vec<Task>> {
+        let account = owner(self.registry.account_for_task_list(list));
+        if account == LOCAL_ID {
+            return self.local.get_tasks(list).await;
+        }
+        let Some(adapter) = self.registry.task_adapter(&account) else {
+            return Err(crate::registry::task_list_not_routable(list));
+        };
+        let rows = self.cache.read_tasks(&account, list);
+        let (cache, acc, id) = (Arc::clone(self.cache), account.clone(), list.to_owned());
+        self.refresh_if_old(SyncScope::Tasks, account, list, move || async move {
+            refresh_tasks(&cache, adapter.as_ref(), &acc, &id).await
+        });
+        Ok(rows_or_logged_empty(rows, "tasks", list))
+    }
+
+    /// The contacts of one address book.
+    pub async fn contacts(&self, list: &str) -> cal_core::Result<Vec<Contact>> {
+        let account = owner(self.registry.account_for_contact_list(list));
+        if account == LOCAL_ID {
+            return self.local.get_contacts(list).await;
+        }
+        let Some(adapter) = self.registry.contact_adapter(&account) else {
+            return Err(crate::registry::contact_list_not_routable(list));
+        };
+        let rows = self.cache.read_contacts(&account, list);
+        let (cache, acc, id) = (Arc::clone(self.cache), account.clone(), list.to_owned());
+        self.refresh_if_old(SyncScope::Contacts, account, list, move || async move {
+            refresh_contacts(&cache, adapter.as_ref(), &acc, &id).await
+        });
+        Ok(rows_or_logged_empty(rows, "contacts", list))
+    }
+
+    /// Give external events their colour label: the one of the provider's own
+    /// colour first, else the one given on this device.
+    fn colour(&self, overrides: &OverridesRepo<'_>, events: &mut [Event]) {
+        for event in events.iter_mut() {
+            let hex = event.color_hex.as_deref();
+            let label = hex.and_then(|hex| self.local.match_hex_to_label(hex).ok().flatten());
+            if let Some(label) = label {
+                event.color_label = Some(ColorLabelId::new(label));
+            }
+        }
+        apply_color_to_events(overrides, events);
+    }
+
+    /// The containers the external accounts were last known to have. An
+    /// account never listed adds nothing until its refresh lands.
+    fn external_containers<T, A, List, Listing>(
+        &self,
+        adapters: Vec<(String, Arc<A>)>,
+        kind: &ContainerKind<T>,
+        list: List,
+    ) -> Vec<T>
+    where
+        T: Send + Sync + 'static,
+        A: ?Sized + Send + Sync + 'static,
+        List: Fn(Arc<A>) -> Listing + Copy + Send + 'static,
+        Listing: Future<Output = cal_core::Result<Vec<T>>> + Send + 'static,
+    {
+        let (replace, route) = (kind.replace, kind.route);
+        let mut out = Vec::new();
+        for (account, adapter) in adapters {
+            let state = self.state(&account, kind.scope, "");
+            let rows = rows_or_logged_empty((kind.read)(self.cache, &account), kind.what, &account);
+            for row in &rows {
+                route(self.registry, row, &account);
+            }
+            if is_stale(&state, SWR_TTL_SECS) {
+                let (registry, acc) = (Arc::clone(self.registry), account.clone());
+                spawn_refresh(
+                    &self.runtime,
+                    Arc::clone(&self.observer),
+                    Arc::clone(self.cache),
+                    Arc::clone(self.coord),
+                    kind.scope,
+                    account,
+                    String::new(),
+                    move || list(adapter),
+                    move |cache, rows: &[T]| {
+                        for row in rows {
+                            route(&registry, row, &acc);
+                        }
+                        replace(cache, &acc, rows)
+                    },
+                );
+            }
+            out.extend(rows);
+        }
+        out
+    }
+
+    /// Queue the refresh of a whole container where its snapshot is old or
+    /// missing.
+    fn refresh_if_old<F, Fut>(&self, scope: SyncScope, account: String, list: &str, refresh: F)
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = cal_core::Result<bool>> + Send + 'static,
+    {
+        if !is_stale(&self.state(&account, scope, list), SWR_TTL_SECS) {
+            return;
+        }
+        spawn_item_refresh(
+            &self.runtime,
+            Arc::clone(&self.observer),
+            Arc::clone(self.cache),
+            Arc::clone(self.coord),
+            scope,
+            account,
+            list.to_owned(),
+            refresh,
+        );
+    }
+
+    fn state(&self, account: &str, scope: SyncScope, id: &str) -> Option<crate::cache::SyncState> {
+        self.cache.get_sync_state(account, scope, id).ok().flatten()
+    }
+
+    /// Which adapter each account uses. One read for all rows; where it fails,
+    /// no account is known, and its rows get what an unknown one gets.
+    fn account_kinds(&self) -> HashMap<String, AdapterKind> {
+        AccountsRepo::new(&self.db.shared())
+            .list()
+            .map(|accounts| {
+                accounts
+                    .into_iter()
+                    .map(|a| (a.id, a.adapter_kind))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// The account a container belongs to; one nobody named is the local store's.
+fn owner(account: Option<String>) -> String {
+    account.unwrap_or_else(|| LOCAL_ID.to_string())
+}
+
+/// The rows of a cache read, none where it failed, with a line in the log: a
+/// whole container is empty for that answer, and nothing else would say why.
+fn rows_or_logged_empty<T>(
+    result: DbResult<Vec<T>>,
+    what: &'static str,
+    container: &str,
+) -> Vec<T> {
+    result.unwrap_or_else(|err| {
+        tracing::warn!(
+            target: "aperio::cache",
+            what,
+            container,
+            ?err,
+            "cache read failed; serving this container as EMPTY",
+        );
+        Vec::new()
+    })
+}
+
+#[cfg(test)]
+#[path = "reads_tests.rs"]
+mod tests;

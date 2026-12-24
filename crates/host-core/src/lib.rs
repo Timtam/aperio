@@ -42,6 +42,7 @@ pub mod moves;
 pub mod overrides;
 pub mod paths;
 pub mod plugin_channel;
+pub mod reads;
 pub mod registry;
 pub mod reminders;
 pub mod remote_plugins;
