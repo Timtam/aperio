@@ -709,6 +709,13 @@ pub fn run() {
             commands::get_cache_refresh_status,
             commands::get_refresh_errors,
             commands::reset_account_sync,
+            // The changes that wait for their provider on this device.
+            commands::pending_changes,
+            commands::retry_pending_change,
+            commands::discard_pending_change,
+            commands::decide_pending_change,
+            commands::pause_pending_changes,
+            commands::pending_news,
             // System tray: availability gate + close/minimize routing
             // (the title-bar buttons call these so close/minimize can hide
             // to the tray when the user opted in).
@@ -744,15 +751,18 @@ pub fn run() {
             );
             app.manage(scheduler);
 
-            // The changes that wait for their provider on this device.
-            app.manage(Arc::new(Operations::new(
+            // The changes that wait for their provider on this device, and what
+            // sends them for as long as the app runs.
+            let operations = Arc::new(Operations::new(
                 Arc::clone(&registry_for_operations),
                 Arc::clone(&cache_for_operations),
                 db_for_operations.clone(),
                 Arc::new(TauriCacheObserver {
                     app: app.handle().clone(),
                 }),
-            )));
+            ));
+            app.manage(Arc::clone(&operations));
+            tauri::async_runtime::spawn(Arc::clone(&operations).keep_running());
 
             // CACHE-3: external-cache warm/periodic refresher. Runs a
             // wide-window warm pass shortly after boot and on a
@@ -766,6 +776,7 @@ pub fn run() {
                 db_for_cache_refresh.clone(),
                 app.handle().clone(),
             );
+            cache_refresher.set_operations(operations);
             // Phase 10j: the contact sync is the refresher's passes (the
             // contact lists ride along on the one refresh interval); this
             // installs its status and `contacts-synced` signal into them —

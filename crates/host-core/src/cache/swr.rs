@@ -11,8 +11,8 @@ use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 use cal_core::{CalendarFeature, ContactsFeature, DateRange, Section, TasksFeature};
 
 use super::{
-    unbounded_window, Attempt, CacheObserver, CacheStore, CacheUpdatedPayload, Delta,
-    RefreshCoordinator, SyncScope, SyncState,
+    tell_refreshed, unbounded_window, Attempt, CacheObserver, CacheStore, CacheUpdatedPayload,
+    Delta, RefreshCoordinator, SyncScope, SyncState,
 };
 use crate::db::DbResult;
 
@@ -171,11 +171,7 @@ pub fn spawn_refresh<T, Fut, Fetch, Write>(
             // next read asks again.
             Ok(_) if cache.refresh_generation(&account, scope, &container) != generation => {}
             Ok(items) => match write(&cache, &items) {
-                Ok(true) => observer.cache_updated(&CacheUpdatedPayload {
-                    scope: scope.as_str().to_string(),
-                    account_id: account.clone(),
-                    container_id: container.clone(),
-                }),
+                Ok(true) => tell_refreshed(&*observer, &cache, scope, &account, &container),
                 Ok(false) => {} // content identical — nothing for the UI to reload
                 Err(err) => {
                     tracing::warn!(target: "aperio::cache", ?err, "background refresh: cache write failed")
@@ -272,11 +268,7 @@ pub fn spawn_read_refresh<F, Fut>(
     rt.spawn(async move {
         match refresh().await {
             Ok(true) => {
-                observer.cache_updated(&CacheUpdatedPayload {
-                    scope: scope.as_str().to_string(),
-                    account_id: account.clone(),
-                    container_id: container.clone(),
-                });
+                tell_refreshed(&*observer, &cache, scope, &account, &container);
                 // A contacts change can also change the CALENDAR LISTING:
                 // §10.3 birthday calendars are synthesised per contact list
                 // that has a contact with a birthday, and for external
@@ -847,6 +839,7 @@ mod tests {
                 .push((payload.scope.clone(), payload.container_id.clone()));
         }
         fn refresh_status(&self, _status: &crate::cache::CacheRefreshStatus) {}
+        fn pending_changed(&self) {}
     }
 
     /// Drive `spawn_item_refresh` for `scope` with a refresh that reports the

@@ -143,6 +143,7 @@ impl CacheObserver for Heard {
         self.0.lock().unwrap().push(heard.trim_end().to_owned());
     }
     fn refresh_status(&self, _: &CacheRefreshStatus) {}
+    fn pending_changed(&self) {}
 }
 
 /// A host with one external account, `ACC`, that `provider` answers for.

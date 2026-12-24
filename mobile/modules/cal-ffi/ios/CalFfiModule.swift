@@ -23,6 +23,9 @@ private final class JsCacheObserver: CacheObserverBridge, @unchecked Sendable {
   func refreshStatus(statusJson: String) {
     module?.sendEvent("onCacheRefreshStatus", ["status": statusJson])
   }
+  func pendingChanged() {
+    module?.sendEvent("onPendingChanges", [:])
+  }
 }
 
 /// Adapts the UniFFI `ContactSyncObserverBridge` callback to an Expo event. A
@@ -81,6 +84,12 @@ public class CalFfiModule: Module {
   // it.
   private let remindersQueue = DispatchQueue(label: "expo.modules.calffi.reminders", qos: .utility)
 
+  // A pending change you ask to be sent now, `retryPendingChangeJson`. It waits
+  // for the provider: on `writeQueue` every other change would wait with it.
+  // Concurrent: the changes of one account do not wait for another's.
+  private let pendingQueue = DispatchQueue(
+    label: "expo.modules.calffi.pending", qos: .userInitiated, attributes: .concurrent)
+
   // The OS calendar/reminders prompt blocks its call until the user answers.
   // On the default queue that froze every read behind it — the screen under
   // the alert sat on "Loading…" — and on `slowQueue` the prompt would wait for
@@ -138,6 +147,8 @@ public class CalFfiModule: Module {
     // any persisted device-calendar account against it now. Android installs its
     // own (events only). Mirrors the keychain/observer injection above.
     opened.setDeviceEventStore(bridge: IosDeviceEventStore())
+    // The changes that wait for their provider go from now on.
+    opened.startPendingChanges()
     return opened
   }
 
@@ -265,8 +276,9 @@ public class CalFfiModule: Module {
     // External-cache push events (the mobile analogue of the desktop Tauri
     // cache-updated / cache-refresh-status events). onCacheUpdated carries
     // { payload: "<CacheUpdatedPayload JSON>" }; onCacheRefreshStatus carries
-    // { status: "<CacheRefreshStatus JSON>" }.
-    Events("onCacheUpdated", "onCacheRefreshStatus", "onContactsSynced")
+    // { status: "<CacheRefreshStatus JSON>" }. onPendingChanges carries nothing:
+    // the list of the pending changes is read again.
+    Events("onCacheUpdated", "onCacheRefreshStatus", "onContactsSynced", "onPendingChanges")
 
     // Eager engine open (see `host`): start the expensive Host construction
     // off the critical path, while the JS bundle is still loading. The slow
@@ -907,6 +919,45 @@ public class CalFfiModule: Module {
     AsyncFunction("compactNowJson") { () -> String in
       try self.hostCoded { try self.host.compactNowJson() }
     }.runOnQueue(slowQueue)
+
+    // ─── The list of the pending changes ─────────────────────────────────────
+    // DESIGN-write-operations.md §9.4.7.
+
+    AsyncFunction("pendingChangesJson") { () -> String in
+      try self.hostCoded {
+        try self.host.pendingChangesJson()
+      }
+    }.runOnQueue(readQueue)
+
+    AsyncFunction("retryPendingChangeJson") { (id: String) -> String in
+      try self.hostCoded {
+        try self.host.retryPendingChangeJson(id: id)
+      }
+    }.runOnQueue(pendingQueue)
+
+    AsyncFunction("discardPendingChange") { (id: String) -> Bool in
+      try self.hostCoded {
+        try self.host.discardPendingChange(id: id)
+      }
+    }
+
+    AsyncFunction("decidePendingChange") { (id: String, keepMine: Bool) -> Bool in
+      try self.hostCoded {
+        try self.host.decidePendingChange(id: id, keepMine: keepMine)
+      }
+    }
+
+    AsyncFunction("pausePendingChanges") { (accountId: String, paused: Bool) in
+      try self.hostCoded {
+        try self.host.pausePendingChanges(accountId: accountId, paused: paused)
+      }
+    }
+
+    AsyncFunction("pendingNewsJson") { () -> String in
+      try self.hostCoded {
+        try self.host.pendingNewsJson()
+      }
+    }
 
     AsyncFunction("refreshExternalCache") {
       try self.hostCoded {

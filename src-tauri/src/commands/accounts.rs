@@ -1,6 +1,7 @@
 //! Account management commands (DESIGN.md §6.2 + §6.4).
 
 use host_core::account_form::AccountFormSpec;
+use host_core::operations::Operations;
 use plugin_core::PluginManager;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -260,6 +261,7 @@ pub async fn delete_account(
     plugin_manager: State<'_, Arc<PluginManager>>,
     event_log: State<'_, Arc<EventLogWriter>>,
     scheduler: State<'_, SchedulerHandle>,
+    operations: State<'_, Arc<Operations>>,
     id: String,
 ) -> CommandResult<()> {
     let shared = db.shared();
@@ -299,6 +301,7 @@ pub async fn delete_account(
     registry.unregister(&id);
     // Its reminders go now: the planner may be asleep until one of them.
     scheduler.accounts_changed();
+    operations.account_gone();
     // Best-effort credential cleanup — leaves no Aperio entry behind in
     // the keychain for that account id.
     if let Err(err) = secrets::delete_all(&id) {

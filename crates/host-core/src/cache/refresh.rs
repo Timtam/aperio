@@ -41,11 +41,12 @@ use cal_core::account_gate::{self as gate, Family, GateEntry, GateScope};
 use cal_core::{CalendarFeature, ContactsFeature, DateRange, TasksFeature};
 
 use super::{
-    swr, Attempt, CacheObserver, CacheRefreshStatus, CacheStore, CacheUpdatedPayload,
-    FailingAccount, PassOutcome, RefreshCoordinator, SyncScope,
+    swr, tell_refreshed, Attempt, CacheObserver, CacheRefreshStatus, CacheStore, FailingAccount,
+    PassOutcome, RefreshCoordinator, SyncScope,
 };
 use crate::contact_sync::{ContactSyncCore, ContactSyncObserver};
 use crate::db::SharedConn;
+use crate::operations::Operations;
 use crate::registry::AdapterRegistry;
 use crate::user_prefs::UserPrefsRepo;
 
@@ -145,6 +146,9 @@ pub struct CacheRefresher {
     /// done signal of the contacts sync, which IS this refresh (Toni,
     /// 2026-11-09). Installed by the host ([`Self::set_contact_sync`]).
     contact_sync: Arc<Mutex<Option<ContactSync>>>,
+    /// The changes that wait for the accounts a pass reads. Installed by the
+    /// host ([`Self::set_operations`]).
+    operations: Arc<Mutex<Option<Arc<Operations>>>>,
     /// The contact accounts the current pass read, and whether all of each
     /// one's lists came through.
     contact_accounts: Arc<Mutex<std::collections::BTreeMap<String, bool>>>,
@@ -415,6 +419,7 @@ impl CacheRefresher {
             follow_up: Arc::new(Mutex::new(None)),
             running_scope: Arc::new(Mutex::new(PassScope::FULL)),
             contact_sync: Arc::new(Mutex::new(None)),
+            operations: Arc::new(Mutex::new(None)),
             contact_accounts: Arc::new(Mutex::new(std::collections::BTreeMap::new())),
             // Unset until a user `trigger` latches it.
             next_trigger: Arc::new(Mutex::new(Forcing::None)),
@@ -661,6 +666,19 @@ impl CacheRefresher {
         *self.contact_sync.lock().expect("cache refresher poisoned") = Some((core, observer));
     }
 
+    /// Install the changes that wait: each host does, once, after construction.
+    /// A pass over the calendars and tasks sends what waits for an account that
+    /// is forced ([`Operations::go_along`]), and has the others looked at once it
+    /// read them.
+    pub fn set_operations(&self, operations: Arc<Operations>) {
+        *self.operations.lock().expect("cache refresher poisoned") = Some(operations);
+    }
+
+    fn operations(&self) -> Option<Arc<Operations>> {
+        let installed = self.operations.lock();
+        installed.expect("cache refresher poisoned").clone()
+    }
+
     /// [`Self::warm_all`] for a request that must not be lost.
     ///
     /// `warm_all` drops a request that arrives while a pass runs, which is
@@ -832,6 +850,9 @@ impl CacheRefresher {
         // is known up front so the indicator can report "fetched X of N".
         let mut targets = Vec::new();
         if !scope.only_contacts {
+            if let Some(operations) = self.operations() {
+                operations.go_along(&request.forcing);
+            }
             self.enumerate_calendars(&mut targets).await;
             self.enumerate_task_lists(&mut targets).await;
         }
@@ -875,6 +896,10 @@ impl CacheRefresher {
                 .expect("cache refresher poisoned") = Some(completed);
             let repo = UserPrefsRepo::new(&self.db);
             let _ = repo.set(PREF_CACHE_LAST_REFRESHED_AT, &completed.to_rfc3339());
+            // A read that arrived ended its account's pause.
+            if let Some(operations) = self.operations() {
+                operations.look_again();
+            }
         }
         (total, contact_sync)
     }
@@ -1347,11 +1372,7 @@ impl CacheRefresher {
     }
 
     fn emit_updated(&self, scope: SyncScope, account: &str, container: &str) {
-        self.observer.cache_updated(&CacheUpdatedPayload {
-            scope: scope.as_str().to_string(),
-            account_id: account.to_string(),
-            container_id: container.to_string(),
-        });
+        tell_refreshed(&*self.observer, &self.cache, scope, account, container);
     }
 
     fn emit_status(
@@ -1467,6 +1488,7 @@ mod tests {
         fn refresh_status(&self, status: &CacheRefreshStatus) {
             self.0.lock().unwrap().push(status.clone());
         }
+        fn pending_changed(&self) {}
     }
 
     impl Statuses {

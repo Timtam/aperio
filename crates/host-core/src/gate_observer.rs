@@ -79,6 +79,23 @@ impl Watch {
         result
     }
 
+    /// [`Self::ask`] for a read of the tasks of `list`: what waits there for a
+    /// sign-in goes on.
+    async fn ask_list<T>(
+        &self,
+        family: Option<Family>,
+        answer: Answer,
+        list: &str,
+        call: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let started = now_ms();
+        let read = self.ask(family, answer, call).await?;
+        if let Err(db) = self.gates.list_was_read(&self.account, list, started) {
+            tracing::warn!(account = %self.account, error = %db, "the changes of a list still stand back");
+        }
+        Ok(read)
+    }
+
     /// [`Self::ask`] for a meeting provider's call: it has no family, so its
     /// wait holds the whole account.
     async fn ask_vc<T>(
@@ -112,6 +129,11 @@ impl Watch {
     fn lift(&self, family: Option<Family>, started_ms: i64) {
         if let Err(db) = self.gates.succeeded(&self.account, family, started_ms) {
             tracing::warn!(account = %self.account, error = %db, "the account gate could not be lifted");
+        }
+        if family == TASKS {
+            if let Err(db) = self.gates.reached(&self.account, started_ms) {
+                tracing::warn!(account = %self.account, error = %db, "the changes that wait still stand back");
+            }
         }
     }
 }
@@ -301,7 +323,9 @@ impl TasksFeature for ObservedTasks {
 
     async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>> {
         let call = self.inner.get_tasks(list_id);
-        self.watch.ask(TASKS, Answer::Provider, call).await
+        self.watch
+            .ask_list(TASKS, Answer::Provider, list_id, call)
+            .await
     }
 
     async fn create_task(&self, list_id: &str, task: NewTask) -> Result<Task> {
@@ -365,7 +389,9 @@ impl TasksFeature for ObservedTasks {
         since_token: Option<&str>,
     ) -> Result<ChangeSet<Task>> {
         let call = self.inner.get_tasks_delta(list_id, since_token);
-        self.watch.ask(TASKS, Answer::Provider, call).await
+        self.watch
+            .ask_list(TASKS, Answer::Provider, list_id, call)
+            .await
     }
 
     async fn list_task_list_members(&self, list_id: &str) -> Result<Vec<TaskUser>> {

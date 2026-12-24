@@ -165,6 +165,18 @@ impl AccountGates {
         })
     }
 
+    /// A call for the tasks of `account` that started at `started_ms`
+    /// succeeded: the changes that wait for a connection or a sign-in need
+    /// not stand back any longer.
+    pub(crate) fn reached(&self, account: &str, started_ms: i64) -> DbResult<()> {
+        crate::operations::reached(&self.db, account, started_ms)
+    }
+
+    /// The tasks of `list` were read by such a call ([`Self::reached`]).
+    pub(crate) fn list_was_read(&self, account: &str, list: &str, started_ms: i64) -> DbResult<()> {
+        crate::operations::list_was_read(&self.db, account, list, started_ms)
+    }
+
     /// Whether the gate holds a read of `family` at `account`: the scope and
     /// the entry that hold it longest, the whole account's or the family's;
     /// `None` where neither does. A read never waits for the database's

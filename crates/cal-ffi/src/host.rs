@@ -716,6 +716,9 @@ pub trait CacheObserverBridge: Send + Sync {
     /// A warm pass changed its running / last-completed state. `status_json` is
     /// a `CacheRefreshStatus` (`{refreshing, last_refreshed_at}`).
     fn refresh_status(&self, status_json: String);
+    /// The list of the pending changes changed. The JS layer reads it again
+    /// ([`Host::pending_changes_json`]).
+    fn pending_changed(&self);
 }
 
 /// Adapts a foreign [`CacheObserverBridge`] to the engine-side [`CacheObserver`]
@@ -759,6 +762,14 @@ impl CacheObserver for BridgeCacheObserver {
                 if let Ok(json) = serde_json::to_string(status) {
                     bridge.refresh_status(json);
                 }
+            }
+        }
+    }
+
+    fn pending_changed(&self) {
+        if let Ok(guard) = self.bridge.read() {
+            if let Some(bridge) = guard.as_ref() {
+                bridge.pending_changed();
             }
         }
     }
@@ -1720,6 +1731,8 @@ impl Host {
                 self.registry.unregister_removed(&repo),
             )
         };
+        // An account that never opened here may be gone too, and its changes with it.
+        self.operations.accounts_synced();
         if registered == 0 && removed == 0 {
             return;
         }
@@ -2048,6 +2061,7 @@ impl Host {
             db.clone(),
             Arc::clone(&cache_observer) as Arc<dyn CacheObserver>,
         ));
+        cache_refresher.set_operations(Arc::clone(&operations));
 
         // The contacts' status, installed into the refresher: every pass reads
         // the contact lists and reports here. The observer is a no-op until
@@ -2437,6 +2451,7 @@ impl Host {
         // the adapter and the credentials as they were.
         repo.delete(&account_id).map_err(acc_err)?;
         self.registry.unregister(&account_id);
+        self.operations.account_gone();
         let _ = self.secret_store.delete_all(&account_id);
         // This device's half goes with it. The row's removal syncs and this
         // does not — another device deleting the account cannot tell this one
@@ -4850,6 +4865,55 @@ impl Host {
         self.runtime.handle().spawn(async move {
             refresher.warm_periodic().await;
         });
+    }
+
+    /// Send the changes that wait for their provider, for as long as the app
+    /// runs. The native modules start it once, on the Host the app keeps: one
+    /// that is only opened to look at a database must send nothing.
+    pub fn start_pending_changes(&self) {
+        let operations = Arc::clone(&self.operations);
+        self.runtime.handle().spawn(operations.keep_running());
+    }
+
+    /// The list of the pending changes as a JSON `PendingChanges`: what waits,
+    /// what needs you, and what is over of late. Mirrors the desktop
+    /// `pending_changes`, as the next ones mirror theirs.
+    pub fn pending_changes_json(&self) -> Result<String, StoreError> {
+        to_json(&self.operations.list().map_err(storage_err)?)
+    }
+
+    /// Send a change now, whatever holds it. A JSON `PendingChange` as it
+    /// stands then; `null` where it is not there any more.
+    pub fn retry_pending_change_json(&self, id: String) -> Result<String, StoreError> {
+        let change = self.runtime.block_on(self.operations.retry(&id));
+        to_json(&change.map_err(storage_err)?)
+    }
+
+    /// Drop a change. `false` where it is on its way or not there any more.
+    pub fn discard_pending_change(&self, id: String) -> Result<bool, StoreError> {
+        self.operations.discard(&id).map_err(storage_err)
+    }
+
+    /// Decide about a change that needs you: yours, or what the provider has.
+    /// `false` where it is no question any more, or yours cannot be kept.
+    pub fn decide_pending_change(&self, id: String, keep_mine: bool) -> Result<bool, StoreError> {
+        self.operations.decide(&id, keep_mine).map_err(storage_err)
+    }
+
+    /// Stop sending the changes of an account, or go on.
+    pub fn pause_pending_changes(
+        &self,
+        account_id: String,
+        paused: bool,
+    ) -> Result<(), StoreError> {
+        let kept = self.operations.pause(&account_id, paused);
+        kept.map_err(storage_err)
+    }
+
+    /// What is over, or needs you, since this was last asked, as a JSON
+    /// `PendingNews[]`: each change once.
+    pub fn pending_news_json(&self) -> Result<String, StoreError> {
+        to_json(&self.operations.news().map_err(storage_err)?)
     }
 
     /// Force a FULL cold re-sync of one external account: clear its delta tokens
@@ -9664,6 +9728,55 @@ mod tests {
             .unwrap();
         host.register_synced_accounts();
         assert!(!host.registry.has_adapter(&account_id));
+    }
+
+    /// What had not arrived at an account that goes is given up, so the list of
+    /// the pending changes is another one then: here and through sync.
+    #[test]
+    fn the_pending_changes_are_told_when_an_account_goes() {
+        #[derive(Default)]
+        struct Listens(std::sync::atomic::AtomicUsize);
+        impl CacheObserverBridge for Listens {
+            fn cache_updated(&self, _: String) {}
+            fn refresh_status(&self, _: String) {}
+            fn pending_changed(&self) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let (_dir, host, _kc) = open_host();
+        let listens = Arc::new(Listens::default());
+        host.set_cache_observer(Arc::clone(&listens) as Arc<dyn CacheObserverBridge>);
+        let told = || listens.0.swap(0, std::sync::atomic::Ordering::SeqCst);
+        for here in [true, false] {
+            let req = r#"{
+                "adapter_kind": "vikunja",
+                "display_name": "Tasks",
+                "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
+                "secret": "tok_123"
+            }"#;
+            let created = host.create_account_json(req.to_string()).unwrap();
+            let id: serde_json::Value = serde_json::from_str(&created).unwrap();
+            let account_id = id["id"].as_str().unwrap().to_string();
+            assert_eq!(told(), 0);
+            let refused = "INSERT INTO write_operations
+                (id, account_id, kind, state, list_id, item_id, title, version, base_json,
+                 fields_json, queued, announced, created_at_ms, changed_at_ms)
+                VALUES (?1, ?1, 'edit_task', 'refused', 'l', 't', 'T', 1, '{}', '[]', 1, 1, 0, 0)";
+            let kept = host.db.with_conn(|c| c.execute(refused, [&account_id]));
+            assert_eq!(kept.unwrap(), 1);
+            if here {
+                host.delete_account(account_id).unwrap();
+            } else {
+                AccountsRepo::new(&host.db.shared())
+                    .delete(&account_id)
+                    .unwrap();
+                host.register_synced_accounts();
+            }
+            assert_eq!(told(), 1);
+            host.pending_news_json().unwrap();
+            host.register_synced_accounts();
+            assert_eq!(told(), 0, "nothing else went");
+        }
     }
 
     /// An account that arrived through sync is warmed in an automatic round:

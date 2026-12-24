@@ -121,6 +121,7 @@ struct NoViews;
 impl CacheObserver for NoViews {
     fn cache_updated(&self, _: &CacheUpdatedPayload) {}
     fn refresh_status(&self, _: &CacheRefreshStatus) {}
+    fn pending_changed(&self) {}
 }
 
 impl Fixture {
